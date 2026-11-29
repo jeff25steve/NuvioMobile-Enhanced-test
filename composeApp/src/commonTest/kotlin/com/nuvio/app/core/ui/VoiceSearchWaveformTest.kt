@@ -53,4 +53,15 @@ class VoiceSearchWaveformTest {
             voiceSearchWaveformDisplacement(2f, 0.2f, 0f, 0f),
         )
     }
+
+    @Test
+    fun waveformPhaseWrapsWithoutAVisibleJump() {
+        val fullCycle = (2.0 * kotlin.math.PI).toFloat()
+        for (strand in 0..3) {
+            val start = voiceSearchWaveformDisplacement(0.65f, 0.37f, strand.toFloat(), 0f)
+            val end = voiceSearchWaveformDisplacement(0.65f, 0.37f, strand.toFloat(), fullCycle)
+            assertEquals(start, end, 0.0001f)
+        }
+    }
+
 }
