@@ -1,12 +1,9 @@
 package com.nuvio.app.features.voice
 
-import com.nuvio.app.features.details.MetaDetails
-
 internal data class LocalTitleCandidate(
     val id: String,
     val type: String,
     val title: String,
-    val meta: MetaDetails,
 )
 
 internal data class ScoredLocalTitleCandidate(
