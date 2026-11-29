@@ -36,7 +36,7 @@ import kotlin.math.sqrt
 
 private const val WAVEFORM_STRAND_COUNT = 4
 private const val WAVEFORM_SAMPLE_COUNT = 52
-private const val WAVEFORM_PARTICLE_COUNT = 41
+private const val WAVEFORM_PARTICLE_COUNT = 137
 
 /**
  * A compact audio-reactive 2.5D ribbon surface inspired by the supplied Siri-style references.
@@ -122,6 +122,25 @@ internal fun VoiceSearchWaveform(
     val centerPaths = remember { Array(WAVEFORM_STRAND_COUNT) { Path() } }
     val centers = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
     val halfWidths = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
+    val ribbonDepths = remember { FloatArray(WAVEFORM_STRAND_COUNT) }
+    val ribbonDrawOrder = remember { IntArray(WAVEFORM_STRAND_COUNT) { it } }
+    val particleXPositions = remember {
+        FloatArray(WAVEFORM_PARTICLE_COUNT) { particle ->
+            (((particle * 17) % WAVEFORM_PARTICLE_COUNT) + 0.5f) / WAVEFORM_PARTICLE_COUNT
+        }
+    }
+    val particleStrands = remember {
+        IntArray(WAVEFORM_PARTICLE_COUNT) { it % WAVEFORM_STRAND_COUNT }
+    }
+    val particleSamples = remember {
+        IntArray(WAVEFORM_PARTICLE_COUNT) { particle ->
+            (particleXPositions[particle] * WAVEFORM_SAMPLE_COUNT).toInt()
+                .coerceIn(0, WAVEFORM_SAMPLE_COUNT)
+        }
+    }
+    val particleRows = remember {
+        IntArray(WAVEFORM_PARTICLE_COUNT) { (it % 7) - 3 }
+    }
 
     Box(
         modifier = modifier
@@ -150,16 +169,25 @@ internal fun VoiceSearchWaveform(
 
             // Populate matching normalized ribbon samples before building any closed surfaces.
             for (strand in 0 until WAVEFORM_STRAND_COUNT) {
-                for (sample in 0..WAVEFORM_SAMPLE_COUNT) {
-                    val point = voiceSearchRibbonPoint(
-                        inputLevel = inputLevel,
-                        progress = sample.toFloat() / WAVEFORM_SAMPLE_COUNT,
-                        strand = strand,
-                        phase = phaseValue,
-                    )
-                    centers[strand][sample] = point.centerY
-                    halfWidths[strand][sample] = point.halfWidth
+                ribbonDepths[strand] = fillVoiceSearchRibbonSamples(
+                    inputLevel = inputLevel,
+                    strand = strand,
+                    phase = phaseValue,
+                    centerSamples = centers[strand],
+                    halfWidthSamples = halfWidths[strand],
+                )
+            }
+
+            // Stable insertion sort uses the remembered order buffer; no List/iterator allocation
+            // is needed in this continuously animated leaf.
+            for (index in 1 until WAVEFORM_STRAND_COUNT) {
+                val key = ribbonDrawOrder[index]
+                var cursor = index - 1
+                while (cursor >= 0 && ribbonDepths[ribbonDrawOrder[cursor]] > ribbonDepths[key]) {
+                    ribbonDrawOrder[cursor + 1] = ribbonDrawOrder[cursor]
+                    cursor--
                 }
+                ribbonDrawOrder[cursor + 1] = key
             }
 
             // The blue energy filament remains visible when speech is quiet.
@@ -168,25 +196,26 @@ internal fun VoiceSearchWaveform(
                 start = Offset(0f, centerY),
                 end = Offset(size.width, centerY),
                 strokeWidth = 6.2f,
+                cap = StrokeCap.Round,
             )
             drawLine(
                 color = Color(0xFF348EFF).copy(alpha = 0.28f + strength * 0.18f),
                 start = Offset(0f, centerY),
                 end = Offset(size.width, centerY),
                 strokeWidth = 2.1f,
+                cap = StrokeCap.Round,
             )
             drawLine(
                 color = Color.White.copy(alpha = 0.24f + strength * 0.22f),
                 start = Offset(size.width * 0.24f, centerY),
                 end = Offset(size.width * 0.76f, centerY),
                 strokeWidth = 0.62f,
+                cap = StrokeCap.Round,
             )
 
             // Draw the rear-most ribbon first; the changing order gives crossings an over/under cue.
-            val drawOrder = (0 until WAVEFORM_STRAND_COUNT).sortedBy { strand ->
-                sin(phaseValue + strand * 2.1f)
-            }
-            for (strand in drawOrder) {
+            for (orderIndex in 0 until WAVEFORM_STRAND_COUNT) {
+                val strand = ribbonDrawOrder[orderIndex]
                 val surface = ribbonPaths[strand]
                 val upper = upperEdgePaths[strand]
                 val lower = lowerEdgePaths[strand]
@@ -274,23 +303,20 @@ internal fun VoiceSearchWaveform(
                 )
             }
 
-            // Fine points sit on and just above the ribbons, forming a compact particle surface.
+            // A denser deterministic veil follows the full beam, with varied depth rows.
             for (particle in 0 until WAVEFORM_PARTICLE_COUNT) {
-                val xRatio = (((particle * 17) % WAVEFORM_PARTICLE_COUNT) + 0.5f) /
-                    WAVEFORM_PARTICLE_COUNT
-                val strand = particle % WAVEFORM_STRAND_COUNT
-                val sample = (xRatio * WAVEFORM_SAMPLE_COUNT)
-                    .toInt().coerceIn(0, WAVEFORM_SAMPLE_COUNT)
-                val envelope = exp(-(((xRatio - 0.5f) / 0.37f).let { it * it })) *
-                    sin(PI.toFloat() * xRatio).coerceAtLeast(0f)
-                val row = (particle % 5) - 2
+                val xRatio = particleXPositions[particle]
+                val strand = particleStrands[particle]
+                val sample = particleSamples[particle]
+                val envelope = voiceSearchParticleEnvelope(xRatio)
+                val row = particleRows[particle]
+                val ripple = sin(phaseValue * 2f + particle * 2.31f)
                 val y = centers[strand][sample] * size.height +
-                    row * (0.005f + strength * 0.014f) * size.height * envelope
-                val shimmer = (0.46f + 0.54f * sin(
-                    phaseValue * 2f + particle * 2.31f,
-                )).coerceIn(0f, 1f)
+                    row * (0.006f + strength * 0.017f) * size.height * envelope +
+                    ripple * (0.002f + strength * 0.007f) * size.height * envelope
+                val shimmer = (0.46f + 0.54f * ripple).coerceIn(0f, 1f)
                 val alpha = (0.025f + strength * 0.31f) * envelope * shimmer
-                val radius = 0.52f + (particle % 4) * 0.18f
+                val radius = 0.42f + (particle % 4) * 0.16f
                 val tint = particleColors[particle % particleColors.size]
 
                 drawCircle(
@@ -304,6 +330,7 @@ internal fun VoiceSearchWaveform(
                         start = Offset(xRatio * size.width - radius * 1.8f, y),
                         end = Offset(xRatio * size.width + radius * 1.8f, y),
                         strokeWidth = 0.48f,
+                        cap = StrokeCap.Round,
                     )
                 }
             }
