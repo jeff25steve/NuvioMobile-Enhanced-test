@@ -689,12 +689,6 @@ internal suspend fun PointerInputScope.detectJellyTabGestures(
                     continue
                 }
 
-                if (motion.hasHandledLongPress()) {
-                    motion.clearHandledLongPress()
-                    event.changes.forEach { change -> if (change.pressed) change.consume() }
-                    finished = true
-                    break
-                }
                 if (!motion.dragging) {
                     finished = true
                     break
