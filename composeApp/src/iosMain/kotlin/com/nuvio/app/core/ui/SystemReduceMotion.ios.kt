@@ -1,6 +1,6 @@
 package com.nuvio.app.core.ui
 
-import platform.UIKit.UIAccessibility
+import platform.UIKit.UIAccessibilityIsReduceMotionEnabled
 
 actual val systemReduceMotionEnabled: Boolean
-    get() = UIAccessibility.isReduceMotionEnabled
+    get() = UIAccessibilityIsReduceMotionEnabled()
