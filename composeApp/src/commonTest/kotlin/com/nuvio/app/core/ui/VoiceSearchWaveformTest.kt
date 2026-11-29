@@ -1,6 +1,7 @@
 package com.nuvio.app.core.ui
 
 import kotlin.math.abs
+import kotlin.math.exp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -126,6 +127,41 @@ class VoiceSearchWaveformTest {
         assertTrue(voiceSearchParticleEnvelope(0.18f) > 0f)
         assertEquals(0f, voiceSearchParticleEnvelope(0f), 0.0001f)
         assertEquals(0f, voiceSearchParticleEnvelope(1f), 0.0001f)
+    }
+
+
+    @Test
+    fun audioSmoothingUsesMatchingExponentialAttackAndReleaseTimeConstants() {
+        val frameDeltaSeconds = 1f / 30f
+        val expectedAttack = (1f - exp(-frameDeltaSeconds / 0.050f))
+        val expectedRelease = exp(-frameDeltaSeconds / 0.185f)
+
+        assertEquals(
+            expectedAttack,
+            smoothVoiceSearchAudioLevel(0f, 1f, frameDeltaSeconds),
+            0.0001f,
+        )
+        assertEquals(
+            expectedRelease,
+            smoothVoiceSearchAudioLevel(1f, 0f, frameDeltaSeconds),
+            0.0001f,
+        )
+    }
+
+    @Test
+    fun ribbonEnvelopeSamplesMatchTheSinglePositionEnvelope() {
+        val phase = 1.17f
+        val samples = FloatArray(53)
+        fillVoiceSearchRibbonEnvelopeSamples(phase, samples)
+
+        for (sample in samples.indices) {
+            val progress = sample.toFloat() / (samples.size - 1)
+            assertEquals(
+                voiceSearchRibbonEnvelope(progress, phase),
+                samples[sample],
+                0.0001f,
+            )
+        }
     }
 
     @Test
