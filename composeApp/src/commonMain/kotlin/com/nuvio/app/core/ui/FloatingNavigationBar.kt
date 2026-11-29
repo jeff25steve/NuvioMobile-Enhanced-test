@@ -74,6 +74,7 @@ import com.nuvio.app.core.ui.jelly.jellyPillPath
 import kotlin.math.abs
 import kotlin.math.max
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.StateFlow
 import org.jetbrains.compose.resources.DrawableResource
 
 internal class FloatingNavigationItem(
@@ -119,7 +120,7 @@ internal fun FloatingNavigationBar(
     scrollBounceTrigger: Int = 0,
     scrollBounceDirection: Float = 0f,
     voiceSearchActive: Boolean = false,
-    voiceSearchLevel: Float = 0f,
+    voiceSearchLevel: StateFlow<Float>,
     onVoiceSearchCancel: (() -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
