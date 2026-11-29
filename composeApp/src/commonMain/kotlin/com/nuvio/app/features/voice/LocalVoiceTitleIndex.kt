@@ -104,41 +104,17 @@ internal object LocalVoiceTitleIndex {
     ): List<LocalTitleCandidate> {
         val candidates = linkedMapOf<String, LocalTitleCandidate>()
 
-        fun add(meta: MetaDetails) {
-            val mediaType = normalizeType(meta.type) ?: return
-            if (meta.id.isBlank() || meta.name.isBlank()) return
-            val normalized = meta.copy(type = mediaType)
-            val key = "$mediaType:${meta.id}"
-            val candidate = LocalTitleCandidate(meta.id, mediaType, meta.name, normalized)
-            val existing = candidates[key]
-            if (existing == null) {
-                if (candidates.size < MAX_INDEX_CANDIDATES) candidates[key] = candidate
-            } else if (metadataCompleteness(normalized) > metadataCompleteness(existing.meta)) {
-                candidates[key] = candidate
+        fun add(type: String, id: String, title: String) {
+            val mediaType = normalizeType(type) ?: return
+            if (id.isBlank() || title.isBlank()) return
+            val key = "$mediaType:$id"
+            if (key !in candidates && candidates.size < MAX_INDEX_CANDIDATES) {
+                candidates[key] = LocalTitleCandidate(id, mediaType, title)
             }
         }
 
         fun addPreview(preview: MetaPreview) {
-            val mediaType = normalizeType(preview.type) ?: return
-            add(
-                MetaDetails(
-                    id = preview.id,
-                    type = mediaType,
-                    name = preview.name,
-                    poster = preview.poster,
-                    background = preview.banner,
-                    logo = preview.logo,
-                    description = preview.description,
-                    releaseInfo = preview.releaseInfo,
-                    status = preview.status,
-                    imdbRating = preview.imdbRating,
-                    ageRating = preview.ageRating,
-                    runtime = preview.runtime,
-                    language = preview.language,
-                    externalRatings = preview.externalRatings,
-                    genres = preview.genres,
-                ),
-            )
+            add(preview.type, preview.id, preview.name)
         }
 
         if (!profileKey.isNullOrBlank()) {
@@ -160,21 +136,13 @@ internal object LocalVoiceTitleIndex {
         if (downloadsPayload.isNotBlank()) {
             val decoded = DownloadsCodec.decodePayload(downloadsPayload)
             decoded.showMetadata.values.forEach { stored ->
-                add(stored.toMetaDetails(decoded.items.filter { it.parentMetaId == stored.showId }))
+                val meta = stored.toMetaDetails(decoded.items.filter { it.parentMetaId == stored.showId })
+                add(meta.type, meta.id, meta.name)
             }
             decoded.items.asSequence()
                 .filter { !it.isEpisode && it.parentMetaId.isNotBlank() }
                 .forEach { item ->
-                    add(
-                        MetaDetails(
-                            id = item.parentMetaId,
-                            type = normalizeType(item.parentMetaType) ?: return@forEach,
-                            name = item.title,
-                            poster = item.poster,
-                            background = item.background,
-                            logo = item.logo,
-                        ),
-                    )
+                    add(item.parentMetaType, item.parentMetaId, item.title)
                 }
         }
 
@@ -184,14 +152,6 @@ internal object LocalVoiceTitleIndex {
                 .thenBy { it.id },
         )
     }
-
-    private fun metadataCompleteness(meta: MetaDetails): Int =
-        (if (!meta.poster.isNullOrBlank()) 1 else 0) +
-            (if (!meta.background.isNullOrBlank()) 1 else 0) +
-            (if (!meta.description.isNullOrBlank()) 2 else 0) +
-            (if (meta.genres.isNotEmpty()) 1 else 0) +
-            (if (meta.videos.isNotEmpty()) 4 else 0) +
-            (if (!meta.releaseInfo.isNullOrBlank()) 1 else 0)
 
     private fun normalizeType(type: String): String? = when (type.trim().lowercase()) {
         "movie", "film" -> "movie"
