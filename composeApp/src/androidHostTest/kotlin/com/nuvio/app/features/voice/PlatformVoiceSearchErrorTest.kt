@@ -92,4 +92,56 @@ class PlatformVoiceSearchErrorTest {
             ),
         )
     }
+
+    @Test
+    fun installedLanguageTakesPrecedenceOverPendingOrDownloadableCopies() {
+        assertEquals(
+            AndroidVoiceSearchLanguageAvailability.Installed("en-GB"),
+            resolveAndroidVoiceSearchLanguageAvailability(
+                installedLanguages = listOf("en-GB"),
+                pendingLanguages = listOf("en-GB"),
+                downloadableLanguages = listOf("en-GB"),
+                requestedTag = "en-GB",
+            ),
+        )
+    }
+
+    @Test
+    fun pendingLanguageIsReportedAsScheduledInsteadOfUnavailable() {
+        assertEquals(
+            AndroidVoiceSearchLanguageAvailability.PendingDownload("en-GB"),
+            resolveAndroidVoiceSearchLanguageAvailability(
+                installedLanguages = emptyList(),
+                pendingLanguages = listOf("en-GB"),
+                downloadableLanguages = emptyList(),
+                requestedTag = "en-GB",
+            ),
+        )
+    }
+
+    @Test
+    fun supportedButMissingLanguageIsMarkedDownloadable() {
+        assertEquals(
+            AndroidVoiceSearchLanguageAvailability.Downloadable("en-GB"),
+            resolveAndroidVoiceSearchLanguageAvailability(
+                installedLanguages = emptyList(),
+                pendingLanguages = emptyList(),
+                downloadableLanguages = listOf("en-GB"),
+                requestedTag = "en-GB",
+            ),
+        )
+    }
+
+    @Test
+    fun unsupportedLanguageIsNotSelectedFromOtherRegionalVariants() {
+        assertEquals(
+            AndroidVoiceSearchLanguageAvailability.Unsupported,
+            resolveAndroidVoiceSearchLanguageAvailability(
+                installedLanguages = listOf("en-US", "en-AU"),
+                pendingLanguages = emptyList(),
+                downloadableLanguages = emptyList(),
+                requestedTag = "en-GB",
+            ),
+        )
+    }
 }

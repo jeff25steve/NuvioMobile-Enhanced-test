@@ -85,6 +85,32 @@ internal fun chooseMatchingAndroidVoiceSearchLanguage(
     return null
 }
 
+internal sealed interface AndroidVoiceSearchLanguageAvailability {
+    data class Installed(val tag: String) : AndroidVoiceSearchLanguageAvailability
+    data class PendingDownload(val tag: String) : AndroidVoiceSearchLanguageAvailability
+    data class Downloadable(val tag: String) : AndroidVoiceSearchLanguageAvailability
+    data object Unsupported : AndroidVoiceSearchLanguageAvailability
+}
+
+/** Resolve installed and already-pending models before considering a new download request. */
+internal fun resolveAndroidVoiceSearchLanguageAvailability(
+    installedLanguages: List<String>,
+    pendingLanguages: List<String>,
+    downloadableLanguages: List<String>,
+    requestedTag: String,
+): AndroidVoiceSearchLanguageAvailability {
+    chooseMatchingAndroidVoiceSearchLanguage(installedLanguages, requestedTag)?.let {
+        return AndroidVoiceSearchLanguageAvailability.Installed(it)
+    }
+    chooseMatchingAndroidVoiceSearchLanguage(pendingLanguages, requestedTag)?.let {
+        return AndroidVoiceSearchLanguageAvailability.PendingDownload(it)
+    }
+    chooseMatchingAndroidVoiceSearchLanguage(downloadableLanguages, requestedTag)?.let {
+        return AndroidVoiceSearchLanguageAvailability.Downloadable(it)
+    }
+    return AndroidVoiceSearchLanguageAvailability.Unsupported
+}
+
 internal actual object PlatformVoiceSearch {
     private const val REQUEST_RECORD_AUDIO = 4_631
 
@@ -220,24 +246,42 @@ internal actual object PlatformVoiceSearch {
             if (!isCurrent(target, sessionId)) return
             val requestedTag = request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)
                 ?: Locale.getDefault().toLanguageTag()
-            val installed = chooseMatchingLanguage(
-                recognitionSupport.installedOnDeviceLanguages,
-                requestedTag,
-            )
-            if (installed != null) {
-                startListening(target, recognitionIntent(installed), sessionId)
-                return
-            }
-
-            val downloadable = chooseMatchingLanguage(
-                recognitionSupport.supportedOnDeviceLanguages,
-                requestedTag,
-            )
-            if (downloadable != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                requestLanguagePack(target, activity, sessionId, recognitionIntent(downloadable))
-            } else {
-                VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.LanguageUnavailable)
-                stopCurrentRecognizer()
+            when (
+                val availability = resolveAndroidVoiceSearchLanguageAvailability(
+                    installedLanguages = recognitionSupport.installedOnDeviceLanguages,
+                    pendingLanguages = recognitionSupport.pendingOnDeviceLanguages,
+                    downloadableLanguages = recognitionSupport.supportedOnDeviceLanguages,
+                    requestedTag = requestedTag,
+                )
+            ) {
+                is AndroidVoiceSearchLanguageAvailability.Installed -> {
+                    startListening(target, recognitionIntent(availability.tag), sessionId)
+                }
+                is AndroidVoiceSearchLanguageAvailability.PendingDownload -> {
+                    VoiceSearchCoordinator.receivePlatformError(
+                        sessionId,
+                        VoiceSearchPlatformError.LanguageDownloadScheduled,
+                    )
+                    stopCurrentRecognizer()
+                }
+                is AndroidVoiceSearchLanguageAvailability.Downloadable -> {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                        requestLanguagePack(target, activity, sessionId, recognitionIntent(availability.tag))
+                    } else {
+                        VoiceSearchCoordinator.receivePlatformError(
+                            sessionId,
+                            VoiceSearchPlatformError.LanguageUnavailable,
+                        )
+                        stopCurrentRecognizer()
+                    }
+                }
+                AndroidVoiceSearchLanguageAvailability.Unsupported -> {
+                    VoiceSearchCoordinator.receivePlatformError(
+                        sessionId,
+                        VoiceSearchPlatformError.LanguageUnavailable,
+                    )
+                    stopCurrentRecognizer()
+                }
             }
         }
 
