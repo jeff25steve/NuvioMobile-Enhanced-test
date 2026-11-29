@@ -60,6 +60,10 @@ class FloatingNavigationBarGestureTest {
         setContent()
         reset(LayoutDirection.Ltr)
         compose.onNodeWithContentDescription("Tab 1").performTouchInput { longClick() }
+        compose.runOnIdle {
+            motion.advance(1.0 / 60)
+            assertTrue(motion.frame.trackOffsetY < 0f, "Voice Search long-press must use the upward Jelly bounce")
+        }
         assertSettlesAt(0)
         compose.runOnIdle {
             assertTrue(voiceSearchRequested)
