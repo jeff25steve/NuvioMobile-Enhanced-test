@@ -55,16 +55,16 @@ class LocalVoiceTitleIndexCacheTest {
     }
 
     @Test
-    fun switchingProfilesNeverReturnsThePreviousProfilesCandidates() {
+    fun switchingAccountsWithReusedProfileIndexNeverReturnsPreviousTitles() {
         val cache = LocalVoiceTitleIndexCache<String>()
         val first = cache.getOrBuild(LocalVoiceTitleIndexRevision(1, "user-a|profile-a|1", 1, 1, 1, 1)) {
-            listOf("Profile one")
+            listOf("Account A")
         }
-        val second = cache.getOrBuild(LocalVoiceTitleIndexRevision(2, "user-b|profile-b|2", 1, 1, 1, 1)) {
-            listOf("Profile two")
+        val second = cache.getOrBuild(LocalVoiceTitleIndexRevision(1, "user-b|profile-a|1", 1, 1, 1, 1)) {
+            listOf("Account B")
         }
 
-        assertEquals(listOf("Profile one"), first)
-        assertEquals(listOf("Profile two"), second)
+        assertEquals(listOf("Account A"), first)
+        assertEquals(listOf("Account B"), second)
     }
 }
