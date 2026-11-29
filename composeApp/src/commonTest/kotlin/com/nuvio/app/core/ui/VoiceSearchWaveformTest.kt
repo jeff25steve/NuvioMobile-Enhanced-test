@@ -177,6 +177,79 @@ class VoiceSearchWaveformTest {
     }
 
     @Test
+    fun compactNavigationUsesProportionallySmallerWaveformAndThirtyHertzTarget() {
+        val compact = voiceSearchWaveformPresentation(0.75f)
+
+        assertEquals(0.75f, compact.scale, 0.0001f)
+        assertEquals(72, compact.sampleCount)
+        assertEquals(103, compact.particleCount)
+        assertEquals(33_333_333L, compact.frameIntervalNanos)
+    }
+
+    @Test
+    fun expandedNavigationUsesFullGeometryAndSixtyHertzTarget() {
+        val expanded = voiceSearchWaveformPresentation(1f)
+
+        assertEquals(1f, expanded.scale, 0.0001f)
+        assertEquals(96, expanded.sampleCount)
+        assertEquals(137, expanded.particleCount)
+        assertEquals(16_666_667L, expanded.frameIntervalNanos)
+    }
+
+    @Test
+    fun compactInlineNavigationStillUsesCompactFrameCadence() {
+        val compactInline = voiceSearchWaveformPresentation(
+            scale = 48f / 52f,
+            isExpanded = false,
+        )
+
+        assertEquals(89, compactInline.sampleCount)
+        assertEquals(126, compactInline.particleCount)
+        assertEquals(33_333_333L, compactInline.frameIntervalNanos)
+    }
+
+    @Test
+    fun narrowWaveformNeverRequestsFewerThanThirtyTwoSegments() {
+        val narrow = voiceSearchWaveformPresentation(0.1f)
+
+        assertEquals(1f / 3f, narrow.scale, 0.0001f)
+        assertEquals(32, narrow.sampleCount)
+        assertEquals(46, narrow.particleCount)
+        assertEquals(33_333_333L, narrow.frameIntervalNanos)
+    }
+
+    @Test
+    fun adaptiveSamplingLeavesUnusedBufferTailUntouched() {
+        val phase = 0.83f
+        val envelopes = FloatArray(97)
+        val centers = FloatArray(97)
+        val widths = FloatArray(97)
+        fillVoiceSearchRibbonEnvelopeSamples(phase, envelopes, sampleCount = 32)
+        fillVoiceSearchRibbonSamples(
+            inputStrength = 0.73f,
+            strand = 2,
+            phase = phase,
+            envelopeSamples = envelopes,
+            centerSamples = centers,
+            halfWidthSamples = widths,
+            sampleCount = 32,
+        )
+
+        assertEquals(
+            voiceSearchRibbonPoint(0.73f, 10f / 32f, 2, phase).centerY,
+            centers[10],
+            0.0001f,
+        )
+        assertEquals(
+            voiceSearchRibbonPoint(0.73f, 1f, 2, phase).centerY,
+            centers[32],
+            0.0001f,
+        )
+        assertEquals(0f, centers[33], 0.0001f)
+        assertEquals(0f, widths[33], 0.0001f)
+    }
+
+    @Test
     fun ribbonEnvelopeSamplesMatchTheSinglePositionEnvelope() {
         val phase = 1.17f
         val samples = FloatArray(53)

@@ -32,7 +32,7 @@ The two user-supplied MP4 clips are the primary visual references.
 
 Synthesize the two references into one original compact rendering:
 
-1. Keep the current 104 × 48 dp Android content target and existing iOS navigation-pill geometry. Keep the visible wave within the current 96 × 30 dp Android drawing area / corresponding native iOS view.
+1. Keep the existing navigation-pill geometry unchanged. The waveform's expanded drawing target is 96 × 30 dp/pt; its visual bounds scale down proportionally to the actual compact presentation and never exceed the glass pill's content area.
 2. Keep a thin electric-blue horizontal filament as the resting visual anchor.
 3. Draw four translucent, closed ribbon surfaces that braid through three localized packets travelling along the centre filament. Each has a shaded body, a bright specular upper rim, a dark lower contour, a soft local bloom and a subtly different depth lane. Use a mostly cool palette (Nuvio accent, cyan, blue-violet and soft magenta), with restrained highlights rather than a full saturated rainbow.
 4. Add a deterministic 137-point particle veil across the broader beam, with seven subtle vertical depth rows, audio-responsive vertical spread, restrained shimmer and a few warm-gold glints. The points follow the ribbon centre-lines while keeping the overall field narrow and contained inside the glass/backdrop.
@@ -44,9 +44,20 @@ Synthesize the two references into one original compact rendering:
 
 ## Platform implementation
 
-- Android: Compose Canvas reuses eight local depth-bucket path sets, sample buffers, vertical gradient brushes and Stroke styles. Each of the 208 short ribbon segments is assigned to a local depth bucket; no per-sample point objects or per-frame path allocations are introduced. Phase and the 50 ms attack / 185 ms release follower publish at a 30 Hz target using the Compose frame clock. No new dependency.
-- iOS: native UIKit/Core Graphics drawing with reusable UIBezierPath geometry, cached CGGradient surfaces, static particle sample tables and the same eight local depth buckets as Android. Draw the same 208 short ribbon segments, edge shading, wrapped packet travel and 137-point/seven-row veil. Keep the 30 fps CADisplayLink only while active/visible and Reduce Motion disabled; 50 ms attack / 185 ms release.
-- Both renderers use matching strand count, wrapped three-packet spacing, normalized centreline/thickness/local-depth equations, eight depth buckets, packet/particle envelopes, particle positions and row offsets, colour family and particle count. Android raw PCM (when provided by the recognizer) and iOS use the same -60 to -15 dBFS visual normalisation; Android recognizer-meter values remain a documented fallback when PCM callbacks are unavailable. Native UIKit stroke widths and particle radii are converted from equivalent Canvas pixels using the current display scale, preserving visual weight on Retina screens. The selected Nuvio accent participates in the first ribbon and the central filament. The dimensional treatment is a lightweight 2.5D projected ribbon surface, not a general-purpose 3D scene or frequency visualizer.
+- Android: Compose Canvas reuses eight local depth-bucket path sets, sample buffers, vertical gradient brushes and Stroke styles. The visual sample count scales from 32 to 96 with the measured navigation presentation height; the 96 × 30 dp expanded drawing is proportionally reduced as the bar compacts. Phase and the 50 ms attack / 185 ms release follower are sampled from the latest thread-safe StateFlow value on the frame clock, avoiding a Compose recomposition for every microphone callback. Compact presentation targets 30 Hz; expanded presentation may request 60 Hz. No new dependency.
+- iOS: native UIKit/Core Graphics drawing with reusable UIBezierPath geometry, cached CGGradient surfaces, static particle placement tables and the same eight local depth buckets as Android. Sample count adapts from 32 to 96 and active particles from 36 to 137 using the actual waveform bounds. Its width/height constraints preserve the 96:30 expanded aspect ratio while shrinking inside the existing compact pill. Keep a CADisplayLink only while active/in-window and Reduce Motion disabled; prefer 30 Hz in compact geometry and 60 Hz in expanded geometry, with the system free to select a lower rate. Keep 50 ms attack / 185 ms release.
+- Both renderers use matching strand count, wrapped three-packet spacing, normalized centreline/thickness/local-depth equations, eight depth buckets, packet/particle envelopes, particle positions and row offsets, colour family and presentation-scaled particle count. Android raw PCM (when provided by the recognizer) and iOS use the same -60 to -15 dBFS visual normalisation; Android recognizer-meter values remain a documented fallback when PCM callbacks are unavailable. Native UIKit stroke widths and particle radii are converted from equivalent Canvas pixels using the current display scale, preserving visual weight on Retina screens. The selected Nuvio accent participates in the first ribbon and the central filament. The dimensional treatment is a lightweight 2.5D projected ribbon surface, not a general-purpose 3D scene or frequency visualizer.
+
+## Responsive expanded/compact presentation
+
+The navigation bar remains the source of truth for presentation. Do not add an independent expansion state to Voice Search.
+
+- Compose passes the same animated `trackHeight` ratio used by the actual floating pill, normalized by that layout's expanded height: 52 dp for inline labels, 56 dp for compact-size layout, and 64 dp for the standard bar. The waveform's expanded visual scale is 1.0; compact scale follows the actual height ratio.
+- The waveform keeps a 96:30 drawing aspect ratio. Its own semantic/cancel surface remains separate from the parent pill's full-width hit target; the glass surface, tab selection, spring/bounce and touch ownership are unchanged.
+- Compose uses a reusable 97-point maximum geometry buffer. Each frame samples 32–96 segments and draws 36–137 particles according to the presentation scale; the fixed 137-particle source table is sparsely sampled so compact mode remains evenly distributed.
+- Compose chooses its frame target from the existing navigation label-visibility animation (`labelFraction >= 0.5` means expanded); it does not create a second expansion flag. The renderer samples `StateFlow.value` at its own frame cadence. StateFlow is thread-safe and conflated; intermediate microphone callbacks are intentionally not sent as separate Compose state/recomposition events.
+- Compact presentation targets 30 Hz; expanded presentation requests up to 60 Hz. On iOS this is a best-effort `CADisplayLink` preference (30–60 Hz); the OS may choose a lower rate due to refresh capability, power, thermal state or accessibility. Reduce Motion still stops phase travel while preserving actual microphone-level response.
+- iOS derives scale, 32–96 path segments and 36–137 active particles from the waveform UIView's actual bounds. The existing outer capsule's expanded/collapsed dimensions and placement are not changed; only the child waveform width/height constraints are coupled to the same state in `applyState()`.
 
 ## Unchanged constraints
 
@@ -61,13 +72,13 @@ Synthesize the two references into one original compact rendering:
 - Keep three spatially separated packet centres moving at constant speed on a wrapped horizontal track with 120-degree circular spacing. Their Gaussian envelopes taper to zero at both physical edges, concealing the wrap without two packets colliding.
 - Keep the persistent blue filament visible between packets; the ribbon envelope must return to the filament at both physical ends of the drawing area.
 - The particle veil uses its own broader horizontal envelope so it can echo the full beam of reference 2 while the brighter braided ribbons remain localized into packets.
-- Particle coordinates and strand/sample/row mappings are deterministic and cached. No particle history is stored and no audio-derived signal leaves the device.
+- Particle coordinates and strand/sample/row mappings are deterministic and cached. Draw 36–137 active points from the same 137-point source table according to available drawing space. No particle history is stored and no audio-derived signal leaves the device.
 
 ## Dimensional rendering constraints
 
 - Use closed filled ribbon paths with normals derived from the sampled centreline so apparent width remains stable as ribbons fold.
 - Use an upper specular contour and a darker lower contour to make the surface readable against the Liquid Glass pill.
-- Resolve ribbon order locally in eight back-to-front depth buckets across the 52 sampled segments, allowing over/under relationships to change at individual crossings without a separate 3D engine.
+- Resolve ribbon order locally in eight back-to-front depth buckets across 32–96 sampled segments, allowing over/under relationships to change at individual crossings without a separate 3D engine.
 - Keep the particle field deterministic and attached to the sampled ribbons; do not spawn or retain microphone-derived particle histories.
 - Prefer local path fills and cached gradients over a full-view per-pixel shader pass. No new dependency or MetalKit/RuntimeShader requirement is introduced.
 

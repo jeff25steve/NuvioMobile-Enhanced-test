@@ -3,15 +3,14 @@ package com.nuvio.app.core.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -20,6 +19,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.geometry.Offset
@@ -27,17 +27,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.sqrt
 
 private const val WAVEFORM_STRAND_COUNT = 4
-private const val WAVEFORM_SAMPLE_COUNT = 52
 private const val WAVEFORM_PARTICLE_COUNT = 137
 private const val WAVEFORM_DEPTH_BUCKET_COUNT = 8
-private const val WAVEFORM_FRAME_INTERVAL_NANOS = 33_333_333L
+private const val WAVEFORM_SAMPLE_BUFFER_SIZE = VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT + 1
 private const val WAVEFORM_MAX_FRAME_DELTA_NANOS = 66_666_666L
 
 /**
@@ -53,50 +51,54 @@ private const val WAVEFORM_MAX_FRAME_DELTA_NANOS = 66_666_666L
 @Composable
 internal fun VoiceSearchWaveform(
     level: StateFlow<Float>,
+    presentationScale: Float,
+    navigationExpanded: Boolean,
     onCancel: (() -> Unit)? = null,
     accessibilityDescription: String = "Voice search active. Say a movie or TV show title.",
     modifier: Modifier = Modifier,
 ) {
-    // Keep microphone updates isolated to this small leaf rather than invalidating the whole bar.
-    val currentLevel by level.collectAsStateWithLifecycle()
     val reduceMotion = systemReduceMotionEnabled
     val waveformColor = MaterialTheme.nuvio.colors.accent
-    val latestLevel by rememberUpdatedState(currentLevel)
+    val presentation = remember(presentationScale, navigationExpanded) {
+        voiceSearchWaveformPresentation(presentationScale, isExpanded = navigationExpanded)
+    }
     val animatedLevel = remember { mutableFloatStateOf(0f) }
 
-    // Both platforms render this accent at a 30 Hz target. Compose still receives display
-    // vsyncs through withFrameNanos, but drawing state is published only every 33.33 ms.
+    // Sample the latest conflated audio value on the visual clock instead of collecting every
+    // recogniser callback into Compose State. This keeps audio delivery from driving recomposition.
+    // The frame coroutine is composition-scoped and switches to 30 Hz as the pill compacts.
     val phase = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(reduceMotion) {
-        if (reduceMotion) {
-            phase.floatValue = 0f
-            animatedLevel.floatValue = latestLevel.coerceIn(0f, 1f)
-        } else {
-            var previousUpdateNanos = withFrameNanos { it }
-            while (true) {
-                val frameTimeNanos = withFrameNanos { it }
-                val elapsedSinceUpdate = frameTimeNanos - previousUpdateNanos
-                if (elapsedSinceUpdate < WAVEFORM_FRAME_INTERVAL_NANOS) continue
+    LaunchedEffect(level, reduceMotion, presentation.frameIntervalNanos) {
+        var previousUpdateNanos = withFrameNanos { it }
+        var nextUpdateDeadlineNanos = previousUpdateNanos + presentation.frameIntervalNanos
+        while (true) {
+            val frameTimeNanos = withFrameNanos { it }
+            if (frameTimeNanos < nextUpdateDeadlineNanos) continue
 
-                previousUpdateNanos = frameTimeNanos
-                val boundedDeltaNanos = elapsedSinceUpdate.coerceAtMost(
-                    WAVEFORM_MAX_FRAME_DELTA_NANOS,
-                )
-                val deltaSeconds = boundedDeltaNanos.toFloat() / 1_000_000_000f
-                animatedLevel.floatValue = smoothVoiceSearchAudioLevel(
-                    currentLevel = animatedLevel.floatValue,
-                    targetLevel = latestLevel,
-                    deltaSeconds = deltaSeconds,
-                )
+            val elapsedSinceUpdate = frameTimeNanos - previousUpdateNanos
+            previousUpdateNanos = frameTimeNanos
+            // Keep the requested cadence on 90 Hz panels too: advance the deadline by the
+            // number of elapsed periods rather than restarting a full interval at each vsync.
+            val missedIntervals = (frameTimeNanos - nextUpdateDeadlineNanos) /
+                presentation.frameIntervalNanos + 1L
+            nextUpdateDeadlineNanos += missedIntervals * presentation.frameIntervalNanos
+
+            val boundedDeltaNanos = elapsedSinceUpdate.coerceAtMost(
+                WAVEFORM_MAX_FRAME_DELTA_NANOS,
+            )
+            val deltaSeconds = boundedDeltaNanos.toFloat() / 1_000_000_000f
+            animatedLevel.floatValue = smoothVoiceSearchAudioLevel(
+                currentLevel = animatedLevel.floatValue,
+                targetLevel = level.value,
+                deltaSeconds = deltaSeconds,
+            )
+            if (reduceMotion) {
+                phase.floatValue = 0f
+            } else {
                 phase.floatValue = (
                     phase.floatValue + deltaSeconds * (2f * PI.toFloat() / 4.8f)
                 ) % (2f * PI.toFloat())
             }
-        }
-    }
-    LaunchedEffect(currentLevel, reduceMotion) {
-        if (reduceMotion) {
-            animatedLevel.floatValue = currentLevel.coerceIn(0f, 1f)
         }
     }
 
@@ -140,13 +142,13 @@ internal fun VoiceSearchWaveform(
     val depthUpperPaths = remember { Array(depthPathCount) { Path() } }
     val depthLowerPaths = remember { Array(depthPathCount) { Path() } }
     val depthCenterPaths = remember { Array(depthPathCount) { Path() } }
-    val centers = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
-    val halfWidths = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
-    val upperXs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
-    val upperYs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
-    val lowerXs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
-    val lowerYs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
-    val ribbonEnvelopeSamples = remember { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) }
+    val centers = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
+    val halfWidths = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
+    val upperXs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
+    val upperYs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
+    val lowerXs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
+    val lowerYs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
+    val ribbonEnvelopeSamples = remember { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) }
     val particleXPositions = remember {
         FloatArray(WAVEFORM_PARTICLE_COUNT) { particle ->
             (((particle * 17) % WAVEFORM_PARTICLE_COUNT) + 0.5f) / WAVEFORM_PARTICLE_COUNT
@@ -154,12 +156,6 @@ internal fun VoiceSearchWaveform(
     }
     val particleStrands = remember {
         IntArray(WAVEFORM_PARTICLE_COUNT) { it % WAVEFORM_STRAND_COUNT }
-    }
-    val particleSamples = remember {
-        IntArray(WAVEFORM_PARTICLE_COUNT) { particle ->
-            (particleXPositions[particle] * WAVEFORM_SAMPLE_COUNT).toInt()
-                .coerceIn(0, WAVEFORM_SAMPLE_COUNT)
-        }
     }
     val particleRows = remember {
         IntArray(WAVEFORM_PARTICLE_COUNT) { (it % 7) - 3 }
@@ -172,8 +168,8 @@ internal fun VoiceSearchWaveform(
 
     Box(
         modifier = modifier
-            .width(104.dp)
-            .height(48.dp)
+            .width(96.dp)
+            .height(30.dp)
             .then(
                 if (onCancel != null) {
                     Modifier.clickable(
@@ -188,15 +184,25 @@ internal fun VoiceSearchWaveform(
             .semantics { contentDescription = accessibilityDescription },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.width(96.dp).height(30.dp)) {
+        Canvas(
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = presentation.scale
+                scaleY = presentation.scale
+            },
+        ) {
+            val sampleCount = presentation.sampleCount
             val centerY = size.height * 0.5f
             val inputLevel = animatedLevel.floatValue.coerceIn(0f, 1f)
             val strength = voiceSearchRibbonStrength(inputLevel)
             val phaseValue = if (reduceMotion) 0f else phase.floatValue
-            val sampleStep = size.width / WAVEFORM_SAMPLE_COUNT
+            val sampleStep = size.width / sampleCount
 
             // The packet envelope depends only on x and phase, so calculate it once per frame.
-            fillVoiceSearchRibbonEnvelopeSamples(phaseValue, ribbonEnvelopeSamples)
+            fillVoiceSearchRibbonEnvelopeSamples(
+                phase = phaseValue,
+                envelopeSamples = ribbonEnvelopeSamples,
+                sampleCount = sampleCount,
+            )
 
             // Clear the reusable depth buckets before rebuilding this frame's local ribbon strips.
             for (pathIndex in 0 until depthPathCount) {
@@ -242,6 +248,7 @@ internal fun VoiceSearchWaveform(
                     envelopeSamples = ribbonEnvelopeSamples,
                     centerSamples = centers[strand],
                     halfWidthSamples = halfWidths[strand],
+                    sampleCount = sampleCount,
                 )
 
                 val centerSamples = centers[strand]
@@ -251,9 +258,9 @@ internal fun VoiceSearchWaveform(
                 val bottomX = lowerXs[strand]
                 val bottomY = lowerYs[strand]
 
-                for (sample in 0..WAVEFORM_SAMPLE_COUNT) {
+                for (sample in 0..sampleCount) {
                     val previous = (sample - 1).coerceAtLeast(0)
-                    val next = (sample + 1).coerceAtMost(WAVEFORM_SAMPLE_COUNT)
+                    val next = (sample + 1).coerceAtMost(sampleCount)
                     val span = (next - previous).coerceAtLeast(1) * sampleStep
                     val slope = (centerSamples[next] - centerSamples[previous]) *
                         size.height / span
@@ -267,8 +274,8 @@ internal fun VoiceSearchWaveform(
                     bottomY[sample] = y + inverseLength * halfWidthPx
                 }
 
-                for (sample in 0 until WAVEFORM_SAMPLE_COUNT) {
-                    val progress = (sample + 0.5f) / WAVEFORM_SAMPLE_COUNT
+                for (sample in 0 until sampleCount) {
+                    val progress = (sample + 0.5f) / sampleCount
                     val depth = voiceSearchRibbonDepth(progress, strand, phaseValue)
                     val depthBucket = (
                         (depth + 1f) * 0.5f * WAVEFORM_DEPTH_BUCKET_COUNT
@@ -337,12 +344,17 @@ internal fun VoiceSearchWaveform(
             }
 
             // A denser deterministic veil follows the full beam, with varied depth rows.
-            for (particle in 0 until WAVEFORM_PARTICLE_COUNT) {
-                val xRatio = particleXPositions[particle]
-                val strand = particleStrands[particle]
-                val sample = particleSamples[particle]
-                val envelope = particleEnvelopes[particle]
-                val row = particleRows[particle]
+            for (particle in 0 until presentation.particleCount) {
+                // Select evenly across the cached full-density veil so compact mode remains airy
+                // instead of stacking all 137 particles into a narrow capsule.
+                val sourceParticle = (
+                    particle * WAVEFORM_PARTICLE_COUNT / presentation.particleCount
+                ).coerceIn(0, WAVEFORM_PARTICLE_COUNT - 1)
+                val xRatio = particleXPositions[sourceParticle]
+                val strand = particleStrands[sourceParticle]
+                val sample = (xRatio * sampleCount).toInt().coerceIn(0, sampleCount)
+                val envelope = particleEnvelopes[sourceParticle]
+                val row = particleRows[sourceParticle]
                 val ripple = sin(phaseValue * 2f + particle * 2.31f)
                 val y = centers[strand][sample] * size.height +
                     row * (0.006f + strength * 0.017f) * size.height * envelope +

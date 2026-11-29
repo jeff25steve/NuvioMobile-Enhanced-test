@@ -6,7 +6,45 @@ import kotlin.math.floor
 import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.pow
+import kotlin.math.roundToInt
 import kotlin.math.sin
+
+internal const val VOICE_SEARCH_WAVEFORM_MIN_SAMPLE_COUNT = 32
+internal const val VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT = 96
+internal const val VOICE_SEARCH_WAVEFORM_COMPACT_FRAME_INTERVAL_NANOS = 33_333_333L
+internal const val VOICE_SEARCH_WAVEFORM_EXPANDED_FRAME_INTERVAL_NANOS = 16_666_667L
+
+internal data class VoiceSearchWaveformPresentation(
+    val scale: Float,
+    val sampleCount: Int,
+    val particleCount: Int,
+    val frameIntervalNanos: Long,
+)
+
+/**
+ * Presentation scale comes from the navigation pill's current measured geometry. Smaller pills
+ * use fewer path segments and a lower frame target; expanded pills use the full 96-segment detail.
+ */
+internal fun voiceSearchWaveformPresentation(
+    scale: Float,
+    isExpanded: Boolean = scale >= 0.85f,
+): VoiceSearchWaveformPresentation {
+    val safeScale = if (scale.isFinite()) scale.coerceIn(1f / 3f, 1f) else 1f / 3f
+    val sampleCount = (VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT * safeScale)
+        .roundToInt()
+        .coerceIn(VOICE_SEARCH_WAVEFORM_MIN_SAMPLE_COUNT, VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT)
+    val particleCount = (137f * safeScale).roundToInt().coerceIn(36, 137)
+    return VoiceSearchWaveformPresentation(
+        scale = safeScale,
+        sampleCount = sampleCount,
+        particleCount = particleCount,
+        frameIntervalNanos = if (isExpanded) {
+            VOICE_SEARCH_WAVEFORM_EXPANDED_FRAME_INTERVAL_NANOS
+        } else {
+            VOICE_SEARCH_WAVEFORM_COMPACT_FRAME_INTERVAL_NANOS
+        },
+    )
+}
 
 /** Matches the native iOS exponential amplitude follower (50 ms attack, 185 ms release). */
 internal fun smoothVoiceSearchAudioLevel(
@@ -85,11 +123,18 @@ internal fun voiceSearchRibbonEnvelope(progress: Float, phase: Float): Float {
 internal fun fillVoiceSearchRibbonEnvelopeSamples(
     phase: Float,
     envelopeSamples: FloatArray,
+    sampleCount: Int = (envelopeSamples.size - 1).coerceAtLeast(1),
 ) {
-    val denominator = (envelopeSamples.size - 1).coerceAtLeast(1).toFloat()
-    for (sample in envelopeSamples.indices) {
+    if (envelopeSamples.isEmpty()) return
+    val maximumSegments = (envelopeSamples.size - 1).coerceAtLeast(0)
+    if (maximumSegments == 0) {
+        envelopeSamples[0] = voiceSearchRibbonEnvelope(0f, phase)
+        return
+    }
+    val activeSegments = sampleCount.coerceIn(1, maximumSegments)
+    for (sample in 0..activeSegments) {
         envelopeSamples[sample] = voiceSearchRibbonEnvelope(
-            progress = sample.toFloat() / denominator,
+            progress = sample.toFloat() / activeSegments,
             phase = phase,
         )
     }
@@ -161,14 +206,22 @@ internal fun fillVoiceSearchRibbonSamples(
     envelopeSamples: FloatArray,
     centerSamples: FloatArray,
     halfWidthSamples: FloatArray,
+    sampleCount: Int = (minOf(centerSamples.size, halfWidthSamples.size, envelopeSamples.size) - 1)
+        .coerceAtLeast(1),
 ): Float {
     val strength = inputStrength.coerceIn(0f, 1f)
     val strandValue = strand.toFloat()
-    val sampleCount = minOf(centerSamples.size, halfWidthSamples.size, envelopeSamples.size)
-    val denominator = (sampleCount - 1).coerceAtLeast(1).toFloat()
+    val pointCapacity = minOf(centerSamples.size, halfWidthSamples.size, envelopeSamples.size)
+    if (pointCapacity == 0) return voiceSearchRibbonDepth(0.5f, strand, phase)
+    if (pointCapacity == 1) {
+        centerSamples[0] = 0.5f
+        halfWidthSamples[0] = 0f
+        return voiceSearchRibbonDepth(0.5f, strand, phase)
+    }
+    val activeSegments = sampleCount.coerceIn(1, pointCapacity - 1)
 
-    for (sample in 0 until sampleCount) {
-        val position = sample.toFloat() / denominator
+    for (sample in 0..activeSegments) {
+        val position = sample.toFloat() / activeSegments
         val envelope = envelopeSamples[sample]
         centerSamples[sample] = ribbonCenterY(
             strength = strength,

@@ -4,6 +4,8 @@ import UIKit
 import QuartzCore
 import ComposeApp
 
+private let voiceSearchWaveformMaximumSampleCount = 96
+
 @available(iOS 26.0, *)
 struct NuvioSegmentedTabBarItem {
     let title: String
@@ -83,7 +85,8 @@ struct NuvioSegmentedTabBar: UIViewRepresentable {
 @available(iOS 26.0, *)
 final class NuvioVoiceSearchWaveformView: UIView {
     private static let strandCount = 4
-    private static let sampleCount = 52
+    private static let minimumSampleCount = 32
+    private static let maximumSampleCount = voiceSearchWaveformMaximumSampleCount
     private static let particleCount = 137
     private static let depthBucketCount = 8
 
@@ -97,10 +100,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
         (CGFloat(($0 * 17) % 137) + 0.5) / 137
     }
     private static let particleStrands: [Int] = (0..<137).map { $0 % 4 }
-    private static let particleSamples: [Int] = (0..<137).map {
-        let xRatio = (CGFloat(($0 * 17) % 137) + 0.5) / 137
-        return min(52, Int(xRatio * 52))
-    }
     private static let particleRows: [CGFloat] = (0..<137).map {
         CGFloat(($0 % 7) - 3)
     }
@@ -123,22 +122,22 @@ final class NuvioVoiceSearchWaveformView: UIView {
     private let depthLowerEdges = (0..<32).map { _ in UIBezierPath() }
     private let depthCenterLines = (0..<32).map { _ in UIBezierPath() }
     private var ribbonCenters = Array(
-        repeating: [CGFloat](repeating: 0, count: 53),
+        repeating: [CGFloat](repeating: 0, count: voiceSearchWaveformMaximumSampleCount + 1),
         count: 4
     )
     private var ribbonHalfWidths = Array(
-        repeating: [CGFloat](repeating: 0, count: 53),
+        repeating: [CGFloat](repeating: 0, count: voiceSearchWaveformMaximumSampleCount + 1),
         count: 4
     )
     private var ribbonUpperPoints = Array(
-        repeating: [CGPoint](repeating: .zero, count: 53),
+        repeating: [CGPoint](repeating: .zero, count: voiceSearchWaveformMaximumSampleCount + 1),
         count: 4
     )
     private var ribbonLowerPoints = Array(
-        repeating: [CGPoint](repeating: .zero, count: 53),
+        repeating: [CGPoint](repeating: .zero, count: voiceSearchWaveformMaximumSampleCount + 1),
         count: 4
     )
-    private var ribbonEnvelopeSamples = [CGFloat](repeating: 0, count: 53)
+    private var ribbonEnvelopeSamples = [CGFloat](repeating: 0, count: voiceSearchWaveformMaximumSampleCount + 1)
     private var ribbonGradients: [CGGradient] = []
     private var particlePalette: [UIColor] = []
 
@@ -213,6 +212,23 @@ final class NuvioVoiceSearchWaveformView: UIView {
         updateAnimationState()
     }
 
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        updatePreferredFrameRate()
+    }
+
+    private func updatePreferredFrameRate() {
+        guard let displayLink else { return }
+        let scale = min(1.0, max(1.0 / 3.0, min(bounds.width / 96.0, bounds.height / 30.0)))
+        let preferredRate = scale >= 0.85 ? 60 : 30
+        // Best-effort preference: Core Animation may choose a lower rate for device/power state.
+        displayLink.preferredFrameRateRange = CAFrameRateRange(
+            minimum: 30,
+            maximum: 60,
+            preferred: Float(preferredRate)
+        )
+    }
+
     private func updateAnimationState() {
         guard isVoiceSearchActive, window != nil, !UIAccessibility.isReduceMotionEnabled else {
             displayLink?.invalidate()
@@ -226,9 +242,9 @@ final class NuvioVoiceSearchWaveformView: UIView {
 
         guard displayLink == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(advanceWaveform(_:)))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30)
         link.add(to: .main, forMode: .common)
         displayLink = link
+        updatePreferredFrameRate()
     }
 
     @objc private func reduceMotionPreferenceDidChange() {
@@ -353,10 +369,19 @@ final class NuvioVoiceSearchWaveformView: UIView {
         let phase = UIAccessibility.isReduceMotionEnabled ? 0 : animationPhase
         let accent = waveformTintColor.resolvedColor(with: traitCollection)
         let size = bounds.size
+        let sampleCount = min(
+            Self.maximumSampleCount,
+            max(Self.minimumSampleCount, Int(size.width.rounded()))
+        )
+        let geometryScale = min(
+            1.0,
+            max(1.0 / 3.0, min(size.width / 96.0, size.height / 30.0))
+        )
+        let sampleStep = size.width / CGFloat(sampleCount)
 
-        for sample in 0...Self.sampleCount {
+        for sample in 0...sampleCount {
             ribbonEnvelopeSamples[sample] = ribbonEnvelope(
-                progress: CGFloat(sample) / CGFloat(Self.sampleCount),
+                progress: CGFloat(sample) / CGFloat(sampleCount),
                 phase: phase
             )
         }
@@ -369,10 +394,10 @@ final class NuvioVoiceSearchWaveformView: UIView {
         }
 
         for strand in 0..<Self.strandCount {
-            for sample in 0...Self.sampleCount {
+            for sample in 0...sampleCount {
                 let point = ribbonPoint(
                     inputStrength: strength,
-                    progress: CGFloat(sample) / CGFloat(Self.sampleCount),
+                    progress: CGFloat(sample) / CGFloat(sampleCount),
                     strand: strand,
                     phase: phase,
                     envelope: ribbonEnvelopeSamples[sample]
@@ -381,8 +406,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 ribbonHalfWidths[strand][sample] = point.halfWidth
 
                 let previous = max(0, sample - 1)
-                let next = min(Self.sampleCount, sample + 1)
-                let sampleStep = size.width / CGFloat(Self.sampleCount)
+                let next = min(sampleCount, sample + 1)
                 let span = CGFloat(max(1, next - previous)) * sampleStep
                 let slope = (ribbonCenters[strand][next] - ribbonCenters[strand][previous]) *
                     size.height / span
@@ -400,8 +424,8 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 )
             }
 
-            for sample in 0..<Self.sampleCount {
-                let progress = (CGFloat(sample) + 0.5) / CGFloat(Self.sampleCount)
+            for sample in 0..<sampleCount {
+                let progress = (CGFloat(sample) + 0.5) / CGFloat(sampleCount)
                 let depth = sin(progress * .pi * 2.4 + phase + CGFloat(strand) * 2.1)
                 let bucket = min(
                     Self.depthBucketCount - 1,
@@ -412,7 +436,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 let upperEnd = ribbonUpperPoints[strand][sample + 1]
                 let lowerStart = ribbonLowerPoints[strand][sample]
                 let lowerEnd = ribbonLowerPoints[strand][sample + 1]
-                let sampleStep = size.width / CGFloat(Self.sampleCount)
                 let centerStart = CGPoint(
                     x: CGFloat(sample) * sampleStep,
                     y: ribbonCenters[strand][sample] * size.height
@@ -444,24 +467,24 @@ final class NuvioVoiceSearchWaveformView: UIView {
         context.setLineCap(.round)
         context.setShadow(
             offset: .zero,
-            blur: 1.8 / renderScale,
+            blur: (1.8 * geometryScale) / renderScale,
             color: UIColor.systemBlue.withAlphaComponent(0.42).cgColor
         )
         context.setStrokeColor(UIColor(red: 52.0 / 255.0, green: 142.0 / 255.0, blue: 1, alpha: 0.11 + strength * 0.07).cgColor)
-        context.setLineWidth(6.2 / renderScale)
+        context.setLineWidth((6.2 * geometryScale) / renderScale)
         context.beginPath()
         context.move(to: CGPoint(x: 0, y: centerY))
         context.addLine(to: CGPoint(x: bounds.width, y: centerY))
         context.strokePath()
         context.setShadow(offset: .zero, blur: 0, color: nil)
         context.setStrokeColor(UIColor(red: 52.0 / 255.0, green: 142.0 / 255.0, blue: 1, alpha: 0.28 + strength * 0.18).cgColor)
-        context.setLineWidth(2.1 / renderScale)
+        context.setLineWidth((2.1 * geometryScale) / renderScale)
         context.beginPath()
         context.move(to: CGPoint(x: 0, y: centerY))
         context.addLine(to: CGPoint(x: bounds.width, y: centerY))
         context.strokePath()
         context.setStrokeColor(UIColor.white.withAlphaComponent(0.24 + strength * 0.22).cgColor)
-        context.setLineWidth(0.62 / renderScale)
+        context.setLineWidth((0.62 * geometryScale) / renderScale)
         context.beginPath()
         context.move(to: CGPoint(x: bounds.width * 0.24, y: centerY))
         context.addLine(to: CGPoint(x: bounds.width * 0.76, y: centerY))
@@ -483,11 +506,11 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 context.setBlendMode(.screen)
                 context.setShadow(
                     offset: .zero,
-                    blur: 1.0 / renderScale,
+                    blur: (1.0 * geometryScale) / renderScale,
                     color: tint.withAlphaComponent(0.28).cgColor
                 )
                 context.setStrokeColor(tint.withAlphaComponent(0.075 + strength * 0.085).cgColor)
-                context.setLineWidth(5.2 / renderScale)
+                context.setLineWidth((5.2 * geometryScale) / renderScale)
                 context.addPath(surface)
                 context.strokePath()
                 context.restoreGState()
@@ -509,22 +532,22 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 context.setStrokeColor(
                     UIColor(red: 2.0 / 255.0, green: 9.0 / 255.0, blue: 29.0 / 255.0, alpha: 0.76 + strength * 0.16).cgColor
                 )
-                context.setLineWidth(1.05 / renderScale)
+                context.setLineWidth((1.05 * geometryScale) / renderScale)
                 context.addPath(lower)
                 context.strokePath()
                 context.setBlendMode(.screen)
                 context.setShadow(
                     offset: .zero,
-                    blur: 0.8 / renderScale,
+                    blur: (0.8 * geometryScale) / renderScale,
                     color: tint.withAlphaComponent(0.40).cgColor
                 )
                 context.setStrokeColor(UIColor.white.withAlphaComponent(0.36 + strength * 0.32).cgColor)
-                context.setLineWidth(1.08 / renderScale)
+                context.setLineWidth((1.08 * geometryScale) / renderScale)
                 context.addPath(upper)
                 context.strokePath()
                 context.setShadow(offset: .zero, blur: 0, color: nil)
                 context.setStrokeColor(tint.withAlphaComponent(0.30 + strength * 0.32).cgColor)
-                context.setLineWidth(0.58 / renderScale)
+                context.setLineWidth((0.58 * geometryScale) / renderScale)
                 context.addPath(center)
                 context.strokePath()
                 context.restoreGState()
@@ -533,19 +556,27 @@ final class NuvioVoiceSearchWaveformView: UIView {
 
         context.saveGState()
         context.setBlendMode(.screen)
-        for particle in 0..<Self.particleCount {
-            let xRatio = Self.particleXPositions[particle]
-            let strand = Self.particleStrands[particle]
-            let sample = Self.particleSamples[particle]
-            let envelope = Self.particleEnvelopes[particle]
-            let row = Self.particleRows[particle]
+        let activeParticleCount = min(
+            Self.particleCount,
+            max(36, Int((CGFloat(Self.particleCount) * geometryScale).rounded()))
+        )
+        for particle in 0..<activeParticleCount {
+            let sourceParticle = min(
+                Self.particleCount - 1,
+                Int(CGFloat(particle) * CGFloat(Self.particleCount) / CGFloat(activeParticleCount))
+            )
+            let xRatio = Self.particleXPositions[sourceParticle]
+            let strand = Self.particleStrands[sourceParticle]
+            let sample = min(sampleCount, Int(xRatio * CGFloat(sampleCount)))
+            let envelope = Self.particleEnvelopes[sourceParticle]
+            let row = Self.particleRows[sourceParticle]
             let ripple = sin(phase * 2 + CGFloat(particle) * 2.31)
             let y = ribbonCenters[strand][sample] * size.height +
                 row * (0.006 + strength * 0.017) * size.height * envelope +
                 ripple * (0.002 + strength * 0.007) * size.height * envelope
             let shimmer = min(1, max(0, 0.46 + 0.54 * ripple))
             let alpha = (0.025 + strength * 0.31) * envelope * shimmer
-            let radius = (0.42 + CGFloat(particle % 4) * 0.16) / renderScale
+            let radius = (0.42 + CGFloat(particle % 4) * 0.16) * geometryScale / renderScale
             let color = particlePalette[particle % particlePalette.count]
 
             context.setFillColor(color.cgColor)
@@ -562,7 +593,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 context.beginPath()
                 context.setStrokeColor(UIColor.white.cgColor)
                 context.setAlpha(alpha * 0.48)
-                context.setLineWidth(0.48 / renderScale)
+                context.setLineWidth((0.48 * geometryScale) / renderScale)
                 context.move(to: CGPoint(x: xRatio * size.width - radius * 1.8, y: y))
                 context.addLine(to: CGPoint(x: xRatio * size.width + radius * 1.8, y: y))
                 context.strokePath()
@@ -600,6 +631,7 @@ final class NuvioSegmentedTabBarView: UIView {
     private var controlWidthConstraint: NSLayoutConstraint!
     private var controlHeightConstraint: NSLayoutConstraint!
     private var voiceWaveformWidthConstraint: NSLayoutConstraint!
+    private var voiceWaveformHeightConstraint: NSLayoutConstraint!
     private lazy var collapsedTap = UITapGestureRecognizer(target: self, action: #selector(handleCollapsedTap))
     private lazy var voiceSearchTap = UITapGestureRecognizer(target: self, action: #selector(handleVoiceSearchTap))
     private lazy var collapsedLongPress: UILongPressGestureRecognizer = {
@@ -635,6 +667,7 @@ final class NuvioSegmentedTabBarView: UIView {
         controlWidthConstraint = segmentedControl.widthAnchor.constraint(equalToConstant: 296)
         controlHeightConstraint = segmentedControl.heightAnchor.constraint(equalToConstant: NuvioSegmentedTabBar.barHeight - 5)
         voiceWaveformWidthConstraint = voiceWaveform.widthAnchor.constraint(equalToConstant: 96)
+        voiceWaveformHeightConstraint = voiceWaveform.heightAnchor.constraint(equalToConstant: 30)
 
         let padding: CGFloat = 2
         NSLayoutConstraint.activate([
@@ -653,7 +686,7 @@ final class NuvioSegmentedTabBarView: UIView {
             voiceWaveform.centerXAnchor.constraint(equalTo: glassView.contentView.centerXAnchor),
             voiceWaveform.centerYAnchor.constraint(equalTo: glassView.contentView.centerYAnchor),
             voiceWaveformWidthConstraint,
-            voiceWaveform.heightAnchor.constraint(equalToConstant: 30),
+            voiceWaveformHeightConstraint,
         ])
 
         glassView.addGestureRecognizer(collapsedTap)
@@ -779,6 +812,7 @@ final class NuvioSegmentedTabBarView: UIView {
         controlHeightConstraint.constant = barHeight - 5
         let currentSurfaceWidth = isExpanded ? expanded.width : collapsedSize.width
         voiceWaveformWidthConstraint.constant = min(96, max(36, currentSurfaceWidth - 12))
+        voiceWaveformHeightConstraint.constant = voiceWaveformWidthConstraint.constant * (30.0 / 96.0)
         voiceSearchTap.isEnabled = isVoiceSearchActive
         segmentedControl.alpha = isVoiceSearchActive ? 0 : (isExpanded ? 1 : 0)
         collapsedIcon.alpha = isVoiceSearchActive ? 0 : (isExpanded ? 0 : 1)

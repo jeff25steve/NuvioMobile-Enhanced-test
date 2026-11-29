@@ -228,6 +228,14 @@ internal fun FloatingNavigationBar(
     val density = LocalDensity.current
     val trackHeight = if (inlineLabels) 48.dp + 4.dp * labelFraction
     else 48.dp + (if (compactSize) 8.dp else 16.dp) * labelFraction
+    // Normalize against this layout variant's expanded track height, then forward the
+    // existing label-visibility animation directly; Voice Search owns no duplicate nav state.
+    val expandedTrackHeight = when {
+        inlineLabels -> 52f
+        compactSize -> 56f
+        else -> 64f
+    }
+    val voiceWaveformPresentationScale = (trackHeight.value / expandedTrackHeight).coerceIn(0.70f, 1f)
     val horizontalPadding = 58.dp - 30.dp * labelFraction
     // Inline (tablet) pill: expanded fits icon + label per tab, compact shrinks to icon-only
     // slots instead of keeping most of the expanded width.
@@ -606,6 +614,8 @@ internal fun FloatingNavigationBar(
                                     level = voiceSearchLevel,
                                     onCancel = null,
                                     accessibilityDescription = voiceSearchAccessibilityDescription,
+                                    presentationScale = voiceWaveformPresentationScale,
+                                    navigationExpanded = labelFraction >= 0.5f,
                                     modifier = Modifier.align(Alignment.Center),
                                 )
                             }
