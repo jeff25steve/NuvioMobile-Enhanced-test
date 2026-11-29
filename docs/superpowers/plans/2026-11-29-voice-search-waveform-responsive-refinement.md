@@ -14,7 +14,7 @@
 
 - Keep the navigation pill's placement, outer dimensions, glass material, bounce, gestures and selected-tab behaviour unchanged.
 - Keep the voice-search toggle off by default and preserve local-only audio/transcript privacy.
-- Keep the 96 × 30 expanded waveform aspect ratio; compact waveform geometry must be bounded by the actual pill content bounds.
+- Keep the waveform at the full usable inner width of the pill with a maximum 30 dp/pt drawing height; compact presentation contracts it vertically without narrowing the beam.
 - Keep four ribbon strands, eight local depth buckets, three moving packets and a deterministic 137-particle source table (36–137 active points according to presentation size).
 - Keep 50 ms attack / 185 ms release smoothing and the actual microphone amplitude as the only audio-reactive input.
 - Add no visualisation dependency, no extra microphone session, no per-frame path allocation and no recorded audio history.
@@ -56,7 +56,7 @@
 
 **Interfaces:**
 - Pass `presentationScale = (trackHeight.value / expandedTrackHeight).coerceIn(0.70f, 1f)`, where expanded height is 52 dp for inline labels, 56 dp for compact-size layout and 64 dp for the standard bar. Pass `navigationExpanded = labelFraction >= 0.5f` from the existing animation.
-- Keep the root semantic surface at the expanded 96 × 30 dp target and scale only its Canvas child.
+- Keep the root semantic surface at the full measured track width and maximum 30 dp height; scale only the Canvas vertically in compact mode.
 
 - [ ] Pass the already animated navigation track-height ratio to the voice waveform call site; do not create a new expansion state.
 - [ ] Remove per-microphone-callback Compose collection/recomposition. Read the thread-safe latest `level.value` inside the existing frame-clock loop.
@@ -71,7 +71,7 @@
 
 **Interfaces:**
 - Add a waveform-height constraint alongside the existing `voiceWaveformWidthConstraint`.
-- Derive child waveform height from `width × 30 / 96`; keep the existing width selection and outer capsule constraints.
+- Use the full available inner capsule width (`currentSurfaceWidth - 12`) and cap the child waveform height at 30 pt; retain the existing outer capsule constraints.
 - Derive active segment count (32–96) and particle count (36–137) from the actual waveform UIView bounds.
 
 - [ ] Couple waveform width and height in `applyState()`, retaining the outer glass width/height/leading constraints unchanged.
