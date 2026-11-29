@@ -1,6 +1,6 @@
 # Secure Voice Search with Local-First Connected-Source Fallback
 
-**Status:** Approved architecture; design prepared for review  
+**Status:** Approved architecture; design revised against current Apple 2026 guidance for review  
 **Date:** 2026-11-29  
 **Target branch:** main-build-testing
 
@@ -203,18 +203,33 @@ The animation must feel like one continuous transformation of the existing float
 - Reverse the same transition to the ordinary navigation state. Never leave the bar expanded after cancellation.
 - On result selection, animate listening content out before navigating to standard details; avoid competing bar-collapse and detail-push animations.
 
-### Apple motion and accessibility principles
+### Current Apple design direction (2026 guidance)
 
-- Follow Apple's Human Interface Guidelines and WWDC25 Liquid Glass direction: maintain continuity, use motion to communicate spatial relationships, keep effects purposeful/responsive and avoid gratuitous movement.
-- Respect iOS Reduce Motion and Android system animation preferences. With reduced motion, use a short opacity/scale crossfade or immediate state change while keeping glass stable; disable elastic bounce and decorative idle motion.
-- Maintain contrast and hit targets throughout. Pair waveform with accessible state text/semantics; motion alone must not convey listening, errors or completion.
-- Keep VoiceOver/TalkBack focus stable and announce concise states such as “Listening”, “Searching” and “Choose a match”. Hide decorative waveform bars from accessibility traversal.
+This custom interaction must fit Apple's current design system without pretending that Apple specifies a Siri waveform inside a navigation bar.
 
-Apple references:
-- [HIG — Motion](https://developer.apple.com/design/human-interface-guidelines/motion)
-- [HIG — Materials](https://developer.apple.com/design/human-interface-guidelines/materials)
-- [WWDC25 — Meet Liquid Glass](https://developer.apple.com/videos/play/wwdc2025/219/)
-- [WWDC25 — Build a UIKit app with the new design](https://developer.apple.com/videos/play/wwdc2025/284/)
+- Treat the interface as two distinct layers: a functional navigation/action layer above the content layer. Keep the voice surface within the existing navigation layer; do not add glass treatments to unrelated content surfaces. Apple's WWDC26 design session stresses that custom components deserve refinement where they have the greatest impact, while standard components and their native transitions should be preferred where they fit.
+- Preserve the existing Search entry point and its role in the app's single, clearly identifiable search location. Apple's June 8, 2026 search guidance recognises search as a tab, including standard and button appearances, and says placement should reflect the app's content and navigation. The voice gesture supplements normal Search; it must not replace tap-to-search or make search discoverability depend on a hidden gesture.
+- Make long-press discoverable through concise supporting text or a first-use hint, and retain an ordinary tap path. Apple’s current Gestures guidance says custom gestures should be discoverable, straightforward, distinct and supplementary rather than the only way to perform an important action.
+- Keep the existing floating glass pill stable as the navigation layer. Do not stack another glass surface or add decorative glass inside the content layer. Respect the system's Liquid Glass appearance/tint preferences and accessibility adaptations; do not hard-code one glass tint, opacity or edge treatment that assumes every system appearance.
+- Reuse the established JellyMotion navigation bounce, but refine it to be short, precise and causally tied to the long-press. The bounce should communicate the control changing state, not act as decoration. Keep it interruptible; cancellation must not wait for the animation to finish. Avoid a perpetual bounce or attention-seeking pulse.
+- The waveform remains a custom Nuvio voice indicator, not an imitation of Apple's branded Siri artwork. Use the audio envelope to produce restrained, legible movement that is clearly tied to live input. Avoid sustained idle oscillation. Listening, processing, failure and completion must also be communicated with text/semantics, not animation alone.
+- Keep the bar's geometry and placement stable during the transformation. The tab content and selected lens may transition out within the pill, but the pill itself must not disappear, flash, resize the content viewport or create a second floating control. The transition should preserve spatial continuity between Search and listening.
+- Respect Reduce Motion and platform animation/accessibility preferences. Reduced-motion mode removes elastic bounce and decorative waveform movement, using a short state change or restrained crossfade while keeping the listening state clear. Also validate increased contrast, reduced transparency and alternate Liquid Glass appearances.
+- Keep VoiceOver/TalkBack focus stable. Announce “Listening”, “Searching” and “Choose a match”; expose an explicit cancel/stop action to assistive technologies. Decorative waveform elements remain excluded from traversal.
+- Test the interaction on real devices against varied backgrounds and system appearance/accessibility settings. Verify legibility, no overlapping controls, no dropped frames and that animation remains responsive to touch.
+
+Apple references (current sources reviewed 2026-11-29):
+- [Apple Design — What's new](https://developer.apple.com/design/whats-new/) — records 2026 updates to Search, design principles, Liquid Glass, motion and related guidance.
+- [HIG — Searching](https://developer.apple.com/design/human-interface-guidelines/searching) — updated June 8, 2026.
+- [HIG — Search fields](https://developer.apple.com/design/human-interface-guidelines/search-fields) — updated June 8, 2026.
+- [HIG — Gestures](https://developer.apple.com/design/human-interface-guidelines/gestures).
+- [HIG — Tab bars](https://developer.apple.com/design/human-interface-guidelines/tab-bars) — updated June 8, 2026.
+- [HIG — Motion](https://developer.apple.com/design/human-interface-guidelines/motion).
+- [HIG — Design principles](https://developer.apple.com/design/human-interface-guidelines/design-principles) — reintroduced June 8, 2026.
+- [Adopting Liquid Glass](https://developer.apple.com/documentation/technologyoverviews/adopting-liquid-glass).
+- [WWDC26 — Design intuitive search experiences](https://developer.apple.com/videos/play/wwdc2026/292/).
+- [WWDC26 — Communicate your brand identity on iOS](https://developer.apple.com/videos/play/wwdc2026/251/).
+- [WWDC26 — What's new in SwiftUI](https://developer.apple.com/videos/play/wwdc2026/269/).
 
 ## 12. Performance budget
 
