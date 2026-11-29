@@ -34,6 +34,7 @@ enum class VoiceSearchPlatformError {
     PermissionDenied,
     OnDeviceUnavailable,
     LanguageUnavailable,
+    LanguageDownloadScheduled,
     NoSpeech,
     RecognizerBusy,
     Interrupted,
@@ -359,6 +360,8 @@ object VoiceSearchCoordinator {
                 "On-device speech recognition isn't available on this device. No online fallback was used."
             VoiceSearchPlatformError.LanguageUnavailable ->
                 "The offline speech language pack isn't available. Install it in device language settings."
+            VoiceSearchPlatformError.LanguageDownloadScheduled ->
+                "The offline speech language pack download has been scheduled. Try Voice search again after it finishes."
             VoiceSearchPlatformError.NoSpeech ->
                 "No title was heard. Press and hold Search to try again."
             VoiceSearchPlatformError.RecognizerBusy ->
