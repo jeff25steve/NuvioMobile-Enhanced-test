@@ -245,7 +245,7 @@ internal fun MainTabsDestination(
                         glassStyle = navBarGlass,
                         defaultIconColorOverride = navBarDefaultIconColorOverride,
                         voiceSearchActive = voiceSearchUiState.isSessionActive,
-                        voiceSearchLevel = currentVoiceSearchLevel,
+                        voiceSearchLevel = voiceSearchLevel,
                     )
                 }
             }
