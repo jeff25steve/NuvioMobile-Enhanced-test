@@ -1,8 +1,446 @@
 import AVKit
+import AVFoundation
 import Combine
+import Speech
 import SwiftUI
 import UIKit
 import ComposeApp
+
+
+@MainActor
+final class NuvioOfflineVoiceSearchEngine: ObservableObject {
+    static let shared = NuvioOfflineVoiceSearchEngine()
+
+    @Published private(set) var isListening = false
+    @Published private(set) var audioLevel: CGFloat = 0
+
+    private var engine: AVAudioEngine?
+    private var legacyRecognizer: SFSpeechRecognizer?
+    private var legacyRequest: SFSpeechAudioBufferRecognitionRequest?
+    private var legacyTask: SFSpeechRecognitionTask?
+    private var finishAnalyzerInput: (() -> Void)?
+    private var cancelAnalyzer: (() -> Void)?
+    private var analysisTask: Task<Void, Never>?
+    private var resultsTask: Task<Void, Never>?
+    private var silenceTask: Task<Void, Never>?
+    private var initialTimeoutTask: Task<Void, Never>?
+    private var interruptionObserver: NSObjectProtocol?
+    private var sessionID = 0
+    private var hasHeardSpeech = false
+    private var legacyTranscript = ""
+    private var finalizedSegments: [String] = []
+    private var captureClosed = false
+    private var previousAudioCategory: AVAudioSession.Category?
+    private var previousAudioMode: AVAudioSession.Mode?
+    private var previousAudioOptions: AVAudioSession.CategoryOptions?
+
+    private override init() {
+        super.init()
+    }
+
+    func start() {
+        guard !isListening else { return }
+        sessionID += 1
+        let requestID = sessionID
+        isListening = true
+        audioLevel = 0
+        hasHeardSpeech = false
+        legacyTranscript = ""
+        finalizedSegments = []
+        captureClosed = false
+
+        Task { [weak self] in
+            guard let self else { return }
+            let microphoneAllowed = await self.requestMicrophoneAccess()
+            guard self.sessionID == requestID, self.isListening else { return }
+            guard microphoneAllowed else {
+                self.finishWithError("Allow microphone access in Settings to use Voice search.")
+                return
+            }
+
+            let speechAllowed = await self.requestSpeechRecognitionAccess()
+            guard self.sessionID == requestID, self.isListening else { return }
+            guard speechAllowed else {
+                self.finishWithError("Allow speech recognition in Settings to use Voice search.")
+                return
+            }
+
+            do {
+                try self.configureAudioSession()
+                self.installInterruptionObserver(for: requestID)
+                if #available(iOS 26.0, *) {
+                    try await self.startSpeechAnalyzer(requestID: requestID)
+                } else {
+                    try self.startLegacyOnDeviceRecognizer(requestID: requestID)
+                }
+            } catch {
+                guard self.sessionID == requestID, self.isListening else { return }
+                self.finishWithError("Offline speech recognition couldn't start. No online fallback was used.")
+            }
+        }
+    }
+
+    func stop() {
+        sessionID += 1
+        isListening = false
+        audioLevel = 0
+        silenceTask?.cancel()
+        initialTimeoutTask?.cancel()
+        silenceTask = nil
+        initialTimeoutTask = nil
+        closeAudioCapture()
+        analysisTask?.cancel()
+        resultsTask?.cancel()
+        analysisTask = nil
+        resultsTask = nil
+        legacyTask?.cancel()
+        legacyTask = nil
+        legacyRequest = nil
+        legacyRecognizer = nil
+        finishAnalyzerInput = nil
+        cancelAnalyzer?()
+        cancelAnalyzer = nil
+        removeInterruptionObserver()
+        deactivateAudioSession()
+    }
+
+    private func requestMicrophoneAccess() async -> Bool {
+        let session = AVAudioSession.sharedInstance()
+        switch session.recordPermission {
+        case .granted:
+            return true
+        case .denied:
+            return false
+        case .undetermined:
+            return await withCheckedContinuation { continuation in
+                session.requestRecordPermission { granted in
+                    continuation.resume(returning: granted)
+                }
+            }
+        @unknown default:
+            return false
+        }
+    }
+
+    private func requestSpeechRecognitionAccess() async -> Bool {
+        switch SFSpeechRecognizer.authorizationStatus() {
+        case .authorized:
+            return true
+        case .denied, .restricted:
+            return false
+        case .notDetermined:
+            return await withCheckedContinuation { continuation in
+                SFSpeechRecognizer.requestAuthorization { status in
+                    continuation.resume(returning: status == .authorized)
+                }
+            }
+        @unknown default:
+            return false
+        }
+    }
+
+    private func configureAudioSession() throws {
+        let session = AVAudioSession.sharedInstance()
+        previousAudioCategory = session.category
+        previousAudioMode = session.mode
+        previousAudioOptions = session.categoryOptions
+        // Mix with existing playback rather than interrupting the app's active player.
+        try session.setCategory(
+            .playAndRecord,
+            mode: .measurement,
+            options: [.mixWithOthers, .defaultToSpeaker]
+        )
+        try session.setActive(true)
+    }
+
+    private func startInitialSpeechTimeout(requestID: Int) {
+        initialTimeoutTask?.cancel()
+        initialTimeoutTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 9_000_000_000)
+            guard !Task.isCancelled, let self, self.sessionID == requestID, self.isListening,
+                  !self.hasHeardSpeech else { return }
+            self.finishWithError("No title was heard. Press and hold Search to try again.")
+        }
+    }
+
+    @available(iOS 26.0, *)
+    private func startSpeechAnalyzer(requestID: Int) async throws {
+        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current) else {
+            throw VoiceSearchEngineError.unsupportedLocale
+        }
+        let transcriber = SpeechTranscriber(locale: locale, preset: .transcription)
+
+        // This installs only Apple's incoming on-device language assets. Microphone audio and
+        // transcripts are never uploaded by this app.
+        if let installRequest = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            try await installRequest.downloadAndInstall()
+        }
+        guard sessionID == requestID, isListening else { return }
+
+        let audioFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+        let analyzer = SpeechAnalyzer(modules: [transcriber])
+        let converter = AnalyzerInputConverter(analyzerFormat: audioFormat)
+        let (inputSequence, inputBuilder) = AsyncStream.makeStream(of: AnalyzerInput.self)
+
+        self.cancelAnalyzer = {
+            try? analyzer.cancelAndFinishNow()
+        }
+        self.finishAnalyzerInput = {
+            do {
+                for input in try converter.flush() {
+                    inputBuilder.yield(input)
+                }
+            } catch {
+                // Any incomplete trailing buffer is discarded locally.
+            }
+            inputBuilder.finish()
+        }
+
+        resultsTask = Task { [weak self] in
+            var segments: [String] = []
+            do {
+                for try await result in transcriber.results {
+                    guard let self, self.sessionID == requestID, self.isListening else { return }
+                    if result.isFinal {
+                        let text = String(result.text.characters)
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        if !text.isEmpty {
+                            segments.append(text)
+                        }
+                    }
+                }
+                guard let self, self.sessionID == requestID, self.isListening else { return }
+                self.finishWithTranscript(segments.joined(separator: " "))
+            } catch {
+                guard let self, self.sessionID == requestID, self.isListening else { return }
+                self.finishWithError("Offline speech recognition couldn't finish. Try again.")
+            }
+        }
+
+        let audioEngine = AVAudioEngine()
+        self.engine = audioEngine
+        let inputNode = audioEngine.inputNode
+        let recordingFormat = inputNode.outputFormat(forBus: 0)
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
+            let level = Self.normalizedAudioLevel(buffer)
+            do {
+                let converted = try converter.convert(buffer, at: nil)
+                for input in converted {
+                    inputBuilder.yield(input)
+                }
+            } catch {
+                Task { @MainActor [weak self] in
+                    guard let self, self.sessionID == requestID, self.isListening else { return }
+                    self.finishWithError("The offline speech audio format isn't available on this device.")
+                }
+            }
+            Task { @MainActor [weak self] in
+                self?.receiveAudioLevel(level, requestID: requestID)
+            }
+        }
+        audioEngine.prepare()
+        try audioEngine.start()
+        startInitialSpeechTimeout(requestID: requestID)
+
+        analysisTask = Task { [weak self] in
+            do {
+                let lastSampleTime = try await analyzer.analyzeSequence(inputSequence)
+                if let lastSampleTime {
+                    try await analyzer.finalizeAndFinish(through: lastSampleTime)
+                } else {
+                    try analyzer.cancelAndFinishNow()
+                }
+            } catch {
+                guard let self, self.sessionID == requestID, self.isListening else { return }
+                self.finishWithError("Offline speech recognition couldn't finish. Try again.")
+            }
+        }
+    }
+
+    private func startLegacyOnDeviceRecognizer(requestID: Int) throws {
+        guard let recognizer = SFSpeechRecognizer(locale: Locale.current),
+              recognizer.supportsOnDeviceRecognition else {
+            throw VoiceSearchEngineError.onDeviceRecognitionUnavailable
+        }
+
+        let request = SFSpeechAudioBufferRecognitionRequest()
+        request.requiresOnDeviceRecognition = true
+        request.shouldReportPartialResults = true
+        request.taskHint = .search
+        legacyRecognizer = recognizer
+        legacyRequest = request
+
+        legacyTask = recognizer.recognitionTask(with: request) { [weak self] result, error in
+            Task { @MainActor [weak self] in
+                guard let self, self.sessionID == requestID, self.isListening else { return }
+                if let result {
+                    self.legacyTranscript = result.bestTranscription.formattedString
+                    if result.isFinal {
+                        self.finishWithTranscript(self.legacyTranscript)
+                        return
+                    }
+                }
+                if error != nil {
+                    let partial = self.legacyTranscript
+                    if !partial.isEmpty {
+                        self.finishWithTranscript(partial)
+                    } else {
+                        self.finishWithError("Offline speech recognition couldn't finish. Try again.")
+                    }
+                }
+            }
+        }
+
+        let audioEngine = AVAudioEngine()
+        self.engine = audioEngine
+        let inputNode = audioEngine.inputNode
+        let recordingFormat = inputNode.outputFormat(forBus: 0)
+        inputNode.installTap(onBus: 0, bufferSize: 1024, format: recordingFormat) { [weak self] buffer, _ in
+            request.append(buffer)
+            let level = Self.normalizedAudioLevel(buffer)
+            Task { @MainActor [weak self] in
+                self?.receiveAudioLevel(level, requestID: requestID)
+            }
+        }
+        audioEngine.prepare()
+        try audioEngine.start()
+        startInitialSpeechTimeout(requestID: requestID)
+    }
+
+    private func receiveAudioLevel(_ level: Float, requestID: Int) {
+        guard sessionID == requestID, isListening, !captureClosed else { return }
+        audioLevel = CGFloat(level)
+        VoiceSearchCoordinator.shared.receivePlatformLevel(level: level)
+        if level > 0.035 {
+            hasHeardSpeech = true
+            initialTimeoutTask?.cancel()
+            silenceTask?.cancel()
+            silenceTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 1_350_000_000)
+                guard !Task.isCancelled, let self, self.sessionID == requestID,
+                      self.isListening, self.hasHeardSpeech else { return }
+                self.finishCaptureAfterSpeech(requestID: requestID)
+            }
+        }
+    }
+
+    private func finishCaptureAfterSpeech(requestID: Int) {
+        guard sessionID == requestID, isListening, !captureClosed else { return }
+        closeAudioCapture()
+        audioLevel = 0
+
+        if legacyRequest != nil {
+            // End the single on-device input stream, allowing SFSpeechRecognizer to emit its
+            // final result. If it only delivered a partial result, use that local transcript.
+            Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard let self, self.sessionID == requestID, self.isListening else { return }
+                if !self.legacyTranscript.isEmpty {
+                    self.finishWithTranscript(self.legacyTranscript)
+                } else {
+                    self.finishWithError("No title was heard. Press and hold Search to try again.")
+                }
+            }
+        }
+    }
+
+    private func closeAudioCapture() {
+        guard !captureClosed else { return }
+        captureClosed = true
+        let activeEngine = engine
+        activeEngine?.inputNode.removeTap(onBus: 0)
+        activeEngine?.stop()
+        engine = nil
+
+        if let finishAnalyzerInput {
+            self.finishAnalyzerInput = nil
+            finishAnalyzerInput()
+        } else {
+            legacyRequest?.endAudio()
+        }
+    }
+
+    private func finishWithTranscript(_ transcript: String) {
+        guard isListening else { return }
+        let finalText = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+        stop()
+        if finalText.isEmpty {
+            VoiceSearchCoordinator.shared.receivePlatformError(
+                message: "No title was heard. Press and hold Search to try again."
+            )
+        } else {
+            VoiceSearchCoordinator.shared.receivePlatformTranscript(spokenTitle: finalText)
+        }
+    }
+
+    private func finishWithError(_ message: String) {
+        guard isListening else { return }
+        stop()
+        VoiceSearchCoordinator.shared.receivePlatformError(message: message)
+    }
+
+    private func installInterruptionObserver(for requestID: Int) {
+        removeInterruptionObserver()
+        interruptionObserver = NotificationCenter.default.addObserver(
+            forName: AVAudioSession.interruptionNotification,
+            object: AVAudioSession.sharedInstance(),
+            queue: .main
+        ) { [weak self] notification in
+            guard
+                let rawValue = notification.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
+                AVAudioSession.InterruptionType(rawValue: rawValue) == .began
+            else { return }
+            Task { @MainActor [weak self] in
+                guard let self, self.sessionID == requestID, self.isListening else { return }
+                self.finishWithError("Audio input was interrupted. Press and hold Search to try again.")
+            }
+        }
+    }
+
+    private func removeInterruptionObserver() {
+        if let interruptionObserver {
+            NotificationCenter.default.removeObserver(interruptionObserver)
+        }
+        interruptionObserver = nil
+    }
+
+    private func deactivateAudioSession() {
+        let session = AVAudioSession.sharedInstance()
+        if let category = previousAudioCategory,
+           let mode = previousAudioMode,
+           let options = previousAudioOptions {
+            try? session.setCategory(category, mode: mode, options: options)
+        }
+        previousAudioCategory = nil
+        previousAudioMode = nil
+        previousAudioOptions = nil
+        // Do not deactivate the session: Nuvio may still be playing media in the mini-player.
+    }
+
+    private static func normalizedAudioLevel(_ buffer: AVAudioPCMBuffer) -> Float {
+        guard let channel = buffer.floatChannelData?.pointee else { return 0 }
+        let frameCount = Int(buffer.frameLength)
+        guard frameCount > 0 else { return 0 }
+        let stride = 4
+        var squareSum = 0.0
+        var samples = 0
+        var index = 0
+        while index < frameCount {
+            let sample = Double(channel[index])
+            squareSum += sample * sample
+            samples += 1
+            index += stride
+        }
+        guard samples > 0 else { return 0 }
+        let rms = sqrt(squareSum / Double(samples))
+        return Float(min(1, max(0, rms * 7.5)))
+    }
+}
+
+private enum VoiceSearchEngineError: Error {
+    case unsupportedLocale
+    case onDeviceRecognitionUnavailable
+}
 
 private let nuvioBackgroundColor = UIColor(
     red: 0.051,
@@ -2096,6 +2534,25 @@ struct NativeNavContentView: View {
         ) { _ in
             appCoordinator.reloadLiveTvTabVisibility()
         }
+        .onReceive(
+            NotificationCenter.default.publisher(for: Notification.Name("NuvioVoiceSearchStart"))
+        ) { _ in
+            NuvioOfflineVoiceSearchEngine.shared.start()
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(for: Notification.Name("NuvioVoiceSearchStop"))
+        ) { _ in
+            NuvioOfflineVoiceSearchEngine.shared.stop()
+        }
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 48, coordinateSpace: .local)
+                .onEnded { value in
+                    guard NuvioOfflineVoiceSearchEngine.shared.isListening,
+                          value.startLocation.x <= 30,
+                          value.translation.width >= 70 else { return }
+                    VoiceSearchCoordinator.shared.cancel()
+                }
+        )
     }
 }
 
@@ -2146,6 +2603,8 @@ struct ContentView: View {
                 DispatchQueue.main.async {
                     NotificationCenter.default.post(name: playerSceneDidActivateNotification, object: nil)
                 }
+            } else if phase == .background {
+                VoiceSearchCoordinator.shared.cancel()
             }
         }
     }

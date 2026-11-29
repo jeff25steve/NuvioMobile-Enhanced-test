@@ -84,6 +84,15 @@ class SettingsSearchAnchorTest {
     }
 
     @Test
+    fun voiceSearchSettingsRowsAnchorToTheNavigationControlsGroup() {
+        listOf("voice-search", "voice-search-movies", "voice-search-tv-shows").forEach { key ->
+            val anchor = settingsSearchAnchor(SettingsPage.Layout, key, key, "")!!
+            assertEquals(SettingsPage.Layout, anchor.page)
+            assertEquals(3, anchor.sectionItemIndex)
+        }
+    }
+
+    @Test
     fun unknownDownloadsRowsRemainPageOnly() {
         assertNull(settingsSearchAnchor(SettingsPage.Downloads, "downloads-private-value", "Private value", ""))
     }

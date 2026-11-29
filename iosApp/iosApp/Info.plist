@@ -52,6 +52,10 @@
 	</array>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Use biometric authentication to unlock your primary Nuvio profile.</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Voice search uses your microphone to recognise a movie or TV show title on this device. Audio is not uploaded.</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Voice search uses on-device speech recognition to find movie and TV show titles. Your audio and transcript stay on this device.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Nuvio connects to media servers on your local network.</string>
 	<key>NSAppTransportSecurity</key>

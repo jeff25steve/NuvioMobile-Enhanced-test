@@ -3358,4 +3358,11 @@
     <string name="settings_homescreen_no_visible_rows_message">All catalog rows and collections are hidden. Open the hidden section below to restore them.</string>
     <string name="settings_appearance_skip_startup_animation">Skip startup logo animation</string>
     <string name="settings_appearance_skip_startup_animation_description">Skip the animated Nuvio logo when the app opens. Profile selection and loading still work as usual.</string>
+
+    <string name="settings_voice_search_title">Voice search</string>
+    <string name="settings_voice_search_description">Press and hold Search to find a movie or TV show by speaking. Speech is processed on this device.</string>
+    <string name="settings_voice_search_movies">Movies</string>
+    <string name="settings_voice_search_movies_description">Include movies in voice search.</string>
+    <string name="settings_voice_search_tv_shows">TV shows</string>
+    <string name="settings_voice_search_tv_shows_description">Include TV shows in voice search.</string>
 </resources>

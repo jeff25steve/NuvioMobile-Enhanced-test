@@ -55,6 +55,18 @@ internal class JellyMotion(initialIndex: Int, count: Int) {
     private var height = 64.0
     private var tabCount = count
     private val maxIndex get() = (tabCount - 1).coerceAtLeast(0)
+
+    private var longPressHandled = false
+
+    fun markLongPressHandled() {
+        longPressHandled = true
+    }
+
+    fun hasHandledLongPress(): Boolean = longPressHandled
+
+    fun clearHandledLongPress() {
+        longPressHandled = false
+    }
     private val tabWidth get() = ((width - 8) / tabCount.coerceAtLeast(1)).coerceAtLeast(0.0)
 
     var dragging = false

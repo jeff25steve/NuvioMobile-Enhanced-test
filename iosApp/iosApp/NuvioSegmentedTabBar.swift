@@ -31,6 +31,8 @@ struct NuvioSegmentedTabBar: UIViewRepresentable {
     let onReselect: (Int) -> Void
     let onLongPress: (Int) -> Void
     let onCollapsedTap: () -> Void
+    let voiceSearchActive: Bool
+    let voiceSearchLevel: CGFloat
 
     func makeUIView(context: Context) -> NuvioSegmentedTabBarView {
         let view = NuvioSegmentedTabBarView()
@@ -69,6 +71,64 @@ struct NuvioSegmentedTabBar: UIViewRepresentable {
             view.setCollapsedIcon(item.accentImage, tinted: item.tintsAccentImage, tint: accentColor)
         }
         view.setExpanded(isExpanded)
+        view.setVoiceSearch(active: voiceSearchActive, level: voiceSearchLevel)
+    }
+}
+
+ 
+@available(iOS 26.0, *)
+final class NuvioVoiceSearchWaveformView: UIView {
+    private let bars: [CALayer] = (0..<7).map { _ in
+        let bar = CALayer()
+        bar.backgroundColor = UIColor.white.cgColor
+        return bar
+    }
+
+    var audioLevel: CGFloat = 0 {
+        didSet { setNeedsLayout() }
+    }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isOpaque = false
+        isAccessibilityElement = true
+        accessibilityLabel = "Listening for a movie or TV show. Swipe back to cancel."
+        bars.forEach { bar in layer.addSublayer(bar) }
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let spacing: CGFloat = 7
+        let barWidth: CGFloat = 5
+        let totalWidth = barWidth * CGFloat(bars.count) + spacing * CGFloat(bars.count - 1)
+        let startX = (bounds.width - totalWidth) / 2
+        let pattern: [CGFloat] = [0.32, 0.56, 0.78, 1.0, 0.78, 0.56, 0.32]
+        let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        CATransaction.begin()
+        CATransaction.setAnimationDuration(reduceMotion ? 0 : 0.09)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
+        for (index, bar) in bars.enumerated() {
+            let height: CGFloat
+            if reduceMotion {
+                height = bounds.height * 0.42
+            } else {
+                let response = min(1, max(0, audioLevel * (0.55 + pattern[index] * 0.45)))
+                height = bounds.height * (0.12 + response * 0.78)
+            }
+            let x = startX + CGFloat(index) * (barWidth + spacing)
+            bar.frame = CGRect(
+                x: x,
+                y: (bounds.height - height) / 2,
+                width: barWidth,
+                height: height
+            )
+            bar.cornerRadius = barWidth / 2
+        }
+        CATransaction.commit()
     }
 }
 
@@ -86,6 +146,8 @@ final class NuvioSegmentedTabBarView: UIView {
 
     private let glassView: UIVisualEffectView
     private let collapsedIcon = UIImageView()
+    private let voiceWaveform = NuvioVoiceSearchWaveformView()
+    private var isVoiceSearchActive = false
     private var isExpanded = true
     private var isCompact = false
     private var hasLaidOut = false
@@ -117,6 +179,10 @@ final class NuvioSegmentedTabBarView: UIView {
         collapsedIcon.translatesAutoresizingMaskIntoConstraints = false
         collapsedIcon.contentMode = .scaleAspectFit
         collapsedIcon.alpha = 0
+        glassView.contentView.addSubview(voiceWaveform)
+        voiceWaveform.translatesAutoresizingMaskIntoConstraints = false
+        voiceWaveform.alpha = 0
+        voiceWaveform.isHidden = true
 
         leadingConstraint = glassView.leadingAnchor.constraint(equalTo: leadingAnchor, constant: Self.expandedInset)
         widthConstraint = glassView.widthAnchor.constraint(equalToConstant: 300)
@@ -138,6 +204,10 @@ final class NuvioSegmentedTabBarView: UIView {
             collapsedIcon.centerYAnchor.constraint(equalTo: glassView.contentView.centerYAnchor),
             collapsedIcon.widthAnchor.constraint(equalToConstant: 24),
             collapsedIcon.heightAnchor.constraint(equalToConstant: 24),
+            voiceWaveform.centerXAnchor.constraint(equalTo: glassView.contentView.centerXAnchor),
+            voiceWaveform.centerYAnchor.constraint(equalTo: glassView.contentView.centerYAnchor),
+            voiceWaveform.widthAnchor.constraint(equalToConstant: 104),
+            voiceWaveform.heightAnchor.constraint(equalToConstant: 28),
         ])
 
         glassView.addGestureRecognizer(collapsedTap)
@@ -169,6 +239,33 @@ final class NuvioSegmentedTabBarView: UIView {
         return ((bounds.width - width) / 2, width)
     }
 
+    func setVoiceSearch(active: Bool, level: CGFloat) {
+        voiceWaveform.audioLevel = level
+        guard active != isVoiceSearchActive else { return }
+        isVoiceSearchActive = active
+        guard hasLaidOut, window != nil else {
+            applyState()
+            return
+        }
+        if UIAccessibility.isReduceMotionEnabled {
+            UIView.performWithoutAnimation {
+                self.applyState()
+                self.layoutIfNeeded()
+            }
+            return
+        }
+        UIView.animate(
+            withDuration: 0.48,
+            delay: 0,
+            usingSpringWithDamping: 0.82,
+            initialSpringVelocity: 0,
+            options: [.beginFromCurrentState, .allowUserInteraction]
+        ) {
+            self.applyState()
+            self.layoutIfNeeded()
+        }
+    }
+
     func setExpanded(_ expanded: Bool) {
         guard expanded != isExpanded else { return }
         isExpanded = expanded
@@ -192,16 +289,20 @@ final class NuvioSegmentedTabBarView: UIView {
     private func applyState() {
         let expanded = expandedFrame
         let barHeight = NuvioSegmentedTabBar.height(compact: isCompact)
-        leadingConstraint.constant = isExpanded ? expanded.leading : 0
-        widthConstraint.constant = isExpanded ? expanded.width : collapsedSize.width
-        heightConstraint.constant = isExpanded ? barHeight : collapsedSize.height
+        let voiceWidth = min(max(bounds.width - 32, 128), 160)
+        let voiceLeading = (bounds.width - voiceWidth) / 2
+        leadingConstraint.constant = isVoiceSearchActive ? voiceLeading : (isExpanded ? expanded.leading : 0)
+        widthConstraint.constant = isVoiceSearchActive ? voiceWidth : (isExpanded ? expanded.width : collapsedSize.width)
+        heightConstraint.constant = isVoiceSearchActive ? collapsedSize.height : (isExpanded ? barHeight : collapsedSize.height)
         controlWidthConstraint.constant = expanded.width - 4
         controlHeightConstraint.constant = barHeight - 5
-        segmentedControl.alpha = isExpanded ? 1 : 0
-        collapsedIcon.alpha = isExpanded ? 0 : 1
-        segmentedControl.isUserInteractionEnabled = isExpanded
-        collapsedTap.isEnabled = !isExpanded
-        collapsedLongPress.isEnabled = !isExpanded
+        segmentedControl.alpha = isVoiceSearchActive ? 0 : (isExpanded ? 1 : 0)
+        collapsedIcon.alpha = isVoiceSearchActive ? 0 : (isExpanded ? 0 : 1)
+        voiceWaveform.alpha = isVoiceSearchActive ? 1 : 0
+        voiceWaveform.isHidden = !isVoiceSearchActive
+        segmentedControl.isUserInteractionEnabled = isExpanded && !isVoiceSearchActive
+        collapsedTap.isEnabled = !isExpanded && !isVoiceSearchActive
+        collapsedLongPress.isEnabled = !isExpanded && !isVoiceSearchActive
     }
 
     override func layoutSubviews() {

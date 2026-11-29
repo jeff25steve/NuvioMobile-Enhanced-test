@@ -60,6 +60,7 @@ struct NuvioTabBarMetrics: Equatable {
 struct NuvioGlassTabBar: View {
     @ObservedObject var appCoordinator: AppNavigationCoordinator
     @ObservedObject var iconStore: NativeTabIconStore
+    @ObservedObject private var voiceSearchEngine = NuvioOfflineVoiceSearchEngine.shared
     var expandedMetrics: NuvioTabBarMetrics? = nil
 
     @Namespace private var glassNamespace
@@ -168,8 +169,15 @@ struct NuvioGlassTabBar: View {
                 NativeTabBridgeKt.nativeTabSelect(tabName: tabs[index].rawValue)
             },
             onLongPress: { index in
-                guard tabs.indices.contains(index), tabs[index] == .settings, appCoordinator.isAppReady else { return }
-                appCoordinator.isProfileSwitcherPresented = true
+                guard tabs.indices.contains(index), appCoordinator.isAppReady else { return }
+                switch tabs[index] {
+                case .search:
+                    VoiceSearchCoordinator.shared.start()
+                case .settings:
+                    appCoordinator.isProfileSwitcherPresented = true
+                default:
+                    break
+                }
             },
             onCollapsedTap: {
                 if Self.tapHapticsEnabled {
@@ -177,7 +185,9 @@ struct NuvioGlassTabBar: View {
                     Self.tapFeedback.prepare()
                 }
                 appCoordinator.requestTabBarVisible(true)
-            }
+            },
+            voiceSearchActive: voiceSearchEngine.isListening,
+            voiceSearchLevel: voiceSearchEngine.audioLevel
         )
         .frame(height: NuvioSegmentedTabBar.height(compact: isCompactHeight))
     }

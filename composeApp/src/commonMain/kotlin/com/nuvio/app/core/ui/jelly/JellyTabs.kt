@@ -1,5 +1,6 @@
 package com.nuvio.app.core.ui.jelly
 
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,11 +22,13 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.TextStyle
@@ -33,6 +36,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -41,6 +46,7 @@ import com.nuvio.app.core.ui.accentBrush
 import com.nuvio.app.core.ui.gradientMask
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.themePalette
+import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.core.ui.visualNavIndex
 import org.jetbrains.compose.resources.painterResource
 import kotlin.math.abs
@@ -130,6 +136,7 @@ internal fun JellyTabTargets(
     defaultIconColorOverride: Color? = null,
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+    val hapticFeedback = LocalHapticFeedback.current
     Row(modifier.padding(horizontal = 4.dp).selectableGroup()) {
         items.forEachIndexed { index, item ->
             val visualIndex = visualNavIndex(index, items.size, isRtl)
@@ -138,8 +145,31 @@ internal fun JellyTabTargets(
                 motion.select(visualIndex)
                 item.onClick()
             }
+            val handleLongClick = {
+                val callback = item.onLongClick
+                if (callback != null) {
+                    motion.markLongPressHandled()
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+                    val selectedIndex = items.indexOfFirst { it.selected }
+                    motion.cancel(visualNavIndex(selectedIndex, items.size, isRtl))
+                    if (!systemReduceMotionEnabled) motion.bounce(-1f)
+                    callback()
+                }
+            }
             Box(
                 modifier = Modifier.weight(1f).fillMaxHeight()
+                    .then(
+                        if (item.onLongClick != null) {
+                            Modifier.pointerInput(item.onLongClick, motion) {
+                                detectDragGesturesAfterLongPress(
+                                    onDragStart = { handleLongClick() },
+                                    onDragEnd = { motion.clearHandledLongPress() },
+                                    onDragCancel = { motion.clearHandledLongPress() },
+                                    onDrag = { change, _ -> change.consume() },
+                                )
+                            }
+                        } else Modifier
+                    )
                     .selectable(
                         selected = item.selected,
                         role = Role.Tab,
@@ -152,6 +182,9 @@ internal fun JellyTabTargets(
                         selected = item.selected
                         contentDescription = item.label
                         onClick { onClick(); true }
+                        if (item.onLongClick != null) {
+                            onLongClick { handleLongClick(); true }
+                        }
                     },
                 contentAlignment = Alignment.Center,
             ) {

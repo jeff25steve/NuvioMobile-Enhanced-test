@@ -5,10 +5,14 @@ import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.details.MetaDetailsScreen
+import com.nuvio.app.features.details.LocalVoiceSearchDetailsScreen
+import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.voice.LocalVoiceSearchResultStore
 import com.nuvio.app.features.details.PersonDetailScreen
 import com.nuvio.app.features.details.TmdbEntityBrowseScreen
 import com.nuvio.app.features.home.MetaPreview
@@ -79,6 +83,18 @@ internal fun DetailsDestination(
     animatedVisibilityScope: AnimatedVisibilityScope,
 ) {
     val onBack = rememberGuardedPopBackStack(navController, route)
+    if (route.localOnly) {
+        val localMeta = remember(route.type, route.id, ProfileRepository.activeProfileId) {
+            LocalVoiceSearchResultStore.get(route.type, route.id)
+        }
+        LocalVoiceSearchDetailsScreen(
+            meta = localMeta,
+            fallbackTitle = route.title,
+            onBack = onBack,
+            modifier = Modifier.fillMaxSize(),
+        )
+        return
+    }
     val onOpenMeta = rememberOpenMeta(navController)
     val moreLikeThisTitle = stringResource(Res.string.details_more_like_this)
     val directorRole = stringResource(Res.string.person_role_director)

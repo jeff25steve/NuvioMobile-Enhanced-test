@@ -1,0 +1,60 @@
+package com.nuvio.app.features.settings
+
+import com.nuvio.app.features.profiles.ProfileRepository
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+data class VoiceSearchSettingsState(
+    val enabled: Boolean = false,
+    val moviesEnabled: Boolean = true,
+    val tvShowsEnabled: Boolean = true,
+)
+
+/**
+ * Voice-search permission preferences are stored locally and scoped to the active profile.
+ * They are intentionally excluded from profile settings sync.
+ */
+object VoiceSearchSettingsRepository {
+    private val _state = MutableStateFlow(VoiceSearchSettingsState())
+    val state: StateFlow<VoiceSearchSettingsState> = _state.asStateFlow()
+
+    private var loadedProfileId: Int? = null
+
+    fun ensureLoaded() {
+        val profileId = ProfileRepository.activeProfileId
+        if (loadedProfileId == profileId) return
+        loadedProfileId = profileId
+        _state.value = VoiceSearchSettingsState(
+            enabled = ThemeSettingsStorage.loadVoiceSearchEnabled() ?: false,
+            moviesEnabled = ThemeSettingsStorage.loadVoiceSearchMoviesEnabled() ?: true,
+            tvShowsEnabled = ThemeSettingsStorage.loadVoiceSearchTvShowsEnabled() ?: true,
+        )
+    }
+
+    fun onProfileChanged() {
+        loadedProfileId = null
+        ensureLoaded()
+    }
+
+    fun setEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (_state.value.enabled == enabled) return
+        _state.value = _state.value.copy(enabled = enabled)
+        ThemeSettingsStorage.saveVoiceSearchEnabled(enabled)
+    }
+
+    fun setMoviesEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (_state.value.moviesEnabled == enabled) return
+        _state.value = _state.value.copy(moviesEnabled = enabled)
+        ThemeSettingsStorage.saveVoiceSearchMoviesEnabled(enabled)
+    }
+
+    fun setTvShowsEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (_state.value.tvShowsEnabled == enabled) return
+        _state.value = _state.value.copy(tvShowsEnabled = enabled)
+        ThemeSettingsStorage.saveVoiceSearchTvShowsEnabled(enabled)
+    }
+}

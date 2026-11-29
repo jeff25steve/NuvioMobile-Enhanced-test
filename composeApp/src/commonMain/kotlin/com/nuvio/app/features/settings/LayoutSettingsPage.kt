@@ -57,6 +57,12 @@ import nuvio.composeapp.generated.resources.settings_content_discovery_meta_scre
 import nuvio.composeapp.generated.resources.settings_nav_bar_glow_off
 import nuvio.composeapp.generated.resources.settings_nav_bar_glow_on
 import nuvio.composeapp.generated.resources.settings_nav_bar_summary
+import nuvio.composeapp.generated.resources.settings_voice_search_title
+import nuvio.composeapp.generated.resources.settings_voice_search_description
+import nuvio.composeapp.generated.resources.settings_voice_search_movies
+import nuvio.composeapp.generated.resources.settings_voice_search_movies_description
+import nuvio.composeapp.generated.resources.settings_voice_search_tv_shows
+import nuvio.composeapp.generated.resources.settings_voice_search_tv_shows_description
 import org.jetbrains.compose.resources.stringResource
 
 internal fun LazyListScope.layoutSettingsContent(
@@ -170,6 +176,8 @@ internal fun LazyListScope.layoutSettingsContent(
         val navBarGlass by ThemeSettingsRepository.navBarGlass.collectAsStateWithLifecycle()
         val navBarDefaultIconColorEnabled by ThemeSettingsRepository.navBarDefaultIconColorEnabled.collectAsStateWithLifecycle()
         val navBarDefaultIconColor by ThemeSettingsRepository.navBarDefaultIconColor.collectAsStateWithLifecycle()
+        VoiceSearchSettingsRepository.ensureLoaded()
+        val voiceSearchSettings by VoiceSearchSettingsRepository.state.collectAsStateWithLifecycle()
         // Upstream pins tablets to COMPACT because there the bar is a top rail. This fork puts
         // the floating pill at the bottom on every size, so the chosen style still applies.
         val effectiveNavBarStyle = selectedNavBarStyle
@@ -208,6 +216,38 @@ internal fun LazyListScope.layoutSettingsContent(
                         onClick = { showNavBarStyleSheet = true },
                     )
                 }
+                if (liquidGlassNativeTabBarSupported || (!isIos && navBarStyleAvailable)) {
+                    SettingsGroupDivider(isTablet = isTablet)
+                }
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_voice_search_title),
+                    description = stringResource(Res.string.settings_voice_search_description),
+                    checked = voiceSearchSettings.enabled,
+                    isTablet = isTablet,
+                    searchAnchorKey = "voice-search",
+                    highlightedSearchAnchorKey = highlightedSearchAnchorKey,
+                    onCheckedChange = VoiceSearchSettingsRepository::setEnabled,
+                )
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_voice_search_movies),
+                    description = stringResource(Res.string.settings_voice_search_movies_description),
+                    checked = voiceSearchSettings.moviesEnabled,
+                    enabled = voiceSearchSettings.enabled,
+                    isTablet = isTablet,
+                    searchAnchorKey = "voice-search-movies",
+                    highlightedSearchAnchorKey = highlightedSearchAnchorKey,
+                    onCheckedChange = VoiceSearchSettingsRepository::setMoviesEnabled,
+                )
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_voice_search_tv_shows),
+                    description = stringResource(Res.string.settings_voice_search_tv_shows_description),
+                    checked = voiceSearchSettings.tvShowsEnabled,
+                    enabled = voiceSearchSettings.enabled,
+                    isTablet = isTablet,
+                    searchAnchorKey = "voice-search-tv-shows",
+                    highlightedSearchAnchorKey = highlightedSearchAnchorKey,
+                    onCheckedChange = VoiceSearchSettingsRepository::setTvShowsEnabled,
+                )
             }
         }
         if (showTabBarBehaviorSheet) {

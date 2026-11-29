@@ -2,6 +2,10 @@ package com.nuvio.app
 
 import androidx.compose.runtime.collectAsState
 import com.nuvio.app.core.ui.NativeTabBridge
+import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.features.voice.LocalVoiceSearchResult
+import com.nuvio.app.features.voice.VoiceSearchCoordinator
+import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +22,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -75,11 +82,42 @@ internal fun MainTabsDestination(
     state: AppTabState,
     actions: (isTabletLayout: Boolean) -> AppTabActions,
     onBack: () -> Unit,
+    onVoiceSearchResult: (LocalVoiceSearchResult) -> Unit,
     onTabSelected: (AppScreenTab) -> Unit,
     onProfileSelected: (NuvioProfile) -> Unit,
     onAddProfileRequested: () -> Unit,
 ) {
-    PlatformBackHandler(enabled = true, onBack = onBack)
+    VoiceSearchSettingsRepository.ensureLoaded()
+    val voiceSearchSettings by VoiceSearchSettingsRepository.state.collectAsStateWithLifecycle()
+    val voiceSearchUiState by VoiceSearchCoordinator.uiState.collectAsStateWithLifecycle()
+    val currentOnVoiceSearchResult by rememberUpdatedState(onVoiceSearchResult)
+    LaunchedEffect(Unit) {
+        VoiceSearchCoordinator.results.collect { result ->
+            currentOnVoiceSearchResult(result)
+        }
+    }
+    LaunchedEffect(voiceSearchUiState.statusMessage) {
+        voiceSearchUiState.statusMessage?.let { message ->
+            NuvioToastController.show(message)
+        }
+    }
+    PlatformBackHandler(
+        enabled = true,
+        onBack = {
+            if (voiceSearchUiState.isListening) {
+                VoiceSearchCoordinator.cancel()
+            } else {
+                onBack()
+            }
+        },
+    )
+    val onVoiceSearchLongPress: (() -> Unit)? = remember(voiceSearchSettings.enabled) {
+        if (voiceSearchSettings.enabled) {
+            { VoiceSearchCoordinator.start() }
+        } else {
+            null
+        }
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTabletLayout = useTabletFloatingTabBar || maxWidth >= 768.dp
@@ -116,6 +154,7 @@ internal fun MainTabsDestination(
             onAddProfileRequested = onAddProfileRequested,
             backdrop = navBarBackdrop,
             defaultIconColorOverride = navBarDefaultIconColorOverride,
+            onVoiceSearchRequested = onVoiceSearchLongPress,
         )
 
         Scaffold(
@@ -203,6 +242,8 @@ internal fun MainTabsDestination(
                         inlineLabels = isTabletLayout,
                         glassStyle = navBarGlass,
                         defaultIconColorOverride = navBarDefaultIconColorOverride,
+                        voiceSearchActive = voiceSearchUiState.isListening,
+                        voiceSearchLevel = voiceSearchUiState.audioLevel,
                     )
                 }
             }
@@ -225,6 +266,8 @@ private fun MainFloatingNavigationBar(
     inlineLabels: Boolean,
     glassStyle: LiquidGlassStyle,
     defaultIconColorOverride: Color?,
+    voiceSearchActive: Boolean = false,
+    voiceSearchLevel: Float = 0f,
 ) {
     val liquidGlassBarEffects by ThemeSettingsRepository.navBarLiquidGlassBarEffects.collectAsStateWithLifecycle()
     val liquidGlassSelectionEffects by ThemeSettingsRepository.navBarLiquidGlassSelectionEffects.collectAsStateWithLifecycle()
@@ -241,6 +284,8 @@ private fun MainFloatingNavigationBar(
         liquidGlassSelectionEffects = liquidGlassSelectionEffects,
         inlineLabels = inlineLabels,
         defaultIconColorOverride = defaultIconColorOverride,
+        voiceSearchActive = voiceSearchActive,
+        voiceSearchLevel = voiceSearchLevel,
     )
 }
 
@@ -253,6 +298,7 @@ internal fun mainFloatingNavigationItems(
     onAddProfileRequested: () -> Unit,
     backdrop: Backdrop?,
     defaultIconColorOverride: Color? = null,
+    onVoiceSearchRequested: (() -> Unit)? = null,
 ): List<FloatingNavigationItem> = buildList {
     add(
         FloatingNavigationItem(
@@ -268,6 +314,7 @@ internal fun mainFloatingNavigationItems(
             onClick = { onTabSelected(AppScreenTab.Search) },
             drawable = Res.drawable.sidebar_search,
             label = stringResource(Res.string.compose_nav_search),
+            onLongClick = onVoiceSearchRequested,
         ),
     )
     add(

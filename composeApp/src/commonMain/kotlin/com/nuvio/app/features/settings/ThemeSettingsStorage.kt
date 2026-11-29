@@ -35,6 +35,12 @@ internal expect object ThemeSettingsStorage {
     fun saveNavBarPosition(positionKey: String)
     fun loadNavBarGlowEnabled(): Boolean?
     fun saveNavBarGlowEnabled(enabled: Boolean)
+    fun loadVoiceSearchEnabled(): Boolean?
+    fun saveVoiceSearchEnabled(enabled: Boolean)
+    fun loadVoiceSearchMoviesEnabled(): Boolean?
+    fun saveVoiceSearchMoviesEnabled(enabled: Boolean)
+    fun loadVoiceSearchTvShowsEnabled(): Boolean?
+    fun saveVoiceSearchTvShowsEnabled(enabled: Boolean)
     fun loadNavBarDefaultIconColorEnabled(): Boolean?
     fun saveNavBarDefaultIconColorEnabled(enabled: Boolean)
     fun loadNavBarDefaultIconColor(): String?

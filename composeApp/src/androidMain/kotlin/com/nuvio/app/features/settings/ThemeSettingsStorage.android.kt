@@ -37,6 +37,9 @@ actual object ThemeSettingsStorage {
     private const val localCustomSettingsBackgroundImageKey = "enhanced_local_settings_background_image"
     private const val localCustomLibraryCloudBackgroundImageKey = "enhanced_local_library_cloud_background_image"
     private const val navBarGlowEnabledKey = "nav_bar_glow_enabled"
+    private const val voiceSearchEnabledKey = "voice_search_enabled"
+    private const val voiceSearchMoviesEnabledKey = "voice_search_movies_enabled"
+    private const val voiceSearchTvShowsEnabledKey = "voice_search_tv_shows_enabled"
     private const val navBarDefaultIconColorEnabledKey = "enhanced_local_nav_bar_default_icon_color_enabled"
     private const val navBarDefaultIconColorKey = "enhanced_local_nav_bar_default_icon_color"
     private const val navBarLiquidGlassBarEffectsKey = "enhanced_local_nav_bar_liquid_glass_bar_effects"
@@ -117,6 +120,22 @@ actual object ThemeSettingsStorage {
             ?.edit()
             ?.putBoolean(ProfileScopedKey.of(navBarGlowEnabledKey), enabled)
             ?.apply()
+    }
+
+    actual fun loadVoiceSearchEnabled(): Boolean? = loadProfileBoolean(voiceSearchEnabledKey)
+    actual fun saveVoiceSearchEnabled(enabled: Boolean) = saveProfileBoolean(voiceSearchEnabledKey, enabled)
+    actual fun loadVoiceSearchMoviesEnabled(): Boolean? = loadProfileBoolean(voiceSearchMoviesEnabledKey)
+    actual fun saveVoiceSearchMoviesEnabled(enabled: Boolean) = saveProfileBoolean(voiceSearchMoviesEnabledKey, enabled)
+    actual fun loadVoiceSearchTvShowsEnabled(): Boolean? = loadProfileBoolean(voiceSearchTvShowsEnabledKey)
+    actual fun saveVoiceSearchTvShowsEnabled(enabled: Boolean) = saveProfileBoolean(voiceSearchTvShowsEnabledKey, enabled)
+
+    private fun loadProfileBoolean(rawKey: String): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(rawKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+
+    private fun saveProfileBoolean(rawKey: String, value: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(rawKey), value)?.apply()
     }
 
     actual fun loadNavBarDefaultIconColorEnabled(): Boolean? =

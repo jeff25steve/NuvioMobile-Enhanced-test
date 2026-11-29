@@ -46,6 +46,7 @@ import com.nuvio.app.features.downloads.DownloadNetworkGuard
 import com.nuvio.app.features.downloads.DownloadsLiveStatusPlatform
 import com.nuvio.app.features.downloads.DownloadsPlatformDownloader
 import com.nuvio.app.features.downloads.DownloadsSettingsStorage
+import com.nuvio.app.features.voice.PlatformVoiceSearch
 import com.nuvio.app.features.downloads.DownloadsStorage
 import com.nuvio.app.features.downloads.DownloadsStoragePlatform
 import com.nuvio.app.features.library.LibraryDisplaySettingsStorage
@@ -142,6 +143,7 @@ open class MainActivity : AppCompatActivity() {
             SentryInitializer.start(application)
         }
         super.onCreate(savedInstanceState)
+        PlatformVoiceSearch.bindActivity(this)
         traceStartupSection("Nuvio.Startup.identityNetwork") {
             ProfileBiometricAuth.initialize(this)
             AutoSyncPreferencesAndroid.initialize(applicationContext)
@@ -289,8 +291,14 @@ open class MainActivity : AppCompatActivity() {
         PlayerPictureInPictureManager.onPictureInPictureModeChanged(this, isInPictureInPictureMode)
     }
 
+    override fun onStop() {
+        PlatformVoiceSearch.stop()
+        super.onStop()
+    }
+
     override fun onDestroy() {
         startupScope.cancel()
+        PlatformVoiceSearch.unbindActivity(this)
         EpisodeReleaseNotificationPlatform.unbindActivity(this)
         super.onDestroy()
     }
@@ -300,6 +308,9 @@ open class MainActivity : AppCompatActivity() {
         permissions: Array<String>,
         grantResults: IntArray,
     ) {
+        if (PlatformVoiceSearch.handlePermissionResult(requestCode, grantResults)) {
+            return
+        }
         if (EpisodeReleaseNotificationPlatform.handlePermissionRequestResult(requestCode, grantResults)) {
             return
         }

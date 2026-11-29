@@ -321,6 +321,9 @@ private val LayoutSettingsSearchAnchorItemIndexes = mapOf(
     "catalog-accent" to 0,
     "liquid-glass" to 3,
     "navigation-bar" to 3,
+    "voice-search" to 3,
+    "voice-search-movies" to 3,
+    "voice-search-tv-shows" to 3,
 )
 
 private val DownloadsSettingsSearchAnchorKeys = setOf(
@@ -1400,6 +1403,36 @@ internal fun settingsSearchEntries(
             section = stringResource(Res.string.settings_appearance_nav_bar_style),
         )
     }
+    addRow(
+        page = SettingsPage.Layout,
+        key = "voice-search",
+        title = stringResource(Res.string.settings_voice_search_title),
+        description = stringResource(Res.string.settings_voice_search_description),
+        pageLabel = layoutPage,
+        section = stringResource(Res.string.settings_appearance_nav_bar_style),
+        searchTerms = listOf(
+            "speak", "voice search", "talk to search", "offline voice search",
+            "hold search", "hold the search button", "speech search", "search by voice",
+        ),
+    )
+    addRow(
+        page = SettingsPage.Layout,
+        key = "voice-search-movies",
+        title = stringResource(Res.string.settings_voice_search_movies),
+        description = stringResource(Res.string.settings_voice_search_movies_description),
+        pageLabel = layoutPage,
+        section = stringResource(Res.string.settings_appearance_nav_bar_style),
+        searchTerms = listOf("movie voice search", "voice movies", "search movies by voice", "film voice search"),
+    )
+    addRow(
+        page = SettingsPage.Layout,
+        key = "voice-search-tv-shows",
+        title = stringResource(Res.string.settings_voice_search_tv_shows),
+        description = stringResource(Res.string.settings_voice_search_tv_shows_description),
+        pageLabel = layoutPage,
+        section = stringResource(Res.string.settings_appearance_nav_bar_style),
+        searchTerms = listOf("tv shows voice search", "tv voice search", "search tv shows by voice", "series voice search"),
+    )
     addRow(
         page = SettingsPage.Appearance,
         key = "app-language",

@@ -82,6 +82,7 @@ internal class FloatingNavigationItem(
     val icon: ImageVector? = null,
     val drawable: DrawableResource? = null,
     val content: (@Composable (onClick: () -> Unit, defaultIconColorOverride: Color?) -> Unit)? = null,
+    val onLongClick: (() -> Unit)? = null,
 )
 
 /**
@@ -116,6 +117,8 @@ internal fun FloatingNavigationBar(
     defaultIconColorOverride: Color? = null,
     scrollBounceTrigger: Int = 0,
     scrollBounceDirection: Float = 0f,
+    voiceSearchActive: Boolean = false,
+    voiceSearchLevel: Float = 0f,
 ) {
     if (items.isEmpty()) return
     val showGlow = !floatingNavigationGlowSupported || glowEnabled
@@ -259,8 +262,10 @@ internal fun FloatingNavigationBar(
                 .onSizeChanged {
                     motion.resize(it.width / density.density, it.height / density.density, items.size)
                 }
-                .pointerInput(motion, density, items.size, isRtl) {
-                    detectJellyTabGestures(motion, density.density, { currentItems }, { currentIsRtl })
+                .pointerInput(motion, density, items.size, isRtl, voiceSearchActive) {
+                    if (!voiceSearchActive) {
+                        detectJellyTabGestures(motion, density.density, { currentItems }, { currentIsRtl })
+                    }
                 },
             contentAlignment = Alignment.TopStart,
         ) {
@@ -338,6 +343,7 @@ internal fun FloatingNavigationBar(
                                     }
                                 }
                             }
+                            if (!voiceSearchActive) {
                             Box(
                                 Modifier.matchParentSize().drawWithContent {
                                     if (selectedIndex >= 0) {
@@ -561,6 +567,12 @@ internal fun FloatingNavigationBar(
                             inlineLabels = inlineLabels,
                             defaultIconColorOverride = defaultIconColorOverride,
                         )
+                            } else {
+                                VoiceSearchWaveform(
+                                    level = voiceSearchLevel,
+                                    modifier = Modifier.align(Alignment.Center),
+                                )
+                            }
                     }
                 }
             }
@@ -645,6 +657,12 @@ internal suspend fun PointerInputScope.detectJellyTabGestures(
         try {
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (motion.hasHandledLongPress()) {
+                    motion.clearHandledLongPress()
+                    event.changes.forEach { change -> if (change.pressed) change.consume() }
+                    finished = true
+                    break
+                }
                 if (!motion.dragging) {
                     finished = true
                     break

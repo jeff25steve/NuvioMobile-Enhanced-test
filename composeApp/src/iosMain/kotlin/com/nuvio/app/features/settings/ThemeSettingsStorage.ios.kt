@@ -51,6 +51,9 @@ actual object ThemeSettingsStorage {
     private const val localTabletTabBarBehaviorKey = "enhanced_local_tablet_tab_bar_behavior"
     private const val tabletTabBarBehaviorDefault = "off"
     private const val navBarGlowEnabledKey = "nav_bar_glow_enabled"
+    private const val voiceSearchEnabledKey = "voice_search_enabled"
+    private const val voiceSearchMoviesEnabledKey = "voice_search_movies_enabled"
+    private const val voiceSearchTvShowsEnabledKey = "voice_search_tv_shows_enabled"
     private const val navBarDefaultIconColorEnabledKey = "enhanced_local_nav_bar_default_icon_color_enabled"
     private const val navBarDefaultIconColorKey = "enhanced_local_nav_bar_default_icon_color"
     private const val navBarLiquidGlassBarEffectsKey = "enhanced_local_nav_bar_liquid_glass_bar_effects"
@@ -141,6 +144,23 @@ actual object ThemeSettingsStorage {
 
     actual fun saveNavBarGlowEnabled(enabled: Boolean) {
         NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = ProfileScopedKey.of(navBarGlowEnabledKey))
+    }
+
+    actual fun loadVoiceSearchEnabled(): Boolean? = loadProfileBoolean(voiceSearchEnabledKey)
+    actual fun saveVoiceSearchEnabled(enabled: Boolean) = saveProfileBoolean(voiceSearchEnabledKey, enabled)
+    actual fun loadVoiceSearchMoviesEnabled(): Boolean? = loadProfileBoolean(voiceSearchMoviesEnabledKey)
+    actual fun saveVoiceSearchMoviesEnabled(enabled: Boolean) = saveProfileBoolean(voiceSearchMoviesEnabledKey, enabled)
+    actual fun loadVoiceSearchTvShowsEnabled(): Boolean? = loadProfileBoolean(voiceSearchTvShowsEnabledKey)
+    actual fun saveVoiceSearchTvShowsEnabled(enabled: Boolean) = saveProfileBoolean(voiceSearchTvShowsEnabledKey, enabled)
+
+    private fun loadProfileBoolean(rawKey: String): Boolean? {
+        val defaults = NSUserDefaults.standardUserDefaults
+        val key = ProfileScopedKey.of(rawKey)
+        return if (defaults.objectForKey(key) != null) defaults.boolForKey(key) else null
+    }
+
+    private fun saveProfileBoolean(rawKey: String, value: Boolean) {
+        NSUserDefaults.standardUserDefaults.setBool(value, forKey = ProfileScopedKey.of(rawKey))
     }
 
 

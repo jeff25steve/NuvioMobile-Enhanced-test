@@ -60,6 +60,21 @@ class SettingsSearchTest {
     }
 
     @Test
+    fun voiceSearchSettingsAreSearchableUsingEverydayPhrases() {
+        val entry = entry(
+            key = "voice-search",
+            title = "Voice search",
+            description = "Press and hold Search to find movies and TV shows by speaking.",
+            page = "Layout",
+            searchTerms = listOf("speak", "talk to search", "offline voice search", "hold the search button"),
+        )
+
+        listOf("speak", "talk to search", "offline voice search", "hold search").forEach { query ->
+            assertEquals(listOf(entry.key), settingsSearchResults(query, listOf(entry)).map { it.key })
+        }
+    }
+
+    @Test
     fun longerSearchTermsTolerateSmallTypos() {
         val entry = entry(
             key = "media-server-connections",

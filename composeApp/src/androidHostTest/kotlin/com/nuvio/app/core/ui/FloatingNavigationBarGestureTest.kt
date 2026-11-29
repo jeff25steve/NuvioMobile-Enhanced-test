@@ -40,6 +40,7 @@ class FloatingNavigationBarGestureTest {
     private lateinit var motion: JellyMotion
     private val clicks = mutableListOf<Int>()
     private var profilePopupOpened = false
+    private var voiceSearchRequested = false
 
     @Test
     fun tapsKeepTheirDestinationBeforeSelectionRecomposes() {
@@ -51,6 +52,18 @@ class FloatingNavigationBarGestureTest {
                 assertSettlesAt(index)
             }
             compose.runOnIdle { assertEquals(listOf(2, 1, 3, 0), clicks) }
+        }
+    }
+
+    @Test
+    fun searchHoldStartsVoiceSearchWithoutSelectingSearchTab() {
+        setContent()
+        reset(LayoutDirection.Ltr)
+        compose.onNodeWithContentDescription("Tab 1").performTouchInput { longClick() }
+        assertSettlesAt(0)
+        compose.runOnIdle {
+            assertTrue(voiceSearchRequested)
+            assertTrue(clicks.isEmpty())
         }
     }
 
@@ -80,6 +93,11 @@ class FloatingNavigationBarGestureTest {
                     label = "Tab $index",
                     selected = index == 0,
                     onClick = { clicks += index },
+                    onLongClick = if (index == 1) {
+                        { voiceSearchRequested = true }
+                    } else {
+                        null
+                    },
                     content = if (index == 3) {
                         { onClick, _ ->
                             Box(
@@ -118,6 +136,7 @@ class FloatingNavigationBarGestureTest {
             direction.value = layoutDirection
             clicks.clear()
             profilePopupOpened = false
+            voiceSearchRequested = false
             motion.select(visualNavIndex(0, 4, layoutDirection == LayoutDirection.Rtl))
             repeat(240) { motion.advance(1.0 / 60) }
         }

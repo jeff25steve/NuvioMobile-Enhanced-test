@@ -1,0 +1,53 @@
+package com.nuvio.app.core.ui
+
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+
+@Composable
+internal fun VoiceSearchWaveform(
+    level: Float,
+    modifier: Modifier = Modifier,
+) {
+    val reduceMotion = systemReduceMotionEnabled
+    val animatedLevel by animateFloatAsState(
+        targetValue = if (reduceMotion) 0.38f else level.coerceIn(0f, 1f),
+        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 90),
+        label = "voice_search_audio_level",
+    )
+    Canvas(
+        modifier = modifier
+            .width(96.dp)
+            .height(30.dp)
+            .semantics {
+                contentDescription = "Listening for a movie or TV show. Press Back to cancel."
+            },
+    ) {
+        val pattern = floatArrayOf(0.3f, 0.52f, 0.76f, 1f, 0.76f, 0.52f, 0.3f)
+        val barWidth = size.width * 0.065f
+        val gap = (size.width - barWidth * pattern.size) / (pattern.size - 1)
+        pattern.forEachIndexed { index, base ->
+            val pulse = (animatedLevel * (0.72f + base * 0.28f)).coerceIn(0f, 1f)
+            val barHeight = size.height * (0.14f + pulse * 0.78f)
+            val x = index * (barWidth + gap)
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.95f),
+                topLeft = Offset(x, (size.height - barHeight) / 2f),
+                size = Size(barWidth, barHeight),
+                cornerRadius = CornerRadius(barWidth, barWidth),
+            )
+        }
+    }
+}
