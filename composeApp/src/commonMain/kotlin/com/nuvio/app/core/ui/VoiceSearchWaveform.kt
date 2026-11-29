@@ -18,6 +18,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -87,6 +89,15 @@ internal fun VoiceSearchWaveform(
     }
 
     val paths = remember { Array(WAVEFORM_STRAND_COUNT) { Path() } }
+    val particleColors = remember(waveformColor) {
+        listOf(
+            waveformColor,
+            Color(0xFF65DFFF),
+            Color(0xFF9A89FF),
+            Color(0xFFF0A0DC),
+            Color(0xFFFFC66C),
+        )
+    }
     val strandColors = remember(waveformColor) {
         listOf(
             waveformColor,
@@ -120,7 +131,7 @@ internal fun VoiceSearchWaveform(
             val centerY = size.height / 2f
             val strength = animatedLevel.value.coerceIn(0f, 1f)
             val phaseValue = if (reduceMotion) 0f else phase.value
-            val amplitude = size.height * (0.018f + strength * 0.34f)
+            val amplitude = size.height * (0.015f + strength * 0.16f)
 
             // A slim, bright energy filament anchors the otherwise translucent wave.
             drawLine(
@@ -168,12 +179,12 @@ internal fun VoiceSearchWaveform(
                 drawPath(
                     path = path,
                     color = color.copy(alpha = 0.075f + strength * 0.055f),
-                    style = Stroke(width = 4.6f),
+                    style = Stroke(width = 4.6f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
                 drawPath(
                     path = path,
                     color = color.copy(alpha = 0.42f + strength * 0.28f),
-                    style = Stroke(width = 0.82f),
+                    style = Stroke(width = 0.82f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
             }
 
@@ -188,7 +199,7 @@ internal fun VoiceSearchWaveform(
                 ) * amplitude * envelope
                 val alpha = (0.045f + strength * 0.26f) * envelope
                 drawCircle(
-                    color = strandColors[particle % strandColors.size].copy(alpha = alpha),
+                    color = particleColors[particle % particleColors.size].copy(alpha = alpha),
                     radius = 0.42f + (particle % 3) * 0.16f,
                     center = Offset(xRatio * size.width, y),
                 )

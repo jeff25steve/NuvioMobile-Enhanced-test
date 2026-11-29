@@ -35,10 +35,10 @@ Synthesize the two references into one original compact rendering:
 1. Keep the current 104 × 48 dp Android content target and existing iOS navigation-pill geometry. Keep the visible wave within the current 96 × 30 dp Android drawing area / corresponding native iOS view.
 2. Keep a thin electric-blue horizontal filament as the resting visual anchor.
 3. Draw four fine, translucent strands that braid around the centre. Use a mostly cool palette (Nuvio accent, cyan, blue-violet and soft magenta), with restrained highlights rather than a full saturated rainbow.
-4. Add sparse, tiny deterministic glints close to the central wave. Do not create a large particle field or cover the glass/backdrop.
+4. Add sparse, tiny deterministic glints close to the central wave, including a few restrained warm-gold sparks. Do not create a large particle field or cover the glass/backdrop.
 5. Drive wave amplitude from the recogniser's *actual microphone amplitude envelope*. A smooth procedural phase gives the strands their flowing/intertwined shape; it is not an FFT or frequency analyser and must never be described as one.
 6. Apply perceptual gain so quiet speech remains visible. Use fast attack and slower release to avoid jitter and preserve natural pauses.
-7. While audio is quiet, keep the wave close to the centreline. On speech, let the braid swell vertically and brighten. Never run a loud canned equaliser animation that implies sound when the microphone is quiet.
+7. While audio is quiet, keep the wave close to the centreline. On speech, let the braid swell vertically and brighten, but keep its full-height movement restrained so it remains a fine nav accent. Never run a loud canned equaliser animation that implies sound when the microphone is quiet.
 8. Under Reduce Motion, freeze the continuously moving phase while keeping the static shape and any real amplitude response. Do not animate the glass material itself.
 9. Stop the iOS frame driver when voice search is inactive or the view is off-window. The Android phase coroutine exists only while this voice-search composable is present.
 

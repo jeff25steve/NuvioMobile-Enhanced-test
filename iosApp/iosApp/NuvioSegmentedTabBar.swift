@@ -205,7 +205,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
         let strength = pow(min(1, max(0, rawLevel)), 0.60)
         let phase = UIAccessibility.isReduceMotionEnabled ? 0 : animationPhase
         let centerY = bounds.midY
-        let amplitude = bounds.height * (0.018 + strength * 0.34)
+        let amplitude = bounds.height * (0.015 + strength * 0.16)
         let accent = waveformTintColor.resolvedColor(with: traitCollection)
 
         context.saveGState()
@@ -287,6 +287,9 @@ final class NuvioVoiceSearchWaveformView: UIView {
         }
 
         // Tiny, stable glints borrow the fine-particle texture of the second supplied reference.
+        let particleColors = strandColors + [
+            UIColor(red: 1.00, green: 0.78, blue: 0.42, alpha: 1)
+        ]
         for particle in 0..<13 {
             let xRatio = (CGFloat((particle * 7) % 13) + 0.5) / 13
             let centred = (xRatio - 0.5) / 0.34
@@ -296,7 +299,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
             ) * amplitude * envelope
             let alpha = (0.045 + strength * 0.26) * envelope
             let radius = 0.42 + CGFloat(particle % 3) * 0.16
-            let color = strandColors[particle % strandColors.count]
+            let color = particleColors[particle % particleColors.count]
             context.setFillColor(color.withAlphaComponent(alpha).cgColor)
             context.fillEllipse(
                 in: CGRect(x: xRatio * bounds.width - radius,
