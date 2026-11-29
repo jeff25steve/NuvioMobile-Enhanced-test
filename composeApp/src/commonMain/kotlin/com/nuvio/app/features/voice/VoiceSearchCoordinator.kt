@@ -240,29 +240,46 @@ object VoiceSearchCoordinator {
                     }
                     is LocalTitleMatch.Ambiguous -> {
                         if (!isCurrent(sessionId)) return@launch
-                        val choices = match.candidates.map { candidate ->
+                        val localChoices = match.candidates.map { scored ->
+                            val candidate = scored.candidate
                             VoiceSearchCandidate(
                                 mediaId = candidate.id,
                                 mediaType = candidate.type,
                                 title = candidate.title,
                                 sourceLabel = "On this device",
-                                score = match.candidates.size,
+                                score = scored.score,
                                 localMeta = candidate.meta,
                             )
                         }
-                        _uiState.value = VoiceSearchUiState(
-                            phase = VoiceSearchPhase.ShowingChoices,
-                            statusMessage = "Choose the title you meant.",
-                            choices = choices,
+                        val connectedChoices = searchConnectedSourcesIfAllowed(
+                            sessionId = sessionId,
+                            transcript = transcript,
+                            settings = settings,
                         )
+                        if (!isCurrent(sessionId)) return@launch
+                        showChoices(sessionId, listOf(localChoices, connectedChoices))
                     }
                     LocalTitleMatch.NoMatch -> {
                         if (!isCurrent(sessionId)) return@launch
-                        _uiState.value = VoiceSearchUiState(
-                            phase = VoiceSearchPhase.Error,
-                            statusMessage = "No close match in your local catalogue. Try Search instead.",
+                        val connectedChoices = searchConnectedSourcesIfAllowed(
+                            sessionId = sessionId,
+                            transcript = transcript,
+                            settings = settings,
                         )
-                        finishSession(sessionId, preserveUiState = true)
+                        if (!isCurrent(sessionId)) return@launch
+                        if (connectedChoices.isNotEmpty()) {
+                            showChoices(sessionId, listOf(connectedChoices))
+                        } else {
+                            _uiState.value = VoiceSearchUiState(
+                                phase = VoiceSearchPhase.Error,
+                                statusMessage = if (settings.canUseConnectedSources) {
+                                    "No connected source returned a close match. Try Search instead."
+                                } else {
+                                    "No close match in your local catalogue. You can enable connected-source search in settings or use Search."
+                                },
+                            )
+                            finishSession(sessionId, preserveUiState = true)
+                        }
                     }
                 }
             } catch (cancelled: CancellationException) {
@@ -279,6 +296,42 @@ object VoiceSearchCoordinator {
                 if (searchJob?.isActive == false) searchJob = null
             }
         }
+    }
+
+    private suspend fun searchConnectedSourcesIfAllowed(
+        sessionId: Long,
+        transcript: String,
+        settings: VoiceSearchSettingsState,
+    ): List<VoiceSearchCandidate> {
+        if (!settings.canUseConnectedSources || !isCurrent(sessionId)) return emptyList()
+        _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.SearchingConnectedSources)
+        val candidates = ConnectedVoiceSearchFallback.search(
+            finalTitle = transcript,
+            includeMovies = settings.moviesEnabled,
+            includeTvShows = settings.tvShowsEnabled,
+        )
+        return candidates.takeIf { isCurrent(sessionId) }.orEmpty()
+    }
+
+    private fun showChoices(
+        sessionId: Long,
+        sources: List<List<VoiceSearchCandidate>>,
+    ) {
+        if (!isCurrent(sessionId)) return
+        val choices = mergeVoiceSearchCandidates(sources)
+        if (choices.isEmpty()) {
+            _uiState.value = VoiceSearchUiState(
+                phase = VoiceSearchPhase.Error,
+                statusMessage = "No close match was found. Try Search instead.",
+            )
+            finishSession(sessionId, preserveUiState = true)
+            return
+        }
+        _uiState.value = VoiceSearchUiState(
+            phase = VoiceSearchPhase.ShowingChoices,
+            statusMessage = "Choose the title you meant.",
+            choices = choices,
+        )
     }
 
     fun selectCandidate(candidate: VoiceSearchCandidate) {
