@@ -4,6 +4,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
@@ -12,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -19,6 +21,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 internal fun VoiceSearchWaveform(
     level: Float,
+    onCancel: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = systemReduceMotionEnabled
@@ -30,10 +33,25 @@ internal fun VoiceSearchWaveform(
     )
     Canvas(
         modifier = modifier
+            .then(
+                if (onCancel != null) {
+                    Modifier.clickable(
+                        role = Role.Button,
+                        onClickLabel = "Cancel voice search",
+                        onClick = onCancel,
+                    )
+                } else {
+                    Modifier
+                },
+            )
             .width(96.dp)
             .height(30.dp)
             .semantics {
-                contentDescription = "Voice search active. Say a movie or TV show title. Press Back to cancel."
+                contentDescription = if (onCancel != null) {
+                    "Voice search active. Say a movie or TV show title. Touch to cancel."
+                } else {
+                    "Voice search active. Say a movie or TV show title. Press Back to cancel."
+                }
             },
     ) {
         val pattern = floatArrayOf(0.3f, 0.52f, 0.76f, 1f, 0.76f, 0.52f, 0.3f)
