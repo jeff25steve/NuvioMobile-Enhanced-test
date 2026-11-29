@@ -156,6 +156,7 @@ internal class LibraryLocalState {
         deltaInitialized: Boolean = false,
         pendingUpsertKeys: Collection<LibrarySyncKey> = emptyList(),
         pendingDeleteKeys: Collection<LibrarySyncKey> = emptyList(),
+        persistedContentRevision: Long? = null,
     ): LibraryLocalSnapshot? = synchronized(lock) {
         if (activeProfileId != token.profileId || !isCurrentLocked(token)) {
             return@synchronized null
@@ -173,7 +174,7 @@ internal class LibraryLocalState {
         hasLoaded = true
         isLoading = false
         revision += 1L
-        contentRevision += 1L
+        contentRevision = maxOf(contentRevision + 1L, persistedContentRevision ?: 0L)
         snapshotLocked()
     }
 
