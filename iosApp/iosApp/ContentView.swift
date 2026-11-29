@@ -12,6 +12,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     static let shared = NuvioOfflineVoiceSearchEngine()
 
     @Published private(set) var isListening = false
+    @Published private(set) var isSurfaceVisible = false
     @Published private(set) var audioLevel: CGFloat = 0
 
     private var engine: AVAudioEngine?
@@ -25,6 +26,8 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     private var silenceTask: Task<Void, Never>?
     private var initialTimeoutTask: Task<Void, Never>?
     private var interruptionObserver: NSObjectProtocol?
+    private var coordinatorSessionID: Int64?
+    private var surfaceSessionID: Int64?
     private var sessionID = 0
     private var hasHeardSpeech = false
     private var legacyTranscript = ""
@@ -38,8 +41,9 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         super.init()
     }
 
-    func start() {
+    func start(sessionID coordinatorID: Int64) {
         guard !isListening else { return }
+        coordinatorSessionID = coordinatorID
         sessionID += 1
         let requestID = sessionID
         isListening = true
@@ -80,7 +84,26 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         }
     }
 
-    func stop() {
+    func stop(sessionID coordinatorID: Int64) {
+        guard coordinatorSessionID == coordinatorID else { return }
+        stopCapture()
+        coordinatorSessionID = nil
+    }
+
+    func setSurfaceVisible(sessionID coordinatorID: Int64, visible: Bool) {
+        if visible {
+            surfaceSessionID = coordinatorID
+            isSurfaceVisible = true
+        } else if surfaceSessionID == coordinatorID {
+            surfaceSessionID = nil
+            isSurfaceVisible = false
+            if coordinatorSessionID == coordinatorID {
+                coordinatorSessionID = nil
+            }
+        }
+    }
+
+    private func stopCapture() {
         sessionID += 1
         isListening = false
         audioLevel = 0
@@ -281,12 +304,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
                     }
                 }
                 if error != nil {
-                    let partial = self.legacyTranscript
-                    if !partial.isEmpty {
-                        self.finishWithTranscript(partial)
-                    } else {
-                        self.finishWithError("Offline speech recognition couldn't finish. Try again.")
-                    }
+                    self.finishWithError("Offline speech recognition couldn't finish. Try again.")
                 }
             }
         }
@@ -310,7 +328,11 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     private func receiveAudioLevel(_ level: Float, requestID: Int) {
         guard sessionID == requestID, isListening, !captureClosed else { return }
         audioLevel = CGFloat(level)
-        VoiceSearchCoordinator.shared.receivePlatformLevel(level: level)
+        guard let coordinatorID = coordinatorSessionID else { return }
+        VoiceSearchCoordinator.shared.receivePlatformLevel(
+            sessionId: coordinatorID,
+            level: level
+        )
         if level > 0.035 {
             hasHeardSpeech = true
             initialTimeoutTask?.cancel()
@@ -331,15 +353,13 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
 
         if legacyRequest != nil {
             // End the single on-device input stream, allowing SFSpeechRecognizer to emit its
-            // final result. If it only delivered a partial result, use that local transcript.
+            // final result. A partial hypothesis is never promoted to a final title.
             Task { [weak self] in
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard let self, self.sessionID == requestID, self.isListening else { return }
-                if !self.legacyTranscript.isEmpty {
-                    self.finishWithTranscript(self.legacyTranscript)
-                } else {
-                    self.finishWithError("No title was heard. Press and hold Search to try again.")
-                }
+                self.finishWithError(
+                    "Offline speech recognition ended before a final result was received. Try again."
+                )
             }
         }
     }
@@ -361,22 +381,29 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     }
 
     private func finishWithTranscript(_ transcript: String) {
-        guard isListening else { return }
+        guard isListening, let coordinatorID = coordinatorSessionID else { return }
         let finalText = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        stop()
+        stopCapture()
         if finalText.isEmpty {
             VoiceSearchCoordinator.shared.receivePlatformError(
+                sessionId: coordinatorID,
                 message: "No title was heard. Press and hold Search to try again."
             )
         } else {
-            VoiceSearchCoordinator.shared.receivePlatformTranscript(spokenTitle: finalText)
+            VoiceSearchCoordinator.shared.receivePlatformTranscript(
+                sessionId: coordinatorID,
+                spokenTitle: finalText
+            )
         }
     }
 
     private func finishWithError(_ message: String) {
-        guard isListening else { return }
-        stop()
-        VoiceSearchCoordinator.shared.receivePlatformError(message: message)
+        guard isListening, let coordinatorID = coordinatorSessionID else { return }
+        stopCapture()
+        VoiceSearchCoordinator.shared.receivePlatformError(
+            sessionId: coordinatorID,
+            message: message
+        )
     }
 
     private func installInterruptionObserver(for requestID: Int) {
@@ -2537,17 +2564,33 @@ struct NativeNavContentView: View {
         .onReceive(
             NotificationCenter.default.publisher(for: Notification.Name("NuvioVoiceSearchStart"))
         ) { _ in
-            NuvioOfflineVoiceSearchEngine.shared.start()
+            guard let session = notification.userInfo?["sessionId"] as? NSNumber else { return }
+            NuvioOfflineVoiceSearchEngine.shared.start(sessionID: session.int64Value)
         }
         .onReceive(
             NotificationCenter.default.publisher(for: Notification.Name("NuvioVoiceSearchStop"))
         ) { _ in
-            NuvioOfflineVoiceSearchEngine.shared.stop()
+            guard let session = notification.userInfo?["sessionId"] as? NSNumber else { return }
+            NuvioOfflineVoiceSearchEngine.shared.stop(sessionID: session.int64Value)
+        }
+        .onReceive(
+            NotificationCenter.default.publisher(
+                for: Notification.Name("NuvioVoiceSearchSurfaceVisibility")
+            )
+        ) { notification in
+            guard
+                let session = notification.userInfo?["sessionId"] as? NSNumber,
+                let visible = notification.userInfo?["visible"] as? NSNumber
+            else { return }
+            NuvioOfflineVoiceSearchEngine.shared.setSurfaceVisible(
+                sessionID: session.int64Value,
+                visible: visible.boolValue
+            )
         }
         .simultaneousGesture(
             DragGesture(minimumDistance: 48, coordinateSpace: .local)
                 .onEnded { value in
-                    guard NuvioOfflineVoiceSearchEngine.shared.isListening,
+                    guard NuvioOfflineVoiceSearchEngine.shared.isSurfaceVisible,
                           value.startLocation.x <= 30,
                           value.translation.width >= 70 else { return }
                     VoiceSearchCoordinator.shared.cancel()
