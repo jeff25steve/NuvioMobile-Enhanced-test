@@ -70,6 +70,7 @@ private data class SnapshotPayload(
 
 internal class HomeSnapshot(
     val profileKey: String,
+    val savedAtMillis: Long,
     val sections: List<Pair<String, HomeCatalogSection>>,
     val heroItems: List<MetaPreview>,
 )
@@ -89,6 +90,7 @@ internal object HomeSnapshotStore {
         if (decoded.profileKey != profileKey) return null
         HomeSnapshot(
             profileKey = profileKey,
+            savedAtMillis = decoded.savedAtMillis,
             sections = decoded.sections.mapNotNull { section ->
                 val target = section.target.toTarget() ?: return@mapNotNull null
                 section.cacheKey to HomeCatalogSection(
