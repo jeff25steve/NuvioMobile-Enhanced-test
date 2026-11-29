@@ -321,6 +321,35 @@ object VoiceSearchCoordinator {
         finishSession(sessionId, preserveUiState = true)
     }
 
+    // Compatibility entry points for the existing Swift bridge. These are session-bound;
+    // the iOS adapter is migrated to explicit tokens in the native lifecycle task.
+    fun receivePlatformLevel(level: Float) {
+        val sessionId = sessions.currentSessionId ?: return
+        receivePlatformListening(sessionId)
+        receivePlatformLevel(sessionId, level)
+    }
+
+    fun receivePlatformTranscript(spokenTitle: String) {
+        val sessionId = sessions.currentSessionId ?: return
+        receivePlatformTranscript(sessionId, spokenTitle)
+    }
+
+    fun receivePlatformError(message: String) {
+        val sessionId = sessions.currentSessionId ?: return
+        val normalized = message.lowercase()
+        val error = when {
+            "microphone" in normalized -> VoiceSearchPlatformError.PermissionDenied
+            "speech recognition" in normalized && "language" in normalized -> VoiceSearchPlatformError.LanguageUnavailable
+            "language pack" in normalized || "locale" in normalized -> VoiceSearchPlatformError.LanguageUnavailable
+            "no title" in normalized || "no speech" in normalized -> VoiceSearchPlatformError.NoSpeech
+            "interrupt" in normalized -> VoiceSearchPlatformError.Interrupted
+            "busy" in normalized -> VoiceSearchPlatformError.RecognizerBusy
+            "not available" in normalized || "unavailable" in normalized -> VoiceSearchPlatformError.OnDeviceUnavailable
+            else -> VoiceSearchPlatformError.Unknown
+        }
+        receivePlatformError(sessionId, error)
+    }
+
     fun receivePlatformEnded(sessionId: Long) {
         if (!isCurrent(sessionId)) return
         val phase = _uiState.value.phase
