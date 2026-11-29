@@ -51,10 +51,11 @@
 - Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/features/settings/VoiceSearchSettingsRepositoryTest.kt`
 
 **Interfaces:**
-- Produces `VoiceSearchPhase`: `Idle`, `Listening`, `MatchingLocal`, `SearchingConnected`, `ChoosingMatch`, and `Error`.
+- Produces `VoiceSearchPhase`: `Idle`, `RequestingPermission`, `PreparingOnDeviceRecognizer`, `Listening`, `ProcessingFinalResult`, `SearchingLocal`, `SearchingConnectedSources`, `ShowingChoices`, `OpeningDetail`, `Unavailable`, and `Error`.
 - Produces `VoiceSearchCandidate(mediaId: String, mediaType: String, title: String, sourceLabel: String, score: Int)`.
 - Produces `VoiceSearchUiState(phase: VoiceSearchPhase, statusMessage: String?, choices: List<VoiceSearchCandidate>)`.
-- Exposes `VoiceSearchCoordinator.uiState: StateFlow<VoiceSearchUiState>`, a separate `audioLevel: StateFlow<Float>`, and `results: Flow<VoiceSearchCandidate>`.
+- Exposes `VoiceSearchCoordinator.uiState: StateFlow<VoiceSearchUiState>`, a separate `audioLevel: StateFlow<Float>`, and `results: Flow<VoiceSearchCandidate>`. Exposes `selectCandidate(candidate: VoiceSearchCandidate)` to complete a chooser selection without storing it.
+- Defines `VoiceSearchPlatformError` values `PermissionDenied`, `OnDeviceUnavailable`, `LanguageUnavailable`, `NoSpeech`, `RecognizerBusy`, `Interrupted`, and `Unknown`.
 - Exposes session-scoped callbacks `receivePlatformLevel(sessionId: Long, level: Float)`, `receivePlatformTranscript(sessionId: Long, spokenTitle: String)`, `receivePlatformError(sessionId: Long, error: VoiceSearchPlatformError)`, and `receivePlatformEnded(sessionId: Long)`.
 - Changes the platform contract to `PlatformVoiceSearch.start(sessionId: Long)`, `PlatformVoiceSearch.stop(sessionId: Long)`, and `PlatformVoiceSearch.setVoiceSurfaceVisible(sessionId: Long, visible: Boolean)`. Android's Compose surface reads the common phase; the iOS implementation bridges visibility to its SwiftUI host. A callback from any non-current session is ignored.
 - Extends `VoiceSearchSettingsState` with `connectedSourcesEnabled: Boolean = false` and `connectedSourcesDisclosureAcknowledged: Boolean = false`. Keep the existing `enabled = false`, `moviesEnabled = true`, and `tvShowsEnabled = true` defaults.
@@ -124,7 +125,7 @@
 - Test: `iosApp/iosAppTests/VoiceSearchSessionTests.swift` (create only for testable state/lifecycle behavior; hardware recognition remains a device test).
 
 **Interfaces:**
-- Both native adapters implement the Task 1 contract: `start(sessionId: Long)` and `stop(sessionId: Long)`.
+- Both native adapters implement the Task 1 contract: `start(sessionId: Long)`, `stop(sessionId: Long)`, and `setVoiceSurfaceVisible(sessionId: Long, visible: Boolean)`.
 - Native callbacks call the common coordinator with the same session ID; stale callbacks are discarded at both native and common boundaries.
 - Android keeps `SpeechRecognizer.createOnDeviceSpeechRecognizer` and checks `isOnDeviceRecognitionAvailable` and installed on-device language support before listening.
 - iOS keeps the existing SpeechAnalyzer/SpeechTranscriber implementation on iOS 26 and the existing SFSpeechRecognizer fallback only when `supportsOnDeviceRecognition` and `requiresOnDeviceRecognition = true`.
