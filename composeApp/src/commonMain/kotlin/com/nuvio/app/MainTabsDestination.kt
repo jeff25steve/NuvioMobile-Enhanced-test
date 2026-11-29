@@ -172,7 +172,7 @@ internal fun MainTabsDestination(
         null -> null
     }
     LaunchedEffect(voiceSearchStatusText) {
-        voiceSearchStatusText?.let(NuvioToastController::show)
+        voiceSearchStatusText?.let { message -> NuvioToastController.show(message) }
     }
     if (voiceSearchUiState.phase == com.nuvio.app.features.voice.VoiceSearchPhase.ShowingChoices &&
         voiceSearchUiState.choices.isNotEmpty()
