@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -31,17 +32,21 @@ import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 private const val WAVEFORM_STRAND_COUNT = 4
 private const val WAVEFORM_SAMPLE_COUNT = 52
+private const val WAVEFORM_PARTICLE_COUNT = 41
 
 /**
- * A compact, audio-level-reactive light wave inspired by the supplied Siri-style references.
+ * A compact audio-reactive 2.5D ribbon surface inspired by the supplied Siri-style references.
  *
- * The thin horizontal energy line remains visible at rest. Four translucent strands braid
- * around its centre and a few fine particles catch the light as the microphone level rises.
- * The animation is deliberately procedural: the platform recognisers currently expose an
- * amplitude envelope, not a frequency spectrum, so no spectrum data is fabricated.
+ * Four translucent filled ribbons cross around a luminous filament. Surface shading, a bright
+ * upper rim, a dark underside and dynamic draw ordering create the sense of a folded light ribbon
+ * without a heavyweight 3D scene or a full-layer post-processing pass.
+ *
+ * The recogniser supplies an amplitude envelope, not a frequency spectrum; the geometry responds
+ * only to that real level and its smoothed presentation value.
  */
 @Composable
 internal fun VoiceSearchWaveform(
@@ -50,7 +55,7 @@ internal fun VoiceSearchWaveform(
     accessibilityDescription: String = "Voice search active. Say a movie or TV show title.",
     modifier: Modifier = Modifier,
 ) {
-    // Keep high-frequency microphone levels isolated to this small leaf, not the whole tab bar.
+    // Keep microphone updates isolated to this small leaf rather than invalidating the whole bar.
     val currentLevel by level.collectAsStateWithLifecycle()
     val reduceMotion = systemReduceMotionEnabled
     val waveformColor = MaterialTheme.nuvio.colors.accent
@@ -60,7 +65,6 @@ internal fun VoiceSearchWaveform(
         if (reduceMotion) {
             animatedLevel.snapTo(target)
         } else {
-            // Attack quickly on speech, then let the trailing light decay more gently on pauses.
             animatedLevel.animateTo(
                 targetValue = target,
                 animationSpec = tween(
@@ -71,8 +75,7 @@ internal fun VoiceSearchWaveform(
         }
     }
 
-    // The continuous phase exists only while the listening surface is composed. Reduce Motion
-    // freezes the strand geometry while the live amplitude can still change the wave height.
+    // The phase runs only while the listening surface is composed. Reduce Motion freezes it.
     val phase = remember { Animatable(0f) }
     LaunchedEffect(reduceMotion) {
         if (reduceMotion) {
@@ -88,16 +91,6 @@ internal fun VoiceSearchWaveform(
         }
     }
 
-    val paths = remember { Array(WAVEFORM_STRAND_COUNT) { Path() } }
-    val particleColors = remember(waveformColor) {
-        listOf(
-            waveformColor,
-            Color(0xFF65DFFF),
-            Color(0xFF9A89FF),
-            Color(0xFFF0A0DC),
-            Color(0xFFFFC66C),
-        )
-    }
     val strandColors = remember(waveformColor) {
         listOf(
             waveformColor,
@@ -106,6 +99,29 @@ internal fun VoiceSearchWaveform(
             Color(0xFFF0A0DC),
         )
     }
+    val particleColors = remember(strandColors) {
+        strandColors + Color(0xFFFFC66C)
+    }
+    val ribbonSurfaceBrushes = remember(strandColors) {
+        strandColors.map { tint ->
+            Brush.verticalGradient(
+                colors = listOf(
+                    Color.White.copy(alpha = 0.48f),
+                    tint.copy(alpha = 0.44f),
+                    tint.copy(alpha = 0.22f),
+                    Color(0xFF03091D).copy(alpha = 0.76f),
+                ),
+            )
+        }
+    }
+
+    // Reuse all geometry buffers across frames; only the small path coordinates change.
+    val ribbonPaths = remember { Array(WAVEFORM_STRAND_COUNT) { Path() } }
+    val upperEdgePaths = remember { Array(WAVEFORM_STRAND_COUNT) { Path() } }
+    val lowerEdgePaths = remember { Array(WAVEFORM_STRAND_COUNT) { Path() } }
+    val centerPaths = remember { Array(WAVEFORM_STRAND_COUNT) { Path() } }
+    val centers = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
+    val halfWidths = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
 
     Box(
         modifier = modifier
@@ -122,87 +138,174 @@ internal fun VoiceSearchWaveform(
                     Modifier
                 },
             )
-            .semantics {
-                contentDescription = accessibilityDescription
-            },
+            .semantics { contentDescription = accessibilityDescription },
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.width(96.dp).height(30.dp)) {
-            val centerY = size.height / 2f
+            val centerY = size.height * 0.5f
             val inputLevel = animatedLevel.value.coerceIn(0f, 1f)
-            val strength = inputLevel.pow(0.60f)
+            val strength = inputLevel.pow(0.58f)
             val phaseValue = if (reduceMotion) 0f else phase.value
+            val sampleStep = size.width / WAVEFORM_SAMPLE_COUNT
 
-            // A broad, low-opacity blue pass supplies the soft beam halo without a blur effect.
-            drawLine(
-                color = Color(0xFF348EFF).copy(alpha = 0.075f + strength * 0.045f),
-                start = Offset(0f, centerY),
-                end = Offset(size.width, centerY),
-                strokeWidth = 6f,
-            )
-            // The fine, bright energy filament anchors the otherwise translucent wave.
-            drawLine(
-                color = Color(0xFF348EFF).copy(alpha = 0.24f + strength * 0.16f),
-                start = Offset(0f, centerY),
-                end = Offset(size.width, centerY),
-                strokeWidth = 2.4f,
-            )
-            drawLine(
-                color = waveformColor.copy(alpha = 0.44f + strength * 0.22f),
-                start = Offset(0f, centerY),
-                end = Offset(size.width, centerY),
-                strokeWidth = 0.8f,
-            )
-
+            // Populate matching normalized ribbon samples before building any closed surfaces.
             for (strand in 0 until WAVEFORM_STRAND_COUNT) {
-                val path = paths[strand]
-                path.reset()
-
                 for (sample in 0..WAVEFORM_SAMPLE_COUNT) {
-                    val xRatio = sample.toFloat() / WAVEFORM_SAMPLE_COUNT
-                    val displacement = voiceSearchWaveformDisplacement(
+                    val point = voiceSearchRibbonPoint(
                         inputLevel = inputLevel,
-                        progress = xRatio,
-                        strand = strand.toFloat(),
+                        progress = sample.toFloat() / WAVEFORM_SAMPLE_COUNT,
+                        strand = strand,
                         phase = phaseValue,
                     )
-                    val y = centerY + displacement * size.height
-                    val x = xRatio * size.width
-
-                    if (sample == 0) path.moveTo(x, y) else path.lineTo(x, y)
+                    centers[strand][sample] = point.centerY
+                    halfWidths[strand][sample] = point.halfWidth
                 }
+            }
 
-                val color = strandColors[strand]
-                // Two low-opacity passes create the luminous, refracted edge without a costly
-                // blur layer or changing the Liquid Glass material behind this view.
+            // The blue energy filament remains visible when speech is quiet.
+            drawLine(
+                color = Color(0xFF348EFF).copy(alpha = 0.11f + strength * 0.07f),
+                start = Offset(0f, centerY),
+                end = Offset(size.width, centerY),
+                strokeWidth = 6.2f,
+            )
+            drawLine(
+                color = Color(0xFF348EFF).copy(alpha = 0.28f + strength * 0.18f),
+                start = Offset(0f, centerY),
+                end = Offset(size.width, centerY),
+                strokeWidth = 2.1f,
+            )
+            drawLine(
+                color = Color.White.copy(alpha = 0.24f + strength * 0.22f),
+                start = Offset(size.width * 0.24f, centerY),
+                end = Offset(size.width * 0.76f, centerY),
+                strokeWidth = 0.62f,
+            )
+
+            // Draw the rear-most ribbon first; the changing order gives crossings an over/under cue.
+            val drawOrder = (0 until WAVEFORM_STRAND_COUNT).sortedBy { strand ->
+                sin(phaseValue + strand * 2.1f)
+            }
+            for (strand in drawOrder) {
+                val surface = ribbonPaths[strand]
+                val upper = upperEdgePaths[strand]
+                val lower = lowerEdgePaths[strand]
+                val centerPath = centerPaths[strand]
+                surface.reset()
+                upper.reset()
+                lower.reset()
+                centerPath.reset()
+
+                val centerSamples = centers[strand]
+                val thicknessSamples = halfWidths[strand]
+
+                for (sample in 0..WAVEFORM_SAMPLE_COUNT) {
+                    val previous = (sample - 1).coerceAtLeast(0)
+                    val next = (sample + 1).coerceAtMost(WAVEFORM_SAMPLE_COUNT)
+                    val span = (next - previous).coerceAtLeast(1) * sampleStep
+                    val slope = (centerSamples[next] - centerSamples[previous]) *
+                        size.height / span
+                    val inverseLength = 1f / sqrt(1f + slope * slope)
+                    val halfWidthPx = thicknessSamples[sample] * size.height
+                    val x = sample * sampleStep
+                    val y = centerSamples[sample] * size.height
+                    val normalX = -slope * inverseLength
+                    val normalY = inverseLength
+
+                    // Offset in the local normal direction so the ribbon retains surface width
+                    // even where the strand is steeply folded.
+                    val upperX = x - normalX * halfWidthPx
+                    val upperY = y - normalY * halfWidthPx
+                    val lowerX = x + normalX * halfWidthPx
+                    val lowerY = y + normalY * halfWidthPx
+
+                    if (sample == 0) {
+                        surface.moveTo(upperX, upperY)
+                        upper.moveTo(upperX, upperY)
+                        lower.moveTo(lowerX, lowerY)
+                        centerPath.moveTo(x, y)
+                    } else {
+                        surface.lineTo(upperX, upperY)
+                        upper.lineTo(upperX, upperY)
+                        lower.lineTo(lowerX, lowerY)
+                        centerPath.lineTo(x, y)
+                    }
+                }
+                for (sample in WAVEFORM_SAMPLE_COUNT downTo 0) {
+                    val previous = (sample - 1).coerceAtLeast(0)
+                    val next = (sample + 1).coerceAtMost(WAVEFORM_SAMPLE_COUNT)
+                    val span = (next - previous).coerceAtLeast(1) * sampleStep
+                    val slope = (centers[strand][next] - centers[strand][previous]) *
+                        size.height / span
+                    val inverseLength = 1f / sqrt(1f + slope * slope)
+                    val halfWidthPx = halfWidths[strand][sample] * size.height
+                    val x = sample * sampleStep
+                    val y = centers[strand][sample] * size.height
+                    val lowerX = x - (-slope * inverseLength) * halfWidthPx
+                    val lowerY = y + inverseLength * halfWidthPx
+                    surface.lineTo(lowerX, lowerY)
+                }
+                surface.close()
+
+                val tint = strandColors[strand]
+                // Soft outline bloom, then the translucent shaded ribbon body.
                 drawPath(
-                    path = path,
-                    color = color.copy(alpha = 0.075f + strength * 0.055f),
-                    style = Stroke(width = 4.6f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    path = surface,
+                    color = tint.copy(alpha = 0.075f + strength * 0.085f),
+                    style = Stroke(width = 5.2f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+                drawPath(path = surface, brush = ribbonSurfaceBrushes[strand])
+
+                // The lower contour reads as a shaded underside; the upper contour catches light.
+                drawPath(
+                    path = lower,
+                    color = Color(0xFF02091D).copy(alpha = 0.76f + strength * 0.16f),
+                    style = Stroke(width = 1.05f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
                 drawPath(
-                    path = path,
-                    color = color.copy(alpha = 0.42f + strength * 0.28f),
-                    style = Stroke(width = 0.82f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    path = upper,
+                    color = Color.White.copy(alpha = 0.36f + strength * 0.32f),
+                    style = Stroke(width = 1.08f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                )
+                drawPath(
+                    path = centerPath,
+                    color = tint.copy(alpha = 0.30f + strength * 0.32f),
+                    style = Stroke(width = 0.58f, cap = StrokeCap.Round, join = StrokeJoin.Round),
                 )
             }
 
-            // Sparse, deterministic glints suggest the fine particles in the second reference.
-            // They stay restrained in the pill and become visible only as the user speaks.
-            for (particle in 0 until 13) {
-                val xRatio = ((particle * 7) % 13 + 0.5f) / 13f
-                val centred = (xRatio - 0.5f) / 0.34f
-                val envelope = exp(-(centred * centred)) *
+            // Fine points sit on and just above the ribbons, forming a compact particle surface.
+            for (particle in 0 until WAVEFORM_PARTICLE_COUNT) {
+                val xRatio = (((particle * 17) % WAVEFORM_PARTICLE_COUNT) + 0.5f) /
+                    WAVEFORM_PARTICLE_COUNT
+                val strand = particle % WAVEFORM_STRAND_COUNT
+                val sample = (xRatio * WAVEFORM_SAMPLE_COUNT)
+                    .toInt().coerceIn(0, WAVEFORM_SAMPLE_COUNT)
+                val envelope = exp(-(((xRatio - 0.5f) / 0.37f).let { it * it })) *
                     sin(PI.toFloat() * xRatio).coerceAtLeast(0f)
-                val y = centerY + sin(
-                    xRatio * PI.toFloat() * 4.2f + phaseValue * 2f + particle * 0.8f,
-                ) * size.height * (0.015f + strength * 0.16f) * envelope
-                val alpha = (0.045f + strength * 0.26f) * envelope
+                val row = (particle % 5) - 2
+                val y = centers[strand][sample] * size.height +
+                    row * (0.005f + strength * 0.014f) * size.height * envelope
+                val shimmer = (0.46f + 0.54f * sin(
+                    phaseValue * 2f + particle * 2.31f,
+                )).coerceIn(0f, 1f)
+                val alpha = (0.025f + strength * 0.31f) * envelope * shimmer
+                val radius = 0.52f + (particle % 4) * 0.18f
+                val tint = particleColors[particle % particleColors.size]
+
                 drawCircle(
-                    color = particleColors[particle % particleColors.size].copy(alpha = alpha),
-                    radius = 0.42f + (particle % 3) * 0.16f,
+                    color = tint.copy(alpha = alpha),
+                    radius = radius,
                     center = Offset(xRatio * size.width, y),
                 )
+                if (particle % 7 == 0 && strength > 0.08f) {
+                    drawLine(
+                        color = Color.White.copy(alpha = alpha * 0.48f),
+                        start = Offset(xRatio * size.width - radius * 1.8f, y),
+                        end = Offset(xRatio * size.width + radius * 1.8f, y),
+                        strokeWidth = 0.48f,
+                    )
+                }
             }
         }
     }
