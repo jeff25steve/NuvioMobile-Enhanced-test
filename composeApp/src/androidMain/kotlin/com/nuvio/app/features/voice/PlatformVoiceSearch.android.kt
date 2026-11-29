@@ -240,8 +240,11 @@ internal actual object PlatformVoiceSearch {
         stopCurrentRecognizer()
         val created = runCatching {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(activity.applicationContext)
-        }.getOrElse {
-            VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.OnDeviceUnavailable)
+        }.getOrElse { error ->
+            VoiceSearchCoordinator.receivePlatformError(
+                sessionId,
+                mapAndroidVoiceSearchStartFailure(error),
+            )
             return
         }
         recognizer = created
@@ -460,11 +463,6 @@ internal actual object PlatformVoiceSearch {
         }
     }
 
-    private fun chooseMatchingLanguage(
-        languages: List<String>,
-        requestedTag: String,
-    ): String? = chooseMatchingAndroidVoiceSearchLanguage(languages, requestedTag)
-
     private fun recognitionIntent(languageTag: String): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -592,12 +590,6 @@ internal actual object PlatformVoiceSearch {
 
     private fun isCurrent(target: SpeechRecognizer, sessionId: Long): Boolean =
         generation == sessionId && activeSessionId == sessionId && recognizer === target
-
-    private fun reportUnavailable(sessionId: Long) {
-        if (activeSessionId != sessionId || generation != sessionId) return
-        VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.OnDeviceUnavailable)
-        stopCurrentRecognizer()
-    }
 
     private fun stopCurrentRecognizer() {
         clearSupportCheckTimeout()
