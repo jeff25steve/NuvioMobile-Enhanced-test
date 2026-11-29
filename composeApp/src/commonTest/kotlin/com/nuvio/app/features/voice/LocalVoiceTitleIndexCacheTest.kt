@@ -12,6 +12,7 @@ class LocalVoiceTitleIndexCacheTest {
             homeSnapshotRevision = 10,
             libraryContentRevision = 20,
             downloadMetadataRevision = 30,
+            offlineMetadataRevision = 40,
         )
         var buildCount = 0
 
@@ -32,13 +33,14 @@ class LocalVoiceTitleIndexCacheTest {
     @Test
     fun aChangeInAnyLocalSourceRevisionRebuildsTheCandidates() {
         val cache = LocalVoiceTitleIndexCache<String>()
-        val base = LocalVoiceTitleIndexRevision(1, 10, 20, 30)
+        val base = LocalVoiceTitleIndexRevision(1, 10, 20, 30, 40)
         var buildCount = 0
         val revisions = listOf(
             base,
             base.copy(homeSnapshotRevision = 11),
             base.copy(libraryContentRevision = 21),
             base.copy(downloadMetadataRevision = 31),
+            base.copy(offlineMetadataRevision = 41),
         )
 
         revisions.forEachIndexed { index, revision ->
