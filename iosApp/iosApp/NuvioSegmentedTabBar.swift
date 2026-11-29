@@ -94,8 +94,9 @@ final class NuvioVoiceSearchWaveformView: UIView {
         (CGFloat(($0 * 17) % 137) + 0.5) / 137
     }
     private static let particleStrands: [Int] = (0..<137).map { $0 % 4 }
-    private static let particleSamples: [Int] = particleXPositions.map {
-        min(52, Int($0 * 52))
+    private static let particleSamples: [Int] = (0..<137).map {
+        let xRatio = (CGFloat(($0 * 17) % 137) + 0.5) / 137
+        return min(52, Int(xRatio * 52))
     }
     private static let particleRows: [CGFloat] = (0..<137).map {
         CGFloat(($0 % 7) - 3)
