@@ -246,7 +246,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
     private func rebuildRibbonGradients() {
         let colors = [waveformTintColor] + Array(Self.strandPalette.dropFirst())
         let colorSpace = CGColorSpaceCreateDeviceRGB()
-        particlePalette = colors + [UIColor(red: 1.00, green: 0.78, blue: 0.42, alpha: 1)]
+        particlePalette = colors + [UIColor(red: 1.00, green: 198.0 / 255.0, blue: 108.0 / 255.0, alpha: 1)]
         ribbonGradients = colors.compactMap { tint in
             let gradientColors = [
                 UIColor.white.withAlphaComponent(0.48).cgColor,
@@ -279,12 +279,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
             )
         )
         return packetEnvelope * max(0, sin(.pi * position))
-    }
-
-    private func particleEnvelope(progress: CGFloat) -> CGFloat {
-        let position = min(1, max(0, progress))
-        let centered = (position - 0.5) / 0.37
-        return exp(-(centered * centered)) * max(0, sin(.pi * position))
     }
 
     private func ribbonPoint(
