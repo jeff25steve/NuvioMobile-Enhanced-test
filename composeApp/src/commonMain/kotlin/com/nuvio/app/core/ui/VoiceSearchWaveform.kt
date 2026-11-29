@@ -133,7 +133,14 @@ internal fun VoiceSearchWaveform(
             val phaseValue = if (reduceMotion) 0f else phase.value
             val amplitude = size.height * (0.015f + strength * 0.16f)
 
-            // A slim, bright energy filament anchors the otherwise translucent wave.
+            // A broad, low-opacity blue pass supplies the soft beam halo without a blur effect.
+            drawLine(
+                color = Color(0xFF348EFF).copy(alpha = 0.075f + strength * 0.045f),
+                start = Offset(0f, centerY),
+                end = Offset(size.width, centerY),
+                strokeWidth = 6f,
+            )
+            // The fine, bright energy filament anchors the otherwise translucent wave.
             drawLine(
                 color = Color(0xFF348EFF).copy(alpha = 0.24f + strength * 0.16f),
                 start = Offset(0f, centerY),

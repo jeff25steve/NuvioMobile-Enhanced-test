@@ -18,12 +18,12 @@ The primary design contract is recorded in `docs/superpowers/specs/2026-11-29-vo
 
 A focused source review against Apple's current Motion HIG and WWDC26 Search / interface-layer guidance identified concrete polish opportunities:
 
-- Android's waveform uses a file-level immutable bar profile instead of allocating a new array during Canvas drawing.
+- The initial seven-bar waveform used a cached immutable bar profile to avoid per-draw array allocation; the later multi-strand renderer described above supersedes that design.
 - The visible Android waveform remains 96 × 30 dp, with a 104 × 48 dp interactive touch target. Its tint follows the selected Search accent.
 - Android now crossfades only the navigation foreground over 170 ms. The existing Liquid Glass surface, backdrop, dimensions and stored material settings remain outside the transition. Reduce Motion skips the fade, and outgoing tab targets / accessibility actions are disabled immediately.
 - Android assistive technology receives state-specific descriptions for permission, preparation, listening, processing, local search, connected search, choices and detail opening.
 - iOS uses a short 220 ms interruptible ease-in-out foreground transition rather than a long spring for an alpha-only content change, while preserving the same UIKit glass surface and geometry.
-- iOS caches the waveform bar profile, constrains waveform width to the active pill width in collapsed mode (preventing clipping), and lets a tap anywhere on the active glass pill cancel Voice Search. The VoiceOver custom cancel action remains available.
+- The initial iOS bar waveform cached its static profile and constrained waveform width to the active pill in collapsed mode. The current multi-strand renderer replaces those bars; compact sizing, tap-to-cancel and the VoiceOver custom cancel action remain.
 
 The normal Search tap remains unchanged; long-press is supplementary. The glass material itself is not faded, recreated or replaced. Apple guidance reviewed: HIG Motion, WWDC26 “Design intuitive search experiences”, WWDC26 “Communicate your brand identity on iOS”, and “Adopting Liquid Glass”.
 
