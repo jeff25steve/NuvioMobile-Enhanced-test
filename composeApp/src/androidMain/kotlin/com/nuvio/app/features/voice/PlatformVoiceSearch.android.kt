@@ -474,7 +474,6 @@ internal actual object PlatformVoiceSearch {
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
-            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             // The recognizer itself is created with createOnDeviceSpeechRecognizer().
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
@@ -541,7 +540,12 @@ internal actual object PlatformVoiceSearch {
                 lastPcmBufferTimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
                 VoiceSearchCoordinator.receivePlatformLevel(sessionId, level)
             }
-            override fun onEndOfSpeech() = Unit
+            override fun onEndOfSpeech() {
+                if (isCurrent(target, sessionId)) {
+                    // Stop driving the live waveform while the final transcript is being produced.
+                    VoiceSearchCoordinator.receivePlatformLevel(sessionId, 0f)
+                }
+            }
 
             override fun onError(error: Int) {
                 if (!isCurrent(target, sessionId)) return
