@@ -735,6 +735,7 @@ final class NuvioSegmentedTabBarView: UIView {
         guard active != isVoiceSearchActive else { return }
         isVoiceSearchActive = active
         if active {
+            triggerUpwardJellyBounce()
             voiceWaveform.accessibilityLabel = "Voice search active. Say a movie or TV show title."
             voiceWaveform.accessibilityCustomActions = [
                 UIAccessibilityCustomAction(
@@ -777,6 +778,64 @@ final class NuvioSegmentedTabBarView: UIView {
                     UIAccessibility.post(notification: .layoutChanged, argument: self.segmentedControl)
                 }
             }
+        )
+    }
+
+    /// Mirrors JellyMotion.bounce(-1f) without changing the tab bar's model geometry.
+    /// The spring impulses are removed when settled, leaving the original resting transform intact.
+    private func triggerUpwardJellyBounce() {
+        guard !UIAccessibility.isReduceMotionEnabled, glassView.bounds.height > 0 else { return }
+
+        let stiffness: CGFloat = 240.0 / 0.9
+        // JellySpring's damping ratio maps to this Core Animation damping coefficient.
+        let damping: CGFloat = 20.0
+        let layer = glassView.layer
+
+        func impulse(
+            keyPath: String,
+            restingValue: CGFloat,
+            initialVelocity: CGFloat
+        ) -> CASpringAnimation {
+            let animation = CASpringAnimation(keyPath: keyPath)
+            animation.mass = 1
+            animation.stiffness = stiffness
+            animation.damping = damping
+            animation.initialVelocity = initialVelocity
+            animation.fromValue = restingValue
+            animation.toValue = restingValue
+            animation.duration = animation.settlingDuration
+            animation.isRemovedOnCompletion = true
+            return animation
+        }
+
+        // Negative Y velocity is upward in UIKit coordinates. These are the same
+        // trackY, trackX and trackPress impulses used by JellyMotion.bounce(-1f).
+        layer.removeAnimation(forKey: "voice-search-jelly-track-y")
+        layer.removeAnimation(forKey: "voice-search-jelly-track-x")
+        layer.removeAnimation(forKey: "voice-search-jelly-track-press")
+        layer.add(
+            impulse(
+                keyPath: "transform.translation.y",
+                restingValue: 0,
+                initialVelocity: -glassView.bounds.height * 2
+            ),
+            forKey: "voice-search-jelly-track-y"
+        )
+        layer.add(
+            impulse(
+                keyPath: "transform.scale.x",
+                restingValue: 1,
+                initialVelocity: -2.4
+            ),
+            forKey: "voice-search-jelly-track-x"
+        )
+        layer.add(
+            impulse(
+                keyPath: "transform.scale.y",
+                restingValue: 1,
+                initialVelocity: 1.0
+            ),
+            forKey: "voice-search-jelly-track-press"
         )
     }
 
