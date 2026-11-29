@@ -396,6 +396,10 @@ internal fun FloatingNavigationBar(
                                 ),
                                 label = "voice_search_foreground",
                             ) { showVoiceSearch ->
+                            // Crossfade's own content wrapper is wrap-content. Its branch must
+                            // establish the full track size before matchParentSize tab layers
+                            // and the independently positioned selection lens are measured.
+                            Box(Modifier.fillMaxSize()) {
                             if (!showVoiceSearch) {
                                 Box(
                                 Modifier.matchParentSize().drawWithContent {
@@ -629,6 +633,7 @@ internal fun FloatingNavigationBar(
                                     navigationExpanded = labelFraction >= 0.5f,
                                     modifier = Modifier.align(Alignment.Center),
                                 )
+                            }
                             }
                             }
                         }
