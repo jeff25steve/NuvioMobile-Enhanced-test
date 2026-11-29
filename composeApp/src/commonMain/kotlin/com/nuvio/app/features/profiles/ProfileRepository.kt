@@ -32,6 +32,8 @@ import com.nuvio.app.features.search.SearchHistoryRepository
 import com.nuvio.app.features.search.SearchRepository
 import com.nuvio.app.features.servers.ServerRepository
 import com.nuvio.app.features.settings.ThemeSettingsRepository
+import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
+import com.nuvio.app.features.voice.VoiceSearchCoordinator
 import com.nuvio.app.features.settings.ThemeSettingsStorage
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.tracking.TrackingProviderRegistry
@@ -229,6 +231,7 @@ object ProfileRepository {
             activeProfileIndex = 1
             _state.value = ProfileState()
         }
+        VoiceSearchCoordinator.cancel()
     }
 
     suspend fun pullProfiles() {
@@ -286,6 +289,7 @@ object ProfileRepository {
             activeProfile = selectedProfile,
             hasEverSelectedProfile = selectedProfile != null || _state.value.hasEverSelectedProfile,
         )
+        VoiceSearchSettingsRepository.onProfileChanged()
         persist()
         WatchedRepository.onProfileChanged(profileIndex)
         TrackingSettingsRepository.onProfileChanged()
