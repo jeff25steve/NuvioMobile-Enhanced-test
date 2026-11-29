@@ -161,7 +161,7 @@ internal fun MainTabsDestination(
     PlatformBackHandler(
         enabled = true,
         onBack = {
-            if (voiceSearchUiState.isSessionActive) {
+            if (voiceSearchUiState.isSurfaceActive) {
                 VoiceSearchCoordinator.cancel()
             } else {
                 onBack()
