@@ -11,7 +11,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -22,6 +21,7 @@ internal fun VoiceSearchWaveform(
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = systemReduceMotionEnabled
+    val waveformColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.96f)
     val animatedLevel by animateFloatAsState(
         targetValue = if (reduceMotion) 0.38f else level.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = if (reduceMotion) 0 else 90),
@@ -43,7 +43,7 @@ internal fun VoiceSearchWaveform(
             val barHeight = size.height * (0.14f + pulse * 0.78f)
             val x = index * (barWidth + gap)
             drawRoundRect(
-                color = Color.White.copy(alpha = 0.95f),
+                color = waveformColor,
                 topLeft = Offset(x, (size.height - barHeight) / 2f),
                 size = Size(barWidth, barHeight),
                 cornerRadius = CornerRadius(barWidth, barWidth),
