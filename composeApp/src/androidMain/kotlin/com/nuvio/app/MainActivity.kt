@@ -294,6 +294,11 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        // Android may move the Activity to STOPPED while its runtime permission sheet is
+        // visible. Preserve only that pending permission session; otherwise stop capture.
+        if (PlatformVoiceSearch.shouldCancelOnActivityStop()) {
+            VoiceSearchCoordinator.cancel()
+        }
         super.onStop()
     }
 

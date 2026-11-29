@@ -299,7 +299,7 @@ internal fun MainTabsDestination(
                         inlineLabels = isTabletLayout,
                         glassStyle = navBarGlass,
                         defaultIconColorOverride = navBarDefaultIconColorOverride,
-                        voiceSearchActive = voiceSearchUiState.isSessionActive,
+                        voiceSearchActive = voiceSearchUiState.isSurfaceActive,
                         voiceSearchLevel = voiceSearchLevel,
                         onVoiceSearchCancel = VoiceSearchCoordinator::cancel,
                     )

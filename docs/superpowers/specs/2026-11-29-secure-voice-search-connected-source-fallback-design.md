@@ -141,7 +141,7 @@ Nuvio can ensure its voice pipeline does not upload or persist microphone audio 
 - Prefer native iOS 26 SpeechAnalyzer/SpeechTranscriber on-device recognition where supported.
 - On older supported versions, use SFSpeechRecognizer only when the locale supports on-device recognition and explicitly require it.
 - If local recognition is unavailable for the device/locale, fail closed. Do not use cloud recognition.
-- Request and manage Speech and Microphone authorisation with native APIs.
+- Request microphone authorisation on activation. On pre-iOS 26 devices, also request Speech authorisation for the legacy SFSpeechRecognizer fallback; iOS 26 SpeechAnalyzer does not request legacy Speech authorization because recognition uses on-device assets.
 
 Both platforms expose a common session state model: Idle, RequestingPermission, PreparingOnDeviceRecognizer, Listening, ProcessingFinalResult, SearchingLocal, SearchingConnectedSources, ShowingChoices, OpeningDetail, Unavailable and Error. State transitions are session-scoped so stale callbacks cannot revive a cancelled session.
 

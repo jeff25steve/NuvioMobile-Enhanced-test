@@ -26,6 +26,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     private var silenceTask: Task<Void, Never>?
     private var initialTimeoutTask: Task<Void, Never>?
     private var interruptionObserver: NSObjectProtocol?
+    private var startupTask: Task<Void, Never>?
     private var coordinatorSessionID: Int64?
     private var surfaceSessionID: Int64?
     private var sessionID = 0
@@ -53,20 +54,31 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         finalizedSegments = []
         captureClosed = false
 
-        Task { [weak self] in
+        startupTask = Task { [weak self] in
             guard let self else { return }
+            defer {
+                if self.sessionID == requestID {
+                    self.startupTask = nil
+                }
+            }
+
             let microphoneAllowed = await self.requestMicrophoneAccess()
-            guard self.sessionID == requestID, self.isListening else { return }
+            guard self.sessionID == requestID, self.isListening, !Task.isCancelled else { return }
             guard microphoneAllowed else {
                 self.finishWithError("Allow microphone access in Settings to use Voice search.")
                 return
             }
 
-            let speechAllowed = await self.requestSpeechRecognitionAccess()
-            guard self.sessionID == requestID, self.isListening else { return }
-            guard speechAllowed else {
-                self.finishWithError("Allow speech recognition in Settings to use Voice search.")
-                return
+            // SpeechAnalyzer/SpeechTranscriber on iOS 26 performs local analysis and does not
+            // use Apple's speech-recognition service. Request the legacy Speech permission only
+            // for the older SFSpeechRecognizer path, which requires it.
+            if #unavailable(iOS 26.0) {
+                let speechAllowed = await self.requestSpeechRecognitionAccess()
+                guard self.sessionID == requestID, self.isListening, !Task.isCancelled else { return }
+                guard speechAllowed else {
+                    self.finishWithError("Allow speech recognition in Settings to use Voice search.")
+                    return
+                }
             }
 
             do {
@@ -78,7 +90,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
                     try self.startLegacyOnDeviceRecognizer(requestID: requestID)
                 }
             } catch {
-                guard self.sessionID == requestID, self.isListening else { return }
+                guard self.sessionID == requestID, self.isListening, !Task.isCancelled else { return }
                 self.finishWithError("Offline speech recognition couldn't start. No online fallback was used.")
             }
         }
@@ -106,6 +118,8 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     private func stopCapture() {
         sessionID += 1
         isListening = false
+        startupTask?.cancel()
+        startupTask = nil
         audioLevel = 0
         silenceTask?.cancel()
         initialTimeoutTask?.cancel()

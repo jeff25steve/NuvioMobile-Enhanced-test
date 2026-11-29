@@ -33,6 +33,8 @@ internal actual object PlatformVoiceSearch {
         runOnMain { activityReference = WeakReference(activity) }
     }
 
+    fun shouldCancelOnActivityStop(): Boolean = waitingForPermissionSession == null
+
     fun unbindActivity(activity: Activity) {
         runOnMain {
             if (activityReference?.get() !== activity) return@runOnMain

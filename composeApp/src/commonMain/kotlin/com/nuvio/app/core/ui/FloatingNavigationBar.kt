@@ -74,7 +74,9 @@ import com.nuvio.app.core.ui.jelly.jellyPillPath
 import kotlin.math.abs
 import kotlin.math.max
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.jetbrains.compose.resources.DrawableResource
 
 internal class FloatingNavigationItem(
@@ -92,6 +94,10 @@ internal class FloatingNavigationItem(
  * (see [FloatingNavigationBar]).
  */
 internal val LocalNuvioTabletNavLayout = staticCompositionLocalOf { false }
+
+// Non-voice navigation surfaces use a stable, permanently silent level by default.
+// The active Search surface still receives VoiceSearchCoordinator.audioLevel explicitly.
+private val idleVoiceSearchLevel: StateFlow<Float> = MutableStateFlow(0f).asStateFlow()
 
 internal expect val floatingNavigationGlowSupported: Boolean
 
@@ -120,7 +126,7 @@ internal fun FloatingNavigationBar(
     scrollBounceTrigger: Int = 0,
     scrollBounceDirection: Float = 0f,
     voiceSearchActive: Boolean = false,
-    voiceSearchLevel: StateFlow<Float>,
+    voiceSearchLevel: StateFlow<Float> = idleVoiceSearchLevel,
     onVoiceSearchCancel: (() -> Unit)? = null,
 ) {
     if (items.isEmpty()) return

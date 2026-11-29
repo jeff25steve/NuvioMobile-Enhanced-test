@@ -69,4 +69,20 @@ class VoiceSearchCoordinatorTest {
         assertTrue(sessions.end(second))
         assertFalse(sessions.isCurrent(second, profileId = 3))
     }
+
+    @Test
+    fun chooserKeepsGlassSurfaceActiveWithoutBlockingBackNavigation() {
+        val chooser = VoiceSearchUiState(phase = VoiceSearchPhase.ShowingChoices)
+
+        assertTrue(chooser.isSurfaceActive)
+        assertFalse(chooser.blocksNavigation)
+    }
+
+    @Test
+    fun listeningKeepsGlassSurfaceActiveAndBlocksNavigation() {
+        val listening = VoiceSearchUiState(phase = VoiceSearchPhase.Listening)
+
+        assertTrue(listening.isSurfaceActive)
+        assertTrue(listening.blocksNavigation)
+    }
 }

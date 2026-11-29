@@ -49,7 +49,7 @@ Audio, transcripts and matching queries are not persisted, logged, synchronised,
 
 - iOS 26 and newer use `SpeechAnalyzer` with `SpeechTranscriber` and Apple's asset installation flow.
 - Earlier supported iOS versions use `SFSpeechRecognizer` only when `supportsOnDeviceRecognition` is true, and set `requiresOnDeviceRecognition` on the request.
-- Microphone and speech-recognition permissions are requested only when the feature starts.
+- Microphone permission is requested only when the feature starts. iOS 26 SpeechAnalyzer does not request legacy speech-recognition authorization; earlier SFSpeechRecognizer fallback versions request both microphone and Speech authorization at activation.
 - A single `AVAudioEngine` tap supplies both the recogniser input and waveform level. Audio-session settings are restored after the session so the app's existing player is not deliberately deactivated.
 - The analyser/recognition task is cancelled on Back, app backgrounding, interruption and error.
 - If on-device speech is unavailable for the device or language, the app reports that limitation and leaves keyboard Search available. It never falls back to network recognition.
