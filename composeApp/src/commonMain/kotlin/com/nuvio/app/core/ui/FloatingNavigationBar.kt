@@ -689,12 +689,6 @@ internal suspend fun PointerInputScope.detectJellyTabGestures(
                     continue
                 }
 
-                if (motion.hasHandledLongPress()) {
-                    motion.clearHandledLongPress()
-                    event.changes.forEach { change -> if (change.pressed) change.consume() }
-                    finished = true
-                    break
-                }
                 if (!motion.dragging) {
                     finished = true
                     break
@@ -705,20 +699,27 @@ internal suspend fun PointerInputScope.detectJellyTabGestures(
                 val delta = change.position - down.position
                 if (max(abs(delta.x), abs(delta.y)) > viewConfiguration.touchSlop) claimed = true
                 if (claimed) change.consume()
-                awaitPointerEvent(PointerEventPass.Main)
+                val mainEvent = awaitPointerEvent(PointerEventPass.Main)
+                if (motion.hasHandledLongPress()) {
+                    motion.clearHandledLongPress()
+                    mainEvent.changes.forEach { pointer -> if (pointer.pressed) pointer.consume() }
+                    finished = true
+                    break
+                }
                 if (!motion.dragging) {
                     finished = true
                     break
                 }
-                if (change.isConsumed && !claimed) break
+                val mainChange = mainEvent.changes.firstOrNull { it.id == down.id } ?: change
+                if (mainChange.isConsumed && !claimed) break
                 motion.drag(delta.x / density, delta.y / density)
-                if (!change.pressed) {
+                if (!mainChange.pressed) {
                     val visualIndex = motion.finish()
                     val items = currentItems()
                     val logicalIndex = logicalNavIndex(visualIndex, items.size, isRtl())
                     finished = true
                     items.getOrNull(logicalIndex)?.onClick?.invoke()
-                    change.consume()
+                    mainChange.consume()
                     break
                 }
             }
