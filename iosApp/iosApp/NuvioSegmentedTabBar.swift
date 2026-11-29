@@ -293,7 +293,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
         for particle in 0..<13 {
             let xRatio = (CGFloat((particle * 7) % 13) + 0.5) / 13
             let centred = (xRatio - 0.5) / 0.34
-            let envelope = exp(-(centred * centred))
+            let envelope = exp(-(centred * centred)) * max(0, sin(.pi * xRatio))
             let y = centerY + sin(
                 xRatio * .pi * 4.2 + phase * 2 + CGFloat(particle) * 0.8
             ) * amplitude * envelope
