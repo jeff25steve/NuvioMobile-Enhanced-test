@@ -5,6 +5,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 @Serializable
 internal data class StoredLibraryPayload(
@@ -13,6 +15,7 @@ internal data class StoredLibraryPayload(
     val deltaInitialized: Boolean = false,
     val pendingUpsertKeys: List<LibrarySyncKey> = emptyList(),
     val pendingDeleteKeys: List<LibrarySyncKey> = emptyList(),
+    val contentRevision: Long = 0L,
 )
 
 internal object LibraryStoragePayloadCodec {
@@ -26,6 +29,15 @@ internal object LibraryStoragePayloadCodec {
             json.decodeFromString<StoredLibraryPayload>(payload)
         }.getOrDefault(StoredLibraryPayload())
 
+    /**
+     * Read the small persisted revision without materializing LibraryItem objects.
+     * Older payloads have no revision and return null so callers can use a one-time legacy hash.
+     */
+    fun contentRevision(payload: String): Long? = runCatching {
+        val root = json.parseToJsonElement(payload) as? kotlinx.serialization.json.JsonObject ?: return null
+        root["contentRevision"]?.jsonPrimitive?.longOrNull
+    }.getOrNull()
+
     fun encode(snapshot: LibraryLocalSnapshot): String =
         json.encodeToString(
             StoredLibraryPayload(
@@ -34,6 +46,7 @@ internal object LibraryStoragePayloadCodec {
                 deltaInitialized = snapshot.deltaInitialized,
                 pendingUpsertKeys = snapshot.pendingUpsertKeys,
                 pendingDeleteKeys = snapshot.pendingDeleteKeys,
+                contentRevision = snapshot.contentRevision,
             ),
         )
 }
