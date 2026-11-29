@@ -85,6 +85,20 @@ internal fun chooseMatchingAndroidVoiceSearchLanguage(
     return null
 }
 
+internal enum class AndroidVoiceSearchModelDownloadApi {
+    Unavailable,
+    RequestOnly,
+    WithProgressCallbacks,
+}
+
+internal fun androidVoiceSearchModelDownloadApi(sdkInt: Int): AndroidVoiceSearchModelDownloadApi = when {
+    sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE ->
+        AndroidVoiceSearchModelDownloadApi.WithProgressCallbacks
+    sdkInt >= Build.VERSION_CODES.TIRAMISU ->
+        AndroidVoiceSearchModelDownloadApi.RequestOnly
+    else -> AndroidVoiceSearchModelDownloadApi.Unavailable
+}
+
 internal sealed interface AndroidVoiceSearchLanguageAvailability {
     data class Installed(val tag: String) : AndroidVoiceSearchLanguageAvailability
     data class PendingDownload(val tag: String) : AndroidVoiceSearchLanguageAvailability
@@ -265,14 +279,19 @@ internal actual object PlatformVoiceSearch {
                     stopCurrentRecognizer()
                 }
                 is AndroidVoiceSearchLanguageAvailability.Downloadable -> {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                        requestLanguagePack(target, activity, sessionId, recognitionIntent(availability.tag))
-                    } else {
-                        VoiceSearchCoordinator.receivePlatformError(
-                            sessionId,
-                            VoiceSearchPlatformError.LanguageUnavailable,
-                        )
-                        stopCurrentRecognizer()
+                    val languageIntent = recognitionIntent(availability.tag)
+                    when (androidVoiceSearchModelDownloadApi(Build.VERSION.SDK_INT)) {
+                        AndroidVoiceSearchModelDownloadApi.WithProgressCallbacks ->
+                            requestLanguagePack(target, activity, sessionId, languageIntent)
+                        AndroidVoiceSearchModelDownloadApi.RequestOnly ->
+                            requestLanguagePackWithoutProgress(target, sessionId, languageIntent)
+                        AndroidVoiceSearchModelDownloadApi.Unavailable -> {
+                            VoiceSearchCoordinator.receivePlatformError(
+                                sessionId,
+                                VoiceSearchPlatformError.LanguageUnavailable,
+                            )
+                            stopCurrentRecognizer()
+                        }
                     }
                 }
                 AndroidVoiceSearchLanguageAvailability.Unsupported -> {
@@ -298,6 +317,37 @@ internal actual object PlatformVoiceSearch {
             )
             stopCurrentRecognizer()
         }
+    }
+
+    /**
+     * Android 13 exposes the request-only overload. It has no completion callback, so let the
+     * system own the download and ask the user to retry after the model becomes available.
+     */
+    private fun requestLanguagePackWithoutProgress(
+        target: SpeechRecognizer,
+        sessionId: Long,
+        request: Intent,
+    ) {
+        if (!isCurrent(target, sessionId)) return
+        runCatching { target.triggerModelDownload(request) }
+            .onSuccess {
+                if (isCurrent(target, sessionId)) {
+                    VoiceSearchCoordinator.receivePlatformError(
+                        sessionId,
+                        VoiceSearchPlatformError.LanguageDownloadScheduled,
+                    )
+                    stopCurrentRecognizer()
+                }
+            }
+            .onFailure {
+                if (isCurrent(target, sessionId)) {
+                    VoiceSearchCoordinator.receivePlatformError(
+                        sessionId,
+                        VoiceSearchPlatformError.LanguageUnavailable,
+                    )
+                    stopCurrentRecognizer()
+                }
+            }
     }
 
     private fun requestLanguagePack(

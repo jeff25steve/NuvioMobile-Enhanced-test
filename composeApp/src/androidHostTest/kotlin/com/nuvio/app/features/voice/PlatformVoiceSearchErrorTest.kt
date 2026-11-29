@@ -144,4 +144,24 @@ class PlatformVoiceSearchErrorTest {
             ),
         )
     }
+
+    @Test
+    fun usesRequestOnlyModelDownloadApiOnAndroid13() {
+        assertEquals(
+            AndroidVoiceSearchModelDownloadApi.Unavailable,
+            androidVoiceSearchModelDownloadApi(32),
+        )
+        assertEquals(
+            AndroidVoiceSearchModelDownloadApi.RequestOnly,
+            androidVoiceSearchModelDownloadApi(33),
+        )
+        assertEquals(
+            AndroidVoiceSearchModelDownloadApi.WithProgressCallbacks,
+            androidVoiceSearchModelDownloadApi(34),
+        )
+        assertEquals(
+            AndroidVoiceSearchModelDownloadApi.WithProgressCallbacks,
+            androidVoiceSearchModelDownloadApi(37),
+        )
+    }
 }
