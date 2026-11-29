@@ -7,7 +7,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -64,6 +66,12 @@ import nuvio.composeapp.generated.resources.settings_voice_search_movies
 import nuvio.composeapp.generated.resources.settings_voice_search_movies_description
 import nuvio.composeapp.generated.resources.settings_voice_search_tv_shows
 import nuvio.composeapp.generated.resources.settings_voice_search_tv_shows_description
+import nuvio.composeapp.generated.resources.settings_voice_search_connected_sources
+import nuvio.composeapp.generated.resources.settings_voice_search_connected_sources_description
+import nuvio.composeapp.generated.resources.settings_voice_search_connected_disclosure_title
+import nuvio.composeapp.generated.resources.settings_voice_search_connected_disclosure_message
+import nuvio.composeapp.generated.resources.settings_voice_search_connected_disclosure_allow
+import nuvio.composeapp.generated.resources.settings_voice_search_connected_disclosure_cancel
 import org.jetbrains.compose.resources.stringResource
 
 internal fun LazyListScope.layoutSettingsContent(
@@ -170,6 +178,7 @@ internal fun LazyListScope.layoutSettingsContent(
     item {
         var showNavBarStyleSheet by remember { mutableStateOf(false) }
         var showTabBarBehaviorSheet by remember { mutableStateOf(false) }
+        var showConnectedSearchDisclosure by remember { mutableStateOf(false) }
         val selectedNavBarStyle by ThemeSettingsRepository.navBarStyle.collectAsStateWithLifecycle()
         val glowEnabled by ThemeSettingsRepository.navBarGlowEnabled.collectAsStateWithLifecycle()
         val tabBarBehavior by ThemeSettingsRepository.tabBarBehavior.collectAsStateWithLifecycle()
@@ -249,7 +258,52 @@ internal fun LazyListScope.layoutSettingsContent(
                     highlightedSearchAnchorKey = highlightedSearchAnchorKey,
                     onCheckedChange = VoiceSearchSettingsRepository::setTvShowsEnabled,
                 )
+                SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_voice_search_connected_sources),
+                    description = stringResource(Res.string.settings_voice_search_connected_sources_description),
+                    checked = voiceSearchSettings.connectedSourcesEnabled,
+                    enabled = voiceSearchSettings.enabled,
+                    isTablet = isTablet,
+                    searchAnchorKey = "voice-search-connected-sources",
+                    highlightedSearchAnchorKey = highlightedSearchAnchorKey,
+                    onCheckedChange = { enabled ->
+                        if (!enabled) {
+                            VoiceSearchSettingsRepository.setConnectedSourcesEnabled(false)
+                        } else if (voiceSearchSettings.connectedSourcesDisclosureAcknowledged) {
+                            VoiceSearchSettingsRepository.setConnectedSourcesEnabled(true)
+                        } else {
+                            showConnectedSearchDisclosure = true
+                        }
+                    },
+                )
             }
+        }
+        if (showConnectedSearchDisclosure) {
+            AlertDialog(
+                onDismissRequest = { showConnectedSearchDisclosure = false },
+                title = {
+                    Text(stringResource(Res.string.settings_voice_search_connected_disclosure_title))
+                },
+                text = {
+                    Text(stringResource(Res.string.settings_voice_search_connected_disclosure_message))
+                },
+                confirmButton = {
+                    TextButton(
+                        onClick = {
+                            VoiceSearchSettingsRepository.acknowledgeConnectedSourcesDisclosure()
+                            VoiceSearchSettingsRepository.setConnectedSourcesEnabled(true)
+                            showConnectedSearchDisclosure = false
+                        },
+                    ) {
+                        Text(stringResource(Res.string.settings_voice_search_connected_disclosure_allow))
+                    }
+                },
+                dismissButton = {
+                    TextButton(onClick = { showConnectedSearchDisclosure = false }) {
+                        Text(stringResource(Res.string.settings_voice_search_connected_disclosure_cancel))
+                    }
+                },
+            )
         }
         if (showTabBarBehaviorSheet) {
             TabBarBehaviorBottomSheet(
