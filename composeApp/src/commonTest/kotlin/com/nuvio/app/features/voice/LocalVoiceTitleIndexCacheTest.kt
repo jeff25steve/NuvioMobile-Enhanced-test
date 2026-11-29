@@ -9,6 +9,7 @@ class LocalVoiceTitleIndexCacheTest {
         val cache = LocalVoiceTitleIndexCache<String>()
         val revision = LocalVoiceTitleIndexRevision(
             profileIndex = 1,
+            profileIdentity = "user-a|profile-a|1",
             homeSnapshotRevision = 10,
             libraryContentRevision = 20,
             downloadMetadataRevision = 30,
@@ -33,7 +34,7 @@ class LocalVoiceTitleIndexCacheTest {
     @Test
     fun aChangeInAnyLocalSourceRevisionRebuildsTheCandidates() {
         val cache = LocalVoiceTitleIndexCache<String>()
-        val base = LocalVoiceTitleIndexRevision(1, 10, 20, 30, 40)
+        val base = LocalVoiceTitleIndexRevision(1, "user-a|profile-a|1", 10, 20, 30, 40)
         var buildCount = 0
         val revisions = listOf(
             base,
@@ -50,16 +51,16 @@ class LocalVoiceTitleIndexCacheTest {
             }
         }
 
-        assertEquals(4, buildCount)
+        assertEquals(5, buildCount)
     }
 
     @Test
     fun switchingProfilesNeverReturnsThePreviousProfilesCandidates() {
         val cache = LocalVoiceTitleIndexCache<String>()
-        val first = cache.getOrBuild(LocalVoiceTitleIndexRevision(1, 1, 1, 1)) {
+        val first = cache.getOrBuild(LocalVoiceTitleIndexRevision(1, "user-a|profile-a|1", 1, 1, 1, 1)) {
             listOf("Profile one")
         }
-        val second = cache.getOrBuild(LocalVoiceTitleIndexRevision(2, 1, 1, 1)) {
+        val second = cache.getOrBuild(LocalVoiceTitleIndexRevision(2, "user-b|profile-b|2", 1, 1, 1, 1)) {
             listOf("Profile two")
         }
 
