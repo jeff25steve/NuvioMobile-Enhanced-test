@@ -335,7 +335,7 @@ internal fun VoiceSearchWaveform(
                     radius = radius,
                     center = Offset(xRatio * size.width, y),
                 )
-                if (particle % 7 == 0 && strength > 0.08f) {
+                if (particle % 13 == 0 && strength > 0.08f) {
                     drawLine(
                         color = Color.White.copy(alpha = alpha * 0.48f),
                         start = Offset(xRatio * size.width - radius * 1.8f, y),
