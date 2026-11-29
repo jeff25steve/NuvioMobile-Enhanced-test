@@ -5,6 +5,7 @@ import com.nuvio.app.core.ui.NativeTabBridge
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.voice.VoiceSearchNavigationTarget
 import com.nuvio.app.features.voice.VoiceSearchCoordinator
+import com.nuvio.app.features.voice.VoiceSearchStatusMessage
 import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -81,6 +83,22 @@ import nuvio.composeapp.generated.resources.voice_search_accessibility_searching
 import nuvio.composeapp.generated.resources.voice_search_accessibility_showing_choices
 import nuvio.composeapp.generated.resources.voice_search_accessibility_opening_detail
 import nuvio.composeapp.generated.resources.voice_search_accessibility_idle
+import nuvio.composeapp.generated.resources.voice_search_media_movie
+import nuvio.composeapp.generated.resources.voice_search_media_tv_show
+import nuvio.composeapp.generated.resources.voice_search_candidate_metadata
+import nuvio.composeapp.generated.resources.voice_search_error_no_media_types
+import nuvio.composeapp.generated.resources.voice_search_error_no_connected_match
+import nuvio.composeapp.generated.resources.voice_search_error_no_local_match
+import nuvio.composeapp.generated.resources.voice_search_error_local_catalogue
+import nuvio.composeapp.generated.resources.voice_search_error_no_close_match
+import nuvio.composeapp.generated.resources.voice_search_error_permission_denied
+import nuvio.composeapp.generated.resources.voice_search_error_on_device_unavailable
+import nuvio.composeapp.generated.resources.voice_search_error_language_unavailable
+import nuvio.composeapp.generated.resources.voice_search_error_language_download_scheduled
+import nuvio.composeapp.generated.resources.voice_search_error_no_speech
+import nuvio.composeapp.generated.resources.voice_search_error_recognizer_busy
+import nuvio.composeapp.generated.resources.voice_search_error_interrupted
+import nuvio.composeapp.generated.resources.voice_search_error_unknown
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.SideEffect
@@ -137,10 +155,24 @@ internal fun MainTabsDestination(
             currentOnVoiceSearchResult(result)
         }
     }
-    LaunchedEffect(voiceSearchUiState.statusMessage) {
-        voiceSearchUiState.statusMessage?.let { message ->
-            NuvioToastController.show(message)
-        }
+    val voiceSearchStatusText = when (voiceSearchUiState.statusMessage) {
+        VoiceSearchStatusMessage.NoMediaTypes -> stringResource(Res.string.voice_search_error_no_media_types)
+        VoiceSearchStatusMessage.NoConnectedMatch -> stringResource(Res.string.voice_search_error_no_connected_match)
+        VoiceSearchStatusMessage.NoLocalMatch -> stringResource(Res.string.voice_search_error_no_local_match)
+        VoiceSearchStatusMessage.LocalCatalogueReadFailed -> stringResource(Res.string.voice_search_error_local_catalogue)
+        VoiceSearchStatusMessage.NoCloseMatch -> stringResource(Res.string.voice_search_error_no_close_match)
+        VoiceSearchStatusMessage.PermissionDenied -> stringResource(Res.string.voice_search_error_permission_denied)
+        VoiceSearchStatusMessage.OnDeviceUnavailable -> stringResource(Res.string.voice_search_error_on_device_unavailable)
+        VoiceSearchStatusMessage.LanguageUnavailable -> stringResource(Res.string.voice_search_error_language_unavailable)
+        VoiceSearchStatusMessage.LanguageDownloadScheduled -> stringResource(Res.string.voice_search_error_language_download_scheduled)
+        VoiceSearchStatusMessage.NoSpeech -> stringResource(Res.string.voice_search_error_no_speech)
+        VoiceSearchStatusMessage.RecognizerBusy -> stringResource(Res.string.voice_search_error_recognizer_busy)
+        VoiceSearchStatusMessage.Interrupted -> stringResource(Res.string.voice_search_error_interrupted)
+        VoiceSearchStatusMessage.Unknown -> stringResource(Res.string.voice_search_error_unknown)
+        null -> null
+    }
+    LaunchedEffect(voiceSearchStatusText) {
+        voiceSearchStatusText?.let(NuvioToastController::show)
     }
     if (voiceSearchUiState.phase == com.nuvio.app.features.voice.VoiceSearchPhase.ShowingChoices &&
         voiceSearchUiState.choices.isNotEmpty()
@@ -156,6 +188,10 @@ internal fun MainTabsDestination(
                         .verticalScroll(rememberScrollState()),
                 ) {
                     voiceSearchUiState.choices.forEach { candidate ->
+                        val mediaTypeLabel = when (candidate.mediaType) {
+                            "movie" -> stringResource(Res.string.voice_search_media_movie)
+                            else -> stringResource(Res.string.voice_search_media_tv_show)
+                        }
                         TextButton(
                             onClick = { VoiceSearchCoordinator.selectCandidate(candidate) },
                             modifier = Modifier.fillMaxWidth(),
@@ -168,11 +204,19 @@ internal fun MainTabsDestination(
                                     text = candidate.title,
                                     style = MaterialTheme.typography.bodyLarge,
                                     color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = candidate.sourceLabel,
+                                    text = stringResource(
+                                        Res.string.voice_search_candidate_metadata,
+                                        mediaTypeLabel,
+                                        candidate.sourceLabel,
+                                    ),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
                             }
                         }
