@@ -341,3 +341,12 @@ Implementation:
 
 
 Platform parity note: Android Compose Canvas coordinates use physical pixels while UIKit drawing uses points. The native renderer therefore scales line widths, bloom radii and particle sizes by UITraitCollection.displayScale so the apparent ribbon weight remains aligned with Android across Retina densities. Ribbon amplitude and half-width are deliberately restrained to keep the wave as a narrow nav accent, with the larger visual change coming from filled surface shading rather than simply making the wave taller.
+
+
+## Rendering references consulted
+
+- Jetpack Compose gradient brush documentation: https://developer.android.com/develop/ui/compose/graphics/draw/brush
+- Android AGSL documentation (considered; the small local path surface did not need a whole-layer per-pixel shader): https://developer.android.com/develop/ui/views/graphics/agsl/using-agsl
+- Apple WWDC26 — Compose advanced graphics effects with SwiftUI: https://developer.apple.com/videos/play/wwdc2026/322/
+- UIKit trait display scale, used to normalise native point-based strokes to Android Canvas pixel weight: https://developer.apple.com/documentation/uikit/uitraitcollection/displayscale
+- UIBezierPath Core Graphics path lifecycle: https://developer.apple.com/documentation/uikit/uibezierpath/cgpath

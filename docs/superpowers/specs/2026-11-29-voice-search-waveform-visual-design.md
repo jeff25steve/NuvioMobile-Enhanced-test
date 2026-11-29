@@ -67,3 +67,12 @@ Synthesize the two references into one original compact rendering:
 ## Verification boundary
 
 The user asked to defer builds and tests until the feature is fully implemented. This visual pass is source-only: no build, test, benchmark, device run, or CI workflow is to be started without explicit authorisation. Geometry tests are updated for ribbon thickness, speech response, edge taper, strand separation, input clamping and phase periodicity, but remain unexecuted until authorised.
+
+
+## Rendering references consulted
+
+- Jetpack Compose gradient brush documentation: https://developer.android.com/develop/ui/compose/graphics/draw/brush
+- Android AGSL documentation (considered; the small local path surface did not need a whole-layer per-pixel shader): https://developer.android.com/develop/ui/views/graphics/agsl/using-agsl
+- Apple WWDC26 — Compose advanced graphics effects with SwiftUI: https://developer.apple.com/videos/play/wwdc2026/322/
+- UIKit trait display scale, used to normalise native point-based strokes to Android Canvas pixel weight: https://developer.apple.com/documentation/uikit/uitraitcollection/displayscale
+- UIBezierPath Core Graphics path lifecycle: https://developer.apple.com/documentation/uikit/uibezierpath/cgpath
