@@ -18,7 +18,7 @@ Implemented to match the two supplied visual references without changing wavefor
 - Keep a thin electric-blue centre filament and build four luminous, interwoven strands around it.
 - Blend Nuvio's selected accent with cyan, blue-violet and restrained magenta; add sparse micro-glints from the particle reference.
 - Scale the braid using the actual recogniser amplitude envelope with perceptual gain and smoothing, so pauses collapse toward the filament and quiet speech remains visible.
-- Android reuses Compose paths, advances a composition-scoped phase only while the voice surface exists, applies 52 ms attack / 180 ms release envelope smoothing, and draws the effect within the same 96 × 30 dp viewport.
+- Android reuses Compose paths, advances a composition-scoped phase only while the voice surface exists, applies 50 ms attack / 185 ms release time constants (exponential smoothing) envelope smoothing, and draws the effect within the same 96 × 30 dp viewport.
 - iOS draws with Core Graphics and a 30 fps `preferredFrameRateRange` only while the voice surface is active and attached to a window. It smooths microphone levels with 50 ms attack / 185 ms release and stops the display link for inactive/off-window/Reduce Motion states.
 - Reduce Motion freezes procedural strand movement but preserves genuine amplitude feedback. No FFT/spectral claims are made because the current platform pipeline provides only a normalised amplitude level.
 - No Liquid Glass, navigation geometry, placement, navigation transitions, gestures or speech/privacy behaviour was changed.
