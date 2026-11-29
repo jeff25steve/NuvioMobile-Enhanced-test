@@ -47,6 +47,7 @@ import com.nuvio.app.features.downloads.DownloadsLiveStatusPlatform
 import com.nuvio.app.features.downloads.DownloadsPlatformDownloader
 import com.nuvio.app.features.downloads.DownloadsSettingsStorage
 import com.nuvio.app.features.voice.PlatformVoiceSearch
+import com.nuvio.app.features.voice.VoiceSearchCoordinator
 import com.nuvio.app.features.downloads.DownloadsStorage
 import com.nuvio.app.features.downloads.DownloadsStoragePlatform
 import com.nuvio.app.features.library.LibraryDisplaySettingsStorage
@@ -292,7 +293,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
-        PlatformVoiceSearch.stop()
+        VoiceSearchCoordinator.cancel()
         super.onStop()
     }
 
