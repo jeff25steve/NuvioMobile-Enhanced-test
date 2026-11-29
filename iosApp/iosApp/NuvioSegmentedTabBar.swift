@@ -239,7 +239,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
         let timeConstant: CGFloat = targetAudioLevel > displayedAudioLevel ? 0.050 : 0.185
         let blend = 1 - exp(-delta / timeConstant)
         displayedAudioLevel += (targetAudioLevel - displayedAudioLevel) * blend
-        animationPhase = (animationPhase + delta * 1.309).truncatingRemainder(dividingBy: .pi * 2)
+        animationPhase = (animationPhase + delta * (2 * .pi / 4.8)).truncatingRemainder(dividingBy: 2 * .pi)
         setNeedsDisplay()
     }
 
