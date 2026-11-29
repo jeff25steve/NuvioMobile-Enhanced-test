@@ -95,6 +95,7 @@ internal object ConnectedVoiceSearchFallback {
             catalogId = request.catalogId,
             search = query,
             maxItems = CONNECTED_SEARCH_MAX_SOURCE_RESULTS,
+            shareInFlightRequest = false,
         ).items
             .asSequence()
              .filter { preview -> isMediaTypeEnabled(preview.type, includeMovies, includeTvShows) }
