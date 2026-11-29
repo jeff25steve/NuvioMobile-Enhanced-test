@@ -280,6 +280,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onUserLeaveHint() {
+        VoiceSearchCoordinator.cancel()
         super.onUserLeaveHint()
         PlayerPictureInPictureManager.onUserLeaveHint(this)
     }
@@ -293,7 +294,6 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
-        VoiceSearchCoordinator.cancel()
         super.onStop()
     }
 
