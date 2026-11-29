@@ -118,7 +118,7 @@ internal fun VoiceSearchWaveform(
     ) {
         Canvas(Modifier.width(96.dp).height(30.dp)) {
             val centerY = size.height / 2f
-            val strength = animatedLevel.coerceIn(0f, 1f)
+            val strength = animatedLevel.value.coerceIn(0f, 1f)
             val phaseValue = if (reduceMotion) 0f else phase.value
             val amplitude = size.height * (0.018f + strength * 0.34f)
 
