@@ -168,10 +168,14 @@ class VoiceSearchWaveformTest {
     fun preallocatedRibbonBuffersMatchSinglePointGeometry() {
         val centers = FloatArray(53)
         val widths = FloatArray(53)
+        val phase = 0.83f
+        val envelopes = FloatArray(53)
+        fillVoiceSearchRibbonEnvelopeSamples(phase, envelopes)
         val depth = fillVoiceSearchRibbonSamples(
-            inputLevel = 0.73f,
+            inputStrength = voiceSearchRibbonStrength(0.73f),
             strand = 2,
-            phase = 0.83f,
+            phase = phase,
+            envelopeSamples = envelopes,
             centerSamples = centers,
             halfWidthSamples = widths,
         )
