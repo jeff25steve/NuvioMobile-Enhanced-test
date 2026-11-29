@@ -71,8 +71,22 @@ data class VoiceSearchUiState(
     val choices: List<VoiceSearchCandidate> = emptyList(),
 ) {
     val isListening: Boolean get() = phase == VoiceSearchPhase.Listening
-    val isSessionActive: Boolean
+
+    /** Keep the glass surface transformed through processing and the chooser. */
+    val isSurfaceActive: Boolean
         get() = phase !in setOf(VoiceSearchPhase.Idle, VoiceSearchPhase.Unavailable, VoiceSearchPhase.Error)
+
+    /** Block tab/back navigation only while microphone/session work is in progress. */
+    val blocksNavigation: Boolean
+        get() = phase in setOf(
+            VoiceSearchPhase.RequestingPermission,
+            VoiceSearchPhase.PreparingOnDeviceRecognizer,
+            VoiceSearchPhase.Listening,
+            VoiceSearchPhase.ProcessingFinalResult,
+            VoiceSearchPhase.SearchingLocal,
+            VoiceSearchPhase.SearchingConnectedSources,
+            VoiceSearchPhase.OpeningDetail,
+        )
 }
 
 data class VoiceSearchNavigationTarget(
