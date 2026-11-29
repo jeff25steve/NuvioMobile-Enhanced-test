@@ -6,6 +6,8 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.ModelDownloadListener
 import android.speech.RecognitionListener
 import android.speech.RecognitionSupport
@@ -20,37 +22,46 @@ import java.util.Locale
 internal actual object PlatformVoiceSearch {
     private const val REQUEST_RECORD_AUDIO = 4_631
 
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var activityReference: WeakReference<Activity>? = null
     private var recognizer: SpeechRecognizer? = null
-    private var waitingForPermission = false
-    private var generation = 0
+    private var waitingForPermissionSession: Long? = null
+    private var activeSessionId: Long? = null
+    private var generation = 0L
 
     fun bindActivity(activity: Activity) {
-        activityReference = WeakReference(activity)
+        runOnMain { activityReference = WeakReference(activity) }
     }
 
     fun unbindActivity(activity: Activity) {
-        if (activityReference?.get() !== activity) return
-        stop()
-        activityReference = null
+        runOnMain {
+            if (activityReference?.get() !== activity) return@runOnMain
+            activeSessionId?.let(::stopOnMain)
+            activityReference = null
+        }
     }
 
-    actual fun start() {
+    actual fun start(sessionId: Long) {
+        runOnMain { startOnMain(sessionId) }
+    }
+
+    private fun startOnMain(sessionId: Long) {
+        activeSessionId = sessionId
+        generation = sessionId
         val activity = activityReference?.get()
         if (activity == null) {
-            VoiceSearchCoordinator.receivePlatformError("Voice search isn't available right now. Try again.")
+            VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.OnDeviceUnavailable)
             return
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
-            VoiceSearchCoordinator.receivePlatformError(
-                "This Android version doesn't provide secure offline speech recognition. Use Search instead.",
-            )
+            VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.OnDeviceUnavailable)
             return
         }
         if (ContextCompat.checkSelfPermission(activity, Manifest.permission.RECORD_AUDIO) !=
             PackageManager.PERMISSION_GRANTED
         ) {
-            waitingForPermission = true
+            waitingForPermissionSession = sessionId
+            VoiceSearchCoordinator.receivePlatformPreparing(sessionId)
             ActivityCompat.requestPermissions(
                 activity,
                 arrayOf(Manifest.permission.RECORD_AUDIO),
@@ -58,53 +69,54 @@ internal actual object PlatformVoiceSearch {
             )
             return
         }
-        startOnDeviceRecognition(activity)
+        startOnDeviceRecognition(activity, sessionId)
     }
 
-    actual fun stop() {
-        generation += 1
-        waitingForPermission = false
-        val current = recognizer
-        recognizer = null
-        runCatching { current?.cancel() }
-        runCatching { current?.destroy() }
-        VoiceSearchCoordinator.receivePlatformEnded()
+    actual fun stop(sessionId: Long) {
+        runOnMain { stopOnMain(sessionId) }
     }
+
+    private fun stopOnMain(sessionId: Long) {
+        if (activeSessionId != sessionId) return
+        generation += 1L
+        activeSessionId = null
+        waitingForPermissionSession = null
+        stopCurrentRecognizer()
+        VoiceSearchCoordinator.receivePlatformEnded(sessionId)
+    }
+
+    actual fun setVoiceSurfaceVisible(sessionId: Long, visible: Boolean) = Unit
 
     fun handlePermissionResult(requestCode: Int, grantResults: IntArray): Boolean {
-        if (requestCode != REQUEST_RECORD_AUDIO || !waitingForPermission) return false
-        waitingForPermission = false
+        val sessionId = waitingForPermissionSession ?: return false
+        if (requestCode != REQUEST_RECORD_AUDIO || activeSessionId != sessionId) return false
+        waitingForPermissionSession = null
         val activity = activityReference?.get() ?: return true
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
-            startOnDeviceRecognition(activity)
+            startOnDeviceRecognition(activity, sessionId)
         } else {
-            VoiceSearchCoordinator.receivePlatformError(
-                "Microphone access is off. Allow it in app permissions to use Voice search.",
-            )
+            VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.PermissionDenied)
         }
         return true
     }
 
-    private fun startOnDeviceRecognition(activity: Activity) {
+    private fun startOnDeviceRecognition(activity: Activity, sessionId: Long) {
+        if (activeSessionId != sessionId) return
+        VoiceSearchCoordinator.receivePlatformPreparing(sessionId)
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(activity.applicationContext)) {
-            VoiceSearchCoordinator.receivePlatformError(
-                "This device doesn't have an on-device speech recogniser available. Use Search instead.",
-            )
+            VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.OnDeviceUnavailable)
             return
         }
 
         stopCurrentRecognizer()
-        val session = ++generation
         val created = runCatching {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(activity.applicationContext)
         }.getOrElse {
-            VoiceSearchCoordinator.receivePlatformError(
-                "Offline speech recognition couldn't start on this device. No online fallback was used.",
-            )
+            VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.OnDeviceUnavailable)
             return
         }
         recognizer = created
-        created.setRecognitionListener(listenerFor(created, session))
+        created.setRecognitionListener(listenerFor(created, sessionId))
         val intent = recognitionIntent(Locale.getDefault().toLanguageTag())
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -112,24 +124,24 @@ internal actual object PlatformVoiceSearch {
                 created.checkRecognitionSupport(
                     intent,
                     activity.mainExecutor,
-                    supportCallback(created, activity, session, intent),
+                    supportCallback(created, activity, sessionId, intent),
                 )
             }.onFailure {
-                reportUnavailable(session)
+                reportUnavailable(sessionId)
             }
         } else {
-            startListening(created, intent, session)
+            startListening(created, intent, sessionId)
         }
     }
 
     private fun supportCallback(
         target: SpeechRecognizer,
         activity: Activity,
-        session: Int,
+        sessionId: Long,
         request: Intent,
     ): RecognitionSupportCallback = object : RecognitionSupportCallback {
         override fun onSupportResult(recognitionSupport: RecognitionSupport) {
-            if (!isCurrent(target, session)) return
+            if (!isCurrent(target, sessionId)) return
             val requestedTag = request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)
                 ?: Locale.getDefault().toLanguageTag()
             val installed = chooseMatchingLanguage(
@@ -137,7 +149,7 @@ internal actual object PlatformVoiceSearch {
                 requestedTag,
             )
             if (installed != null) {
-                startListening(target, recognitionIntent(installed), session)
+                startListening(target, recognitionIntent(installed), sessionId)
                 return
             }
 
@@ -146,24 +158,22 @@ internal actual object PlatformVoiceSearch {
                 requestedTag,
             )
             if (downloadable != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                requestLanguagePack(target, activity, session, recognitionIntent(downloadable))
+                requestLanguagePack(target, activity, sessionId, recognitionIntent(downloadable))
             } else {
-                VoiceSearchCoordinator.receivePlatformError(
-                    "The offline speech language pack isn't installed. Install it in your device's language settings.",
-                )
+                VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.LanguageUnavailable)
                 stopCurrentRecognizer()
             }
         }
 
         override fun onError(error: Int) {
-            reportUnavailable(session)
+            reportUnavailable(sessionId)
         }
     }
 
     private fun requestLanguagePack(
         target: SpeechRecognizer,
         activity: Activity,
-        session: Int,
+        sessionId: Long,
         request: Intent,
     ) {
         runCatching {
@@ -174,24 +184,26 @@ internal actual object PlatformVoiceSearch {
                     override fun onProgress(completedPercent: Int) = Unit
 
                     override fun onSuccess() {
-                        if (isCurrent(target, session)) {
-                            startListening(target, request, session)
+                        if (isCurrent(target, sessionId)) {
+                            startListening(target, request, sessionId)
                         }
                     }
 
                     override fun onScheduled() {
-                        if (isCurrent(target, session)) {
+                        if (isCurrent(target, sessionId)) {
                             VoiceSearchCoordinator.receivePlatformError(
-                                "Your device is preparing its offline speech language pack. Try again when it's ready.",
+                                sessionId,
+                                VoiceSearchPlatformError.LanguageUnavailable,
                             )
                             stopCurrentRecognizer()
                         }
                     }
 
                     override fun onError(error: Int) {
-                        if (isCurrent(target, session)) {
+                        if (isCurrent(target, sessionId)) {
                             VoiceSearchCoordinator.receivePlatformError(
-                                "The offline speech language pack couldn't be installed. Use Search instead.",
+                                sessionId,
+                                VoiceSearchPlatformError.LanguageUnavailable,
                             )
                             stopCurrentRecognizer()
                         }
@@ -199,9 +211,10 @@ internal actual object PlatformVoiceSearch {
                 },
             )
         }.onFailure {
-            if (isCurrent(target, session)) {
+            if (isCurrent(target, sessionId)) {
                 VoiceSearchCoordinator.receivePlatformError(
-                    "The offline speech language pack couldn't be installed. Use Search instead.",
+                    sessionId,
+                    VoiceSearchPlatformError.LanguageUnavailable,
                 )
                 stopCurrentRecognizer()
             }
@@ -221,67 +234,78 @@ internal actual object PlatformVoiceSearch {
         }
     }
 
-    private fun recognitionIntent(languageTag: String): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-        putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
-        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-        // The recognizer itself is created with createOnDeviceSpeechRecognizer(). This extra is
-        // additional intent guidance, never a substitute for the on-device recognizer.
-        putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-    }
+    private fun recognitionIntent(languageTag: String): Intent =
+        Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+            // The recognizer itself is created with createOnDeviceSpeechRecognizer().
+            putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+        }
 
-    private fun startListening(target: SpeechRecognizer, request: Intent, session: Int) {
-        if (!isCurrent(target, session)) return
+    private fun startListening(target: SpeechRecognizer, request: Intent, sessionId: Long) {
+        if (!isCurrent(target, sessionId)) return
         runCatching { target.startListening(request) }
-            .onFailure { reportUnavailable(session) }
+            .onFailure { reportUnavailable(sessionId) }
     }
 
-    private fun listenerFor(target: SpeechRecognizer, session: Int): RecognitionListener =
+    private fun listenerFor(target: SpeechRecognizer, sessionId: Long): RecognitionListener =
         object : RecognitionListener {
-            override fun onReadyForSpeech(params: Bundle?) = Unit
-            override fun onBeginningOfSpeech() = Unit
-            override fun onRmsChanged(rmsdB: Float) {
-                if (isCurrent(target, session)) {
-                    VoiceSearchCoordinator.receivePlatformLevel(((rmsdB - 1f) / 9f).coerceIn(0f, 1f))
+            override fun onReadyForSpeech(params: Bundle?) {
+                if (isCurrent(target, sessionId)) {
+                    VoiceSearchCoordinator.receivePlatformListening(sessionId)
                 }
             }
+
+            override fun onBeginningOfSpeech() = Unit
+
+            override fun onRmsChanged(rmsdB: Float) {
+                if (isCurrent(target, sessionId)) {
+                    VoiceSearchCoordinator.receivePlatformLevel(
+                        sessionId,
+                        ((rmsdB - 1f) / 9f).coerceIn(0f, 1f),
+                    )
+                }
+            }
+
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() = Unit
+
             override fun onError(error: Int) {
-                if (!isCurrent(target, session)) return
-                val message = when (error) {
+                if (!isCurrent(target, sessionId)) return
+                val platformError = when (error) {
                     SpeechRecognizer.ERROR_NO_MATCH,
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "No title was heard. Press and hold Search to try again."
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS ->
-                        "Microphone access is off. Allow it in app permissions to use Voice search."
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY ->
-                        "Offline speech recognition is busy. Try again in a moment."
-                    else -> "Offline speech recognition is unavailable. No online fallback was used."
+                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> VoiceSearchPlatformError.NoSpeech
+                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> VoiceSearchPlatformError.PermissionDenied
+                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> VoiceSearchPlatformError.RecognizerBusy
+                    SpeechRecognizer.ERROR_CLIENT -> VoiceSearchPlatformError.Interrupted
+                    else -> VoiceSearchPlatformError.Unknown
                 }
-                VoiceSearchCoordinator.receivePlatformError(message)
+                VoiceSearchCoordinator.receivePlatformError(sessionId, platformError)
                 stopCurrentRecognizer()
             }
+
             override fun onResults(results: Bundle?) {
-                if (!isCurrent(target, session)) return
+                if (!isCurrent(target, sessionId)) return
                 val transcript = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
                     .orEmpty()
                 stopCurrentRecognizer()
-                VoiceSearchCoordinator.receivePlatformTranscript(transcript)
+                VoiceSearchCoordinator.receivePlatformTranscript(sessionId, transcript)
             }
+
+            // Partial hypotheses never leave the platform adapter.
             override fun onPartialResults(partialResults: Bundle?) = Unit
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         }
 
-    private fun isCurrent(target: SpeechRecognizer, session: Int): Boolean =
-        generation == session && recognizer === target
+    private fun isCurrent(target: SpeechRecognizer, sessionId: Long): Boolean =
+        generation == sessionId && activeSessionId == sessionId && recognizer === target
 
-    private fun reportUnavailable(session: Int) {
-        if (generation != session) return
-        VoiceSearchCoordinator.receivePlatformError(
-            "Offline speech recognition is unavailable for this language. No online fallback was used.",
-        )
+    private fun reportUnavailable(sessionId: Long) {
+        if (activeSessionId != sessionId || generation != sessionId) return
+        VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.LanguageUnavailable)
         stopCurrentRecognizer()
     }
 
@@ -290,5 +314,13 @@ internal actual object PlatformVoiceSearch {
         recognizer = null
         runCatching { current?.cancel() }
         runCatching { current?.destroy() }
+    }
+
+    private inline fun runOnMain(crossinline action: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            action()
+        } else {
+            mainHandler.post { action() }
+        }
     }
 }
