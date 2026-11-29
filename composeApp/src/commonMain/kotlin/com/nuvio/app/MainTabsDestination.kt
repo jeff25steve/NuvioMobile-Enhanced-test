@@ -3,7 +3,7 @@ package com.nuvio.app
 import androidx.compose.runtime.collectAsState
 import com.nuvio.app.core.ui.NativeTabBridge
 import com.nuvio.app.core.ui.NuvioToastController
-import com.nuvio.app.features.voice.LocalVoiceSearchResult
+import com.nuvio.app.features.voice.VoiceSearchNavigationTarget
 import com.nuvio.app.features.voice.VoiceSearchCoordinator
 import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
 import androidx.compose.foundation.layout.Box
@@ -24,6 +24,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,7 +83,7 @@ internal fun MainTabsDestination(
     state: AppTabState,
     actions: (isTabletLayout: Boolean) -> AppTabActions,
     onBack: () -> Unit,
-    onVoiceSearchResult: (LocalVoiceSearchResult) -> Unit,
+    onVoiceSearchResult: (VoiceSearchNavigationTarget) -> Unit,
     onTabSelected: (AppScreenTab) -> Unit,
     onProfileSelected: (NuvioProfile) -> Unit,
     onAddProfileRequested: () -> Unit,
@@ -90,7 +91,7 @@ internal fun MainTabsDestination(
     VoiceSearchSettingsRepository.ensureLoaded()
     val voiceSearchSettings by VoiceSearchSettingsRepository.state.collectAsStateWithLifecycle()
     val voiceSearchUiState by VoiceSearchCoordinator.uiState.collectAsStateWithLifecycle()
-    val voiceSearchLevel by VoiceSearchCoordinator.audioLevel.collectAsStateWithLifecycle()
+    val voiceSearchLevel = VoiceSearchCoordinator.audioLevel
     val currentOnVoiceSearchResult by rememberUpdatedState(onVoiceSearchResult)
     LaunchedEffect(Unit) {
         VoiceSearchCoordinator.results.collect { result ->
@@ -244,7 +245,7 @@ internal fun MainTabsDestination(
                         glassStyle = navBarGlass,
                         defaultIconColorOverride = navBarDefaultIconColorOverride,
                         voiceSearchActive = voiceSearchUiState.isSessionActive,
-                        voiceSearchLevel = voiceSearchLevel,
+                        voiceSearchLevel = currentVoiceSearchLevel,
                     )
                 }
             }
@@ -268,8 +269,9 @@ private fun MainFloatingNavigationBar(
     glassStyle: LiquidGlassStyle,
     defaultIconColorOverride: Color?,
     voiceSearchActive: Boolean = false,
-    voiceSearchLevel: Float = 0f,
+    voiceSearchLevel: StateFlow<Float>,
 ) {
+    val currentVoiceSearchLevel by voiceSearchLevel.collectAsStateWithLifecycle()
     val liquidGlassBarEffects by ThemeSettingsRepository.navBarLiquidGlassBarEffects.collectAsStateWithLifecycle()
     val liquidGlassSelectionEffects by ThemeSettingsRepository.navBarLiquidGlassSelectionEffects.collectAsStateWithLifecycle()
 
