@@ -73,6 +73,7 @@ class FloatingNavigationBarGestureTest {
         }
         searchTab.performTouchInput { up() }
         compose.runOnIdle {
+            assertTrue(clicks.isEmpty(), "Releasing after Voice Search long-press must not select the Search tab")
             motion.advance(1.0 / 60)
             assertTrue(motion.frame.trackOffsetY < 0f, "Voice Search long-press must use the upward Jelly bounce")
         }

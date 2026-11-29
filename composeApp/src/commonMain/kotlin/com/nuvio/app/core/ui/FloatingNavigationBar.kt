@@ -728,9 +728,18 @@ internal suspend fun PointerInputScope.detectJellyTabGestures(
                         motion.cancel(visualNavIndex(selectedIndex, items.size, isRtl()))
                         // Match the upward Jelly spring bounce used by navigation-bar settings.
                         motion.bounce(-1f)
-                        finished = true
+                        // Claim the entire gesture, not only its original down event.
+                        // Child selectable handlers have already seen down during Main pass;
+                        // consuming each remaining change during Initial prevents the release
+                        // from being interpreted as a normal tab click.
                         down.consume()
                         item.onLongClick.invoke()
+                        while (true) {
+                            val releaseEvent = awaitPointerEvent(PointerEventPass.Initial)
+                            releaseEvent.changes.forEach { it.consume() }
+                            if (releaseEvent.changes.none { it.pressed }) break
+                        }
+                        finished = true
                         break
                     }
                     // Items without a long-press action retain their normal tap behavior.
