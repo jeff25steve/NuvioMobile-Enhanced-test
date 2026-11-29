@@ -295,7 +295,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
             let centred = (xRatio - 0.5) / 0.34
             let envelope = exp(-(centred * centred))
             let y = centerY + sin(
-                xRatio * .pi * 4.2 + phase * 1.12 + CGFloat(particle) * 0.8
+                xRatio * .pi * 4.2 + phase * 2 + CGFloat(particle) * 0.8
             ) * amplitude * envelope
             let alpha = (0.045 + strength * 0.26) * envelope
             let radius = 0.42 + CGFloat(particle % 3) * 0.16
@@ -329,16 +329,16 @@ final class NuvioVoiceSearchWaveformView: UIView {
         for sample in 0...sampleCount {
             let xRatio = CGFloat(sample) / CGFloat(sampleCount)
             let centred = (xRatio - 0.5) / 0.34
-            let envelope = exp(-(centred * centred))
+            let envelope = exp(-(centred * centred)) * max(0, sin(.pi * xRatio))
             let carrier = sin(
                 xRatio * .pi * (3.15 + CGFloat(strand) * 0.18) +
-                    phase * 1.04 + CGFloat(strand) * 0.92
+                    phase + CGFloat(strand) * 0.92
             )
             let detail = sin(
-                xRatio * .pi * 5.4 + phase * 0.58 + CGFloat(strand) * 1.27
+                xRatio * .pi * 5.4 + phase * 2 + CGFloat(strand) * 1.27
             ) * 0.22
             let fold = 0.56 + 0.44 * sin(
-                xRatio * .pi * 2.6 + phase * 0.34 + CGFloat(strand) * 0.38
+                xRatio * .pi * 2.6 + phase + CGFloat(strand) * 0.38
             )
             let y = centerY + (carrier + detail) * amplitude * envelope * fold
             let point = CGPoint(x: xRatio * bounds.width, y: y)
