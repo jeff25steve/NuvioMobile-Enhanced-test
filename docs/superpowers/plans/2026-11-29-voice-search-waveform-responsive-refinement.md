@@ -4,7 +4,7 @@
 
 **Goal:** Make the voice-search waveform proportionally follow the navigation bar's actual expanded or compact presentation on Android and iOS, while improving sampling density, frame pacing and audio-state handoff without changing the glass pill.
 
-**Architecture:** Keep the existing common Compose geometry and native UIKit renderer. Compose derives its visual scale from the already animated `trackHeight`; iOS derives it from the actual child-view bounds that are constrained by the existing `isExpanded` state. Both reuse bounded buffers and the same 96 × 30 expanded drawing aspect ratio.
+**Architecture:** Keep the existing common Compose geometry and native UIKit renderer. Compose derives its visual scale from the already animated `trackHeight`; iOS derives it from the actual child-view bounds that are constrained by the existing `isExpanded` state. Both reuse bounded buffers; the waveform always fills the pill's inner width and caps drawing height at 30 dp/pt.
 
 **Tech Stack:** Kotlin 2.4.21, Compose Multiplatform 1.13.0-rc01, kotlinx.coroutines 1.10.2, Swift/UIKit/Core Graphics, CADisplayLink.
 
@@ -42,7 +42,7 @@
 - Produce `voiceSearchWaveformPresentation(scale: Float, isExpanded: Boolean): VoiceSearchWaveformPresentation`.
 - Extend the reusable sample-fill helpers with an optional active sample count, defaulting to their current full-buffer range.
 
-- [ ] Add tests first for compact scale producing fewer than 96 samples, expanded scale producing 96 samples, compact requesting a 30 Hz interval, expanded requesting a 60 Hz interval, and sample-fill helpers populating valid geometry at minimum and maximum sample counts.
+- [ ] Add tests first for the waveform semantic surface spanning the full measured floating track, tab targets returning to the full track after voice mode, compact scale producing fewer than 96 samples, expanded scale producing 96 samples, compact requesting a 30 Hz interval, expanded requesting a 60 Hz interval, and sample-fill helpers populating valid geometry at minimum and maximum sample counts.
 - [ ] Defer executing the tests until the user authorises validation; builds/tests are explicitly outside this source-only pass.
 - [ ] Implement clamped presentation scaling (1/3–1.0), 32–96 active samples and 36–137 active particles and 16,666,667/33,333,333 ns presentation intervals.
 - [ ] Keep the single-point geometry contract and existing callers source-compatible.
