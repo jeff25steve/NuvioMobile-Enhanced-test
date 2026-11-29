@@ -9,6 +9,15 @@ import kotlin.test.assertTrue
 
 class VoiceSearchCoordinatorTest {
     @Test
+    fun audioLevelsAreAcceptedOnlyAfterThePlatformReportsListening() {
+        assertFalse(voiceSearchAcceptsAudioLevel(VoiceSearchPhase.RequestingPermission))
+        assertFalse(voiceSearchAcceptsAudioLevel(VoiceSearchPhase.PreparingOnDeviceRecognizer))
+        assertTrue(voiceSearchAcceptsAudioLevel(VoiceSearchPhase.Listening))
+        assertFalse(voiceSearchAcceptsAudioLevel(VoiceSearchPhase.ProcessingFinalResult))
+        assertFalse(voiceSearchAcceptsAudioLevel(VoiceSearchPhase.ShowingChoices))
+    }
+
+    @Test
     fun disabledVoiceSearchCannotStart() {
         assertEquals(
             VoiceSearchStartBlockReason.Disabled,

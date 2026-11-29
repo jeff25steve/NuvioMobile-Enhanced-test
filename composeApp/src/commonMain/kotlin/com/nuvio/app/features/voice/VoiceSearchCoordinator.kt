@@ -63,6 +63,9 @@ enum class VoiceSearchStartBlockReason {
     NoMediaTypes,
 }
 
+internal fun voiceSearchAcceptsAudioLevel(phase: VoiceSearchPhase): Boolean =
+    phase == VoiceSearchPhase.Listening
+
 internal fun voiceSearchStartBlockReason(
     settings: VoiceSearchSettingsState,
 ): VoiceSearchStartBlockReason? = when {
@@ -229,7 +232,7 @@ object VoiceSearchCoordinator {
     }
 
     fun receivePlatformLevel(sessionId: Long, level: Float) {
-        if (isCurrent(sessionId) && _uiState.value.phase == VoiceSearchPhase.Listening) {
+        if (isCurrent(sessionId) && voiceSearchAcceptsAudioLevel(_uiState.value.phase)) {
             _audioLevel.value = level.coerceIn(0f, 1f)
         }
     }

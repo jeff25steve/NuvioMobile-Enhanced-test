@@ -196,11 +196,12 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         previousAudioCategory = session.category
         previousAudioMode = session.mode
         previousAudioOptions = session.categoryOptions
-        // Mix with existing playback rather than interrupting the app's active player.
+        // Preserve the active playback mix and any user-selected headset route. Do not
+        // force the built-in speaker: defaultToSpeaker overrides connected output routing.
         try session.setCategory(
             .playAndRecord,
             mode: .measurement,
-            options: [.mixWithOthers, .defaultToSpeaker]
+            options: [.mixWithOthers]
         )
         try session.setActive(true)
     }
@@ -292,6 +293,11 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         }
         audioEngine.prepare()
         try audioEngine.start()
+        // Only enter Listening after AVAudioEngine confirms capture started. The session ID
+        // prevents a late startup completion from reviving a cancelled/replaced search.
+        if let coordinatorID = coordinatorSessionID {
+            VoiceSearchCoordinator.shared.receivePlatformListening(sessionId: coordinatorID)
+        }
         startInitialSpeechTimeout(requestID: requestID)
 
         analysisTask = Task { [weak self] in
@@ -351,6 +357,11 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         }
         audioEngine.prepare()
         try audioEngine.start()
+        // Only enter Listening after AVAudioEngine confirms capture started. The session ID
+        // prevents a late startup completion from reviving a cancelled/replaced search.
+        if let coordinatorID = coordinatorSessionID {
+            VoiceSearchCoordinator.shared.receivePlatformListening(sessionId: coordinatorID)
+        }
         startInitialSpeechTimeout(requestID: requestID)
     }
 
