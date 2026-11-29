@@ -2,6 +2,20 @@ package com.nuvio.app.core.ui
 
 import kotlin.math.PI
 import kotlin.math.exp
+
+/** Matches the native iOS exponential amplitude follower (50 ms attack, 185 ms release). */
+internal fun smoothVoiceSearchAudioLevel(
+    currentLevel: Float,
+    targetLevel: Float,
+    deltaSeconds: Float,
+): Float {
+    val current = currentLevel.coerceIn(0f, 1f)
+    val target = targetLevel.coerceIn(0f, 1f)
+    val timeConstant = if (target > current) 0.050f else 0.185f
+    val delta = deltaSeconds.coerceIn(1f / 120f, 1f / 15f)
+    val blend = 1f - exp(-delta / timeConstant)
+    return current + (target - current) * blend
+}
 import kotlin.math.max
 import kotlin.math.pow
 import kotlin.math.sin
@@ -40,6 +54,22 @@ internal fun voiceSearchRibbonEnvelope(progress: Float, phase: Float): Float {
     )
     val edgeTaper = sin(PI.toFloat() * position).coerceAtLeast(0f)
     return packetEnvelope * edgeTaper
+}
+
+/**
+ * Precomputes the phase-dependent packet envelope once per frame. All four ribbons share it.
+ */
+internal fun fillVoiceSearchRibbonEnvelopeSamples(
+    phase: Float,
+    envelopeSamples: FloatArray,
+) {
+    val denominator = (envelopeSamples.size - 1).coerceAtLeast(1).toFloat()
+    for (sample in envelopeSamples.indices) {
+        envelopeSamples[sample] = voiceSearchRibbonEnvelope(
+            progress = sample.toFloat() / denominator,
+            phase = phase,
+        )
+    }
 }
 
 /** The broader particle veil echoes the second reference while remaining attached to the beam. */
@@ -90,25 +120,33 @@ private fun ribbonHalfWidth(
         envelope * thicknessPulse * strandThickness
 }
 
+/** Perceptual gain shared by the point and sampled geometry paths. */
+internal fun voiceSearchRibbonStrength(inputLevel: Float): Float =
+    inputLevel.coerceIn(0f, 1f).pow(0.58f)
+
 /**
  * Fills caller-owned sample arrays without creating a short-lived geometry object per sample.
+ * [inputStrength] is the already clamped perceptual gain, and [envelopeSamples] is shared across
+ * all strands for the current phase.
+ *
  * Returns the strand's periodic depth value for the caller's preallocated draw-order buffer.
  */
 internal fun fillVoiceSearchRibbonSamples(
-    inputLevel: Float,
+    inputStrength: Float,
     strand: Int,
     phase: Float,
+    envelopeSamples: FloatArray,
     centerSamples: FloatArray,
     halfWidthSamples: FloatArray,
 ): Float {
-    val strength = inputLevel.coerceIn(0f, 1f).pow(0.58f)
+    val strength = inputStrength.coerceIn(0f, 1f)
     val strandValue = strand.toFloat()
-    val sampleCount = minOf(centerSamples.size, halfWidthSamples.size)
+    val sampleCount = minOf(centerSamples.size, halfWidthSamples.size, envelopeSamples.size)
     val denominator = (sampleCount - 1).coerceAtLeast(1).toFloat()
 
     for (sample in 0 until sampleCount) {
         val position = sample.toFloat() / denominator
-        val envelope = voiceSearchRibbonEnvelope(position, phase)
+        val envelope = envelopeSamples[sample]
         centerSamples[sample] = ribbonCenterY(
             strength = strength,
             position = position,
@@ -136,7 +174,7 @@ internal fun voiceSearchRibbonPoint(
 ): VoiceSearchRibbonPoint {
     val position = progress.coerceIn(0f, 1f)
     val strandValue = strand.toFloat()
-    val strength = inputLevel.coerceIn(0f, 1f).pow(0.58f)
+    val strength = voiceSearchRibbonStrength(inputLevel)
     val envelope = voiceSearchRibbonEnvelope(position, phase)
 
     return VoiceSearchRibbonPoint(
