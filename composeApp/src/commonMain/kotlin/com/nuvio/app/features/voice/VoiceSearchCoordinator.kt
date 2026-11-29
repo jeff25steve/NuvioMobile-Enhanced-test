@@ -337,13 +337,16 @@ object VoiceSearchCoordinator {
         val selected = _uiState.value.choices.firstOrNull { it.identity == candidate.identity } ?: return
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.OpeningDetail)
         scope.launch {
+            if (!isCurrent(sessionId) || _uiState.value.phase != VoiceSearchPhase.OpeningDetail) {
+                return@launch
+            }
             resultChannel.send(
                 VoiceSearchNavigationTarget(
                     mediaId = selected.mediaId,
                     mediaType = selected.mediaType,
                 ),
             )
-            finishSession(sessionId)
+            if (isCurrent(sessionId)) finishSession(sessionId)
         }
     }
 
