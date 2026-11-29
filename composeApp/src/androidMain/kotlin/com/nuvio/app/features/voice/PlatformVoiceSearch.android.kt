@@ -91,10 +91,18 @@ internal actual object PlatformVoiceSearch {
         val sessionId = waitingForPermissionSession ?: return false
         if (requestCode != REQUEST_RECORD_AUDIO || activeSessionId != sessionId) return false
         waitingForPermissionSession = null
-        val activity = activityReference?.get() ?: return true
+        val activity = activityReference?.get()
+        if (activity == null) {
+            activeSessionId = null
+            generation += 1L
+            VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.Interrupted)
+            return true
+        }
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             startOnDeviceRecognition(activity, sessionId)
         } else {
+            activeSessionId = null
+            generation += 1L
             VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.PermissionDenied)
         }
         return true
