@@ -3,11 +3,27 @@ package com.nuvio.app.features.voice
 import platform.Foundation.NSNotificationCenter
 
 internal actual object PlatformVoiceSearch {
-    actual fun start() {
-        NSNotificationCenter.defaultCenter.postNotificationName("NuvioVoiceSearchStart", null)
+    actual fun start(sessionId: Long) {
+        NSNotificationCenter.defaultCenter.postNotificationName(
+            "NuvioVoiceSearchStart",
+            null,
+            mapOf("sessionId" to sessionId),
+        )
     }
 
-    actual fun stop() {
-        NSNotificationCenter.defaultCenter.postNotificationName("NuvioVoiceSearchStop", null)
+    actual fun stop(sessionId: Long) {
+        NSNotificationCenter.defaultCenter.postNotificationName(
+            "NuvioVoiceSearchStop",
+            null,
+            mapOf("sessionId" to sessionId),
+        )
+    }
+
+    actual fun setVoiceSurfaceVisible(sessionId: Long, visible: Boolean) {
+        NSNotificationCenter.defaultCenter.postNotificationName(
+            "NuvioVoiceSearchSurfaceVisibility",
+            null,
+            mapOf("sessionId" to sessionId, "visible" to visible),
+        )
     }
 }
