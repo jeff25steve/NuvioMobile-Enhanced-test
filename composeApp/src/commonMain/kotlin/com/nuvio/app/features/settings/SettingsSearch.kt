@@ -324,6 +324,7 @@ private val LayoutSettingsSearchAnchorItemIndexes = mapOf(
     "voice-search" to 3,
     "voice-search-movies" to 3,
     "voice-search-tv-shows" to 3,
+    "voice-search-connected-sources" to 3,
 )
 
 private val DownloadsSettingsSearchAnchorKeys = setOf(
@@ -1432,6 +1433,18 @@ internal fun settingsSearchEntries(
         pageLabel = layoutPage,
         section = stringResource(Res.string.settings_appearance_nav_bar_style),
         searchTerms = listOf("tv shows voice search", "tv voice search", "search tv shows by voice", "series voice search"),
+    )
+    addRow(
+        page = SettingsPage.Layout,
+        key = "voice-search-connected-sources",
+        title = stringResource(Res.string.settings_voice_search_connected_sources),
+        description = stringResource(Res.string.settings_voice_search_connected_sources_description),
+        pageLabel = layoutPage,
+        section = stringResource(Res.string.settings_appearance_nav_bar_style),
+        searchTerms = listOf(
+            "voice search addons", "connected voice search", "search servers by voice",
+            "third party title search", "voice search privacy", "addon voice search",
+        ),
     )
     addRow(
         page = SettingsPage.Appearance,
