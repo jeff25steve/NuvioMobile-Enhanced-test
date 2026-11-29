@@ -41,6 +41,7 @@ class FloatingNavigationBarGestureTest {
     private val clicks = mutableListOf<Int>()
     private var profilePopupOpened = false
     private var voiceSearchRequested = false
+    private val voiceSearchActive = mutableStateOf(false)
 
     @Test
     fun tapsKeepTheirDestinationBeforeSelectionRecomposes() {
@@ -111,7 +112,10 @@ class FloatingNavigationBarGestureTest {
                     selected = index == 0,
                     onClick = { clicks += index },
                     onLongClick = if (index == 1) {
-                        { voiceSearchRequested = true }
+                        {
+                            voiceSearchRequested = true
+                            voiceSearchActive.value = true
+                        }
                     } else {
                         null
                     },
@@ -137,8 +141,10 @@ class FloatingNavigationBarGestureTest {
             ) {
                 NuvioTheme {
                     Box(
-                        Modifier.size(320.dp, 64.dp).pointerInput(isRtl) {
-                            detectJellyTabGestures(motion, 1f, { items }, { isRtl })
+                        Modifier.size(320.dp, 64.dp).pointerInput(isRtl, voiceSearchActive.value) {
+                            if (!voiceSearchActive.value) {
+                                detectJellyTabGestures(motion, 1f, { items }, { isRtl })
+                            }
                         },
                     ) {
                         JellyTabTargets(items, 1f, motion, false, Modifier.matchParentSize())
@@ -154,6 +160,7 @@ class FloatingNavigationBarGestureTest {
             clicks.clear()
             profilePopupOpened = false
             voiceSearchRequested = false
+            voiceSearchActive.value = false
             motion.select(visualNavIndex(0, 4, layoutDirection == LayoutDirection.Rtl))
             repeat(240) { motion.advance(1.0 / 60) }
         }
