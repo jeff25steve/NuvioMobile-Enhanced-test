@@ -102,9 +102,7 @@ object DownloadsRepository {
     }
 
     private fun clearVoiceSearchMetadataRevisionCache() = synchronized(voiceSearchMetadataLock) {
-        voiceSearchMetadataRevisionByProfile.clear()
-        voiceSearchMetadataFingerprintByProfile.clear()
-        voiceSearchShowMetadataFingerprintByProfile.clear()
+        clearVoiceSearchMetadataRevisionCache()
     }
 
     fun ensureLoaded() {
@@ -336,6 +334,7 @@ object DownloadsRepository {
 
             hasLoaded = false
             loadedProfileOwner = null
+            clearVoiceSearchMetadataRevisionCache()
             _hasUnseenCompleted.value = false
             _uiState.value = DownloadsUiState()
             notifyLiveStatusPlatform()
