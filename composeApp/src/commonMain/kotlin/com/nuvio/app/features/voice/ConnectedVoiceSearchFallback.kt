@@ -3,7 +3,6 @@ package com.nuvio.app.features.voice
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.catalog.fetchCatalogPage
-import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.search.SearchCatalogRequest
 import com.nuvio.app.features.search.SearchRepository
@@ -161,29 +160,11 @@ internal fun normalizeVoiceSearchMediaType(type: String): String? = when (
 
 private fun MetaPreview.toVoiceSearchCandidate(sourceLabel: String): VoiceSearchCandidate {
     val canonicalType = requireNotNull(normalizeVoiceSearchMediaType(type))
-    val details = MetaDetails(
-        id = id,
-        type = canonicalType,
-        name = name,
-        poster = poster,
-        background = banner,
-        logo = logo,
-        description = description,
-        releaseInfo = releaseInfo,
-        status = status,
-        imdbRating = imdbRating,
-        ageRating = ageRating,
-        runtime = runtime,
-        language = language,
-        externalRatings = externalRatings,
-        genres = genres,
-    )
     return VoiceSearchCandidate(
         mediaId = id,
         mediaType = canonicalType,
         title = name,
         sourceLabel = sourceLabel,
         score = 0,
-        localMeta = details,
     )
 }
