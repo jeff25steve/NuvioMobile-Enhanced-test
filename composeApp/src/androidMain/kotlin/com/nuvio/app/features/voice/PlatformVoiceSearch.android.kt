@@ -50,6 +50,9 @@ internal fun mapAndroidVoiceSearchError(error: Int): VoiceSearchPlatformError = 
  * A recognition service may implement recognition but not the optional API 33 support query.
  * This error is not evidence that on-device recognition itself is unavailable.
  */
+internal fun shouldFallbackToRequestOnlyAndroidModelDownload(error: Int): Boolean =
+    error == SpeechRecognizer.ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS
+
 internal fun shouldFallbackToAndroidRecognitionWithoutSupportCheck(error: Int): Boolean =
     error == SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT
 
@@ -442,13 +445,17 @@ internal actual object PlatformVoiceSearch {
                     }
 
                     override fun onError(error: Int) {
-                        if (isCurrent(target, sessionId)) {
-                            VoiceSearchCoordinator.receivePlatformError(
-                                sessionId,
-                                mapAndroidVoiceSearchError(error),
-                            )
-                            stopCurrentRecognizer()
+                        if (!isCurrent(target, sessionId)) return
+                        if (shouldFallbackToRequestOnlyAndroidModelDownload(error)) {
+                            // Some services accept model requests but cannot stream download events.
+                            requestLanguagePackWithoutProgress(target, sessionId, request)
+                            return
                         }
+                        VoiceSearchCoordinator.receivePlatformError(
+                            sessionId,
+                            mapAndroidVoiceSearchError(error),
+                        )
+                        stopCurrentRecognizer()
                     }
                 },
             )

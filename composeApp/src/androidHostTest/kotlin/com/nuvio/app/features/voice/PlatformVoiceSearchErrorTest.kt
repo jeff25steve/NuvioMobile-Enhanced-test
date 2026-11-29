@@ -176,4 +176,20 @@ class PlatformVoiceSearchErrorTest {
             mapAndroidVoiceSearchStartFailure(IllegalStateException("service unavailable")),
         )
     }
+
+    @Test
+    fun missingDownloadEventSupportFallsBackToRequestOnlyModelDownload() {
+        assertEquals(
+            true,
+            shouldFallbackToRequestOnlyAndroidModelDownload(
+                SpeechRecognizer.ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS,
+            ),
+        )
+        assertEquals(
+            false,
+            shouldFallbackToRequestOnlyAndroidModelDownload(
+                SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+            ),
+        )
+    }
 }
