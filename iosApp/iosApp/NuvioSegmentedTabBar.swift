@@ -80,11 +80,15 @@ struct NuvioSegmentedTabBar: UIViewRepresentable {
  
 @available(iOS 26.0, *)
 final class NuvioVoiceSearchWaveformView: UIView {
+    private static let strandCount = 4
+    private static let sampleCount = 52
+    private static let particleCount = 41
+
     private static let strandPalette: [UIColor] = [
         UIColor(red: 0.30, green: 0.72, blue: 1.00, alpha: 1),
         UIColor(red: 0.37, green: 0.88, blue: 1.00, alpha: 1),
         UIColor(red: 0.59, green: 0.52, blue: 1.00, alpha: 1),
-        UIColor(red: 0.91, green: 0.57, blue: 0.88, alpha: 1),
+        UIColor(red: 0.91, green: 0.57, blue: 0.88, alpha: 1)
     ]
 
     private var isVoiceSearchActive = false
@@ -94,8 +98,26 @@ final class NuvioVoiceSearchWaveformView: UIView {
     private var lastFrameTimestamp: CFTimeInterval = 0
     private var displayLink: CADisplayLink?
 
+    private let ribbonSurfaces = (0..<strandCount).map { _ in UIBezierPath() }
+    private let ribbonUpperEdges = (0..<strandCount).map { _ in UIBezierPath() }
+    private let ribbonLowerEdges = (0..<strandCount).map { _ in UIBezierPath() }
+    private let ribbonCenterLines = (0..<strandCount).map { _ in UIBezierPath() }
+    private var ribbonCenters = Array(
+        repeating: [CGFloat](repeating: 0, count: sampleCount + 1),
+        count: strandCount
+    )
+    private var ribbonHalfWidths = Array(
+        repeating: [CGFloat](repeating: 0, count: sampleCount + 1),
+        count: strandCount
+    )
+    private var ribbonDepths = [CGFloat](repeating: 0, count: strandCount)
+    private var ribbonGradients: [CGGradient] = []
+
     var waveformTintColor: UIColor = .label {
-        didSet { setNeedsDisplay() }
+        didSet {
+            rebuildRibbonGradients()
+            setNeedsDisplay()
+        }
     }
 
     var audioLevel: CGFloat = 0 {
@@ -115,6 +137,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
         isAccessibilityElement = true
         accessibilityLabel = "Voice search active. Say a movie or TV show title."
         accessibilityHint = "Tap the navigation bar or choose Cancel voice search to stop listening."
+        rebuildRibbonGradients()
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(reduceMotionPreferenceDidChange),
@@ -135,6 +158,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
+        rebuildRibbonGradients()
         setNeedsDisplay()
     }
 
@@ -190,7 +214,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
         }
         lastFrameTimestamp = link.timestamp
 
-        // Fast attack and a longer release keep syllables crisp without making quiet speech flicker.
+        // Fast attack and slower release keep speech readable without amplifying silence.
         let timeConstant: CGFloat = targetAudioLevel > displayedAudioLevel ? 0.050 : 0.185
         let blend = 1 - exp(-delta / timeConstant)
         displayedAudioLevel += (targetAudioLevel - displayedAudioLevel) * blend
@@ -198,159 +222,291 @@ final class NuvioVoiceSearchWaveformView: UIView {
         setNeedsDisplay()
     }
 
+    private func rebuildRibbonGradients() {
+        let colors = [waveformTintColor] + Array(Self.strandPalette.dropFirst())
+        let colorSpace = CGColorSpaceCreateDeviceRGB()
+        ribbonGradients = colors.compactMap { tint in
+            let gradientColors = [
+                UIColor.white.withAlphaComponent(0.50).cgColor,
+                tint.withAlphaComponent(0.48).cgColor,
+                tint.withAlphaComponent(0.24).cgColor,
+                UIColor(red: 0.01, green: 0.035, blue: 0.095, alpha: 0.88).cgColor
+            ] as CFArray
+            return CGGradient(
+                colorsSpace: colorSpace,
+                colors: gradientColors,
+                locations: [0, 0.28, 0.63, 1]
+            )
+        }
+    }
+
+    private func ribbonPoint(
+        inputLevel: CGFloat,
+        progress: CGFloat,
+        strand: Int,
+        phase: CGFloat
+    ) -> (centerY: CGFloat, halfWidth: CGFloat, depth: CGFloat) {
+        let position = min(1, max(0, progress))
+        let index = CGFloat(strand)
+        let strength = pow(min(1, max(0, inputLevel)), 0.58)
+        let centred = (position - 0.5) / 0.37
+        let envelope = exp(-(centred * centred)) * max(0, sin(.pi * position))
+
+        let carrier = sin(
+            position * .pi * (2.65 + index * 0.16) +
+                phase + index * 1.12
+        )
+        let detail = sin(
+            position * .pi * 5.1 +
+                phase * 2 + index * 0.93
+        ) * 0.22
+        let fold = 0.62 + 0.38 * sin(
+            position * .pi * 2.4 +
+                phase + index * 0.72
+        )
+
+        let amplitude = 0.018 + strength * 0.265
+        let layerOffset = (index - 1.5) * 0.014 * strength
+        let centerY = 0.5 +
+            (carrier + detail) * amplitude * envelope * fold +
+            layerOffset * envelope
+
+        let thicknessPulse = 0.68 + 0.32 * (
+            0.5 + 0.5 * sin(phase * 2 + index * 1.7)
+        )
+        let strandThickness = 0.82 + 0.18 * CGFloat(strand % 2)
+        let halfWidth = (0.0045 + strength * 0.036) *
+            envelope * thicknessPulse * strandThickness
+
+        return (
+            centerY: centerY,
+            halfWidth: halfWidth,
+            depth: sin(phase + index * 2.1)
+        )
+    }
+
+    private func rebuildRibbonPaths(strand: Int, size: CGSize) {
+        let surface = ribbonSurfaces[strand]
+        let upper = ribbonUpperEdges[strand]
+        let lower = ribbonLowerEdges[strand]
+        let center = ribbonCenterLines[strand]
+        surface.removeAllPoints()
+        upper.removeAllPoints()
+        lower.removeAllPoints()
+        center.removeAllPoints()
+
+        let sampleStep = size.width / CGFloat(Self.sampleCount)
+        for sample in 0...Self.sampleCount {
+            let previous = max(0, sample - 1)
+            let next = min(Self.sampleCount, sample + 1)
+            let span = CGFloat(max(1, next - previous)) * sampleStep
+            let slope = (ribbonCenters[strand][next] - ribbonCenters[strand][previous]) *
+                size.height / span
+            let inverseLength = 1 / sqrt(1 + slope * slope)
+            let halfWidth = ribbonHalfWidths[strand][sample] * size.height
+            let x = CGFloat(sample) * sampleStep
+            let y = ribbonCenters[strand][sample] * size.height
+
+            let upperPoint = CGPoint(
+                x: x + slope * inverseLength * halfWidth,
+                y: y - inverseLength * halfWidth
+            )
+            let lowerPoint = CGPoint(
+                x: x - slope * inverseLength * halfWidth,
+                y: y + inverseLength * halfWidth
+            )
+
+            if sample == 0 {
+                surface.move(to: upperPoint)
+                upper.move(to: upperPoint)
+                lower.move(to: lowerPoint)
+                center.move(to: CGPoint(x: x, y: y))
+            } else {
+                surface.addLine(to: upperPoint)
+                upper.addLine(to: upperPoint)
+                lower.addLine(to: lowerPoint)
+                center.addLine(to: CGPoint(x: x, y: y))
+            }
+        }
+
+        for sample in stride(from: Self.sampleCount, through: 0, by: -1) {
+            let previous = max(0, sample - 1)
+            let next = min(Self.sampleCount, sample + 1)
+            let span = CGFloat(max(1, next - previous)) * sampleStep
+            let slope = (ribbonCenters[strand][next] - ribbonCenters[strand][previous]) *
+                size.height / span
+            let inverseLength = 1 / sqrt(1 + slope * slope)
+            let halfWidth = ribbonHalfWidths[strand][sample] * size.height
+            let x = CGFloat(sample) * sampleStep
+            let y = ribbonCenters[strand][sample] * size.height
+            surface.addLine(to: CGPoint(
+                x: x - slope * inverseLength * halfWidth,
+                y: y + inverseLength * halfWidth
+            ))
+        }
+        surface.close()
+
+        surface.lineJoinStyle = .round
+        upper.lineCapStyle = .round
+        lower.lineCapStyle = .round
+        center.lineCapStyle = .round
+    }
+
     override func draw(_ rect: CGRect) {
         guard bounds.width > 0, bounds.height > 0, let context = UIGraphicsGetCurrentContext() else { return }
 
         let rawLevel = UIAccessibility.isReduceMotionEnabled ? targetAudioLevel : displayedAudioLevel
-        let strength = pow(min(1, max(0, rawLevel)), 0.60)
+        let strength = pow(min(1, max(0, rawLevel)), 0.58)
         let phase = UIAccessibility.isReduceMotionEnabled ? 0 : animationPhase
-        let centerY = bounds.midY
-        let amplitude = bounds.height * (0.015 + strength * 0.16)
         let accent = waveformTintColor.resolvedColor(with: traitCollection)
+        let size = bounds.size
+
+        // Prepare the same normalized surface geometry used by the Android renderer.
+        for strand in 0..<Self.strandCount {
+            for sample in 0...Self.sampleCount {
+                let point = ribbonPoint(
+                    inputLevel: rawLevel,
+                    progress: CGFloat(sample) / CGFloat(Self.sampleCount),
+                    strand: strand,
+                    phase: phase
+                )
+                ribbonCenters[strand][sample] = point.centerY
+                ribbonHalfWidths[strand][sample] = point.halfWidth
+                if sample == Self.sampleCount / 2 {
+                    ribbonDepths[strand] = point.depth
+                }
+            }
+            rebuildRibbonPaths(strand: strand, size: size)
+        }
+
+        let centerY = bounds.midY
+        let baseline = CGMutablePath()
+        baseline.move(to: CGPoint(x: 0, y: centerY))
+        baseline.addLine(to: CGPoint(x: bounds.width, y: centerY))
 
         context.saveGState()
         context.setBlendMode(.screen)
         context.setLineCap(.round)
-        context.setLineJoin(.round)
-
-        // The fine horizontal beam echoes the first reference: blue at the edges, bright at centre.
-        let baseline = CGMutablePath()
-        baseline.move(to: CGPoint(x: 0, y: centerY))
-        baseline.addLine(to: CGPoint(x: bounds.width, y: centerY))
         context.setShadow(
             offset: .zero,
-            blur: 4.5,
-            color: UIColor.systemBlue.withAlphaComponent(0.72).cgColor
+            blur: 5.2,
+            color: UIColor.systemBlue.withAlphaComponent(0.68).cgColor
         )
-        context.setStrokeColor(UIColor.systemBlue.withAlphaComponent(0.48 + strength * 0.12).cgColor)
-        context.setLineWidth(1.35)
+        context.setStrokeColor(UIColor.systemBlue.withAlphaComponent(0.36 + strength * 0.18).cgColor)
+        context.setLineWidth(2.2)
         context.addPath(baseline)
         context.strokePath()
         context.setShadow(offset: .zero, blur: 0, color: nil)
-
-        let gradientColors = [
-            UIColor(red: 0.16, green: 0.43, blue: 1.00, alpha: 0.88).cgColor,
-            UIColor(red: 0.37, green: 0.84, blue: 1.00, alpha: 0.96).cgColor,
-            accent.withAlphaComponent(0.96).cgColor,
-            UIColor(red: 0.69, green: 0.57, blue: 1.00, alpha: 0.94).cgColor,
-            UIColor(red: 0.94, green: 0.59, blue: 0.87, alpha: 0.82).cgColor,
-            UIColor(red: 0.18, green: 0.61, blue: 1.00, alpha: 0.88).cgColor,
-        ] as CFArray
-        if let gradient = CGGradient(
-            colorsSpace: CGColorSpaceCreateDeviceRGB(),
-            colors: gradientColors,
-            locations: [0, 0.22, 0.48, 0.70, 0.84, 1]
-        ) {
-            context.saveGState()
-            context.addRect(CGRect(x: 0, y: centerY - 0.72, width: bounds.width, height: 1.44))
-            context.clip()
-            context.drawLinearGradient(
-                gradient,
-                start: CGPoint(x: 0, y: centerY),
-                end: CGPoint(x: bounds.width, y: centerY),
-                options: []
-            )
-            context.restoreGState()
-        }
-
-        let strandColors = [accent] + Array(Self.strandPalette.dropFirst())
-        for strand in 0..<strandColors.count {
-            let path = makeStrandPath(
-                strand: strand,
-                phase: phase,
-                amplitude: amplitude,
-                centerY: centerY
-            )
-            let color = strandColors[strand]
-
-            context.saveGState()
-            context.setShadow(
-                offset: .zero,
-                blur: 4.1,
-                color: color.withAlphaComponent(0.40).cgColor
-            )
-            context.setStrokeColor(color.withAlphaComponent(0.10 + strength * 0.10).cgColor)
-            context.setLineWidth(4.4)
-            context.addPath(path)
-            context.strokePath()
-
-            context.setShadow(
-                offset: .zero,
-                blur: 1.05,
-                color: color.withAlphaComponent(0.34).cgColor
-            )
-            context.setStrokeColor(color.withAlphaComponent(0.46 + strength * 0.28).cgColor)
-            context.setLineWidth(0.86)
-            context.addPath(path)
-            context.strokePath()
-            context.restoreGState()
-        }
-
-        // Tiny, stable glints borrow the fine-particle texture of the second supplied reference.
-        let particleColors = strandColors + [
-            UIColor(red: 1.00, green: 0.78, blue: 0.42, alpha: 1)
-        ]
-        for particle in 0..<13 {
-            let xRatio = (CGFloat((particle * 7) % 13) + 0.5) / 13
-            let centred = (xRatio - 0.5) / 0.34
-            let envelope = exp(-(centred * centred)) * max(0, sin(.pi * xRatio))
-            let y = centerY + sin(
-                xRatio * .pi * 4.2 + phase * 2 + CGFloat(particle) * 0.8
-            ) * amplitude * envelope
-            let alpha = (0.045 + strength * 0.26) * envelope
-            let radius = 0.42 + CGFloat(particle % 3) * 0.16
-            let color = particleColors[particle % particleColors.count]
-            context.setFillColor(color.withAlphaComponent(alpha).cgColor)
-            context.fillEllipse(
-                in: CGRect(x: xRatio * bounds.width - radius,
-                           y: y - radius,
-                           width: radius * 2,
-                           height: radius * 2)
-            )
-        }
-
-        // Keep a very fine tint-coloured core visible through the braid.
-        context.setStrokeColor(accent.withAlphaComponent(0.52 + strength * 0.25).cgColor)
-        context.setLineWidth(0.48)
+        context.setStrokeColor(accent.withAlphaComponent(0.42 + strength * 0.25).cgColor)
+        context.setLineWidth(0.56)
         context.addPath(baseline)
         context.strokePath()
         context.restoreGState()
-    }
 
-    private func makeStrandPath(
-        strand: Int,
-        phase: CGFloat,
-        amplitude: CGFloat,
-        centerY: CGFloat
-    ) -> CGPath {
-        let path = CGMutablePath()
-        let sampleCount = 52
+        // Reordering each ribbon as its depth changes creates a restrained over/under cue.
+        let drawOrder = (0..<Self.strandCount).sorted {
+            ribbonDepths[$0] < ribbonDepths[$1]
+        }
+        for strand in drawOrder {
+            let surface = ribbonSurfaces[strand].cgPath
+            let upper = ribbonUpperEdges[strand].cgPath
+            let lower = ribbonLowerEdges[strand].cgPath
+            let center = ribbonCenterLines[strand].cgPath
+            let tint = strand == 0 ? accent : Self.strandPalette[strand]
 
-        for sample in 0...sampleCount {
-            let xRatio = CGFloat(sample) / CGFloat(sampleCount)
-            let centred = (xRatio - 0.5) / 0.34
-            let envelope = exp(-(centred * centred)) * max(0, sin(.pi * xRatio))
-            let carrier = sin(
-                xRatio * .pi * (3.15 + CGFloat(strand) * 0.18) +
-                    phase + CGFloat(strand) * 0.92
+            context.saveGState()
+            context.setBlendMode(.screen)
+            context.setShadow(
+                offset: .zero,
+                blur: 3.8,
+                color: tint.withAlphaComponent(0.34).cgColor
             )
-            let detail = sin(
-                xRatio * .pi * 5.4 + phase * 2 + CGFloat(strand) * 1.27
-            ) * 0.22
-            let fold = 0.56 + 0.44 * sin(
-                xRatio * .pi * 2.6 + phase + CGFloat(strand) * 0.38
-            )
-            let y = centerY + (carrier + detail) * amplitude * envelope * fold
-            let point = CGPoint(x: xRatio * bounds.width, y: y)
+            context.setStrokeColor(tint.withAlphaComponent(0.10 + strength * 0.12).cgColor)
+            context.setLineWidth(4.6)
+            context.addPath(surface)
+            context.strokePath()
+            context.restoreGState()
 
-            if sample == 0 {
-                path.move(to: point)
-            } else {
-                path.addLine(to: point)
+            // A cached vertical material gradient creates a lit face and darker underside.
+            if strand < ribbonGradients.count {
+                context.saveGState()
+                context.addPath(surface)
+                context.clip()
+                context.drawLinearGradient(
+                    ribbonGradients[strand],
+                    start: CGPoint(x: 0, y: 0),
+                    end: CGPoint(x: 0, y: size.height),
+                    options: []
+                )
+                context.restoreGState()
             }
+
+            // Dark underside and bright specular upper rim provide the strongest depth cues.
+            context.saveGState()
+            context.setStrokeColor(
+                UIColor(red: 0.006, green: 0.02, blue: 0.065, alpha: 0.86).cgColor
+            )
+            context.setLineWidth(1.08)
+            context.addPath(lower)
+            context.strokePath()
+            context.setBlendMode(.screen)
+            context.setShadow(
+                offset: .zero,
+                blur: 1.8,
+                color: tint.withAlphaComponent(0.52).cgColor
+            )
+            context.setStrokeColor(UIColor.white.withAlphaComponent(0.38 + strength * 0.34).cgColor)
+            context.setLineWidth(0.92)
+            context.addPath(upper)
+            context.strokePath()
+            context.setShadow(offset: .zero, blur: 0, color: nil)
+            context.setStrokeColor(tint.withAlphaComponent(0.38 + strength * 0.34).cgColor)
+            context.setLineWidth(0.5)
+            context.addPath(center)
+            context.strokePath()
+            context.restoreGState()
         }
 
-        return path
+        // Particles sit on and just above the ribbons, forming a compact surface that rises with speech.
+        let particleColors = [accent] + Array(Self.strandPalette.dropFirst()) + [
+            UIColor(red: 1.00, green: 0.78, blue: 0.42, alpha: 1)
+        ]
+        context.saveGState()
+        context.setBlendMode(.screen)
+        for particle in 0..<Self.particleCount {
+            let xRatio = (CGFloat((particle * 17) % Self.particleCount) + 0.5) /
+                CGFloat(Self.particleCount)
+            let strand = particle % Self.strandCount
+            let sample = min(Self.sampleCount, Int(xRatio * CGFloat(Self.sampleCount)))
+            let centred = (xRatio - 0.5) / 0.37
+            let envelope = exp(-(centred * centred)) * max(0, sin(.pi * xRatio))
+            let row = CGFloat((particle % 5) - 2)
+            let y = ribbonCenters[strand][sample] * size.height +
+                row * (0.005 + strength * 0.014) * size.height * envelope
+            let shimmer = min(1, max(0, 0.46 + 0.54 * sin(
+                phase * 2 + CGFloat(particle) * 2.31
+            )))
+            let alpha = (0.025 + strength * 0.31) * envelope * shimmer
+            let radius = 0.52 + CGFloat(particle % 4) * 0.18
+            let color = particleColors[particle % particleColors.count]
+            context.setFillColor(color.withAlphaComponent(alpha).cgColor)
+            context.fillEllipse(in: CGRect(
+                x: xRatio * size.width - radius,
+                y: y - radius,
+                width: radius * 2,
+                height: radius * 2
+            ))
+
+            if particle % 7 == 0 && strength > 0.08 {
+                context.beginPath()
+                context.setStrokeColor(UIColor.white.withAlphaComponent(alpha * 0.48).cgColor)
+                context.setLineWidth(0.48)
+                context.move(to: CGPoint(x: xRatio * size.width - radius * 1.8, y: y))
+                context.addLine(to: CGPoint(x: xRatio * size.width + radius * 1.8, y: y))
+                context.strokePath()
+            }
+        }
+        context.restoreGState()
     }
 }
 
