@@ -102,7 +102,9 @@ object DownloadsRepository {
     }
 
     private fun clearVoiceSearchMetadataRevisionCache() = synchronized(voiceSearchMetadataLock) {
-        clearVoiceSearchMetadataRevisionCache()
+        voiceSearchMetadataRevisionByProfile.clear()
+        voiceSearchMetadataFingerprintByProfile.clear()
+        voiceSearchShowMetadataFingerprintByProfile.clear()
     }
 
     fun ensureLoaded() {
