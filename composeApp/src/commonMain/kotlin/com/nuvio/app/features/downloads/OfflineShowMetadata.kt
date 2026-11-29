@@ -208,10 +208,12 @@ internal object OfflineMetadataRepository {
         downloads = items
     }
 
-    fun onMetaLoaded(meta: MetaDetails) = synchronized(lock) {
-        ensureLoadedLocked()
-        if (downloads.none { it.parentMetaId == meta.id } && store[meta.id] == null) return@synchronized
-        mergeLocked(meta)
+    fun onMetaLoaded(meta: MetaDetails) {
+        synchronized(lock) {
+            ensureLoadedLocked()
+            if (downloads.none { it.parentMetaId == meta.id } && store[meta.id] == null) return@synchronized
+            mergeLocked(meta)
+        }
     }
 
     fun merge(meta: MetaDetails): Boolean = synchronized(lock) {
