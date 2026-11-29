@@ -28,8 +28,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
-import kotlin.math.PI
-import kotlin.math.exp
 import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -113,6 +111,18 @@ internal fun VoiceSearchWaveform(
                 ),
             )
         }
+    }
+    val bloomStroke = remember {
+        Stroke(width = 5.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    }
+    val undersideStroke = remember {
+        Stroke(width = 1.05f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    }
+    val specularStroke = remember {
+        Stroke(width = 1.08f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    }
+    val filamentStroke = remember {
+        Stroke(width = 0.58f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     }
 
     // Reuse all geometry buffers across frames; only the small path coordinates change.
@@ -220,10 +230,10 @@ internal fun VoiceSearchWaveform(
                 val upper = upperEdgePaths[strand]
                 val lower = lowerEdgePaths[strand]
                 val centerPath = centerPaths[strand]
-                surface.reset()
-                upper.reset()
-                lower.reset()
-                centerPath.reset()
+                surface.rewind()
+                upper.rewind()
+                lower.rewind()
+                centerPath.rewind()
 
                 val centerSamples = centers[strand]
                 val thicknessSamples = halfWidths[strand]
@@ -281,7 +291,7 @@ internal fun VoiceSearchWaveform(
                 drawPath(
                     path = surface,
                     color = tint.copy(alpha = 0.075f + strength * 0.085f),
-                    style = Stroke(width = 5.2f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    style = bloomStroke,
                 )
                 drawPath(path = surface, brush = ribbonSurfaceBrushes[strand])
 
@@ -289,17 +299,17 @@ internal fun VoiceSearchWaveform(
                 drawPath(
                     path = lower,
                     color = Color(0xFF02091D).copy(alpha = 0.76f + strength * 0.16f),
-                    style = Stroke(width = 1.05f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    style = undersideStroke,
                 )
                 drawPath(
                     path = upper,
                     color = Color.White.copy(alpha = 0.36f + strength * 0.32f),
-                    style = Stroke(width = 1.08f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    style = specularStroke,
                 )
                 drawPath(
                     path = centerPath,
                     color = tint.copy(alpha = 0.30f + strength * 0.32f),
-                    style = Stroke(width = 0.58f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                    style = filamentStroke,
                 )
             }
 
