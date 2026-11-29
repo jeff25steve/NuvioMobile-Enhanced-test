@@ -11,10 +11,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -58,19 +62,33 @@ internal fun VoiceSearchWaveform(
     val currentLevel by level.collectAsStateWithLifecycle()
     val reduceMotion = systemReduceMotionEnabled
     val waveformColor = MaterialTheme.nuvio.colors.accent
-    val animatedLevel = remember { Animatable(0f) }
-    LaunchedEffect(currentLevel, reduceMotion) {
-        val target = currentLevel.coerceIn(0f, 1f)
+    val latestLevel by rememberUpdatedState(currentLevel)
+    val animatedLevel = remember { mutableFloatStateOf(0f) }
+
+    // Match iOS's exponential follower rather than restarting a fixed-duration tween for every
+    // microphone callback. The follower is frame-rate independent and reads the latest level.
+    LaunchedEffect(reduceMotion) {
         if (reduceMotion) {
-            animatedLevel.snapTo(target)
+            animatedLevel.floatValue = latestLevel.coerceIn(0f, 1f)
         } else {
-            animatedLevel.animateTo(
-                targetValue = target,
-                animationSpec = tween(
-                    durationMillis = if (target > animatedLevel.value) 52 else 180,
-                    easing = LinearEasing,
-                ),
-            )
+            var previousFrame = withFrameNanos { it }
+            while (true) {
+                val frameTime = withFrameNanos { it }
+                val deltaSeconds = (
+                    (frameTime - previousFrame).toDouble() / 1_000_000_000.0
+                ).toFloat()
+                previousFrame = frameTime
+                animatedLevel.floatValue = smoothVoiceSearchAudioLevel(
+                    currentLevel = animatedLevel.floatValue,
+                    targetLevel = latestLevel,
+                    deltaSeconds = deltaSeconds,
+                )
+            }
+        }
+    }
+    LaunchedEffect(currentLevel, reduceMotion) {
+        if (reduceMotion) {
+            animatedLevel.floatValue = currentLevel.coerceIn(0f, 1f)
         }
     }
 
@@ -104,11 +122,11 @@ internal fun VoiceSearchWaveform(
     val ribbonSurfaceBrushes = remember(strandColors) {
         strandColors.map { tint ->
             Brush.verticalGradient(
-                colors = listOf(
-                    Color.White.copy(alpha = 0.48f),
-                    tint.copy(alpha = 0.44f),
-                    tint.copy(alpha = 0.22f),
-                    Color(0xFF03091D).copy(alpha = 0.76f),
+                colorStops = arrayOf(
+                    0f to Color.White.copy(alpha = 0.48f),
+                    0.28f to tint.copy(alpha = 0.44f),
+                    0.63f to tint.copy(alpha = 0.22f),
+                    1f to Color(0xFF02091D).copy(alpha = 0.76f),
                 ),
             )
         }
@@ -135,6 +153,7 @@ internal fun VoiceSearchWaveform(
     val halfWidths = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
     val ribbonDepths = remember { FloatArray(WAVEFORM_STRAND_COUNT) }
     val ribbonDrawOrder = remember { IntArray(WAVEFORM_STRAND_COUNT) { it } }
+    val ribbonEnvelopeSamples = remember { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) }
     val particleXPositions = remember {
         FloatArray(WAVEFORM_PARTICLE_COUNT) { particle ->
             (((particle * 17) % WAVEFORM_PARTICLE_COUNT) + 0.5f) / WAVEFORM_PARTICLE_COUNT
@@ -151,6 +170,11 @@ internal fun VoiceSearchWaveform(
     }
     val particleRows = remember {
         IntArray(WAVEFORM_PARTICLE_COUNT) { (it % 7) - 3 }
+    }
+    val particleEnvelopes = remember {
+        FloatArray(WAVEFORM_PARTICLE_COUNT) { particle ->
+            voiceSearchParticleEnvelope(particleXPositions[particle])
+        }
     }
 
     Box(
@@ -173,17 +197,21 @@ internal fun VoiceSearchWaveform(
     ) {
         Canvas(Modifier.width(96.dp).height(30.dp)) {
             val centerY = size.height * 0.5f
-            val inputLevel = animatedLevel.value.coerceIn(0f, 1f)
-            val strength = inputLevel.pow(0.58f)
+            val inputLevel = animatedLevel.floatValue.coerceIn(0f, 1f)
+            val strength = voiceSearchRibbonStrength(inputLevel)
             val phaseValue = if (reduceMotion) 0f else phase.value
             val sampleStep = size.width / WAVEFORM_SAMPLE_COUNT
+
+            // The packet envelope depends only on x and phase, so calculate it once per frame.
+            fillVoiceSearchRibbonEnvelopeSamples(phaseValue, ribbonEnvelopeSamples)
 
             // Populate matching normalized ribbon samples before building any closed surfaces.
             for (strand in 0 until WAVEFORM_STRAND_COUNT) {
                 ribbonDepths[strand] = fillVoiceSearchRibbonSamples(
-                    inputLevel = inputLevel,
+                    inputStrength = strength,
                     strand = strand,
                     phase = phaseValue,
+                    envelopeSamples = ribbonEnvelopeSamples,
                     centerSamples = centers[strand],
                     halfWidthSamples = halfWidths[strand],
                 )
@@ -208,6 +236,7 @@ internal fun VoiceSearchWaveform(
                 end = Offset(size.width, centerY),
                 strokeWidth = 6.2f,
                 cap = StrokeCap.Round,
+                blendMode = BlendMode.Screen,
             )
             drawLine(
                 color = Color(0xFF348EFF).copy(alpha = 0.28f + strength * 0.18f),
@@ -215,6 +244,7 @@ internal fun VoiceSearchWaveform(
                 end = Offset(size.width, centerY),
                 strokeWidth = 2.1f,
                 cap = StrokeCap.Round,
+                blendMode = BlendMode.Screen,
             )
             drawLine(
                 color = Color.White.copy(alpha = 0.24f + strength * 0.22f),
@@ -222,6 +252,7 @@ internal fun VoiceSearchWaveform(
                 end = Offset(size.width * 0.76f, centerY),
                 strokeWidth = 0.62f,
                 cap = StrokeCap.Round,
+                blendMode = BlendMode.Screen,
             )
 
             // Draw the rear-most ribbon first; the changing order gives crossings an over/under cue.
@@ -293,6 +324,7 @@ internal fun VoiceSearchWaveform(
                     path = surface,
                     color = tint.copy(alpha = 0.075f + strength * 0.085f),
                     style = bloomStroke,
+                    blendMode = BlendMode.Screen,
                 )
                 drawPath(path = surface, brush = ribbonSurfaceBrushes[strand])
 
@@ -306,11 +338,13 @@ internal fun VoiceSearchWaveform(
                     path = upper,
                     color = Color.White.copy(alpha = 0.36f + strength * 0.32f),
                     style = specularStroke,
+                    blendMode = BlendMode.Screen,
                 )
                 drawPath(
                     path = centerPath,
                     color = tint.copy(alpha = 0.30f + strength * 0.32f),
                     style = filamentStroke,
+                    blendMode = BlendMode.Screen,
                 )
             }
 
@@ -319,7 +353,7 @@ internal fun VoiceSearchWaveform(
                 val xRatio = particleXPositions[particle]
                 val strand = particleStrands[particle]
                 val sample = particleSamples[particle]
-                val envelope = voiceSearchParticleEnvelope(xRatio)
+                val envelope = particleEnvelopes[particle]
                 val row = particleRows[particle]
                 val ripple = sin(phaseValue * 2f + particle * 2.31f)
                 val y = centers[strand][sample] * size.height +
@@ -334,6 +368,7 @@ internal fun VoiceSearchWaveform(
                     color = tint.copy(alpha = alpha),
                     radius = radius,
                     center = Offset(xRatio * size.width, y),
+                    blendMode = BlendMode.Screen,
                 )
                 if (particle % 13 == 0 && strength > 0.08f) {
                     drawLine(
@@ -342,6 +377,7 @@ internal fun VoiceSearchWaveform(
                         end = Offset(xRatio * size.width + radius * 1.8f, y),
                         strokeWidth = 0.48f,
                         cap = StrokeCap.Round,
+                        blendMode = BlendMode.Screen,
                     )
                 }
             }
