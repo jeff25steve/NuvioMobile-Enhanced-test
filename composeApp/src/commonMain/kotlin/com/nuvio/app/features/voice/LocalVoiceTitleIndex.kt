@@ -77,6 +77,7 @@ internal object LocalVoiceTitleIndex {
             null
         }
         val libraryRevision = librarySnapshot?.contentRevision
+            ?: libraryPayload?.let(LibraryStoragePayloadCodec::contentRevision)
             ?: libraryPayload?.hashCode()?.toLong()
             ?: 0L
         val downloadsRevision = DownloadsRepository.voiceSearchTitleMetadataRevision(profileIndex)
