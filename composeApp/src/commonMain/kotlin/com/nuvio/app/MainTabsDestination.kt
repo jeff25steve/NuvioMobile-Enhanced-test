@@ -328,7 +328,6 @@ private fun MainFloatingNavigationBar(
     voiceSearchLevel: StateFlow<Float>,
     onVoiceSearchCancel: (() -> Unit)? = null,
 ) {
-    val currentVoiceSearchLevel by voiceSearchLevel.collectAsStateWithLifecycle()
     val liquidGlassBarEffects by ThemeSettingsRepository.navBarLiquidGlassBarEffects.collectAsStateWithLifecycle()
     val liquidGlassSelectionEffects by ThemeSettingsRepository.navBarLiquidGlassSelectionEffects.collectAsStateWithLifecycle()
 
@@ -345,7 +344,7 @@ private fun MainFloatingNavigationBar(
         inlineLabels = inlineLabels,
         defaultIconColorOverride = defaultIconColorOverride,
         voiceSearchActive = voiceSearchActive,
-        voiceSearchLevel = currentVoiceSearchLevel,
+        voiceSearchLevel = voiceSearchLevel,
         onVoiceSearchCancel = onVoiceSearchCancel,
     )
 }
