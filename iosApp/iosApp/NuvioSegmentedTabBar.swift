@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import ComposeApp
 
 @available(iOS 26.0, *)
 struct NuvioSegmentedTabBarItem {
