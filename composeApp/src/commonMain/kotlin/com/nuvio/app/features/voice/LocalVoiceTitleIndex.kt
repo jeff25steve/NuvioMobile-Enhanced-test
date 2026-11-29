@@ -1,6 +1,7 @@
 package com.nuvio.app.features.voice
 
 import com.nuvio.app.features.downloads.DownloadsCodec
+import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.downloads.DownloadsStorage
 import com.nuvio.app.features.downloads.OfflineMetadataRepository
@@ -156,8 +157,10 @@ internal object LocalVoiceTitleIndex {
         val downloadsPayload = DownloadsStorage.loadPayload(profileIndex).orEmpty()
         if (downloadsPayload.isNotBlank()) {
             val decoded = DownloadsCodec.decodePayload(downloadsPayload)
+            // Group once instead of rescanning the complete downloads list for every show.
+            val itemsByShowId = decoded.items.groupBy(DownloadItem::parentMetaId)
             decoded.showMetadata.values.forEach { stored ->
-                val meta = stored.toMetaDetails(decoded.items.filter { it.parentMetaId == stored.showId })
+                val meta = stored.toMetaDetails(itemsByShowId[stored.showId].orEmpty())
                 add(meta.type, meta.id, meta.name)
             }
             decoded.items.asSequence()
