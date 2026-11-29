@@ -46,7 +46,7 @@ Synthesize the two references into one original compact rendering:
 
 - Android: Compose Canvas paths and sample buffers are reused between draws. Draw closed ribbon surfaces with cached vertical gradient brushes, normal-offset upper/lower edges and dynamically ordered depth lanes. Keep the 52-sample geometry, 41 restrained particles, and composition-scoped amplitude/phase animation; 52 ms attack / 180 ms release; no new dependency.
 - iOS: native UIKit/Core Graphics drawing with reusable UIBezierPath geometry and cached CGGradient surfaces. Draw the same closed ribbons, edge shading, depth order and 41-particle field as Android. Keep the 30 fps CADisplayLink only while active/visible and Reduce Motion disabled; 50 ms attack / 185 ms release; no extra view/layer per strand or particle.
-- Both renderers use matching strand count, normalized centreline/thickness/depth equations, envelope taper, colour family and particle count. The selected Nuvio accent participates in the first ribbon and the central filament. The dimensional treatment is a lightweight 2.5D projected ribbon surface, not a general-purpose 3D scene or frequency visualizer.
+- Both renderers use matching strand count, normalized centreline/thickness/depth equations, envelope taper, colour family and particle count. Native UIKit stroke widths and particle radii are converted from equivalent Canvas pixels using the current display scale, preserving visual weight on Retina screens. The selected Nuvio accent participates in the first ribbon and the central filament. The dimensional treatment is a lightweight 2.5D projected ribbon surface, not a general-purpose 3D scene or frequency visualizer.
 
 ## Unchanged constraints
 

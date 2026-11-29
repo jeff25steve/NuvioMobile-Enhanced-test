@@ -231,10 +231,10 @@ final class NuvioVoiceSearchWaveformView: UIView {
         particlePalette = colors + [UIColor(red: 1.00, green: 0.78, blue: 0.42, alpha: 1)]
         ribbonGradients = colors.compactMap { tint in
             let gradientColors = [
-                UIColor.white.withAlphaComponent(0.50).cgColor,
-                tint.withAlphaComponent(0.48).cgColor,
-                tint.withAlphaComponent(0.24).cgColor,
-                UIColor(red: 0.01, green: 0.035, blue: 0.095, alpha: 0.88).cgColor
+                UIColor.white.withAlphaComponent(0.48).cgColor,
+                tint.withAlphaComponent(0.44).cgColor,
+                tint.withAlphaComponent(0.22).cgColor,
+                UIColor(red: 0.01, green: 0.035, blue: 0.095, alpha: 0.76).cgColor
             ] as CFArray
             return CGGradient(
                 colorsSpace: colorSpace,
@@ -269,7 +269,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 phase + index * 0.72
         )
 
-        let amplitude = 0.018 + strength * 0.265
+        let amplitude = 0.016 + strength * 0.105
         let layerOffset = (index - 1.5) * 0.014 * strength
         let centerY = 0.5 +
             (carrier + detail) * amplitude * envelope * fold +
@@ -279,7 +279,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
             0.5 + 0.5 * sin(phase * 2 + index * 1.7)
         )
         let strandThickness = 0.82 + 0.18 * CGFloat(strand % 2)
-        let halfWidth = (0.0045 + strength * 0.036) *
+        let halfWidth = (0.0035 + strength * 0.026) *
             envelope * thicknessPulse * strandThickness
 
         return (
@@ -384,26 +384,34 @@ final class NuvioVoiceSearchWaveformView: UIView {
         }
 
         let centerY = bounds.midY
+        let renderScale = max(1, traitCollection.displayScale)
         let baseline = CGMutablePath()
         baseline.move(to: CGPoint(x: 0, y: centerY))
         baseline.addLine(to: CGPoint(x: bounds.width, y: centerY))
+        let baselineCore = CGMutablePath()
+        baselineCore.move(to: CGPoint(x: bounds.width * 0.24, y: centerY))
+        baselineCore.addLine(to: CGPoint(x: bounds.width * 0.76, y: centerY))
 
         context.saveGState()
         context.setBlendMode(.screen)
         context.setLineCap(.round)
         context.setShadow(
             offset: .zero,
-            blur: 5.2,
-            color: UIColor.systemBlue.withAlphaComponent(0.68).cgColor
+            blur: 1.8 / renderScale,
+            color: UIColor.systemBlue.withAlphaComponent(0.42).cgColor
         )
-        context.setStrokeColor(UIColor.systemBlue.withAlphaComponent(0.36 + strength * 0.18).cgColor)
-        context.setLineWidth(2.2)
+        context.setStrokeColor(UIColor.systemBlue.withAlphaComponent(0.11 + strength * 0.07).cgColor)
+        context.setLineWidth(6.2 / renderScale)
         context.addPath(baseline)
         context.strokePath()
         context.setShadow(offset: .zero, blur: 0, color: nil)
-        context.setStrokeColor(accent.withAlphaComponent(0.42 + strength * 0.25).cgColor)
-        context.setLineWidth(0.56)
+        context.setStrokeColor(UIColor.systemBlue.withAlphaComponent(0.28 + strength * 0.18).cgColor)
+        context.setLineWidth(2.1 / renderScale)
         context.addPath(baseline)
+        context.strokePath()
+        context.setStrokeColor(UIColor.white.withAlphaComponent(0.24 + strength * 0.22).cgColor)
+        context.setLineWidth(0.62 / renderScale)
+        context.addPath(baselineCore)
         context.strokePath()
         context.restoreGState()
 
@@ -422,11 +430,11 @@ final class NuvioVoiceSearchWaveformView: UIView {
             context.setBlendMode(.screen)
             context.setShadow(
                 offset: .zero,
-                blur: 3.8,
-                color: tint.withAlphaComponent(0.34).cgColor
+                blur: 1.0 / renderScale,
+                color: tint.withAlphaComponent(0.28).cgColor
             )
-            context.setStrokeColor(tint.withAlphaComponent(0.10 + strength * 0.12).cgColor)
-            context.setLineWidth(4.6)
+            context.setStrokeColor(tint.withAlphaComponent(0.075 + strength * 0.085).cgColor)
+            context.setLineWidth(5.2 / renderScale)
             context.addPath(surface)
             context.strokePath()
             context.restoreGState()
@@ -448,24 +456,24 @@ final class NuvioVoiceSearchWaveformView: UIView {
             // Dark underside and bright specular upper rim provide the strongest depth cues.
             context.saveGState()
             context.setStrokeColor(
-                UIColor(red: 0.006, green: 0.02, blue: 0.065, alpha: 0.86).cgColor
+                UIColor(red: 0.006, green: 0.02, blue: 0.065, alpha: 0.76 + strength * 0.16).cgColor
             )
-            context.setLineWidth(1.08)
+            context.setLineWidth(1.05 / renderScale)
             context.addPath(lower)
             context.strokePath()
             context.setBlendMode(.screen)
             context.setShadow(
                 offset: .zero,
-                blur: 1.8,
-                color: tint.withAlphaComponent(0.52).cgColor
+                blur: 0.8 / renderScale,
+                color: tint.withAlphaComponent(0.40).cgColor
             )
-            context.setStrokeColor(UIColor.white.withAlphaComponent(0.38 + strength * 0.34).cgColor)
-            context.setLineWidth(0.92)
+            context.setStrokeColor(UIColor.white.withAlphaComponent(0.36 + strength * 0.32).cgColor)
+            context.setLineWidth(1.08 / renderScale)
             context.addPath(upper)
             context.strokePath()
             context.setShadow(offset: .zero, blur: 0, color: nil)
-            context.setStrokeColor(tint.withAlphaComponent(0.38 + strength * 0.34).cgColor)
-            context.setLineWidth(0.5)
+            context.setStrokeColor(tint.withAlphaComponent(0.30 + strength * 0.32).cgColor)
+            context.setLineWidth(0.58 / renderScale)
             context.addPath(center)
             context.strokePath()
             context.restoreGState()
@@ -488,7 +496,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 phase * 2 + CGFloat(particle) * 2.31
             )))
             let alpha = (0.025 + strength * 0.31) * envelope * shimmer
-            let radius = 0.52 + CGFloat(particle % 4) * 0.18
+            let radius = (0.52 + CGFloat(particle % 4) * 0.18) / renderScale
             let color = particlePalette[particle % particlePalette.count]
             context.setFillColor(color.withAlphaComponent(alpha).cgColor)
             context.fillEllipse(in: CGRect(
@@ -501,7 +509,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
             if particle % 7 == 0 && strength > 0.08 {
                 context.beginPath()
                 context.setStrokeColor(UIColor.white.withAlphaComponent(alpha * 0.48).cgColor)
-                context.setLineWidth(0.48)
+                context.setLineWidth(0.48 / renderScale)
                 context.move(to: CGPoint(x: xRatio * size.width - radius * 1.8, y: y))
                 context.addLine(to: CGPoint(x: xRatio * size.width + radius * 1.8, y: y))
                 context.strokePath()

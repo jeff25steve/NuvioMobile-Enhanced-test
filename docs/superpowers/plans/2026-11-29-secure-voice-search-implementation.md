@@ -338,3 +338,6 @@ Implementation:
 - No new graphics engine, dependency, microphone data history, FFT, or whole-view RuntimeShader pass was introduced. This is a carefully controlled 2.5D surface approximation inside the nav pill, not a true 3D scene.
 - VoiceSearchWaveformTest.kt now covers surface thickness growth, end taper, separation between ribbons, input clamping and periodic geometry in addition to the original waveform contracts. Tests remain unexecuted by request.
 - Commits are marked [skip ci]. Do not start builds, tests, benchmarks or CI until the user explicitly authorises validation.
+
+
+Platform parity note: Android Compose Canvas coordinates use physical pixels while UIKit drawing uses points. The native renderer therefore scales line widths, bloom radii and particle sizes by UITraitCollection.displayScale so the apparent ribbon weight remains aligned with Android across Retina densities. Ribbon amplitude and half-width are deliberately restrained to keep the wave as a narrow nav accent, with the larger visual change coming from filled surface shading rather than simply making the wave taller.

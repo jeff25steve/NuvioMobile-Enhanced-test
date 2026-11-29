@@ -50,7 +50,7 @@ internal fun voiceSearchRibbonPoint(
     )
 
     // Speech raises the ribbons into separate depth lanes. Silence gathers them back to one line.
-    val amplitude = 0.018f + strength * 0.265f
+    val amplitude = 0.016f + strength * 0.105f
     val layerOffset = (index - 1.5f) * 0.014f * strength
     val centerY = 0.5f +
         (carrier + detail) * amplitude * envelope * fold +
@@ -61,7 +61,7 @@ internal fun voiceSearchRibbonPoint(
         0.5f + 0.5f * sin(phase * 2f + index * 1.7f)
     )
     val strandThickness = 0.82f + 0.18f * (index % 2f)
-    val halfWidth = (0.0045f + strength * 0.036f) *
+    val halfWidth = (0.0035f + strength * 0.026f) *
         envelope * thicknessPulse * strandThickness
 
     return VoiceSearchRibbonPoint(
