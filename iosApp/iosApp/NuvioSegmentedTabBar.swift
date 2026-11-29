@@ -167,7 +167,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
 
         guard displayLink == nil else { return }
         let link = CADisplayLink(target: self, selector: #selector(advanceWaveform(_:)))
-        link.preferredFramesPerSecond = 30
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 30, preferred: 30)
         link.add(to: .main, forMode: .common)
         displayLink = link
     }
@@ -194,7 +194,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
         let timeConstant: CGFloat = targetAudioLevel > displayedAudioLevel ? 0.050 : 0.185
         let blend = 1 - exp(-delta / timeConstant)
         displayedAudioLevel += (targetAudioLevel - displayedAudioLevel) * blend
-        animationPhase = (animationPhase + delta * 1.55).truncatingRemainder(dividingBy: .pi * 2)
+        animationPhase = (animationPhase + delta * 1.309).truncatingRemainder(dividingBy: .pi * 2)
         setNeedsDisplay()
     }
 
@@ -253,14 +253,15 @@ final class NuvioVoiceSearchWaveformView: UIView {
             context.restoreGState()
         }
 
-        for strand in 0..<Self.strandPalette.count {
+        let strandColors = [accent] + Array(Self.strandPalette.dropFirst())
+        for strand in 0..<strandColors.count {
             let path = makeStrandPath(
                 strand: strand,
                 phase: phase,
                 amplitude: amplitude,
                 centerY: centerY
             )
-            let color = Self.strandPalette[strand]
+            let color = strandColors[strand]
 
             context.saveGState()
             context.setShadow(
@@ -295,7 +296,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
             ) * amplitude * envelope
             let alpha = (0.045 + strength * 0.26) * envelope
             let radius = 0.42 + CGFloat(particle % 3) * 0.16
-            let color = Self.strandPalette[particle % Self.strandPalette.count]
+            let color = strandColors[particle % strandColors.count]
             context.setFillColor(color.withAlphaComponent(alpha).cgColor)
             context.fillEllipse(
                 in: CGRect(x: xRatio * bounds.width - radius,

@@ -44,9 +44,9 @@ Synthesize the two references into one original compact rendering:
 
 ## Platform implementation
 
-- Android: Compose Canvas paths reused between draws; phase driven by a composition-scoped Animatable; audio level isolated to the waveform leaf; no new dependency.
-- iOS: native UIKit/Core Graphics drawing with a 30 fps CADisplayLink only while active/visible and Reduce Motion disabled; asymmetric envelope smoothing (fast attack, slow release); no extra layer per particle or per frame.
-- Both renderers use matching strand count, amplitude/envelope maths, centre weighting, colour family, and particle density.
+- Android: Compose Canvas paths reused between draws; phase and microphone envelope use composition-scoped Animatable values; 52 ms attack / 180 ms release; no new dependency.
+- iOS: native UIKit/Core Graphics drawing with a 30 fps CADisplayLink preferredFrameRateRange only while active/visible and Reduce Motion disabled; 50 ms attack / 185 ms release; no extra layer per particle or per frame.
+- Both renderers use matching strand count, amplitude/envelope maths, centre weighting, colour family and particle density. The selected Nuvio accent participates in the strand palette as well as the baseline highlight.
 
 ## Unchanged constraints
 

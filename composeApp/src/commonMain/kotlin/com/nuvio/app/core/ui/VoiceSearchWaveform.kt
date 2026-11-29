@@ -2,13 +2,13 @@ package com.nuvio.app.core.ui
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,12 +52,22 @@ internal fun VoiceSearchWaveform(
     val currentLevel by level.collectAsStateWithLifecycle()
     val reduceMotion = systemReduceMotionEnabled
     val waveformColor = MaterialTheme.nuvio.colors.accent
-    val perceptualTarget = currentLevel.coerceIn(0f, 1f).pow(0.60f)
-    val animatedLevel by animateFloatAsState(
-        targetValue = perceptualTarget,
-        animationSpec = tween(durationMillis = if (reduceMotion) 0 else 105),
-        label = "voice_search_audio_level",
-    )
+    val animatedLevel = remember { Animatable(0f) }
+    LaunchedEffect(currentLevel, reduceMotion) {
+        val target = currentLevel.coerceIn(0f, 1f).pow(0.60f)
+        if (reduceMotion) {
+            animatedLevel.snapTo(target)
+        } else {
+            // Attack quickly on speech, then let the trailing light decay more gently on pauses.
+            animatedLevel.animateTo(
+                targetValue = target,
+                animationSpec = tween(
+                    durationMillis = if (target > animatedLevel.value) 52 else 180,
+                    easing = LinearEasing,
+                ),
+            )
+        }
+    }
 
     // The continuous phase exists only while the listening surface is composed. Reduce Motion
     // freezes the strand geometry while the live amplitude can still change the wave height.
