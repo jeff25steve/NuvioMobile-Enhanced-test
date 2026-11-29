@@ -1,7 +1,6 @@
 package com.nuvio.app.features.voice
 
 import com.nuvio.app.features.addons.AddonRepository
-import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.catalog.fetchCatalogPage
 import com.nuvio.app.features.details.MetaDetails
@@ -130,12 +129,12 @@ internal fun mergeVoiceSearchCandidates(
 ): List<VoiceSearchCandidate> {
     if (maximumResults <= 0) return emptyList()
     val unique = linkedMapOf<String, VoiceSearchCandidate>()
-    sources.forEach { candidates ->
-        candidates.forEach { candidate ->
-            if (candidate.mediaId.isBlank() || candidate.title.isBlank()) return@forEach
-            val mediaType = normalizeVoiceSearchMediaType(candidate.mediaType) ?: return@forEach
+    for (candidates in sources) {
+        for (candidate in candidates) {
+            if (candidate.mediaId.isBlank() || candidate.title.isBlank()) continue
+            val mediaType = normalizeVoiceSearchMediaType(candidate.mediaType) ?: continue
             val canonical = candidate.copy(mediaType = mediaType)
-            unique.putIfAbsent(canonical.identity, canonical)
+            if (canonical.identity !in unique) unique[canonical.identity] = canonical
             if (unique.size >= maximumResults) return unique.values.toList()
         }
     }
@@ -152,9 +151,11 @@ internal fun isMediaTypeEnabled(
     else -> false
 }
 
-internal fun normalizeVoiceSearchMediaType(type: String): String? = when (type.trim().lowercase()) {
+internal fun normalizeVoiceSearchMediaType(type: String): String? = when (
+    type.trim().lowercase().replace(" ", "").replace("_", "")
+) {
     "movie", "film" -> "movie"
-    "series", "show", "tv", "tvshow", "tv_show" -> "series"
+    "series", "show", "tv", "tvshow" -> "series"
     else -> null
 }
 
