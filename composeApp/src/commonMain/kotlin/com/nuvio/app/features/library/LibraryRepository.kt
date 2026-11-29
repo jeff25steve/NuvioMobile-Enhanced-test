@@ -244,6 +244,7 @@ object LibraryRepository {
             deltaInitialized = storedPayload.deltaInitialized,
             pendingUpsertKeys = storedPayload.pendingUpsertKeys,
             pendingDeleteKeys = storedPayload.pendingDeleteKeys,
+            persistedContentRevision = storedPayload.contentRevision,
         ) != null
     }
 
