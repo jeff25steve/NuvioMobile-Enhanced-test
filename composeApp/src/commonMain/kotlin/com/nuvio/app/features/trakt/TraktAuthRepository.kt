@@ -224,7 +224,15 @@ object TraktAuthRepository : TrackingAuthProvider {
         ensureLoaded(profileId)
         val pendingState = authState.pendingAuthorizationState ?: return null
         if (pendingState.startsWith(DEVICE_CODE_PREFIX)) return ACTIVATE_URL
-        return buildAuthorizationUrl(pendingState)
+        val verifier = authState.pendingCodeVerifier?.takeIf(String::isNotBlank) ?: return null
+        return runCatching {
+            buildTraktAuthorizationUrl(
+                clientId = TraktConfig.CLIENT_ID,
+                redirectUri = TraktConfig.REDIRECT_URI,
+                verifier = verifier,
+                state = pendingState,
+            )
+        }.getOrNull()
     }
 
     internal fun pendingDeviceUserCode(profileId: Int = ProfileRepository.activeProfileId): String? {
