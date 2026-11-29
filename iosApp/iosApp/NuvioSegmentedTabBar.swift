@@ -97,7 +97,8 @@ final class NuvioVoiceSearchWaveformView: UIView {
         super.init(frame: frame)
         isOpaque = false
         isAccessibilityElement = true
-        accessibilityLabel = "Listening for a movie or TV show. Swipe back to cancel."
+        accessibilityLabel = "Voice search active. Say a movie or TV show title."
+        accessibilityHint = "Swipe from the left edge to cancel voice search."
         bars.forEach { bar in layer.addSublayer(bar) }
         updateBarTint()
     }
@@ -256,6 +257,20 @@ final class NuvioSegmentedTabBarView: UIView {
         voiceWaveform.tintColor = tint
         guard active != isVoiceSearchActive else { return }
         isVoiceSearchActive = active
+        if active {
+            voiceWaveform.accessibilityLabel = "Voice search active. Say a movie or TV show title."
+            voiceWaveform.accessibilityCustomActions = [
+                UIAccessibilityCustomAction(
+                    name: "Cancel voice search",
+                    target: self,
+                    selector: #selector(cancelVoiceSearchFromAccessibility)
+                )
+            ]
+            UIAccessibility.post(notification: .announcement, argument: "Voice search active.")
+        } else {
+            voiceWaveform.accessibilityCustomActions = nil
+            UIAccessibility.post(notification: .layoutChanged, argument: segmentedControl)
+        }
         guard hasLaidOut, window != nil else {
             applyState()
             return
@@ -332,6 +347,11 @@ final class NuvioSegmentedTabBarView: UIView {
 
     override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
         glassView.frame.contains(point)
+    }
+
+    @objc private func cancelVoiceSearchFromAccessibility() -> Bool {
+        VoiceSearchCoordinator.shared.cancel()
+        return true
     }
 
     @objc private func handleCollapsedTap() {
