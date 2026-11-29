@@ -9,6 +9,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
@@ -49,6 +50,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -273,6 +275,19 @@ internal fun FloatingNavigationBar(
                 .onSizeChanged {
                     motion.resize(it.width / density.density, it.height / density.density, items.size)
                 }
+                // The full, unchanged glass pill is the cancel target, matching native iOS.
+                // Descendant waveform semantics merge into one accessible button action.
+                .then(
+                    if (voiceSearchActive && onVoiceSearchCancel != null) {
+                        Modifier.clickable(
+                            role = Role.Button,
+                            onClickLabel = "Cancel voice search",
+                            onClick = onVoiceSearchCancel,
+                        )
+                    } else {
+                        Modifier
+                    },
+                )
                 .pointerInput(motion, density, items.size, isRtl, voiceSearchActive) {
                     if (!voiceSearchActive) {
                         detectJellyTabGestures(motion, density.density, { currentItems }, { currentIsRtl })
@@ -589,7 +604,7 @@ internal fun FloatingNavigationBar(
                             } else {
                                 VoiceSearchWaveform(
                                     level = voiceSearchLevel,
-                                    onCancel = onVoiceSearchCancel,
+                                    onCancel = null,
                                     accessibilityDescription = voiceSearchAccessibilityDescription,
                                     modifier = Modifier.align(Alignment.Center),
                                 )
