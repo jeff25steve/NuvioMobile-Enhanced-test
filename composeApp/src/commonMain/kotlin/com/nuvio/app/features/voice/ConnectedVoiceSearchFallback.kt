@@ -1,0 +1,188 @@
+package com.nuvio.app.features.voice
+
+import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.ManagedAddon
+import com.nuvio.app.features.addons.enabledAddons
+import com.nuvio.app.features.catalog.fetchCatalogPage
+import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.search.SearchCatalogRequest
+import com.nuvio.app.features.search.SearchRepository
+import com.nuvio.app.features.servers.ServerCatalog
+import com.nuvio.app.features.servers.ServerMediaKind
+import com.nuvio.app.features.servers.ServerSearchRef
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
+
+private const val CONNECTED_SEARCH_TIMEOUT_MS = 8_000L
+private const val CONNECTED_SEARCH_CONCURRENCY = 4
+private const val CONNECTED_SEARCH_MAX_SOURCE_RESULTS = 20
+private const val CONNECTED_SEARCH_MAX_TOTAL_RESULTS = 50
+private const val CONNECTED_SEARCH_MAX_SOURCE_REQUESTS = 32
+private const val CONNECTED_SEARCH_MAX_QUERY_LENGTH = 160
+
+/**
+ * The only network-capable path for voice-title fallback.
+ *
+ * It deliberately bypasses SearchRepository.search() and its UI/history pipeline. It reads the
+ * already-loaded enabled source definitions, sends only the final title and catalogue media type,
+ * and returns in-memory metadata for the caller's explicit chooser.
+ */
+internal object ConnectedVoiceSearchFallback {
+    suspend fun search(
+        finalTitle: String,
+        includeMovies: Boolean,
+        includeTvShows: Boolean,
+    ): List<VoiceSearchCandidate> {
+        val query = finalTitle.trim().take(CONNECTED_SEARCH_MAX_QUERY_LENGTH)
+        if (query.length < 2 || (!includeMovies && !includeTvShows)) return emptyList()
+
+        // Do not initialize AddonRepository or ServerRepository here. Voice fallback may only use
+        // sources that are already enabled and available in the current in-memory configuration.
+        val addons = AddonRepository.uiState.value.addons.enabledAddons()
+        val addonRequests = SearchRepository.buildSearchRequests(addons, query)
+            .filter { request -> isMediaTypeEnabled(request.type, includeMovies, includeTvShows) }
+            .take(CONNECTED_SEARCH_MAX_SOURCE_REQUESTS)
+        val serverRequests = ServerCatalog.searchTargets()
+            .filter { ref ->
+                when (ref.kind) {
+                    ServerMediaKind.MOVIE -> includeMovies
+                    ServerMediaKind.SERIES -> includeTvShows
+                    else -> false
+                }
+            }
+            .take((CONNECTED_SEARCH_MAX_SOURCE_REQUESTS - addonRequests.size).coerceAtLeast(0))
+
+        if (addonRequests.isEmpty() && serverRequests.isEmpty()) return emptyList()
+
+        val semaphore = Semaphore(CONNECTED_SEARCH_CONCURRENCY)
+        val completed = withTimeoutOrNull(CONNECTED_SEARCH_TIMEOUT_MS) {
+            coroutineScope {
+                val addonJobs = addonRequests.map { request ->
+                    async {
+                        semaphore.withPermit {
+                            loadAddon(request, query)
+                        }
+                    }
+                }
+                val serverJobs = serverRequests.map { request ->
+                    async {
+                        semaphore.withPermit {
+                            loadServer(request, query)
+                        }
+                    }
+                }
+                (addonJobs + serverJobs).awaitAll().flatten()
+            }
+        } ?: emptyList()
+
+        return mergeVoiceSearchCandidates(listOf(completed), CONNECTED_SEARCH_MAX_TOTAL_RESULTS)
+    }
+
+    private suspend fun loadAddon(
+        request: SearchCatalogRequest,
+        query: String,
+    ): List<VoiceSearchCandidate> = try {
+        val manifest = request.addon.manifest ?: return emptyList()
+        fetchCatalogPage(
+            manifestUrl = manifest.transportUrl,
+            type = request.type,
+            catalogId = request.catalogId,
+            search = query,
+            maxItems = CONNECTED_SEARCH_MAX_SOURCE_RESULTS,
+        ).items
+            .asSequence()
+            .filter { preview -> isMediaTypeEnabled(preview.type, true, true) }
+            .take(CONNECTED_SEARCH_MAX_SOURCE_RESULTS)
+            .map { preview -> preview.toVoiceSearchCandidate(request.addon.displayTitle) }
+            .toList()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Throwable) {
+        emptyList()
+    }
+
+    private suspend fun loadServer(
+        request: ServerSearchRef,
+        query: String,
+    ): List<VoiceSearchCandidate> = try {
+        ServerCatalog.search(request, query)
+            .asSequence()
+            .filter { preview -> isMediaTypeEnabled(preview.type, true, true) }
+            .take(CONNECTED_SEARCH_MAX_SOURCE_RESULTS)
+            .map { preview -> preview.toVoiceSearchCandidate(request.connection.name) }
+            .toList()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Throwable) {
+        emptyList()
+    }
+}
+
+internal fun mergeVoiceSearchCandidates(
+    sources: List<List<VoiceSearchCandidate>>,
+    maximumResults: Int = CONNECTED_SEARCH_MAX_TOTAL_RESULTS,
+): List<VoiceSearchCandidate> {
+    if (maximumResults <= 0) return emptyList()
+    val unique = linkedMapOf<String, VoiceSearchCandidate>()
+    sources.forEach { candidates ->
+        candidates.forEach { candidate ->
+            if (candidate.mediaId.isBlank() || candidate.title.isBlank()) return@forEach
+            val mediaType = normalizeVoiceSearchMediaType(candidate.mediaType) ?: return@forEach
+            val canonical = candidate.copy(mediaType = mediaType)
+            unique.putIfAbsent(canonical.identity, canonical)
+            if (unique.size >= maximumResults) return unique.values.toList()
+        }
+    }
+    return unique.values.toList()
+}
+
+internal fun isMediaTypeEnabled(
+    mediaType: String,
+    includeMovies: Boolean,
+    includeTvShows: Boolean,
+): Boolean = when (normalizeVoiceSearchMediaType(mediaType)) {
+    "movie" -> includeMovies
+    "series" -> includeTvShows
+    else -> false
+}
+
+internal fun normalizeVoiceSearchMediaType(type: String): String? = when (type.trim().lowercase()) {
+    "movie", "film" -> "movie"
+    "series", "show", "tv", "tvshow", "tv_show" -> "series"
+    else -> null
+}
+
+private fun MetaPreview.toVoiceSearchCandidate(sourceLabel: String): VoiceSearchCandidate {
+    val canonicalType = requireNotNull(normalizeVoiceSearchMediaType(type))
+    val details = MetaDetails(
+        id = id,
+        type = canonicalType,
+        name = name,
+        poster = poster,
+        background = banner,
+        logo = logo,
+        description = description,
+        releaseInfo = releaseInfo,
+        status = status,
+        imdbRating = imdbRating,
+        ageRating = ageRating,
+        runtime = runtime,
+        language = language,
+        externalRatings = externalRatings,
+        genres = genres,
+    )
+    return VoiceSearchCandidate(
+        mediaId = id,
+        mediaType = canonicalType,
+        title = name,
+        sourceLabel = sourceLabel,
+        score = 0,
+        localMeta = details,
+    )
+}
