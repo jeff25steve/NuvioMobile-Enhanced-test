@@ -40,6 +40,9 @@ actual object ThemeSettingsStorage {
     private const val voiceSearchEnabledKey = "voice_search_enabled"
     private const val voiceSearchMoviesEnabledKey = "voice_search_movies_enabled"
     private const val voiceSearchTvShowsEnabledKey = "voice_search_tv_shows_enabled"
+    private const val voiceSearchConnectedSourcesEnabledKey = "voice_search_connected_sources_enabled"
+    private const val voiceSearchConnectedSourcesDisclosureAcknowledgedKey =
+        "voice_search_connected_sources_disclosure_acknowledged"
     private const val navBarDefaultIconColorEnabledKey = "enhanced_local_nav_bar_default_icon_color_enabled"
     private const val navBarDefaultIconColorKey = "enhanced_local_nav_bar_default_icon_color"
     private const val navBarLiquidGlassBarEffectsKey = "enhanced_local_nav_bar_liquid_glass_bar_effects"
