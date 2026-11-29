@@ -101,4 +101,60 @@ class VoiceSearchWaveformTest {
             voiceSearchRibbonPoint(2f, 0.37f, 1, 0.2f),
         )
     }
+    @Test
+    fun threeBraidedEnergyPacketsOccupyDifferentPartsOfTheBaseline() {
+        val inputLevel = 0.9f
+        val left = voiceSearchRibbonPoint(inputLevel, 0.136f, 0, 0f)
+        val middle = voiceSearchRibbonPoint(inputLevel, 0.5f, 0, 0f)
+        val right = voiceSearchRibbonPoint(inputLevel, 0.864f, 0, 0f)
+
+        assertTrue(left.halfWidth > 0.004f)
+        assertTrue(middle.halfWidth > 0.01f)
+        assertTrue(right.halfWidth > 0.004f)
+    }
+
+    @Test
+    fun energyPacketsTravelAlongTheBaselineInsteadOfStayingInTheCentre() {
+        val startLeft = voiceSearchRibbonPoint(0.9f, 0.136f, 0, 0f).halfWidth
+        val movedLeft = voiceSearchRibbonPoint(0.9f, 0.136f, 0, (kotlin.math.PI / 2).toFloat()).halfWidth
+        assertTrue(startLeft > movedLeft)
+    }
+
+    @Test
+    fun particleEnvelopeCoversMostOfTheBaselineAndTapersAtItsEnds() {
+        assertTrue(voiceSearchParticleEnvelope(0.5f) > voiceSearchParticleEnvelope(0.18f))
+        assertTrue(voiceSearchParticleEnvelope(0.18f) > 0f)
+        assertEquals(0f, voiceSearchParticleEnvelope(0f), 0.0001f)
+        assertEquals(0f, voiceSearchParticleEnvelope(1f), 0.0001f)
+    }
+
+    @Test
+    fun preallocatedRibbonBuffersMatchSinglePointGeometry() {
+        val centers = FloatArray(53)
+        val widths = FloatArray(53)
+        val depth = fillVoiceSearchRibbonSamples(
+            inputLevel = 0.73f,
+            strand = 2,
+            phase = 0.83f,
+            centerSamples = centers,
+            halfWidthSamples = widths,
+        )
+
+        for (sample in centers.indices) {
+            val point = voiceSearchRibbonPoint(
+                inputLevel = 0.73f,
+                progress = sample.toFloat() / (centers.size - 1),
+                strand = 2,
+                phase = 0.83f,
+            )
+            assertEquals(point.centerY, centers[sample], 0.0001f)
+            assertEquals(point.halfWidth, widths[sample], 0.0001f)
+        }
+        assertEquals(
+            voiceSearchRibbonPoint(0.73f, 0.5f, 2, 0.83f).depth,
+            depth,
+            0.0001f,
+        )
+    }
+
 }
