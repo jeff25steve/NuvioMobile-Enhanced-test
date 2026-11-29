@@ -1,0 +1,457 @@
+package com.nuvio.app.features.voice
+
+import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
+import com.nuvio.app.features.settings.VoiceSearchSettingsState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class VoiceSearchPhase {
+    Idle,
+    RequestingPermission,
+    PreparingOnDeviceRecognizer,
+    Listening,
+    ProcessingFinalResult,
+    SearchingLocal,
+    SearchingConnectedSources,
+    ShowingChoices,
+    OpeningDetail,
+    Unavailable,
+    Error,
+}
+
+enum class VoiceSearchPlatformError {
+    PermissionDenied,
+    OnDeviceUnavailable,
+    LanguageUnavailable,
+    LanguageDownloadScheduled,
+    NoSpeech,
+    RecognizerBusy,
+    Interrupted,
+    Unknown,
+}
+
+enum class VoiceSearchStatusMessage {
+    NoMediaTypes,
+    NoConnectedMatch,
+    NoLocalMatch,
+    LocalCatalogueReadFailed,
+    NoCloseMatch,
+    PermissionDenied,
+    OnDeviceUnavailable,
+    LanguageUnavailable,
+    LanguageDownloadScheduled,
+    NoSpeech,
+    RecognizerBusy,
+    Interrupted,
+    Unknown,
+}
+
+enum class VoiceSearchStartBlockReason {
+    Disabled,
+    NoMediaTypes,
+}
+
+internal fun voiceSearchAcceptsAudioLevel(phase: VoiceSearchPhase): Boolean =
+    phase == VoiceSearchPhase.Listening
+
+internal fun voiceSearchStartBlockReason(
+    settings: VoiceSearchSettingsState,
+): VoiceSearchStartBlockReason? = when {
+    !settings.enabled -> VoiceSearchStartBlockReason.Disabled
+    !settings.moviesEnabled && !settings.tvShowsEnabled -> VoiceSearchStartBlockReason.NoMediaTypes
+    else -> null
+}
+
+data class VoiceSearchCandidate(
+    val mediaId: String,
+    val mediaType: String,
+    val title: String,
+    val sourceLabel: String,
+    val score: Int,
+) {
+    val identity: String get() = "${mediaType.lowercase()}:$mediaId"
+}
+
+data class VoiceSearchUiState(
+    val phase: VoiceSearchPhase = VoiceSearchPhase.Idle,
+    val statusMessage: VoiceSearchStatusMessage? = null,
+    val choices: List<VoiceSearchCandidate> = emptyList(),
+) {
+    val isListening: Boolean get() = phase == VoiceSearchPhase.Listening
+
+    /** Keep the glass surface transformed through processing and the chooser. */
+    val isSurfaceActive: Boolean
+        get() = phase !in setOf(VoiceSearchPhase.Idle, VoiceSearchPhase.Unavailable, VoiceSearchPhase.Error)
+
+    /** Keep navigation owned by Voice Search until the user cancels or chooses a result. */
+    val blocksNavigation: Boolean
+        get() = phase in setOf(
+            VoiceSearchPhase.RequestingPermission,
+            VoiceSearchPhase.PreparingOnDeviceRecognizer,
+            VoiceSearchPhase.Listening,
+            VoiceSearchPhase.ProcessingFinalResult,
+            VoiceSearchPhase.SearchingLocal,
+            VoiceSearchPhase.SearchingConnectedSources,
+            VoiceSearchPhase.ShowingChoices,
+            VoiceSearchPhase.OpeningDetail,
+        )
+}
+
+data class VoiceSearchNavigationTarget(
+    val mediaId: String,
+    val mediaType: String,
+)
+
+/**
+ * Session ownership is deliberately independent of the recogniser implementation so late
+ * callbacks can be rejected after cancellation, replacement or profile changes.
+ */
+internal class VoiceSearchSessionTracker {
+    private var nextSessionId = 0L
+    private var ownerProfileId: Int? = null
+    var currentSessionId: Long? = null
+        private set
+
+    fun begin(profileId: Int): Long {
+        val sessionId = ++nextSessionId
+        ownerProfileId = profileId
+        currentSessionId = sessionId
+        return sessionId
+    }
+
+    fun isCurrent(sessionId: Long, profileId: Int): Boolean =
+        currentSessionId == sessionId && ownerProfileId == profileId
+
+    fun end(sessionId: Long): Boolean {
+        if (currentSessionId != sessionId) return false
+        currentSessionId = null
+        return true
+    }
+
+    fun invalidateForProfile(profileId: Int): Boolean {
+        if (ownerProfileId == null) {
+            ownerProfileId = profileId
+            return false
+        }
+        if (ownerProfileId == profileId) return false
+        currentSessionId = null
+        ownerProfileId = profileId
+        return true
+    }
+
+    fun invalidate(): Long? {
+        val previous = currentSessionId
+        currentSessionId = null
+        ownerProfileId = null
+        return previous
+    }
+}
+
+object VoiceSearchCoordinator {
+    // Platform callbacks, UI actions and session ownership are serialized on the main dispatcher.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val sessions = VoiceSearchSessionTracker()
+    private val _uiState = MutableStateFlow(VoiceSearchUiState())
+    val uiState: StateFlow<VoiceSearchUiState> = _uiState.asStateFlow()
+
+    private val _audioLevel = MutableStateFlow(0f)
+    val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
+
+    // The navigation event intentionally carries only canonical media identity.
+    private val resultChannel = Channel<VoiceSearchNavigationTarget>(Channel.BUFFERED)
+    val results: Flow<VoiceSearchNavigationTarget> = resultChannel.receiveAsFlow()
+
+    private var searchJob: Job? = null
+
+    fun start() {
+        VoiceSearchSettingsRepository.ensureLoaded()
+        val settings = VoiceSearchSettingsRepository.state.value
+        when (voiceSearchStartBlockReason(settings)) {
+            VoiceSearchStartBlockReason.Disabled -> return
+            VoiceSearchStartBlockReason.NoMediaTypes -> {
+                _uiState.value = VoiceSearchUiState(
+                    phase = VoiceSearchPhase.Error,
+                    statusMessage = VoiceSearchStatusMessage.NoMediaTypes,
+                )
+                return
+            }
+            null -> Unit
+        }
+
+        val profileId = ProfileRepository.activeProfileId
+        val profileChanged = sessions.invalidateForProfile(profileId)
+        if (profileChanged) {
+            searchJob?.cancel()
+            searchJob = null
+            _audioLevel.value = 0f
+            _uiState.value = VoiceSearchUiState()
+        }
+        if (sessions.currentSessionId != null) return
+
+        val sessionId = sessions.begin(profileId)
+        _audioLevel.value = 0f
+        _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.RequestingPermission)
+        PlatformVoiceSearch.setVoiceSurfaceVisible(sessionId, true)
+        PlatformVoiceSearch.start(sessionId)
+    }
+
+    fun cancel() {
+        val sessionId = sessions.invalidate()
+        searchJob?.cancel()
+        searchJob = null
+        _audioLevel.value = 0f
+        _uiState.value = VoiceSearchUiState()
+        sessionId?.let {
+            PlatformVoiceSearch.stop(it)
+            PlatformVoiceSearch.setVoiceSurfaceVisible(it, false)
+        }
+    }
+
+    fun onProfileChanged() = cancel()
+
+    fun receivePlatformPreparing(sessionId: Long) {
+        if (!isCurrent(sessionId)) return
+        _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.PreparingOnDeviceRecognizer)
+    }
+
+    fun receivePlatformListening(sessionId: Long) {
+        if (!isCurrent(sessionId)) return
+        _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.Listening)
+    }
+
+    fun receivePlatformLevel(sessionId: Long, level: Float) {
+        if (isCurrent(sessionId) && voiceSearchAcceptsAudioLevel(_uiState.value.phase)) {
+            _audioLevel.value = level.coerceIn(0f, 1f)
+        }
+    }
+
+    fun receivePlatformTranscript(sessionId: Long, spokenTitle: String) {
+        if (!isCurrent(sessionId)) return
+        val transcript = spokenTitle.trim()
+        _audioLevel.value = 0f
+        if (transcript.isBlank()) {
+            receivePlatformError(sessionId, VoiceSearchPlatformError.NoSpeech)
+            return
+        }
+
+        _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.ProcessingFinalResult)
+        searchJob?.cancel()
+        searchJob = scope.launch {
+            _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.SearchingLocal)
+            try {
+                VoiceSearchSettingsRepository.ensureLoaded()
+                val settings = VoiceSearchSettingsRepository.state.value
+                if (!isCurrent(sessionId)) return@launch
+
+                val match = withContext(Dispatchers.Default) {
+                    LocalTitleMatcher.match(
+                        spokenTitle = transcript,
+                        candidates = LocalVoiceTitleIndex.readCandidates(),
+                        includeMovies = settings.moviesEnabled,
+                        includeTvShows = settings.tvShowsEnabled,
+                    )
+                }
+                if (!isCurrent(sessionId)) return@launch
+                when (match) {
+                    is LocalTitleMatch.Found -> {
+                        if (!isCurrent(sessionId)) return@launch
+                        val candidate = match.candidate
+                        val result = VoiceSearchNavigationTarget(
+                            mediaId = candidate.id,
+                            mediaType = candidate.type,
+                        )
+                        _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.OpeningDetail)
+                        resultChannel.send(result)
+                        finishSession(sessionId)
+                    }
+                    is LocalTitleMatch.Ambiguous -> {
+                        if (!isCurrent(sessionId)) return@launch
+                        val localChoices = match.candidates.map { scored ->
+                            val candidate = scored.candidate
+                            VoiceSearchCandidate(
+                                mediaId = candidate.id,
+                                mediaType = candidate.type,
+                                title = candidate.title,
+                                sourceLabel = "On this device",
+                                score = scored.score,
+                            )
+                        }
+                        val connectedChoices = searchConnectedSourcesIfAllowed(
+                            sessionId = sessionId,
+                            transcript = transcript,
+                            settings = settings,
+                        )
+                        if (!isCurrent(sessionId)) return@launch
+                        showChoices(sessionId, listOf(localChoices, connectedChoices))
+                    }
+                    LocalTitleMatch.NoMatch -> {
+                        if (!isCurrent(sessionId)) return@launch
+                        val connectedChoices = searchConnectedSourcesIfAllowed(
+                            sessionId = sessionId,
+                            transcript = transcript,
+                            settings = settings,
+                        )
+                        if (!isCurrent(sessionId)) return@launch
+                        if (connectedChoices.isNotEmpty()) {
+                            showChoices(sessionId, listOf(connectedChoices))
+                        } else {
+                            _uiState.value = VoiceSearchUiState(
+                                phase = VoiceSearchPhase.Error,
+                                statusMessage = if (settings.canUseConnectedSources) {
+                                    VoiceSearchStatusMessage.NoConnectedMatch
+                                } else {
+                                    VoiceSearchStatusMessage.NoLocalMatch
+                                },
+                            )
+                            finishSession(sessionId, preserveUiState = true)
+                        }
+                    }
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Throwable) {
+                if (isCurrent(sessionId)) {
+                    _uiState.value = VoiceSearchUiState(
+                        phase = VoiceSearchPhase.Error,
+                        statusMessage = VoiceSearchStatusMessage.LocalCatalogueReadFailed,
+                    )
+                    finishSession(sessionId, preserveUiState = true)
+                }
+            }
+        }
+    }
+
+    private suspend fun searchConnectedSourcesIfAllowed(
+        sessionId: Long,
+        transcript: String,
+        settings: VoiceSearchSettingsState,
+    ): List<VoiceSearchCandidate> {
+        if (!settings.canUseConnectedSources || !isCurrent(sessionId)) return emptyList()
+        _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.SearchingConnectedSources)
+        val candidates = withContext(Dispatchers.Default) {
+            ConnectedVoiceSearchFallback.search(
+                finalTitle = transcript,
+                includeMovies = settings.moviesEnabled,
+                includeTvShows = settings.tvShowsEnabled,
+            )
+        }
+        return candidates.takeIf { isCurrent(sessionId) }.orEmpty()
+    }
+
+    private fun showChoices(
+        sessionId: Long,
+        sources: List<List<VoiceSearchCandidate>>,
+    ) {
+        if (!isCurrent(sessionId)) return
+        val choices = rankVoiceSearchCandidates(sources)
+        if (choices.isEmpty()) {
+            _uiState.value = VoiceSearchUiState(
+                phase = VoiceSearchPhase.Error,
+                statusMessage = VoiceSearchStatusMessage.NoCloseMatch,
+            )
+            finishSession(sessionId, preserveUiState = true)
+            return
+        }
+        _uiState.value = VoiceSearchUiState(
+            phase = VoiceSearchPhase.ShowingChoices,
+            choices = choices,
+        )
+    }
+
+    fun selectCandidate(candidate: VoiceSearchCandidate) {
+        val sessionId = sessions.currentSessionId ?: return
+        if (!isCurrent(sessionId) || _uiState.value.phase != VoiceSearchPhase.ShowingChoices) return
+        val selected = _uiState.value.choices.firstOrNull { it.identity == candidate.identity } ?: return
+        _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.OpeningDetail)
+        scope.launch {
+            if (!isCurrent(sessionId) || _uiState.value.phase != VoiceSearchPhase.OpeningDetail) {
+                return@launch
+            }
+            resultChannel.send(
+                VoiceSearchNavigationTarget(
+                    mediaId = selected.mediaId,
+                    mediaType = selected.mediaType,
+                ),
+            )
+            if (isCurrent(sessionId)) finishSession(sessionId)
+        }
+    }
+
+    fun receivePlatformError(sessionId: Long, error: VoiceSearchPlatformError) {
+        if (!isCurrent(sessionId)) return
+        val message = when (error) {
+            VoiceSearchPlatformError.PermissionDenied -> VoiceSearchStatusMessage.PermissionDenied
+            VoiceSearchPlatformError.OnDeviceUnavailable -> VoiceSearchStatusMessage.OnDeviceUnavailable
+            VoiceSearchPlatformError.LanguageUnavailable -> VoiceSearchStatusMessage.LanguageUnavailable
+            VoiceSearchPlatformError.LanguageDownloadScheduled -> VoiceSearchStatusMessage.LanguageDownloadScheduled
+            VoiceSearchPlatformError.NoSpeech -> VoiceSearchStatusMessage.NoSpeech
+            VoiceSearchPlatformError.RecognizerBusy -> VoiceSearchStatusMessage.RecognizerBusy
+            VoiceSearchPlatformError.Interrupted -> VoiceSearchStatusMessage.Interrupted
+            VoiceSearchPlatformError.Unknown -> VoiceSearchStatusMessage.Unknown
+        }
+        _audioLevel.value = 0f
+        _uiState.value = VoiceSearchUiState(
+            phase = if (error == VoiceSearchPlatformError.OnDeviceUnavailable ||
+                error == VoiceSearchPlatformError.LanguageUnavailable
+            ) VoiceSearchPhase.Unavailable else VoiceSearchPhase.Error,
+            statusMessage = message,
+        )
+        finishSession(sessionId, preserveUiState = true)
+    }
+
+    fun receivePlatformError(sessionId: Long, message: String) {
+        if (!isCurrent(sessionId)) return
+        val normalized = message.lowercase()
+        val error = when {
+            "microphone" in normalized -> VoiceSearchPlatformError.PermissionDenied
+            "speech recognition" in normalized && "language" in normalized ->
+                VoiceSearchPlatformError.LanguageUnavailable
+            "language pack" in normalized || "locale" in normalized ->
+                VoiceSearchPlatformError.LanguageUnavailable
+            "no title" in normalized || "no speech" in normalized ->
+                VoiceSearchPlatformError.NoSpeech
+            "interrupt" in normalized -> VoiceSearchPlatformError.Interrupted
+            "busy" in normalized -> VoiceSearchPlatformError.RecognizerBusy
+            "not available" in normalized || "unavailable" in normalized ->
+                VoiceSearchPlatformError.OnDeviceUnavailable
+            else -> VoiceSearchPlatformError.Unknown
+        }
+        receivePlatformError(sessionId, error)
+    }
+
+    fun receivePlatformEnded(sessionId: Long) {
+        if (!isCurrent(sessionId)) return
+        val phase = _uiState.value.phase
+        if (phase == VoiceSearchPhase.Listening ||
+            phase == VoiceSearchPhase.RequestingPermission ||
+            phase == VoiceSearchPhase.PreparingOnDeviceRecognizer
+        ) {
+            _uiState.value = VoiceSearchUiState()
+            finishSession(sessionId)
+        }
+    }
+
+    private fun isCurrent(sessionId: Long): Boolean =
+        sessions.isCurrent(sessionId, ProfileRepository.activeProfileId)
+
+    private fun finishSession(sessionId: Long, preserveUiState: Boolean = false) {
+        if (!sessions.end(sessionId)) return
+        _audioLevel.value = 0f
+        PlatformVoiceSearch.setVoiceSurfaceVisible(sessionId, false)
+        if (!preserveUiState && _uiState.value.phase != VoiceSearchPhase.ShowingChoices) {
+            _uiState.value = VoiceSearchUiState()
+        }
+    }
+}
