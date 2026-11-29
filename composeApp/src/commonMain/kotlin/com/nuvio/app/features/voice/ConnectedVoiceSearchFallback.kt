@@ -37,8 +37,12 @@ internal object ConnectedVoiceSearchFallback {
         includeMovies: Boolean,
         includeTvShows: Boolean,
     ): List<VoiceSearchCandidate> {
-        val query = finalTitle.trim().take(CONNECTED_SEARCH_MAX_QUERY_LENGTH)
-        if (query.length < 2 || (!includeMovies && !includeTvShows)) return emptyList()
+        val query = finalTitle.trim()
+        // Never silently alter what was recognised: reject oversized titles rather than
+        // sending a truncated, potentially different query to third-party sources.
+        if (query.length !in 2..CONNECTED_SEARCH_MAX_QUERY_LENGTH ||
+            (!includeMovies && !includeTvShows)
+        ) return emptyList()
 
         // Do not initialize AddonRepository or ServerRepository here. Voice fallback may only use
         // sources that are already enabled and available in the current in-memory configuration.
@@ -114,9 +118,17 @@ internal object ConnectedVoiceSearchFallback {
         includeMovies: Boolean,
         includeTvShows: Boolean,
     ): List<VoiceSearchCandidate> = try {
+        val expectedType = when (request.kind) {
+            ServerMediaKind.MOVIE -> "movie"
+            ServerMediaKind.SERIES -> "series"
+            else -> return emptyList()
+        }
         ServerCatalog.search(request, query)
             .asSequence()
-             .filter { preview -> isMediaTypeEnabled(preview.type, includeMovies, includeTvShows) }
+            .filter { preview ->
+                normalizeVoiceSearchMediaType(preview.type) == expectedType &&
+                    isMediaTypeEnabled(preview.type, includeMovies, includeTvShows)
+            }
             .take(CONNECTED_SEARCH_MAX_SOURCE_RESULTS)
             .map { preview -> preview.toVoiceSearchCandidate(request.connection.name) }
             .toList()
