@@ -120,6 +120,7 @@ internal fun FloatingNavigationBar(
     scrollBounceDirection: Float = 0f,
     voiceSearchActive: Boolean = false,
     voiceSearchLevel: Float = 0f,
+    onVoiceSearchCancel: (() -> Unit)? = null,
 ) {
     if (items.isEmpty()) return
     val showGlow = !floatingNavigationGlowSupported || glowEnabled
@@ -570,6 +571,7 @@ internal fun FloatingNavigationBar(
                             } else {
                                 VoiceSearchWaveform(
                                     level = voiceSearchLevel,
+                                    onCancel = onVoiceSearchCancel,
                                     modifier = Modifier.align(Alignment.Center),
                                 )
                             }
