@@ -130,11 +130,18 @@ internal class OfflineMetadataStore {
 }
 
 /** Persists offline title details independently from frequently updated download progress. */
+internal data class OfflineVoiceSearchMetadataSnapshot(
+    val revision: Long,
+    val items: List<StoredOfflineMeta>,
+)
+
 internal object OfflineMetadataRepository {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val store = OfflineMetadataStore()
     private var downloads: List<DownloadItem> = emptyList()
     private var loaded = false
+    private var voiceSearchRevision = 0L
+    private var voiceSearchFingerprint: Int? = null
 
     fun ensureLoaded() {
         if (loaded) return
@@ -144,6 +151,7 @@ internal object OfflineMetadataRepository {
                 json.decodeFromString<Map<String, StoredOfflineMeta>>(it)
             }.orEmpty()
         }.getOrDefault(emptyMap()))
+        updateVoiceSearchFingerprint()
     }
 
     fun reload() {
@@ -155,6 +163,28 @@ internal object OfflineMetadataRepository {
         store.clear()
         downloads = emptyList()
         loaded = true
+        updateVoiceSearchFingerprint()
+    }
+
+    /**
+     * Read-only local title metadata for voice search. This loads only the persisted offline
+     * metadata file; it never initializes DownloadsRepository or starts/resumes a transfer.
+     */
+    fun voiceSearchSnapshot(): OfflineVoiceSearchMetadataSnapshot {
+        ensureLoaded()
+        return OfflineVoiceSearchMetadataSnapshot(
+            revision = voiceSearchRevision,
+            items = store.snapshot().values.toList(),
+        )
+    }
+
+    private fun updateVoiceSearchFingerprint() {
+        val fingerprint = store.snapshot().hashCode()
+        val previous = voiceSearchFingerprint
+        if (previous != null && previous != fingerprint) {
+            voiceSearchRevision += 1L
+        }
+        voiceSearchFingerprint = fingerprint
     }
 
     operator fun get(showId: String): StoredOfflineMeta? {
@@ -214,7 +244,10 @@ internal object OfflineMetadataRepository {
         }
     }
 
-    private fun persist() = DownloadsStorage.saveOfflineMetadataPayload(json.encodeToString(store.snapshot()))
+    private fun persist() {
+        updateVoiceSearchFingerprint()
+        DownloadsStorage.saveOfflineMetadataPayload(json.encodeToString(store.snapshot()))
+    }
 }
 
 /** Minimal episode details for a download whose show metadata doesn't list it. */
