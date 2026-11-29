@@ -40,6 +40,7 @@ object DownloadsRepository {
     private val lastProgressPersistAt = mutableMapOf<String, Long>()
     private val voiceSearchMetadataRevisionByProfile = mutableMapOf<Int, Long>()
     private val voiceSearchMetadataFingerprintByProfile = mutableMapOf<Int, Int>()
+    private val voiceSearchShowMetadataFingerprintByProfile = mutableMapOf<Int, Int>()
 
     /**
      * Revision changes only when title/identity/artwork metadata changes. Download byte and
@@ -49,9 +50,10 @@ object DownloadsRepository {
     internal fun voiceSearchTitleMetadataRevision(profileIndex: Int): Long {
         voiceSearchMetadataRevisionByProfile[profileIndex]?.let { return it }
         val decoded = DownloadsCodec.decodePayload(DownloadsStorage.loadPayload(profileIndex).orEmpty())
+        voiceSearchShowMetadataFingerprintByProfile[profileIndex] = decoded.showMetadata.hashCode()
         voiceSearchMetadataFingerprintByProfile[profileIndex] = voiceSearchMetadataFingerprint(
             decoded.items,
-            decoded.showMetadata,
+            voiceSearchShowMetadataFingerprintByProfile[profileIndex] ?: 0,
         )
         return 0L.also { voiceSearchMetadataRevisionByProfile[profileIndex] = it }
     }
@@ -60,7 +62,10 @@ object DownloadsRepository {
         profileIndex: Int,
         items: List<DownloadItem>,
     ) {
-        val fingerprint = voiceSearchMetadataFingerprint(items, emptyMap())
+        val fingerprint = voiceSearchMetadataFingerprint(
+            items,
+            voiceSearchShowMetadataFingerprintByProfile[profileIndex] ?: 0,
+        )
         val previous = voiceSearchMetadataFingerprintByProfile.putIfAbsent(profileIndex, fingerprint)
         if (previous != null && previous != fingerprint) {
             voiceSearchMetadataRevisionByProfile[profileIndex] =
@@ -180,6 +185,7 @@ object DownloadsRepository {
         loadedProfileOwner = null
         voiceSearchMetadataRevisionByProfile.clear()
         voiceSearchMetadataFingerprintByProfile.clear()
+        voiceSearchShowMetadataFingerprintByProfile.clear()
         _hasUnseenCompleted.value = false
         OfflineMetadataRepository.clear()
         _uiState.value = DownloadsUiState()
@@ -732,9 +738,10 @@ object DownloadsRepository {
         }
 
         val decoded = DownloadsCodec.decodePayload(payload)
+        voiceSearchShowMetadataFingerprintByProfile[owner.profileIndex] = decoded.showMetadata.hashCode()
         voiceSearchMetadataFingerprintByProfile[owner.profileIndex] = voiceSearchMetadataFingerprint(
             decoded.items,
-            decoded.showMetadata,
+            voiceSearchShowMetadataFingerprintByProfile[owner.profileIndex] ?: 0,
         )
         voiceSearchMetadataRevisionByProfile.putIfAbsent(owner.profileIndex, 0L)
         OfflineMetadataRepository.migrateLegacy(decoded.showMetadata)
@@ -1002,7 +1009,7 @@ internal object DownloadsCodec {
 
 private fun voiceSearchMetadataFingerprint(
     items: List<DownloadItem>,
-    showMetadata: Map<String, StoredOfflineMeta>,
+    showMetadataFingerprint: Int,
 ): Int {
     val itemMetadata = items.asSequence()
         .sortedBy(DownloadItem::id)
@@ -1023,8 +1030,7 @@ private fun voiceSearchMetadataFingerprint(
             )
         }
         .toList()
-    val storedShowMetadata = showMetadata.toSortedMap().map { (id, metadata) -> id to metadata.hashCode() }
-    return 31 * itemMetadata.hashCode() + storedShowMetadata.hashCode()
+    return 31 * itemMetadata.hashCode() + showMetadataFingerprint
 }
 
 private const val PROGRESS_PERSIST_INTERVAL_MS = 5_000L
