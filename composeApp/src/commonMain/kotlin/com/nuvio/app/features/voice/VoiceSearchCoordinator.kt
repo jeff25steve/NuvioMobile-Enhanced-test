@@ -1,6 +1,5 @@
 package com.nuvio.app.features.voice
 
-import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
 import com.nuvio.app.features.settings.VoiceSearchSettingsState
@@ -60,7 +59,6 @@ data class VoiceSearchCandidate(
     val title: String,
     val sourceLabel: String,
     val score: Int,
-    internal val localMeta: MetaDetails? = null,
 ) {
     val identity: String get() = "${mediaType.lowercase()}:$mediaId"
 }
@@ -75,9 +73,9 @@ data class VoiceSearchUiState(
         get() = phase !in setOf(VoiceSearchPhase.Idle, VoiceSearchPhase.Unavailable, VoiceSearchPhase.Error)
 }
 
-data class LocalVoiceSearchResult(
-    val meta: MetaDetails,
-    val title: String,
+data class VoiceSearchNavigationTarget(
+    val mediaId: String,
+    val mediaType: String,
 )
 
 /**
@@ -135,8 +133,8 @@ object VoiceSearchCoordinator {
     val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
 
     // Kept as an in-memory compatibility hand-off while the detail route is migrated to IDs.
-    private val resultChannel = Channel<LocalVoiceSearchResult>(Channel.BUFFERED)
-    val results: Flow<LocalVoiceSearchResult> = resultChannel.receiveAsFlow()
+    private val resultChannel = Channel<VoiceSearchNavigationTarget>(Channel.BUFFERED)
+    val results: Flow<VoiceSearchNavigationTarget> = resultChannel.receiveAsFlow()
 
     private var searchJob: Job? = null
 
@@ -233,7 +231,10 @@ object VoiceSearchCoordinator {
                     is LocalTitleMatch.Found -> {
                         if (!isCurrent(sessionId)) return@launch
                         val candidate = match.candidate
-                        val result = LocalVoiceSearchResult(candidate.meta, candidate.title)
+                        val result = VoiceSearchNavigationTarget(
+                            mediaId = candidate.id,
+                            mediaType = candidate.type,
+                        )
                         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.OpeningDetail)
                         resultChannel.send(result)
                         finishSession(sessionId)
@@ -248,7 +249,6 @@ object VoiceSearchCoordinator {
                                 title = candidate.title,
                                 sourceLabel = "On this device",
                                 score = scored.score,
-                                localMeta = candidate.meta,
                             )
                         }
                         val connectedChoices = searchConnectedSourcesIfAllowed(
@@ -336,10 +336,14 @@ object VoiceSearchCoordinator {
         val sessionId = sessions.currentSessionId ?: return
         if (!isCurrent(sessionId) || _uiState.value.phase != VoiceSearchPhase.ShowingChoices) return
         val selected = _uiState.value.choices.firstOrNull { it.identity == candidate.identity } ?: return
-        val meta = selected.localMeta ?: return
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.OpeningDetail)
         scope.launch {
-            resultChannel.send(LocalVoiceSearchResult(meta, selected.title))
+            resultChannel.send(
+                VoiceSearchNavigationTarget(
+                    mediaId = selected.mediaId,
+                    mediaType = selected.mediaType,
+                ),
+            )
             finishSession(sessionId)
         }
     }
