@@ -2646,7 +2646,8 @@ struct ContentView: View {
                 DispatchQueue.main.async {
                     NotificationCenter.default.post(name: playerSceneDidActivateNotification, object: nil)
                 }
-            } else if phase == .background {
+            } else {
+                // Voice capture is foreground-only. Stop immediately on inactive/background.
                 VoiceSearchCoordinator.shared.cancel()
             }
         }
