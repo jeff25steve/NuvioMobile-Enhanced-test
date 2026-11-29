@@ -66,11 +66,14 @@ object DownloadsRepository {
             items,
             voiceSearchShowMetadataFingerprintByProfile[profileIndex] ?: 0,
         )
-        val previous = voiceSearchMetadataFingerprintByProfile.putIfAbsent(profileIndex, fingerprint)
-        if (previous != null && previous != fingerprint) {
-            voiceSearchMetadataRevisionByProfile[profileIndex] =
-                (voiceSearchMetadataRevisionByProfile[profileIndex] ?: 0L) + 1L
-            voiceSearchMetadataFingerprintByProfile[profileIndex] = fingerprint
+        val previous = voiceSearchMetadataFingerprintByProfile[profileIndex]
+        when {
+            previous == null -> voiceSearchMetadataFingerprintByProfile[profileIndex] = fingerprint
+            previous != fingerprint -> {
+                voiceSearchMetadataRevisionByProfile[profileIndex] =
+                    (voiceSearchMetadataRevisionByProfile[profileIndex] ?: 0L) + 1L
+                voiceSearchMetadataFingerprintByProfile[profileIndex] = fingerprint
+            }
         }
     }
 
@@ -731,6 +734,11 @@ object DownloadsRepository {
         val payload = DownloadsStorage.loadPayload(owner.profileIndex).orEmpty().trim()
         if (payload.isEmpty()) {
             OfflineMetadataRepository.ensureLoaded()
+            voiceSearchShowMetadataFingerprintByProfile[owner.profileIndex] = 0
+            if (owner.profileIndex !in voiceSearchMetadataRevisionByProfile) {
+                voiceSearchMetadataRevisionByProfile[owner.profileIndex] = 0L
+            }
+            updateVoiceSearchMetadataRevision(owner.profileIndex, emptyList())
             _uiState.value = DownloadsUiState(isLoaded = true)
             OfflineMetadataRepository.setDownloads(emptyList())
             notifyLiveStatusPlatform()
@@ -743,7 +751,10 @@ object DownloadsRepository {
             decoded.items,
             voiceSearchShowMetadataFingerprintByProfile[owner.profileIndex] ?: 0,
         )
-        voiceSearchMetadataRevisionByProfile.putIfAbsent(owner.profileIndex, 0L)
+        if (owner.profileIndex !in voiceSearchMetadataRevisionByProfile) {
+            voiceSearchMetadataRevisionByProfile[owner.profileIndex] = 0L
+        }
+        updateVoiceSearchMetadataRevision(owner.profileIndex, decoded.items)
         OfflineMetadataRepository.migrateLegacy(decoded.showMetadata)
 
         var shouldPersistNormalized = false
