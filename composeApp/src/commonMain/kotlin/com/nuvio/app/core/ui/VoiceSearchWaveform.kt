@@ -1,5 +1,6 @@
 package com.nuvio.app.core.ui
 
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -32,7 +33,7 @@ internal fun VoiceSearchWaveform(
             .width(96.dp)
             .height(30.dp)
             .semantics {
-                contentDescription = "Listening for a movie or TV show. Press Back to cancel."
+                contentDescription = "Voice search active. Say a movie or TV show title. Press Back to cancel."
             },
     ) {
         val pattern = floatArrayOf(0.3f, 0.52f, 0.76f, 1f, 0.76f, 0.52f, 0.3f)
