@@ -38,6 +38,36 @@ object DownloadsRepository {
     private var loadedProfileOwner: DownloadProfileOwner? = null
     private var nextDownloadOrdinal = 0L
     private val lastProgressPersistAt = mutableMapOf<String, Long>()
+    private val voiceSearchMetadataRevisionByProfile = mutableMapOf<Int, Long>()
+    private val voiceSearchMetadataFingerprintByProfile = mutableMapOf<Int, Int>()
+
+    /**
+     * Revision changes only when title/identity/artwork metadata changes. Download byte and
+     * transfer-state progress deliberately do not invalidate the voice-search title index.
+     * This getter never initialises DownloadsRepository or resumes a transfer.
+     */
+    internal fun voiceSearchTitleMetadataRevision(profileIndex: Int): Long {
+        voiceSearchMetadataRevisionByProfile[profileIndex]?.let { return it }
+        val decoded = DownloadsCodec.decodePayload(DownloadsStorage.loadPayload(profileIndex).orEmpty())
+        voiceSearchMetadataFingerprintByProfile[profileIndex] = voiceSearchMetadataFingerprint(
+            decoded.items,
+            decoded.showMetadata,
+        )
+        return 0L.also { voiceSearchMetadataRevisionByProfile[profileIndex] = it }
+    }
+
+    private fun updateVoiceSearchMetadataRevision(
+        profileIndex: Int,
+        items: List<DownloadItem>,
+    ) {
+        val fingerprint = voiceSearchMetadataFingerprint(items, emptyMap())
+        val previous = voiceSearchMetadataFingerprintByProfile.putIfAbsent(profileIndex, fingerprint)
+        if (previous != null && previous != fingerprint) {
+            voiceSearchMetadataRevisionByProfile[profileIndex] =
+                (voiceSearchMetadataRevisionByProfile[profileIndex] ?: 0L) + 1L
+            voiceSearchMetadataFingerprintByProfile[profileIndex] = fingerprint
+        }
+    }
 
     fun ensureLoaded() {
         ensureLoadedForCurrentProfile()
@@ -148,6 +178,8 @@ object DownloadsRepository {
         handles.forEach { handle -> runCatching { handle.cancel() } }
         hasLoaded = false
         loadedProfileOwner = null
+        voiceSearchMetadataRevisionByProfile.clear()
+        voiceSearchMetadataFingerprintByProfile.clear()
         _hasUnseenCompleted.value = false
         OfflineMetadataRepository.clear()
         _uiState.value = DownloadsUiState()
@@ -700,6 +732,11 @@ object DownloadsRepository {
         }
 
         val decoded = DownloadsCodec.decodePayload(payload)
+        voiceSearchMetadataFingerprintByProfile[owner.profileIndex] = voiceSearchMetadataFingerprint(
+            decoded.items,
+            decoded.showMetadata,
+        )
+        voiceSearchMetadataRevisionByProfile.putIfAbsent(owner.profileIndex, 0L)
         OfflineMetadataRepository.migrateLegacy(decoded.showMetadata)
 
         var shouldPersistNormalized = false
@@ -870,6 +907,8 @@ object DownloadsRepository {
     }
 
     private fun publish(items: List<DownloadItem>, newlyCompleted: Boolean = false) {
+        val owner = loadedProfileOwner ?: currentProfileOwner()
+        updateVoiceSearchMetadataRevision(owner.profileIndex, items)
         if (newlyCompleted) _hasUnseenCompleted.value = true
         _uiState.value = DownloadsUiState(
             items = items,
@@ -959,6 +998,33 @@ internal object DownloadsCodec {
 
     fun encodePayload(items: Collection<DownloadItem>): String =
         json.encodeToString(StoredDownloadItemsPayload(items = items.toList()))
+}
+
+private fun voiceSearchMetadataFingerprint(
+    items: List<DownloadItem>,
+    showMetadata: Map<String, StoredOfflineMeta>,
+): Int {
+    val itemMetadata = items.asSequence()
+        .sortedBy(DownloadItem::id)
+        .map { item ->
+            listOf(
+                item.id,
+                item.parentMetaId,
+                item.parentMetaType,
+                item.contentType,
+                item.title,
+                item.logo,
+                item.poster,
+                item.background,
+                item.episodeTitle,
+                item.episodeThumbnail,
+                item.seasonNumber,
+                item.episodeNumber,
+            )
+        }
+        .toList()
+    val storedShowMetadata = showMetadata.toSortedMap().map { (id, metadata) -> id to metadata.hashCode() }
+    return 31 * itemMetadata.hashCode() + storedShowMetadata.hashCode()
 }
 
 private const val PROGRESS_PERSIST_INTERVAL_MS = 5_000L
