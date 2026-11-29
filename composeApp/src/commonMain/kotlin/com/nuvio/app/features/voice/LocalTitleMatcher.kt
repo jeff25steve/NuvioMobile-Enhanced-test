@@ -9,9 +9,14 @@ internal data class LocalTitleCandidate(
     val meta: MetaDetails,
 )
 
+internal data class ScoredLocalTitleCandidate(
+    val candidate: LocalTitleCandidate,
+    val score: Int,
+)
+
 internal sealed interface LocalTitleMatch {
     data class Found(val candidate: LocalTitleCandidate, val score: Int) : LocalTitleMatch
-    data class Ambiguous(val candidates: List<LocalTitleCandidate>) : LocalTitleMatch
+    data class Ambiguous(val candidates: List<ScoredLocalTitleCandidate>) : LocalTitleMatch
     data object NoMatch : LocalTitleMatch
 }
 
@@ -50,7 +55,9 @@ internal object LocalTitleMatcher {
         val best = scored.firstOrNull() ?: return LocalTitleMatch.NoMatch
         val nearMatches = scored.takeWhile { best.second - it.second < 35 }
         if (nearMatches.size > 1) {
-            return LocalTitleMatch.Ambiguous(nearMatches.map { it.first })
+            return LocalTitleMatch.Ambiguous(
+                nearMatches.map { (candidate, score) -> ScoredLocalTitleCandidate(candidate, score) },
+            )
         }
 
         val secondScore = scored.getOrNull(1)?.second ?: Int.MIN_VALUE
