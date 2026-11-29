@@ -389,7 +389,9 @@ internal fun FloatingNavigationBar(
                                 // The tab rows and hit targets use matchParentSize; the Crossfade
                                 // itself must occupy the full measured track or its intrinsic
                                 // content (the compact waveform/selection lens) collapses the row.
-                                modifier = Modifier.matchParentSize(),
+                                // Establish the full track during parent measurement; matchParentSize alone
+                                // defers sizing until the Box has already measured its content.
+                                modifier = Modifier.fillMaxSize(),
                                 animationSpec = tween(
                                     durationMillis = if (systemReduceMotionEnabled) 0 else 170,
                                     easing = NuvioTokens.Motion.standard,
