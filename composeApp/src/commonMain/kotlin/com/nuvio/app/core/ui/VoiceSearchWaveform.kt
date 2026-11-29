@@ -17,17 +17,21 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
 
 @Composable
 internal fun VoiceSearchWaveform(
-    level: Float,
+    level: StateFlow<Float>,
     onCancel: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
+    // Keep high-frequency microphone levels isolated to this small leaf, not the whole tab bar.
+    val currentLevel by level.collectAsStateWithLifecycle()
     val reduceMotion = systemReduceMotionEnabled
     val waveformColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.96f)
     val animatedLevel by animateFloatAsState(
-        targetValue = if (reduceMotion) 0.38f else level.coerceIn(0f, 1f),
+        targetValue = if (reduceMotion) 0.38f else currentLevel.coerceIn(0f, 1f),
         animationSpec = tween(durationMillis = if (reduceMotion) 0 else 90),
         label = "voice_search_audio_level",
     )
