@@ -40,6 +40,8 @@ data class DetailRoute(
     override val title: String? = null,
     val initialSeasonNumber: Int? = null,
     val initialEpisodeNumber: Int? = null,
+    @Deprecated("Voice search now uses the standard details pipeline.")
+    val localOnly: Boolean = false,
 ) : AppRoute
 
 @Serializable
