@@ -63,7 +63,7 @@ class FloatingNavigationBarGestureTest {
         var longPressTimeoutMillis = 0L
         searchTab.performTouchInput {
             longPressTimeoutMillis = viewConfiguration.longPressTimeoutMillis
-            down()
+            down(center)
         }
         // Touch events within one performTouchInput block are batched. Keep the finger down
         // while advancing Compose's virtual clock so the custom pointerInput timeout can fire.
