@@ -71,11 +71,11 @@ class VoiceSearchCoordinatorTest {
     }
 
     @Test
-    fun chooserKeepsGlassSurfaceActiveWithoutBlockingBackNavigation() {
+    fun chooserKeepsGlassSurfaceActiveAndOwnsBackNavigation() {
         val chooser = VoiceSearchUiState(phase = VoiceSearchPhase.ShowingChoices)
 
         assertTrue(chooser.isSurfaceActive)
-        assertFalse(chooser.blocksNavigation)
+        assertTrue(chooser.blocksNavigation)
     }
 
     @Test
