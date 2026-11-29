@@ -81,7 +81,7 @@ struct NuvioSegmentedTabBar: UIViewRepresentable {
 final class NuvioVoiceSearchWaveformView: UIView {
     private let bars: [CALayer] = (0..<7).map { _ in CALayer() }
 
-    var tintColor: UIColor = .label {
+    var waveformTintColor: UIColor = .label {
         didSet { updateBarTint() }
     }
 
@@ -90,7 +90,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
     }
 
     private func updateBarTint() {
-        let resolved = tintColor.resolvedColor(with: traitCollection)
+        let resolved = waveformTintColor.resolvedColor(with: traitCollection)
         bars.forEach { $0.backgroundColor = resolved.cgColor }
     }
 
@@ -255,7 +255,7 @@ final class NuvioSegmentedTabBarView: UIView {
 
     func setVoiceSearch(active: Bool, level: CGFloat, tint: UIColor) {
         voiceWaveform.audioLevel = level
-        voiceWaveform.tintColor = tint
+        voiceWaveform.waveformTintColor = tint
         guard active != isVoiceSearchActive else { return }
         isVoiceSearchActive = active
         if active {
