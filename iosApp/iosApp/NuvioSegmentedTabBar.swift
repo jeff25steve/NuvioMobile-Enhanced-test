@@ -82,7 +82,7 @@ struct NuvioSegmentedTabBar: UIViewRepresentable {
 final class NuvioVoiceSearchWaveformView: UIView {
     private static let strandCount = 4
     private static let sampleCount = 52
-    private static let particleCount = 41
+    private static let particleCount = 137
 
     private static let strandPalette: [UIColor] = [
         UIColor(red: 0.30, green: 0.72, blue: 1.00, alpha: 1),
@@ -90,6 +90,16 @@ final class NuvioVoiceSearchWaveformView: UIView {
         UIColor(red: 0.59, green: 0.52, blue: 1.00, alpha: 1),
         UIColor(red: 0.91, green: 0.57, blue: 0.88, alpha: 1)
     ]
+    private static let particleXPositions: [CGFloat] = (0..<137).map {
+        (CGFloat(($0 * 17) % 137) + 0.5) / 137
+    }
+    private static let particleStrands: [Int] = (0..<137).map { $0 % 4 }
+    private static let particleSamples: [Int] = particleXPositions.map {
+        min(52, Int($0 * 52))
+    }
+    private static let particleRows: [CGFloat] = (0..<137).map {
+        CGFloat(($0 % 7) - 3)
+    }
 
     private var isVoiceSearchActive = false
     private var targetAudioLevel: CGFloat = 0
@@ -103,14 +113,15 @@ final class NuvioVoiceSearchWaveformView: UIView {
     private let ribbonLowerEdges = (0..<4).map { _ in UIBezierPath() }
     private let ribbonCenterLines = (0..<4).map { _ in UIBezierPath() }
     private var ribbonCenters = Array(
-        repeating: [CGFloat](repeating: 0, count: sampleCount + 1),
-        count: strandCount
+        repeating: [CGFloat](repeating: 0, count: 53),
+        count: 4
     )
     private var ribbonHalfWidths = Array(
-        repeating: [CGFloat](repeating: 0, count: sampleCount + 1),
-        count: strandCount
+        repeating: [CGFloat](repeating: 0, count: 53),
+        count: 4
     )
-    private var ribbonDepths = [CGFloat](repeating: 0, count: strandCount)
+    private var ribbonDepths = [CGFloat](repeating: 0, count: 4)
+    private var ribbonDrawOrder = [0, 1, 2, 3]
     private var ribbonGradients: [CGGradient] = []
     private var particlePalette: [UIColor] = []
 
@@ -244,6 +255,31 @@ final class NuvioVoiceSearchWaveformView: UIView {
         }
     }
 
+    private func ribbonEnvelope(progress: CGFloat, phase: CGFloat) -> CGFloat {
+        let position = min(1, max(0, progress))
+        let firstCenter = 0.5 + 0.42 * sin(phase)
+        let secondCenter = 0.5 + 0.42 * sin(phase + 2.0943951)
+        let thirdCenter = 0.5 + 0.42 * sin(phase + 4.1887902)
+
+        let firstDistance = (position - firstCenter) / 0.12
+        let secondDistance = (position - secondCenter) / 0.12
+        let thirdDistance = (position - thirdCenter) / 0.12
+        let packetEnvelope = max(
+            exp(-(firstDistance * firstDistance)),
+            max(
+                exp(-(secondDistance * secondDistance)),
+                exp(-(thirdDistance * thirdDistance))
+            )
+        )
+        return packetEnvelope * max(0, sin(.pi * position))
+    }
+
+    private func particleEnvelope(progress: CGFloat) -> CGFloat {
+        let position = min(1, max(0, progress))
+        let centered = (position - 0.5) / 0.37
+        return exp(-(centered * centered)) * max(0, sin(.pi * position))
+    }
+
     private func ribbonPoint(
         inputLevel: CGFloat,
         progress: CGFloat,
@@ -253,8 +289,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
         let position = min(1, max(0, progress))
         let index = CGFloat(strand)
         let strength = pow(min(1, max(0, inputLevel)), 0.58)
-        let centred = (position - 0.5) / 0.37
-        let envelope = exp(-(centred * centred)) * max(0, sin(.pi * position))
+        let envelope = ribbonEnvelope(progress: position, phase: phase)
 
         let carrier = sin(
             position * .pi * (2.65 + index * 0.16) +
@@ -415,11 +450,19 @@ final class NuvioVoiceSearchWaveformView: UIView {
         context.strokePath()
         context.restoreGState()
 
-        // Reordering each ribbon as its depth changes creates a restrained over/under cue.
-        let drawOrder = (0..<Self.strandCount).sorted {
-            ribbonDepths[$0] < ribbonDepths[$1]
+        // In-place insertion sort avoids creating a new array during every display-link frame.
+        for index in 1..<Self.strandCount {
+            let key = ribbonDrawOrder[index]
+            var cursor = index - 1
+            while cursor >= 0 && ribbonDepths[ribbonDrawOrder[cursor]] > ribbonDepths[key] {
+                ribbonDrawOrder[cursor + 1] = ribbonDrawOrder[cursor]
+                cursor -= 1
+            }
+            ribbonDrawOrder[cursor + 1] = key
         }
-        for strand in drawOrder {
+
+        for orderIndex in 0..<Self.strandCount {
+            let strand = ribbonDrawOrder[orderIndex]
             let surface = ribbonSurfaces[strand].cgPath
             let upper = ribbonUpperEdges[strand].cgPath
             let lower = ribbonLowerEdges[strand].cgPath
@@ -479,40 +522,43 @@ final class NuvioVoiceSearchWaveformView: UIView {
             context.restoreGState()
         }
 
-        // Particles sit on and just above the ribbons, forming a compact surface that rises with speech.
+        // The denser particle veil echoes the second reference and follows the full beam.
         context.saveGState()
         context.setBlendMode(.screen)
         for particle in 0..<Self.particleCount {
-            let xRatio = (CGFloat((particle * 17) % Self.particleCount) + 0.5) /
-                CGFloat(Self.particleCount)
-            let strand = particle % Self.strandCount
-            let sample = min(Self.sampleCount, Int(xRatio * CGFloat(Self.sampleCount)))
-            let centred = (xRatio - 0.5) / 0.37
-            let envelope = exp(-(centred * centred)) * max(0, sin(.pi * xRatio))
-            let row = CGFloat((particle % 5) - 2)
+            let xRatio = Self.particleXPositions[particle]
+            let strand = Self.particleStrands[particle]
+            let sample = Self.particleSamples[particle]
+            let envelope = particleEnvelope(progress: xRatio)
+            let row = Self.particleRows[particle]
+            let ripple = sin(phase * 2 + CGFloat(particle) * 2.31)
             let y = ribbonCenters[strand][sample] * size.height +
-                row * (0.005 + strength * 0.014) * size.height * envelope
-            let shimmer = min(1, max(0, 0.46 + 0.54 * sin(
-                phase * 2 + CGFloat(particle) * 2.31
-            )))
+                row * (0.006 + strength * 0.017) * size.height * envelope +
+                ripple * (0.002 + strength * 0.007) * size.height * envelope
+            let shimmer = min(1, max(0, 0.46 + 0.54 * ripple))
             let alpha = (0.025 + strength * 0.31) * envelope * shimmer
-            let radius = (0.52 + CGFloat(particle % 4) * 0.18) / renderScale
+            let radius = (0.42 + CGFloat(particle % 4) * 0.16) / renderScale
             let color = particlePalette[particle % particlePalette.count]
-            context.setFillColor(color.withAlphaComponent(alpha).cgColor)
+
+            context.setFillColor(color.cgColor)
+            context.setAlpha(alpha)
             context.fillEllipse(in: CGRect(
                 x: xRatio * size.width - radius,
                 y: y - radius,
                 width: radius * 2,
                 height: radius * 2
             ))
+            context.setAlpha(1)
 
-            if particle % 7 == 0 && strength > 0.08 {
+            if particle % 13 == 0 && strength > 0.08 {
                 context.beginPath()
-                context.setStrokeColor(UIColor.white.withAlphaComponent(alpha * 0.48).cgColor)
+                context.setStrokeColor(UIColor.white.cgColor)
+                context.setAlpha(alpha * 0.48)
                 context.setLineWidth(0.48 / renderScale)
                 context.move(to: CGPoint(x: xRatio * size.width - radius * 1.8, y: y))
                 context.addLine(to: CGPoint(x: xRatio * size.width + radius * 1.8, y: y))
                 context.strokePath()
+                context.setAlpha(1)
             }
         }
         context.restoreGState()
