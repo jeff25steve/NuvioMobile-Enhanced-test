@@ -90,6 +90,7 @@ internal fun MainTabsDestination(
     VoiceSearchSettingsRepository.ensureLoaded()
     val voiceSearchSettings by VoiceSearchSettingsRepository.state.collectAsStateWithLifecycle()
     val voiceSearchUiState by VoiceSearchCoordinator.uiState.collectAsStateWithLifecycle()
+    val voiceSearchLevel by VoiceSearchCoordinator.audioLevel.collectAsStateWithLifecycle()
     val currentOnVoiceSearchResult by rememberUpdatedState(onVoiceSearchResult)
     LaunchedEffect(Unit) {
         VoiceSearchCoordinator.results.collect { result ->
@@ -104,7 +105,7 @@ internal fun MainTabsDestination(
     PlatformBackHandler(
         enabled = true,
         onBack = {
-            if (voiceSearchUiState.isListening) {
+            if (voiceSearchUiState.isSessionActive) {
                 VoiceSearchCoordinator.cancel()
             } else {
                 onBack()
@@ -242,8 +243,8 @@ internal fun MainTabsDestination(
                         inlineLabels = isTabletLayout,
                         glassStyle = navBarGlass,
                         defaultIconColorOverride = navBarDefaultIconColorOverride,
-                        voiceSearchActive = voiceSearchUiState.isListening,
-                        voiceSearchLevel = voiceSearchUiState.audioLevel,
+                        voiceSearchActive = voiceSearchUiState.isSessionActive,
+                        voiceSearchLevel = voiceSearchLevel,
                     )
                 }
             }
