@@ -319,9 +319,9 @@ Observed reference characteristics:
 Implementation direction:
 - Replace the seven rounded bars on Android and iOS with four closed, translucent ribbon surfaces, a central accent filament, and a compact deterministic particle surface.
 - Use a perceptual level response so quiet microphone input remains visible without exaggerating silence. Ribbon surfaces taper to the centre filament at both ends, increase thickness and vertical separation with the live microphone level, and use an upper specular rim plus darker underside shading.
-- Morph incoming iOS paths briefly from their presentation path; Android interpolates the microphone envelope in the small Canvas leaf. Motion is driven by real microphone samples, not a canned loop.
+- The iOS native view uses its existing interruptible foreground transition while its ribbon geometry is rebuilt from the smoothed live amplitude; Android uses the same frame-clock-driven 50 ms / 185 ms exponential follower in its small Canvas leaf. Motion is driven by live microphone samples plus the procedural packet phase, not a canned audio loop.
 - Keep the existing 104 × 48 dp Android touch surface, iOS pill constraints, cancel interaction, phase-specific accessibility, and all existing Liquid Glass geometry/material unchanged.
-- Reduce Motion removes path-morph/phase movement while retaining a truthful, restrained level indicator.
+- Reduce Motion freezes procedural packet/strand phase and skips the foreground transition on both platforms while retaining direct, truthful microphone-amplitude feedback.
 - Shared pure ribbon geometry has common tests authored for quiet-signal visibility, audio response, surface thickness, edge tapering, strand separation, input clamping and seamless phase wrap. They are intentionally not executed because the user has deferred all test/build/CI validation until the feature is finished.
 
 Source references: user-provided 2438073f33cf84c6e5bcf114a1b678a6.mp4 and d2194ac9c4366e179da92547b87d7b9a.mp4. Compose Multiplatform 1.13.0-rc01 Canvas/animation documentation and Apple Core Animation CAShapeLayer.path / UIKit drawing guidance were consulted. The Core Animation path property supports explicit path animation; implicit animation is not provided.
