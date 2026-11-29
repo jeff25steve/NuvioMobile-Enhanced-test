@@ -201,7 +201,7 @@ internal actual object PlatformVoiceSearch {
                         if (isCurrent(target, sessionId)) {
                             VoiceSearchCoordinator.receivePlatformError(
                                 sessionId,
-                                VoiceSearchPlatformError.LanguageUnavailable,
+                                VoiceSearchPlatformError.LanguageDownloadScheduled,
                             )
                             stopCurrentRecognizer()
                         }
