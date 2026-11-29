@@ -206,6 +206,9 @@ internal class JellyMotion(initialIndex: Int, count: Int) {
             !trackPress.isAtRest(1.0) || !glow.isAtRest(0.0)
     }
 
+    fun hitTestIndex(x: Float): Int =
+        indexAt(x.toDouble().coerceIn(0.0, width))
+
     private fun indexAt(x: Double): Int = floor((x - 4) / tabWidth).toInt().coerceIn(0, maxIndex)
 
     private fun publish() {
