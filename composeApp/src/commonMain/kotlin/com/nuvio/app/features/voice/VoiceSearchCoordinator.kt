@@ -292,8 +292,6 @@ object VoiceSearchCoordinator {
                     )
                     finishSession(sessionId, preserveUiState = true)
                 }
-            } finally {
-                if (searchJob?.isActive == false) searchJob = null
             }
         }
     }
@@ -372,6 +370,26 @@ object VoiceSearchCoordinator {
             statusMessage = message,
         )
         finishSession(sessionId, preserveUiState = true)
+    }
+
+    fun receivePlatformError(sessionId: Long, message: String) {
+        if (!isCurrent(sessionId)) return
+        val normalized = message.lowercase()
+        val error = when {
+            "microphone" in normalized -> VoiceSearchPlatformError.PermissionDenied
+            "speech recognition" in normalized && "language" in normalized ->
+                VoiceSearchPlatformError.LanguageUnavailable
+            "language pack" in normalized || "locale" in normalized ->
+                VoiceSearchPlatformError.LanguageUnavailable
+            "no title" in normalized || "no speech" in normalized ->
+                VoiceSearchPlatformError.NoSpeech
+            "interrupt" in normalized -> VoiceSearchPlatformError.Interrupted
+            "busy" in normalized -> VoiceSearchPlatformError.RecognizerBusy
+            "not available" in normalized || "unavailable" in normalized ->
+                VoiceSearchPlatformError.OnDeviceUnavailable
+            else -> VoiceSearchPlatformError.Unknown
+        }
+        receivePlatformError(sessionId, error)
     }
 
     // Compatibility entry points for the existing Swift bridge. These are session-bound;
