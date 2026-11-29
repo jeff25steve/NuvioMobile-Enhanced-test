@@ -241,7 +241,7 @@ internal fun VoiceSearchWaveform(
                     val halfWidthPx = halfWidths[strand][sample] * size.height
                     val x = sample * sampleStep
                     val y = centers[strand][sample] * size.height
-                    val lowerX = x - (-slope * inverseLength) * halfWidthPx
+                    val lowerX = x + (-slope * inverseLength) * halfWidthPx
                     val lowerY = y + inverseLength * halfWidthPx
                     surface.lineTo(lowerX, lowerY)
                 }

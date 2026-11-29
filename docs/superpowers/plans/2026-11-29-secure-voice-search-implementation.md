@@ -317,11 +317,24 @@ Observed reference characteristics:
 - No vertical bar/equalizer appearance and no large orb.
 
 Implementation direction:
-- Replace the seven rounded bars on Android and iOS with five fine audio-reactive path strands, a central accent line, and a small deterministic particle field.
-- Use a square-root level response so quiet microphone input remains visible without exaggerating silence. The strands taper toward both ends and gain amplitude from the live microphone level.
+- Replace the seven rounded bars on Android and iOS with four closed, translucent ribbon surfaces, a central accent filament, and a compact deterministic particle surface.
+- Use a perceptual level response so quiet microphone input remains visible without exaggerating silence. Ribbon surfaces taper to the centre filament at both ends, increase thickness and vertical separation with the live microphone level, and use an upper specular rim plus darker underside shading.
 - Morph incoming iOS paths briefly from their presentation path; Android interpolates the microphone envelope in the small Canvas leaf. Motion is driven by real microphone samples, not a canned loop.
 - Keep the existing 104 × 48 dp Android touch surface, iOS pill constraints, cancel interaction, phase-specific accessibility, and all existing Liquid Glass geometry/material unchanged.
 - Reduce Motion removes path-morph/phase movement while retaining a truthful, restrained level indicator.
-- Shared pure waveform geometry has common tests authored for quiet-signal visibility, level response, end tapering, and input clamping. They are intentionally not executed because the user has deferred all test/build/CI validation until the feature is finished.
+- Shared pure ribbon geometry has common tests authored for quiet-signal visibility, audio response, surface thickness, edge tapering, strand separation, input clamping and seamless phase wrap. They are intentionally not executed because the user has deferred all test/build/CI validation until the feature is finished.
 
 Source references: user-provided 2438073f33cf84c6e5bcf114a1b678a6.mp4 and d2194ac9c4366e179da92547b87d7b9a.mp4. Compose Multiplatform 1.13.0-rc01 Canvas/animation documentation and Apple Core Animation CAShapeLayer.path / UIKit drawing guidance were consulted. The Core Animation path property supports explicit path animation; implicit animation is not provided.
+
+
+## Dimensional waveform renderer refinement — 29 November 2026
+
+The original clips were inspected again before this pass. Reference 1 uses a luminous blue filament with several thin translucent ribbons that cross, fold and gather back to a line. Reference 2 uses a narrow multicolour particle surface that expands with voice and contracts when speech stops. The waveform remains in the current floating navigation surface; its placement, bar geometry, material and existing bounce/cancel interactions are unchanged.
+
+Implementation:
+- Shared VoiceSearchRibbonPoint geometry supplies normalized centreline, surface half-width and periodic depth for four ribbons. A Gaussian centre envelope and sine edge taper make the strips merge back into the horizontal filament.
+- Android reuses Compose Path instances and sample buffers. Filled surfaces use vertical gradient brushes, local-normal edge offsets, upper specular contours, lower shaded contours and dynamic depth ordering. A 41-point deterministic particle surface follows the ribbon samples.
+- iOS mirrors the same formulas in native Core Graphics, reuses UIBezierPath objects and caches the four CGGradient instances. The existing 30 fps active-window-only display link, audio smoothing and Reduce Motion handling remain.
+- No new graphics engine, dependency, microphone data history, FFT, or whole-view RuntimeShader pass was introduced. This is a carefully controlled 2.5D surface approximation inside the nav pill, not a true 3D scene.
+- VoiceSearchWaveformTest.kt now covers surface thickness growth, end taper, separation between ribbons, input clamping and periodic geometry in addition to the original waveform contracts. Tests remain unexecuted by request.
+- Commits are marked [skip ci]. Do not start builds, tests, benchmarks or CI until the user explicitly authorises validation.
