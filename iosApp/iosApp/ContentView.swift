@@ -2563,13 +2563,13 @@ struct NativeNavContentView: View {
         }
         .onReceive(
             NotificationCenter.default.publisher(for: Notification.Name("NuvioVoiceSearchStart"))
-        ) { _ in
+        ) { notification in
             guard let session = notification.userInfo?["sessionId"] as? NSNumber else { return }
             NuvioOfflineVoiceSearchEngine.shared.start(sessionID: session.int64Value)
         }
         .onReceive(
             NotificationCenter.default.publisher(for: Notification.Name("NuvioVoiceSearchStop"))
-        ) { _ in
+        ) { notification in
             guard let session = notification.userInfo?["sessionId"] as? NSNumber else { return }
             NuvioOfflineVoiceSearchEngine.shared.stop(sessionID: session.int64Value)
         }
