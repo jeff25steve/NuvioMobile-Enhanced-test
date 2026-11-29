@@ -44,7 +44,7 @@ Synthesize the two references into one original compact rendering:
 
 ## Platform implementation
 
-- Android: Compose Canvas paths use buffer-preserving rewind and sample buffers are reused between draws. Ribbon geometry is filled into caller-owned arrays without a temporary point object per sample; the four-depth draw order is sorted in place. Reuse cached vertical gradient brushes and Stroke styles. Keep the 52-sample geometry, 137-point/seven-row particle veil, and composition-scoped amplitude/phase animation; 50 ms attack / 185 ms release time constants (exponential smoothing); no new dependency.
+- Android: Compose Canvas reuses eight local depth-bucket path sets, sample buffers, vertical gradient brushes and Stroke styles. Each of the 208 short ribbon segments is assigned to a local depth bucket; no per-sample point objects or per-frame path allocations are introduced. Phase and the 50 ms attack / 185 ms release follower publish at a 30 Hz target using the Compose frame clock. No new dependency.
 - iOS: native UIKit/Core Graphics drawing with reusable UIBezierPath geometry, cached CGGradient surfaces, static particle sample tables and the same eight local depth buckets as Android. Draw the same 208 short ribbon segments, edge shading, wrapped packet travel and 137-point/seven-row veil. Keep the 30 fps CADisplayLink only while active/visible and Reduce Motion disabled; 50 ms attack / 185 ms release.
 - Both renderers use matching strand count, wrapped three-packet spacing, normalized centreline/thickness/local-depth equations, eight depth buckets, packet/particle envelopes, particle positions and row offsets, colour family and particle count. Android raw PCM (when provided by the recognizer) and iOS use the same -60 to -15 dBFS visual normalisation; Android recognizer-meter values remain a documented fallback when PCM callbacks are unavailable. Native UIKit stroke widths and particle radii are converted from equivalent Canvas pixels using the current display scale, preserving visual weight on Retina screens. The selected Nuvio accent participates in the first ribbon and the central filament. The dimensional treatment is a lightweight 2.5D projected ribbon surface, not a general-purpose 3D scene or frequency visualizer.
 
@@ -58,7 +58,7 @@ Synthesize the two references into one original compact rendering:
 
 ## Travelling packet and particle constraints
 
-- Keep three spatially separated packet centres moving smoothly along the beam with phase offsets of 120 degrees. Their sine-based paths are periodic and avoid wrap jumps.
+- Keep three spatially separated packet centres moving at constant speed on a wrapped horizontal track with 120-degree circular spacing. Their Gaussian envelopes taper to zero at both physical edges, concealing the wrap without two packets colliding.
 - Keep the persistent blue filament visible between packets; the ribbon envelope must return to the filament at both physical ends of the drawing area.
 - The particle veil uses its own broader horizontal envelope so it can echo the full beam of reference 2 while the brighter braided ribbons remain localized into packets.
 - Particle coordinates and strand/sample/row mappings are deterministic and cached. No particle history is stored and no audio-derived signal leaves the device.
@@ -67,7 +67,7 @@ Synthesize the two references into one original compact rendering:
 
 - Use closed filled ribbon paths with normals derived from the sampled centreline so apparent width remains stable as ribbons fold.
 - Use an upper specular contour and a darker lower contour to make the surface readable against the Liquid Glass pill.
-- Resolve ribbon order locally in eight back-to-front depth buckets across the 52 sampled segments,\nallowing over/under relationships to change at individual crossings without a separate 3D engine.
+- Resolve ribbon order locally in eight back-to-front depth buckets across the 52 sampled segments, allowing over/under relationships to change at individual crossings without a separate 3D engine.
 - Keep the particle field deterministic and attached to the sampled ribbons; do not spawn or retain microphone-derived particle histories.
 - Prefer local path fills and cached gradients over a full-view per-pixel shader pass. No new dependency or MetalKit/RuntimeShader requirement is introduced.
 
@@ -83,3 +83,6 @@ The user asked to defer builds and tests until the feature is fully implemented.
 - Apple WWDC26 — Compose advanced graphics effects with SwiftUI: https://developer.apple.com/videos/play/wwdc2026/322/
 - UIKit trait display scale, used to normalise native point-based strokes to Android Canvas pixel weight: https://developer.apple.com/documentation/uikit/uitraitcollection/displayscale
 - UIBezierPath Core Graphics path lifecycle: https://developer.apple.com/documentation/uikit/uibezierpath/cgpath
+- Android SpeechRecognizer PCM callback contract and RMS meter: https://developer.android.com/reference/android/speech/RecognitionListener
+- Apple Accelerate full-buffer RMS measurement: https://developer.apple.com/documentation/accelerate/vdsp_rmsqv
+- Compose frame-clock synchronisation: https://developer.android.com/reference/kotlin/androidx/compose/runtime/MonotonicFrameClock

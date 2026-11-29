@@ -26,6 +26,10 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     @Published private(set) var isListening = false
     @Published private(set) var isSurfaceVisible = false
 
+    // Preserve the previous physical speech-detection threshold (-46.6 dBFS) after changing
+    // the displayed meter to the shared -60..-15 dBFS scale.
+    private static let speechDetectionLevelThreshold: Float = 0.298f
+
     private var engine: AVAudioEngine?
     private var legacyRecognizer: SFSpeechRecognizer?
     private var legacyRequest: SFSpeechAudioBufferRecognitionRequest?
@@ -358,7 +362,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
             sessionId: coordinatorID,
             level: level
         )
-        if level > 0.035 {
+        if level > Self.speechDetectionLevelThreshold {
             hasHeardSpeech = true
             initialTimeoutTask?.cancel()
             silenceTask?.cancel()

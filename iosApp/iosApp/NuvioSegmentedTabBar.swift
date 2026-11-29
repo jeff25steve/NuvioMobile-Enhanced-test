@@ -168,6 +168,10 @@ final class NuvioVoiceSearchWaveformView: UIView {
         isAccessibilityElement = true
         accessibilityLabel = "Voice search active. Say a movie or TV show title."
         accessibilityHint = "Tap the navigation bar or choose Cancel voice search to stop listening."
+        depthSurfaces.forEach { $0.lineJoinStyle = .round }
+        depthUpperEdges.forEach { $0.lineCapStyle = .round }
+        depthLowerEdges.forEach { $0.lineCapStyle = .round }
+        depthCenterLines.forEach { $0.lineCapStyle = .round }
         rebuildRibbonGradients()
         NotificationCenter.default.addObserver(
             self,
@@ -241,7 +245,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
         if lastFrameTimestamp == 0 {
             delta = 1.0 / 30.0
         } else {
-            delta = CGFloat(min(1.0 / 15.0, max(1.0 / 120.0, link.timestamp - lastFrameTimestamp)))
+            delta = CGFloat(min(1.0 / 15.0, max(0, link.timestamp - lastFrameTimestamp)))
         }
         lastFrameTimestamp = link.timestamp
 
@@ -474,6 +478,20 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 let lower = depthLowerEdges[pathIndex].cgPath
                 let center = depthCenterLines[pathIndex].cgPath
 
+                // Keep the soft bloom around the complete closed surface, then fill its face.
+                context.saveGState()
+                context.setBlendMode(.screen)
+                context.setShadow(
+                    offset: .zero,
+                    blur: 1.0 / renderScale,
+                    color: tint.withAlphaComponent(0.28).cgColor
+                )
+                context.setStrokeColor(tint.withAlphaComponent(0.075 + strength * 0.085).cgColor)
+                context.setLineWidth(5.2 / renderScale)
+                context.addPath(surface)
+                context.strokePath()
+                context.restoreGState()
+
                 context.saveGState()
                 context.addPath(surface)
                 context.clip()
@@ -485,19 +503,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
                         options: []
                     )
                 }
-                context.restoreGState()
-
-                context.saveGState()
-                context.setBlendMode(.screen)
-                context.setShadow(
-                    offset: .zero,
-                    blur: 1.0 / renderScale,
-                    color: tint.withAlphaComponent(0.28).cgColor
-                )
-                context.setStrokeColor(tint.withAlphaComponent(0.075 + strength * 0.085).cgColor)
-                context.setLineWidth(5.2 / renderScale)
-                context.addPath(upper)
-                context.strokePath()
                 context.restoreGState()
 
                 context.saveGState()

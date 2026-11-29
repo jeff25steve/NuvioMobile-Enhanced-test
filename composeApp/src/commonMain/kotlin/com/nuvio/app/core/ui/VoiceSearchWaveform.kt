@@ -307,7 +307,7 @@ internal fun VoiceSearchWaveform(
                     val tint = strandColors[strand]
                     val upper = depthUpperPaths[pathIndex]
                     drawPath(
-                        path = upper,
+                        path = depthSurfacePaths[pathIndex],
                         color = tint.copy(alpha = 0.075f + strength * 0.085f),
                         style = bloomStroke,
                         blendMode = BlendMode.Screen,
