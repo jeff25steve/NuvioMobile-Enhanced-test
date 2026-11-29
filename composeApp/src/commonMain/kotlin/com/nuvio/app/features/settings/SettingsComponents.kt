@@ -108,6 +108,8 @@ import nuvio.composeapp.generated.resources.settings_homescreen_pin_top
 import nuvio.composeapp.generated.resources.settings_homescreen_pin_bottom
 import nuvio.composeapp.generated.resources.settings_homescreen_reorder
 import nuvio.composeapp.generated.resources.settings_homescreen_visible
+import nuvio.composeapp.generated.resources.settings_homescreen_hide_title_options
+import nuvio.composeapp.generated.resources.settings_homescreen_customize_title
 import org.jetbrains.compose.resources.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
