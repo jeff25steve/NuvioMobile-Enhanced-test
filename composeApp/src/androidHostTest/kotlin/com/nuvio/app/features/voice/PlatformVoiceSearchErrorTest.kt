@@ -164,4 +164,16 @@ class PlatformVoiceSearchErrorTest {
             androidVoiceSearchModelDownloadApi(37),
         )
     }
+
+    @Test
+    fun mapsPermissionRevokedDuringRecognitionStartToPermissionError() {
+        assertEquals(
+            VoiceSearchPlatformError.PermissionDenied,
+            mapAndroidVoiceSearchStartFailure(SecurityException("permission revoked")),
+        )
+        assertEquals(
+            VoiceSearchPlatformError.OnDeviceUnavailable,
+            mapAndroidVoiceSearchStartFailure(IllegalStateException("service unavailable")),
+        )
+    }
 }

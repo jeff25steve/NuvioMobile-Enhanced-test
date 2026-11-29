@@ -85,6 +85,13 @@ internal fun chooseMatchingAndroidVoiceSearchLanguage(
     return null
 }
 
+internal fun mapAndroidVoiceSearchStartFailure(error: Throwable): VoiceSearchPlatformError =
+    if (error is SecurityException) {
+        VoiceSearchPlatformError.PermissionDenied
+    } else {
+        VoiceSearchPlatformError.OnDeviceUnavailable
+    }
+
 internal enum class AndroidVoiceSearchModelDownloadApi {
     Unavailable,
     RequestOnly,
@@ -127,6 +134,8 @@ internal fun resolveAndroidVoiceSearchLanguageAvailability(
 
 internal actual object PlatformVoiceSearch {
     private const val REQUEST_RECORD_AUDIO = 4_631
+    private const val SUPPORT_CHECK_TIMEOUT_MS = 8_000L
+    private const val LISTENING_START_TIMEOUT_MS = 15_000L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var activityReference: WeakReference<Activity>? = null
@@ -134,6 +143,10 @@ internal actual object PlatformVoiceSearch {
     private var waitingForPermissionSession: Long? = null
     private var activeSessionId: Long? = null
     private var generation = 0L
+    private var pendingSupportCheckTarget: SpeechRecognizer? = null
+    private var pendingSupportCheckSessionId: Long? = null
+    private var supportCheckTimeout: Runnable? = null
+    private var listeningStartTimeout: Runnable? = null
 
     fun bindActivity(activity: Activity) {
         runOnMain { activityReference = WeakReference(activity) }
@@ -236,18 +249,64 @@ internal actual object PlatformVoiceSearch {
         val intent = recognitionIntent(Locale.getDefault().toLanguageTag())
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            runCatching {
-                created.checkRecognitionSupport(
-                    intent,
-                    activity.mainExecutor,
-                    supportCallback(created, activity, sessionId, intent),
-                )
-            }.onFailure {
-                reportUnavailable(sessionId)
-            }
+            beginRecognitionSupportCheck(created, activity, sessionId, intent)
         } else {
             startListening(created, intent, sessionId)
         }
+    }
+
+    private fun beginRecognitionSupportCheck(
+        target: SpeechRecognizer,
+        activity: Activity,
+        sessionId: Long,
+        request: Intent,
+    ) {
+        clearSupportCheckTimeout()
+        pendingSupportCheckTarget = target
+        pendingSupportCheckSessionId = sessionId
+        val timeout = Runnable {
+            if (consumePendingSupportCheck(target, sessionId)) {
+                // A delayed or silent support query must not block on-device recognition.
+                startListening(target, request, sessionId)
+            }
+        }
+        supportCheckTimeout = timeout
+        mainHandler.postDelayed(timeout, SUPPORT_CHECK_TIMEOUT_MS)
+
+        runCatching {
+            target.checkRecognitionSupport(
+                request,
+                activity.mainExecutor,
+                supportCallback(target, activity, sessionId, request),
+            )
+        }.onFailure {
+            if (consumePendingSupportCheck(target, sessionId)) {
+                startListening(target, request, sessionId)
+            }
+        }
+    }
+
+    private fun consumePendingSupportCheck(
+        target: SpeechRecognizer,
+        sessionId: Long,
+    ): Boolean {
+        if (pendingSupportCheckTarget !== target || pendingSupportCheckSessionId != sessionId) {
+            return false
+        }
+        pendingSupportCheckTarget = null
+        pendingSupportCheckSessionId = null
+        clearSupportCheckTimeout()
+        return true
+    }
+
+    private fun clearSupportCheckTimeout() {
+        supportCheckTimeout?.let(mainHandler::removeCallbacks)
+        supportCheckTimeout = null
+    }
+
+    private fun clearListeningStartTimeout() {
+        listeningStartTimeout?.let(mainHandler::removeCallbacks)
+        listeningStartTimeout = null
     }
 
     private fun supportCallback(
@@ -257,7 +316,7 @@ internal actual object PlatformVoiceSearch {
         request: Intent,
     ): RecognitionSupportCallback = object : RecognitionSupportCallback {
         override fun onSupportResult(recognitionSupport: RecognitionSupport) {
-            if (!isCurrent(target, sessionId)) return
+            if (!isCurrent(target, sessionId) || !consumePendingSupportCheck(target, sessionId)) return
             val requestedTag = request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)
                 ?: Locale.getDefault().toLanguageTag()
             when (
@@ -305,7 +364,7 @@ internal actual object PlatformVoiceSearch {
         }
 
         override fun onError(error: Int) {
-            if (!isCurrent(target, sessionId)) return
+            if (!isCurrent(target, sessionId) || !consumePendingSupportCheck(target, sessionId)) return
             if (shouldFallbackToAndroidRecognitionWithoutSupportCheck(error)) {
                 // The support query is optional; try the requested on-device recognition anyway.
                 startListening(target, request, sessionId)
@@ -417,8 +476,31 @@ internal actual object PlatformVoiceSearch {
 
     private fun startListening(target: SpeechRecognizer, request: Intent, sessionId: Long) {
         if (!isCurrent(target, sessionId)) return
+        clearListeningStartTimeout()
+        val timeout = Runnable {
+            if (isCurrent(target, sessionId)) {
+                listeningStartTimeout = null
+                VoiceSearchCoordinator.receivePlatformError(
+                    sessionId,
+                    VoiceSearchPlatformError.OnDeviceUnavailable,
+                )
+                stopCurrentRecognizer()
+            }
+        }
+        listeningStartTimeout = timeout
+        mainHandler.postDelayed(timeout, LISTENING_START_TIMEOUT_MS)
+
         runCatching { target.startListening(request) }
-            .onFailure { reportUnavailable(sessionId) }
+            .onFailure { error ->
+                clearListeningStartTimeout()
+                if (isCurrent(target, sessionId)) {
+                    VoiceSearchCoordinator.receivePlatformError(
+                        sessionId,
+                        mapAndroidVoiceSearchStartFailure(error),
+                    )
+                    stopCurrentRecognizer()
+                }
+            }
     }
 
     private fun listenerFor(target: SpeechRecognizer, sessionId: Long): RecognitionListener =
@@ -429,6 +511,7 @@ internal actual object PlatformVoiceSearch {
 
             override fun onReadyForSpeech(params: Bundle?) {
                 if (isCurrent(target, sessionId)) {
+                    clearListeningStartTimeout()
                     VoiceSearchCoordinator.receivePlatformListening(sessionId)
                 }
             }
@@ -457,6 +540,7 @@ internal actual object PlatformVoiceSearch {
 
             override fun onError(error: Int) {
                 if (!isCurrent(target, sessionId)) return
+                clearListeningStartTimeout()
                 VoiceSearchCoordinator.receivePlatformError(
                     sessionId,
                     mapAndroidVoiceSearchError(error),
@@ -466,6 +550,7 @@ internal actual object PlatformVoiceSearch {
 
             override fun onResults(results: Bundle?) {
                 if (!isCurrent(target, sessionId)) return
+                clearListeningStartTimeout()
                 val transcript = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     ?.firstOrNull()
@@ -515,6 +600,10 @@ internal actual object PlatformVoiceSearch {
     }
 
     private fun stopCurrentRecognizer() {
+        clearSupportCheckTimeout()
+        pendingSupportCheckTarget = null
+        pendingSupportCheckSessionId = null
+        clearListeningStartTimeout()
         val current = recognizer
         recognizer = null
         runCatching { current?.cancel() }
