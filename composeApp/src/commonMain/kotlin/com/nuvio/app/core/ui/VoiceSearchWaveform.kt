@@ -33,7 +33,6 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
-import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
