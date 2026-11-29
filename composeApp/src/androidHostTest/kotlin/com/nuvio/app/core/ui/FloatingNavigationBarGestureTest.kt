@@ -59,7 +59,19 @@ class FloatingNavigationBarGestureTest {
     fun searchHoldStartsVoiceSearchWithoutSelectingSearchTab() {
         setContent()
         reset(LayoutDirection.Ltr)
-        compose.onNodeWithContentDescription("Tab 1").performTouchInput { longClick() }
+        val searchTab = compose.onNodeWithContentDescription("Tab 1")
+        var longPressTimeoutMillis = 0L
+        searchTab.performTouchInput {
+            longPressTimeoutMillis = viewConfiguration.longPressTimeoutMillis
+            down()
+        }
+        // Touch events within one performTouchInput block are batched. Keep the finger down
+        // while advancing Compose's virtual clock so the custom pointerInput timeout can fire.
+        compose.mainClock.advanceTimeBy(longPressTimeoutMillis + 100L)
+        compose.runOnIdle {
+            assertTrue(voiceSearchRequested, "Voice Search must activate while Search is held")
+        }
+        searchTab.performTouchInput { up() }
         compose.runOnIdle {
             motion.advance(1.0 / 60)
             assertTrue(motion.frame.trackOffsetY < 0f, "Voice Search long-press must use the upward Jelly bounce")
