@@ -304,6 +304,8 @@ internal actual object PlatformVoiceSearch {
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> VoiceSearchPlatformError.PermissionDenied
                     SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> VoiceSearchPlatformError.RecognizerBusy
                     SpeechRecognizer.ERROR_CLIENT -> VoiceSearchPlatformError.Interrupted
+                    SpeechRecognizer.ERROR_NETWORK,
+                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> VoiceSearchPlatformError.OnDeviceUnavailable
                     else -> VoiceSearchPlatformError.Unknown
                 }
                 VoiceSearchCoordinator.receivePlatformError(sessionId, platformError)
@@ -356,7 +358,7 @@ internal actual object PlatformVoiceSearch {
 
     private fun reportUnavailable(sessionId: Long) {
         if (activeSessionId != sessionId || generation != sessionId) return
-        VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.LanguageUnavailable)
+        VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.OnDeviceUnavailable)
         stopCurrentRecognizer()
     }
 
