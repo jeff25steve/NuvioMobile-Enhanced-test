@@ -1,5 +1,17 @@
 # Secure Voice Search Implementation Plan
 
+## Voice-search UI/UX completeness pass — 29 November 2026
+
+- The complete existing floating glass pill is now the Android cancel target while Voice Search is active, matching native iOS. The pill does not move or change dimensions/material; waveform description semantics merge into one accessible cancel action.
+- Ambiguous results show Movie or TV show alongside the provider/source label. Long titles and source names are safely truncated inside the chooser.
+- Runtime errors use semantic status identifiers resolved through Compose string resources instead of hard-coded English strings.
+- The chooser is included in Voice Search navigation ownership so Back cancels/dismisses the chooser instead of escaping to the underlying screen.
+- The Android Canvas uses the shared waveform-displacement function covered by common tests. Strand and particle envelopes taper at both ends, and integer phase multipliers make the 2π animation loop continuous on Android and iOS.
+- Existing Voice Search Settings controls were verified as searchable and profile-scoped on both platform stores; no duplicate settings UI or preference migration was needed.
+
+No build, test, benchmark, device run or CI workflow was started. Source changes and updated test cases remain unverified until the separately authorised validation pass.
+
+
 ## Visual waveform refinement — 29 November 2026
 
 Implemented to match the two supplied visual references without changing waveform placement:
