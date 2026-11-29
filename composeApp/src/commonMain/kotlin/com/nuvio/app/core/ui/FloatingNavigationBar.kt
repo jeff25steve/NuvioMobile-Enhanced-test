@@ -43,6 +43,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.uptimeMillis
 import androidx.compose.ui.input.pointer.PointerInputScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -670,6 +671,27 @@ internal suspend fun PointerInputScope.detectJellyTabGestures(
                 if (event.changes.count { it.pressed } > 1) break
                 val delta = change.position - down.position
                 if (max(abs(delta.x), abs(delta.y)) > viewConfiguration.touchSlop) claimed = true
+
+                val longPressElapsed = change.uptimeMillis - down.uptimeMillis
+                if (!claimed && change.pressed &&
+                    longPressElapsed >= viewConfiguration.longPressTimeoutMillis
+                ) {
+                    val items = currentItems()
+                    val visualIndex = motion.hitTestIndex(down.position.x / density)
+                    val logicalIndex = logicalNavIndex(visualIndex, items.size, isRtl())
+                    val item = items.getOrNull(logicalIndex)
+                    if (item?.onLongClick != null) {
+                        val selectedIndex = items.indexOfFirst { it.selected }
+                        motion.cancel(visualNavIndex(selectedIndex, items.size, isRtl()))
+                        // Match the upward Jelly spring bounce used by navigation-bar settings.
+                        motion.bounce(-1f)
+                        finished = true
+                        event.changes.forEach { pointer -> if (pointer.pressed) pointer.consume() }
+                        item.onLongClick.invoke()
+                        break
+                    }
+                }
+
                 if (claimed) change.consume()
                 awaitPointerEvent(PointerEventPass.Main)
                 if (!motion.dragging) {
