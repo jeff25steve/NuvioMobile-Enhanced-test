@@ -123,6 +123,39 @@ class FloatingNavigationBarGestureTest {
     }
 
     @Test
+    fun voiceSearchWaveformUsesTheFullFloatingTrackWidth() {
+        val items = List(4) { index ->
+            FloatingNavigationItem(
+                label = "Voice layout tab $index",
+                selected = index == 0,
+                onClick = {},
+            )
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                NuvioTheme {
+                    Box(Modifier.size(320.dp, 96.dp)) {
+                        FloatingNavigationBar(
+                            items = items,
+                            contentPadding = PaddingValues(0.dp),
+                            voiceSearchActive = true,
+                        )
+                    }
+                }
+            }
+        }
+
+        val waveform = compose.onNodeWithContentDescription(
+            "Voice search active. Say a movie or TV show title.",
+        ).fetchSemanticsNode().boundsInRoot
+
+        assertTrue(
+            waveform.width > 200f,
+            "Voice waveform must span the floating pill's inner width instead of remaining a 96dp indicator",
+        )
+    }
+
+    @Test
     fun profileHoldReturnsToSelectedTabWithoutNavigating() {
         setContent()
         for (layoutDirection in listOf(LayoutDirection.Ltr, LayoutDirection.Rtl)) {
