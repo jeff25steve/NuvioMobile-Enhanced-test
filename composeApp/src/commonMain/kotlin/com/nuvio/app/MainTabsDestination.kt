@@ -7,6 +7,9 @@ import com.nuvio.app.features.voice.VoiceSearchNavigationTarget
 import com.nuvio.app.features.voice.VoiceSearchCoordinator
 import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -17,13 +20,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
@@ -61,6 +70,8 @@ import nuvio.composeapp.generated.resources.compose_nav_profile
 import nuvio.composeapp.generated.resources.compose_nav_search
 import nuvio.composeapp.generated.resources.sidebar_library
 import nuvio.composeapp.generated.resources.sidebar_search
+import nuvio.composeapp.generated.resources.voice_search_choose_title
+import nuvio.composeapp.generated.resources.voice_search_cancel
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.SideEffect
@@ -102,6 +113,50 @@ internal fun MainTabsDestination(
         voiceSearchUiState.statusMessage?.let { message ->
             NuvioToastController.show(message)
         }
+    }
+    if (voiceSearchUiState.phase == com.nuvio.app.features.voice.VoiceSearchPhase.ShowingChoices &&
+        voiceSearchUiState.choices.isNotEmpty()
+    ) {
+        AlertDialog(
+            onDismissRequest = VoiceSearchCoordinator::cancel,
+            title = { Text(stringResource(Res.string.voice_search_choose_title)) },
+            text = {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 380.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    voiceSearchUiState.choices.forEach { candidate ->
+                        TextButton(
+                            onClick = { VoiceSearchCoordinator.selectCandidate(candidate) },
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalAlignment = Alignment.Start,
+                            ) {
+                                Text(
+                                    text = candidate.title,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    text = candidate.sourceLabel,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = VoiceSearchCoordinator::cancel) {
+                    Text(stringResource(Res.string.voice_search_cancel))
+                }
+            },
+        )
     }
     PlatformBackHandler(
         enabled = true,
