@@ -568,13 +568,7 @@ internal fun FloatingNavigationBar(
                             inlineLabels = inlineLabels,
                             defaultIconColorOverride = defaultIconColorOverride,
                         )
-                            } else {
-                                VoiceSearchWaveform(
-                                    level = voiceSearchLevel,
-                                    onCancel = onVoiceSearchCancel,
-                                    modifier = Modifier.align(Alignment.Center),
-                                )
-                            }
+                        }
                     }
                 }
             }
