@@ -155,6 +155,14 @@ actual object ThemeSettingsStorage {
     actual fun saveVoiceSearchMoviesEnabled(enabled: Boolean) = saveProfileBoolean(voiceSearchMoviesEnabledKey, enabled)
     actual fun loadVoiceSearchTvShowsEnabled(): Boolean? = loadProfileBoolean(voiceSearchTvShowsEnabledKey)
     actual fun saveVoiceSearchTvShowsEnabled(enabled: Boolean) = saveProfileBoolean(voiceSearchTvShowsEnabledKey, enabled)
+    actual fun loadVoiceSearchConnectedSourcesEnabled(): Boolean? =
+        loadProfileBoolean(voiceSearchConnectedSourcesEnabledKey)
+    actual fun saveVoiceSearchConnectedSourcesEnabled(enabled: Boolean) =
+        saveProfileBoolean(voiceSearchConnectedSourcesEnabledKey, enabled)
+    actual fun loadVoiceSearchConnectedSourcesDisclosureAcknowledged(): Boolean? =
+        loadProfileBoolean(voiceSearchConnectedSourcesDisclosureAcknowledgedKey)
+    actual fun saveVoiceSearchConnectedSourcesDisclosureAcknowledged(acknowledged: Boolean) =
+        saveProfileBoolean(voiceSearchConnectedSourcesDisclosureAcknowledgedKey, acknowledged)
 
     private fun loadProfileBoolean(rawKey: String): Boolean? {
         val defaults = NSUserDefaults.standardUserDefaults
