@@ -1,5 +1,21 @@
 # Secure Voice Search Implementation Plan
 
+## Current handoff status — 29 November 2026
+
+The source implementation for the approved native Voice Search flow is present on `main-build-testing`: profile-scoped settings and disclosure, cached local title index, deterministic matching, optional bounded connected-source fallback, Android on-device SpeechRecognizer, iOS 26 SpeechAnalyzer plus legacy on-device SFSpeechRecognizer, session-safe cancellation, the glass-preserving waveform/navigation transformation, candidate chooser, and canonical standard-detail navigation.
+
+The source-level CI repair is committed as `e0316841c0e232f8679d17430afcca6ae210a6ce`. It restores a silent default level flow for non-voice navigation callers, corrects the stale coordinator surface-state property, preserves Android permission-dialog sessions while restoring Activity-stop cancellation, and makes iOS startup authorization cancellable while requesting legacy Speech authorization only before iOS 26. Two coordinator state regression cases were added.
+
+### Failed-run findings and validation boundary
+
+- Latest Android run `46229707305` and latest iOS run `46229748810` both failed Kotlin compilation because the newly required `voiceSearchLevel` argument was missing at existing navigation call sites. The default flow in the source-repair commit addresses those call-site failures without changing non-voice navigation behavior.
+- An earlier Android run `46227911204` reported transient parser/scope errors in `FloatingNavigationBar.kt`, `JellyTabs.kt`, and `LocalVoiceTitleIndex.kt`. The later Android compiler run no longer reported those errors; the current index uses the profile model's actual `userId` field.
+- An earlier iOS run `46229293005` failed before compilation while cloning the private `MPVKit` submodule. That is a checkout-access failure, separate from the Kotlin call-site regression.
+- No build, test, benchmark, or workflow was started for this handoff. The repair is source-reviewed, **not build-verified**. The previous runs remain failed historical records; do not call the feature or either platform build green until a separately authorised validation pass succeeds.
+
+The task checkboxes below remain intentionally unchecked as release/verification gates. Do not mark platform compilation, integration, privacy regression, performance, accessibility, or manual device-matrix work as passing without evidence from the separately authorised checks.
+
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Complete the approved, privacy-first native Voice Search flow on Android and iOS, from the Search-tab long-press through local/connected title resolution to the app's standard detail page.
