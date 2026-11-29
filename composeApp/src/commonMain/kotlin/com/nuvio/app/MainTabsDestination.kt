@@ -301,6 +301,7 @@ internal fun MainTabsDestination(
                         defaultIconColorOverride = navBarDefaultIconColorOverride,
                         voiceSearchActive = voiceSearchUiState.isSessionActive,
                         voiceSearchLevel = voiceSearchLevel,
+                        onVoiceSearchCancel = VoiceSearchCoordinator::cancel,
                     )
                 }
             }
@@ -325,6 +326,7 @@ private fun MainFloatingNavigationBar(
     defaultIconColorOverride: Color?,
     voiceSearchActive: Boolean = false,
     voiceSearchLevel: StateFlow<Float>,
+    onVoiceSearchCancel: (() -> Unit)? = null,
 ) {
     val currentVoiceSearchLevel by voiceSearchLevel.collectAsStateWithLifecycle()
     val liquidGlassBarEffects by ThemeSettingsRepository.navBarLiquidGlassBarEffects.collectAsStateWithLifecycle()
@@ -344,6 +346,7 @@ private fun MainFloatingNavigationBar(
         defaultIconColorOverride = defaultIconColorOverride,
         voiceSearchActive = voiceSearchActive,
         voiceSearchLevel = currentVoiceSearchLevel,
+        onVoiceSearchCancel = onVoiceSearchCancel,
     )
 }
 
