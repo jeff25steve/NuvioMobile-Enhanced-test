@@ -288,7 +288,7 @@ private fun MainFloatingNavigationBar(
         inlineLabels = inlineLabels,
         defaultIconColorOverride = defaultIconColorOverride,
         voiceSearchActive = voiceSearchActive,
-        voiceSearchLevel = voiceSearchLevel,
+        voiceSearchLevel = currentVoiceSearchLevel,
     )
 }
 
