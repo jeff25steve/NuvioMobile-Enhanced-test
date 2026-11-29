@@ -15,6 +15,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 enum class VoiceSearchPhase {
     Idle,
@@ -125,7 +126,8 @@ internal class VoiceSearchSessionTracker {
 }
 
 object VoiceSearchCoordinator {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Platform callbacks, UI actions and session ownership are serialized on the main dispatcher.
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val sessions = VoiceSearchSessionTracker()
     private val _uiState = MutableStateFlow(VoiceSearchUiState())
     val uiState: StateFlow<VoiceSearchUiState> = _uiState.asStateFlow()
@@ -219,16 +221,16 @@ object VoiceSearchCoordinator {
                 val settings = VoiceSearchSettingsRepository.state.value
                 if (!isCurrent(sessionId)) return@launch
 
-                val candidates = LocalVoiceTitleIndex.readCandidates()
-                if (!isCurrent(sessionId)) return@launch
-                when (
-                    val match = LocalTitleMatcher.match(
+                val match = withContext(Dispatchers.Default) {
+                    LocalTitleMatcher.match(
                         spokenTitle = transcript,
-                        candidates = candidates,
+                        candidates = LocalVoiceTitleIndex.readCandidates(),
                         includeMovies = settings.moviesEnabled,
                         includeTvShows = settings.tvShowsEnabled,
                     )
-                ) {
+                }
+                if (!isCurrent(sessionId)) return@launch
+                when (match) {
                     is LocalTitleMatch.Found -> {
                         if (!isCurrent(sessionId)) return@launch
                         val candidate = match.candidate
@@ -304,11 +306,13 @@ object VoiceSearchCoordinator {
     ): List<VoiceSearchCandidate> {
         if (!settings.canUseConnectedSources || !isCurrent(sessionId)) return emptyList()
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.SearchingConnectedSources)
-        val candidates = ConnectedVoiceSearchFallback.search(
-            finalTitle = transcript,
-            includeMovies = settings.moviesEnabled,
-            includeTvShows = settings.tvShowsEnabled,
-        )
+        val candidates = withContext(Dispatchers.Default) {
+            ConnectedVoiceSearchFallback.search(
+                finalTitle = transcript,
+                includeMovies = settings.moviesEnabled,
+                includeTvShows = settings.tvShowsEnabled,
+            )
+        }
         return candidates.takeIf { isCurrent(sessionId) }.orEmpty()
     }
 
