@@ -19,6 +19,7 @@ import kotlinx.atomicfu.locks.synchronized
 
 internal data class LocalVoiceTitleIndexRevision(
     val profileIndex: Int,
+    val profileIdentity: String,
     val homeSnapshotRevision: Long,
     val libraryContentRevision: Long,
     val downloadMetadataRevision: Long,
@@ -65,6 +66,16 @@ internal object LocalVoiceTitleIndex {
 
     fun readCandidates(): List<LocalTitleCandidate> {
         val profileIndex = ProfileRepository.activeProfileId
+        val profile = ProfileRepository.state.value.profiles.firstOrNull {
+            it.profileIndex == profileIndex
+        }
+        val profileIdentity = buildString {
+            append(profile?.userId.orEmpty())
+            append('|')
+            append(profile?.id.orEmpty())
+            append('|')
+            append(profileIndex)
+        }
         val profileKey = HomeSnapshotStore.currentProfileKey()
         val homeRevision = profileKey?.let(HomeSnapshotStore::revision) ?: 0L
 
@@ -84,6 +95,7 @@ internal object LocalVoiceTitleIndex {
         val offlineMetadata = OfflineMetadataRepository.voiceSearchSnapshot()
         val revision = LocalVoiceTitleIndexRevision(
             profileIndex = profileIndex,
+            profileIdentity = profileIdentity,
             homeSnapshotRevision = homeRevision,
             libraryContentRevision = libraryRevision,
             downloadMetadataRevision = downloadsRevision,
