@@ -3382,4 +3382,20 @@
     <string name="voice_search_accessibility_showing_choices">Choose a matching title from the results.</string>
     <string name="voice_search_accessibility_opening_detail">Opening the selected title.</string>
     <string name="voice_search_accessibility_idle">Voice search is inactive.</string>
+    <string name="voice_search_media_movie">Movie</string>
+    <string name="voice_search_media_tv_show">TV show</string>
+    <string name="voice_search_candidate_metadata">%1$s · %2$s</string>
+    <string name="voice_search_error_no_media_types">Turn on Movies or TV shows in Voice Search settings.</string>
+    <string name="voice_search_error_no_connected_match">No close match came back from connected sources. Try Search instead.</string>
+    <string name="voice_search_error_no_local_match">No close match on this device. Enable connected-source search in Settings or use Search.</string>
+    <string name="voice_search_error_local_catalogue">Voice search couldn't read your local catalogue. Try Search instead.</string>
+    <string name="voice_search_error_no_close_match">No close match was found. Try Search instead.</string>
+    <string name="voice_search_error_permission_denied">Microphone access is off. Allow it in app permissions to use Voice Search.</string>
+    <string name="voice_search_error_on_device_unavailable">On-device speech recognition isn't available on this device. No online fallback was used.</string>
+    <string name="voice_search_error_language_unavailable">The offline speech language pack isn't available. Install it in device language settings.</string>
+    <string name="voice_search_error_language_download_scheduled">The offline speech language pack download is scheduled. Try Voice Search again after it finishes.</string>
+    <string name="voice_search_error_no_speech">No title was heard. Press and hold Search to try again.</string>
+    <string name="voice_search_error_recognizer_busy">Offline speech recognition is busy. Try again in a moment.</string>
+    <string name="voice_search_error_interrupted">Voice search was interrupted. Press and hold Search to try again.</string>
+    <string name="voice_search_error_unknown">Offline speech recognition is unavailable. No online fallback was used.</string>
 </resources>
