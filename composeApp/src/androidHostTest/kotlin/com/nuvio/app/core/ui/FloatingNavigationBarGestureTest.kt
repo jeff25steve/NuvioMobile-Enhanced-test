@@ -141,10 +141,8 @@ class FloatingNavigationBarGestureTest {
             ) {
                 NuvioTheme {
                     Box(
-                        Modifier.size(320.dp, 64.dp).pointerInput(isRtl, voiceSearchActive.value) {
-                            if (!voiceSearchActive.value) {
-                                detectJellyTabGestures(motion, 1f, { items }, { isRtl })
-                            }
+                        Modifier.size(320.dp, 64.dp).pointerInput(isRtl) {
+                            detectJellyTabGestures(motion, 1f, { items }, { isRtl }, { voiceSearchActive.value })
                         },
                     ) {
                         JellyTabTargets(items, 1f, motion, false, Modifier.matchParentSize())

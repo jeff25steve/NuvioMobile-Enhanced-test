@@ -225,6 +225,7 @@ internal fun FloatingNavigationBar(
     val selectionPillCornerRadiusPercent = selectionLensCornerRadiusPercent.toFloat()
     val currentItems by rememberUpdatedState(items)
     val currentIsRtl by rememberUpdatedState(isRtl)
+    val currentVoiceSearchActive by rememberUpdatedState(voiceSearchActive)
     val density = LocalDensity.current
     val trackHeight = if (inlineLabels) 48.dp + 4.dp * labelFraction
     else 48.dp + (if (compactSize) 8.dp else 16.dp) * labelFraction
@@ -296,10 +297,16 @@ internal fun FloatingNavigationBar(
                         Modifier
                     },
                 )
-                .pointerInput(motion, density, items.size, isRtl, voiceSearchActive) {
-                    if (!voiceSearchActive) {
-                        detectJellyTabGestures(motion, density.density, { currentItems }, { currentIsRtl })
-                    }
+                .pointerInput(motion, density, items.size, isRtl) {
+                    // Voice Search activation must not restart this handler mid-gesture:
+                    // it still owns the finger-up event that must not select the Search tab.
+                    detectJellyTabGestures(
+                        motion,
+                        density.density,
+                        { currentItems },
+                        { currentIsRtl },
+                        { currentVoiceSearchActive },
+                    )
                 },
             contentAlignment = Alignment.TopStart,
         ) {
@@ -696,9 +703,19 @@ internal suspend fun PointerInputScope.detectJellyTabGestures(
     density: Float,
     currentItems: () -> List<FloatingNavigationItem>,
     isRtl: () -> Boolean,
+    isVoiceSearchActive: () -> Boolean,
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        if (isVoiceSearchActive()) {
+            // In Voice Search mode, leave taps available to the bar's cancel click target.
+            // Do not consume this gesture; only wait for it to finish before re-arming.
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.changes.none { it.pressed }) break
+            }
+            return@awaitEachGesture
+        }
         motion.begin(down.position.x / density, down.position.y / density)
         var claimed = false
         var finished = false
