@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
@@ -12,6 +13,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.fetchSemanticsNode
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performTouchInput
@@ -83,6 +85,41 @@ class FloatingNavigationBarGestureTest {
             assertTrue(voiceSearchRequested)
             assertTrue(clicks.isEmpty())
         }
+    }
+
+    @Test
+    fun realFloatingBarKeepsTabTargetsDistributedAcrossTheFullTrack() {
+        val items = List(4) { index ->
+            FloatingNavigationItem(
+                label = "Layout tab $index",
+                selected = index == 0,
+                onClick = {},
+            )
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                NuvioTheme {
+                    Box(Modifier.size(320.dp, 96.dp)) {
+                        FloatingNavigationBar(
+                            items = items,
+                            contentPadding = PaddingValues(0.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        val first = compose.onNodeWithContentDescription("Layout tab 0")
+            .fetchSemanticsNode().boundsInRoot
+        val last = compose.onNodeWithContentDescription("Layout tab 3")
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue(first.width > 0f, "The first navigation target must have a measurable hit area")
+        assertTrue(last.width > 0f, "The last navigation target must have a measurable hit area")
+        assertTrue(
+            last.right - first.left > 180f,
+            "Navigation targets must span the full track, not collapse into the Crossfade content width",
+        )
     }
 
     @Test
