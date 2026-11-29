@@ -71,21 +71,26 @@ struct NuvioSegmentedTabBar: UIViewRepresentable {
             view.setCollapsedIcon(item.accentImage, tinted: item.tintsAccentImage, tint: accentColor)
         }
         view.setExpanded(isExpanded)
-        view.setVoiceSearch(active: voiceSearchActive, level: voiceSearchLevel)
+        view.setVoiceSearch(active: voiceSearchActive, level: voiceSearchLevel, tint: accentColor)
     }
 }
 
  
 @available(iOS 26.0, *)
 final class NuvioVoiceSearchWaveformView: UIView {
-    private let bars: [CALayer] = (0..<7).map { _ in
-        let bar = CALayer()
-        bar.backgroundColor = UIColor.white.cgColor
-        return bar
+    private let bars: [CALayer] = (0..<7).map { _ in CALayer() }
+
+    var tintColor: UIColor = .label {
+        didSet { updateBarTint() }
     }
 
     var audioLevel: CGFloat = 0 {
         didSet { setNeedsLayout() }
+    }
+
+    private func updateBarTint() {
+        let resolved = tintColor.resolvedColor(with: traitCollection)
+        bars.forEach { $0.backgroundColor = resolved.cgColor }
     }
 
     override init(frame: CGRect) {
@@ -94,6 +99,12 @@ final class NuvioVoiceSearchWaveformView: UIView {
         isAccessibilityElement = true
         accessibilityLabel = "Listening for a movie or TV show. Swipe back to cancel."
         bars.forEach { bar in layer.addSublayer(bar) }
+        updateBarTint()
+    }
+
+    override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+        super.traitCollectionDidChange(previousTraitCollection)
+        updateBarTint()
     }
 
     required init?(coder: NSCoder) {
@@ -102,8 +113,9 @@ final class NuvioVoiceSearchWaveformView: UIView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        let spacing: CGFloat = 7
-        let barWidth: CGFloat = 5
+        let scale = min(1, bounds.width / 78)
+        let spacing: CGFloat = 7 * scale
+        let barWidth: CGFloat = 5 * scale
         let totalWidth = barWidth * CGFloat(bars.count) + spacing * CGFloat(bars.count - 1)
         let startX = (bounds.width - totalWidth) / 2
         let pattern: [CGFloat] = [0.32, 0.56, 0.78, 1.0, 0.78, 0.56, 0.32]
@@ -239,8 +251,9 @@ final class NuvioSegmentedTabBarView: UIView {
         return ((bounds.width - width) / 2, width)
     }
 
-    func setVoiceSearch(active: Bool, level: CGFloat) {
+    func setVoiceSearch(active: Bool, level: CGFloat, tint: UIColor) {
         voiceWaveform.audioLevel = level
+        voiceWaveform.tintColor = tint
         guard active != isVoiceSearchActive else { return }
         isVoiceSearchActive = active
         guard hasLaidOut, window != nil else {
@@ -289,11 +302,11 @@ final class NuvioSegmentedTabBarView: UIView {
     private func applyState() {
         let expanded = expandedFrame
         let barHeight = NuvioSegmentedTabBar.height(compact: isCompact)
-        let voiceWidth = min(max(bounds.width - 32, 128), 160)
-        let voiceLeading = (bounds.width - voiceWidth) / 2
-        leadingConstraint.constant = isVoiceSearchActive ? voiceLeading : (isExpanded ? expanded.leading : 0)
-        widthConstraint.constant = isVoiceSearchActive ? voiceWidth : (isExpanded ? expanded.width : collapsedSize.width)
-        heightConstraint.constant = isVoiceSearchActive ? collapsedSize.height : (isExpanded ? barHeight : collapsedSize.height)
+        // Voice Search changes only the content inside the existing glass surface. Preserve
+        // the user's exact expanded/collapsed geometry, placement and material while listening.
+        leadingConstraint.constant = isExpanded ? expanded.leading : 0
+        widthConstraint.constant = isExpanded ? expanded.width : collapsedSize.width
+        heightConstraint.constant = isExpanded ? barHeight : collapsedSize.height
         controlWidthConstraint.constant = expanded.width - 4
         controlHeightConstraint.constant = barHeight - 5
         segmentedControl.alpha = isVoiceSearchActive ? 0 : (isExpanded ? 1 : 0)
