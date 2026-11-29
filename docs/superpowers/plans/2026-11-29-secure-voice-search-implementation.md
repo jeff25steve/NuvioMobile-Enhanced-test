@@ -313,7 +313,7 @@ Observed reference characteristics:
 - A thin, luminous horizontal energy line with several intertwined, flowing sine-like strands.
 - Blue/cyan/violet/pink colour blending, restrained bloom, and a brighter central energy line.
 - A calm near-flat trace during silence; the strands swell and become more expressive with speech.
-- The second reference adds sparse coloured particles around the active wave. They gather around the signal rather than behaving like an unrelated looping equalizer.
+- The second reference adds a dense but restrained coloured particle surface around the active wave. The first reference's braided wave packets travel along the baseline; the particles form a broader veil and gather around the signal rather than behaving like an unrelated looping equalizer.
 - No vertical bar/equalizer appearance and no large orb.
 
 Implementation direction:
@@ -327,16 +327,18 @@ Implementation direction:
 Source references: user-provided 2438073f33cf84c6e5bcf114a1b678a6.mp4 and d2194ac9c4366e179da92547b87d7b9a.mp4. Compose Multiplatform 1.13.0-rc01 Canvas/animation documentation and Apple Core Animation CAShapeLayer.path / UIKit drawing guidance were consulted. The Core Animation path property supports explicit path animation; implicit animation is not provided.
 
 
-## Dimensional waveform renderer refinement — 29 November 2026
+## Final reference-parity and hot-path refinement — 29 November 2026
 
-The original clips were inspected again before this pass. Reference 1 uses a luminous blue filament with several thin translucent ribbons that cross, fold and gather back to a line. Reference 2 uses a narrow multicolour particle surface that expands with voice and contracts when speech stops. The waveform remains in the current floating navigation surface; its placement, bar geometry, material and existing bounce/cancel interactions are unchanged.
+A full-duration frame review exposed two omitted reference behaviours in the first dimensional pass: the first clip moves multiple local braided packets along the horizontal beam instead of keeping all energy around one fixed centre, and the second uses a fuller particle veil than the earlier 41-point approximation. The renderer now addresses both.
+
+The original clips were inspected across their full duration. Reference 1 uses a luminous blue filament with several thin translucent ribbon packets that move along the beam, cross, fold and gather back to a line. Reference 2 uses a broader multicolour particle veil that expands with voice and contracts when speech stops. The waveform remains in the current floating navigation surface; its placement, bar geometry, material and existing bounce/cancel interactions are unchanged.
 
 Implementation:
-- Shared VoiceSearchRibbonPoint geometry supplies normalized centreline, surface half-width and periodic depth for four ribbons. A Gaussian centre envelope and sine edge taper make the strips merge back into the horizontal filament.
-- Android reuses Compose Path instances and sample buffers. Filled surfaces use vertical gradient brushes, local-normal edge offsets, upper specular contours, lower shaded contours and dynamic depth ordering. A 41-point deterministic particle surface follows the ribbon samples.
-- iOS mirrors the same formulas in native Core Graphics, reuses UIBezierPath objects and caches the four CGGradient instances. The existing 30 fps active-window-only display link, audio smoothing and Reduce Motion handling remain.
+- Shared VoiceSearchRibbonPoint geometry supplies normalized centreline, surface half-width and periodic depth for four ribbons. Three Gaussian packet envelopes move on phase-offset sinusoidal paths (120 degrees apart), with a sine edge taper so all strips merge back into the horizontal filament. The wider particle envelope remains visible between the brighter packets.
+- Android reuses Compose Path instances with buffer-preserving rewind, preallocated sample buffers and an in-place depth sort. Filled surfaces use cached vertical gradient brushes and cached Stroke styles, local-normal edge offsets, upper specular contours, lower shaded contours and dynamic depth ordering. A deterministic 137-point particle veil uses seven vertical rows and follows the ribbon samples.
+- iOS mirrors the same packet, ribbon and particle formulas in native Core Graphics, reuses UIBezierPath objects, caches the four CGGradient instances and particle tables, and sorts a preallocated depth-order array in place. The existing 30 fps active-window-only display link, audio smoothing and Reduce Motion handling remain.
 - No new graphics engine, dependency, microphone data history, FFT, or whole-view RuntimeShader pass was introduced. This is a carefully controlled 2.5D surface approximation inside the nav pill, not a true 3D scene.
-- VoiceSearchWaveformTest.kt now covers surface thickness growth, end taper, separation between ribbons, input clamping and periodic geometry in addition to the original waveform contracts. Tests remain unexecuted by request.
+- VoiceSearchWaveformTest.kt now covers surface thickness growth, end taper, separation between ribbons, input clamping, periodic geometry, three distinct packet locations, packet travel, broad particle coverage and parity between point geometry and preallocated sample buffers. Tests remain unexecuted by request.
 - Commits are marked [skip ci]. Do not start builds, tests, benchmarks or CI until the user explicitly authorises validation.
 
 
@@ -350,3 +352,6 @@ Platform parity note: Android Compose Canvas coordinates use physical pixels whi
 - Apple WWDC26 — Compose advanced graphics effects with SwiftUI: https://developer.apple.com/videos/play/wwdc2026/322/
 - UIKit trait display scale, used to normalise native point-based strokes to Android Canvas pixel weight: https://developer.apple.com/documentation/uikit/uitraitcollection/displayscale
 - UIBezierPath Core Graphics path lifecycle: https://developer.apple.com/documentation/uikit/uibezierpath/cgpath
+
+
+Platform hot-path note: Android uses Compose `Path.rewind()` rather than `reset()` to retain internal path buffers, which is supported by the common Compose Path API; four `Stroke` styles are cached in composition, and the four-item ribbon draw order is insertion-sorted in a remembered IntArray. Android sample generation fills the existing FloatArrays directly, avoiding a `VoiceSearchRibbonPoint` allocation for every sample. iOS precomputes 137 particle positions/strand/sample/row mappings and updates its four-element depth order in place. Its particle colour alpha is applied through the Core Graphics context rather than constructing per-particle UIColor variants. These are source-level allocation reductions, not benchmark claims.
