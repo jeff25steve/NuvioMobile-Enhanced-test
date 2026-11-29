@@ -152,6 +152,17 @@ object LibraryRepository {
         }
     }
 
+    /**
+     * Read-only local content revision for consumers that must not initialise Library sync.
+     * A null value means this repository has not loaded the profile in memory yet.
+     */
+    internal fun voiceSearchContentRevision(profileId: Int): Long? {
+        val snapshot = localState.snapshot()
+        return snapshot.contentRevision.takeIf {
+            snapshot.hasLoaded && snapshot.token.profileId == profileId
+        }
+    }
+
     fun ensureLoaded() {
         ensureTrackingProvidersRegistered()
         TrackingProviderRegistry.ensureLoaded()
