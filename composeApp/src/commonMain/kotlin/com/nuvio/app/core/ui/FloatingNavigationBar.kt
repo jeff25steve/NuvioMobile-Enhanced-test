@@ -346,7 +346,7 @@ internal fun FloatingNavigationBar(
                                 }
                             }
                             if (!voiceSearchActive) {
-                            Box(
+                                Box(
                                 Modifier.matchParentSize().drawWithContent {
                                     if (selectedIndex >= 0) {
                                         clipPath(
