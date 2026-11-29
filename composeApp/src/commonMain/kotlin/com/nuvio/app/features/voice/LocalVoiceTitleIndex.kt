@@ -104,6 +104,7 @@ internal object LocalVoiceTitleIndex {
 
         return cache.getOrBuild(revision) {
             buildCandidates(
+                profileIndex = profileIndex,
                 profileKey = profileKey,
                 librarySnapshot = librarySnapshot,
                 libraryPayload = libraryPayload,
@@ -113,6 +114,7 @@ internal object LocalVoiceTitleIndex {
     }
 
     private fun buildCandidates(
+        profileIndex: Int,
         profileKey: String?,
         librarySnapshot: LibraryLocalSnapshot?,
         libraryPayload: String?,
