@@ -121,12 +121,10 @@ internal fun VoiceSearchWaveform(
     val ribbonSurfaceBrushes = remember(strandColors) {
         strandColors.map { tint ->
             Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0f to Color.White.copy(alpha = 0.48f),
-                    0.28f to tint.copy(alpha = 0.44f),
-                    0.63f to tint.copy(alpha = 0.22f),
-                    1f to Color(0xFF02091D).copy(alpha = 0.76f),
-                ),
+                0f to Color.White.copy(alpha = 0.48f),
+                0.28f to tint.copy(alpha = 0.44f),
+                0.63f to tint.copy(alpha = 0.22f),
+                1f to Color(0xFF02091D).copy(alpha = 0.76f),
             )
         }
     }
