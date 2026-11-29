@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import QuartzCore
 import ComposeApp
 
 @available(iOS 26.0, *)
@@ -79,168 +80,276 @@ struct NuvioSegmentedTabBar: UIViewRepresentable {
  
 @available(iOS 26.0, *)
 final class NuvioVoiceSearchWaveformView: UIView {
-    private static let strandColors: [UIColor] = [
-        UIColor(red: 0.28, green: 0.86, blue: 1.0, alpha: 1),
-        UIColor(red: 0.27, green: 0.55, blue: 1.0, alpha: 1),
-        UIColor(red: 0.62, green: 0.46, blue: 1.0, alpha: 1),
-        UIColor(red: 1.0, green: 0.42, blue: 0.80, alpha: 1),
-        UIColor(red: 0.31, green: 0.90, blue: 0.82, alpha: 1),
+    private static let strandPalette: [UIColor] = [
+        UIColor(red: 0.30, green: 0.72, blue: 1.00, alpha: 1),
+        UIColor(red: 0.37, green: 0.88, blue: 1.00, alpha: 1),
+        UIColor(red: 0.59, green: 0.52, blue: 1.00, alpha: 1),
+        UIColor(red: 0.91, green: 0.57, blue: 0.88, alpha: 1),
     ]
 
-    private let strands: [CAShapeLayer] = (0..<5).map { _ in CAShapeLayer() }
-    private let energyLine = CAShapeLayer()
-    private let particleLayers: [CAShapeLayer] = (0..<5).map { _ in CAShapeLayer() }
+    private var isVoiceSearchActive = false
+    private var targetAudioLevel: CGFloat = 0
+    private var displayedAudioLevel: CGFloat = 0
+    private var animationPhase: CGFloat = 0
+    private var lastFrameTimestamp: CFTimeInterval = 0
+    private var displayLink: CADisplayLink?
 
-    var waveformTintColor: UIColor = .systemBlue {
-        didSet { updateWaveTint() }
+    var waveformTintColor: UIColor = .label {
+        didSet { setNeedsDisplay() }
     }
 
     var audioLevel: CGFloat = 0 {
-        didSet { setNeedsLayout() }
-    }
-
-    private func updateWaveTint() {
-        let resolved = waveformTintColor.resolvedColor(with: traitCollection)
-        energyLine.strokeColor = resolved.cgColor
-        energyLine.shadowColor = resolved.cgColor
+        didSet {
+            targetAudioLevel = min(1, max(0, audioLevel))
+            if displayLink == nil {
+                displayedAudioLevel = targetAudioLevel
+                setNeedsDisplay()
+            }
+        }
     }
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isOpaque = false
+        contentMode = .redraw
         isAccessibilityElement = true
         accessibilityLabel = "Voice search active. Say a movie or TV show title."
         accessibilityHint = "Tap the navigation bar or choose Cancel voice search to stop listening."
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(reduceMotionPreferenceDidChange),
+            name: UIAccessibility.reduceMotionStatusDidChangeNotification,
+            object: nil
+        )
+    }
 
-        for (index, strand) in strands.enumerated() {
-            strand.fillColor = UIColor.clear.cgColor
-            strand.strokeColor = Self.strandColors[index].cgColor
-            strand.lineWidth = index == 2 ? 1.45 : 1.05
-            strand.lineCap = .round
-            strand.lineJoin = .round
-            strand.opacity = Float(0.76 - Double(index) * 0.075)
-            if index == 2 {
-                strand.shadowColor = Self.strandColors[index].cgColor
-                strand.shadowOpacity = 0.7
-                strand.shadowRadius = 4
-            }
-            layer.addSublayer(strand)
-        }
+    deinit {
+        displayLink?.invalidate()
+        NotificationCenter.default.removeObserver(self)
+    }
 
-        energyLine.fillColor = UIColor.clear.cgColor
-        energyLine.lineWidth = 0.8
-        energyLine.lineCap = .round
-        energyLine.opacity = 0.78
-        layer.addSublayer(energyLine)
-
-        for (index, particles) in particleLayers.enumerated() {
-            particles.fillColor = Self.strandColors[index].cgColor
-            particles.opacity = 0.3
-            layer.addSublayer(particles)
-        }
-        updateWaveTint()
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        updateAnimationState()
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
-        updateWaveTint()
+        setNeedsDisplay()
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private func displacement(
-        level: CGFloat,
-        progress: CGFloat,
-        strand: CGFloat,
-        phase: CGFloat
-    ) -> CGFloat {
-        let envelope = pow(max(0, sin(.pi * progress)), 1.2)
-        let energy = sqrt(min(1, max(0, level)))
-        let amplitude = 0.012 + energy * 0.34
-        let angle = progress * 2.6 * .pi + phase + strand * 0.72
-        return sin(angle) * amplitude * envelope
+    func setAnimationActive(_ active: Bool) {
+        guard active != isVoiceSearchActive else { return }
+        isVoiceSearchActive = active
+
+        if !active {
+            targetAudioLevel = 0
+            displayedAudioLevel = 0
+            animationPhase = 0
+        }
+        updateAnimationState()
     }
 
-    private func morph(_ shape: CAShapeLayer, to path: CGPath, duration: CFTimeInterval) {
-        let previousPath = shape.presentation()?.path ?? shape.path
-        shape.path = path
-        guard duration > 0, let previousPath else { return }
-        let animation = CABasicAnimation(keyPath: "path")
-        animation.fromValue = previousPath
-        animation.toValue = path
-        animation.duration = duration
-        animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
-        shape.add(animation, forKey: "voiceWaveformMorph")
+    private func updateAnimationState() {
+        guard isVoiceSearchActive, window != nil, !UIAccessibility.isReduceMotionEnabled else {
+            displayLink?.invalidate()
+            displayLink = nil
+            lastFrameTimestamp = 0
+            animationPhase = 0
+            displayedAudioLevel = targetAudioLevel
+            setNeedsDisplay()
+            return
+        }
+
+        guard displayLink == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(advanceWaveform(_:)))
+        link.preferredFramesPerSecond = 30
+        link.add(to: .main, forMode: .common)
+        displayLink = link
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        guard bounds.width > 0, bounds.height > 0 else { return }
+    @objc private func reduceMotionPreferenceDidChange() {
+        updateAnimationState()
+    }
 
-        let reduceMotion = UIAccessibility.isReduceMotionEnabled
-        let level = min(1, max(0, audioLevel))
-        let energy = sqrt(level)
-        let phase: CGFloat = reduceMotion ? 0 : level * 1.7
-        let duration: CFTimeInterval = reduceMotion ? 0 : 0.064
+    @objc private func advanceWaveform(_ link: CADisplayLink) {
+        guard !UIAccessibility.isReduceMotionEnabled else {
+            updateAnimationState()
+            return
+        }
+
+        let delta: CGFloat
+        if lastFrameTimestamp == 0 {
+            delta = 1.0 / 30.0
+        } else {
+            delta = CGFloat(min(1.0 / 15.0, max(1.0 / 120.0, link.timestamp - lastFrameTimestamp)))
+        }
+        lastFrameTimestamp = link.timestamp
+
+        // Fast attack and a longer release keep syllables crisp without making quiet speech flicker.
+        let timeConstant: CGFloat = targetAudioLevel > displayedAudioLevel ? 0.050 : 0.185
+        let blend = 1 - exp(-delta / timeConstant)
+        displayedAudioLevel += (targetAudioLevel - displayedAudioLevel) * blend
+        animationPhase = (animationPhase + delta * 1.55).truncatingRemainder(dividingBy: .pi * 2)
+        setNeedsDisplay()
+    }
+
+    override func draw(_ rect: CGRect) {
+        guard bounds.width > 0, bounds.height > 0, let context = UIGraphicsGetCurrentContext() else { return }
+
+        let rawLevel = UIAccessibility.isReduceMotionEnabled ? targetAudioLevel : displayedAudioLevel
+        let strength = pow(min(1, max(0, rawLevel)), 0.60)
+        let phase = UIAccessibility.isReduceMotionEnabled ? 0 : animationPhase
         let centerY = bounds.midY
+        let amplitude = bounds.height * (0.018 + strength * 0.34)
+        let accent = waveformTintColor.resolvedColor(with: traitCollection)
 
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
+        context.saveGState()
+        context.setBlendMode(.screen)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
 
-        for (index, strandLayer) in strands.enumerated() {
-            let path = CGMutablePath()
-            let strand = CGFloat(index)
-            for sample in 0...48 {
-                let progress = CGFloat(sample) / 48
-                let offset = displacement(
-                    level: level,
-                    progress: progress,
-                    strand: strand,
-                    phase: phase
-                )
-                let point = CGPoint(
-                    x: progress * bounds.width,
-                    y: centerY + offset * bounds.height * 0.5
-                )
-                if sample == 0 {
-                    path.move(to: point)
-                } else {
-                    path.addLine(to: point)
-                }
+        // The fine horizontal beam echoes the first reference: blue at the edges, bright at centre.
+        let baseline = CGMutablePath()
+        baseline.move(to: CGPoint(x: 0, y: centerY))
+        baseline.addLine(to: CGPoint(x: bounds.width, y: centerY))
+        context.setShadow(
+            offset: .zero,
+            blur: 4.5,
+            color: UIColor.systemBlue.withAlphaComponent(0.72).cgColor
+        )
+        context.setStrokeColor(UIColor.systemBlue.withAlphaComponent(0.48 + strength * 0.12).cgColor)
+        context.setLineWidth(1.35)
+        context.addPath(baseline)
+        context.strokePath()
+        context.setShadow(offset: .zero, blur: 0, color: nil)
+
+        let gradientColors = [
+            UIColor(red: 0.16, green: 0.43, blue: 1.00, alpha: 0.88).cgColor,
+            UIColor(red: 0.37, green: 0.84, blue: 1.00, alpha: 0.96).cgColor,
+            accent.withAlphaComponent(0.96).cgColor,
+            UIColor(red: 0.69, green: 0.57, blue: 1.00, alpha: 0.94).cgColor,
+            UIColor(red: 0.94, green: 0.59, blue: 0.87, alpha: 0.82).cgColor,
+            UIColor(red: 0.18, green: 0.61, blue: 1.00, alpha: 0.88).cgColor,
+        ] as CFArray
+        if let gradient = CGGradient(
+            colorsSpace: CGColorSpaceCreateDeviceRGB(),
+            colors: gradientColors,
+            locations: [0, 0.22, 0.48, 0.70, 0.84, 1]
+        ) {
+            context.saveGState()
+            context.addRect(CGRect(x: 0, y: centerY - 0.72, width: bounds.width, height: 1.44))
+            context.clip()
+            context.drawLinearGradient(
+                gradient,
+                start: CGPoint(x: 0, y: centerY),
+                end: CGPoint(x: bounds.width, y: centerY),
+                options: []
+            )
+            context.restoreGState()
+        }
+
+        for strand in 0..<Self.strandPalette.count {
+            let path = makeStrandPath(
+                strand: strand,
+                phase: phase,
+                amplitude: amplitude,
+                centerY: centerY
+            )
+            let color = Self.strandPalette[strand]
+
+            context.saveGState()
+            context.setShadow(
+                offset: .zero,
+                blur: 4.1,
+                color: color.withAlphaComponent(0.40).cgColor
+            )
+            context.setStrokeColor(color.withAlphaComponent(0.10 + strength * 0.10).cgColor)
+            context.setLineWidth(4.4)
+            context.addPath(path)
+            context.strokePath()
+
+            context.setShadow(
+                offset: .zero,
+                blur: 1.05,
+                color: color.withAlphaComponent(0.34).cgColor
+            )
+            context.setStrokeColor(color.withAlphaComponent(0.46 + strength * 0.28).cgColor)
+            context.setLineWidth(0.86)
+            context.addPath(path)
+            context.strokePath()
+            context.restoreGState()
+        }
+
+        // Tiny, stable glints borrow the fine-particle texture of the second supplied reference.
+        for particle in 0..<13 {
+            let xRatio = (CGFloat((particle * 7) % 13) + 0.5) / 13
+            let centred = (xRatio - 0.5) / 0.34
+            let envelope = exp(-(centred * centred))
+            let y = centerY + sin(
+                xRatio * .pi * 4.2 + phase * 1.12 + CGFloat(particle) * 0.8
+            ) * amplitude * envelope
+            let alpha = (0.045 + strength * 0.26) * envelope
+            let radius = 0.42 + CGFloat(particle % 3) * 0.16
+            let color = Self.strandPalette[particle % Self.strandPalette.count]
+            context.setFillColor(color.withAlphaComponent(alpha).cgColor)
+            context.fillEllipse(
+                in: CGRect(x: xRatio * bounds.width - radius,
+                           y: y - radius,
+                           width: radius * 2,
+                           height: radius * 2)
+            )
+        }
+
+        // Keep a very fine tint-coloured core visible through the braid.
+        context.setStrokeColor(accent.withAlphaComponent(0.52 + strength * 0.25).cgColor)
+        context.setLineWidth(0.48)
+        context.addPath(baseline)
+        context.strokePath()
+        context.restoreGState()
+    }
+
+    private func makeStrandPath(
+        strand: Int,
+        phase: CGFloat,
+        amplitude: CGFloat,
+        centerY: CGFloat
+    ) -> CGPath {
+        let path = CGMutablePath()
+        let sampleCount = 52
+
+        for sample in 0...sampleCount {
+            let xRatio = CGFloat(sample) / CGFloat(sampleCount)
+            let centred = (xRatio - 0.5) / 0.34
+            let envelope = exp(-(centred * centred))
+            let carrier = sin(
+                xRatio * .pi * (3.15 + CGFloat(strand) * 0.18) +
+                    phase * 1.04 + CGFloat(strand) * 0.92
+            )
+            let detail = sin(
+                xRatio * .pi * 5.4 + phase * 0.58 + CGFloat(strand) * 1.27
+            ) * 0.22
+            let fold = 0.56 + 0.44 * sin(
+                xRatio * .pi * 2.6 + phase * 0.34 + CGFloat(strand) * 0.38
+            )
+            let y = centerY + (carrier + detail) * amplitude * envelope * fold
+            let point = CGPoint(x: xRatio * bounds.width, y: y)
+
+            if sample == 0 {
+                path.move(to: point)
+            } else {
+                path.addLine(to: point)
             }
-            morph(strandLayer, to: path, duration: duration)
         }
 
-        let corePath = CGMutablePath()
-        corePath.move(to: CGPoint(x: 0, y: centerY))
-        corePath.addLine(to: CGPoint(x: bounds.maxX, y: centerY))
-        morph(energyLine, to: corePath, duration: duration)
-
-        let particlePaths = (0..<particleLayers.count).map { _ in CGMutablePath() }
-        for particle in 0..<22 {
-            let progress = (CGFloat(particle) * 0.6180339).truncatingRemainder(dividingBy: 1)
-            let envelope = max(0, sin(.pi * progress))
-            let spread = (0.8 + energy * 10.5) * envelope
-            let particlePhase = CGFloat(particle) * 1.73 + phase * 1.4
-            let point = CGPoint(
-                x: progress * bounds.width,
-                y: centerY + sin(particlePhase) * spread
-            )
-            let radius = 0.45 + CGFloat(particle % 3) * 0.22
-            particlePaths[particle % particlePaths.count].addEllipse(
-                in: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
-            )
-        }
-        for (index, particleLayer) in particleLayers.enumerated() {
-            morph(particleLayer, to: particlePaths[index], duration: duration)
-            particleLayer.opacity = Float(0.08 + energy * 0.46)
-        }
-
-        CATransaction.commit()
+        return path
     }
 }
+
 
 @available(iOS 26.0, *)
 final class NuvioSegmentedTabBarView: UIView {
@@ -357,6 +466,7 @@ final class NuvioSegmentedTabBarView: UIView {
     func setVoiceSearch(active: Bool, level: CGFloat, tint: UIColor) {
         voiceWaveform.audioLevel = level
         voiceWaveform.waveformTintColor = tint
+        voiceWaveform.setAnimationActive(active)
         guard active != isVoiceSearchActive else { return }
         isVoiceSearchActive = active
         if active {

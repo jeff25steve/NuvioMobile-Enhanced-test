@@ -1,5 +1,19 @@
 # Secure Voice Search Implementation Plan
 
+## Visual waveform refinement — 29 November 2026
+
+Implemented to match the two supplied visual references without changing waveform placement:
+- Keep a thin electric-blue centre filament and build four luminous, interwoven strands around it.
+- Blend Nuvio's selected accent with cyan, blue-violet and restrained magenta; add sparse micro-glints from the particle reference.
+- Scale the braid using the actual recogniser amplitude envelope with perceptual gain and smoothing, so pauses collapse toward the filament and quiet speech remains visible.
+- Android reuses Compose paths, advances a composition-scoped phase only while the voice surface exists, and draws the effect within the same 96 × 30 dp viewport.
+- iOS draws with Core Graphics and a 30 fps display link only while the voice surface is active and attached to a window. It smooths microphone levels with fast attack / slower release and stops the display link for inactive/off-window/Reduce Motion states.
+- Reduce Motion freezes procedural strand movement but preserves genuine amplitude feedback. No FFT/spectral claims are made because the current platform pipeline provides only a normalised amplitude level.
+- No Liquid Glass, navigation geometry, placement, navigation transitions, gestures or speech/privacy behaviour was changed.
+
+The primary design contract is recorded in `docs/superpowers/specs/2026-11-29-voice-search-waveform-visual-design.md`. No builds, tests, benchmarks, device checks or CI runs were started, per the existing validation boundary.
+
+
 ## UI/UX refinement pass — 29 November 2026
 
 A focused source review against Apple's current Motion HIG and WWDC26 Search / interface-layer guidance identified concrete polish opportunities:
