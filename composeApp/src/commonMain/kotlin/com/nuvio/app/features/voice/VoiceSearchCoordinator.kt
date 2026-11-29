@@ -42,6 +42,22 @@ enum class VoiceSearchPlatformError {
     Unknown,
 }
 
+enum class VoiceSearchStatusMessage {
+    NoMediaTypes,
+    NoConnectedMatch,
+    NoLocalMatch,
+    LocalCatalogueReadFailed,
+    NoCloseMatch,
+    PermissionDenied,
+    OnDeviceUnavailable,
+    LanguageUnavailable,
+    LanguageDownloadScheduled,
+    NoSpeech,
+    RecognizerBusy,
+    Interrupted,
+    Unknown,
+}
+
 enum class VoiceSearchStartBlockReason {
     Disabled,
     NoMediaTypes,
@@ -67,7 +83,7 @@ data class VoiceSearchCandidate(
 
 data class VoiceSearchUiState(
     val phase: VoiceSearchPhase = VoiceSearchPhase.Idle,
-    val statusMessage: String? = null,
+    val statusMessage: VoiceSearchStatusMessage? = null,
     val choices: List<VoiceSearchCandidate> = emptyList(),
 ) {
     val isListening: Boolean get() = phase == VoiceSearchPhase.Listening
@@ -76,7 +92,7 @@ data class VoiceSearchUiState(
     val isSurfaceActive: Boolean
         get() = phase !in setOf(VoiceSearchPhase.Idle, VoiceSearchPhase.Unavailable, VoiceSearchPhase.Error)
 
-    /** Block tab/back navigation only while microphone/session work is in progress. */
+    /** Keep navigation owned by Voice Search until the user cancels or chooses a result. */
     val blocksNavigation: Boolean
         get() = phase in setOf(
             VoiceSearchPhase.RequestingPermission,
@@ -85,6 +101,7 @@ data class VoiceSearchUiState(
             VoiceSearchPhase.ProcessingFinalResult,
             VoiceSearchPhase.SearchingLocal,
             VoiceSearchPhase.SearchingConnectedSources,
+            VoiceSearchPhase.ShowingChoices,
             VoiceSearchPhase.OpeningDetail,
         )
 }
@@ -163,7 +180,7 @@ object VoiceSearchCoordinator {
             VoiceSearchStartBlockReason.NoMediaTypes -> {
                 _uiState.value = VoiceSearchUiState(
                     phase = VoiceSearchPhase.Error,
-                    statusMessage = "Turn on Movies or TV shows in Voice search settings.",
+                    statusMessage = VoiceSearchStatusMessage.NoMediaTypes,
                 )
                 return
             }
@@ -290,9 +307,9 @@ object VoiceSearchCoordinator {
                             _uiState.value = VoiceSearchUiState(
                                 phase = VoiceSearchPhase.Error,
                                 statusMessage = if (settings.canUseConnectedSources) {
-                                    "No connected source returned a close match. Try Search instead."
+                                    VoiceSearchStatusMessage.NoConnectedMatch
                                 } else {
-                                    "No close match in your local catalogue. You can enable connected-source search in settings or use Search."
+                                    VoiceSearchStatusMessage.NoLocalMatch
                                 },
                             )
                             finishSession(sessionId, preserveUiState = true)
@@ -305,7 +322,7 @@ object VoiceSearchCoordinator {
                 if (isCurrent(sessionId)) {
                     _uiState.value = VoiceSearchUiState(
                         phase = VoiceSearchPhase.Error,
-                        statusMessage = "Voice search couldn't read your local catalogue. Try Search instead.",
+                        statusMessage = VoiceSearchStatusMessage.LocalCatalogueReadFailed,
                     )
                     finishSession(sessionId, preserveUiState = true)
                 }
@@ -339,7 +356,7 @@ object VoiceSearchCoordinator {
         if (choices.isEmpty()) {
             _uiState.value = VoiceSearchUiState(
                 phase = VoiceSearchPhase.Error,
-                statusMessage = "No close match was found. Try Search instead.",
+                statusMessage = VoiceSearchStatusMessage.NoCloseMatch,
             )
             finishSession(sessionId, preserveUiState = true)
             return
@@ -372,22 +389,14 @@ object VoiceSearchCoordinator {
     fun receivePlatformError(sessionId: Long, error: VoiceSearchPlatformError) {
         if (!isCurrent(sessionId)) return
         val message = when (error) {
-            VoiceSearchPlatformError.PermissionDenied ->
-                "Microphone access is off. Allow it in app permissions to use Voice search."
-            VoiceSearchPlatformError.OnDeviceUnavailable ->
-                "On-device speech recognition isn't available on this device. No online fallback was used."
-            VoiceSearchPlatformError.LanguageUnavailable ->
-                "The offline speech language pack isn't available. Install it in device language settings."
-            VoiceSearchPlatformError.LanguageDownloadScheduled ->
-                "The offline speech language pack download has been scheduled. Try Voice search again after it finishes."
-            VoiceSearchPlatformError.NoSpeech ->
-                "No title was heard. Press and hold Search to try again."
-            VoiceSearchPlatformError.RecognizerBusy ->
-                "Offline speech recognition is busy. Try again in a moment."
-            VoiceSearchPlatformError.Interrupted ->
-                "Voice search was interrupted. Press and hold Search to try again."
-            VoiceSearchPlatformError.Unknown ->
-                "Offline speech recognition is unavailable. No online fallback was used."
+            VoiceSearchPlatformError.PermissionDenied -> VoiceSearchStatusMessage.PermissionDenied
+            VoiceSearchPlatformError.OnDeviceUnavailable -> VoiceSearchStatusMessage.OnDeviceUnavailable
+            VoiceSearchPlatformError.LanguageUnavailable -> VoiceSearchStatusMessage.LanguageUnavailable
+            VoiceSearchPlatformError.LanguageDownloadScheduled -> VoiceSearchStatusMessage.LanguageDownloadScheduled
+            VoiceSearchPlatformError.NoSpeech -> VoiceSearchStatusMessage.NoSpeech
+            VoiceSearchPlatformError.RecognizerBusy -> VoiceSearchStatusMessage.RecognizerBusy
+            VoiceSearchPlatformError.Interrupted -> VoiceSearchStatusMessage.Interrupted
+            VoiceSearchPlatformError.Unknown -> VoiceSearchStatusMessage.Unknown
         }
         _audioLevel.value = 0f
         _uiState.value = VoiceSearchUiState(
