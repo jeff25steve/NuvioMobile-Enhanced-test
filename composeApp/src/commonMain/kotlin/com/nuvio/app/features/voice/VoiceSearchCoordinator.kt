@@ -327,7 +327,6 @@ object VoiceSearchCoordinator {
         }
         _uiState.value = VoiceSearchUiState(
             phase = VoiceSearchPhase.ShowingChoices,
-            statusMessage = "Choose the title you meant.",
             choices = choices,
         )
     }
