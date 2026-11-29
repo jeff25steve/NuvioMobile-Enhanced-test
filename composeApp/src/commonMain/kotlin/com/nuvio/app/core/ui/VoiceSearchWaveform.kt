@@ -5,7 +5,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -168,7 +167,7 @@ internal fun VoiceSearchWaveform(
 
     Box(
         modifier = modifier
-            .width(96.dp)
+            .fillMaxWidth()
             .height(30.dp)
             .then(
                 if (onCancel != null) {
@@ -186,7 +185,8 @@ internal fun VoiceSearchWaveform(
     ) {
         Canvas(
             Modifier.fillMaxSize().graphicsLayer {
-                scaleX = presentation.scale
+                // Keep the beam full-width in both navigation states; only its
+                // vertical envelope and geometry density contract in compact mode.
                 scaleY = presentation.scale
             },
         ) {
