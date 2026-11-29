@@ -5,6 +5,7 @@ import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.downloads.DownloadsStorage
 import com.nuvio.app.features.downloads.OfflineMetadataRepository
 import com.nuvio.app.features.downloads.toMetaDetails
+import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.features.home.HomeSnapshotStore
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.library.LibraryItem
@@ -70,7 +71,7 @@ internal object LocalVoiceTitleIndex {
             it.profileIndex == profileIndex
         }
         val profileIdentity = buildString {
-            append(profile?.userId.orEmpty())
+            append(profile?.userId ?: AuthRepository.state.value.userId.orEmpty())
             append('|')
             append(profile?.id.orEmpty())
             append('|')
