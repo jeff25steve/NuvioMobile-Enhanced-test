@@ -73,6 +73,7 @@ import com.nuvio.app.core.ui.jelly.drawJellyPill
 import com.nuvio.app.core.ui.jelly.jellyPillPath
 import kotlin.math.abs
 import kotlin.math.max
+import kotlinx.coroutines.withTimeoutOrNull
 import org.jetbrains.compose.resources.DrawableResource
 
 internal class FloatingNavigationItem(
@@ -653,9 +654,41 @@ internal suspend fun PointerInputScope.detectJellyTabGestures(
         motion.begin(down.position.x / density, down.position.y / density)
         var claimed = false
         var finished = false
+        var longPressDeadlineReached = false
+        var lastUptimeMillis = down.uptimeMillis
         try {
             while (true) {
-                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val remainingLongPressMillis =
+                    (viewConfiguration.longPressTimeoutMillis - (lastUptimeMillis - down.uptimeMillis))
+                        .coerceAtLeast(0L)
+                val event = if (!claimed && !longPressDeadlineReached) {
+                    withTimeoutOrNull(remainingLongPressMillis) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                    }
+                } else {
+                    awaitPointerEvent(PointerEventPass.Initial)
+                }
+
+                if (event == null) {
+                    longPressDeadlineReached = true
+                    val visualIndex = motion.hitTestIndex(down.position.x / density)
+                    val items = currentItems()
+                    val logicalIndex = logicalNavIndex(visualIndex, items.size, isRtl())
+                    val item = items.getOrNull(logicalIndex)
+                    if (!claimed && item?.onLongClick != null) {
+                        val selectedIndex = items.indexOfFirst { it.selected }
+                        motion.cancel(visualNavIndex(selectedIndex, items.size, isRtl()))
+                        // Match the upward Jelly spring bounce used by navigation-bar settings.
+                        motion.bounce(-1f)
+                        finished = true
+                        down.consume()
+                        item.onLongClick.invoke()
+                        break
+                    }
+                    // Items without a long-press action retain their normal tap behavior.
+                    continue
+                }
+
                 if (motion.hasHandledLongPress()) {
                     motion.clearHandledLongPress()
                     event.changes.forEach { change -> if (change.pressed) change.consume() }
@@ -667,30 +700,10 @@ internal suspend fun PointerInputScope.detectJellyTabGestures(
                     break
                 }
                 val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                lastUptimeMillis = change.uptimeMillis
                 if (event.changes.count { it.pressed } > 1) break
                 val delta = change.position - down.position
                 if (max(abs(delta.x), abs(delta.y)) > viewConfiguration.touchSlop) claimed = true
-
-                val longPressElapsed = change.uptimeMillis - down.uptimeMillis
-                if (!claimed && change.pressed &&
-                    longPressElapsed >= viewConfiguration.longPressTimeoutMillis
-                ) {
-                    val items = currentItems()
-                    val visualIndex = motion.hitTestIndex(down.position.x / density)
-                    val logicalIndex = logicalNavIndex(visualIndex, items.size, isRtl())
-                    val item = items.getOrNull(logicalIndex)
-                    if (item?.onLongClick != null) {
-                        val selectedIndex = items.indexOfFirst { it.selected }
-                        motion.cancel(visualNavIndex(selectedIndex, items.size, isRtl()))
-                        // Match the upward Jelly spring bounce used by navigation-bar settings.
-                        motion.bounce(-1f)
-                        finished = true
-                        event.changes.forEach { pointer -> if (pointer.pressed) pointer.consume() }
-                        item.onLongClick.invoke()
-                        break
-                    }
-                }
-
                 if (claimed) change.consume()
                 awaitPointerEvent(PointerEventPass.Main)
                 if (!motion.dragging) {
