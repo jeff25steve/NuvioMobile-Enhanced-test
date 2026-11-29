@@ -76,6 +76,7 @@ suspend fun fetchCatalogPage(
     skip: Int? = null,
     maxItems: Int? = null,
     forceRefresh: Boolean = false,
+    shareInFlightRequest: Boolean = true,
 ): CatalogPage {
     val url = buildCatalogUrl(
         manifestUrl = manifestUrl,
@@ -85,10 +86,13 @@ suspend fun fetchCatalogPage(
         search = search,
         skip = skip,
     )
-    val payload = deduplicatedHttpGetText(
-        url = url,
-        forceRefresh = forceRefresh,
-    )
+    // Voice-search fallback opts out of detached shared in-flight work so cancellation
+    // (including the overall search timeout) reaches the underlying Ktor request.
+    val payload = if (shareInFlightRequest) {
+        deduplicatedHttpGetText(url = url, forceRefresh = forceRefresh)
+    } else {
+        fetchAddonResponseText(url = url, forceRefresh = forceRefresh)
+    }
     val parsed = HomeCatalogParser.parseCatalogResponse(
         payload = payload,
         maxItems = maxItems,
