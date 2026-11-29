@@ -7,6 +7,8 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 
 private const val MAX_STORED_VIDEOS = 2_000
 private const val MAX_STORED_CAST = 50
@@ -137,13 +139,14 @@ internal data class OfflineVoiceSearchMetadataSnapshot(
 
 internal object OfflineMetadataRepository {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val lock = SynchronizedObject()
     private val store = OfflineMetadataStore()
     private var downloads: List<DownloadItem> = emptyList()
     private var loaded = false
     private var voiceSearchRevision = 0L
     private var voiceSearchFingerprint: Int? = null
 
-    fun ensureLoaded() {
+    private fun ensureLoadedLocked() {
         if (loaded) return
         loaded = true
         store.replaceAll(runCatching {
@@ -151,64 +154,74 @@ internal object OfflineMetadataRepository {
                 json.decodeFromString<Map<String, StoredOfflineMeta>>(it)
             }.orEmpty()
         }.getOrDefault(emptyMap()))
-        updateVoiceSearchFingerprint()
+        updateVoiceSearchFingerprintLocked()
     }
 
-    fun reload() {
+    fun ensureLoaded() = synchronized(lock) {
+        ensureLoadedLocked()
+    }
+
+    fun reload() = synchronized(lock) {
         loaded = false
-        ensureLoaded()
+        ensureLoadedLocked()
     }
 
-    fun clear() {
+    fun clear() = synchronized(lock) {
         store.clear()
         downloads = emptyList()
         loaded = true
-        updateVoiceSearchFingerprint()
+        updateVoiceSearchFingerprintLocked()
     }
 
     /**
      * Read-only local title metadata for voice search. This loads only the persisted offline
      * metadata file; it never initializes DownloadsRepository or starts/resumes a transfer.
      */
-    fun voiceSearchSnapshot(): OfflineVoiceSearchMetadataSnapshot {
-        ensureLoaded()
-        return OfflineVoiceSearchMetadataSnapshot(
+    fun voiceSearchSnapshot(): OfflineVoiceSearchMetadataSnapshot = synchronized(lock) {
+        ensureLoadedLocked()
+        OfflineVoiceSearchMetadataSnapshot(
             revision = voiceSearchRevision,
             items = store.snapshot().values.toList(),
         )
     }
 
-    private fun updateVoiceSearchFingerprint() {
+    private fun updateVoiceSearchFingerprintLocked() {
         val fingerprint = store.snapshot().hashCode()
         val previous = voiceSearchFingerprint
-        if (previous != null && previous != fingerprint) {
-            voiceSearchRevision += 1L
-        }
+        if (previous != null && previous != fingerprint) voiceSearchRevision += 1L
         voiceSearchFingerprint = fingerprint
     }
 
-    operator fun get(showId: String): StoredOfflineMeta? {
-        ensureLoaded()
-        return store[showId]
+    operator fun get(showId: String): StoredOfflineMeta? = synchronized(lock) {
+        ensureLoadedLocked()
+        store[showId]
     }
 
-    fun getSavedMetaDetails(showId: String): MetaDetails? {
+    fun getSavedMetaDetails(showId: String): MetaDetails? = synchronized(lock) {
+        ensureLoadedLocked()
         val showItems = downloads.filter { it.parentMetaId == showId }
-        return get(showId)?.toMetaDetails(showItems)
+        store[showId]?.toMetaDetails(showItems)
             ?: showItems.takeIf { it.isNotEmpty() }?.toOfflineMetaDetails(showId)
     }
 
-    fun setDownloads(items: List<DownloadItem>) { downloads = items }
-
-    fun onMetaLoaded(meta: MetaDetails) {
-        if (downloads.none { it.parentMetaId == meta.id } && get(meta.id) == null) return
-        merge(meta)
+    fun setDownloads(items: List<DownloadItem>) = synchronized(lock) {
+        downloads = items
     }
 
-    fun merge(meta: MetaDetails): Boolean {
-        ensureLoaded()
+    fun onMetaLoaded(meta: MetaDetails) = synchronized(lock) {
+        ensureLoadedLocked()
+        if (downloads.none { it.parentMetaId == meta.id } && store[meta.id] == null) return@synchronized
+        mergeLocked(meta)
+    }
+
+    fun merge(meta: MetaDetails): Boolean = synchronized(lock) {
+        ensureLoadedLocked()
+        mergeLocked(meta)
+    }
+
+    private fun mergeLocked(meta: MetaDetails): Boolean {
         if (!store.merge(meta)) return false
-        persist()
+        persistLocked()
         return true
     }
 
@@ -220,32 +233,33 @@ internal object OfflineMetadataRepository {
         poster: String?,
         background: String?,
         episode: StoredDownloadedVideoMeta?,
-    ) {
-        ensureLoaded()
+    ) = synchronized(lock) {
+        ensureLoadedLocked()
         val before = store.snapshot()
         store.recordBasic(showId, type, title, logo, poster, background, episode)
-        if (store.snapshot() != before) persist()
+        if (store.snapshot() != before) persistLocked()
     }
 
-    fun remove(showId: String) {
-        ensureLoaded()
-        val before = store[showId] ?: return
+    fun remove(showId: String) = synchronized(lock) {
+        ensureLoadedLocked()
+        if (store[showId] == null) return@synchronized
         store.remove(showId)
-        persist()
+        persistLocked()
     }
 
-    fun migrateLegacy(metadata: Map<String, StoredOfflineMeta>) {
-        ensureLoaded()
-        if (metadata.isEmpty()) return
-        val merged = store.snapshot() + metadata.filterKeys { it !in store.snapshot() }
-        if (merged != store.snapshot()) {
+    fun migrateLegacy(metadata: Map<String, StoredOfflineMeta>) = synchronized(lock) {
+        ensureLoadedLocked()
+        if (metadata.isEmpty()) return@synchronized
+        val current = store.snapshot()
+        val merged = current + metadata.filterKeys { it !in current }
+        if (merged != current) {
             store.replaceAll(merged)
-            persist()
+            persistLocked()
         }
     }
 
-    private fun persist() {
-        updateVoiceSearchFingerprint()
+    private fun persistLocked() {
+        updateVoiceSearchFingerprintLocked()
         DownloadsStorage.saveOfflineMetadataPayload(json.encodeToString(store.snapshot()))
     }
 }
