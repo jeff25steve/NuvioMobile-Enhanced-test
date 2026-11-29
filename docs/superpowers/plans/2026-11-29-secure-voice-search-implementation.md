@@ -47,7 +47,6 @@
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/ThemeSettingsStorage.kt`
 - Modify: `composeApp/src/androidMain/kotlin/com/nuvio/app/features/settings/ThemeSettingsStorage.android.kt`
 - Modify: `composeApp/src/iosMain/kotlin/com/nuvio/app/features/settings/ThemeSettingsStorage.ios.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/ThemeSettingsStorage.kt` actual/expect declarations as currently organised.
 - Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/features/voice/VoiceSearchCoordinatorTest.kt`
 - Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/features/settings/VoiceSearchSettingsRepositoryTest.kt`
 
@@ -57,7 +56,7 @@
 - Produces `VoiceSearchUiState(phase: VoiceSearchPhase, statusMessage: String?, choices: List<VoiceSearchCandidate>)`.
 - Exposes `VoiceSearchCoordinator.uiState: StateFlow<VoiceSearchUiState>`, a separate `audioLevel: StateFlow<Float>`, and `results: Flow<VoiceSearchCandidate>`.
 - Exposes session-scoped callbacks `receivePlatformLevel(sessionId: Long, level: Float)`, `receivePlatformTranscript(sessionId: Long, spokenTitle: String)`, `receivePlatformError(sessionId: Long, error: VoiceSearchPlatformError)`, and `receivePlatformEnded(sessionId: Long)`.
-- Changes the platform contract to `PlatformVoiceSearch.start(sessionId: Long)` and `PlatformVoiceSearch.stop(sessionId: Long)`; a callback from any non-current session is ignored.
+- Changes the platform contract to `PlatformVoiceSearch.start(sessionId: Long)`, `PlatformVoiceSearch.stop(sessionId: Long)`, and `PlatformVoiceSearch.setVoiceSurfaceVisible(sessionId: Long, visible: Boolean)`. Android's Compose surface reads the common phase; the iOS implementation bridges visibility to its SwiftUI host. A callback from any non-current session is ignored.
 - Extends `VoiceSearchSettingsState` with `connectedSourcesEnabled: Boolean = false` and `connectedSourcesDisclosureAcknowledged: Boolean = false`. Keep the existing `enabled = false`, `moviesEnabled = true`, and `tvShowsEnabled = true` defaults.
 
 - [ ] **Step 1: Write state-machine and settings tests first.** Cover: Voice Search disabled prevents platform start; both media filters disabled prevents start; session IDs reject old transcript/error/level callbacks; cancel clears choices and level; profile switch resets the active session; connected-source and disclosure settings default to false and remain profile-scoped.
@@ -78,7 +77,7 @@
 - Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/features/voice/LocalVoiceTitleIndexTest.kt`
 
 **Interfaces:**
-- Exposes `LocalVoiceTitleIndex.candidates(profileKey: String): List<LocalTitleCandidate>` as the cached, active-profile read path; the method must not call `ensureLoaded()`, `refresh()`, or any network-backed repository method.
+- Keeps the existing `LocalVoiceTitleIndex.readCandidates(): List<LocalTitleCandidate>` call shape as the cached active-profile read path; it must not call `ensureLoaded()`, `refresh()`, or any network-backed repository method.
 - Exposes source revisions for the Home snapshot, Library title metadata, and Downloads title metadata. Home uses its persisted `savedAtMillis`; Library reuses its local content revision; Downloads adds a monotonic title-metadata revision that does not change for byte-progress-only updates.
 - Keeps `LocalTitleMatcher.match(spokenTitle, candidates, includeMovies, includeTvShows)` deterministic and independent of provider/network code.
 
@@ -153,13 +152,13 @@
 **Interfaces:**
 - `FloatingNavigationBar` continues to receive the existing `glassStyle`, `liquidGlassBarEffects`, `liquidGlassSelectionEffects`, `backdrop`, tint/colour, and layout inputs unchanged while voice mode is active.
 - The waveform consumes the separate audio-level state at its own drawing boundary; it must not cause recomposition of the entire tabs/navigation host for each RMS update.
-- The iOS native glass view remains the existing `glassView`; voice mode changes only its child presentation and does not replace/reconfigure its material.
+- The iOS native glass view remains the existing `glassView`; voice mode changes only its child presentation and does not replace/reconfigure its material. The SwiftUI host uses a bridged voice-surface-visible state (not microphone `isListening` alone) so the pill stays transformed during local matching, connected fallback, and the result chooser.
 
 - [ ] **Step 1: Add UI tests for the transition.** Assert normal tap still opens typed Search; long-press enters listening once; tab icons and selected lens disappear; waveform is centred; cancellation restores tabs/lens; the outer pill keeps its same bounds; and custom glass settings remain unchanged before/during/after.
 - [ ] **Step 2: Coordinate the Compose transition.** Use one transition state for tab foreground, selected lens, and waveform. Reuse the existing JellyMotion bounce for the voice-state change. Keep the outer glass container, backdrop, corner radius, material, user effects, placement, and content insets unchanged. Do not capture/render a hidden selection lens while voice mode is active.
 - [ ] **Step 3: Isolate audio-rate updates.** Keep amplitude out of the parent `VoiceSearchUiState`; smooth/clamp it in the waveform child and defer fast-changing reads into Canvas/draw phase. Avoid per-callback allocations and unbounded recomposition. Keep the waveform bounded and restrained during silence.
 - [ ] **Step 4: Make waveform contrast/accessibility adaptive.** Use the app's active navigation foreground/theme tokens rather than fixed white; provide a state-sensitive listening description and keep decorative bars out of traversal. In Reduce Motion mode remove elastic bounce and idle animation while retaining a clear static listening indicator.
-- [ ] **Step 5: Correct the native iOS geometry.** In `NuvioSegmentedTabBar.setVoiceSearch`, do not switch the bar to the fixed 160-point `voiceWidth` or collapsed height. Preserve the currently laid-out bounds/constraints and existing `glassView`; animate only tab/lens foreground out and waveform in within the same surface. Keep the existing UIKit spring interaction interruptible and honour `UIAccessibility.isReduceMotionEnabled`.
+- [ ] **Step 5: Correct the native iOS geometry and phase bridge.** In `NuvioSegmentedTabBar.setVoiceSearch`, do not switch the bar to the fixed 160-point `voiceWidth` or collapsed height. Preserve the currently laid-out bounds/constraints and existing `glassView`; animate only tab/lens foreground out and waveform in within the same surface. Bridge the common presentation-active state to `NuvioGlassTabBar` so the glass remains transformed during matching/fallback/choices after microphone capture ends. Keep the existing UIKit spring interaction interruptible, align long-press timing with the approximately 450 ms design target, and honour `UIAccessibility.isReduceMotionEnabled`.
 - [ ] **Step 6: Verify settings passthrough.** Confirm every user-configured glass/material value continues to reach the existing surface and that changing a glass preference during listening updates that same surface without stopping recognition or recreating the voice session.
 - [ ] **Step 7: Commit the transition and add a manual device-check list.**
 
