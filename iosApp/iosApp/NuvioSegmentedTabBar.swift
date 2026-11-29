@@ -79,6 +79,7 @@ struct NuvioSegmentedTabBar: UIViewRepresentable {
  
 @available(iOS 26.0, *)
 final class NuvioVoiceSearchWaveformView: UIView {
+    private static let barProfile: [CGFloat] = [0.32, 0.56, 0.78, 1.0, 0.78, 0.56, 0.32]
     private let bars: [CALayer] = (0..<7).map { _ in CALayer() }
 
     var waveformTintColor: UIColor = .label {
@@ -99,7 +100,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
         isOpaque = false
         isAccessibilityElement = true
         accessibilityLabel = "Voice search active. Say a movie or TV show title."
-        accessibilityHint = "Swipe from the left edge to cancel voice search."
+        accessibilityHint = "Tap the navigation bar or choose Cancel voice search to stop listening."
         bars.forEach { bar in layer.addSublayer(bar) }
         updateBarTint()
     }
@@ -120,7 +121,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
         let barWidth: CGFloat = 5 * scale
         let totalWidth = barWidth * CGFloat(bars.count) + spacing * CGFloat(bars.count - 1)
         let startX = (bounds.width - totalWidth) / 2
-        let pattern: [CGFloat] = [0.32, 0.56, 0.78, 1.0, 0.78, 0.56, 0.32]
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
         CATransaction.begin()
         CATransaction.setAnimationDuration(reduceMotion ? 0 : 0.09)
@@ -130,7 +130,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
             if reduceMotion {
                 height = bounds.height * 0.42
             } else {
-                let response = min(1, max(0, audioLevel * (0.55 + pattern[index] * 0.45)))
+                let response = min(1, max(0, audioLevel * (0.55 + Self.barProfile[index] * 0.45)))
                 height = bounds.height * (0.12 + response * 0.78)
             }
             let x = startX + CGFloat(index) * (barWidth + spacing)
@@ -170,7 +170,9 @@ final class NuvioSegmentedTabBarView: UIView {
     private var heightConstraint: NSLayoutConstraint!
     private var controlWidthConstraint: NSLayoutConstraint!
     private var controlHeightConstraint: NSLayoutConstraint!
+    private var voiceWaveformWidthConstraint: NSLayoutConstraint!
     private lazy var collapsedTap = UITapGestureRecognizer(target: self, action: #selector(handleCollapsedTap))
+    private lazy var voiceSearchTap = UITapGestureRecognizer(target: self, action: #selector(handleVoiceSearchTap))
     private lazy var collapsedLongPress: UILongPressGestureRecognizer = {
         let recognizer = UILongPressGestureRecognizer(target: self, action: #selector(handleCollapsedLongPress(_:)))
         recognizer.minimumPressDuration = 0.45
@@ -203,6 +205,7 @@ final class NuvioSegmentedTabBarView: UIView {
         heightConstraint = glassView.heightAnchor.constraint(equalToConstant: NuvioSegmentedTabBar.barHeight)
         controlWidthConstraint = segmentedControl.widthAnchor.constraint(equalToConstant: 296)
         controlHeightConstraint = segmentedControl.heightAnchor.constraint(equalToConstant: NuvioSegmentedTabBar.barHeight - 5)
+        voiceWaveformWidthConstraint = voiceWaveform.widthAnchor.constraint(equalToConstant: 104)
 
         let padding: CGFloat = 2
         NSLayoutConstraint.activate([
@@ -220,14 +223,16 @@ final class NuvioSegmentedTabBarView: UIView {
             collapsedIcon.heightAnchor.constraint(equalToConstant: 24),
             voiceWaveform.centerXAnchor.constraint(equalTo: glassView.contentView.centerXAnchor),
             voiceWaveform.centerYAnchor.constraint(equalTo: glassView.contentView.centerYAnchor),
-            voiceWaveform.widthAnchor.constraint(equalToConstant: 104),
+            voiceWaveformWidthConstraint,
             voiceWaveform.heightAnchor.constraint(equalToConstant: 28),
         ])
 
         glassView.addGestureRecognizer(collapsedTap)
         glassView.addGestureRecognizer(collapsedLongPress)
+        glassView.addGestureRecognizer(voiceSearchTap)
         collapsedTap.isEnabled = false
         collapsedLongPress.isEnabled = false
+        voiceSearchTap.isEnabled = false
     }
 
     @available(*, unavailable)
@@ -270,10 +275,12 @@ final class NuvioSegmentedTabBarView: UIView {
             UIAccessibility.post(notification: .announcement, argument: "Voice search active.")
         } else {
             voiceWaveform.accessibilityCustomActions = nil
-            UIAccessibility.post(notification: .layoutChanged, argument: segmentedControl)
         }
         guard hasLaidOut, window != nil else {
             applyState()
+            if !active {
+                UIAccessibility.post(notification: .layoutChanged, argument: segmentedControl)
+            }
             return
         }
         if UIAccessibility.isReduceMotionEnabled {
@@ -281,18 +288,25 @@ final class NuvioSegmentedTabBarView: UIView {
                 self.applyState()
                 self.layoutIfNeeded()
             }
+            if !active {
+                UIAccessibility.post(notification: .layoutChanged, argument: segmentedControl)
+            }
             return
         }
         UIView.animate(
-            withDuration: 0.48,
+            withDuration: 0.22,
             delay: 0,
-            usingSpringWithDamping: 0.82,
-            initialSpringVelocity: 0,
-            options: [.beginFromCurrentState, .allowUserInteraction]
-        ) {
-            self.applyState()
-            self.layoutIfNeeded()
-        }
+            options: [.beginFromCurrentState, .allowUserInteraction, .curveEaseInOut],
+            animations: {
+                self.applyState()
+                self.layoutIfNeeded()
+            },
+            completion: { _ in
+                if !active {
+                    UIAccessibility.post(notification: .layoutChanged, argument: self.segmentedControl)
+                }
+            }
+        )
     }
 
     func setExpanded(_ expanded: Bool) {
@@ -325,6 +339,9 @@ final class NuvioSegmentedTabBarView: UIView {
         heightConstraint.constant = isExpanded ? barHeight : collapsedSize.height
         controlWidthConstraint.constant = expanded.width - 4
         controlHeightConstraint.constant = barHeight - 5
+        let currentSurfaceWidth = isExpanded ? expanded.width : collapsedSize.width
+        voiceWaveformWidthConstraint.constant = min(104, max(36, currentSurfaceWidth - 12))
+        voiceSearchTap.isEnabled = isVoiceSearchActive
         segmentedControl.alpha = isVoiceSearchActive ? 0 : (isExpanded ? 1 : 0)
         collapsedIcon.alpha = isVoiceSearchActive ? 0 : (isExpanded ? 0 : 1)
         voiceWaveform.alpha = isVoiceSearchActive ? 1 : 0
@@ -353,6 +370,11 @@ final class NuvioSegmentedTabBarView: UIView {
     @objc private func cancelVoiceSearchFromAccessibility() -> Bool {
         VoiceSearchCoordinator.shared.cancel()
         return true
+    }
+
+    @objc private func handleVoiceSearchTap() {
+        guard isVoiceSearchActive else { return }
+        VoiceSearchCoordinator.shared.cancel()
     }
 
     @objc private func handleCollapsedTap() {

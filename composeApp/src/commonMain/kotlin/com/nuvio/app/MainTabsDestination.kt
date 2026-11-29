@@ -72,6 +72,15 @@ import nuvio.composeapp.generated.resources.sidebar_library
 import nuvio.composeapp.generated.resources.sidebar_search
 import nuvio.composeapp.generated.resources.voice_search_choose_title
 import nuvio.composeapp.generated.resources.voice_search_cancel
+import nuvio.composeapp.generated.resources.voice_search_accessibility_requesting_permission
+import nuvio.composeapp.generated.resources.voice_search_accessibility_preparing
+import nuvio.composeapp.generated.resources.voice_search_accessibility_listening
+import nuvio.composeapp.generated.resources.voice_search_accessibility_processing
+import nuvio.composeapp.generated.resources.voice_search_accessibility_searching_local
+import nuvio.composeapp.generated.resources.voice_search_accessibility_searching_connected
+import nuvio.composeapp.generated.resources.voice_search_accessibility_showing_choices
+import nuvio.composeapp.generated.resources.voice_search_accessibility_opening_detail
+import nuvio.composeapp.generated.resources.voice_search_accessibility_idle
 import org.jetbrains.compose.resources.stringResource
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.runtime.SideEffect
@@ -103,6 +112,25 @@ internal fun MainTabsDestination(
     val voiceSearchSettings by VoiceSearchSettingsRepository.state.collectAsStateWithLifecycle()
     val voiceSearchUiState by VoiceSearchCoordinator.uiState.collectAsStateWithLifecycle()
     val voiceSearchLevel = VoiceSearchCoordinator.audioLevel
+    val voiceSearchAccessibilityDescription = when (voiceSearchUiState.phase) {
+        com.nuvio.app.features.voice.VoiceSearchPhase.RequestingPermission ->
+            stringResource(Res.string.voice_search_accessibility_requesting_permission)
+        com.nuvio.app.features.voice.VoiceSearchPhase.PreparingOnDeviceRecognizer ->
+            stringResource(Res.string.voice_search_accessibility_preparing)
+        com.nuvio.app.features.voice.VoiceSearchPhase.Listening ->
+            stringResource(Res.string.voice_search_accessibility_listening)
+        com.nuvio.app.features.voice.VoiceSearchPhase.ProcessingFinalResult ->
+            stringResource(Res.string.voice_search_accessibility_processing)
+        com.nuvio.app.features.voice.VoiceSearchPhase.SearchingLocal ->
+            stringResource(Res.string.voice_search_accessibility_searching_local)
+        com.nuvio.app.features.voice.VoiceSearchPhase.SearchingConnectedSources ->
+            stringResource(Res.string.voice_search_accessibility_searching_connected)
+        com.nuvio.app.features.voice.VoiceSearchPhase.ShowingChoices ->
+            stringResource(Res.string.voice_search_accessibility_showing_choices)
+        com.nuvio.app.features.voice.VoiceSearchPhase.OpeningDetail ->
+            stringResource(Res.string.voice_search_accessibility_opening_detail)
+        else -> stringResource(Res.string.voice_search_accessibility_idle)
+    }
     val currentOnVoiceSearchResult by rememberUpdatedState(onVoiceSearchResult)
     LaunchedEffect(Unit) {
         VoiceSearchCoordinator.results.collect { result ->
@@ -302,6 +330,7 @@ internal fun MainTabsDestination(
                         voiceSearchActive = voiceSearchUiState.isSurfaceActive,
                         voiceSearchLevel = voiceSearchLevel,
                         onVoiceSearchCancel = VoiceSearchCoordinator::cancel,
+                        voiceSearchAccessibilityDescription = voiceSearchAccessibilityDescription,
                     )
                 }
             }
@@ -327,6 +356,7 @@ private fun MainFloatingNavigationBar(
     voiceSearchActive: Boolean = false,
     voiceSearchLevel: StateFlow<Float>,
     onVoiceSearchCancel: (() -> Unit)? = null,
+    voiceSearchAccessibilityDescription: String = "Voice search active. Say a movie or TV show title.",
 ) {
     val liquidGlassBarEffects by ThemeSettingsRepository.navBarLiquidGlassBarEffects.collectAsStateWithLifecycle()
     val liquidGlassSelectionEffects by ThemeSettingsRepository.navBarLiquidGlassSelectionEffects.collectAsStateWithLifecycle()
@@ -346,6 +376,7 @@ private fun MainFloatingNavigationBar(
         voiceSearchActive = voiceSearchActive,
         voiceSearchLevel = voiceSearchLevel,
         onVoiceSearchCancel = onVoiceSearchCancel,
+        voiceSearchAccessibilityDescription = voiceSearchAccessibilityDescription,
     )
 }
 

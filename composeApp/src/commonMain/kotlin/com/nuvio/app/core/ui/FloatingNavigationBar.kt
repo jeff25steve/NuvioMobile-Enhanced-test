@@ -4,6 +4,7 @@ import com.kyant.backdrop.Backdrop
 import com.kyant.backdrop.backdrops.layerBackdrop
 import com.kyant.backdrop.backdrops.rememberCombinedBackdrop
 import com.kyant.backdrop.backdrops.rememberLayerBackdrop
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -128,6 +129,7 @@ internal fun FloatingNavigationBar(
     voiceSearchActive: Boolean = false,
     voiceSearchLevel: StateFlow<Float> = idleVoiceSearchLevel,
     onVoiceSearchCancel: (() -> Unit)? = null,
+    voiceSearchAccessibilityDescription: String = "Voice search active. Say a movie or TV show title.",
 ) {
     if (items.isEmpty()) return
     val showGlow = !floatingNavigationGlowSupported || glowEnabled
@@ -352,7 +354,15 @@ internal fun FloatingNavigationBar(
                                     }
                                 }
                             }
-                            if (!voiceSearchActive) {
+                            Crossfade(
+                                targetState = voiceSearchActive,
+                                animationSpec = tween(
+                                    durationMillis = if (systemReduceMotionEnabled) 0 else 170,
+                                    easing = NuvioTokens.Motion.standard,
+                                ),
+                                label = "voice_search_foreground",
+                            ) { showVoiceSearch ->
+                            if (!showVoiceSearch) {
                                 Box(
                                 Modifier.matchParentSize().drawWithContent {
                                     if (selectedIndex >= 0) {
@@ -574,13 +584,16 @@ internal fun FloatingNavigationBar(
                             Modifier.matchParentSize(),
                             inlineLabels = inlineLabels,
                             defaultIconColorOverride = defaultIconColorOverride,
+                            enabled = !voiceSearchActive,
                         )
                             } else {
                                 VoiceSearchWaveform(
                                     level = voiceSearchLevel,
                                     onCancel = onVoiceSearchCancel,
+                                    accessibilityDescription = voiceSearchAccessibilityDescription,
                                     modifier = Modifier.align(Alignment.Center),
                                 )
+                            }
                             }
                         }
                     }

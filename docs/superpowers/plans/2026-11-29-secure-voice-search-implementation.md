@@ -1,5 +1,20 @@
 # Secure Voice Search Implementation Plan
 
+## UI/UX refinement pass — 29 November 2026
+
+A focused source review against Apple's current Motion HIG and WWDC26 Search / interface-layer guidance identified concrete polish opportunities:
+
+- Android's waveform uses a file-level immutable bar profile instead of allocating a new array during Canvas drawing.
+- The visible Android waveform remains 96 × 30 dp, with a 104 × 48 dp interactive touch target. Its tint follows the selected Search accent.
+- Android now crossfades only the navigation foreground over 170 ms. The existing Liquid Glass surface, backdrop, dimensions and stored material settings remain outside the transition. Reduce Motion skips the fade, and outgoing tab targets / accessibility actions are disabled immediately.
+- Android assistive technology receives state-specific descriptions for permission, preparation, listening, processing, local search, connected search, choices and detail opening.
+- iOS uses a short 220 ms interruptible ease-in-out foreground transition rather than a long spring for an alpha-only content change, while preserving the same UIKit glass surface and geometry.
+- iOS caches the waveform bar profile, constrains waveform width to the active pill width in collapsed mode (preventing clipping), and lets a tap anywhere on the active glass pill cancel Voice Search. The VoiceOver custom cancel action remains available.
+
+The normal Search tap remains unchanged; long-press is supplementary. The glass material itself is not faded, recreated or replaced. Apple guidance reviewed: HIG Motion, WWDC26 “Design intuitive search experiences”, WWDC26 “Communicate your brand identity on iOS”, and “Adopting Liquid Glass”.
+
+No builds, tests, benchmarks, device checks or CI runs were started for this pass. These changes remain source-reviewed and unverified until the separately authorised validation pass.
+
 ## Current handoff status — 29 November 2026
 
 The source implementation for the approved native Voice Search flow is present on `main-build-testing`: profile-scoped settings and disclosure, cached local title index, deterministic matching, optional bounded connected-source fallback, Android on-device SpeechRecognizer, iOS 26 SpeechAnalyzer plus legacy on-device SFSpeechRecognizer, session-safe cancellation, the glass-preserving waveform/navigation transformation, candidate chooser, and canonical standard-detail navigation.

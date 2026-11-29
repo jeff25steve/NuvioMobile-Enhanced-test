@@ -3373,4 +3373,13 @@
     <string name="settings_voice_search_connected_disclosure_cancel">Not now</string>
     <string name="voice_search_choose_title">Choose a title</string>
     <string name="voice_search_cancel">Cancel</string>
+    <string name="voice_search_accessibility_requesting_permission">Waiting for microphone permission.</string>
+    <string name="voice_search_accessibility_preparing">Preparing offline speech recognition.</string>
+    <string name="voice_search_accessibility_listening">Listening. Say a movie or TV show title. Tap to cancel voice search.</string>
+    <string name="voice_search_accessibility_processing">Processing the title you said.</string>
+    <string name="voice_search_accessibility_searching_local">Searching titles on this device.</string>
+    <string name="voice_search_accessibility_searching_connected">Searching your enabled connected sources.</string>
+    <string name="voice_search_accessibility_showing_choices">Choose a matching title from the results.</string>
+    <string name="voice_search_accessibility_opening_detail">Opening the selected title.</string>
+    <string name="voice_search_accessibility_idle">Voice search is inactive.</string>
 </resources>

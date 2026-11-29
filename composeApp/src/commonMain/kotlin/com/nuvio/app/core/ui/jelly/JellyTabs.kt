@@ -134,6 +134,7 @@ internal fun JellyTabTargets(
     modifier: Modifier,
     inlineLabels: Boolean = false,
     defaultIconColorOverride: Color? = null,
+    enabled: Boolean = true,
 ) {
     val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     val hapticFeedback = LocalHapticFeedback.current
@@ -159,7 +160,7 @@ internal fun JellyTabTargets(
             Box(
                 modifier = Modifier.weight(1f).fillMaxHeight()
                     .then(
-                        if (item.onLongClick != null) {
+                        if (enabled && item.onLongClick != null) {
                             Modifier.pointerInput(item.onLongClick, motion) {
                                 detectDragGesturesAfterLongPress(
                                     onDragStart = { handleLongClick() },
@@ -171,6 +172,7 @@ internal fun JellyTabTargets(
                         } else Modifier
                     )
                     .selectable(
+                        enabled = enabled,
                         selected = item.selected,
                         role = Role.Tab,
                         interactionSource = null,
@@ -178,12 +180,14 @@ internal fun JellyTabTargets(
                         onClick = onClick,
                     )
                     .clearAndSetSemantics {
-                        role = Role.Tab
-                        selected = item.selected
-                        contentDescription = item.label
-                        onClick { onClick(); true }
-                        if (item.onLongClick != null) {
-                            onLongClick { handleLongClick(); true }
+                        if (enabled) {
+                            role = Role.Tab
+                            selected = item.selected
+                            contentDescription = item.label
+                            onClick { onClick(); true }
+                            if (item.onLongClick != null) {
+                                onLongClick { handleLongClick(); true }
+                            }
                         }
                     },
                 contentAlignment = Alignment.Center,
