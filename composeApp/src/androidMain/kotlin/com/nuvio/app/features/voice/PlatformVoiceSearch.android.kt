@@ -18,6 +18,9 @@ import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import java.lang.ref.WeakReference
 import java.util.Locale
+import kotlin.math.sqrt
+import com.nuvio.app.core.ui.normalizeVoiceSearchPcmRms
+import com.nuvio.app.core.ui.normalizeVoiceSearchRecognizerRms
 
 internal actual object PlatformVoiceSearch {
     private const val REQUEST_RECORD_AUDIO = 4_631
@@ -261,6 +264,10 @@ internal actual object PlatformVoiceSearch {
 
     private fun listenerFor(target: SpeechRecognizer, sessionId: Long): RecognitionListener =
         object : RecognitionListener {
+            // Prefer the recognizer's transient PCM callback when available. It is not guaranteed,
+            // so rmsdB remains a fallback when no recent PCM buffer has arrived.
+            private var lastPcmBufferTimeNanos = 0L
+
             override fun onReadyForSpeech(params: Bundle?) {
                 if (isCurrent(target, sessionId)) {
                     VoiceSearchCoordinator.receivePlatformListening(sessionId)
@@ -270,15 +277,23 @@ internal actual object PlatformVoiceSearch {
             override fun onBeginningOfSpeech() = Unit
 
             override fun onRmsChanged(rmsdB: Float) {
-                if (isCurrent(target, sessionId)) {
+                if (!isCurrent(target, sessionId)) return
+                val pcmIsFresh = lastPcmBufferTimeNanos != 0L &&
+                    android.os.SystemClock.elapsedRealtimeNanos() - lastPcmBufferTimeNanos < 250_000_000L
+                if (!pcmIsFresh) {
                     VoiceSearchCoordinator.receivePlatformLevel(
                         sessionId,
-                        ((rmsdB - 1f) / 9f).coerceIn(0f, 1f),
+                        normalizeVoiceSearchRecognizerRms(rmsdB),
                     )
                 }
             }
 
-            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onBufferReceived(buffer: ByteArray?) {
+                if (!isCurrent(target, sessionId)) return
+                val level = normalizedPcmBufferLevel(buffer) ?: return
+                lastPcmBufferTimeNanos = android.os.SystemClock.elapsedRealtimeNanos()
+                VoiceSearchCoordinator.receivePlatformLevel(sessionId, level)
+            }
             override fun onEndOfSpeech() = Unit
 
             override fun onError(error: Int) {
@@ -309,6 +324,32 @@ internal actual object PlatformVoiceSearch {
             override fun onPartialResults(partialResults: Bundle?) = Unit
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         }
+
+
+    /**
+     * SpeechRecognizer documents this callback as big-endian signed 16-bit mono PCM when
+     * supplied, but does not guarantee that it is delivered. Measure the transient buffer in
+     * place; no samples are retained or sent elsewhere.
+     */
+    private fun normalizedPcmBufferLevel(buffer: ByteArray?): Float? {
+        if (buffer == null || buffer.size < 2) return null
+        var squareSum = 0.0
+        var sampleCount = 0
+        var index = 0
+        while (index + 1 < buffer.size) {
+            val sample = (
+                ((buffer[index].toInt() and 0xFF) shl 8) or
+                    (buffer[index + 1].toInt() and 0xFF)
+                ).toShort()
+            val normalized = sample.toFloat() / 32768f
+            squareSum += normalized.toDouble() * normalized.toDouble()
+            sampleCount++
+            index += 2
+        }
+        if (sampleCount == 0) return null
+        val rms = sqrt(squareSum / sampleCount.toDouble()).toFloat()
+        return normalizeVoiceSearchPcmRms(rms)
+    }
 
     private fun isCurrent(target: SpeechRecognizer, sessionId: Long): Boolean =
         generation == sessionId && activeSessionId == sessionId && recognizer === target

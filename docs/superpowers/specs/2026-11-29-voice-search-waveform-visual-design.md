@@ -45,8 +45,8 @@ Synthesize the two references into one original compact rendering:
 ## Platform implementation
 
 - Android: Compose Canvas paths use buffer-preserving rewind and sample buffers are reused between draws. Ribbon geometry is filled into caller-owned arrays without a temporary point object per sample; the four-depth draw order is sorted in place. Reuse cached vertical gradient brushes and Stroke styles. Keep the 52-sample geometry, 137-point/seven-row particle veil, and composition-scoped amplitude/phase animation; 50 ms attack / 185 ms release time constants (exponential smoothing); no new dependency.
-- iOS: native UIKit/Core Graphics drawing with reusable UIBezierPath geometry, cached CGGradient surfaces, static particle sample tables and an in-place four-item depth sort. Draw the same closed ribbons, edge shading, packet travel and 137-point/seven-row particle veil as Android. Keep the 30 fps CADisplayLink only while active/visible and Reduce Motion disabled; 50 ms attack / 185 ms release; no extra view/layer per strand or particle.
-- Both renderers use matching strand count, three phase-offset packet centres, normalized centreline/thickness/depth equations, packet/particle envelopes, particle positions and row offsets, colour family and particle count. Native UIKit stroke widths and particle radii are converted from equivalent Canvas pixels using the current display scale, preserving visual weight on Retina screens. The selected Nuvio accent participates in the first ribbon and the central filament. The dimensional treatment is a lightweight 2.5D projected ribbon surface, not a general-purpose 3D scene or frequency visualizer.
+- iOS: native UIKit/Core Graphics drawing with reusable UIBezierPath geometry, cached CGGradient surfaces, static particle sample tables and the same eight local depth buckets as Android. Draw the same 208 short ribbon segments, edge shading, wrapped packet travel and 137-point/seven-row veil. Keep the 30 fps CADisplayLink only while active/visible and Reduce Motion disabled; 50 ms attack / 185 ms release.
+- Both renderers use matching strand count, wrapped three-packet spacing, normalized centreline/thickness/local-depth equations, eight depth buckets, packet/particle envelopes, particle positions and row offsets, colour family and particle count. Android raw PCM (when provided by the recognizer) and iOS use the same -60 to -15 dBFS visual normalisation; Android recognizer-meter values remain a documented fallback when PCM callbacks are unavailable. Native UIKit stroke widths and particle radii are converted from equivalent Canvas pixels using the current display scale, preserving visual weight on Retina screens. The selected Nuvio accent participates in the first ribbon and the central filament. The dimensional treatment is a lightweight 2.5D projected ribbon surface, not a general-purpose 3D scene or frequency visualizer.
 
 ## Unchanged constraints
 
@@ -67,7 +67,7 @@ Synthesize the two references into one original compact rendering:
 
 - Use closed filled ribbon paths with normals derived from the sampled centreline so apparent width remains stable as ribbons fold.
 - Use an upper specular contour and a darker lower contour to make the surface readable against the Liquid Glass pill.
-- Change ribbon draw order using periodic depth values to suggest over/under crossings without a separate 3D engine.
+- Resolve ribbon order locally in eight back-to-front depth buckets across the 52 sampled segments,\nallowing over/under relationships to change at individual crossings without a separate 3D engine.
 - Keep the particle field deterministic and attached to the sampled ribbons; do not spawn or retain microphone-derived particle histories.
 - Prefer local path fills and cached gradients over a full-view per-pixel shader pass. No new dependency or MetalKit/RuntimeShader requirement is introduced.
 

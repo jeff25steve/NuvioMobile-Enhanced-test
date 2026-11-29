@@ -1,8 +1,5 @@
 package com.nuvio.app.core.ui
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -39,6 +36,9 @@ import kotlin.math.sqrt
 private const val WAVEFORM_STRAND_COUNT = 4
 private const val WAVEFORM_SAMPLE_COUNT = 52
 private const val WAVEFORM_PARTICLE_COUNT = 137
+private const val WAVEFORM_DEPTH_BUCKET_COUNT = 8
+private const val WAVEFORM_FRAME_INTERVAL_NANOS = 33_333_333L
+private const val WAVEFORM_MAX_FRAME_DELTA_NANOS = 66_666_666L
 
 /**
  * A compact audio-reactive 2.5D ribbon surface inspired by the supplied Siri-style references.
@@ -64,46 +64,39 @@ internal fun VoiceSearchWaveform(
     val latestLevel by rememberUpdatedState(currentLevel)
     val animatedLevel = remember { mutableFloatStateOf(0f) }
 
-    // Match iOS's exponential follower rather than restarting a fixed-duration tween for every
-    // microphone callback. The follower is frame-rate independent and reads the latest level.
+    // Both platforms render this accent at a 30 Hz target. Compose still receives display
+    // vsyncs through withFrameNanos, but drawing state is published only every 33.33 ms.
+    val phase = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(reduceMotion) {
         if (reduceMotion) {
+            phase.floatValue = 0f
             animatedLevel.floatValue = latestLevel.coerceIn(0f, 1f)
         } else {
-            var previousFrame = withFrameNanos { it }
+            var previousUpdateNanos = withFrameNanos { it }
             while (true) {
-                val frameTime = withFrameNanos { it }
-                val deltaSeconds = (
-                    (frameTime - previousFrame).toDouble() / 1_000_000_000.0
-                ).toFloat()
-                previousFrame = frameTime
+                val frameTimeNanos = withFrameNanos { it }
+                val elapsedSinceUpdate = frameTimeNanos - previousUpdateNanos
+                if (elapsedSinceUpdate < WAVEFORM_FRAME_INTERVAL_NANOS) continue
+
+                previousUpdateNanos = frameTimeNanos
+                val boundedDeltaNanos = elapsedSinceUpdate.coerceAtMost(
+                    WAVEFORM_MAX_FRAME_DELTA_NANOS,
+                )
+                val deltaSeconds = boundedDeltaNanos.toFloat() / 1_000_000_000f
                 animatedLevel.floatValue = smoothVoiceSearchAudioLevel(
                     currentLevel = animatedLevel.floatValue,
                     targetLevel = latestLevel,
                     deltaSeconds = deltaSeconds,
                 )
+                phase.floatValue = (
+                    phase.floatValue + deltaSeconds * (2f * PI.toFloat() / 4.8f)
+                ) % (2f * PI.toFloat())
             }
         }
     }
     LaunchedEffect(currentLevel, reduceMotion) {
         if (reduceMotion) {
             animatedLevel.floatValue = currentLevel.coerceIn(0f, 1f)
-        }
-    }
-
-    // The phase runs only while the listening surface is composed. Reduce Motion freezes it.
-    val phase = remember { Animatable(0f) }
-    LaunchedEffect(reduceMotion) {
-        if (reduceMotion) {
-            phase.snapTo(0f)
-        } else {
-            while (true) {
-                phase.animateTo(
-                    targetValue = (PI * 2.0).toFloat(),
-                    animationSpec = tween(durationMillis = 4_800, easing = LinearEasing),
-                )
-                phase.snapTo(0f)
-            }
         }
     }
 
@@ -141,15 +134,18 @@ internal fun VoiceSearchWaveform(
         Stroke(width = 0.58f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     }
 
-    // Reuse all geometry buffers across frames; only the small path coordinates change.
-    val ribbonPaths = remember { Array(WAVEFORM_STRAND_COUNT) { Path() } }
-    val upperEdgePaths = remember { Array(WAVEFORM_STRAND_COUNT) { Path() } }
-    val lowerEdgePaths = remember { Array(WAVEFORM_STRAND_COUNT) { Path() } }
-    val centerPaths = remember { Array(WAVEFORM_STRAND_COUNT) { Path() } }
+    // Reuse depth-bucket paths and sample coordinates; local ordering changes at each crossing.
+    val depthPathCount = WAVEFORM_STRAND_COUNT * WAVEFORM_DEPTH_BUCKET_COUNT
+    val depthSurfacePaths = remember { Array(depthPathCount) { Path() } }
+    val depthUpperPaths = remember { Array(depthPathCount) { Path() } }
+    val depthLowerPaths = remember { Array(depthPathCount) { Path() } }
+    val depthCenterPaths = remember { Array(depthPathCount) { Path() } }
     val centers = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
     val halfWidths = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
-    val ribbonDepths = remember { FloatArray(WAVEFORM_STRAND_COUNT) }
-    val ribbonDrawOrder = remember { IntArray(WAVEFORM_STRAND_COUNT) { it } }
+    val upperXs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
+    val upperYs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
+    val lowerXs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
+    val lowerYs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) } }
     val ribbonEnvelopeSamples = remember { FloatArray(WAVEFORM_SAMPLE_COUNT + 1) }
     val particleXPositions = remember {
         FloatArray(WAVEFORM_PARTICLE_COUNT) { particle ->
@@ -196,34 +192,18 @@ internal fun VoiceSearchWaveform(
             val centerY = size.height * 0.5f
             val inputLevel = animatedLevel.floatValue.coerceIn(0f, 1f)
             val strength = voiceSearchRibbonStrength(inputLevel)
-            val phaseValue = if (reduceMotion) 0f else phase.value
+            val phaseValue = if (reduceMotion) 0f else phase.floatValue
             val sampleStep = size.width / WAVEFORM_SAMPLE_COUNT
 
             // The packet envelope depends only on x and phase, so calculate it once per frame.
             fillVoiceSearchRibbonEnvelopeSamples(phaseValue, ribbonEnvelopeSamples)
 
-            // Populate matching normalized ribbon samples before building any closed surfaces.
-            for (strand in 0 until WAVEFORM_STRAND_COUNT) {
-                ribbonDepths[strand] = fillVoiceSearchRibbonSamples(
-                    inputStrength = strength,
-                    strand = strand,
-                    phase = phaseValue,
-                    envelopeSamples = ribbonEnvelopeSamples,
-                    centerSamples = centers[strand],
-                    halfWidthSamples = halfWidths[strand],
-                )
-            }
-
-            // Stable insertion sort uses the remembered order buffer; no List/iterator allocation
-            // is needed in this continuously animated leaf.
-            for (index in 1 until WAVEFORM_STRAND_COUNT) {
-                val key = ribbonDrawOrder[index]
-                var cursor = index - 1
-                while (cursor >= 0 && ribbonDepths[ribbonDrawOrder[cursor]] > ribbonDepths[key]) {
-                    ribbonDrawOrder[cursor + 1] = ribbonDrawOrder[cursor]
-                    cursor--
-                }
-                ribbonDrawOrder[cursor + 1] = key
+            // Clear the reusable depth buckets before rebuilding this frame's local ribbon strips.
+            for (pathIndex in 0 until depthPathCount) {
+                depthSurfacePaths[pathIndex].rewind()
+                depthUpperPaths[pathIndex].rewind()
+                depthLowerPaths[pathIndex].rewind()
+                depthCenterPaths[pathIndex].rewind()
             }
 
             // The blue energy filament remains visible when speech is quiet.
@@ -252,20 +232,24 @@ internal fun VoiceSearchWaveform(
                 blendMode = BlendMode.Screen,
             )
 
-            // Draw the rear-most ribbon first; the changing order gives crossings an over/under cue.
-            for (orderIndex in 0 until WAVEFORM_STRAND_COUNT) {
-                val strand = ribbonDrawOrder[orderIndex]
-                val surface = ribbonPaths[strand]
-                val upper = upperEdgePaths[strand]
-                val lower = lowerEdgePaths[strand]
-                val centerPath = centerPaths[strand]
-                surface.rewind()
-                upper.rewind()
-                lower.rewind()
-                centerPath.rewind()
+            // Every short ribbon segment receives its own local depth bucket. This permits a
+            // strand to pass behind one neighbour and in front of another later in the same frame.
+            for (strand in 0 until WAVEFORM_STRAND_COUNT) {
+                fillVoiceSearchRibbonSamples(
+                    inputStrength = strength,
+                    strand = strand,
+                    phase = phaseValue,
+                    envelopeSamples = ribbonEnvelopeSamples,
+                    centerSamples = centers[strand],
+                    halfWidthSamples = halfWidths[strand],
+                )
 
                 val centerSamples = centers[strand]
                 val thicknessSamples = halfWidths[strand]
+                val topX = upperXs[strand]
+                val topY = upperYs[strand]
+                val bottomX = lowerXs[strand]
+                val bottomY = lowerYs[strand]
 
                 for (sample in 0..WAVEFORM_SAMPLE_COUNT) {
                     val previous = (sample - 1).coerceAtLeast(0)
@@ -277,72 +261,79 @@ internal fun VoiceSearchWaveform(
                     val halfWidthPx = thicknessSamples[sample] * size.height
                     val x = sample * sampleStep
                     val y = centerSamples[sample] * size.height
-                    val normalX = -slope * inverseLength
-                    val normalY = inverseLength
+                    topX[sample] = x + slope * inverseLength * halfWidthPx
+                    topY[sample] = y - inverseLength * halfWidthPx
+                    bottomX[sample] = x - slope * inverseLength * halfWidthPx
+                    bottomY[sample] = y + inverseLength * halfWidthPx
+                }
 
-                    // Offset in the local normal direction so the ribbon retains surface width
-                    // even where the strand is steeply folded.
-                    val upperX = x - normalX * halfWidthPx
-                    val upperY = y - normalY * halfWidthPx
-                    val lowerX = x + normalX * halfWidthPx
-                    val lowerY = y + normalY * halfWidthPx
+                for (sample in 0 until WAVEFORM_SAMPLE_COUNT) {
+                    val progress = (sample + 0.5f) / WAVEFORM_SAMPLE_COUNT
+                    val depth = voiceSearchRibbonDepth(progress, strand, phaseValue)
+                    val depthBucket = (
+                        (depth + 1f) * 0.5f * WAVEFORM_DEPTH_BUCKET_COUNT
+                    ).toInt().coerceIn(0, WAVEFORM_DEPTH_BUCKET_COUNT - 1)
+                    val pathIndex = depthBucket * WAVEFORM_STRAND_COUNT + strand
 
-                    if (sample == 0) {
-                        surface.moveTo(upperX, upperY)
-                        upper.moveTo(upperX, upperY)
-                        lower.moveTo(lowerX, lowerY)
-                        centerPath.moveTo(x, y)
-                    } else {
-                        surface.lineTo(upperX, upperY)
-                        upper.lineTo(upperX, upperY)
-                        lower.lineTo(lowerX, lowerY)
-                        centerPath.lineTo(x, y)
+                    depthSurfacePaths[pathIndex].apply {
+                        moveTo(topX[sample], topY[sample])
+                        lineTo(topX[sample + 1], topY[sample + 1])
+                        lineTo(bottomX[sample + 1], bottomY[sample + 1])
+                        lineTo(bottomX[sample], bottomY[sample])
+                        close()
+                    }
+                    depthUpperPaths[pathIndex].apply {
+                        moveTo(topX[sample], topY[sample])
+                        lineTo(topX[sample + 1], topY[sample + 1])
+                    }
+                    depthLowerPaths[pathIndex].apply {
+                        moveTo(bottomX[sample], bottomY[sample])
+                        lineTo(bottomX[sample + 1], bottomY[sample + 1])
+                    }
+                    depthCenterPaths[pathIndex].apply {
+                        moveTo(sample * sampleStep, centerSamples[sample] * size.height)
+                        lineTo(
+                            (sample + 1) * sampleStep,
+                            centerSamples[sample + 1] * size.height,
+                        )
                     }
                 }
-                for (sample in WAVEFORM_SAMPLE_COUNT downTo 0) {
-                    val previous = (sample - 1).coerceAtLeast(0)
-                    val next = (sample + 1).coerceAtMost(WAVEFORM_SAMPLE_COUNT)
-                    val span = (next - previous).coerceAtLeast(1) * sampleStep
-                    val slope = (centers[strand][next] - centers[strand][previous]) *
-                        size.height / span
-                    val inverseLength = 1f / sqrt(1f + slope * slope)
-                    val halfWidthPx = halfWidths[strand][sample] * size.height
-                    val x = sample * sampleStep
-                    val y = centers[strand][sample] * size.height
-                    val lowerX = x + (-slope * inverseLength) * halfWidthPx
-                    val lowerY = y + inverseLength * halfWidthPx
-                    surface.lineTo(lowerX, lowerY)
+            }
+
+            // Eight ordered buckets keep draw calls bounded while resolving local crossings.
+            for (depthBucket in 0 until WAVEFORM_DEPTH_BUCKET_COUNT) {
+                for (strand in 0 until WAVEFORM_STRAND_COUNT) {
+                    val pathIndex = depthBucket * WAVEFORM_STRAND_COUNT + strand
+                    val tint = strandColors[strand]
+                    val upper = depthUpperPaths[pathIndex]
+                    drawPath(
+                        path = upper,
+                        color = tint.copy(alpha = 0.075f + strength * 0.085f),
+                        style = bloomStroke,
+                        blendMode = BlendMode.Screen,
+                    )
+                    drawPath(
+                        path = depthSurfacePaths[pathIndex],
+                        brush = ribbonSurfaceBrushes[strand],
+                    )
+                    drawPath(
+                        path = depthLowerPaths[pathIndex],
+                        color = Color(0xFF02091D).copy(alpha = 0.76f + strength * 0.16f),
+                        style = undersideStroke,
+                    )
+                    drawPath(
+                        path = upper,
+                        color = Color.White.copy(alpha = 0.36f + strength * 0.32f),
+                        style = specularStroke,
+                        blendMode = BlendMode.Screen,
+                    )
+                    drawPath(
+                        path = depthCenterPaths[pathIndex],
+                        color = tint.copy(alpha = 0.30f + strength * 0.32f),
+                        style = filamentStroke,
+                        blendMode = BlendMode.Screen,
+                    )
                 }
-                surface.close()
-
-                val tint = strandColors[strand]
-                // Soft outline bloom, then the translucent shaded ribbon body.
-                drawPath(
-                    path = surface,
-                    color = tint.copy(alpha = 0.075f + strength * 0.085f),
-                    style = bloomStroke,
-                    blendMode = BlendMode.Screen,
-                )
-                drawPath(path = surface, brush = ribbonSurfaceBrushes[strand])
-
-                // The lower contour reads as a shaded underside; the upper contour catches light.
-                drawPath(
-                    path = lower,
-                    color = Color(0xFF02091D).copy(alpha = 0.76f + strength * 0.16f),
-                    style = undersideStroke,
-                )
-                drawPath(
-                    path = upper,
-                    color = Color.White.copy(alpha = 0.36f + strength * 0.32f),
-                    style = specularStroke,
-                    blendMode = BlendMode.Screen,
-                )
-                drawPath(
-                    path = centerPath,
-                    color = tint.copy(alpha = 0.30f + strength * 0.32f),
-                    style = filamentStroke,
-                    blendMode = BlendMode.Screen,
-                )
             }
 
             // A denser deterministic veil follows the full beam, with varied depth rows.

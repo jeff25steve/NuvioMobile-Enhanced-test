@@ -103,22 +103,36 @@ class VoiceSearchWaveformTest {
         )
     }
     @Test
-    fun threeBraidedEnergyPacketsOccupyDifferentPartsOfTheBaseline() {
-        val inputLevel = 0.9f
-        val left = voiceSearchRibbonPoint(inputLevel, 0.136f, 0, 0f)
-        val middle = voiceSearchRibbonPoint(inputLevel, 0.5f, 0, 0f)
-        val right = voiceSearchRibbonPoint(inputLevel, 0.864f, 0, 0f)
-
-        assertTrue(left.halfWidth > 0.004f)
-        assertTrue(middle.halfWidth > 0.01f)
-        assertTrue(right.halfWidth > 0.004f)
+    fun threeTravelingPacketsRemainEvenlySpacedAcrossTheEntireCycle() {
+        for (step in 0..360) {
+            val phase = (2.0 * kotlin.math.PI * step / 360.0).toFloat()
+            val centers = (0..2).map { voiceSearchPacketCenter(it, phase) }
+            for (first in centers.indices) {
+                for (second in first + 1 until centers.size) {
+                    val linearDistance = abs(centers[first] - centers[second])
+                    val circularDistance = minOf(linearDistance, 1f - linearDistance)
+                    assertEquals(1f / 3f, circularDistance, 0.001f)
+                }
+            }
+        }
     }
 
     @Test
-    fun energyPacketsTravelAlongTheBaselineInsteadOfStayingInTheCentre() {
-        val startLeft = voiceSearchRibbonPoint(0.9f, 0.136f, 0, 0f).halfWidth
-        val movedLeft = voiceSearchRibbonPoint(0.9f, 0.136f, 0, (kotlin.math.PI / 2).toFloat()).halfWidth
-        assertTrue(startLeft > movedLeft)
+    fun travelingPacketsMoveAndFadeAtTheHorizontalWrap() {
+        val start = voiceSearchPacketCenter(1, 0f)
+        val halfway = voiceSearchPacketCenter(1, kotlin.math.PI.toFloat())
+        assertTrue(abs(halfway - start) > 0.45f)
+        assertEquals(0f, voiceSearchRibbonEnvelope(0f, 0.7f), 0.0001f)
+        assertEquals(0f, voiceSearchRibbonEnvelope(1f, 0.7f), 0.0001f)
+    }
+
+    @Test
+    fun ribbonDepthChangesLocallyAlongTheBeamAndOverTime() {
+        val left = voiceSearchRibbonDepth(0.12f, strand = 0, phase = 0.4f)
+        val right = voiceSearchRibbonDepth(0.72f, strand = 0, phase = 0.4f)
+        val inverted = voiceSearchRibbonDepth(0.12f, strand = 0, phase = 0.4f + kotlin.math.PI.toFloat())
+        assertTrue(abs(left - right) > 0.1f)
+        assertEquals(-left, inverted, 0.0001f)
     }
 
     @Test
@@ -146,6 +160,20 @@ class VoiceSearchWaveformTest {
             smoothVoiceSearchAudioLevel(1f, 0f, frameDeltaSeconds),
             0.0001f,
         )
+    }
+
+    @Test
+    fun pcmRmsUsesTheSharedDbfsWindowAndClampsSilenceAndClipping() {
+        assertEquals(0f, normalizeVoiceSearchPcmRms(0f), 0.0001f)
+        assertTrue(normalizeVoiceSearchPcmRms(0.1f) > normalizeVoiceSearchPcmRms(0.01f))
+        assertEquals(1f, normalizeVoiceSearchPcmRms(1f), 0.0001f)
+    }
+
+    @Test
+    fun shortHighRefreshFrameDeltasAreNotArtificiallyInflated() {
+        val delta = 1f / 240f
+        val expected = 1f - exp(-delta / 0.050f)
+        assertEquals(expected, smoothVoiceSearchAudioLevel(0f, 1f, delta), 0.0001f)
     }
 
     @Test

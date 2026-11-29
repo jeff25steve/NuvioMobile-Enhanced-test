@@ -1,5 +1,6 @@
 import AVKit
 import AVFoundation
+import Accelerate
 import Combine
 import Speech
 import SwiftUI
@@ -8,12 +9,22 @@ import ComposeApp
 
 
 @MainActor
+final class NuvioVoiceSearchAudioLevelStore: ObservableObject {
+    static let shared = NuvioVoiceSearchAudioLevelStore()
+
+    @Published private(set) var level: CGFloat = 0
+
+    func set(_ value: CGFloat) {
+        level = min(1, max(0, value))
+    }
+}
+
+@MainActor
 final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     static let shared = NuvioOfflineVoiceSearchEngine()
 
     @Published private(set) var isListening = false
     @Published private(set) var isSurfaceVisible = false
-    @Published private(set) var audioLevel: CGFloat = 0
 
     private var engine: AVAudioEngine?
     private var legacyRecognizer: SFSpeechRecognizer?
@@ -48,7 +59,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         sessionID += 1
         let requestID = sessionID
         isListening = true
-        audioLevel = 0
+        NuvioVoiceSearchAudioLevelStore.shared.set(0)
         hasHeardSpeech = false
         legacyTranscript = ""
         finalizedSegments = []
@@ -120,7 +131,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         isListening = false
         startupTask?.cancel()
         startupTask = nil
-        audioLevel = 0
+        NuvioVoiceSearchAudioLevelStore.shared.set(0)
         silenceTask?.cancel()
         initialTimeoutTask?.cancel()
         silenceTask = nil
@@ -341,7 +352,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
 
     private func receiveAudioLevel(_ level: Float, requestID: Int) {
         guard sessionID == requestID, isListening, !captureClosed else { return }
-        audioLevel = CGFloat(level)
+        NuvioVoiceSearchAudioLevelStore.shared.set(CGFloat(level))
         guard let coordinatorID = coordinatorSessionID else { return }
         VoiceSearchCoordinator.shared.receivePlatformLevel(
             sessionId: coordinatorID,
@@ -363,7 +374,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     private func finishCaptureAfterSpeech(requestID: Int) {
         guard sessionID == requestID, isListening, !captureClosed else { return }
         closeAudioCapture()
-        audioLevel = 0
+        NuvioVoiceSearchAudioLevelStore.shared.set(0)
 
         if legacyRequest != nil {
             // End the single on-device input stream, allowing SFSpeechRecognizer to emit its
@@ -459,22 +470,27 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     }
 
     private static func normalizedAudioLevel(_ buffer: AVAudioPCMBuffer) -> Float {
-        guard let channel = buffer.floatChannelData?.pointee else { return 0 }
+        guard let channels = buffer.floatChannelData else { return 0 }
         let frameCount = Int(buffer.frameLength)
-        guard frameCount > 0 else { return 0 }
-        let stride = 4
-        var squareSum = 0.0
-        var samples = 0
-        var index = 0
-        while index < frameCount {
-            let sample = Double(channel[index])
-            squareSum += sample * sample
-            samples += 1
-            index += stride
+        let channelCount = Int(buffer.format.channelCount)
+        guard frameCount > 0, channelCount > 0 else { return 0 }
+
+        // Measure every frame of every input channel. The old stride-4, first-channel-only
+        // estimate could miss transients and change level with the device's channel layout.
+        var meanSquare = 0.0
+        for channelIndex in 0..<channelCount {
+            var channelRms: Float = 0
+            vDSP_rmsqv(
+                channels[channelIndex],
+                1,
+                &channelRms,
+                vDSP_Length(frameCount)
+            )
+            meanSquare += Double(channelRms * channelRms)
         }
-        guard samples > 0 else { return 0 }
-        let rms = sqrt(squareSum / Double(samples))
-        return Float(min(1, max(0, rms * 7.5)))
+        let rms = Float(sqrt(meanSquare / Double(channelCount)))
+        let decibels = 20.0 * log10(Double(max(rms, 1e-6)))
+        return Float(min(1.0, max(0.0, (decibels + 60.0) / 45.0)))
     }
 }
 

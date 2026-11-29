@@ -187,7 +187,7 @@ struct NuvioGlassTabBar: View {
                 appCoordinator.requestTabBarVisible(true)
             },
             voiceSearchActive: voiceSearchEngine.isSurfaceVisible,
-            voiceSearchLevel: voiceSearchEngine.audioLevel
+            voiceSearchLevelPublisher: NuvioVoiceSearchAudioLevelStore.shared.$level.eraseToAnyPublisher()
         )
         .frame(height: NuvioSegmentedTabBar.height(compact: isCompactHeight))
     }

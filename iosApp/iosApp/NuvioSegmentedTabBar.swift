@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UIKit
 import QuartzCore
 import ComposeApp
@@ -34,7 +35,7 @@ struct NuvioSegmentedTabBar: UIViewRepresentable {
     let onLongPress: (Int) -> Void
     let onCollapsedTap: () -> Void
     let voiceSearchActive: Bool
-    let voiceSearchLevel: CGFloat
+    let voiceSearchLevelPublisher: AnyPublisher<CGFloat, Never>
 
     func makeUIView(context: Context) -> NuvioSegmentedTabBarView {
         let view = NuvioSegmentedTabBarView()
@@ -73,7 +74,8 @@ struct NuvioSegmentedTabBar: UIViewRepresentable {
             view.setCollapsedIcon(item.accentImage, tinted: item.tintsAccentImage, tint: accentColor)
         }
         view.setExpanded(isExpanded)
-        view.setVoiceSearch(active: voiceSearchActive, level: voiceSearchLevel, tint: accentColor)
+        view.bindVoiceSearchAudioLevel(voiceSearchLevelPublisher)
+        view.setVoiceSearch(active: voiceSearchActive, tint: accentColor)
     }
 }
 
@@ -83,6 +85,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
     private static let strandCount = 4
     private static let sampleCount = 52
     private static let particleCount = 137
+    private static let depthBucketCount = 8
 
     private static let strandPalette: [UIColor] = [
         UIColor(red: 0.30, green: 0.72, blue: 1.00, alpha: 1),
@@ -114,10 +117,11 @@ final class NuvioVoiceSearchWaveformView: UIView {
     private var lastFrameTimestamp: CFTimeInterval = 0
     private var displayLink: CADisplayLink?
 
-    private let ribbonSurfaces = (0..<4).map { _ in UIBezierPath() }
-    private let ribbonUpperEdges = (0..<4).map { _ in UIBezierPath() }
-    private let ribbonLowerEdges = (0..<4).map { _ in UIBezierPath() }
-    private let ribbonCenterLines = (0..<4).map { _ in UIBezierPath() }
+    // Reusable paths are split into eight local depth layers per strand.
+    private let depthSurfaces = (0..<32).map { _ in UIBezierPath() }
+    private let depthUpperEdges = (0..<32).map { _ in UIBezierPath() }
+    private let depthLowerEdges = (0..<32).map { _ in UIBezierPath() }
+    private let depthCenterLines = (0..<32).map { _ in UIBezierPath() }
     private var ribbonCenters = Array(
         repeating: [CGFloat](repeating: 0, count: 53),
         count: 4
@@ -126,9 +130,15 @@ final class NuvioVoiceSearchWaveformView: UIView {
         repeating: [CGFloat](repeating: 0, count: 53),
         count: 4
     )
+    private var ribbonUpperPoints = Array(
+        repeating: [CGPoint](repeating: .zero, count: 53),
+        count: 4
+    )
+    private var ribbonLowerPoints = Array(
+        repeating: [CGPoint](repeating: .zero, count: 53),
+        count: 4
+    )
     private var ribbonEnvelopeSamples = [CGFloat](repeating: 0, count: 53)
-    private var ribbonDepths = [CGFloat](repeating: 0, count: 4)
-    private var ribbonDrawOrder = [0, 1, 2, 3]
     private var ribbonGradients: [CGGradient] = []
     private var particlePalette: [UIColor] = []
 
@@ -262,11 +272,16 @@ final class NuvioVoiceSearchWaveformView: UIView {
         }
     }
 
+    private func packetCenter(_ packet: Int, phase: CGFloat) -> CGFloat {
+        let shifted = phase / (2 * .pi) + CGFloat(packet) / 3
+        return shifted - CGFloat(floor(Double(shifted)))
+    }
+
     private func ribbonEnvelope(progress: CGFloat, phase: CGFloat) -> CGFloat {
         let position = min(1, max(0, progress))
-        let firstCenter = 0.5 + 0.42 * sin(phase)
-        let secondCenter = 0.5 + 0.42 * sin(phase + 2.0943951)
-        let thirdCenter = 0.5 + 0.42 * sin(phase + 4.1887902)
+        let firstCenter = packetCenter(0, phase: phase)
+        let secondCenter = packetCenter(1, phase: phase)
+        let thirdCenter = packetCenter(2, phase: phase)
 
         let firstDistance = (position - firstCenter) / 0.12
         let secondDistance = (position - secondCenter) / 0.12
@@ -321,79 +336,13 @@ final class NuvioVoiceSearchWaveformView: UIView {
         return (
             centerY: centerY,
             halfWidth: halfWidth,
-            depth: sin(phase + index * 2.1)
+            depth: sin(position * .pi * 2.4 + phase + index * 2.1)
         )
     }
 
-    private func rebuildRibbonPaths(strand: Int, size: CGSize) {
-        let surface = ribbonSurfaces[strand]
-        let upper = ribbonUpperEdges[strand]
-        let lower = ribbonLowerEdges[strand]
-        let center = ribbonCenterLines[strand]
-        surface.removeAllPoints()
-        upper.removeAllPoints()
-        lower.removeAllPoints()
-        center.removeAllPoints()
-
-        let sampleStep = size.width / CGFloat(Self.sampleCount)
-        for sample in 0...Self.sampleCount {
-            let previous = max(0, sample - 1)
-            let next = min(Self.sampleCount, sample + 1)
-            let span = CGFloat(max(1, next - previous)) * sampleStep
-            let slope = (ribbonCenters[strand][next] - ribbonCenters[strand][previous]) *
-                size.height / span
-            let inverseLength = 1 / sqrt(1 + slope * slope)
-            let halfWidth = ribbonHalfWidths[strand][sample] * size.height
-            let x = CGFloat(sample) * sampleStep
-            let y = ribbonCenters[strand][sample] * size.height
-
-            let upperPoint = CGPoint(
-                x: x + slope * inverseLength * halfWidth,
-                y: y - inverseLength * halfWidth
-            )
-            let lowerPoint = CGPoint(
-                x: x - slope * inverseLength * halfWidth,
-                y: y + inverseLength * halfWidth
-            )
-
-            if sample == 0 {
-                surface.move(to: upperPoint)
-                upper.move(to: upperPoint)
-                lower.move(to: lowerPoint)
-                center.move(to: CGPoint(x: x, y: y))
-            } else {
-                surface.addLine(to: upperPoint)
-                upper.addLine(to: upperPoint)
-                lower.addLine(to: lowerPoint)
-                center.addLine(to: CGPoint(x: x, y: y))
-            }
-        }
-
-        for sample in stride(from: Self.sampleCount, through: 0, by: -1) {
-            let previous = max(0, sample - 1)
-            let next = min(Self.sampleCount, sample + 1)
-            let span = CGFloat(max(1, next - previous)) * sampleStep
-            let slope = (ribbonCenters[strand][next] - ribbonCenters[strand][previous]) *
-                size.height / span
-            let inverseLength = 1 / sqrt(1 + slope * slope)
-            let halfWidth = ribbonHalfWidths[strand][sample] * size.height
-            let x = CGFloat(sample) * sampleStep
-            let y = ribbonCenters[strand][sample] * size.height
-            surface.addLine(to: CGPoint(
-                x: x - slope * inverseLength * halfWidth,
-                y: y + inverseLength * halfWidth
-            ))
-        }
-        surface.close()
-
-        surface.lineJoinStyle = .round
-        upper.lineCapStyle = .round
-        lower.lineCapStyle = .round
-        center.lineCapStyle = .round
-    }
-
     override func draw(_ rect: CGRect) {
-        guard bounds.width > 0, bounds.height > 0, let context = UIGraphicsGetCurrentContext() else { return }
+        guard bounds.width > 0, bounds.height > 0,
+              let context = UIGraphicsGetCurrentContext() else { return }
 
         let rawLevel = UIAccessibility.isReduceMotionEnabled ? targetAudioLevel : displayedAudioLevel
         let strength = pow(min(1, max(0, rawLevel)), 0.58)
@@ -401,7 +350,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
         let accent = waveformTintColor.resolvedColor(with: traitCollection)
         let size = bounds.size
 
-        // The packet envelope depends only on x and phase; compute it once for all strands.
         for sample in 0...Self.sampleCount {
             ribbonEnvelopeSamples[sample] = ribbonEnvelope(
                 progress: CGFloat(sample) / CGFloat(Self.sampleCount),
@@ -409,7 +357,13 @@ final class NuvioVoiceSearchWaveformView: UIView {
             )
         }
 
-        // Prepare the same normalized surface geometry used by the Android renderer.
+        for pathIndex in 0..<(Self.depthBucketCount * Self.strandCount) {
+            depthSurfaces[pathIndex].removeAllPoints()
+            depthUpperEdges[pathIndex].removeAllPoints()
+            depthLowerEdges[pathIndex].removeAllPoints()
+            depthCenterLines[pathIndex].removeAllPoints()
+        }
+
         for strand in 0..<Self.strandCount {
             for sample in 0...Self.sampleCount {
                 let point = ribbonPoint(
@@ -421,11 +375,62 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 )
                 ribbonCenters[strand][sample] = point.centerY
                 ribbonHalfWidths[strand][sample] = point.halfWidth
-                if sample == Self.sampleCount / 2 {
-                    ribbonDepths[strand] = point.depth
-                }
+
+                let previous = max(0, sample - 1)
+                let next = min(Self.sampleCount, sample + 1)
+                let sampleStep = size.width / CGFloat(Self.sampleCount)
+                let span = CGFloat(max(1, next - previous)) * sampleStep
+                let slope = (ribbonCenters[strand][next] - ribbonCenters[strand][previous]) *
+                    size.height / span
+                let inverseLength = 1 / sqrt(1 + slope * slope)
+                let halfWidth = point.halfWidth * size.height
+                let x = CGFloat(sample) * sampleStep
+                let y = point.centerY * size.height
+                ribbonUpperPoints[strand][sample] = CGPoint(
+                    x: x + slope * inverseLength * halfWidth,
+                    y: y - inverseLength * halfWidth
+                )
+                ribbonLowerPoints[strand][sample] = CGPoint(
+                    x: x - slope * inverseLength * halfWidth,
+                    y: y + inverseLength * halfWidth
+                )
             }
-            rebuildRibbonPaths(strand: strand, size: size)
+
+            for sample in 0..<Self.sampleCount {
+                let progress = (CGFloat(sample) + 0.5) / CGFloat(Self.sampleCount)
+                let depth = sin(progress * .pi * 2.4 + phase + CGFloat(strand) * 2.1)
+                let bucket = min(
+                    Self.depthBucketCount - 1,
+                    max(0, Int((depth + 1) * 0.5 * CGFloat(Self.depthBucketCount)))
+                )
+                let pathIndex = bucket * Self.strandCount + strand
+                let upperStart = ribbonUpperPoints[strand][sample]
+                let upperEnd = ribbonUpperPoints[strand][sample + 1]
+                let lowerStart = ribbonLowerPoints[strand][sample]
+                let lowerEnd = ribbonLowerPoints[strand][sample + 1]
+                let sampleStep = size.width / CGFloat(Self.sampleCount)
+                let centerStart = CGPoint(
+                    x: CGFloat(sample) * sampleStep,
+                    y: ribbonCenters[strand][sample] * size.height
+                )
+                let centerEnd = CGPoint(
+                    x: CGFloat(sample + 1) * sampleStep,
+                    y: ribbonCenters[strand][sample + 1] * size.height
+                )
+
+                depthSurfaces[pathIndex].move(to: upperStart)
+                depthSurfaces[pathIndex].addLine(to: upperEnd)
+                depthSurfaces[pathIndex].addLine(to: lowerEnd)
+                depthSurfaces[pathIndex].addLine(to: lowerStart)
+                depthSurfaces[pathIndex].close()
+
+                depthUpperEdges[pathIndex].move(to: upperStart)
+                depthUpperEdges[pathIndex].addLine(to: upperEnd)
+                depthLowerEdges[pathIndex].move(to: lowerStart)
+                depthLowerEdges[pathIndex].addLine(to: lowerEnd)
+                depthCenterLines[pathIndex].move(to: centerStart)
+                depthCenterLines[pathIndex].addLine(to: centerEnd)
+            }
         }
 
         let centerY = bounds.midY
@@ -459,79 +464,68 @@ final class NuvioVoiceSearchWaveformView: UIView {
         context.strokePath()
         context.restoreGState()
 
-        // In-place insertion sort avoids creating a new array during every display-link frame.
-        for index in 1..<Self.strandCount {
-            let key = ribbonDrawOrder[index]
-            var cursor = index - 1
-            while cursor >= 0 && ribbonDepths[ribbonDrawOrder[cursor]] > ribbonDepths[key] {
-                ribbonDrawOrder[cursor + 1] = ribbonDrawOrder[cursor]
-                cursor -= 1
-            }
-            ribbonDrawOrder[cursor + 1] = key
-        }
+        // Ordered local buckets allow depth relationships to change at individual crossings.
+        for bucket in 0..<Self.depthBucketCount {
+            for strand in 0..<Self.strandCount {
+                let pathIndex = bucket * Self.strandCount + strand
+                let tint = strand == 0 ? accent : Self.strandPalette[strand]
+                let surface = depthSurfaces[pathIndex].cgPath
+                let upper = depthUpperEdges[pathIndex].cgPath
+                let lower = depthLowerEdges[pathIndex].cgPath
+                let center = depthCenterLines[pathIndex].cgPath
 
-        for orderIndex in 0..<Self.strandCount {
-            let strand = ribbonDrawOrder[orderIndex]
-            let surface = ribbonSurfaces[strand].cgPath
-            let upper = ribbonUpperEdges[strand].cgPath
-            let lower = ribbonLowerEdges[strand].cgPath
-            let center = ribbonCenterLines[strand].cgPath
-            let tint = strand == 0 ? accent : Self.strandPalette[strand]
-
-            context.saveGState()
-            context.setBlendMode(.screen)
-            context.setShadow(
-                offset: .zero,
-                blur: 1.0 / renderScale,
-                color: tint.withAlphaComponent(0.28).cgColor
-            )
-            context.setStrokeColor(tint.withAlphaComponent(0.075 + strength * 0.085).cgColor)
-            context.setLineWidth(5.2 / renderScale)
-            context.addPath(surface)
-            context.strokePath()
-            context.restoreGState()
-
-            // A cached vertical material gradient creates a lit face and darker underside.
-            if strand < ribbonGradients.count {
                 context.saveGState()
                 context.addPath(surface)
                 context.clip()
-                context.drawLinearGradient(
-                    ribbonGradients[strand],
-                    start: CGPoint(x: 0, y: 0),
-                    end: CGPoint(x: 0, y: size.height),
-                    options: []
+                if strand < ribbonGradients.count {
+                    context.drawLinearGradient(
+                        ribbonGradients[strand],
+                        start: CGPoint(x: 0, y: 0),
+                        end: CGPoint(x: 0, y: size.height),
+                        options: []
+                    )
+                }
+                context.restoreGState()
+
+                context.saveGState()
+                context.setBlendMode(.screen)
+                context.setShadow(
+                    offset: .zero,
+                    blur: 1.0 / renderScale,
+                    color: tint.withAlphaComponent(0.28).cgColor
                 )
+                context.setStrokeColor(tint.withAlphaComponent(0.075 + strength * 0.085).cgColor)
+                context.setLineWidth(5.2 / renderScale)
+                context.addPath(upper)
+                context.strokePath()
+                context.restoreGState()
+
+                context.saveGState()
+                context.setStrokeColor(
+                    UIColor(red: 2.0 / 255.0, green: 9.0 / 255.0, blue: 29.0 / 255.0, alpha: 0.76 + strength * 0.16).cgColor
+                )
+                context.setLineWidth(1.05 / renderScale)
+                context.addPath(lower)
+                context.strokePath()
+                context.setBlendMode(.screen)
+                context.setShadow(
+                    offset: .zero,
+                    blur: 0.8 / renderScale,
+                    color: tint.withAlphaComponent(0.40).cgColor
+                )
+                context.setStrokeColor(UIColor.white.withAlphaComponent(0.36 + strength * 0.32).cgColor)
+                context.setLineWidth(1.08 / renderScale)
+                context.addPath(upper)
+                context.strokePath()
+                context.setShadow(offset: .zero, blur: 0, color: nil)
+                context.setStrokeColor(tint.withAlphaComponent(0.30 + strength * 0.32).cgColor)
+                context.setLineWidth(0.58 / renderScale)
+                context.addPath(center)
+                context.strokePath()
                 context.restoreGState()
             }
-
-            // Dark underside and bright specular upper rim provide the strongest depth cues.
-            context.saveGState()
-            context.setStrokeColor(
-                UIColor(red: 2.0 / 255.0, green: 9.0 / 255.0, blue: 29.0 / 255.0, alpha: 0.76 + strength * 0.16).cgColor
-            )
-            context.setLineWidth(1.05 / renderScale)
-            context.addPath(lower)
-            context.strokePath()
-            context.setBlendMode(.screen)
-            context.setShadow(
-                offset: .zero,
-                blur: 0.8 / renderScale,
-                color: tint.withAlphaComponent(0.40).cgColor
-            )
-            context.setStrokeColor(UIColor.white.withAlphaComponent(0.36 + strength * 0.32).cgColor)
-            context.setLineWidth(1.08 / renderScale)
-            context.addPath(upper)
-            context.strokePath()
-            context.setShadow(offset: .zero, blur: 0, color: nil)
-            context.setStrokeColor(tint.withAlphaComponent(0.30 + strength * 0.32).cgColor)
-            context.setLineWidth(0.58 / renderScale)
-            context.addPath(center)
-            context.strokePath()
-            context.restoreGState()
         }
 
-        // The denser particle veil echoes the second reference and follows the full beam.
         context.saveGState()
         context.setBlendMode(.screen)
         for particle in 0..<Self.particleCount {
@@ -586,6 +580,7 @@ final class NuvioSegmentedTabBarView: UIView {
     var appliedContentKey: String?
     var onCollapsedTap: () -> Void = {}
     var onCollapsedLongPress: () -> Void = {}
+    private var voiceSearchLevelCancellable: AnyCancellable?
 
     private let glassView: UIVisualEffectView
     private let collapsedIcon = UIImageView()
@@ -687,8 +682,16 @@ final class NuvioSegmentedTabBarView: UIView {
         return ((bounds.width - width) / 2, width)
     }
 
-    func setVoiceSearch(active: Bool, level: CGFloat, tint: UIColor) {
-        voiceWaveform.audioLevel = level
+    func bindVoiceSearchAudioLevel(_ publisher: AnyPublisher<CGFloat, Never>) {
+        guard voiceSearchLevelCancellable == nil else { return }
+        voiceSearchLevelCancellable = publisher
+            .removeDuplicates()
+            .sink { [weak self] level in
+                self?.voiceWaveform.audioLevel = level
+            }
+    }
+
+    func setVoiceSearch(active: Bool, tint: UIColor) {
         voiceWaveform.waveformTintColor = tint
         voiceWaveform.setAnimationActive(active)
         guard active != isVoiceSearchActive else { return }

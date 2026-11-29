@@ -2,6 +2,11 @@ package com.nuvio.app.core.ui
 
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.pow
+import kotlin.math.sin
 
 /** Matches the native iOS exponential amplitude follower (50 ms attack, 185 ms release). */
 internal fun smoothVoiceSearchAudioLevel(
@@ -12,35 +17,55 @@ internal fun smoothVoiceSearchAudioLevel(
     val current = currentLevel.coerceIn(0f, 1f)
     val target = targetLevel.coerceIn(0f, 1f)
     val timeConstant = if (target > current) 0.050f else 0.185f
-    val delta = deltaSeconds.coerceIn(1f / 120f, 1f / 15f)
+    // Do not impose a minimum frame delta: displays above 120 Hz must not accelerate the follower.
+    val delta = if (deltaSeconds.isFinite()) deltaSeconds.coerceIn(0f, 1f / 15f) else 0f
     val blend = 1f - exp(-delta / timeConstant)
     return current + (target - current) * blend
 }
-import kotlin.math.max
-import kotlin.math.pow
-import kotlin.math.sin
 
 /**
- * A normalized cross-section of one translucent ribbon in the compact voice-search surface.
- *
- * The geometry is intentionally 2.5D: the closed ribbon has a filled body, variable thickness,
- * a moving depth order, a specular upper rim and a shaded lower rim. It is not a 3D mesh renderer.
+ * Normalises linear PCM RMS through a shared dBFS window: -60 dBFS is silence and -15 dBFS
+ * reaches full visual response. Android recognizer PCM and iOS AVAudioEngine use this same map.
  */
+internal fun normalizeVoiceSearchPcmRms(rms: Float): Float {
+    val safeRms = if (rms.isFinite()) rms.coerceAtLeast(1e-6f) else 1e-6f
+    val decibels = 20f * log10(safeRms)
+    return ((decibels + 60f) / 45f).coerceIn(0f, 1f)
+}
+
+/**
+ * Fallback for Android recognisers that do not deliver onBufferReceived. Android does not
+ * promise a calibrated PCM/dBFS unit for rmsdB, so this keeps the existing 1..10 meter mapping.
+ */
+internal fun normalizeVoiceSearchRecognizerRms(rmsDb: Float): Float {
+    val safeRmsDb = if (rmsDb.isFinite()) rmsDb else 1f
+    return ((safeRmsDb - 1f) / 9f).coerceIn(0f, 1f)
+}
+
+/**
+ * Three packet centres move at constant speed around a wrapped horizontal track. Their 120°
+ * phase offsets guarantee equal circular spacing; the beam's edge taper hides the wrap at x=0/1.
+ */
+internal fun voiceSearchPacketCenter(packetIndex: Int, phase: Float): Float {
+    val cycle = phase / (2f * PI.toFloat())
+    val offset = packetIndex.coerceIn(0, 2).toFloat() / 3f
+    val shifted = cycle + offset
+    return shifted - floor(shifted)
+}
+
+/** A normalised cross-section of one translucent ribbon in the compact voice-search surface. */
 internal data class VoiceSearchRibbonPoint(
     val centerY: Float,
     val halfWidth: Float,
     val depth: Float,
 )
 
-/**
- * Three narrow energy packets travel along the continuous filament. Their positions use
- * sinusoidal paths with phase offsets, so the packets move without a wrap discontinuity.
- */
+/** Smooth energy packets that fade at both physical ends of the beam. */
 internal fun voiceSearchRibbonEnvelope(progress: Float, phase: Float): Float {
     val position = progress.coerceIn(0f, 1f)
-    val firstCenter = 0.5f + 0.42f * sin(phase)
-    val secondCenter = 0.5f + 0.42f * sin(phase + 2.0943951f)
-    val thirdCenter = 0.5f + 0.42f * sin(phase + 4.1887902f)
+    val firstCenter = voiceSearchPacketCenter(0, phase)
+    val secondCenter = voiceSearchPacketCenter(1, phase)
+    val thirdCenter = voiceSearchPacketCenter(2, phase)
 
     val firstDistance = (position - firstCenter) / 0.12f
     val secondDistance = (position - secondCenter) / 0.12f
@@ -56,9 +81,7 @@ internal fun voiceSearchRibbonEnvelope(progress: Float, phase: Float): Float {
     return packetEnvelope * edgeTaper
 }
 
-/**
- * Precomputes the phase-dependent packet envelope once per frame. All four ribbons share it.
- */
+/** Precomputes the phase-dependent packet envelope once per frame. All four ribbons share it. */
 internal fun fillVoiceSearchRibbonEnvelopeSamples(
     phase: Float,
     envelopeSamples: FloatArray,
@@ -70,6 +93,12 @@ internal fun fillVoiceSearchRibbonEnvelopeSamples(
             phase = phase,
         )
     }
+}
+
+/** Local depth wave: front/back order changes along each ribbon, not once per whole strand. */
+internal fun voiceSearchRibbonDepth(progress: Float, strand: Int, phase: Float): Float {
+    val position = progress.coerceIn(0f, 1f)
+    return sin(position * PI.toFloat() * 2.4f + phase + strand.toFloat() * 2.1f)
 }
 
 /** The broader particle veil echoes the second reference while remaining attached to the beam. */
@@ -124,13 +153,7 @@ private fun ribbonHalfWidth(
 internal fun voiceSearchRibbonStrength(inputLevel: Float): Float =
     inputLevel.coerceIn(0f, 1f).pow(0.58f)
 
-/**
- * Fills caller-owned sample arrays without creating a short-lived geometry object per sample.
- * [inputStrength] is the already clamped perceptual gain, and [envelopeSamples] is shared across
- * all strands for the current phase.
- *
- * Returns the strand's periodic depth value for the caller's preallocated draw-order buffer.
- */
+/** Fills caller-owned buffers without short-lived geometry objects per sample. */
 internal fun fillVoiceSearchRibbonSamples(
     inputStrength: Float,
     strand: Int,
@@ -162,7 +185,7 @@ internal fun fillVoiceSearchRibbonSamples(
         )
     }
 
-    return sin(phase + strandValue * 2.1f)
+    return voiceSearchRibbonDepth(0.5f, strand, phase)
 }
 
 /** Single-point contract used by deterministic geometry tests. */
@@ -180,7 +203,7 @@ internal fun voiceSearchRibbonPoint(
     return VoiceSearchRibbonPoint(
         centerY = ribbonCenterY(strength, position, strandValue, phase, envelope),
         halfWidth = ribbonHalfWidth(strength, strandValue, phase, envelope),
-        depth = sin(phase + strandValue * 2.1f),
+        depth = voiceSearchRibbonDepth(position, strand, phase),
     )
 }
 
