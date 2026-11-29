@@ -110,7 +110,6 @@ import com.nuvio.app.features.cloud.providerPosterUrl
 import com.nuvio.app.features.collection.CollectionRepository
 import com.nuvio.app.features.collection.CollectionSyncService
 import com.nuvio.app.features.details.MetaDetailsRepository
-import com.nuvio.app.features.voice.LocalVoiceSearchResultStore
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadSubtitles
@@ -1829,13 +1828,10 @@ internal fun MainAppContent(
                             }
                         },
                         onVoiceSearchResult = { result ->
-                            LocalVoiceSearchResultStore.put(result.meta)
                             navController.navigate(
                                 DetailRoute(
-                                    type = result.meta.type,
-                                    id = result.meta.id,
-                                    title = result.meta.name,
-                                    localOnly = true,
+                                    type = result.mediaType,
+                                    id = result.mediaId,
                                 ),
                             )
                         },
