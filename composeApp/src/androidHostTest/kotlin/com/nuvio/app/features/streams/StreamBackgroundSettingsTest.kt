@@ -152,6 +152,7 @@ class StreamBackgroundSettingsTest {
                     trackingSimklConnected = false,
                     homeHeroSourcesAvailable = false,
                     homeCatalogsAvailable = false,
+                    homeCatalogShuffleAvailable = false,
                     homeHeroEnabled = false,
                     homeHeroTrailerPlaybackSettingAvailable = false,
                     homeHeroTrailerPlaybackEnabled = false,
