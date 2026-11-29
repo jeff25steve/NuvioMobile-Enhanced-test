@@ -22,6 +22,30 @@ import kotlin.math.sqrt
 import com.nuvio.app.core.ui.normalizeVoiceSearchPcmRms
 import com.nuvio.app.core.ui.normalizeVoiceSearchRecognizerRms
 
+/**
+ * Map framework failures consistently across recognition and language-support callbacks.
+ * Android can report language and request-throttling errors from either callback; collapsing
+ * every support error into a generic device failure hides the actionable state from the user.
+ */
+internal fun mapAndroidVoiceSearchError(error: Int): VoiceSearchPlatformError = when (error) {
+    SpeechRecognizer.ERROR_NO_MATCH,
+    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> VoiceSearchPlatformError.NoSpeech
+    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> VoiceSearchPlatformError.PermissionDenied
+    SpeechRecognizer.ERROR_RECOGNIZER_BUSY,
+    SpeechRecognizer.ERROR_TOO_MANY_REQUESTS -> VoiceSearchPlatformError.RecognizerBusy
+    SpeechRecognizer.ERROR_CLIENT,
+    SpeechRecognizer.ERROR_AUDIO -> VoiceSearchPlatformError.Interrupted
+    SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+    SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+    SpeechRecognizer.ERROR_CANNOT_LISTEN_TO_DOWNLOAD_EVENTS -> VoiceSearchPlatformError.LanguageUnavailable
+    SpeechRecognizer.ERROR_NETWORK,
+    SpeechRecognizer.ERROR_NETWORK_TIMEOUT,
+    SpeechRecognizer.ERROR_SERVER,
+    SpeechRecognizer.ERROR_SERVER_DISCONNECTED,
+    SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT -> VoiceSearchPlatformError.OnDeviceUnavailable
+    else -> VoiceSearchPlatformError.Unknown
+}
+
 internal actual object PlatformVoiceSearch {
     private const val REQUEST_RECORD_AUDIO = 4_631
 
@@ -179,7 +203,12 @@ internal actual object PlatformVoiceSearch {
         }
 
         override fun onError(error: Int) {
-            reportUnavailable(sessionId)
+            if (!isCurrent(target, sessionId)) return
+            VoiceSearchCoordinator.receivePlatformError(
+                sessionId,
+                mapAndroidVoiceSearchError(error),
+            )
+            stopCurrentRecognizer()
         }
     }
 
@@ -298,17 +327,10 @@ internal actual object PlatformVoiceSearch {
 
             override fun onError(error: Int) {
                 if (!isCurrent(target, sessionId)) return
-                val platformError = when (error) {
-                    SpeechRecognizer.ERROR_NO_MATCH,
-                    SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> VoiceSearchPlatformError.NoSpeech
-                    SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> VoiceSearchPlatformError.PermissionDenied
-                    SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> VoiceSearchPlatformError.RecognizerBusy
-                    SpeechRecognizer.ERROR_CLIENT -> VoiceSearchPlatformError.Interrupted
-                    SpeechRecognizer.ERROR_NETWORK,
-                    SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> VoiceSearchPlatformError.OnDeviceUnavailable
-                    else -> VoiceSearchPlatformError.Unknown
-                }
-                VoiceSearchCoordinator.receivePlatformError(sessionId, platformError)
+                VoiceSearchCoordinator.receivePlatformError(
+                    sessionId,
+                    mapAndroidVoiceSearchError(error),
+                )
                 stopCurrentRecognizer()
             }
 
