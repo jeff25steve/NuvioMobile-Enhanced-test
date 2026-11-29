@@ -345,7 +345,6 @@ internal fun FloatingNavigationBar(
                                     }
                                 }
                             }
-                            if (!voiceSearchActive) {
                             Box(
                                 Modifier.matchParentSize().drawWithContent {
                                     if (selectedIndex >= 0) {
@@ -559,22 +558,24 @@ internal fun FloatingNavigationBar(
                                 }
                             }
                         }
-                        JellyTabTargets(
-                            items,
-                            labelFraction,
-                            motion,
-                            compactSize,
-                            Modifier.matchParentSize(),
-                            inlineLabels = inlineLabels,
-                            defaultIconColorOverride = defaultIconColorOverride,
-                        )
-                            } else {
-                                VoiceSearchWaveform(
-                                    level = voiceSearchLevel,
-                                    onCancel = onVoiceSearchCancel,
-                                    modifier = Modifier.align(Alignment.Center),
-                                )
-                            }
+                        if (voiceSearchActive) {
+                            VoiceSearchWaveform(
+                                level = voiceSearchLevel,
+                                onCancel = onVoiceSearchCancel,
+                                modifier = Modifier.align(Alignment.Center),
+                            )
+                        } else {
+                            JellyTabTargets(
+                                items,
+                                labelFraction,
+                                motion,
+                                compactSize,
+                                Modifier.matchParentSize(),
+                                inlineLabels = inlineLabels,
+                                defaultIconColorOverride = defaultIconColorOverride,
+                            )
+    
+                        }
                     }
                 }
             }
