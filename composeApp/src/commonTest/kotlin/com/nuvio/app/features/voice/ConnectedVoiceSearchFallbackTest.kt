@@ -50,6 +50,44 @@ class ConnectedVoiceSearchFallbackTest {
         assertEquals("41", merged[40].mediaId)
     }
 
+    @Test
+    fun connectedResultsAreScoredAndUnrelatedProviderNoiseIsDropped() {
+        val scored = scoreConnectedVoiceSearchCandidates(
+            "The Matrix!",
+            listOf(
+                candidate("exact", "movie", "The Matrix", "Addon A"),
+                candidate("sequel", "movie", "The Matrix Reloaded", "Addon B"),
+                candidate("noise", "movie", "Interstellar", "Addon C"),
+            ),
+        )
+
+        assertEquals(listOf("exact", "sequel"), scored.map { it.mediaId })
+        assertEquals(listOf(1_000, 930), scored.map { it.score })
+    }
+
+    @Test
+    fun combinedChoicesRankByTitleRelevanceBeforeProviderOrder() {
+        val weakFirst = candidate("weak", "movie", "The Matrix Reloaded", "Addon A").copy(score = 930)
+        val exactSecond = candidate("exact", "movie", "The Matrix", "On this device").copy(score = 1_000)
+        val ranked = rankVoiceSearchCandidates(
+            sources = listOf(listOf(weakFirst), listOf(exactSecond)),
+        )
+
+        assertEquals(listOf("exact", "weak"), ranked.map { it.mediaId })
+        assertEquals(listOf(1_000, 930), ranked.map { it.score })
+    }
+
+    @Test
+    fun duplicateCandidateKeepsItsHighestRankedSource() {
+        val lower = candidate("1", "movie", "Dune", "Addon A").copy(score = 900)
+        val higher = candidate("1", "film", "Dune", "On this device").copy(score = 1_000)
+        val ranked = rankVoiceSearchCandidates(listOf(listOf(lower), listOf(higher)))
+
+        assertEquals(1, ranked.size)
+        assertEquals("On this device", ranked.single().sourceLabel)
+        assertEquals(1_000, ranked.single().score)
+    }
+
     private fun candidate(id: String, type: String, title: String, source: String) =
         VoiceSearchCandidate(
             mediaId = id,

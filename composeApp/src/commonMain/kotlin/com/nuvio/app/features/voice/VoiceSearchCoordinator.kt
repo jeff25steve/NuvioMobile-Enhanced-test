@@ -355,7 +355,7 @@ object VoiceSearchCoordinator {
         sources: List<List<VoiceSearchCandidate>>,
     ) {
         if (!isCurrent(sessionId)) return
-        val choices = mergeVoiceSearchCandidates(sources)
+        val choices = rankVoiceSearchCandidates(sources)
         if (choices.isEmpty()) {
             _uiState.value = VoiceSearchUiState(
                 phase = VoiceSearchPhase.Error,

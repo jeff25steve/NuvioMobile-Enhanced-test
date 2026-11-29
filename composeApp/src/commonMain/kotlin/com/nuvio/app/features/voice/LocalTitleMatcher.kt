@@ -70,6 +70,13 @@ internal object LocalTitleMatcher {
         .trim()
         .replace(Regex("\\s+"), " ")
 
+    internal fun scoreTitle(spokenTitle: String, candidateTitle: String): Int? {
+        val query = normalize(spokenTitle)
+        val title = normalize(candidateTitle)
+        if (query.length < 2 || title.isBlank()) return null
+        return score(query, title)
+    }
+
     private fun score(query: String, title: String): Int? {
         if (query == title) return 1_000
 

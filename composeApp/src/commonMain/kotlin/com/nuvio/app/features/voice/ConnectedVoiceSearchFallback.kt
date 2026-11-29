@@ -83,7 +83,11 @@ internal object ConnectedVoiceSearchFallback {
             }
         } ?: emptyList()
 
-        return mergeVoiceSearchCandidates(listOf(completed), CONNECTED_SEARCH_MAX_TOTAL_RESULTS)
+        val scored = scoreConnectedVoiceSearchCandidates(query, completed)
+        return rankVoiceSearchCandidates(
+            sources = listOf(scored),
+            maximumResults = CONNECTED_SEARCH_MAX_TOTAL_RESULTS,
+        )
     }
 
     private suspend fun loadAddon(
@@ -137,6 +141,35 @@ internal object ConnectedVoiceSearchFallback {
     } catch (_: Throwable) {
         emptyList()
     }
+}
+
+internal fun scoreConnectedVoiceSearchCandidates(
+    spokenTitle: String,
+    candidates: List<VoiceSearchCandidate>,
+): List<VoiceSearchCandidate> = candidates.mapNotNull { candidate ->
+    val score = LocalTitleMatcher.scoreTitle(spokenTitle, candidate.title) ?: return@mapNotNull null
+    candidate.copy(score = score)
+}
+
+/**
+ * Deduplicate and rank all candidate sources together. Relevance takes precedence over source
+ * enumeration so one slow or broad provider cannot crowd exact local/remote title matches out.
+ */
+internal fun rankVoiceSearchCandidates(
+    sources: List<List<VoiceSearchCandidate>>,
+    maximumResults: Int = CONNECTED_SEARCH_MAX_TOTAL_RESULTS,
+): List<VoiceSearchCandidate> {
+    if (maximumResults <= 0) return emptyList()
+    val ranked = sources.asSequence()
+        .flatten()
+        .sortedWith(
+            compareByDescending<VoiceSearchCandidate> { it.score }
+                .thenBy { it.title.lowercase() }
+                .thenBy { it.identity }
+                .thenBy { it.sourceLabel.lowercase() },
+        )
+        .toList()
+    return mergeVoiceSearchCandidates(listOf(ranked), maximumResults)
 }
 
 internal fun mergeVoiceSearchCandidates(
