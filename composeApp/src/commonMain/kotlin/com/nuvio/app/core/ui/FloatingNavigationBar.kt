@@ -569,6 +569,7 @@ internal fun FloatingNavigationBar(
                             defaultIconColorOverride = defaultIconColorOverride,
                         )
                         }
+                        }
                     }
                 }
             }
