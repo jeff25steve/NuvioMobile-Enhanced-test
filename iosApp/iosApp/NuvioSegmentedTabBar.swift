@@ -79,20 +79,30 @@ struct NuvioSegmentedTabBar: UIViewRepresentable {
  
 @available(iOS 26.0, *)
 final class NuvioVoiceSearchWaveformView: UIView {
-    private static let barProfile: [CGFloat] = [0.32, 0.56, 0.78, 1.0, 0.78, 0.56, 0.32]
-    private let bars: [CALayer] = (0..<7).map { _ in CALayer() }
+    private static let strandColors: [UIColor] = [
+        UIColor(red: 0.28, green: 0.86, blue: 1.0, alpha: 1),
+        UIColor(red: 0.27, green: 0.55, blue: 1.0, alpha: 1),
+        UIColor(red: 0.62, green: 0.46, blue: 1.0, alpha: 1),
+        UIColor(red: 1.0, green: 0.42, blue: 0.80, alpha: 1),
+        UIColor(red: 0.31, green: 0.90, blue: 0.82, alpha: 1),
+    ]
 
-    var waveformTintColor: UIColor = .label {
-        didSet { updateBarTint() }
+    private let strands: [CAShapeLayer] = (0..<5).map { _ in CAShapeLayer() }
+    private let energyLine = CAShapeLayer()
+    private let particleLayers: [CAShapeLayer] = (0..<5).map { _ in CAShapeLayer() }
+
+    var waveformTintColor: UIColor = .systemBlue {
+        didSet { updateWaveTint() }
     }
 
     var audioLevel: CGFloat = 0 {
         didSet { setNeedsLayout() }
     }
 
-    private func updateBarTint() {
+    private func updateWaveTint() {
         let resolved = waveformTintColor.resolvedColor(with: traitCollection)
-        bars.forEach { $0.backgroundColor = resolved.cgColor }
+        energyLine.strokeColor = resolved.cgColor
+        energyLine.shadowColor = resolved.cgColor
     }
 
     override init(frame: CGRect) {
@@ -101,47 +111,133 @@ final class NuvioVoiceSearchWaveformView: UIView {
         isAccessibilityElement = true
         accessibilityLabel = "Voice search active. Say a movie or TV show title."
         accessibilityHint = "Tap the navigation bar or choose Cancel voice search to stop listening."
-        bars.forEach { bar in layer.addSublayer(bar) }
-        updateBarTint()
+
+        for (index, strand) in strands.enumerated() {
+            strand.fillColor = UIColor.clear.cgColor
+            strand.strokeColor = Self.strandColors[index].cgColor
+            strand.lineWidth = index == 2 ? 1.45 : 1.05
+            strand.lineCap = .round
+            strand.lineJoin = .round
+            strand.opacity = Float(0.76 - Double(index) * 0.075)
+            if index == 2 {
+                strand.shadowColor = Self.strandColors[index].cgColor
+                strand.shadowOpacity = 0.7
+                strand.shadowRadius = 4
+            }
+            layer.addSublayer(strand)
+        }
+
+        energyLine.fillColor = UIColor.clear.cgColor
+        energyLine.lineWidth = 0.8
+        energyLine.lineCap = .round
+        energyLine.opacity = 0.78
+        layer.addSublayer(energyLine)
+
+        for (index, particles) in particleLayers.enumerated() {
+            particles.fillColor = Self.strandColors[index].cgColor
+            particles.opacity = 0.3
+            layer.addSublayer(particles)
+        }
+        updateWaveTint()
     }
 
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
-        updateBarTint()
+        updateWaveTint()
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
+    private func displacement(
+        level: CGFloat,
+        progress: CGFloat,
+        strand: CGFloat,
+        phase: CGFloat
+    ) -> CGFloat {
+        let envelope = pow(max(0, sin(.pi * progress)), 1.2)
+        let energy = sqrt(min(1, max(0, level)))
+        let amplitude = 0.012 + energy * 0.34
+        let angle = progress * 2.6 * .pi + phase + strand * 0.72
+        return sin(angle) * amplitude * envelope
+    }
+
+    private func morph(_ shape: CAShapeLayer, to path: CGPath, duration: CFTimeInterval) {
+        let previousPath = shape.presentation()?.path ?? shape.path
+        shape.path = path
+        guard duration > 0, let previousPath else { return }
+        let animation = CABasicAnimation(keyPath: "path")
+        animation.fromValue = previousPath
+        animation.toValue = path
+        animation.duration = duration
+        animation.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        shape.add(animation, forKey: "voiceWaveformMorph")
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
-        let scale = min(1, bounds.width / 78)
-        let spacing: CGFloat = 7 * scale
-        let barWidth: CGFloat = 5 * scale
-        let totalWidth = barWidth * CGFloat(bars.count) + spacing * CGFloat(bars.count - 1)
-        let startX = (bounds.width - totalWidth) / 2
+        guard bounds.width > 0, bounds.height > 0 else { return }
+
         let reduceMotion = UIAccessibility.isReduceMotionEnabled
+        let level = min(1, max(0, audioLevel))
+        let energy = sqrt(level)
+        let phase: CGFloat = reduceMotion ? 0 : level * 1.7
+        let duration: CFTimeInterval = reduceMotion ? 0 : 0.064
+        let centerY = bounds.midY
+
         CATransaction.begin()
-        CATransaction.setAnimationDuration(reduceMotion ? 0 : 0.09)
-        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(name: .easeOut))
-        for (index, bar) in bars.enumerated() {
-            let height: CGFloat
-            if reduceMotion {
-                height = bounds.height * 0.42
-            } else {
-                let response = min(1, max(0, audioLevel * (0.55 + Self.barProfile[index] * 0.45)))
-                height = bounds.height * (0.12 + response * 0.78)
+        CATransaction.setDisableActions(true)
+
+        for (index, strandLayer) in strands.enumerated() {
+            let path = CGMutablePath()
+            let strand = CGFloat(index)
+            for sample in 0...48 {
+                let progress = CGFloat(sample) / 48
+                let offset = displacement(
+                    level: level,
+                    progress: progress,
+                    strand: strand,
+                    phase: phase
+                )
+                let point = CGPoint(
+                    x: progress * bounds.width,
+                    y: centerY + offset * bounds.height * 0.5
+                )
+                if sample == 0 {
+                    path.move(to: point)
+                } else {
+                    path.addLine(to: point)
+                }
             }
-            let x = startX + CGFloat(index) * (barWidth + spacing)
-            bar.frame = CGRect(
-                x: x,
-                y: (bounds.height - height) / 2,
-                width: barWidth,
-                height: height
-            )
-            bar.cornerRadius = barWidth / 2
+            morph(strandLayer, to: path, duration: duration)
         }
+
+        let corePath = CGMutablePath()
+        corePath.move(to: CGPoint(x: 0, y: centerY))
+        corePath.addLine(to: CGPoint(x: bounds.maxX, y: centerY))
+        morph(energyLine, to: corePath, duration: duration)
+
+        let particlePaths = (0..<particleLayers.count).map { _ in CGMutablePath() }
+        for particle in 0..<22 {
+            let progress = (CGFloat(particle) * 0.6180339).truncatingRemainder(dividingBy: 1)
+            let envelope = max(0, sin(.pi * progress))
+            let spread = (0.8 + energy * 10.5) * envelope
+            let particlePhase = CGFloat(particle) * 1.73 + phase * 1.4
+            let point = CGPoint(
+                x: progress * bounds.width,
+                y: centerY + sin(particlePhase) * spread
+            )
+            let radius = 0.45 + CGFloat(particle % 3) * 0.22
+            particlePaths[particle % particlePaths.count].addEllipse(
+                in: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)
+            )
+        }
+        for (index, particleLayer) in particleLayers.enumerated() {
+            morph(particleLayer, to: particlePaths[index], duration: duration)
+            particleLayer.opacity = Float(0.08 + energy * 0.46)
+        }
+
         CATransaction.commit()
     }
 }

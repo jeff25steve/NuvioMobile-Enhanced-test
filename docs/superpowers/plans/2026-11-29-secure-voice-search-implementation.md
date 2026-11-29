@@ -277,3 +277,25 @@ Pinned project versions were read from `gradle/libs.versions.toml`; this plan do
 - The spec contains the current Apple 2026 design references and approved privacy/motion requirements.
 
 **Implementation rule:** Reuse the current native engines and the existing nav glass code path. Do not replace working components to chase a newer API; adopt newer APIs only where they are supported by the project's pinned targets and demonstrably improve correctness, privacy, accessibility, or performance.
+
+
+## Waveform visual-performance refinement — 29 November 2026
+
+The two user-supplied reference videos are the visual source of truth for waveform behaviour, not layout. The waveform remains in the existing floating navigation bar; do not move it, expand it into a separate surface, or alter the Liquid Glass container.
+
+Observed reference characteristics:
+- A thin, luminous horizontal energy line with several intertwined, flowing sine-like strands.
+- Blue/cyan/violet/pink colour blending, restrained bloom, and a brighter central energy line.
+- A calm near-flat trace during silence; the strands swell and become more expressive with speech.
+- The second reference adds sparse coloured particles around the active wave. They gather around the signal rather than behaving like an unrelated looping equalizer.
+- No vertical bar/equalizer appearance and no large orb.
+
+Implementation direction:
+- Replace the seven rounded bars on Android and iOS with five fine audio-reactive path strands, a central accent line, and a small deterministic particle field.
+- Use a square-root level response so quiet microphone input remains visible without exaggerating silence. The strands taper toward both ends and gain amplitude from the live microphone level.
+- Morph incoming iOS paths briefly from their presentation path; Android interpolates the microphone envelope in the small Canvas leaf. Motion is driven by real microphone samples, not a canned loop.
+- Keep the existing 104 × 48 dp Android touch surface, iOS pill constraints, cancel interaction, phase-specific accessibility, and all existing Liquid Glass geometry/material unchanged.
+- Reduce Motion removes path-morph/phase movement while retaining a truthful, restrained level indicator.
+- Shared pure waveform geometry has common tests authored for quiet-signal visibility, level response, end tapering, and input clamping. They are intentionally not executed because the user has deferred all test/build/CI validation until the feature is finished.
+
+Source references: user-provided 2438073f33cf84c6e5bcf114a1b678a6.mp4 and d2194ac9c4366e179da92547b87d7b9a.mp4. Compose Multiplatform 1.13.0-rc01 Canvas/animation documentation and Apple Core Animation CAShapeLayer.path / UIKit drawing guidance were consulted. The Core Animation path property supports explicit path animation; implicit animation is not provided.
