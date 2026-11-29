@@ -127,7 +127,7 @@ internal actual object PlatformVoiceSearch {
         activity: Activity,
         session: Int,
         request: Intent,
-    ): RecognitionSupportCallback = object : RecognitionSupportCallback() {
+    ): RecognitionSupportCallback = object : RecognitionSupportCallback {
         override fun onSupportResult(recognitionSupport: RecognitionSupport) {
             if (!isCurrent(target, session)) return
             val requestedTag = request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)
@@ -288,7 +288,6 @@ internal actual object PlatformVoiceSearch {
     private fun stopCurrentRecognizer() {
         val current = recognizer
         recognizer = null
-        activeIntent = null
         runCatching { current?.cancel() }
         runCatching { current?.destroy() }
     }
