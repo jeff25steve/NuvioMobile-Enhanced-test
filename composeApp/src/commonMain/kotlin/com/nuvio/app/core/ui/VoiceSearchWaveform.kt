@@ -56,7 +56,7 @@ internal fun VoiceSearchWaveform(
     val waveformColor = MaterialTheme.nuvio.colors.accent
     val animatedLevel = remember { Animatable(0f) }
     LaunchedEffect(currentLevel, reduceMotion) {
-        val target = currentLevel.coerceIn(0f, 1f).pow(0.60f)
+        val target = currentLevel.coerceIn(0f, 1f)
         if (reduceMotion) {
             animatedLevel.snapTo(target)
         } else {
@@ -129,9 +129,9 @@ internal fun VoiceSearchWaveform(
     ) {
         Canvas(Modifier.width(96.dp).height(30.dp)) {
             val centerY = size.height / 2f
-            val strength = animatedLevel.value.coerceIn(0f, 1f)
+            val inputLevel = animatedLevel.value.coerceIn(0f, 1f)
+            val strength = inputLevel.pow(0.60f)
             val phaseValue = if (reduceMotion) 0f else phase.value
-            val amplitude = size.height * (0.015f + strength * 0.16f)
 
             // A broad, low-opacity blue pass supplies the soft beam halo without a blur effect.
             drawLine(
@@ -160,21 +160,13 @@ internal fun VoiceSearchWaveform(
 
                 for (sample in 0..WAVEFORM_SAMPLE_COUNT) {
                     val xRatio = sample.toFloat() / WAVEFORM_SAMPLE_COUNT
-                    val centred = (xRatio - 0.5f) / 0.34f
-                    val envelope = exp(-(centred * centred))
-                    val carrier = sin(
-                        xRatio * PI.toFloat() * (3.15f + strand * 0.18f) +
-                            phaseValue * 1.04f + strand * 0.92f,
+                    val displacement = voiceSearchWaveformDisplacement(
+                        inputLevel = inputLevel,
+                        progress = xRatio,
+                        strand = strand.toFloat(),
+                        phase = phaseValue,
                     )
-                    val detail = sin(
-                        xRatio * PI.toFloat() * 5.4f +
-                            phaseValue * 0.58f + strand * 1.27f,
-                    ) * 0.22f
-                    val fold = 0.56f + 0.44f * sin(
-                        xRatio * PI.toFloat() * 2.6f +
-                            phaseValue * 0.34f + strand * 0.38f,
-                    )
-                    val y = centerY + (carrier + detail) * amplitude * envelope * fold
+                    val y = centerY + displacement * size.height
                     val x = xRatio * size.width
 
                     if (sample == 0) path.moveTo(x, y) else path.lineTo(x, y)
@@ -200,10 +192,11 @@ internal fun VoiceSearchWaveform(
             for (particle in 0 until 13) {
                 val xRatio = ((particle * 7) % 13 + 0.5f) / 13f
                 val centred = (xRatio - 0.5f) / 0.34f
-                val envelope = exp(-(centred * centred))
+                val envelope = exp(-(centred * centred)) *
+                    sin(PI.toFloat() * xRatio).coerceAtLeast(0f)
                 val y = centerY + sin(
-                    xRatio * PI.toFloat() * 4.2f + phaseValue * 1.12f + particle * 0.8f,
-                ) * amplitude * envelope
+                    xRatio * PI.toFloat() * 4.2f + phaseValue * 2f + particle * 0.8f,
+                ) * size.height * (0.015f + strength * 0.16f) * envelope
                 val alpha = (0.045f + strength * 0.26f) * envelope
                 drawCircle(
                     color = particleColors[particle % particleColors.size].copy(alpha = alpha),
