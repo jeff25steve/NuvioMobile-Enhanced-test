@@ -77,6 +77,33 @@ class LocalTitleMatcherTest {
     }
 
     @Test
+    fun fuzzyMatcherAcceptsTheExact84PercentSimilarityBoundary() {
+        val spokenTitle = "a".repeat(100)
+        val candidateTitle = "b".repeat(16) + "a".repeat(84)
+
+        assertEquals(840, LocalTitleMatcher.scoreTitle(spokenTitle, candidateTitle))
+    }
+
+    @Test
+    fun fuzzyMatcherRejectsOneEditBeyondTheSimilarityBoundary() {
+        val spokenTitle = "a".repeat(100)
+        val candidateTitle = "b".repeat(17) + "a".repeat(83)
+
+        assertEquals(null, LocalTitleMatcher.scoreTitle(spokenTitle, candidateTitle))
+    }
+
+    @Test
+    fun fuzzyMatcherRejectsImpossibleLengthDifferences() {
+        assertEquals(
+            null,
+            LocalTitleMatcher.scoreTitle(
+                spokenTitle = "interstellar",
+                candidateTitle = "a much longer unrelated title with several extra words",
+            ),
+        )
+    }
+
+    @Test
     fun weakMatchesReturnNoMatch() {
         val result = LocalTitleMatcher.match(
             spokenTitle = "completely different",

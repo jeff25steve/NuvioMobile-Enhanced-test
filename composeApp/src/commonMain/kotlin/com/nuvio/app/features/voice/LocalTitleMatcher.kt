@@ -1,5 +1,7 @@
 package com.nuvio.app.features.voice
 
+import kotlin.math.abs
+
 internal data class LocalTitleCandidate(
     val id: String,
     val type: String,
@@ -87,37 +89,57 @@ internal object LocalTitleMatcher {
         if (title.startsWith(query) && query.length >= 4) return 930
         if (query.startsWith(title) && title.length >= 5) return 900
 
-        val distance = levenshtein(query, title)
+        if (query.length < 5) return null
         val longest = maxOf(query.length, title.length)
+        // A similarity threshold of 0.84 permits at most 16% edit distance.
+        // Reject impossible candidates before allocating DP rows, then calculate only the
+        // diagonal band that could still meet the threshold.
+        val maximumDistance = longest * 16 / 100
+        val distance = levenshteinWithinDistance(query, title, maximumDistance) ?: return null
         val similarity = (longest - distance).toDouble() / longest.toDouble()
-        if (query.length >= 5 && similarity >= 0.84) {
-            return (similarity * 1_000).toInt()
-        }
-        return null
+        return (similarity * 1_000).toInt()
     }
 
-    private fun levenshtein(left: String, right: String): Int {
-        if (left == right) return 0
-        if (left.isEmpty()) return right.length
-        if (right.isEmpty()) return left.length
+    private fun levenshteinWithinDistance(
+        left: String,
+        right: String,
+        maximumDistance: Int,
+    ): Int? {
+        if (abs(left.length - right.length) > maximumDistance) return null
 
-        var previous = IntArray(right.length + 1) { it }
-        var current = IntArray(right.length + 1)
+        val outsideBand = maximumDistance + 1
+        var previous = IntArray(right.length + 1) { minOf(it, outsideBand) }
+        var current = IntArray(right.length + 1) { outsideBand }
+
         for (i in left.indices) {
-            current[0] = i + 1
-            for (j in right.indices) {
-                val substitution = previous[j] + if (left[i] == right[j]) 0 else 1
-                current[j + 1] = minOf(
-                    previous[j + 1] + 1,
-                    current[j] + 1,
-                    substitution,
-                )
+            val row = i + 1
+            val startColumn = maxOf(1, row - maximumDistance)
+            val endColumn = minOf(right.length, row + maximumDistance)
+
+            current[0] = if (row <= maximumDistance) row else outsideBand
+            if (startColumn > 1) current[startColumn - 1] = outsideBand
+
+            var rowMinimum = current[0]
+            for (column in startColumn..endColumn) {
+                val substitution = previous[column - 1] +
+                    if (left[i] == right[column - 1]) 0 else 1
+                val deletion = previous[column] + 1
+                val insertion = current[column - 1] + 1
+                val distance = minOf(substitution, deletion, insertion)
+                current[column] = distance
+                rowMinimum = minOf(rowMinimum, distance)
             }
+
+            // The next row's band can expand by only one cell at this edge.
+            if (endColumn < right.length) current[endColumn + 1] = outsideBand
+            if (rowMinimum > maximumDistance) return null
+
             val swap = previous
             previous = current
             current = swap
         }
-        return previous[right.length]
+
+        return previous[right.length].takeIf { it <= maximumDistance }
     }
 
     private fun normalizeMediaType(type: String): String = when (
