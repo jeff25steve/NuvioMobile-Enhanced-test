@@ -3,6 +3,7 @@ package com.nuvio.app.features.voice
 import com.nuvio.app.features.downloads.DownloadsCodec
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.downloads.DownloadsStorage
+import com.nuvio.app.features.downloads.OfflineMetadataRepository
 import com.nuvio.app.features.downloads.toMetaDetails
 import com.nuvio.app.features.home.HomeSnapshotStore
 import com.nuvio.app.features.home.MetaPreview
@@ -21,6 +22,7 @@ internal data class LocalVoiceTitleIndexRevision(
     val homeSnapshotRevision: Long,
     val libraryContentRevision: Long,
     val downloadMetadataRevision: Long,
+    val offlineMetadataRevision: Long,
 )
 
 /**
@@ -78,11 +80,13 @@ internal object LocalVoiceTitleIndex {
             ?: libraryPayload?.hashCode()?.toLong()
             ?: 0L
         val downloadsRevision = DownloadsRepository.voiceSearchTitleMetadataRevision(profileIndex)
+        val offlineMetadata = OfflineMetadataRepository.voiceSearchSnapshot()
         val revision = LocalVoiceTitleIndexRevision(
             profileIndex = profileIndex,
             homeSnapshotRevision = homeRevision,
             libraryContentRevision = libraryRevision,
             downloadMetadataRevision = downloadsRevision,
+            offlineMetadataRevision = offlineMetadata.revision,
         )
 
         return cache.getOrBuild(revision) {
@@ -90,6 +94,7 @@ internal object LocalVoiceTitleIndex {
                 profileKey = profileKey,
                 librarySnapshot = librarySnapshot,
                 libraryPayload = libraryPayload,
+                offlineMetadata = offlineMetadata.items,
             )
         }
     }
@@ -98,6 +103,7 @@ internal object LocalVoiceTitleIndex {
         profileKey: String?,
         librarySnapshot: LibraryLocalSnapshot?,
         libraryPayload: String?,
+        offlineMetadata: List<com.nuvio.app.features.downloads.StoredOfflineMeta>,
     ): List<LocalTitleCandidate> {
         val candidates = linkedMapOf<String, LocalTitleCandidate>()
 
@@ -128,6 +134,8 @@ internal object LocalVoiceTitleIndex {
             else -> emptyList()
         }
         libraryItems.forEach { item -> addPreview(item.toMetaPreview()) }
+
+        offlineMetadata.forEach { stored -> add(stored.type, stored.showId, stored.title) }
 
         val downloadsPayload = DownloadsStorage.loadPayload(profileIndex).orEmpty()
         if (downloadsPayload.isNotBlank()) {
