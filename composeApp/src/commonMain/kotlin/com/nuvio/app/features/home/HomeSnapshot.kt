@@ -7,6 +7,9 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 
 private val homeSnapshotJson = Json {
     ignoreUnknownKeys = true
@@ -83,6 +86,17 @@ internal object HomeSnapshotStore {
 
     private fun pathFor(profileKey: String): String =
         "home/${profileKey.length}_${profileKey.hashCode().toUInt()}.json"
+
+    /**
+     * Reads only the persisted revision field so a warm voice index does not deserialize every
+     * home catalogue item on each activation.
+     */
+    fun revision(profileKey: String): Long? = runCatching {
+        val payload = AppFileCache.read(pathFor(profileKey))?.takeIf(String::isNotBlank) ?: return null
+        val root = homeSnapshotJson.parseToJsonElement(payload) as? JsonObject ?: return null
+        if (root["profileKey"]?.jsonPrimitive?.content != profileKey) return null
+        root["savedAtMillis"]?.jsonPrimitive?.longOrNull
+    }.getOrNull()
 
     fun load(profileKey: String): HomeSnapshot? = runCatching {
         val payload = AppFileCache.read(pathFor(profileKey))?.takeIf(String::isNotBlank) ?: return null
