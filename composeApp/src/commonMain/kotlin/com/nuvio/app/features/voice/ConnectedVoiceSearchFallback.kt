@@ -64,14 +64,14 @@ internal object ConnectedVoiceSearchFallback {
                 val addonJobs = addonRequests.map { request ->
                     async {
                         semaphore.withPermit {
-                            loadAddon(request, query)
+                            loadAddon(request, query, includeMovies, includeTvShows)
                         }
                     }
                 }
                 val serverJobs = serverRequests.map { request ->
                     async {
                         semaphore.withPermit {
-                            loadServer(request, query)
+                            loadServer(request, query, includeMovies, includeTvShows)
                         }
                     }
                 }
@@ -85,6 +85,8 @@ internal object ConnectedVoiceSearchFallback {
     private suspend fun loadAddon(
         request: SearchCatalogRequest,
         query: String,
+        includeMovies: Boolean,
+        includeTvShows: Boolean,
     ): List<VoiceSearchCandidate> = try {
         val manifest = request.addon.manifest ?: return emptyList()
         fetchCatalogPage(
@@ -95,7 +97,7 @@ internal object ConnectedVoiceSearchFallback {
             maxItems = CONNECTED_SEARCH_MAX_SOURCE_RESULTS,
         ).items
             .asSequence()
-            .filter { preview -> isMediaTypeEnabled(preview.type, true, true) }
+             .filter { preview -> isMediaTypeEnabled(preview.type, includeMovies, includeTvShows) }
             .take(CONNECTED_SEARCH_MAX_SOURCE_RESULTS)
             .map { preview -> preview.toVoiceSearchCandidate(request.addon.displayTitle) }
             .toList()
@@ -108,10 +110,12 @@ internal object ConnectedVoiceSearchFallback {
     private suspend fun loadServer(
         request: ServerSearchRef,
         query: String,
+        includeMovies: Boolean,
+        includeTvShows: Boolean,
     ): List<VoiceSearchCandidate> = try {
         ServerCatalog.search(request, query)
             .asSequence()
-            .filter { preview -> isMediaTypeEnabled(preview.type, true, true) }
+             .filter { preview -> isMediaTypeEnabled(preview.type, includeMovies, includeTvShows) }
             .take(CONNECTED_SEARCH_MAX_SOURCE_RESULTS)
             .map { preview -> preview.toVoiceSearchCandidate(request.connection.name) }
             .toList()
