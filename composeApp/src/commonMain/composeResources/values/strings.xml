@@ -3371,4 +3371,6 @@
     <string name="settings_voice_search_connected_disclosure_message">When local results are missing or ambiguous, Nuvio can send the final recognized title and selected media type to your enabled add-ons and media servers. Those third-party services may retain or log that text under their own policies. Microphone audio, partial speech, waveform data and voice-session details are never sent. You can turn this off at any time.</string>
     <string name="settings_voice_search_connected_disclosure_allow">Allow connected search</string>
     <string name="settings_voice_search_connected_disclosure_cancel">Not now</string>
+    <string name="voice_search_choose_title">Choose a title</string>
+    <string name="voice_search_cancel">Cancel</string>
 </resources>
