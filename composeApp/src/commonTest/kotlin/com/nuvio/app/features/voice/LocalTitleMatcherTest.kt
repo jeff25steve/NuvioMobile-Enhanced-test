@@ -1,6 +1,5 @@
 package com.nuvio.app.features.voice
 
-import com.nuvio.app.features.details.MetaDetails
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -11,7 +10,6 @@ class LocalTitleMatcherTest {
             id = id,
             type = type,
             title = title,
-            meta = MetaDetails(id = id, type = type, name = title),
         )
 
     @Test
