@@ -112,11 +112,14 @@ final class NuvioVoiceSearchWaveformView: UIView {
     )
     private var ribbonDepths = [CGFloat](repeating: 0, count: strandCount)
     private var ribbonGradients: [CGGradient] = []
+    private var particlePalette: [UIColor] = []
 
     var waveformTintColor: UIColor = .label {
         didSet {
-            rebuildRibbonGradients()
-            setNeedsDisplay()
+            if !oldValue.isEqual(waveformTintColor) {
+                rebuildRibbonGradients()
+                setNeedsDisplay()
+            }
         }
     }
 
@@ -225,6 +228,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
     private func rebuildRibbonGradients() {
         let colors = [waveformTintColor] + Array(Self.strandPalette.dropFirst())
         let colorSpace = CGColorSpaceCreateDeviceRGB()
+        particlePalette = colors + [UIColor(red: 1.00, green: 0.78, blue: 0.42, alpha: 1)]
         ribbonGradients = colors.compactMap { tint in
             let gradientColors = [
                 UIColor.white.withAlphaComponent(0.50).cgColor,
@@ -468,9 +472,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
         }
 
         // Particles sit on and just above the ribbons, forming a compact surface that rises with speech.
-        let particleColors = [accent] + Array(Self.strandPalette.dropFirst()) + [
-            UIColor(red: 1.00, green: 0.78, blue: 0.42, alpha: 1)
-        ]
         context.saveGState()
         context.setBlendMode(.screen)
         for particle in 0..<Self.particleCount {
@@ -488,7 +489,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
             )))
             let alpha = (0.025 + strength * 0.31) * envelope * shimmer
             let radius = 0.52 + CGFloat(particle % 4) * 0.18
-            let color = particleColors[particle % particleColors.count]
+            let color = particlePalette[particle % particlePalette.count]
             context.setFillColor(color.withAlphaComponent(alpha).cgColor)
             context.fillEllipse(in: CGRect(
                 x: xRatio * size.width - radius,
