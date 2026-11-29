@@ -113,9 +113,11 @@ internal object LocalTitleMatcher {
         return previous[right.length]
     }
 
-    private fun normalizeMediaType(type: String): String = when (type.trim().lowercase()) {
+    private fun normalizeMediaType(type: String): String = when (
+        type.trim().lowercase().replace(" ", "").replace("_", "")
+    ) {
         "movie", "film" -> "movie"
-        "series", "show", "tv", "tvshow", "tv_show" -> "series"
+        "series", "show", "tv", "tvshow" -> "series"
         else -> type.trim().lowercase()
     }
 }
