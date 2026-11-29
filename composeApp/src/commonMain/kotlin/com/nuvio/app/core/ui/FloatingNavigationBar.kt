@@ -432,7 +432,6 @@ internal fun FloatingNavigationBar(
                                     }
                                 }
                             }
-                        }
                         if (selectedIndex >= 0) {
                             if (liquidGlassSelectionBackdrop != null) {
                                 KeyedLiquidGlassRadius(
