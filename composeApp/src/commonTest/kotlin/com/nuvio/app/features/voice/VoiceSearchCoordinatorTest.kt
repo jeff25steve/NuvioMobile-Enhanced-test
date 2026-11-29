@@ -1,0 +1,72 @@
+package com.nuvio.app.features.voice
+
+import com.nuvio.app.features.settings.VoiceSearchSettingsState
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
+
+class VoiceSearchCoordinatorTest {
+    @Test
+    fun disabledVoiceSearchCannotStart() {
+        assertEquals(
+            VoiceSearchStartBlockReason.Disabled,
+            voiceSearchStartBlockReason(VoiceSearchSettingsState(enabled = false)),
+        )
+    }
+
+    @Test
+    fun disablingBothMediaTypesCannotStart() {
+        assertEquals(
+            VoiceSearchStartBlockReason.NoMediaTypes,
+            voiceSearchStartBlockReason(
+                VoiceSearchSettingsState(enabled = true, moviesEnabled = false, tvShowsEnabled = false),
+            ),
+        )
+    }
+
+    @Test
+    fun enabledVoiceSearchWithAtLeastOneMediaTypeCanStart() {
+        assertEquals(
+            null,
+            voiceSearchStartBlockReason(
+                VoiceSearchSettingsState(enabled = true, moviesEnabled = true, tvShowsEnabled = false),
+            ),
+        )
+    }
+
+    @Test
+    fun newSessionInvalidatesCallbacksFromPreviousSession() {
+        val sessions = VoiceSearchSessionTracker()
+        val first = sessions.begin(profileId = 1)
+        val second = sessions.begin(profileId = 1)
+
+        assertNotEquals(first, second)
+        assertFalse(sessions.isCurrent(first, profileId = 1))
+        assertTrue(sessions.isCurrent(second, profileId = 1))
+    }
+
+    @Test
+    fun profileSwitchInvalidatesTheCurrentSession() {
+        val sessions = VoiceSearchSessionTracker()
+        val session = sessions.begin(profileId = 7)
+
+        assertTrue(sessions.invalidateForProfile(profileId = 8))
+        assertFalse(sessions.isCurrent(session, profileId = 7))
+        assertEquals(null, sessions.currentSessionId)
+        assertFalse(sessions.invalidateForProfile(profileId = 8))
+    }
+
+    @Test
+    fun cancellingOneSessionCannotEndAReplacementSession() {
+        val sessions = VoiceSearchSessionTracker()
+        val first = sessions.begin(profileId = 3)
+        val second = sessions.begin(profileId = 3)
+
+        assertFalse(sessions.end(first))
+        assertTrue(sessions.isCurrent(second, profileId = 3))
+        assertTrue(sessions.end(second))
+        assertFalse(sessions.isCurrent(second, profileId = 3))
+    }
+}
