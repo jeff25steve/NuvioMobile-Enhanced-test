@@ -9,6 +9,8 @@ import com.nuvio.app.features.player.addonSubtitleRequests
 import com.nuvio.app.features.profiles.MAX_PROFILES
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.streams.StreamItem
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
 import kotlinx.coroutines.runBlocking
@@ -38,6 +40,7 @@ object DownloadsRepository {
     private var loadedProfileOwner: DownloadProfileOwner? = null
     private var nextDownloadOrdinal = 0L
     private val lastProgressPersistAt = mutableMapOf<String, Long>()
+    private val voiceSearchMetadataLock = SynchronizedObject()
     private val voiceSearchMetadataRevisionByProfile = mutableMapOf<Int, Long>()
     private val voiceSearchMetadataFingerprintByProfile = mutableMapOf<Int, Int>()
     private val voiceSearchShowMetadataFingerprintByProfile = mutableMapOf<Int, Int>()
@@ -47,18 +50,39 @@ object DownloadsRepository {
      * transfer-state progress deliberately do not invalidate the voice-search title index.
      * This getter never initialises DownloadsRepository or resumes a transfer.
      */
-    internal fun voiceSearchTitleMetadataRevision(profileIndex: Int): Long {
-        voiceSearchMetadataRevisionByProfile[profileIndex]?.let { return it }
-        val decoded = DownloadsCodec.decodePayload(DownloadsStorage.loadPayload(profileIndex).orEmpty())
-        voiceSearchShowMetadataFingerprintByProfile[profileIndex] = decoded.showMetadata.hashCode()
-        voiceSearchMetadataFingerprintByProfile[profileIndex] = voiceSearchMetadataFingerprint(
-            decoded.items,
-            voiceSearchShowMetadataFingerprintByProfile[profileIndex] ?: 0,
-        )
-        return 0L.also { voiceSearchMetadataRevisionByProfile[profileIndex] = it }
+    internal fun voiceSearchTitleMetadataRevision(profileIndex: Int): Long =
+        synchronized(voiceSearchMetadataLock) {
+            voiceSearchMetadataRevisionByProfile[profileIndex]?.let { return@synchronized it }
+            val decoded = DownloadsCodec.decodePayload(
+                DownloadsStorage.loadPayload(profileIndex).orEmpty(),
+            )
+            val showFingerprint = decoded.showMetadata.hashCode()
+            voiceSearchShowMetadataFingerprintByProfile[profileIndex] = showFingerprint
+            voiceSearchMetadataFingerprintByProfile[profileIndex] =
+                voiceSearchMetadataFingerprint(decoded.items, showFingerprint)
+            0L.also { voiceSearchMetadataRevisionByProfile[profileIndex] = it }
+        }
+
+    private fun initialiseVoiceSearchMetadataRevision(
+        profileIndex: Int,
+        items: List<DownloadItem>,
+        showMetadataFingerprint: Int,
+    ) = synchronized(voiceSearchMetadataLock) {
+        voiceSearchShowMetadataFingerprintByProfile[profileIndex] = showMetadataFingerprint
+        if (profileIndex !in voiceSearchMetadataRevisionByProfile) {
+            voiceSearchMetadataRevisionByProfile[profileIndex] = 0L
+        }
+        updateVoiceSearchMetadataRevisionLocked(profileIndex, items)
     }
 
     private fun updateVoiceSearchMetadataRevision(
+        profileIndex: Int,
+        items: List<DownloadItem>,
+    ) = synchronized(voiceSearchMetadataLock) {
+        updateVoiceSearchMetadataRevisionLocked(profileIndex, items)
+    }
+
+    private fun updateVoiceSearchMetadataRevisionLocked(
         profileIndex: Int,
         items: List<DownloadItem>,
     ) {
@@ -75,6 +99,10 @@ object DownloadsRepository {
                 voiceSearchMetadataFingerprintByProfile[profileIndex] = fingerprint
             }
         }
+    }
+
+    private fun clearVoiceSearchMetadataRevisionCache() = synchronized(voiceSearchMetadataLock) {
+        clearVoiceSearchMetadataRevisionCache()
     }
 
     fun ensureLoaded() {
@@ -734,11 +762,11 @@ object DownloadsRepository {
         val payload = DownloadsStorage.loadPayload(owner.profileIndex).orEmpty().trim()
         if (payload.isEmpty()) {
             OfflineMetadataRepository.ensureLoaded()
-            voiceSearchShowMetadataFingerprintByProfile[owner.profileIndex] = 0
-            if (owner.profileIndex !in voiceSearchMetadataRevisionByProfile) {
-                voiceSearchMetadataRevisionByProfile[owner.profileIndex] = 0L
-            }
-            updateVoiceSearchMetadataRevision(owner.profileIndex, emptyList())
+            initialiseVoiceSearchMetadataRevision(
+                profileIndex = owner.profileIndex,
+                items = emptyList(),
+                showMetadataFingerprint = 0,
+            )
             _uiState.value = DownloadsUiState(isLoaded = true)
             OfflineMetadataRepository.setDownloads(emptyList())
             notifyLiveStatusPlatform()
@@ -746,15 +774,11 @@ object DownloadsRepository {
         }
 
         val decoded = DownloadsCodec.decodePayload(payload)
-        voiceSearchShowMetadataFingerprintByProfile[owner.profileIndex] = decoded.showMetadata.hashCode()
-        voiceSearchMetadataFingerprintByProfile[owner.profileIndex] = voiceSearchMetadataFingerprint(
-            decoded.items,
-            voiceSearchShowMetadataFingerprintByProfile[owner.profileIndex] ?: 0,
+        initialiseVoiceSearchMetadataRevision(
+            profileIndex = owner.profileIndex,
+            items = decoded.items,
+            showMetadataFingerprint = decoded.showMetadata.hashCode(),
         )
-        if (owner.profileIndex !in voiceSearchMetadataRevisionByProfile) {
-            voiceSearchMetadataRevisionByProfile[owner.profileIndex] = 0L
-        }
-        updateVoiceSearchMetadataRevision(owner.profileIndex, decoded.items)
         OfflineMetadataRepository.migrateLegacy(decoded.showMetadata)
 
         var shouldPersistNormalized = false
