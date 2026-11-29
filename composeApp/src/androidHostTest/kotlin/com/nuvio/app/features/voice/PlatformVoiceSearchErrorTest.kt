@@ -29,4 +29,67 @@ class PlatformVoiceSearchErrorTest {
         assertEquals(VoiceSearchPlatformError.OnDeviceUnavailable, mapAndroidVoiceSearchError(SpeechRecognizer.ERROR_SERVER_DISCONNECTED))
         assertEquals(VoiceSearchPlatformError.Unknown, mapAndroidVoiceSearchError(Int.MAX_VALUE))
     }
+
+    @Test
+    fun unsupportedSupportCheckFallsBackToOnDeviceRecognition() {
+        assertEquals(
+            true,
+            shouldFallbackToAndroidRecognitionWithoutSupportCheck(
+                SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT,
+            ),
+        )
+        assertEquals(
+            false,
+            shouldFallbackToAndroidRecognitionWithoutSupportCheck(
+                SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED,
+            ),
+        )
+    }
+
+    @Test
+    fun localeSelectionPrefersExactAndNeutralModels() {
+        assertEquals(
+            "en-GB",
+            chooseMatchingAndroidVoiceSearchLanguage(
+                listOf("en-US", "en-GB"),
+                "en-GB",
+            ),
+        )
+        assertEquals(
+            "en",
+            chooseMatchingAndroidVoiceSearchLanguage(
+                listOf("en-US", "en", "en-AU"),
+                "en-GB",
+            ),
+        )
+    }
+
+    @Test
+    fun localeSelectionDoesNotDependOnRegionalListOrder() {
+        assertEquals(
+            null,
+            chooseMatchingAndroidVoiceSearchLanguage(
+                listOf("en-US", "en-AU"),
+                "en-GB",
+            ),
+        )
+        assertEquals(
+            null,
+            chooseMatchingAndroidVoiceSearchLanguage(
+                listOf("fr-FR", "de-DE"),
+                "en-GB",
+            ),
+        )
+    }
+
+    @Test
+    fun localeSelectionAllowsOnlyOneUnambiguousRegionalFallback() {
+        assertEquals(
+            "en-US",
+            chooseMatchingAndroidVoiceSearchLanguage(
+                listOf("en-US"),
+                "en-GB",
+            ),
+        )
+    }
 }

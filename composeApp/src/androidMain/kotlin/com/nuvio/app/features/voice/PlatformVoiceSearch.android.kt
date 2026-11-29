@@ -46,6 +46,45 @@ internal fun mapAndroidVoiceSearchError(error: Int): VoiceSearchPlatformError = 
     else -> VoiceSearchPlatformError.Unknown
 }
 
+/**
+ * A recognition service may implement recognition but not the optional API 33 support query.
+ * This error is not evidence that on-device recognition itself is unavailable.
+ */
+internal fun shouldFallbackToAndroidRecognitionWithoutSupportCheck(error: Int): Boolean =
+    error == SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT
+
+/**
+ * Prefer an exact locale, then a neutral language model, then a single unambiguous regional
+ * model. Never let service-provided list ordering silently choose between multiple regions.
+ */
+internal fun chooseMatchingAndroidVoiceSearchLanguage(
+    languages: List<String>,
+    requestedTag: String,
+): String? {
+    val requested = Locale.forLanguageTag(requestedTag)
+    val requestedLanguage = requested.language
+    if (requestedLanguage.isBlank() || requestedLanguage == "und") return null
+
+    val parsed = languages.mapNotNull { tag ->
+        val locale = Locale.forLanguageTag(tag)
+        if (locale.language.isBlank() || locale.language == "und") null else tag to locale
+    }
+    val exact = parsed.firstOrNull { (_, locale) ->
+        locale.toLanguageTag().equals(requested.toLanguageTag(), ignoreCase = true)
+    }
+    if (exact != null) return exact.first
+
+    val sameLanguage = parsed.filter { (_, locale) ->
+        locale.language.equals(requestedLanguage, ignoreCase = true) &&
+            (requested.script.isBlank() || locale.script.isBlank() ||
+                locale.script.equals(requested.script, ignoreCase = true))
+    }
+    val neutral = sameLanguage.filter { (_, locale) -> locale.country.isBlank() }
+    if (neutral.size == 1) return neutral.single().first
+    if (sameLanguage.size == 1) return sameLanguage.single().first
+    return null
+}
+
 internal actual object PlatformVoiceSearch {
     private const val REQUEST_RECORD_AUDIO = 4_631
 
@@ -204,6 +243,11 @@ internal actual object PlatformVoiceSearch {
 
         override fun onError(error: Int) {
             if (!isCurrent(target, sessionId)) return
+            if (shouldFallbackToAndroidRecognitionWithoutSupportCheck(error)) {
+                // The support query is optional; try the requested on-device recognition anyway.
+                startListening(target, request, sessionId)
+                return
+            }
             VoiceSearchCoordinator.receivePlatformError(
                 sessionId,
                 mapAndroidVoiceSearchError(error),
@@ -266,15 +310,7 @@ internal actual object PlatformVoiceSearch {
     private fun chooseMatchingLanguage(
         languages: List<String>,
         requestedTag: String,
-    ): String? {
-        val exact = languages.firstOrNull { it.equals(requestedTag, ignoreCase = true) }
-        if (exact != null) return exact
-        val requestedLanguage = Locale.forLanguageTag(requestedTag).language
-        if (requestedLanguage.isBlank()) return null
-        return languages.firstOrNull {
-            Locale.forLanguageTag(it).language.equals(requestedLanguage, ignoreCase = true)
-        }
-    }
+    ): String? = chooseMatchingAndroidVoiceSearchLanguage(languages, requestedTag)
 
     private fun recognitionIntent(languageTag: String): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
