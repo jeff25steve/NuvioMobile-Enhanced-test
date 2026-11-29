@@ -41,6 +41,27 @@ class TraktAuthParsingTest {
     }
 
     @Test
+    fun `pending authorization URL rebuilds the same S256 challenge from stored verifier`() {
+        val material = createTraktPkceMaterial(
+            verifierEntropy = ByteArray(32) { it.toByte() },
+            stateEntropy = ByteArray(32) { (it + 32).toByte() },
+        )
+        val directUrl = buildTraktAuthorizationUrl(
+            clientId = "client",
+            redirectUri = "nuvio://auth/trakt",
+            material = material,
+        )
+        val restoredUrl = buildTraktAuthorizationUrl(
+            clientId = "client",
+            redirectUri = "nuvio://auth/trakt",
+            verifier = material.verifier,
+            state = material.state,
+        )
+        assertEquals(directUrl, restoredUrl)
+        assertTrue("code_challenge=${material.challenge}" in restoredUrl)
+    }
+
+    @Test
     fun `callback parser requires exactly one code and state`() {
         assertEquals(
             TraktAuthCallback.AuthorizationCode("auth-code", "expected"),
