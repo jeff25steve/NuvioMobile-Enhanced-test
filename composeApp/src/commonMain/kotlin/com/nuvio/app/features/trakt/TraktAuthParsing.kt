@@ -53,6 +53,24 @@ internal fun buildTraktAuthorizationUrl(
     append("&code_challenge_method=S256")
 }
 
+internal fun buildTraktAuthorizationUrl(
+    clientId: String,
+    redirectUri: String,
+    verifier: String,
+    state: String,
+): String {
+    require(verifier.length in 43..128 && verifier.all { it in 'A'..'Z' || it in 'a'..'z' || it in '0'..'9' || it in "-._~" }) {
+        "PKCE verifier must be 43-128 unreserved characters"
+    }
+    require(state.isNotBlank()) { "OAuth state must not be blank" }
+    val challenge = SimklPkceCrypto.sha256(verifier.encodeToByteArray()).base64UrlWithoutPadding()
+    return buildTraktAuthorizationUrl(
+        clientId = clientId,
+        redirectUri = redirectUri,
+        material = TraktPkceMaterial(verifier = verifier, challenge = challenge, state = state),
+    )
+}
+
 internal fun isTraktAuthorizationExpired(
     startedAtMillis: Long?,
     nowMillis: Long,
