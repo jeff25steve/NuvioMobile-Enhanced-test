@@ -98,10 +98,10 @@ final class NuvioVoiceSearchWaveformView: UIView {
     private var lastFrameTimestamp: CFTimeInterval = 0
     private var displayLink: CADisplayLink?
 
-    private let ribbonSurfaces = (0..<strandCount).map { _ in UIBezierPath() }
-    private let ribbonUpperEdges = (0..<strandCount).map { _ in UIBezierPath() }
-    private let ribbonLowerEdges = (0..<strandCount).map { _ in UIBezierPath() }
-    private let ribbonCenterLines = (0..<strandCount).map { _ in UIBezierPath() }
+    private let ribbonSurfaces = (0..<4).map { _ in UIBezierPath() }
+    private let ribbonUpperEdges = (0..<4).map { _ in UIBezierPath() }
+    private let ribbonLowerEdges = (0..<4).map { _ in UIBezierPath() }
+    private let ribbonCenterLines = (0..<4).map { _ in UIBezierPath() }
     private var ribbonCenters = Array(
         repeating: [CGFloat](repeating: 0, count: sampleCount + 1),
         count: strandCount
