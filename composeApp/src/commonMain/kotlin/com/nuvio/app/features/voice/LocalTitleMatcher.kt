@@ -269,11 +269,13 @@ internal object LocalTitleMatcher {
         normalizedQuery: String,
         normalizedCandidateTitle: String,
         transcriptConfidence: Float? = null,
+        allowPrefixSuggestions: Boolean = false,
     ): Int? {
         if (normalizedQuery.length < 2 || normalizedCandidateTitle.isBlank()) return null
         val queryWords = orderedWords(normalizedQuery)
         val titleWords = orderedWords(normalizedCandidateTitle)
         val prefixSuggestionScore = if (
+            allowPrefixSuggestions &&
             queryWords.isNotEmpty() &&
             titleWords.size > queryWords.size &&
             titleWords.take(queryWords.size) == queryWords
