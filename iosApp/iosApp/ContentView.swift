@@ -242,15 +242,16 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         let audioFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
         let converter = AnalyzerInputConverter(analyzerFormat: audioFormat)
         let (inputSequence, inputBuilder) = AsyncStream.makeStream(of: AnalyzerInput.self)
+        let analyzer = SpeechAnalyzer(
+            inputSequence: inputSequence,
+            modules: [transcriber]
+        )
         var analysisContext = AnalysisContext()
         if !contextualPhrases.isEmpty {
             analysisContext.contextualStrings[.general] = contextualPhrases
         }
-        let analyzer = SpeechAnalyzer(
-            inputSequence: inputSequence,
-            modules: [transcriber],
-            analysisContext: analysisContext
-        )
+        // Apply context through the documented mutable analyzer context API after construction.
+        try await analyzer.setContext(analysisContext)
 
         self.cancelAnalyzer = {
             try? analyzer.cancelAndFinishNow()
@@ -338,7 +339,8 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
-        request.contextualStrings = contextualPhrases
+        // Apple's legacy API also has a practical contextual-string budget.
+        request.contextualStrings = Array(contextualPhrases.prefix(100))
         request.shouldReportPartialResults = true
         request.taskHint = .search
         legacyRecognizer = recognizer
