@@ -213,7 +213,7 @@ internal fun VoiceSearchChoiceDialog(
                     Spacer(Modifier.size(8.dp))
                 }
 
-                HorizontalHorizontalDivider(color = primary.copy(alpha = 0.10f))
+                HorizontalDivider(color = primary.copy(alpha = 0.10f))
 
                 when {
                     filteredChoices.isNotEmpty() -> {
