@@ -169,6 +169,31 @@ class LocalTitleMatcherTest {
     }
 
     @Test
+    fun missingArticleAroundDistinctiveTitleWordsCanStillMatch() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "Lord Rings",
+            candidates = listOf(candidate("1", "movie", "The Lord of the Rings")),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("1", result.candidate.id)
+    }
+
+    @Test
+    fun genericSingleWordDoesNotRecoverAComplexTitle() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "the",
+            candidates = listOf(candidate("1", "movie", "The Lord of the Rings")),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertEquals(LocalTitleMatch.NoMatch, result)
+    }
+
+    @Test
     fun weakMatchesReturnNoMatch() {
         val result = LocalTitleMatcher.match(
             spokenTitle = "completely different",
