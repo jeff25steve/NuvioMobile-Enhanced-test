@@ -106,7 +106,8 @@ internal object LocalVoiceTitleIndex {
     fun readCandidates(): List<LocalTitleCandidate> = readSourceOrderedCandidates().sortedWith(
         compareBy<LocalTitleCandidate> { it.title.lowercase() }
             .thenBy { it.type }
-            .thenBy { it.id },
+            .thenBy { it.id }
+            .thenBy { it.preferredMetaProviderKey.orEmpty() },
     )
 
     private fun readSourceOrderedCandidates(): List<LocalTitleCandidate> {
