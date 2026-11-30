@@ -5,6 +5,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PlatformVoiceSearchErrorTest {
+
+    @Test
+    fun confidenceScoresRemainAttachedToTheirOriginalTranscriptIndexes() {
+        val mapped = mapAndroidVoiceSearchAlternatives(
+            transcripts = listOf("The Matrix", "", "The Matrix"),
+            confidenceScores = floatArrayOf(0.20f, 0.50f, 0.99f),
+        )
+
+        assertEquals(0.20f, mapped[0].confidence)
+        assertEquals(0.50f, mapped[1].confidence)
+        assertEquals(0.99f, mapped[2].confidence)
+    }
+
     @Test
     fun contextualBiasingPhrasesAreSanitizedAndDeduplicated() {
         assertEquals(
