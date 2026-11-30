@@ -153,6 +153,19 @@ internal fun resolveAndroidVoiceSearchLanguageAvailability(
     return AndroidVoiceSearchLanguageAvailability.Unsupported
 }
 
+
+/** Sanitize catalogue titles before putting them in Android's contextual ASR hint extra. */
+internal fun sanitizeAndroidVoiceSearchBiasingPhrases(phrases: List<String>): List<String> =
+    phrases.asSequence()
+        .map(String::trim)
+        .filter { it.isNotEmpty() && it.length <= 80 }
+        .distinctBy { LocalTitleMatcher.normalize(it) }
+        .take(100)
+        .toList()
+
+internal fun shouldApplyAndroidVoiceSearchBiasingPhrases(apiLevel: Int, phrases: List<String>): Boolean =
+    apiLevel >= 33 && sanitizeAndroidVoiceSearchBiasingPhrases(phrases).isNotEmpty()
+
 internal actual object PlatformVoiceSearch {
     private const val REQUEST_RECORD_AUDIO = 4_631
     private const val SUPPORT_CHECK_TIMEOUT_MS = 2_000L
@@ -163,6 +176,7 @@ internal actual object PlatformVoiceSearch {
     private var recognizer: SpeechRecognizer? = null
     private var waitingForPermissionSession: Long? = null
     private var activeSessionId: Long? = null
+    private var contextualPhrases: List<String> = emptyList()
     private var generation = 0L
     private var pendingSupportCheckTarget: SpeechRecognizer? = null
     private var pendingSupportCheckSessionId: Long? = null
@@ -183,11 +197,13 @@ internal actual object PlatformVoiceSearch {
         }
     }
 
-    actual fun start(sessionId: Long) {
-        runOnMain { startOnMain(sessionId) }
+    actual fun start(sessionId: Long, contextualPhrases: List<String>) {
+        val safePhrases = sanitizeAndroidVoiceSearchBiasingPhrases(contextualPhrases)
+        runOnMain { startOnMain(sessionId, safePhrases) }
     }
 
-    private fun startOnMain(sessionId: Long) {
+    private fun startOnMain(sessionId: Long, contextualPhrases: List<String>) {
+        this.contextualPhrases = contextualPhrases
         activeSessionId = sessionId
         generation = sessionId
         val activity = activityReference?.get()
@@ -223,6 +239,7 @@ internal actual object PlatformVoiceSearch {
         generation += 1L
         activeSessionId = null
         waitingForPermissionSession = null
+        contextualPhrases = emptyList()
         stopCurrentRecognizer()
         VoiceSearchCoordinator.receivePlatformEnded(sessionId)
     }
@@ -498,6 +515,12 @@ internal actual object PlatformVoiceSearch {
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             // The recognizer itself is created with createOnDeviceSpeechRecognizer().
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            if (shouldApplyAndroidVoiceSearchBiasingPhrases(Build.VERSION.SDK_INT, contextualPhrases)) {
+                putStringArrayListExtra(
+                    RecognizerIntent.EXTRA_BIASING_STRINGS,
+                    ArrayList(sanitizeAndroidVoiceSearchBiasingPhrases(contextualPhrases)),
+                )
+            }
         }
 
     private fun startListening(target: SpeechRecognizer, request: Intent, sessionId: Long) {
