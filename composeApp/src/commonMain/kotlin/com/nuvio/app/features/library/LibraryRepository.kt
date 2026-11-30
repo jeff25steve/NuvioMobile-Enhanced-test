@@ -205,6 +205,7 @@ object LibraryRepository {
                     wipeStorage()
                 } finally {
                     lastPersistedRevisionByProfile.clear()
+                    LibraryStorageRevisionCache.clear()
                 }
             }
         }
@@ -752,6 +753,7 @@ object LibraryRepository {
             if (snapshot.revision <= lastPersistedRevision) return@synchronized
             localState.runIfCurrent(snapshot) {
                 LibraryStorage.savePayload(profileId, payload)
+                LibraryStorageRevisionCache.rememberRevision(profileId, snapshot.contentRevision)
                 lastPersistedRevisionByProfile[profileId] = snapshot.revision
             }
         }

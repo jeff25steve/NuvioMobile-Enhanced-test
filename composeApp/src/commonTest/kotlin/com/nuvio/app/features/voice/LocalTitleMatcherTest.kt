@@ -3,6 +3,7 @@ package com.nuvio.app.features.voice
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class LocalTitleMatcherTest {
     private fun candidate(
@@ -10,10 +11,12 @@ class LocalTitleMatcherTest {
         type: String,
         title: String,
         preferredMetaProviderKey: String? = null,
+        alternateTitles: List<String> = emptyList(),
     ) = LocalTitleCandidate(
         id = id,
         type = type,
         title = title,
+        alternateTitles = alternateTitles,
         preferredMetaProviderKey = preferredMetaProviderKey,
     )
 
@@ -412,6 +415,87 @@ class LocalTitleMatcherTest {
         assertEquals("2", result.candidate.id)
     }
 
+
+
+    private data class EvaluationCase(
+        val id: String,
+        val title: String,
+        val type: String,
+        val spokenForm: String,
+        val aliases: List<String>,
+    )
+
+    @Test
+    fun curatedRealTitleCorpusCoversFortyThreeMovieAndSeriesTitles() {
+        val corpus = listOf(
+            EvaluationCase("arrival", "Arrival", "movie", "Arrival", listOf()),
+            EvaluationCase("interstellar", "Interstellar", "movie", "Interstellar", listOf()),
+            EvaluationCase("oppenheimer", "Oppenheimer", "movie", "Oppenheimer", listOf()),
+            EvaluationCase("grand-budapest", "The Grand Budapest Hotel", "movie", "Grand Budapest Hotel", listOf()),
+            EvaluationCase("everything-everywhere", "Everything Everywhere All at Once", "movie", "Everything Everywhere All at Once", listOf()),
+            EvaluationCase("spider-verse-1", "Spider-Man: Into the Spider-Verse", "movie", "Into the Spider Verse", listOf()),
+            EvaluationCase("spider-verse-2", "Spider-Man: Across the Spider-Verse", "movie", "Across the Spider Verse", listOf()),
+            EvaluationCase("no-country", "No Country for Old Men", "movie", "No Country for Old Men", listOf()),
+            EvaluationCase("there-will-be-blood", "There Will Be Blood", "movie", "There Will Be Blood", listOf()),
+            EvaluationCase("social-network", "The Social Network", "movie", "Social Network", listOf()),
+            EvaluationCase("dark-knight", "The Dark Knight", "movie", "Dark Knight", listOf()),
+            EvaluationCase("mad-max", "Mad Max: Fury Road", "movie", "Mad Max Fury Road", listOf()),
+            EvaluationCase("quiet-place", "A Quiet Place", "movie", "Quiet Place", listOf()),
+            EvaluationCase("banshees", "The Banshees of Inisherin", "movie", "Banshees of Inisherin", listOf()),
+            EvaluationCase("quiet-girl", "An Cailín Ciúin", "movie", "The Quiet Girl", listOf("The Quiet Girl")),
+            EvaluationCase("money-heist", "La Casa de Papel", "series", "Money Heist", listOf("Money Heist")),
+            EvaluationCase("squid-game", "Squid Game", "series", "Squid Game", listOf()),
+            EvaluationCase("breaking-bad", "Breaking Bad", "series", "Breaking Bad", listOf()),
+            EvaluationCase("better-call-saul", "Better Call Saul", "series", "Better Call Saul", listOf()),
+            EvaluationCase("the-bear", "The Bear", "series", "The Bear", listOf()),
+            EvaluationCase("only-murders", "Only Murders in the Building", "series", "Only Murders in the Building", listOf()),
+            EvaluationCase("stranger-things", "Stranger Things", "series", "Stranger Things", listOf()),
+            EvaluationCase("the-office", "The Office", "series", "Office", listOf()),
+            EvaluationCase("derry-girls", "Derry Girls", "series", "Derry Girls", listOf()),
+            EvaluationCase("game-of-thrones", "Game of Thrones", "series", "Game of Thrones", listOf()),
+            EvaluationCase("house-dragon", "House of the Dragon", "series", "House of the Dragon", listOf()),
+            EvaluationCase("last-of-us", "The Last of Us", "series", "Last of Us", listOf()),
+            EvaluationCase("severance", "Severance", "series", "Severance", listOf()),
+            EvaluationCase("dark", "Dark", "series", "Dark", listOf()),
+            EvaluationCase("lupin", "Lupin", "series", "Lupin", listOf()),
+            EvaluationCase("queens-gambit", "The Queen's Gambit", "series", "Queens Gambit", listOf()),
+            EvaluationCase("fleabag", "Fleabag", "series", "Fleabag", listOf()),
+            EvaluationCase("sherlock", "Sherlock", "series", "Sherlock", listOf()),
+            EvaluationCase("chernobyl", "Chernobyl", "series", "Chernobyl", listOf()),
+            EvaluationCase("peaky-blinders", "Peaky Blinders", "series", "Peaky Blinders", listOf()),
+            EvaluationCase("succession", "Succession", "series", "Succession", listOf()),
+            EvaluationCase("parks-rec", "Parks and Recreation", "series", "Parks and Recreation", listOf()),
+            EvaluationCase("himym", "How I Met Your Mother", "series", "How I Met Your Mother", listOf()),
+            EvaluationCase("good-place", "The Good Place", "series", "Good Place", listOf()),
+            EvaluationCase("ted-lasso", "Ted Lasso", "series", "Ted Lasso", listOf()),
+            EvaluationCase("avatar-airbender", "Avatar: The Last Airbender", "series", "Avatar The Last Airbender", listOf()),
+            EvaluationCase("arcane", "Arcane", "series", "Arcane", listOf()),
+            EvaluationCase("blue-eye-samurai", "Blue Eye Samurai", "series", "Blue Eye Samurai", listOf())
+        )
+        val candidates = corpus.map { entry ->
+            candidate(
+                id = entry.id,
+                type = entry.type,
+                title = entry.title,
+                alternateTitles = entry.aliases,
+            )
+        }
+
+        assertEquals(43, corpus.size)
+        corpus.forEach { entry ->
+            val result = LocalTitleMatcher.match(
+                spokenTitle = entry.spokenForm,
+                candidates = candidates,
+                includeMovies = true,
+                includeTvShows = true,
+            )
+            val found = assertIs<LocalTitleMatch.Found>(
+                result,
+                "Expected '${entry.spokenForm}' to identify '${entry.title}'",
+            )
+            assertEquals(entry.id, found.candidate.id, "Wrong result for '${entry.spokenForm}'")
+        }
+    }
 
     @Test
     fun providerSpecificIdsRemainDistinctAndMatchingPreservesTheSelectedProvider() {

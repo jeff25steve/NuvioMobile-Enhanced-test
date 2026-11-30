@@ -55,6 +55,43 @@ class LocalVoiceTitleIndexCacheTest {
     }
 
     @Test
+    fun unchangedRevisionReusesTheSortedCandidateView() {
+        val revision = LocalVoiceTitleIndexRevision(1, "user-a|profile-a|1", 10, 20, 30, 40)
+        val sourceCache = LocalVoiceTitleIndexCache<String>()
+        val sortedCache = LocalVoiceTitleIndexCache<String>()
+        val sourceOrdered = sourceCache.getOrBuild(revision) {
+            listOf("The Matrix", "Arrival", "Breaking Bad")
+        }
+        var sortCount = 0
+
+        val first = sortedCache.getOrBuild(revision) {
+            sortCount += 1
+            sourceOrdered.sorted()
+        }
+        val second = sortedCache.getOrBuild(revision) {
+            sortCount += 1
+            listOf("unexpected")
+        }
+
+        assertEquals(listOf("Arrival", "Breaking Bad", "The Matrix"), first)
+        assertEquals(first, second)
+        assertEquals(1, sortCount)
+    }
+
+    @Test
+    fun aChangeInLibraryRevisionInvalidatesTheSortedView() {
+        val cache = LocalVoiceTitleIndexCache<String>()
+        val firstRevision = LocalVoiceTitleIndexRevision(1, "user-a|profile-a|1", 10, 20, 30, 40)
+        val secondRevision = firstRevision.copy(libraryContentRevision = 21)
+        var buildCount = 0
+
+        cache.getOrBuild(firstRevision) { buildCount += 1; listOf("Arrival") }
+        cache.getOrBuild(secondRevision) { buildCount += 1; listOf("The Matrix") }
+
+        assertEquals(2, buildCount)
+    }
+
+    @Test
     fun switchingAccountsWithReusedProfileIndexNeverReturnsPreviousTitles() {
         val cache = LocalVoiceTitleIndexCache<String>()
         val first = cache.getOrBuild(LocalVoiceTitleIndexRevision(1, "user-a|profile-a|1", 1, 1, 1, 1)) {

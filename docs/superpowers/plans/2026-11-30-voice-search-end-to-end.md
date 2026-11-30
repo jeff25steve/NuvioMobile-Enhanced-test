@@ -1,165 +1,94 @@
-# Voice Search End-to-End Implementation Plan
+# Voice Search End-to-End: Consolidated Implementation and Validation
 
-> **For agentic workers:** Execute task-by-task with tests first. Keep changes isolated on `voice-search-quality-staging-20261130`; do not integrate until available verification is green.
+> **For agentic workers:** This is the current source-of-truth handoff. Preserve the one-commit delivery rule and update this document whenever later validation is completed.
 
-**Goal:** Make voice search start immediately, identify titles and providers correctly, and remain reliable and efficient across Android and iOS.
+**Goal:** Make voice search start immediately, identify local and connected media accurately, preserve provider identity, and behave safely across Android and iOS.
 
-**Architecture:** Keep speech capture platform-native and matching/provider policy common. Start recognition with cached hints while local indexing warms independently; preserve hypothesis confidence; carry stable provider identity through metadata navigation; keep chooser work progressive and bounded.
+**Architecture:** Recognition remains native and on-device. Common code owns session fencing, title indexing and candidate ranking. Platform adapters own speech/audio lifecycle. Local catalogue work is profile-scoped and runs independently of microphone startup; the chooser uses progressive results and bounded image requests.
 
-**Tech Stack:** Kotlin 2.4.21, Compose Multiplatform 1.13.0-rc01, kotlinx-coroutines 1.10.2, Android SpeechRecognizer, iOS 26 SpeechAnalyzer/DictationTranscriber, SwiftUI/UIKit.
+**Tech Stack:** Kotlin 2.4.21; Compose Multiplatform 1.13.0-rc01; kotlinx-coroutines 1.10.2; Coil 3.6.3; Android SpeechRecognizer; iOS 26 SpeechAnalyzer/DictationTranscriber with legacy on-device Speech for older supported systems.
 
-**Spec:** `docs/superpowers/specs/2026-11-30-voice-search-end-to-end-design.md`
+**Spec:** docs/superpowers/specs/2026-11-30-voice-search-end-to-end-design.md
 
 ## Global Constraints
-- Preserve local-only speech processing; never send audio to connected sources.
-- Keep Android framework types in `androidMain`.
-- Do not make recognition wait for cold catalogue I/O or contextual-hint generation.
-- Do not merge unrelated providers based on media ID alone.
-- Do not silently route a provider-specific ID to a different provider.
-- Existing routes without a provider key retain current behavior.
-- Keep request, concurrency, candidate and timeout budgets bounded.
-- No CI dispatch during implementation; one final verification after coordinated changes.
+
+- Never upload audio or send transcripts to connected metadata providers.
+- Keep Android framework APIs in androidMain; keep shared code common-compatible.
+- Do not delay recognizer start for a cold local-index read or contextual phrase generation.
+- Keep profiles, providers and server-native IDs isolated.
+- Do not use transcript confidence to override materially stronger title evidence.
+- Keep matching deterministic; only metadata-backed alternate titles are valid aliases.
+- Deliver coordinated source and documentation changes as one commit on main-build-testing; no intermediate commits.
+- Do not trigger builds, tests, benchmarks or CI without explicit authorization.
 
 ## Review Focus
-- Cold index read stalls: recognition starts before an incomplete index Deferred completes.
-- Stale profile/session: cancelled or replaced sessions cannot update hints, UI or navigation.
-- Confidence index drift: blank/duplicate hypotheses retain original confidence values.
-- Provider ID collisions: identical IDs from different providers remain distinct and open their own metadata.
-- Audio finalisation race: normal end-of-input finishes results; cancellation cannot publish late output.
-- Compact geometry/reduced motion: waveform fits measured bar bounds and does not animate when reduced motion is enabled.
+
+- Cold profile index construction with a large persisted Library.
+- Cancellation/profile switch/interruption while an index or speech request is in flight.
+- Android on-device recognizer restart/error callback ordering.
+- iOS finalization completing after the user cancels or the audio session is interrupted.
+- Duplicate media IDs across providers and server connections.
+- Compact/expanded waveform rendering at variable display refresh rates.
+- Poster load failure/disposal and assistive-technology navigation.
 
 ---
 
-### Task 1: Immediate recognition and independent index warm-up
+## Source changes in this coordinated pass
 
-**Files:**
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/voice/VoiceSearchCoordinator.kt`
-- Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/features/voice/VoiceSearchCoordinatorTest.kt`
+### Local index and matching
 
-**Interfaces:** Keep `LocalVoiceTitleIndex.readCandidates(): List<LocalTitleCandidate>`; reuse the same `Deferred<List<LocalTitleCandidate>>` for final matching.
+- Kept the source-order candidate cache for fair contextual hints and added a second cache for the deterministic sorted matching view, keyed by the same full profile/source revision tuple.
+- Added a bounded profile-scoped Library payload fingerprint cache. Cold reads compute a deterministic 64-bit FNV-1a fingerprint of the raw persisted text; warm candidate-cache hits reuse that revision without re-reading the persisted value or parsing it. LibraryRepository refreshes the cached revision after successful saves and clears it on account-storage wipe. Candidate payloads are decoded only when the revisioned index cache needs rebuilding.
+- Added tests for profile-scoped fingerprint reuse, successful-write invalidation, bounded profile retention, account-wipe clearing, sorted-view reuse and invalidation.
+- Expanded deterministic text-matcher coverage to 43 real film and series titles, including metadata-backed alternate titles An Cailín Ciúin / The Quiet Girl and La Casa de Papel / Money Heist.
+- Fixed the missing kotlin.test.assertTrue import in the matcher test source.
 
-- [ ] Add a test proving platform start is invoked while an intentionally incomplete index Deferred remains incomplete.
-- [ ] Run the test and confirm it fails because start currently waits for contextual phrase preparation.
-- [ ] Add an in-memory cached contextual-phrase snapshot scoped to the active profile.
-- [ ] Start the platform recogniser immediately using the last snapshot (empty on a cold first run).
-- [ ] Warm candidates and rebuild the phrase snapshot independently; publish only for the still-active profile.
-- [ ] Confirm final matching awaits the same Deferred and does not decode the index twice.
-- [ ] Run coordinator and index-cache tests.
+### Native iOS lifecycle and waveform
 
-### Task 2: Confidence-preserving title matching
+- Added a session-generation state gate with explicit preparing, listening, finalizing and terminal states.
+- Audio callbacks are accepted only while listening; final transcripts are publishable only after input finalization begins.
+- Cancellation, interruption, failure and completion retire the generation, preventing stale callbacks from a prior capture from updating the current search.
+- Added test coverage for cancellation during preparation/listening, interruption during finalization, replacement sessions and invalid phase transitions.
+- Derived waveform smoothing delta from actual display-link timestamps, retaining compact/expanded 30/60 Hz targets while handling 24/30/60/120/144 Hz elapsed-time samples and long pauses.
+- Added tests for refresh-rate deltas, first-frame defaults, non-monotonic timestamps and pause clamping.
 
-**Files:**
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/voice/VoiceSearchCoordinator.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/voice/LocalTitleMatcher.kt`
-- Modify: `composeApp/src/androidMain/kotlin/com/nuvio/app/features/voice/PlatformVoiceSearch.android.kt`
-- Modify: `iosApp/iosApp/ContentView.swift`
-- Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/features/voice/LocalTitleMatcherTest.kt`
-- Test: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/voice/PlatformVoiceSearchErrorTest.kt`
+### Chooser artwork
 
-**Interfaces:** Preserve `VoiceSearchTranscriptAlternative(text, confidence)` until matching completes; matcher accepts optional aligned confidence values with defaults for existing callers.
+- Replaced blank loading/error surfaces with explicit artwork loading, success, failure and missing states.
+- Kept the non-subcomposed Coil AsyncImage path in the lazy list; show a small progress indicator while loading and a movie/series icon when a poster is missing or fails.
+- Artwork state is keyed to candidate identity and URL. Coil cancels the painter request when its composition is forgotten; the chooser does not retain a separate image-request job.
+- Added deterministic tests for the four presentation states.
 
-- [ ] Test confidence alignment through blank entries, duplicate normalization and invalid values.
-- [ ] Test confidence is only a small tie-breaker and cannot override a materially stronger title match.
-- [ ] Run tests and confirm new cases fail against current text-only matching.
-- [ ] Pass transcript/confidence pairs to local scoring without independently sorting the lists.
-- [ ] Use confidence as a bounded 2% ranking contribution; absent confidence is neutral.
-- [ ] Run matcher, coordinator and Android host tests.
+### Provider identity and privacy
 
-### Task 3: Provider identity from search through details
+- Existing tests already cover duplicate IDs across providers, server-native ID scoping, stable non-secret provider identity, provider-pinned filtering and collision-safe connected-result merging.
+- Those already-correct routes were left intact in this pass.
+- Android startup timing remains privacy-safe and logs elapsed milestones only; no transcript text/audio is logged.
 
-**Files:**
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/addons/AddonModels.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/voice/ConnectedVoiceSearchFallback.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/voice/VoiceSearchCoordinator.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/navigation/Routes.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/DetailsDestinations.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsScreen.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsRepository.kt`
-- Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/features/voice/ConnectedVoiceSearchFallbackTest.kt`
-- Test: details/navigation tests under `composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/`
+## Source-level test additions (not executed in this pass)
 
-**Interfaces:** Add optional `sourceIdentity` and `preferredMetaProviderKey` to voice candidates/targets; add optional `preferredMetaProviderKey: String? = null` to `DetailRoute` and `MetaDetailsScreen`; add `MetaDetailsRepository.load(type, id, preferredMetaProviderKey = null)`.
+- LibraryPayloadFingerprintCacheTest
+- LocalVoiceTitleIndexCacheTest additions for sorted-view reuse and invalidation
+- LocalTitleMatcherTest 43-title corpus and missing import repair
+- VoiceSearchLifecycleTests and VoiceSearchWaveformFrameDeltaTests (iOS)
+- VoiceSearchArtworkPresentationTest
 
-- [ ] Test identical IDs from distinct add-ons remain separate.
-- [ ] Test preferred provider key filters metadata lookup to its exact enabled manifest.
-- [ ] Test missing/disabled preferred provider fails safely rather than resolving a different provider's colliding ID.
-- [ ] Test server-native items retain `ServerItemRef` identity.
-- [ ] Implement stable non-secret source identity and propagate it from connected search.
-- [ ] Propagate the optional provider key through navigation and details loading.
-- [ ] Run voice, details, server and navigation tests.
+**Execution status:** Test code is authored but has not been run. No Gradle/Xcode builds or CI workflows were started. Context7 was unavailable due its monthly quota; exact dependency versions were checked in the version catalog, and current APIs were cross-checked against Android/Apple primary documentation and Coil 3.6.3 source.
 
-### Task 4: Metadata aliases, fair index and bounded connected fallback
+## Remaining validation — required before claiming 10/10
 
-**Files:**
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeCatalogParser.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeModels.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeSnapshot.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/voice/LocalVoiceTitleIndex.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/voice/ConnectedVoiceSearchFallback.kt`
-- Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/features/home/HomeCatalogParserTest.kt`
-- Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/features/voice/LocalVoiceTitleIndexFairnessTest.kt`
-- Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/features/voice/ConnectedVoiceSearchFallbackTest.kt`
+| Priority | Work still required | Evidence needed |
+|---|---|---|
+| P0 | Run common matcher/index/cache tests and Android host tests | Fresh green test output |
+| P0 | Run iOS lifecycle and app test targets | Fresh green Xcode test output |
+| P0 | Validate SpeechAnalyzer finalization, cancellation during finalization, interruption and immediate restart on supported iPhones | Device test logs and reproducible results |
+| P0 | Evaluate real speech against the title corpus on target Android/iOS devices | Recorded top-1/false-positive results by locale/device; text matcher tests are not ASR accuracy |
+| P1 | Measure cold local-index construction for large Library catalogues | Profile-switch/cold-start timings and decode/candidate build trace |
+| P1 | Measure first useful hypothesis on Samsung hardware | Repeatable median/p95 timing from recognizer start to first useful partial/final text |
+| P1 | Measure waveform render cost in compact and expanded modes | Frame-time distribution and GPU trace on actual devices |
+| P1 | Verify source identity against the actual enabled connected-provider set | Provider-identity matrix with colliding IDs |
+| P2 | Exercise poster loading, network failure and lazy-row disposal | UI tests with deterministic image responses |
+| P2 | Complete TalkBack and VoiceOver traversal/actions | Accessibility test results on Android and iOS |
+| P2 | Test compact/expanded navigation and waveform clipping across real refresh-rate devices | Screenshot/frame-time matrix for supported display modes |
 
-- [ ] Test supported aliases/original titles, duplicate normalization, malformed metadata and old snapshots without aliases.
-- [ ] Test fair candidate caps and same-provider merges without cross-provider collisions.
-- [ ] Test interleaved transcript requests and redistribution of unused source-family budget.
-- [ ] Keep aliases from canonical metadata only; never invent aliases from fragments.
-- [ ] Confirm progressive results are session-safe and cancellation stops outstanding requests.
-- [ ] Run catalog, index and connected fallback tests.
-
-### Task 5: iOS finalisation and cancellation hardening
-
-**Files:** `iosApp/iosApp/ContentView.swift`; existing iOS simulator speech/lifecycle tests.
-
-- [ ] Cover normal input finish, empty final result, timeout, cancellation during finalisation, interruption and late stream events.
-- [ ] Verify the input builder is finished before analyzer finalisation.
-- [ ] Ensure finalisation/result consumption are bounded and correctly ordered.
-- [ ] Ensure all exits cancel tasks, release analyzer/audio resources and restore audio-session state.
-- [ ] Run iOS simulator tests and the iOS build workflow.
-
-### Task 6: Waveform geometry, frame work and accessibility
-
-**Files:**
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/VoiceSearchWaveformGeometry.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/VoiceSearchWaveform.kt`
-- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/FloatingNavigationBar.kt`
-- Modify: `iosApp/iosApp/NuvioSegmentedTabBar.swift`
-- Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/core/ui/VoiceSearchWaveformTest.kt`
-
-- [ ] Test min/max compact and expanded heights, narrow widths and non-finite geometry.
-- [ ] Test reduced-motion static presentation.
-- [ ] Derive amplitude and clipping from actual measured available height and width.
-- [ ] Reuse drawing buffers and avoid per-frame allocations/state writes.
-- [ ] Verify compact mode reduces detail/frame target without changing audio-level mapping.
-- [ ] Run waveform tests; measure GPU/frame time only on an actual device.
-
-### Task 7: Full validation and integration
-
-- [ ] Run focused common tests and Android host tests.
-- [ ] Run iOS simulator regression tests.
-- [ ] Run Android and iOS builds once the coordinated branch is ready.
-- [ ] Inspect workflow logs and resolve failures before integration.
-- [ ] Test Samsung Android, Irish English, interruptions, profile switching, compact/expanded navigation and reduced motion on physical devices.
-- [ ] Capture repeatable cold-start/first-useful-hypothesis timings and waveform frame-time/GPU evidence.
-- [ ] Request a full code review and address critical/high findings.
-- [ ] Squash source changes into one integration commit on `main-build-testing`; clearly report any device-only criteria that remain unverified.
-
-
-## Implementation delta and verification status
-
-The coordinated implementation now also includes:
-
-- Recognition starts synchronously from the already-cached contextual phrase snapshot; cold profile index reads and phrase generation run in the background.
-- An in-flight profile index warm-up is reused across normal voice-search sessions and cancelled only by explicit cancellation or profile changes.
-- Android records privacy-safe elapsed-time milestones for permission, recognition support, model preparation, recogniser readiness, first useful hypothesis and final result. These are instrumentation points, not measured device benchmarks.
-- A physical-device Macrobenchmark journey now captures voice-waveform `FrameTimingMetric` distributions (CPU frame duration and frame overrun where supported); it skips when the on-device recogniser is unavailable.
-- Transcript confidence is retained with its original hypothesis and contributes a bounded 2% tie-breaker to local and connected title ranking.
-- Distinctive sequel/franchise words cannot be silently dropped by prefix matching; ordered function-word omissions and verified metadata aliases remain supported.
-- Canonical titles and up to eight bounded alternate titles are normalised once when local/connected candidates are built, not repeatedly during each match.
-- Provider identity is carried from add-on/server results through local snapshots, candidate deduplication, navigation and provider-pinned details loading. A pinned lookup never silently falls back to another provider.
-- iOS waits for the analyzer finalisation task before publishing the final transcription, while the existing bounded timeout owns stalled finalisation.
-- Compact waveform rendering uses fewer depth passes; reduced-motion behaviour has an explicit geometry test.
-- Regression coverage now includes Irish English locale preference, provider-ID collisions, server-native IDs, malformed aliases, confidence weighting, a fixed title evaluation corpus and warm-up reuse.
-
-**Verification is still pending.** The latest observed Android and iOS CI runs were on the unmodified target-branch head and failed on common Kotlin compilation errors. The isolated implementation branch fixes those reported blockers, but its tests and builds have not yet run. No real-device latency, microphone interruption, iOS 26 finalisation, or GPU/frame-time measurements are claimed complete.
+A 10/10 score is not justified until those runtime and device criteria have evidence. Code-review scores must be described as source-review estimates, not measured performance or ASR accuracy.

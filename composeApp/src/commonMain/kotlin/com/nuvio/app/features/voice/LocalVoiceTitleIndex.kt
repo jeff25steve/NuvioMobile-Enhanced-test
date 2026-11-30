@@ -10,6 +10,7 @@ import com.nuvio.app.features.downloads.toMetaDetails
 import com.nuvio.app.features.home.HomeSnapshotStore
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.library.LibraryItem
+import com.nuvio.app.features.library.LibraryStorageRevisionCache
 import com.nuvio.app.features.library.LibraryLocalSnapshot
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.library.LibraryStorage
@@ -93,24 +94,40 @@ internal fun selectFairVoiceSearchCandidates(
  */
 internal object LocalVoiceTitleIndex {
     private const val MAX_INDEX_CANDIDATES = 4_000
+
+    private data class Snapshot(
+        val revision: LocalVoiceTitleIndexRevision,
+        val sourceOrderedCandidates: List<LocalTitleCandidate>,
+    )
+
     private val cache = LocalVoiceTitleIndexCache<LocalTitleCandidate>()
+    private val sortedCache = LocalVoiceTitleIndexCache<LocalTitleCandidate>()
 
     fun readContextualPhrases(maxPhrases: Int = 100): List<String> =
-        buildVoiceSearchContextualPhrases(readSourceOrderedCandidates(), maxPhrases)
+        buildVoiceSearchContextualPhrases(readSnapshot().sourceOrderedCandidates, maxPhrases)
 
     fun findCandidate(type: String, id: String): LocalTitleCandidate? =
         readCandidates().firstOrNull {
             it.id == id && it.type == normalizeType(type)
         }
 
-    fun readCandidates(): List<LocalTitleCandidate> = readSourceOrderedCandidates().sortedWith(
-        compareBy<LocalTitleCandidate> { it.title.lowercase() }
-            .thenBy { it.type }
-            .thenBy { it.id }
-            .thenBy { it.preferredMetaProviderKey.orEmpty() },
-    )
+    /**
+     * Keep fair source order for contextual hints, but cache the separately sorted matching view.
+     * Sorting the full 4,000-candidate catalogue on every warm activation was avoidable CPU work.
+     */
+    fun readCandidates(): List<LocalTitleCandidate> {
+        val snapshot = readSnapshot()
+        return sortedCache.getOrBuild(snapshot.revision) {
+            snapshot.sourceOrderedCandidates.sortedWith(
+                compareBy<LocalTitleCandidate> { it.title.lowercase() }
+                    .thenBy { it.type }
+                    .thenBy { it.id }
+                    .thenBy { it.preferredMetaProviderKey.orEmpty() },
+            )
+        }
+    }
 
-    private fun readSourceOrderedCandidates(): List<LocalTitleCandidate> {
+    private fun readSnapshot(): Snapshot {
         val profileIndex = ProfileRepository.activeProfileId
         val profile = ProfileRepository.state.value.profiles.firstOrNull {
             it.profileIndex == profileIndex
@@ -125,17 +142,29 @@ internal object LocalVoiceTitleIndex {
         val profileKey = HomeSnapshotStore.currentProfileKey()
         val homeRevision = profileKey?.let(HomeSnapshotStore::revision) ?: 0L
 
-        // A loaded in-memory Library snapshot is both revisioned and already copied. If Library
-        // has not been opened, read its persisted payload without calling ensureLoaded().
+        // A loaded in-memory Library snapshot is already copied and revisioned.
         val librarySnapshot = LibraryRepository.voiceSearchSnapshot(profileIndex)
-        val libraryPayload = if (librarySnapshot == null) {
+        // Once this profile's revision is known, a warm candidate-cache hit avoids reading the
+        // large persisted JSON value from SharedPreferences/NSUserDefaults entirely.
+        val cachedLibraryRevision = if (librarySnapshot == null) {
+            LibraryStorageRevisionCache.cachedRevision(profileIndex)
+        } else {
+            null
+        }
+        val libraryPayloadWasChecked = librarySnapshot == null && cachedLibraryRevision == null
+        val libraryPayloadForRevision = if (libraryPayloadWasChecked) {
             LibraryStorage.loadPayload(profileIndex)?.takeIf(String::isNotBlank)
+                .also { payload ->
+                    if (payload == null) LibraryStorageRevisionCache.rememberRevision(profileIndex, 0L)
+                }
         } else {
             null
         }
         val libraryRevision = librarySnapshot?.contentRevision
-            ?: libraryPayload?.let(LibraryStoragePayloadCodec::contentRevision)
-            ?: libraryPayload?.hashCode()?.toLong()
+            ?: cachedLibraryRevision
+            ?: libraryPayloadForRevision?.let {
+                LibraryStorageRevisionCache.getOrFingerprint(profileIndex, it)
+            }
             ?: 0L
         val downloadsSnapshot = DownloadsRepository.voiceSearchTitleMetadataSnapshot(profileIndex)
         val offlineMetadata = OfflineMetadataRepository.voiceSearchSnapshot()
@@ -148,15 +177,20 @@ internal object LocalVoiceTitleIndex {
             offlineMetadataRevision = offlineMetadata.revision,
         )
 
-        return cache.getOrBuild(revision) {
+        val candidates = cache.getOrBuild(revision) {
             buildCandidates(
                 profileKey = profileKey,
                 librarySnapshot = librarySnapshot,
-                libraryPayload = libraryPayload,
+                libraryPayload = when {
+                    librarySnapshot != null -> null
+                    libraryPayloadWasChecked -> libraryPayloadForRevision
+                    else -> LibraryStorage.loadPayload(profileIndex)?.takeIf(String::isNotBlank)
+                },
                 offlineMetadata = offlineMetadata.items,
                 downloadsPayload = downloadsSnapshot.payload,
             )
         }
+        return Snapshot(revision, candidates)
     }
 
     private fun buildCandidates(

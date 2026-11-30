@@ -73,6 +73,32 @@ private enum class VoiceSearchChoiceFilter {
     TvShows,
 }
 
+internal enum class VoiceSearchArtworkLoadState {
+    Missing,
+    Loading,
+    Loaded,
+    Failed,
+}
+
+internal data class VoiceSearchArtworkPresentation(
+    val showImage: Boolean,
+    val showProgress: Boolean,
+    val showFallback: Boolean,
+)
+
+internal fun voiceSearchArtworkPresentation(
+    state: VoiceSearchArtworkLoadState,
+): VoiceSearchArtworkPresentation = when (state) {
+    VoiceSearchArtworkLoadState.Missing ->
+        VoiceSearchArtworkPresentation(showImage = false, showProgress = false, showFallback = true)
+    VoiceSearchArtworkLoadState.Loading ->
+        VoiceSearchArtworkPresentation(showImage = true, showProgress = true, showFallback = false)
+    VoiceSearchArtworkLoadState.Loaded ->
+        VoiceSearchArtworkPresentation(showImage = true, showProgress = false, showFallback = false)
+    VoiceSearchArtworkLoadState.Failed ->
+        VoiceSearchArtworkPresentation(showImage = true, showProgress = false, showFallback = true)
+}
+
 @Composable
 internal fun VoiceSearchChoiceDialog(
     choices: List<VoiceSearchCandidate>,
@@ -311,6 +337,16 @@ private fun VoiceSearchChoiceRow(
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.onSurface
     val imagePlaceholder = ColorPainter(MaterialTheme.colorScheme.surfaceVariant)
+    var artworkState by remember(candidate.identity, candidate.artworkUrl) {
+        mutableStateOf(
+            if (candidate.artworkUrl.isNullOrBlank()) {
+                VoiceSearchArtworkLoadState.Missing
+            } else {
+                VoiceSearchArtworkLoadState.Loading
+            },
+        )
+    }
+    val artworkPresentation = voiceSearchArtworkPresentation(artworkState)
 
     Row(
         modifier = Modifier
@@ -331,7 +367,7 @@ private fun VoiceSearchChoiceRow(
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
-            if (!candidate.artworkUrl.isNullOrBlank()) {
+            if (artworkPresentation.showImage) {
                 AsyncImage(
                     model = candidate.artworkUrl,
                     contentDescription = null,
@@ -339,13 +375,24 @@ private fun VoiceSearchChoiceRow(
                     error = imagePlaceholder,
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.matchParentSize(),
+                    onLoading = { artworkState = VoiceSearchArtworkLoadState.Loading },
+                    onSuccess = { artworkState = VoiceSearchArtworkLoadState.Loaded },
+                    onError = { artworkState = VoiceSearchArtworkLoadState.Failed },
                 )
-            } else {
+            }
+            if (artworkPresentation.showFallback) {
                 Icon(
                     imageVector = if (isMovie) Icons.Filled.Movie else Icons.Filled.Tv,
                     contentDescription = null,
                     tint = secondary,
                     modifier = Modifier.size(30.dp),
+                )
+            }
+            if (artworkPresentation.showProgress) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    color = secondary,
+                    strokeWidth = 1.7.dp,
                 )
             }
         }

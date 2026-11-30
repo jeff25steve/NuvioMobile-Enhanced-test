@@ -6,6 +6,22 @@ import ComposeApp
 
 private let voiceSearchWaveformMaximumSampleCount = 96
 
+/// Derive smoothing time from actual display-link timestamps, not a fixed 30/60 Hz assumption.
+/// The bounded delta prevents a long app suspension from causing a large visual jump on resume.
+func voiceSearchWaveformFrameDelta(
+    previousTimestamp: CFTimeInterval,
+    timestamp: CFTimeInterval,
+    initialFramesPerSecond: CGFloat
+) -> CGFloat {
+    guard timestamp.isFinite else { return 0 }
+    guard previousTimestamp.isFinite, previousTimestamp > 0 else {
+        return 1 / max(1, initialFramesPerSecond)
+    }
+    let elapsed = CGFloat(timestamp - previousTimestamp)
+    guard elapsed.isFinite else { return 0 }
+    return min(1.0 / 15.0, max(0, elapsed))
+}
+
 @available(iOS 26.0, *)
 struct NuvioSegmentedTabBarItem {
     let title: String
@@ -264,12 +280,11 @@ final class NuvioVoiceSearchWaveformView: UIView {
             return
         }
 
-        let delta: CGFloat
-        if lastFrameTimestamp == 0 {
-            delta = 1.0 / 30.0
-        } else {
-            delta = CGFloat(min(1.0 / 15.0, max(0, link.timestamp - lastFrameTimestamp)))
-        }
+        let delta = voiceSearchWaveformFrameDelta(
+            previousTimestamp: lastFrameTimestamp,
+            timestamp: link.timestamp,
+            initialFramesPerSecond: CGFloat(isExpanded ? 60 : 30)
+        )
         lastFrameTimestamp = link.timestamp
 
         // Fast attack and slower release keep speech readable without amplifying silence.

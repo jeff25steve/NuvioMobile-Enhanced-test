@@ -7,6 +7,85 @@ import SwiftUI
 import UIKit
 import ComposeApp
 
+enum VoiceSearchCapturePhase: Equatable {
+    case idle
+    case preparing
+    case listening
+    case finalizing
+    case completed
+    case cancelled
+    case interrupted
+    case failed
+
+    var isActive: Bool {
+        self == .preparing || self == .listening || self == .finalizing
+    }
+
+    var isTerminal: Bool {
+        self == .completed || self == .cancelled || self == .interrupted || self == .failed
+    }
+}
+
+/// Main-actor-owned generation and phase gate shared by every native recognition callback.
+/// A terminal transition retires its generation, fencing late results from replaced sessions.
+struct VoiceSearchLifecycle {
+    private(set) var generation = 0
+    private(set) var phase: VoiceSearchCapturePhase = .idle
+
+    var currentSessionID: Int { generation }
+
+    mutating func begin() -> Int {
+        generation = generation == Int.max ? 1 : generation + 1
+        phase = .preparing
+        return generation
+    }
+
+    func isCurrent(_ sessionID: Int) -> Bool {
+        generation == sessionID
+    }
+
+    mutating func markListening(_ sessionID: Int) -> Bool {
+        guard generation == sessionID, phase == .preparing else { return false }
+        phase = .listening
+        return true
+    }
+
+    mutating func beginFinalization(_ sessionID: Int) -> Bool {
+        guard generation == sessionID, phase == .listening else { return false }
+        phase = .finalizing
+        return true
+    }
+
+    func acceptsAudio(_ sessionID: Int) -> Bool {
+        generation == sessionID && phase == .listening
+    }
+
+    func canPublishFinalResult(_ sessionID: Int) -> Bool {
+        generation == sessionID && phase == .finalizing
+    }
+
+    /// Accept a final result from either explicit analyzer finalization or a legacy
+    /// recognizer that emits its final callback before the silence timeout closes input.
+    mutating func prepareFinalResult(_ sessionID: Int) -> Bool {
+        if acceptsAudio(sessionID) {
+            _ = beginFinalization(sessionID)
+        }
+        return canPublishFinalResult(sessionID)
+    }
+
+    @discardableResult
+    mutating func terminate(
+        sessionID: Int,
+        as terminalPhase: VoiceSearchCapturePhase
+    ) -> Bool {
+        guard generation == sessionID, phase.isActive, terminalPhase.isTerminal else {
+            return false
+        }
+        phase = terminalPhase
+        generation = generation == Int.max ? 1 : generation + 1
+        return true
+    }
+}
 
 @MainActor
 final class NuvioVoiceSearchAudioLevelStore: ObservableObject {
@@ -45,7 +124,8 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     private var startupTask: Task<Void, Never>?
     private var coordinatorSessionID: Int64?
     private var surfaceSessionID: Int64?
-    private var sessionID = 0
+    private var lifecycle = VoiceSearchLifecycle()
+    private var sessionID: Int { lifecycle.currentSessionID }
     private var hasHeardSpeech = false
     private var legacyTranscript = ""
     private var finalizedSegments: [String] = []
@@ -62,8 +142,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         guard !isListening else { return }
         coordinatorSessionID = coordinatorID
         let contextualPhrases = Self.sanitizeContextualPhrases(contextualPhrases)
-        sessionID += 1
-        let requestID = sessionID
+        let requestID = lifecycle.begin()
         isListening = true
         NuvioVoiceSearchAudioLevelStore.shared.set(0)
         hasHeardSpeech = false
@@ -137,8 +216,8 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         }
     }
 
-    private func stopCapture() {
-        sessionID += 1
+    private func stopCapture(terminalPhase: VoiceSearchCapturePhase = .cancelled) {
+        _ = lifecycle.terminate(sessionID: sessionID, as: terminalPhase)
         isListening = false
         startupTask?.cancel()
         startupTask = nil
@@ -404,8 +483,14 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         }
         audioEngine.prepare()
         try audioEngine.start()
-        // Only enter Listening after AVAudioEngine confirms capture started. The session ID
-        // prevents a late startup completion from reviving a cancelled/replaced search.
+        // The native lifecycle gate moves into Listening only after audio capture succeeds.
+        // This keeps callbacks in a single, testable preparing -> listening -> finalizing path.
+        guard lifecycle.markListening(requestID) else {
+            inputNode.removeTap(onBus: 0)
+            audioEngine.stop()
+            engine = nil
+            throw VoiceSearchEngineError.sessionInvalidated
+        }
         if let coordinatorID = coordinatorSessionID {
             VoiceSearchCoordinator.shared.receivePlatformListening(sessionId: coordinatorID)
         }
@@ -465,8 +550,14 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         }
         audioEngine.prepare()
         try audioEngine.start()
-        // Only enter Listening after AVAudioEngine confirms capture started. The session ID
-        // prevents a late startup completion from reviving a cancelled/replaced search.
+        // The native lifecycle gate moves into Listening only after audio capture succeeds.
+        // This keeps callbacks in a single, testable preparing -> listening -> finalizing path.
+        guard lifecycle.markListening(requestID) else {
+            inputNode.removeTap(onBus: 0)
+            audioEngine.stop()
+            engine = nil
+            throw VoiceSearchEngineError.sessionInvalidated
+        }
         if let coordinatorID = coordinatorSessionID {
             VoiceSearchCoordinator.shared.receivePlatformListening(sessionId: coordinatorID)
         }
@@ -474,7 +565,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     }
 
     private func receiveAudioLevel(_ level: Float, requestID: Int) {
-        guard sessionID == requestID, isListening, !captureClosed else { return }
+        guard lifecycle.acceptsAudio(requestID), isListening, !captureClosed else { return }
         NuvioVoiceSearchAudioLevelStore.shared.set(CGFloat(level))
         guard let coordinatorID = coordinatorSessionID else { return }
         VoiceSearchCoordinator.shared.receivePlatformLevel(
@@ -495,7 +586,8 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     }
 
     private func finishCaptureAfterSpeech(requestID: Int) {
-        guard sessionID == requestID, isListening, !captureClosed else { return }
+        guard sessionID == requestID, isListening, !captureClosed,
+              lifecycle.beginFinalization(requestID) else { return }
         closeAudioCapture()
         NuvioVoiceSearchAudioLevelStore.shared.set(0)
 
@@ -555,14 +647,15 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     private func finishWithTranscriptAlternatives(
         _ hypotheses: [(text: String, confidence: Float?)]
     ) {
-        guard isListening, let coordinatorID = coordinatorSessionID else { return }
+        guard isListening, let coordinatorID = coordinatorSessionID,
+              lifecycle.canPublishFinalResult(sessionID) else { return }
         let alternatives = hypotheses
             .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
             .filter { !$0.isEmpty }
         let confidenceScores = hypotheses
             .filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
             .map { $0.confidence ?? -1 }
-        stopCapture()
+        stopCapture(terminalPhase: .completed)
         guard !alternatives.isEmpty else {
             VoiceSearchCoordinator.shared.receivePlatformError(
                 sessionId: coordinatorID,
@@ -579,8 +672,11 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
 
     private func finishWithTranscript(_ transcript: String) {
         guard isListening, let coordinatorID = coordinatorSessionID else { return }
+        // SpeechAnalyzer results normally follow explicit input finalization. The legacy
+        // SFSpeechRecognizer may emit its final callback before the silence timeout closes input.
+        guard lifecycle.prepareFinalResult(sessionID) else { return }
         let finalText = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
-        stopCapture()
+        stopCapture(terminalPhase: .completed)
         if finalText.isEmpty {
             VoiceSearchCoordinator.shared.receivePlatformError(
                 sessionId: coordinatorID,
@@ -594,9 +690,12 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         }
     }
 
-    private func finishWithError(_ message: String) {
+    private func finishWithError(
+        _ message: String,
+        terminalPhase: VoiceSearchCapturePhase = .failed
+    ) {
         guard isListening, let coordinatorID = coordinatorSessionID else { return }
-        stopCapture()
+        stopCapture(terminalPhase: terminalPhase)
         VoiceSearchCoordinator.shared.receivePlatformError(
             sessionId: coordinatorID,
             message: message
@@ -616,7 +715,10 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
             else { return }
             Task { @MainActor [weak self] in
                 guard let self, self.sessionID == requestID, self.isListening else { return }
-                self.finishWithError("Audio input was interrupted. Press and hold Search to try again.")
+                self.finishWithError(
+                    "Audio input was interrupted. Press and hold Search to try again.",
+                    terminalPhase: .interrupted
+                )
             }
         }
     }
@@ -680,6 +782,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
 private enum VoiceSearchEngineError: Error {
     case unsupportedLocale
     case onDeviceRecognitionUnavailable
+    case sessionInvalidated
 }
 
 private let nuvioBackgroundColor = UIColor(
