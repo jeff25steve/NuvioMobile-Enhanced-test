@@ -287,6 +287,24 @@ class LocalTitleMatcherTest {
         )
     }
 
+
+    @Test
+    fun confidenceCanResolveCloseTitleMatchesWithoutOverridingLargeMatchDifferences() {
+        val result = LocalTitleMatcher.match(
+            spokenTitles = listOf("The Matrix", "The Matrix Reloaded"),
+            transcriptConfidenceScores = listOf(0.20f, 0.95f),
+            candidates = listOf(
+                candidate("1", "movie", "The Matrix"),
+                candidate("2", "movie", "The Matrix Reloaded"),
+            ),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("2", result.candidate.id)
+    }
+
     @Test
     fun reorderedDistinctTitleWordsDoNotProduceAContainedTitleMatch() {
         val result = LocalTitleMatcher.match(
