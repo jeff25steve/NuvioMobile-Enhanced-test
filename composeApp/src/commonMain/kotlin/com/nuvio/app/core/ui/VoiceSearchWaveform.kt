@@ -390,6 +390,7 @@ internal fun VoiceSearchWaveform(
                     )
                 }
             }
+        }
         if (transcript.isNotBlank()) {
             Text(
                 text = transcript,
