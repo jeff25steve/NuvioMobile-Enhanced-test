@@ -235,7 +235,13 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
             $0.identifier == locale.identifier
         })
         let selectedLocale = installedLocale ?? locale
-        let transcriber = DictationTranscriber(locale: selectedLocale, preset: .progressiveShortDictation)
+        let transcriber = DictationTranscriber(
+            locale: selectedLocale,
+            contentHints: [.shortForm],
+            transcriptionOptions: [.punctuation],
+            reportingOptions: [.volatileResults, .frequentFinalization, .alternativeTranscriptions],
+            attributeOptions: [.transcriptionConfidence]
+        )
 
         if installedLocale == nil {
             if let installRequest = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
@@ -291,14 +297,20 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
                         if !text.isEmpty {
                             segments.append(text)
                         }
-                    } else if !text.isEmpty, let coordinatorID = self.coordinatorSessionID {
-                        // Show the volatile transcript locally as it changes; only final
-                        // segments are used to form the title sent to the matching pipeline.
-                        let preview = (segments + [text]).joined(separator: " ")
-                        VoiceSearchCoordinator.shared.receivePlatformPartialTranscript(
-                            sessionId: coordinatorID,
-                            partialTranscript: preview
-                        )
+                    } else if let coordinatorID = self.coordinatorSessionID {
+                        // Apple guarantees the alternatives array is ordered from most to least
+                        // likely. Keep them transient and pass each live hypothesis to the same
+                        // shared matcher rather than promoting a speculative phrase to final.
+                        let alternatives = result.alternatives
+                            .map { String($0.characters).trimmingCharacters(in: .whitespacesAndNewlines) }
+                            .filter { !$0.isEmpty }
+                            .prefix(5)
+                        if !alternatives.isEmpty {
+                            VoiceSearchCoordinator.shared.receivePlatformPartialTranscripts(
+                                sessionId: coordinatorID,
+                                partialTranscripts: Array(alternatives)
+                            )
+                        }
                     }
                 }
                 guard let self, self.sessionID == requestID, self.isListening else { return }
