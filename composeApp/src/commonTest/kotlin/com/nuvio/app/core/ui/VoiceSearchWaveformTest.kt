@@ -66,7 +66,7 @@ class VoiceSearchWaveformTest {
     fun expandedRibbonUsesAVisiblePortionOfTheAvailableBarHeight() {
         val point = voiceSearchRibbonPoint(
             inputLevel = 0.9f,
-            progress = 0.5f,
+            progress = 0.333f,
             strand = 1,
             phase = 0f,
         )
