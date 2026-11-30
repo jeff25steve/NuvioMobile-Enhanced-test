@@ -229,7 +229,9 @@ internal fun VoiceSearchWaveform(
             )
 
             // Clear the reusable depth buckets before rebuilding this frame's local ribbon strips.
-            for (pathIndex in 0 until depthPathCount) {
+            val activeDepthBucketCount = presentation.depthBucketCount
+            val activeDepthPathCount = activeDepthBucketCount * WAVEFORM_STRAND_COUNT
+            for (pathIndex in 0 until activeDepthPathCount) {
                 depthSurfacePaths[pathIndex].rewind()
                 depthUpperPaths[pathIndex].rewind()
                 depthLowerPaths[pathIndex].rewind()
@@ -302,8 +304,8 @@ internal fun VoiceSearchWaveform(
                     val progress = (sample + 0.5f) / sampleCount
                     val depth = voiceSearchRibbonDepth(progress, strand, phaseValue)
                     val depthBucket = (
-                        (depth + 1f) * 0.5f * WAVEFORM_DEPTH_BUCKET_COUNT
-                    ).toInt().coerceIn(0, WAVEFORM_DEPTH_BUCKET_COUNT - 1)
+                        (depth + 1f) * 0.5f * activeDepthBucketCount
+                    ).toInt().coerceIn(0, activeDepthBucketCount - 1)
                     val pathIndex = depthBucket * WAVEFORM_STRAND_COUNT + strand
 
                     depthSurfacePaths[pathIndex].apply {
@@ -331,8 +333,8 @@ internal fun VoiceSearchWaveform(
                 }
             }
 
-            // Eight ordered buckets keep draw calls bounded while resolving local crossings.
-            for (depthBucket in 0 until WAVEFORM_DEPTH_BUCKET_COUNT) {
+            // Compact navigation uses four buckets; expanded navigation restores all eight.
+            for (depthBucket in 0 until activeDepthBucketCount) {
                 for (strand in 0 until WAVEFORM_STRAND_COUNT) {
                     val pathIndex = depthBucket * WAVEFORM_STRAND_COUNT + strand
                     val tint = strandColors[strand]
