@@ -36,6 +36,7 @@ internal object ConnectedVoiceSearchFallback {
         finalTitle: String,
         includeMovies: Boolean,
         includeTvShows: Boolean,
+        onCandidates: suspend (List<VoiceSearchCandidate>) -> Unit = {},
     ): List<VoiceSearchCandidate> {
         val query = finalTitle.trim()
         // Never silently alter what was recognised: reject oversized titles rather than
@@ -69,6 +70,9 @@ internal object ConnectedVoiceSearchFallback {
                     async {
                         semaphore.withPermit {
                             loadAddon(request, query, includeMovies, includeTvShows)
+                        }.also { candidates ->
+                            val scored = scoreConnectedVoiceSearchCandidates(query, candidates)
+                            if (scored.isNotEmpty()) onCandidates(scored)
                         }
                     }
                 }
@@ -76,6 +80,9 @@ internal object ConnectedVoiceSearchFallback {
                     async {
                         semaphore.withPermit {
                             loadServer(request, query, includeMovies, includeTvShows)
+                        }.also { candidates ->
+                            val scored = scoreConnectedVoiceSearchCandidates(query, candidates)
+                            if (scored.isNotEmpty()) onCandidates(scored)
                         }
                     }
                 }
@@ -208,7 +215,7 @@ internal fun normalizeVoiceSearchMediaType(type: String): String? = when (
     else -> null
 }
 
-private fun MetaPreview.toVoiceSearchCandidate(sourceLabel: String): VoiceSearchCandidate {
+internal fun MetaPreview.toVoiceSearchCandidate(sourceLabel: String): VoiceSearchCandidate {
     val canonicalType = requireNotNull(normalizeVoiceSearchMediaType(type))
     return VoiceSearchCandidate(
         mediaId = id,
@@ -216,5 +223,6 @@ private fun MetaPreview.toVoiceSearchCandidate(sourceLabel: String): VoiceSearch
         title = name,
         sourceLabel = sourceLabel,
         score = 0,
+        artworkUrl = landscapePoster ?: banner ?: poster,
     )
 }
