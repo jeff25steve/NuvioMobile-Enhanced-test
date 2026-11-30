@@ -149,6 +149,25 @@ internal fun MainTabsDestination(
             stringResource(Res.string.voice_search_accessibility_opening_detail)
         else -> stringResource(Res.string.voice_search_accessibility_idle)
     }
+    val voiceSearchDisplayText = when (voiceSearchUiState.phase) {
+        com.nuvio.app.features.voice.VoiceSearchPhase.RequestingPermission ->
+            stringResource(Res.string.voice_search_preparing_prompt)
+        com.nuvio.app.features.voice.VoiceSearchPhase.PreparingOnDeviceRecognizer ->
+            stringResource(Res.string.voice_search_preparing_prompt)
+        com.nuvio.app.features.voice.VoiceSearchPhase.Listening ->
+            voiceSearchUiState.transcript.ifBlank { stringResource(Res.string.voice_search_listening_prompt) }
+        com.nuvio.app.features.voice.VoiceSearchPhase.ProcessingFinalResult ->
+            voiceSearchUiState.transcript.ifBlank { stringResource(Res.string.voice_search_processing_prompt) }
+        com.nuvio.app.features.voice.VoiceSearchPhase.SearchingLocal ->
+            stringResource(Res.string.voice_search_local_search_prompt)
+        com.nuvio.app.features.voice.VoiceSearchPhase.SearchingConnectedSources ->
+            stringResource(Res.string.voice_search_connected_search_prompt)
+        com.nuvio.app.features.voice.VoiceSearchPhase.ShowingChoices ->
+            voiceSearchUiState.transcript.ifBlank { stringResource(Res.string.voice_search_choose_match_prompt) }
+        com.nuvio.app.features.voice.VoiceSearchPhase.OpeningDetail ->
+            stringResource(Res.string.voice_search_opening_prompt)
+        else -> ""
+    }
     val currentOnVoiceSearchResult by rememberUpdatedState(onVoiceSearchResult)
     LaunchedEffect(Unit) {
         VoiceSearchCoordinator.results.collect { result ->
@@ -174,60 +193,13 @@ internal fun MainTabsDestination(
     LaunchedEffect(voiceSearchStatusText) {
         voiceSearchStatusText?.let { message -> NuvioToastController.show(message) }
     }
-    if (voiceSearchUiState.phase == com.nuvio.app.features.voice.VoiceSearchPhase.ShowingChoices &&
-        voiceSearchUiState.choices.isNotEmpty()
-    ) {
-        AlertDialog(
-            onDismissRequest = VoiceSearchCoordinator::cancel,
-            title = { Text(stringResource(Res.string.voice_search_choose_title)) },
-            text = {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 380.dp)
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    voiceSearchUiState.choices.forEach { candidate ->
-                        val mediaTypeLabel = when (candidate.mediaType) {
-                            "movie" -> stringResource(Res.string.voice_search_media_movie)
-                            else -> stringResource(Res.string.voice_search_media_tv_show)
-                        }
-                        TextButton(
-                            onClick = { VoiceSearchCoordinator.selectCandidate(candidate) },
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalAlignment = Alignment.Start,
-                            ) {
-                                Text(
-                                    text = candidate.title,
-                                    style = MaterialTheme.typography.bodyLarge,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = stringResource(
-                                        Res.string.voice_search_candidate_metadata,
-                                        mediaTypeLabel,
-                                        candidate.sourceLabel,
-                                    ),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = VoiceSearchCoordinator::cancel) {
-                    Text(stringResource(Res.string.voice_search_cancel))
-                }
-            },
+    if (voiceSearchUiState.phase == com.nuvio.app.features.voice.VoiceSearchPhase.ShowingChoices) {
+        VoiceSearchChoiceDialog(
+            choices = voiceSearchUiState.choices,
+            transcript = voiceSearchUiState.transcript,
+            isSearchingConnectedSources = voiceSearchUiState.isSearchingConnectedSources,
+            onSelect = VoiceSearchCoordinator::selectCandidate,
+            onDismiss = VoiceSearchCoordinator::cancel,
         )
     }
     PlatformBackHandler(
@@ -375,6 +347,7 @@ internal fun MainTabsDestination(
                         voiceSearchLevel = voiceSearchLevel,
                         onVoiceSearchCancel = VoiceSearchCoordinator::cancel,
                         voiceSearchAccessibilityDescription = voiceSearchAccessibilityDescription,
+                        voiceSearchTranscript = voiceSearchDisplayText,
                     )
                 }
             }
@@ -401,6 +374,7 @@ private fun MainFloatingNavigationBar(
     voiceSearchLevel: StateFlow<Float>,
     onVoiceSearchCancel: (() -> Unit)? = null,
     voiceSearchAccessibilityDescription: String = "Voice search active. Say a movie or TV show title.",
+    voiceSearchTranscript: String = "",
 ) {
     val liquidGlassBarEffects by ThemeSettingsRepository.navBarLiquidGlassBarEffects.collectAsStateWithLifecycle()
     val liquidGlassSelectionEffects by ThemeSettingsRepository.navBarLiquidGlassSelectionEffects.collectAsStateWithLifecycle()
@@ -421,6 +395,7 @@ private fun MainFloatingNavigationBar(
         voiceSearchLevel = voiceSearchLevel,
         onVoiceSearchCancel = onVoiceSearchCancel,
         voiceSearchAccessibilityDescription = voiceSearchAccessibilityDescription,
+        voiceSearchTranscript = voiceSearchTranscript,
     )
 }
 
