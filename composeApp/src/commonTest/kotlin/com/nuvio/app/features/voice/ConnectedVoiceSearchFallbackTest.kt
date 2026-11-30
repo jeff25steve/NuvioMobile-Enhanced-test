@@ -1,11 +1,28 @@
 package com.nuvio.app.features.voice
 
+import com.nuvio.app.features.home.MetaPreview
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class ConnectedVoiceSearchFallbackTest {
+    @Test
+    fun catalogPreviewArtworkIsCarriedIntoChooserCandidate() {
+        val preview = MetaPreview(
+            id = "godzilla",
+            type = "movie",
+            name = "Godzilla",
+            poster = "https://image.test/poster.jpg",
+            banner = "https://image.test/banner.jpg",
+            landscapePoster = "https://image.test/landscape.jpg",
+        )
+
+        val candidate = preview.toVoiceSearchCandidate("Cinemeta")
+
+        assertEquals("https://image.test/landscape.jpg", candidate.artworkUrl)
+    }
+
     @Test
     fun mediaTypeFilterDoesNotLeakDisabledCategories() {
         assertTrue(isMediaTypeEnabled("movie", includeMovies = true, includeTvShows = false))
