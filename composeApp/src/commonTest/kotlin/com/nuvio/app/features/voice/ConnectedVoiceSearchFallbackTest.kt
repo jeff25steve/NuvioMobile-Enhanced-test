@@ -156,6 +156,28 @@ class ConnectedVoiceSearchFallbackTest {
         assertTrue(ranked[0].identity != ranked[1].identity)
     }
 
+
+    @Test
+    fun transcriptAlternativesAreInterleavedInsteadOfExhaustingTheFirstHypothesis() {
+        assertEquals(
+            listOf("primary-addon-1", "alternate-addon-1", "primary-addon-2", "alternate-addon-2"),
+            interleaveVoiceSearchAlternatives(
+                listOf(
+                    listOf("primary-addon-1", "primary-addon-2"),
+                    listOf("alternate-addon-1", "alternate-addon-2"),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun connectedRequestBudgetReservesCapacityForServersAndRedistributesUnusedSlots() {
+        assertEquals(16 to 16, connectedVoiceSearchRequestBudgets(100, 100))
+        assertEquals(4 to 28, connectedVoiceSearchRequestBudgets(4, 100))
+        assertEquals(32 to 0, connectedVoiceSearchRequestBudgets(100, 0))
+        assertEquals(0 to 32, connectedVoiceSearchRequestBudgets(0, 100))
+    }
+
     private fun candidate(id: String, type: String, title: String, source: String) =
         VoiceSearchCandidate(
             mediaId = id,
