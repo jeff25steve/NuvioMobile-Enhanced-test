@@ -180,6 +180,7 @@ object VoiceSearchCoordinator {
     val results: Flow<VoiceSearchNavigationTarget> = resultChannel.receiveAsFlow()
 
     private var searchJob: Job? = null
+    private var indexWarmupJob: Job? = null
 
     fun start() {
         VoiceSearchSettingsRepository.ensureLoaded()
@@ -201,12 +202,21 @@ object VoiceSearchCoordinator {
         if (profileChanged) {
             searchJob?.cancel()
             searchJob = null
+            indexWarmupJob?.cancel()
+            indexWarmupJob = null
             _audioLevel.value = 0f
             _uiState.value = VoiceSearchUiState()
         }
         if (sessions.currentSessionId != null) return
 
         val sessionId = sessions.begin(profileId)
+        indexWarmupJob?.cancel()
+        indexWarmupJob = scope.launch(Dispatchers.Default) {
+            // Read the already-persisted profile-local metadata while the recogniser starts.
+            // The final transcript then reuses this revisioned cache instead of waiting for disk
+            // reads and JSON decoding after the user has finished speaking.
+            if (isCurrent(sessionId)) LocalVoiceTitleIndex.readCandidates()
+        }
         _audioLevel.value = 0f
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.RequestingPermission)
         PlatformVoiceSearch.setVoiceSurfaceVisible(sessionId, true)
@@ -217,6 +227,8 @@ object VoiceSearchCoordinator {
         val sessionId = sessions.invalidate()
         searchJob?.cancel()
         searchJob = null
+        indexWarmupJob?.cancel()
+        indexWarmupJob = null
         _audioLevel.value = 0f
         _uiState.value = VoiceSearchUiState()
         sessionId?.let {
@@ -275,6 +287,11 @@ object VoiceSearchCoordinator {
                 val settings = VoiceSearchSettingsRepository.state.value
                 if (!isCurrent(sessionId)) return@launch
 
+                // Join the warm-up if the user speaks before it completes. This prevents
+                // duplicate disk reads and makes the result path deterministic.
+                indexWarmupJob?.join()
+                if (!isCurrent(sessionId)) return@launch
+                indexWarmupJob = null
                 val match = withContext(Dispatchers.Default) {
                     LocalTitleMatcher.match(
                         spokenTitle = transcript,
@@ -505,6 +522,8 @@ object VoiceSearchCoordinator {
 
     private fun finishSession(sessionId: Long, preserveUiState: Boolean = false) {
         if (!sessions.end(sessionId)) return
+        indexWarmupJob?.cancel()
+        indexWarmupJob = null
         _audioLevel.value = 0f
         PlatformVoiceSearch.setVoiceSurfaceVisible(sessionId, false)
         if (!preserveUiState && _uiState.value.phase != VoiceSearchPhase.ShowingChoices) {
