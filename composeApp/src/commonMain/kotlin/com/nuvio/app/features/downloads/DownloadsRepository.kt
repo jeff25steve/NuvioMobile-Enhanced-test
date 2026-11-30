@@ -44,7 +44,8 @@ object DownloadsRepository {
     private val voiceSearchMetadataRevisionByProfile = mutableMapOf<Int, Long>()
     private val voiceSearchMetadataFingerprintByProfile = mutableMapOf<Int, Int>()
     private val voiceSearchShowMetadataFingerprintByProfile = mutableMapOf<Int, Int>()
-    private val voiceSearchDecodedPayloadByProfile = mutableMapOf<Int, StoredDownloadsPayload>()
+    private var voiceSearchDecodedPayloadProfileIndex: Int? = null
+    private var voiceSearchDecodedPayload: StoredDownloadsPayload? = null
 
     /**
      * Returns the metadata revision and decoded payload together. The payload is retained for
@@ -54,7 +55,8 @@ object DownloadsRepository {
     internal fun voiceSearchTitleMetadataSnapshot(
         profileIndex: Int,
     ): VoiceSearchTitleMetadataSnapshot = synchronized(voiceSearchMetadataLock) {
-        val decoded = voiceSearchDecodedPayloadByProfile[profileIndex] ?: run {
+        val decoded = voiceSearchDecodedPayload
+            .takeIf { voiceSearchDecodedPayloadProfileIndex == profileIndex } ?: run {
             val payload = DownloadsCodec.decodePayload(
                 DownloadsStorage.loadPayload(profileIndex).orEmpty(),
             )
@@ -65,7 +67,8 @@ object DownloadsRepository {
                 voiceSearchMetadataFingerprintByProfile[profileIndex] =
                     voiceSearchMetadataFingerprint(payload.items, showFingerprint)
             }
-            voiceSearchDecodedPayloadByProfile[profileIndex] = payload
+            voiceSearchDecodedPayloadProfileIndex = profileIndex
+            voiceSearchDecodedPayload = payload
             payload
         }
         VoiceSearchTitleMetadataSnapshot(
@@ -111,7 +114,10 @@ object DownloadsRepository {
                 voiceSearchMetadataRevisionByProfile[profileIndex] =
                     (voiceSearchMetadataRevisionByProfile[profileIndex] ?: 0L) + 1L
                 voiceSearchMetadataFingerprintByProfile[profileIndex] = fingerprint
-                voiceSearchDecodedPayloadByProfile.remove(profileIndex)
+                if (voiceSearchDecodedPayloadProfileIndex == profileIndex) {
+                    voiceSearchDecodedPayloadProfileIndex = null
+                    voiceSearchDecodedPayload = null
+                }
             }
         }
     }
@@ -120,7 +126,8 @@ object DownloadsRepository {
         voiceSearchMetadataRevisionByProfile.clear()
         voiceSearchMetadataFingerprintByProfile.clear()
         voiceSearchShowMetadataFingerprintByProfile.clear()
-        voiceSearchDecodedPayloadByProfile.clear()
+        voiceSearchDecodedPayloadProfileIndex = null
+        voiceSearchDecodedPayload = null
     }
 
     fun ensureLoaded() {

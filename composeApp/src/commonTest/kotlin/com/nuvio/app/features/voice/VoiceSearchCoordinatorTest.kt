@@ -97,6 +97,18 @@ class VoiceSearchCoordinatorTest {
     }
 
     @Test
+    fun localCatalogueWarmupKeepsChooserVisibleAndOwnsNavigation() {
+        val loading = VoiceSearchUiState(
+            phase = VoiceSearchPhase.ShowingChoices,
+            isSearchingLocalCatalogue = true,
+        )
+
+        assertTrue(loading.isSearchingLocalCatalogue)
+        assertTrue(loading.isSurfaceActive)
+        assertTrue(loading.blocksNavigation)
+    }
+
+    @Test
     fun listeningKeepsGlassSurfaceActiveAndBlocksNavigation() {
         val listening = VoiceSearchUiState(phase = VoiceSearchPhase.Listening)
 

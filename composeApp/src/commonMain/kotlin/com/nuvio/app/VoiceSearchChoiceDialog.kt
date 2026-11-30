@@ -60,6 +60,7 @@ import nuvio.composeapp.generated.resources.voice_search_filter_movies
 import nuvio.composeapp.generated.resources.voice_search_filter_tv
 import nuvio.composeapp.generated.resources.voice_search_no_filtered_results
 import nuvio.composeapp.generated.resources.voice_search_results_loading
+import nuvio.composeapp.generated.resources.voice_search_local_search_prompt
 import nuvio.composeapp.generated.resources.voice_search_results_subtitle
 import nuvio.composeapp.generated.resources.voice_search_choose_title
 import nuvio.composeapp.generated.resources.voice_search_media_movie
