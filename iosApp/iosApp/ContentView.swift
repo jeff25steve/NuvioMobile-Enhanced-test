@@ -345,7 +345,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
                 // The results stream may close as soon as end-of-input is delivered. Do not
                 // publish a final hypothesis until the analyzer's explicit finalisation task has
                 // also completed; the bounded finalisation timeout owns a stalled task.
-                try await self.analyzerFinalizationTask?.value
+                await self.analyzerFinalizationTask?.value
                 guard self.sessionID == requestID, self.isListening else { return }
 
                 // Frequent finalization can split one utterance into several non-overlapping
