@@ -127,11 +127,15 @@ internal fun VoiceSearchWaveform(
     }
     val ribbonSurfaceBrushes = remember(strandColors) {
         strandColors.map { tint ->
+            // A multi-band reflection profile gives each ribbon a rounded, glass-coated
+            // cross-section: bright upper bevel, cool body reflection, and a deep underside.
             Brush.verticalGradient(
-                0f to Color.White.copy(alpha = 0.48f),
-                0.28f to tint.copy(alpha = 0.44f),
-                0.63f to tint.copy(alpha = 0.22f),
-                1f to Color(0xFF02091D).copy(alpha = 0.76f),
+                0f to Color.White.copy(alpha = 0.78f),
+                0.12f to tint.copy(alpha = 0.82f),
+                0.30f to Color.White.copy(alpha = 0.34f),
+                0.52f to tint.copy(alpha = 0.50f),
+                0.78f to Color(0xFF07152F).copy(alpha = 0.82f),
+                1f to Color(0xFF020612).copy(alpha = 0.96f),
             )
         }
     }
@@ -170,7 +174,7 @@ internal fun VoiceSearchWaveform(
         IntArray(WAVEFORM_PARTICLE_COUNT) { it % WAVEFORM_STRAND_COUNT }
     }
     val particleRows = remember {
-        IntArray(WAVEFORM_PARTICLE_COUNT) { (it % 7) - 3 }
+        IntArray(WAVEFORM_PARTICLE_COUNT) { (it % 11) - 5 }
     }
     val particleEnvelopes = remember {
         FloatArray(WAVEFORM_PARTICLE_COUNT) { particle ->
@@ -322,9 +326,20 @@ internal fun VoiceSearchWaveform(
                     val pathIndex = depthBucket * WAVEFORM_STRAND_COUNT + strand
                     val tint = strandColors[strand]
                     val upper = depthUpperPaths[pathIndex]
+                    // The offset dark contour is the cast shadow beneath the ribbon. It
+                    // separates overlapping strands and makes the crossings read as depth.
+                    drawPath(
+                        path = depthCenterPaths[pathIndex],
+                        color = Color(0xFF01040D).copy(alpha = 0.34f + strength * 0.22f),
+                        style = Stroke(
+                            width = 4.2f + strength * 3.4f,
+                            cap = StrokeCap.Round,
+                            join = StrokeJoin.Round,
+                        ),
+                    )
                     drawPath(
                         path = depthSurfacePaths[pathIndex],
-                        color = tint.copy(alpha = 0.075f + strength * 0.085f),
+                        color = tint.copy(alpha = 0.11f + strength * 0.13f),
                         style = bloomStroke,
                         blendMode = BlendMode.Screen,
                     )
@@ -334,12 +349,20 @@ internal fun VoiceSearchWaveform(
                     )
                     drawPath(
                         path = depthLowerPaths[pathIndex],
-                        color = Color(0xFF02091D).copy(alpha = 0.76f + strength * 0.16f),
+                        color = Color(0xFF02091D).copy(alpha = 0.84f + strength * 0.12f),
                         style = undersideStroke,
+                    )
+                    // A soft bevel bloom plus a narrow white reflection create a glossy,
+                    // rounded edge instead of the flat neon outline of a stroked path.
+                    drawPath(
+                        path = upper,
+                        color = tint.copy(alpha = 0.42f + strength * 0.30f),
+                        style = Stroke(width = 3.0f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        blendMode = BlendMode.Screen,
                     )
                     drawPath(
                         path = upper,
-                        color = Color.White.copy(alpha = 0.36f + strength * 0.32f),
+                        color = Color.White.copy(alpha = 0.52f + strength * 0.36f),
                         style = specularStroke,
                         blendMode = BlendMode.Screen,
                     )
@@ -366,11 +389,11 @@ internal fun VoiceSearchWaveform(
                 val row = particleRows[sourceParticle]
                 val ripple = sin(phaseValue * 2f + particle * 2.31f)
                 val y = centers[strand][sample] * size.height +
-                    row * (0.006f + strength * 0.017f) * size.height * envelope +
-                    ripple * (0.002f + strength * 0.007f) * size.height * envelope
+                    row * (0.008f + strength * 0.022f) * size.height * envelope +
+                    ripple * (0.003f + strength * 0.009f) * size.height * envelope
                 val shimmer = (0.46f + 0.54f * ripple).coerceIn(0f, 1f)
-                val alpha = (0.025f + strength * 0.31f) * envelope * shimmer
-                val radius = 0.42f + (particle % 4) * 0.16f
+                val alpha = (0.045f + strength * 0.42f) * envelope * shimmer
+                val radius = 0.58f + (particle % 4) * 0.20f
                 val tint = particleColors[particle % particleColors.size]
 
                 drawCircle(
