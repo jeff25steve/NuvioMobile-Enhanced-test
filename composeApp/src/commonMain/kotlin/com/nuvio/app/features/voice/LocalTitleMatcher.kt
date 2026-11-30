@@ -149,11 +149,16 @@ internal object LocalTitleMatcher {
             }
             .distinctBy { "${it.normalizedMediaType}:${it.id}" }
             .mapNotNull { candidate ->
-                val title = candidate.normalizedSearchTitle
-                if (title.isBlank()) return@mapNotNull null
-                val bestScore = queries.indices.maxOfOrNull { index ->
-                    score(queries[index], queryWords[index], title, candidate.searchWords) ?: Int.MIN_VALUE
-                } ?: Int.MIN_VALUE
+                val titleVariants = sequenceOf(candidate.title) + candidate.alternateTitles.asSequence()
+                val bestScore = titleVariants
+                    .map { variant ->
+                        val normalized = normalizeForSearch(variant)
+                        if (normalized.isBlank()) Int.MIN_VALUE
+                        else queries.indices.maxOfOrNull { index ->
+                            score(queries[index], queryWords[index], normalized, words(normalized)) ?: Int.MIN_VALUE
+                        } ?: Int.MIN_VALUE
+                    }
+                    .maxOrNull() ?: Int.MIN_VALUE
                 if (bestScore == Int.MIN_VALUE) null else candidate to bestScore
             }
             .sortedByDescending { it.second }
