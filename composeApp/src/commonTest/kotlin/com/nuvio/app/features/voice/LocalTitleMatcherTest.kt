@@ -140,6 +140,35 @@ class LocalTitleMatcherTest {
     }
 
     @Test
+    fun contextualPhraseSelectionIsBoundedUniqueAndStable() {
+        val candidates = listOf(
+            candidate("1", "movie", "The Matrix"),
+            candidate("2", "movie", "The Matrix!"),
+            candidate("3", "series", "The Office"),
+            candidate("4", "movie", "   "),
+        )
+
+        assertEquals(
+            listOf("The Matrix", "The Office"),
+            buildVoiceSearchContextualPhrases(candidates),
+        )
+        assertEquals(emptyList(), buildVoiceSearchContextualPhrases(emptyList()))
+    }
+
+    @Test
+    fun contextualPhraseSelectionRespectsRequestedLimitAndSamplesAcrossIndex() {
+        val candidates = (0 until 250).map { index ->
+            candidate(index.toString(), "movie", "Title $index")
+        }
+
+        val selected = buildVoiceSearchContextualPhrases(candidates, maxPhrases = 25)
+
+        assertEquals(25, selected.size)
+        assertEquals("Title 0", selected.first())
+        assertEquals("Title 240", selected.last())
+    }
+
+    @Test
     fun weakMatchesReturnNoMatch() {
         val result = LocalTitleMatcher.match(
             spokenTitle = "completely different",
