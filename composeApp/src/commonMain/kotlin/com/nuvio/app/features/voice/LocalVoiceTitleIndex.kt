@@ -1,5 +1,7 @@
 package com.nuvio.app.features.voice
 
+import com.nuvio.app.features.addons.voiceSearchProviderKey
+import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.downloads.StoredDownloadsPayload
@@ -62,7 +64,7 @@ internal fun selectFairVoiceSearchCandidates(
     while (selected.size < maxCandidates && sources.any { sourceIndex < it.size }) {
         sources.forEach { source ->
             val candidate = source.getOrNull(sourceIndex) ?: return@forEach
-            val key = "${candidate.normalizedMediaType}:${candidate.id}"
+            val key = candidate.identity
             val existing = selected[key]
             if (existing == null) {
                 if (selected.size < maxCandidates) selected[key] = candidate
@@ -104,7 +106,8 @@ internal object LocalVoiceTitleIndex {
     fun readCandidates(): List<LocalTitleCandidate> = readSourceOrderedCandidates().sortedWith(
         compareBy<LocalTitleCandidate> { it.title.lowercase() }
             .thenBy { it.type }
-            .thenBy { it.id },
+            .thenBy { it.id }
+            .thenBy { it.preferredMetaProviderKey.orEmpty() },
     )
 
     private fun readSourceOrderedCandidates(): List<LocalTitleCandidate> {
@@ -175,11 +178,19 @@ internal object LocalVoiceTitleIndex {
             title: String,
             artworkUrl: String? = null,
             alternateTitles: List<String> = emptyList(),
+            preferredMetaProviderKey: String? = null,
         ) {
             val mediaType = normalizeType(type) ?: return
             if (id.isBlank() || title.isBlank()) return
-            val key = "$mediaType:$id"
+            val providerKey = preferredMetaProviderKey?.takeIf(String::isNotBlank)
+            val key = "$mediaType:${providerKey ?: "local"}:$id"
             val usableArtwork = artworkUrl?.takeIf(String::isNotBlank)
+            val safeAlternateTitles = alternateTitles.asSequence()
+                .map { it.trim().take(160) }
+                .filter(String::isNotBlank)
+                .distinctBy(LocalTitleMatcher::normalize)
+                .take(8)
+                .toList()
             val existing = target[key]
             when {
                 existing == null && target.size < MAX_INDEX_CANDIDATES -> {
@@ -188,13 +199,15 @@ internal object LocalVoiceTitleIndex {
                         type = mediaType,
                         title = title,
                         artworkUrl = usableArtwork,
-                        alternateTitles = alternateTitles,
+                        alternateTitles = safeAlternateTitles,
+                        preferredMetaProviderKey = providerKey,
                     )
                 }
                 existing != null -> {
                     val artwork = existing.artworkUrl?.takeIf(String::isNotBlank) ?: usableArtwork
-                    val aliases = (existing.alternateTitles + alternateTitles)
+                    val aliases = (existing.alternateTitles + safeAlternateTitles)
                         .distinctBy(LocalTitleMatcher::normalize)
+                        .take(8)
                     if (artwork != existing.artworkUrl || aliases != existing.alternateTitles) {
                         target[key] = existing.copy(artworkUrl = artwork, alternateTitles = aliases)
                     }
@@ -202,26 +215,59 @@ internal object LocalVoiceTitleIndex {
             }
         }
 
-        fun addPreview(target: MutableMap<String, LocalTitleCandidate>, preview: MetaPreview) {
+        fun addPreview(
+            target: MutableMap<String, LocalTitleCandidate>,
+            preview: MetaPreview,
+            sectionProviderKey: String? = null,
+            serverConnectionId: String? = null,
+        ) {
+            val providerKey = preview.preferredMetaProviderKey ?: sectionProviderKey
+            val resolvedPreview = if (serverConnectionId != null && providerKey == null) {
+                preview.withServerVoiceSearchIdentity(serverConnectionId)
+            } else {
+                preview
+            }
             add(
                 target = target,
-                type = preview.type,
-                id = preview.id,
-                title = preview.name,
-                artworkUrl = preview.landscapePoster?.takeIf(String::isNotBlank)
-                    ?: preview.rawLandscapePosterUrl?.takeIf(String::isNotBlank)
-                    ?: preview.banner?.takeIf(String::isNotBlank)
-                    ?: preview.poster?.takeIf(String::isNotBlank)
-                    ?: preview.rawPosterUrl?.takeIf(String::isNotBlank),
-                alternateTitles = preview.alternateTitles,
+                type = resolvedPreview.type,
+                id = resolvedPreview.id,
+                title = resolvedPreview.name,
+                artworkUrl = resolvedPreview.landscapePoster?.takeIf(String::isNotBlank)
+                    ?: resolvedPreview.rawLandscapePosterUrl?.takeIf(String::isNotBlank)
+                    ?: resolvedPreview.banner?.takeIf(String::isNotBlank)
+                    ?: resolvedPreview.poster?.takeIf(String::isNotBlank)
+                    ?: resolvedPreview.rawPosterUrl?.takeIf(String::isNotBlank),
+                alternateTitles = resolvedPreview.alternateTitles,
+                preferredMetaProviderKey = providerKey,
             )
         }
 
         if (!profileKey.isNullOrBlank()) {
             HomeSnapshotStore.load(profileKey)?.let { snapshot ->
-                snapshot.heroItems.forEach { addPreview(homeCandidates, it) }
+                val sectionPreviewIds = mutableSetOf<String>()
                 snapshot.sections.forEach { (_, section) ->
-                    section.items.forEach { addPreview(homeCandidates, it) }
+                    val sectionProviderKey = (section.target as? CatalogTarget.Addon)
+                        ?.manifestUrl
+                        ?.let(::voiceSearchProviderKey)
+                    val serverConnectionId = (section.target as? CatalogTarget.Server)?.connectionId
+                    section.items.forEach { preview ->
+                        val normalizedType = normalizeType(preview.type) ?: preview.type.lowercase()
+                        sectionPreviewIds += "$normalizedType:${preview.id}"
+                        addPreview(
+                            target = homeCandidates,
+                            preview = preview,
+                            sectionProviderKey = sectionProviderKey,
+                            serverConnectionId = serverConnectionId,
+                        )
+                    }
+                }
+                snapshot.heroItems.forEach { preview ->
+                    val normalizedType = normalizeType(preview.type) ?: preview.type.lowercase()
+                    if (preview.preferredMetaProviderKey != null ||
+                        "$normalizedType:${preview.id}" !in sectionPreviewIds
+                    ) {
+                        addPreview(homeCandidates, preview)
+                    }
                 }
             }
         }

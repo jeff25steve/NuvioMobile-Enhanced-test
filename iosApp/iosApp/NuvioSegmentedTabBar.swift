@@ -110,6 +110,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
     }
 
     private var isVoiceSearchActive = false
+    private var isExpanded = true
     private var targetAudioLevel: CGFloat = 0
     private var displayedAudioLevel: CGFloat = 0
     private var animationPhase: CGFloat = 0
@@ -200,6 +201,13 @@ final class NuvioVoiceSearchWaveformView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    func setExpanded(_ expanded: Bool) {
+        guard expanded != isExpanded else { return }
+        isExpanded = expanded
+        updatePreferredFrameRate()
+        setNeedsDisplay()
+    }
+
     func setAnimationActive(_ active: Bool) {
         guard active != isVoiceSearchActive else { return }
         isVoiceSearchActive = active
@@ -219,8 +227,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
 
     private func updatePreferredFrameRate() {
         guard let displayLink else { return }
-        let scale = min(1.0, max(1.0 / 3.0, min(bounds.width / 96.0, bounds.height / 30.0)))
-        let preferredRate = scale >= 0.85 ? 60 : 30
+        let preferredRate = isExpanded ? 60 : 30
         // Best-effort preference: Core Animation may choose a lower rate for device/power state.
         displayLink.preferredFrameRateRange = CAFrameRateRange(
             minimum: 30,
@@ -378,7 +385,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
             max(1.0 / 3.0, min(size.width / 96.0, size.height / 30.0))
         )
         // Keep the compact pill's 2.5D appearance while halving its depth-layer draw passes.
-        let activeDepthBucketCount = geometryScale >= 0.85 ? Self.depthBucketCount : 4
+        let activeDepthBucketCount = isExpanded ? Self.depthBucketCount : 4
         let sampleStep = size.width / CGFloat(sampleCount)
 
         for sample in 0...sampleCount {
@@ -844,6 +851,7 @@ final class NuvioSegmentedTabBarView: UIView {
     func setExpanded(_ expanded: Bool) {
         guard expanded != isExpanded else { return }
         isExpanded = expanded
+        voiceWaveform.setExpanded(expanded)
         guard hasLaidOut, window != nil else {
             applyState()
             return

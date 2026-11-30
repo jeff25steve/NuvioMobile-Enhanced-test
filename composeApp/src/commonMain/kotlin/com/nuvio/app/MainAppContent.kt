@@ -1832,6 +1832,7 @@ internal fun MainAppContent(
                                 DetailRoute(
                                     type = result.mediaType,
                                     id = result.mediaId,
+                                    preferredMetaProviderKey = result.preferredMetaProviderKey,
                                 ),
                             )
                         },

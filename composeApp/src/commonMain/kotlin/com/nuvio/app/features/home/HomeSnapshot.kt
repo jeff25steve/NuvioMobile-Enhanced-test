@@ -36,6 +36,7 @@ private data class SnapshotMeta(
     val rawLandscapePosterUrl: String? = null,
     val customPosterOverlayApplied: Boolean = false,
     val alternateTitles: List<String> = emptyList(),
+    val preferredMetaProviderKey: String? = null,
 )
 
 @Serializable
@@ -174,6 +175,7 @@ private fun MetaPreview.toSnapshotMeta(): SnapshotMeta = SnapshotMeta(
     rawLandscapePosterUrl = rawLandscapePosterUrl,
     customPosterOverlayApplied = customPosterOverlayApplied,
     alternateTitles = alternateTitles,
+    preferredMetaProviderKey = preferredMetaProviderKey,
 )
 
 private fun SnapshotMeta.toMetaPreview(): MetaPreview = MetaPreview(
@@ -196,6 +198,7 @@ private fun SnapshotMeta.toMetaPreview(): MetaPreview = MetaPreview(
     rawLandscapePosterUrl = rawLandscapePosterUrl,
     customPosterOverlayApplied = customPosterOverlayApplied,
     alternateTitles = alternateTitles,
+    preferredMetaProviderKey = preferredMetaProviderKey,
 )
 
 private fun CatalogTarget.toSnapshotTarget(): SnapshotTarget? = when (this) {

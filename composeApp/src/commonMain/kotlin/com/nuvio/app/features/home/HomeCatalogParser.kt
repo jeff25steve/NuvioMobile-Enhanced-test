@@ -81,15 +81,29 @@ internal object HomeCatalogParser {
         val aliases = buildList {
             listOf("aliases", "alternateTitles", "alternativeTitles", "aka").forEach { key ->
                 meta.array(key).mapNotNull { value ->
-                    value.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotBlank)
+                    (value as? JsonPrimitive)
+                        ?.takeIf { it.isString }
+                        ?.contentOrNull
+                        ?.trim()
+                        ?.takeIf(String::isNotBlank)
                 }.forEach(::add)
-                meta.string(key)?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+                (meta[key] as? JsonPrimitive)
+                    ?.takeIf { it.isString }
+                    ?.contentOrNull
+                    ?.trim()
+                    ?.takeIf(String::isNotBlank)
+                    ?.let(::add)
             }
             listOf("originalTitle", "originalName", "original_title", "original_name").forEach { key ->
-                meta.string(key)?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+                (meta[key] as? JsonPrimitive)
+                    ?.takeIf { it.isString }
+                    ?.contentOrNull
+                    ?.trim()
+                    ?.takeIf(String::isNotBlank)
+                    ?.let(::add)
             }
         }
-        return aliases.distinctBy { it.lowercase() }
+        return aliases.asSequence().map { it.take(160) }.distinctBy { it.lowercase() }.take(8).toList()
     }
 
     private fun JsonObject.string(name: String): String? =

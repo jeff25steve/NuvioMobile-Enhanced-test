@@ -1,6 +1,7 @@
 package com.nuvio.app.features.voice
 
 import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.catalog.fetchCatalogPage
 import com.nuvio.app.features.home.MetaPreview
@@ -68,26 +69,24 @@ internal fun connectedVoiceSearchRequestBudgets(
  */
 internal object ConnectedVoiceSearchFallback {
     suspend fun search(
-        spokenTitles: List<String>,
+        transcriptAlternatives: List<VoiceSearchTranscriptAlternative>,
         includeMovies: Boolean,
         includeTvShows: Boolean,
         onCandidates: suspend (List<VoiceSearchCandidate>) -> Unit = {},
     ): List<VoiceSearchCandidate> {
-        val queries = spokenTitles.asSequence()
-            .map(String::trim)
-            .filter { it.length in 2..CONNECTED_SEARCH_MAX_QUERY_LENGTH }
-            .distinctBy(LocalTitleMatcher::normalize)
+        val queries = rankVoiceSearchTranscriptQuality(transcriptAlternatives)
+            .filter { it.text.length in 2..CONNECTED_SEARCH_MAX_QUERY_LENGTH }
+            .distinctBy { LocalTitleMatcher.normalize(it.text) }
             .take(5)
-            .toList()
         if (queries.isEmpty() || (!includeMovies && !includeTvShows)) return emptyList()
 
         // Do not initialize AddonRepository or ServerRepository here. Voice fallback may only use
         // sources that are already enabled and available in the current in-memory configuration.
         val addons = AddonRepository.uiState.value.addons.enabledAddons()
-        val addonRequestsByQuery = queries.map { query ->
-            SearchRepository.buildSearchRequests(addons, query)
+        val addonRequestsByQuery = queries.map { hypothesis ->
+            SearchRepository.buildSearchRequests(addons, hypothesis.text)
                 .filter { request -> isMediaTypeEnabled(request.type, includeMovies, includeTvShows) }
-                .map { request -> query to request }
+                .map { request -> Triple(hypothesis.text, hypothesis.confidence, request) }
         }
         val serverTargets = ServerCatalog.searchTargets().filter { ref ->
             when (ref.kind) {
@@ -96,8 +95,8 @@ internal object ConnectedVoiceSearchFallback {
                 else -> false
             }
         }
-        val serverRequestsByQuery = queries.map { query ->
-            serverTargets.map { request -> query to request }
+        val serverRequestsByQuery = queries.map { hypothesis ->
+            serverTargets.map { request -> Triple(hypothesis.text, hypothesis.confidence, request) }
         }
         val allAddonRequests = interleaveVoiceSearchAlternatives(addonRequestsByQuery)
         val allServerRequests = interleaveVoiceSearchAlternatives(serverRequestsByQuery)
@@ -112,23 +111,23 @@ internal object ConnectedVoiceSearchFallback {
         val semaphore = Semaphore(CONNECTED_SEARCH_CONCURRENCY)
         val completed = withTimeoutOrNull(CONNECTED_SEARCH_TIMEOUT_MS) {
             coroutineScope {
-                val addonJobs = addonRequests.map { (query, request) ->
+                val addonJobs = addonRequests.map { (query, confidence, request) ->
                     async {
                         semaphore.withPermit {
                             loadAddon(request, query, includeMovies, includeTvShows)
                         }.let { candidates ->
-                            scoreConnectedVoiceSearchCandidates(query, candidates)
+                            scoreConnectedVoiceSearchCandidates(query, confidence, candidates)
                         }.also { scored ->
                             if (scored.isNotEmpty()) onCandidates(scored)
                         }
                     }
                 }
-                val serverJobs = serverRequests.map { (query, request) ->
+                val serverJobs = serverRequests.map { (query, confidence, request) ->
                     async {
                         semaphore.withPermit {
                             loadServer(request, query, includeMovies, includeTvShows)
                         }.let { candidates ->
-                            scoreConnectedVoiceSearchCandidates(query, candidates)
+                            scoreConnectedVoiceSearchCandidates(query, confidence, candidates)
                         }.also { scored ->
                             if (scored.isNotEmpty()) onCandidates(scored)
                         }
@@ -151,6 +150,7 @@ internal object ConnectedVoiceSearchFallback {
         includeTvShows: Boolean,
     ): List<VoiceSearchCandidate> = try {
         val manifest = request.addon.manifest ?: return emptyList()
+        val providerKey = manifest.voiceSearchProviderKey()
         fetchCatalogPage(
             manifestUrl = manifest.transportUrl,
             type = request.type,
@@ -162,7 +162,13 @@ internal object ConnectedVoiceSearchFallback {
             .asSequence()
              .filter { preview -> isMediaTypeEnabled(preview.type, includeMovies, includeTvShows) }
             .take(CONNECTED_SEARCH_MAX_SOURCE_RESULTS)
-            .map { preview -> preview.toVoiceSearchCandidate(request.addon.displayTitle) }
+            .map { preview ->
+                preview.toVoiceSearchCandidate(
+                    sourceLabel = request.addon.displayTitle,
+                    sourceIdentity = "addon:$providerKey",
+                    preferredMetaProviderKey = providerKey,
+                )
+            }
             .toList()
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -188,7 +194,14 @@ internal object ConnectedVoiceSearchFallback {
                     isMediaTypeEnabled(preview.type, includeMovies, includeTvShows)
             }
             .take(CONNECTED_SEARCH_MAX_SOURCE_RESULTS)
-            .map { preview -> preview.toVoiceSearchCandidate(request.connection.name) }
+            .map { preview ->
+                val providerKey = preview.preferredMetaProviderKey
+                preview.withServerVoiceSearchIdentity(request.connection.id).toVoiceSearchCandidate(
+                    sourceLabel = request.connection.name,
+                    sourceIdentity = providerKey?.let { "addon:$it" } ?: "server:${request.connection.id}",
+                    preferredMetaProviderKey = providerKey,
+                )
+            }
             .toList()
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -199,12 +212,18 @@ internal object ConnectedVoiceSearchFallback {
 
 internal fun scoreConnectedVoiceSearchCandidates(
     spokenTitle: String,
+    transcriptConfidence: Float?,
     candidates: List<VoiceSearchCandidate>,
-): List<VoiceSearchCandidate> = candidates.mapNotNull { candidate ->
-    val score = (sequenceOf(candidate.title) + candidate.alternateTitles.asSequence())
-        .mapNotNull { title -> LocalTitleMatcher.scoreTitle(spokenTitle, title) }
-        .maxOrNull() ?: return@mapNotNull null
-    candidate.copy(score = score)
+): List<VoiceSearchCandidate> {
+    val normalizedQuery = LocalTitleMatcher.normalizeForSearch(spokenTitle)
+    return candidates.mapNotNull { candidate ->
+        val score = candidate.normalizedTitleVariants
+            .mapNotNull { title ->
+                LocalTitleMatcher.scoreNormalizedTitle(normalizedQuery, title, transcriptConfidence)
+            }
+            .maxOrNull() ?: return@mapNotNull null
+        candidate.copy(score = score)
+    }
 }
 
 /**
@@ -250,6 +269,7 @@ internal fun mergeVoiceSearchCandidates(
                         ?: canonical.artworkUrl?.takeIf(String::isNotBlank)
                     val aliases = (existing.alternateTitles + canonical.alternateTitles)
                         .distinctBy(LocalTitleMatcher::normalize)
+                        .take(8)
                     if (artwork != existing.artworkUrl || aliases != existing.alternateTitles) {
                         unique[canonical.identity] = existing.copy(
                             artworkUrl = artwork,
@@ -282,7 +302,11 @@ internal fun normalizeVoiceSearchMediaType(type: String): String? = when (
     else -> null
 }
 
-internal fun MetaPreview.toVoiceSearchCandidate(sourceLabel: String): VoiceSearchCandidate {
+internal fun MetaPreview.toVoiceSearchCandidate(
+    sourceLabel: String,
+    sourceIdentity: String = sourceLabel.trim().lowercase(),
+    preferredMetaProviderKey: String? = this.preferredMetaProviderKey,
+): VoiceSearchCandidate {
     val canonicalType = requireNotNull(normalizeVoiceSearchMediaType(type))
     return VoiceSearchCandidate(
         mediaId = id,
@@ -294,5 +318,7 @@ internal fun MetaPreview.toVoiceSearchCandidate(sourceLabel: String): VoiceSearc
             ?: banner?.takeIf(String::isNotBlank)
             ?: poster?.takeIf(String::isNotBlank),
         alternateTitles = alternateTitles,
+        sourceIdentity = sourceIdentity,
+        preferredMetaProviderKey = preferredMetaProviderKey,
     )
 }

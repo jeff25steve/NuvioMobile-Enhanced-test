@@ -4,6 +4,7 @@ import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.addons.supportsResource
+import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.features.catalog.CatalogPage
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.home.HomeCatalogDefinition
@@ -22,10 +23,19 @@ private const val SERVER_SEARCH_LIMIT = 30
 internal fun ServerTitle.catalogPreview(manifests: List<AddonManifest>): MetaPreview {
     if (preview.type == ServerMediaKind.COLLECTION.contentType) return preview
     val ids = externalIds.catalogIds()
-    val id = manifests.firstNotNullOfOrNull { manifest ->
+    val providerMatch = manifests.firstNotNullOfOrNull { manifest ->
         ids.firstOrNull { manifest.supportsResource("meta", preview.type, it) }
-    } ?: ids.firstOrNull { it.startsWith("tmdb:") } ?: return preview
-    return preview.copy(id = id)
+            ?.let { id -> manifest to id }
+    }
+    if (providerMatch != null) {
+        val (manifest, id) = providerMatch
+        return preview.copy(
+            id = id,
+            preferredMetaProviderKey = manifest.voiceSearchProviderKey(),
+        )
+    }
+    val tmdbId = ids.firstOrNull { it.startsWith("tmdb:") } ?: return preview
+    return preview.copy(id = tmdbId, preferredMetaProviderKey = null)
 }
 
 private fun metaManifests(): List<AddonManifest> =

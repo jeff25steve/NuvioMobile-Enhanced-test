@@ -1,5 +1,6 @@
 package com.nuvio.app.features.voice
 
+import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
 import com.nuvio.app.features.settings.VoiceSearchSettingsState
@@ -18,7 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.TimeSource
 
 internal data class VoiceSearchTranscriptAlternative(
     val text: String,
@@ -29,9 +30,9 @@ internal data class VoiceSearchTranscriptQuality(
     val alternatives: List<VoiceSearchTranscriptAlternative>,
 )
 
-internal fun rankVoiceSearchTranscriptAlternatives(
+internal fun rankVoiceSearchTranscriptQuality(
     alternatives: List<VoiceSearchTranscriptAlternative>,
-): List<String> = alternatives.asSequence()
+): List<VoiceSearchTranscriptAlternative> = alternatives.asSequence()
     .mapIndexed { index, alternative ->
         index to alternative.copy(
             text = alternative.text.trim().take(160),
@@ -49,8 +50,12 @@ internal fun rankVoiceSearchTranscriptAlternatives(
     // Keep the highest-confidence copy of a duplicate, not whichever wording happened to arrive first.
     .distinctBy { (_, alternative) -> LocalTitleMatcher.normalize(alternative.text) }
     .take(5)
-    .map { (_, alternative) -> alternative.text }
+    .map { (_, alternative) -> alternative }
     .toList()
+
+internal fun rankVoiceSearchTranscriptAlternatives(
+    alternatives: List<VoiceSearchTranscriptAlternative>,
+): List<String> = rankVoiceSearchTranscriptQuality(alternatives).map { it.text }
 
 enum class VoiceSearchPhase {
     Idle,
@@ -120,8 +125,18 @@ data class VoiceSearchCandidate(
     val score: Int,
     val artworkUrl: String? = null,
     val alternateTitles: List<String> = emptyList(),
+    val sourceIdentity: String = "",
+    val preferredMetaProviderKey: String? = null,
 ) {
-    val identity: String get() = "${mediaType.lowercase()}:${sourceLabel.trim().lowercase()}:$mediaId"
+    val identity: String
+        get() = "${mediaType.lowercase()}:${sourceIdentity.ifBlank { sourceLabel.trim().lowercase() }}:$mediaId"
+    val normalizedTitleVariants: List<String> = (
+        sequenceOf(title) + alternateTitles.asSequence().take(8)
+    )
+        .map { LocalTitleMatcher.normalizeForSearch(it.take(160)) }
+        .filter(String::isNotBlank)
+        .distinct()
+        .toList()
 }
 
 data class VoiceSearchUiState(
@@ -155,6 +170,7 @@ data class VoiceSearchUiState(
 data class VoiceSearchNavigationTarget(
     val mediaId: String,
     val mediaType: String,
+    val preferredMetaProviderKey: String? = null,
 )
 
 /**
@@ -202,28 +218,19 @@ internal class VoiceSearchSessionTracker {
     }
 }
 
-internal const val VOICE_SEARCH_CONTEXT_HINT_BUDGET_MS = 50L
+internal fun <T> reuseVoiceSearchWarmup(
+    existing: Deferred<T>?,
+    create: () -> Deferred<T>,
+): Deferred<T> = existing?.takeUnless { it.isCancelled } ?: create()
 
-/**
- * Reuse contextual phrases when the index is already warm, but never make microphone startup
- * wait for a cold catalogue decode. A timeout only stops waiting; the independent index job
- * remains alive for final local matching after the user finishes speaking.
- */
-internal suspend fun prepareVoiceSearchContextualPhrases(
-    indexWarmup: Deferred<List<LocalTitleCandidate>>?,
-    budgetMillis: Long = VOICE_SEARCH_CONTEXT_HINT_BUDGET_MS,
-): List<String> = withTimeoutOrNull(budgetMillis) {
-    val candidates = try {
-        indexWarmup?.await().orEmpty()
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        emptyList()
-    }
-    withContext(Dispatchers.Default) {
-        buildVoiceSearchContextualPhrases(candidates)
-    }
-}.orEmpty()
+internal fun startPlatformVoiceSearchImmediately(
+    sessionId: Long,
+    cachedContextualPhrases: List<String>,
+    startPlatform: (Long, List<String>) -> Unit,
+) {
+    startPlatform(sessionId, cachedContextualPhrases)
+}
+
 
 object VoiceSearchCoordinator {
     // Platform callbacks, UI actions and session ownership are serialized on the main dispatcher.
@@ -235,12 +242,15 @@ object VoiceSearchCoordinator {
     private val _audioLevel = MutableStateFlow(0f)
     val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
 
-    // The navigation event intentionally carries only canonical media identity.
+    // Navigation carries canonical media identity plus an optional non-secret provider pin.
     private val resultChannel = Channel<VoiceSearchNavigationTarget>(Channel.BUFFERED)
     val results: Flow<VoiceSearchNavigationTarget> = resultChannel.receiveAsFlow()
 
     private var searchJob: Job? = null
     private var indexWarmupJob: Deferred<List<LocalTitleCandidate>>? = null
+    private var contextualPhraseWarmupJob: Job? = null
+    private var cachedContextualPhrasesProfileId: Int? = null
+    private var cachedContextualPhrases: List<String> = emptyList()
 
     fun start() {
         VoiceSearchSettingsRepository.ensureLoaded()
@@ -264,35 +274,66 @@ object VoiceSearchCoordinator {
             searchJob = null
             indexWarmupJob?.cancel()
             indexWarmupJob = null
+            contextualPhraseWarmupJob?.cancel()
+            contextualPhraseWarmupJob = null
+            cachedContextualPhrasesProfileId = null
+            cachedContextualPhrases = emptyList()
             _audioLevel.value = 0f
             _uiState.value = VoiceSearchUiState()
         }
         if (sessions.currentSessionId != null) return
 
         val sessionId = sessions.begin(profileId)
-        indexWarmupJob?.cancel()
-        indexWarmupJob = scope.async(Dispatchers.Default) {
-            // Read the already-persisted profile-local metadata while the recogniser starts.
-            // The final transcript then reuses this revisioned cache instead of waiting for disk
-            // reads and JSON decoding after the user has finished speaking. The coordinator checks
-            // session ownership on its main dispatcher before consuming this result.
-            LocalVoiceTitleIndex.readCandidates()
+        val warmup = reuseVoiceSearchWarmup(indexWarmupJob) {
+            scope.async(Dispatchers.Default) {
+                val started = TimeSource.Monotonic.markNow()
+                val candidates = LocalVoiceTitleIndex.readCandidates()
+                InAppLogger.info(
+                    "VoiceSearch/Timing",
+                    "localIndexWarmupMs=${started.elapsedNow().inWholeMilliseconds} candidates=${candidates.size}",
+                )
+                candidates
+            }
         }
+        indexWarmupJob = warmup
         _audioLevel.value = 0f
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.RequestingPermission)
         PlatformVoiceSearch.setVoiceSurfaceVisible(sessionId, true)
-        // Reuse the same profile-scoped candidate snapshot for recognition hints and matching.
-        // Starting recognition after this already-running warm-up avoids a second disk decode.
-        scope.launch {
-            // Give an already-warm index a tiny opportunity to provide native vocabulary hints.
-            // A cold read must never delay microphone permission/recognizer startup; the same
-            // Deferred remains available to the final local match after capture completes.
-            val contextualPhrases = prepareVoiceSearchContextualPhrases(indexWarmupJob)
-            if (!isCurrent(sessionId)) return@launch
-            PlatformVoiceSearch.start(
-                sessionId = sessionId,
-                contextualPhrases = contextualPhrases,
-            )
+
+        // Never put disk reads, JSON decoding or phrase generation in front of microphone startup.
+        // Reuse only an already-computed in-memory snapshot; a cold first session starts with no
+        // hints and the newly warmed phrases are cached for the next session.
+        val immediatePhrases = cachedContextualPhrases.takeIf {
+            cachedContextualPhrasesProfileId == profileId
+        }.orEmpty()
+        startPlatformVoiceSearchImmediately(sessionId, immediatePhrases) { id, phrases ->
+            PlatformVoiceSearch.start(sessionId = id, contextualPhrases = phrases)
+        }
+
+        if (contextualPhraseWarmupJob?.isActive != true &&
+            cachedContextualPhrasesProfileId != profileId
+        ) {
+            contextualPhraseWarmupJob = scope.launch {
+                val candidates = try {
+                    warmup.await()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    return@launch
+                }
+                if (ProfileRepository.activeProfileId != profileId) return@launch
+                val phraseBuildStarted = TimeSource.Monotonic.markNow()
+                val phrases = withContext(Dispatchers.Default) {
+                    buildVoiceSearchContextualPhrases(candidates)
+                }
+                InAppLogger.info(
+                    "VoiceSearch/Timing",
+                    "contextualPhraseBuildMs=${phraseBuildStarted.elapsedNow().inWholeMilliseconds} phrases=${phrases.size}",
+                )
+                if (ProfileRepository.activeProfileId != profileId) return@launch
+                cachedContextualPhrasesProfileId = profileId
+                cachedContextualPhrases = phrases
+            }
         }
     }
 
@@ -302,6 +343,8 @@ object VoiceSearchCoordinator {
         searchJob = null
         indexWarmupJob?.cancel()
         indexWarmupJob = null
+        contextualPhraseWarmupJob?.cancel()
+        contextualPhraseWarmupJob = null
         _audioLevel.value = 0f
         _uiState.value = VoiceSearchUiState()
         sessionId?.let {
@@ -363,7 +406,7 @@ object VoiceSearchCoordinator {
         )
     }
 
-    fun receivePlatformTranscriptQuality(
+    internal fun receivePlatformTranscriptQuality(
         sessionId: Long,
         quality: VoiceSearchTranscriptQuality,
     ) = receivePlatformTranscriptQualities(sessionId, quality)
@@ -373,23 +416,27 @@ object VoiceSearchCoordinator {
         quality: VoiceSearchTranscriptQuality,
     ) {
         if (!isCurrent(sessionId)) return
-        receivePlatformTranscripts(
-            sessionId,
-            rankVoiceSearchTranscriptAlternatives(quality.alternatives),
-        )
+        receivePlatformTranscriptHypotheses(sessionId, quality.alternatives)
     }
 
     fun receivePlatformTranscript(sessionId: Long, spokenTitle: String) =
         receivePlatformTranscripts(sessionId, listOf(spokenTitle))
 
     fun receivePlatformTranscripts(sessionId: Long, spokenTitles: List<String>) {
+        receivePlatformTranscriptHypotheses(
+            sessionId,
+            spokenTitles.map { VoiceSearchTranscriptAlternative(it) },
+        )
+    }
+
+    private fun receivePlatformTranscriptHypotheses(
+        sessionId: Long,
+        spokenHypotheses: List<VoiceSearchTranscriptAlternative>,
+    ) {
         if (!isCurrent(sessionId)) return
-        val transcripts = spokenTitles.asSequence()
-            .map { it.trim().take(160) }
-            .filter(String::isNotBlank)
-            .distinctBy(LocalTitleMatcher::normalize)
-            .take(5)
-            .toList()
+        val hypotheses = rankVoiceSearchTranscriptQuality(spokenHypotheses)
+        val transcripts = hypotheses.map { it.text }
+        val transcriptConfidenceScores = hypotheses.map { it.confidence }
         val transcript = transcripts.firstOrNull().orEmpty()
         _audioLevel.value = 0f
         if (transcript.isBlank()) {
@@ -425,6 +472,7 @@ object VoiceSearchCoordinator {
                 val match = withContext(Dispatchers.Default) {
                     LocalTitleMatcher.match(
                         spokenTitles = transcripts,
+                        transcriptConfidenceScores = transcriptConfidenceScores,
                         candidates = candidates,
                         includeMovies = settings.moviesEnabled,
                         includeTvShows = settings.tvShowsEnabled,
@@ -442,6 +490,7 @@ object VoiceSearchCoordinator {
                             VoiceSearchNavigationTarget(
                                 mediaId = candidate.id,
                                 mediaType = candidate.type,
+                                preferredMetaProviderKey = candidate.preferredMetaProviderKey,
                             ),
                         )
                         finishSession(sessionId)
@@ -456,6 +505,8 @@ object VoiceSearchCoordinator {
                                 sourceLabel = "On this device",
                                 score = scored.score,
                                 artworkUrl = candidate.artworkUrl,
+                                sourceIdentity = candidate.preferredMetaProviderKey?.let { "addon:$it" } ?: "local",
+                                preferredMetaProviderKey = candidate.preferredMetaProviderKey,
                             )
                         }
                         _uiState.value = VoiceSearchUiState(
@@ -467,7 +518,7 @@ object VoiceSearchCoordinator {
                         if (settings.canUseConnectedSources) {
                             val connectedChoices = searchConnectedSourcesIfAllowed(
                                 sessionId = sessionId,
-                                transcripts = transcripts,
+                                transcriptAlternatives = hypotheses,
                                 settings = settings,
                                 onCandidates = { candidates -> appendConnectedChoices(candidates) },
                             )
@@ -501,7 +552,7 @@ object VoiceSearchCoordinator {
                         )
                         val connectedChoices = searchConnectedSourcesIfAllowed(
                             sessionId = sessionId,
-                            transcripts = transcripts,
+                            transcriptAlternatives = hypotheses,
                             settings = settings,
                             onCandidates = { candidates -> appendConnectedChoices(candidates) },
                         )
@@ -548,14 +599,16 @@ object VoiceSearchCoordinator {
 
     private suspend fun searchConnectedSourcesIfAllowed(
         sessionId: Long,
-        transcripts: List<String>,
+        transcriptAlternatives: List<VoiceSearchTranscriptAlternative>,
         settings: VoiceSearchSettingsState,
         onCandidates: suspend (List<VoiceSearchCandidate>) -> Unit,
     ): List<VoiceSearchCandidate> {
         if (!settings.canUseConnectedSources || !isCurrent(sessionId)) return emptyList()
+        val connectedSearchStarted = TimeSource.Monotonic.markNow()
+        var firstConnectedResultLogged = false
         val candidates = withContext(Dispatchers.Default) {
             ConnectedVoiceSearchFallback.search(
-                spokenTitles = transcripts,
+                transcriptAlternatives = transcriptAlternatives,
                 includeMovies = settings.moviesEnabled,
                 includeTvShows = settings.tvShowsEnabled,
                 onCandidates = { incoming ->
@@ -563,12 +616,23 @@ object VoiceSearchCoordinator {
                         if (isCurrent(sessionId) &&
                             _uiState.value.phase == VoiceSearchPhase.ShowingChoices
                         ) {
+                            if (!firstConnectedResultLogged && incoming.isNotEmpty()) {
+                                firstConnectedResultLogged = true
+                                InAppLogger.info(
+                                    "VoiceSearch/Timing",
+                                    "timeToFirstConnectedResultMs=${connectedSearchStarted.elapsedNow().inWholeMilliseconds} candidates=${incoming.size}",
+                                )
+                            }
                             onCandidates(incoming)
                         }
                     }
                 },
             )
         }
+        InAppLogger.info(
+            "VoiceSearch/Timing",
+            "connectedSearchTotalMs=${connectedSearchStarted.elapsedNow().inWholeMilliseconds} candidates=${candidates.size}",
+        )
         return candidates.takeIf { isCurrent(sessionId) }.orEmpty()
     }
 
@@ -587,6 +651,7 @@ object VoiceSearchCoordinator {
                 VoiceSearchNavigationTarget(
                     mediaId = selected.mediaId,
                     mediaType = selected.mediaType,
+                    preferredMetaProviderKey = selected.preferredMetaProviderKey,
                 ),
             )
             if (isCurrent(sessionId)) finishSession(sessionId)
@@ -652,8 +717,8 @@ object VoiceSearchCoordinator {
 
     private fun finishSession(sessionId: Long, preserveUiState: Boolean = false) {
         if (!sessions.end(sessionId)) return
-        indexWarmupJob?.cancel()
-        indexWarmupJob = null
+        // Let a profile-local index warm-up finish after normal session completion. Explicit
+        // cancellation and profile changes still cancel it; the next session reuses a live result.
         _audioLevel.value = 0f
         PlatformVoiceSearch.setVoiceSurfaceVisible(sessionId, false)
         if (!preserveUiState && _uiState.value.phase != VoiceSearchPhase.ShowingChoices) {

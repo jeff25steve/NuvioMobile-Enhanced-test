@@ -13,6 +13,7 @@ import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.addons.supportsResource
+import com.nuvio.app.features.addons.filterMetaManifestsForVoiceSearchProvider
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.mdblist.MdbListMetadataService
@@ -61,6 +62,16 @@ internal fun isCurrentMetaDetailsLoad(
     requestJob: Job,
 ): Boolean = activeRequestKey == requestKey && activeJob === requestJob
 
+internal fun metaDetailsRequestKey(
+    type: String,
+    id: String,
+    preferredMetaProviderKey: String?,
+): String = if (preferredMetaProviderKey == null) {
+    "$type:$id"
+} else {
+    "$type:$id:provider:$preferredMetaProviderKey"
+}
+
 object MetaDetailsRepository {
     private data class CachedMetaEntry(
         val baseMeta: MetaDetails,
@@ -76,10 +87,10 @@ object MetaDetailsRepository {
     private var activeLoadJob: Job? = null
     private val cachedMetaByRequestKey = mutableMapOf<String, CachedMetaEntry>()
 
-    fun load(type: String, id: String) {
+    fun load(type: String, id: String, preferredMetaProviderKey: String? = null) {
         log.d { "load() called — type=$type id=$id" }
         InAppLogger.info("Metadata/MetaDetailsRepository", "Loading meta type=$type id=$id")
-        val requestKey = "$type:$id"
+        val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey)
         ServerItemRef.parse(id)?.let { ref ->
             loadServerMeta(requestKey, ref)
             return
@@ -147,7 +158,11 @@ object MetaDetailsRepository {
             return
         }
 
-        val savedOfflineMeta = OfflineMetadataRepository.getSavedMetaDetails(id)
+        val savedOfflineMeta = if (preferredMetaProviderKey == null) {
+            OfflineMetadataRepository.getSavedMetaDetails(id)
+        } else {
+            null
+        }
         val isOffline = NetworkStatusRepository.uiState.value.isOfflineLike
 
         if (isOffline && publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "Offline")) return
@@ -161,7 +176,7 @@ object MetaDetailsRepository {
             }
         }
 
-        if (currentState.meta?.type == type && currentState.meta.id == id && !currentState.isLoading) {
+        if (activeRequestKey == requestKey && currentState.meta?.type == type && currentState.meta.id == id && !currentState.isLoading) {
             log.d { "Skipping reload for cached meta — type=$type id=$id" }
             InAppLogger.debug("Metadata/MetaDetailsRepository", "Skipping reload for current meta type=$type id=$id")
             cancelActiveLoad()
@@ -183,10 +198,18 @@ object MetaDetailsRepository {
             val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
+                .filterMetaManifestsForVoiceSearchProvider(preferredMetaProviderKey)
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             InAppLogger.info("Metadata/MetaDetailsRepository", "Resolved meta lookup id=$metaLookupId manifests=${manifests.size} originalId=$id")
 
             if (manifests.isEmpty()) {
+                if (preferredMetaProviderKey != null) {
+                    val message = getString(Res.string.details_no_addon_meta)
+                    if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                    _uiState.value = MetaDetailsUiState(errorMessage = message)
+                    activeRequestKey = null
+                    return@launchActiveLoad
+                }
                 val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
                 if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
                 if (tmdbMeta != null) {
@@ -230,6 +253,18 @@ object MetaDetailsRepository {
                 return@launchActiveLoad
             }
 
+            if (preferredMetaProviderKey != null) {
+                InAppLogger.error(
+                    "Metadata/MetaDetailsRepository",
+                    "Pinned voice-search provider failed to resolve type=$type id=$id",
+                )
+                val message = getString(Res.string.details_load_failed_all_addons)
+                if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                _uiState.value = MetaDetailsUiState(errorMessage = message)
+                activeRequestKey = null
+                return@launchActiveLoad
+            }
+
             val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             if (tmdbMeta != null) {
@@ -270,9 +305,15 @@ object MetaDetailsRepository {
         return true
     }
 
-    fun peek(type: String, id: String): MetaDetails? {
-        val requestKey = "$type:$id"
-        val currentMeta = _uiState.value.meta?.takeIf { it.type == type && it.id == id }
+    fun peek(
+        type: String,
+        id: String,
+        preferredMetaProviderKey: String? = null,
+    ): MetaDetails? {
+        val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey)
+        val currentMeta = _uiState.value.meta?.takeIf {
+            activeRequestKey == requestKey && it.type == type && it.id == id
+        }
         if (currentMeta != null) return currentMeta
 
         val cachedEntry = cachedMetaByRequestKey[requestKey]
@@ -286,7 +327,11 @@ object MetaDetailsRepository {
             return cachedMeta.withUnreleasedFilter()
         }
 
-        return OfflineMetadataRepository.getSavedMetaDetails(id)?.withUnreleasedFilter()
+        return if (preferredMetaProviderKey == null) {
+            OfflineMetadataRepository.getSavedMetaDetails(id)?.withUnreleasedFilter()
+        } else {
+            null
+        }
     }
 
     suspend fun withPreferredMoreLikeThis(

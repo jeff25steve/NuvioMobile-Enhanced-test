@@ -176,6 +176,17 @@ class VoiceSearchWaveformTest {
         assertEquals(expected, smoothVoiceSearchAudioLevel(0f, 1f, delta), 0.0001f)
     }
 
+
+    @Test
+    fun reducedMotionFreezesWaveformPhaseWhileAudioLevelRemainsAvailable() {
+        assertEquals(0f, voiceSearchWaveformAnimationPhase(2.4f, reduceMotion = true))
+        assertEquals(2.4f, voiceSearchWaveformAnimationPhase(2.4f, reduceMotion = false))
+        val frozenPhase = voiceSearchWaveformAnimationPhase(2.4f, reduceMotion = true)
+        val quiet = abs(voiceSearchWaveformDisplacement(0.05f, 0.2f, 0f, frozenPhase))
+        val loud = abs(voiceSearchWaveformDisplacement(0.9f, 0.2f, 0f, frozenPhase))
+        assertTrue(loud > quiet)
+    }
+
     @Test
     fun compactNavigationUsesProportionallySmallerWaveformAndThirtyHertzTarget() {
         val compact = voiceSearchWaveformPresentation(0.75f)

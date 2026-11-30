@@ -5,12 +5,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class LocalTitleMatcherTest {
-    private fun candidate(id: String, type: String, title: String) =
-        LocalTitleCandidate(
-            id = id,
-            type = type,
-            title = title,
-        )
+    private fun candidate(
+        id: String,
+        type: String,
+        title: String,
+        preferredMetaProviderKey: String? = null,
+    ) = LocalTitleCandidate(
+        id = id,
+        type = type,
+        title = title,
+        preferredMetaProviderKey = preferredMetaProviderKey,
+    )
 
     @Test
     fun candidatePrecomputesNormalizedTitleAndWordSet() {
@@ -110,6 +115,108 @@ class LocalTitleMatcherTest {
             includeTvShows = true,
         )
         assertEquals(LocalTitleMatch.NoMatch, result)
+    }
+
+
+
+
+    @Test
+    fun titleVariantsAreNormalizedAndBoundedWhenCandidatesAreBuilt() {
+        val candidate = LocalTitleCandidate(
+            id = "1",
+            type = "movie",
+            title = "The Matrix",
+            alternateTitles = listOf(
+                "Matrix Reloaded",
+                " MATRIX RELOADED ",
+                "A Very Long Alias ".repeat(20),
+            ),
+        )
+
+        assertEquals("matrix", candidate.normalizedSearchTitleVariants[0])
+        assertEquals("matrix reloaded", candidate.normalizedSearchTitleVariants[1])
+        assertEquals(3, candidate.normalizedSearchTitleVariants.size)
+        assertTrue(candidate.normalizedSearchTitleVariants.last().length <= 160)
+    }
+
+    @Test
+    fun fixedEvaluationCorpusRecognisesCompleteAndVerifiedAlternateTitles() {
+        val cases = listOf(
+            "The Matrix" to LocalTitleCandidate("matrix", "movie", "The Matrix"),
+            "Lord Rings" to LocalTitleCandidate("lotr", "movie", "The Lord of the Rings"),
+            "The Quiet Girl" to LocalTitleCandidate(
+                id = "quiet-girl",
+                type = "movie",
+                title = "An Cailín Ciúin",
+                alternateTitles = listOf("The Quiet Girl"),
+            ),
+            "The Banshees of Inisherin" to LocalTitleCandidate(
+                "banshees",
+                "movie",
+                "The Banshees of Inisherin",
+            ),
+            "Spider Man No Way Home" to LocalTitleCandidate(
+                "no-way-home",
+                "movie",
+                "Spider-Man: No Way Home",
+            ),
+        )
+
+        cases.forEach { (spokenTitle, expected) ->
+            val result = LocalTitleMatcher.match(
+                spokenTitle = spokenTitle,
+                candidates = listOf(expected),
+                includeMovies = true,
+                includeTvShows = true,
+            )
+            assertIs<LocalTitleMatch.Found>(result, "Failed to match $spokenTitle")
+            assertEquals(expected.id, result.candidate.id, "Wrong result for $spokenTitle")
+        }
+    }
+
+    @Test
+    fun shortReorderedAndIncompleteTitlesDoNotMatchDistinctiveSequels() {
+        val cases = listOf(
+            "Dune" to LocalTitleCandidate("dune-two", "movie", "Dune Part Two"),
+            "The Matrix" to LocalTitleCandidate("matrix-reloaded", "movie", "The Matrix Reloaded"),
+            "Rings Lord" to LocalTitleCandidate("lotr", "movie", "The Lord of the Rings"),
+            "Up" to LocalTitleCandidate("up-in-the-air", "movie", "Up in the Air"),
+        )
+
+        cases.forEach { (spokenTitle, candidate) ->
+            assertEquals(
+                LocalTitleMatch.NoMatch,
+                LocalTitleMatcher.match(
+                    spokenTitle = spokenTitle,
+                    candidates = listOf(candidate),
+                    includeMovies = true,
+                    includeTvShows = true,
+                ),
+                "Unexpected match for $spokenTitle",
+            )
+        }
+    }
+
+    @Test
+    fun sameTitleAcrossMovieAndSeriesRemainsAmbiguous() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "The Bear",
+            candidates = listOf(
+                LocalTitleCandidate("the-bear-film", "movie", "The Bear"),
+                LocalTitleCandidate("the-bear-series", "series", "The Bear"),
+            ),
+            includeMovies = true,
+            includeTvShows = true,
+        )
+
+        assertIs<LocalTitleMatch.Ambiguous>(result)
+        assertEquals(2, result.candidates.size)
+    }
+
+    @Test
+    fun titlePrefixesDoNotIgnoreDistinctiveSequelWords() {
+        assertEquals(null, LocalTitleMatcher.scoreTitle("Dune", "Dune Part Two"))
+        assertEquals(null, LocalTitleMatcher.scoreTitle("The Matrix", "The Matrix Reloaded"))
     }
 
     @Test
@@ -285,6 +392,42 @@ class LocalTitleMatcherTest {
                 ),
             ),
         )
+    }
+
+
+    @Test
+    fun confidenceCanResolveCloseTitleMatchesWithoutOverridingLargeMatchDifferences() {
+        val result = LocalTitleMatcher.match(
+            spokenTitles = listOf("The Matrix", "The Matrix Reloaded"),
+            transcriptConfidenceScores = listOf(0.20f, 0.95f),
+            candidates = listOf(
+                candidate("1", "movie", "The Matrix"),
+                candidate("2", "movie", "The Matrix Reloaded"),
+            ),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("2", result.candidate.id)
+    }
+
+
+    @Test
+    fun providerSpecificIdsRemainDistinctAndMatchingPreservesTheSelectedProvider() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "The Matrix",
+            candidates = listOf(
+                candidate("shared-id", "movie", "The Matrix", "provider-a"),
+                candidate("shared-id", "movie", "The Matrix Reloaded", "provider-b"),
+            ),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("The Matrix", result.candidate.title)
+        assertEquals("provider-a", result.candidate.preferredMetaProviderKey)
     }
 
     @Test

@@ -1,6 +1,11 @@
 package com.nuvio.app.features.voice
 
+import com.nuvio.app.features.addons.AddonManifest
+import com.nuvio.app.features.addons.AddonResource
+import com.nuvio.app.features.addons.voiceSearchProviderKey
+import com.nuvio.app.features.addons.filterMetaManifestsForVoiceSearchProvider
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.servers.ServerItemRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -30,6 +35,7 @@ class ConnectedVoiceSearchFallbackTest {
     fun connectedSearchMatchesMetadataBackedAlternateTitles() {
         val scored = scoreConnectedVoiceSearchCandidates(
             "Lord Rings",
+            null,
             listOf(
                 candidate("1", "movie", "The Lord of the Rings", "Cinemeta")
                     .copy(alternateTitles = listOf("Lord Rings")),
@@ -38,6 +44,41 @@ class ConnectedVoiceSearchFallbackTest {
 
         assertEquals(1, scored.size)
         assertEquals(1_000, scored.single().score)
+    }
+
+
+    @Test
+    fun connectedCandidateRankingUsesConfidenceAsABoundedTieBreaker() {
+        val lowConfidence = scoreConnectedVoiceSearchCandidates(
+            "The Matrix",
+            0.10f,
+            listOf(candidate("1", "movie", "The Matrix", "Cinemeta")),
+        ).single()
+        val highConfidence = scoreConnectedVoiceSearchCandidates(
+            "The Matrix",
+            0.95f,
+            listOf(candidate("1", "movie", "The Matrix", "Cinemeta")),
+        ).single()
+
+        assertTrue(highConfidence.score > lowConfidence.score)
+        assertEquals(999, highConfidence.score)
+    }
+
+
+    @Test
+    fun highTranscriptConfidenceCannotOverrideStrongerTitleEvidence() {
+        val exactLowConfidence = scoreConnectedVoiceSearchCandidates(
+            "Lord Rings",
+            0.0f,
+            listOf(candidate("1", "movie", "Lord Rings", "Cinemeta")),
+        ).single()
+        val functionWordMatchHighConfidence = scoreConnectedVoiceSearchCandidates(
+            "Lord Rings",
+            1.0f,
+            listOf(candidate("2", "movie", "The Lord of the Rings", "Cinemeta")),
+        ).single()
+
+        assertTrue(exactLowConfidence.score > functionWordMatchHighConfidence.score)
     }
 
     @Test
@@ -109,6 +150,7 @@ class ConnectedVoiceSearchFallbackTest {
     fun connectedResultsAreScoredAndUnrelatedProviderNoiseIsDropped() {
         val scored = scoreConnectedVoiceSearchCandidates(
             "The Matrix!",
+            null,
             listOf(
                 candidate("exact", "movie", "The Matrix", "Addon A"),
                 candidate("sequel", "movie", "The Matrix Reloaded", "Addon B"),
@@ -131,11 +173,12 @@ class ConnectedVoiceSearchFallbackTest {
     fun connectedSearchMatchesTitlesWhenSpokenQueryOmitsLeadingArticle() {
         val scored = scoreConnectedVoiceSearchCandidates(
             "Hunger Games",
+            null,
             listOf(candidate("1", "movie", "The Hunger Games", "Cinemeta")),
         )
 
         assertEquals(1, scored.size)
-        assertEquals(1_000, scored.single().score)
+        assertEquals(950, scored.single().score)
     }
 
     @Test
@@ -174,6 +217,68 @@ class ConnectedVoiceSearchFallbackTest {
     }
 
 
+
+
+
+    @Test
+    fun serverNativeIdsAreScopedToTheirConnectionWhileCatalogIdsKeepProviderPins() {
+        val native = MetaPreview(id = "shared-id", type = "movie", name = "Server title")
+            .withServerVoiceSearchIdentity("server-a")
+        val catalog = MetaPreview(
+            id = "tt123",
+            type = "movie",
+            name = "Catalog title",
+            preferredMetaProviderKey = "provider-key",
+        ).withServerVoiceSearchIdentity("server-a")
+        val tmdb = MetaPreview(id = "tmdb:123", type = "movie", name = "TMDB title")
+            .withServerVoiceSearchIdentity("server-a")
+
+        assertEquals(ServerItemRef("server-a", "shared-id").encode(), native.id)
+        assertEquals("provider-key", catalog.preferredMetaProviderKey)
+        assertEquals("tt123", catalog.id)
+        assertEquals("tmdb:123", tmdb.id)
+    }
+
+    @Test
+    fun providerKeyIsStableDistinctAndDoesNotExposeManifestUrl() {
+        val first = manifest("catalog", "https://provider-one.test/manifest.json?token=secret")
+        val second = manifest("catalog", "https://provider-two.test/manifest.json?token=secret")
+
+        val firstKey = first.voiceSearchProviderKey()
+
+        assertEquals(firstKey, first.voiceSearchProviderKey())
+        assertTrue(firstKey != second.voiceSearchProviderKey())
+        assertFalse(firstKey.contains("provider-one"))
+        assertFalse(firstKey.contains("secret"))
+    }
+
+    @Test
+    fun preferredMetaProviderFilterNeverReturnsAnotherProviderForTheSameId() {
+        val first = manifest("catalog", "https://provider-one.test/manifest.json")
+        val second = manifest("catalog", "https://provider-two.test/manifest.json")
+
+        assertEquals(
+            listOf(second),
+            listOf(first, second).filterMetaManifestsForVoiceSearchProvider(second.voiceSearchProviderKey()),
+        )
+        assertTrue(
+            listOf(first, second).filterMetaManifestsForVoiceSearchProvider("missing-provider").isEmpty(),
+        )
+    }
+
+    @Test
+    fun identicalMediaIdsFromDistinctStableProvidersRemainDistinctEvenWhenLabelsMatch() {
+        val first = candidate("tt123", "movie", "Example Film", "Catalog")
+            .copy(sourceIdentity = "addon:provider-a")
+        val second = candidate("tt123", "movie", "Unrelated Film", "Catalog")
+            .copy(sourceIdentity = "addon:provider-b")
+
+        val merged = mergeVoiceSearchCandidates(listOf(listOf(first, second)))
+
+        assertEquals(2, merged.size)
+        assertTrue(merged[0].identity != merged[1].identity)
+    }
+
     @Test
     fun transcriptAlternativesAreInterleavedInsteadOfExhaustingTheFirstHypothesis() {
         assertEquals(
@@ -194,6 +299,17 @@ class ConnectedVoiceSearchFallbackTest {
         assertEquals(32 to 0, connectedVoiceSearchRequestBudgets(100, 0))
         assertEquals(0 to 32, connectedVoiceSearchRequestBudgets(0, 100))
     }
+
+
+    private fun manifest(id: String, transportUrl: String) = AddonManifest(
+        id = id,
+        name = id,
+        description = "",
+        version = "1",
+        resources = listOf(AddonResource("meta", listOf("movie"))),
+        types = listOf("movie"),
+        transportUrl = transportUrl,
+    )
 
     private fun candidate(id: String, type: String, title: String, source: String) =
         VoiceSearchCandidate(

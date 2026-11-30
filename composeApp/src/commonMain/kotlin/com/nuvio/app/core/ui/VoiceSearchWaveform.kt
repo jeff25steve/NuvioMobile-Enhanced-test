@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.weight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -100,13 +99,10 @@ internal fun VoiceSearchWaveform(
                 targetLevel = level.value,
                 deltaSeconds = deltaSeconds,
             )
-            if (reduceMotion) {
-                phase.floatValue = 0f
-            } else {
-                phase.floatValue = (
-                    phase.floatValue + deltaSeconds * (2f * PI.toFloat() / 4.8f)
-                ) % (2f * PI.toFloat())
-            }
+            val nextPhase = (
+                phase.floatValue + deltaSeconds * (2f * PI.toFloat() / 4.8f)
+            ) % (2f * PI.toFloat())
+            phase.floatValue = voiceSearchWaveformAnimationPhase(nextPhase, reduceMotion)
         }
     }
 

@@ -2,6 +2,7 @@ package com.nuvio.app.features.servers
 
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonResource
+import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tracking.TrackingExternalIds
@@ -257,6 +258,21 @@ class ServerCatalogTest {
         idPrefixes = prefixes,
         transportUrl = "https://$id.example/manifest.json",
     )
+
+
+    @Test
+    fun catalogPreviewCarriesTheResolverThatMatchedItsExternalId() {
+        val resolver = metaAddon("first", listOf("tt"))
+        val title = ServerTitle(
+            preview = MetaPreview(id = "server-item-1", type = "movie", name = "The Matrix"),
+            externalIds = TrackingExternalIds(imdb = "tt0133093"),
+        )
+
+        val preview = title.catalogPreview(listOf(resolver))
+
+        assertEquals("tt0133093", preview.id)
+        assertEquals(resolver.voiceSearchProviderKey(), preview.preferredMetaProviderKey)
+    }
 
     @Test
     fun loadsNativeDetailsWithoutExternalIds() = runTest {

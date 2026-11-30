@@ -118,23 +118,51 @@ class VoiceSearchCoordinatorTest {
         assertTrue(listening.blocksNavigation)
     }
 
+
     @Test
-    fun contextHintBudgetDoesNotCancelAnIndexWarmupThatIsStillRunning() = runTest {
-        val warmup = CompletableDeferred<List<LocalTitleCandidate>>()
+    fun aLiveProfileIndexWarmupIsReusedInsteadOfRestarted() = runTest {
+        val existing = CompletableDeferred(listOf(LocalTitleCandidate("1", "movie", "The Matrix")))
+        var createdReplacement = false
 
-        val phrases = prepareVoiceSearchContextualPhrases(warmup, budgetMillis = 1)
+        val reused = reuseVoiceSearchWarmup(existing) {
+            createdReplacement = true
+            CompletableDeferred(emptyList())
+        }
 
-        assertTrue(phrases.isEmpty())
-        assertFalse(warmup.isCancelled)
-        warmup.complete(listOf(LocalTitleCandidate("1", "movie", "The Matrix")))
+        assertEquals(existing, reused)
+        assertFalse(createdReplacement)
     }
 
     @Test
-    fun readyIndexCanStillSupplyContextualHintsWithinTheStartupBudget() = runTest {
-        val warmup = CompletableDeferred(listOf(LocalTitleCandidate("1", "movie", "The Matrix")))
+    fun aCancelledProfileIndexWarmupIsReplaced() = runTest {
+        val cancelled = CompletableDeferred<List<LocalTitleCandidate>>().also { it.cancel() }
+        val replacement = CompletableDeferred(emptyList<LocalTitleCandidate>())
 
-        val phrases = prepareVoiceSearchContextualPhrases(warmup, budgetMillis = 1_000)
+        val reused = reuseVoiceSearchWarmup(cancelled) { replacement }
 
-        assertTrue(phrases.contains("The Matrix"))
+        assertEquals(replacement, reused)
+    }
+
+    @Test
+    fun platformRecognitionStartsImmediatelyWithoutWaitingForColdIndexWarmup() = runTest {
+        val warmup = CompletableDeferred<List<LocalTitleCandidate>>()
+        var started = false
+        var receivedSession = -1L
+        var receivedPhrases = emptyList<String>()
+
+        startPlatformVoiceSearchImmediately(
+            sessionId = 42L,
+            cachedContextualPhrases = listOf("The Matrix"),
+        ) { sessionId, phrases ->
+            started = true
+            receivedSession = sessionId
+            receivedPhrases = phrases
+        }
+
+        assertTrue(started)
+        assertEquals(42L, receivedSession)
+        assertEquals(listOf("The Matrix"), receivedPhrases)
+        assertFalse(warmup.isCompleted)
+        assertFalse(warmup.isCancelled)
     }
 }
