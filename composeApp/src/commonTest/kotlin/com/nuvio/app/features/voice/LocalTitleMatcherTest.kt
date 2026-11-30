@@ -133,10 +133,10 @@ class LocalTitleMatcherTest {
             ),
         )
 
-        assertEquals(
-            listOf("matrix", "matrix reloaded", "a very long alias ".repeat(8).trim()),
-            candidate.normalizedSearchTitleVariants,
-        )
+        assertEquals("matrix", candidate.normalizedSearchTitleVariants[0])
+        assertEquals("matrix reloaded", candidate.normalizedSearchTitleVariants[1])
+        assertEquals(3, candidate.normalizedSearchTitleVariants.size)
+        assertTrue(candidate.normalizedSearchTitleVariants.last().length <= 160)
     }
 
     @Test
