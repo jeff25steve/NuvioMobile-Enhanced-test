@@ -5,12 +5,17 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class LocalTitleMatcherTest {
-    private fun candidate(id: String, type: String, title: String) =
-        LocalTitleCandidate(
-            id = id,
-            type = type,
-            title = title,
-        )
+    private fun candidate(
+        id: String,
+        type: String,
+        title: String,
+        preferredMetaProviderKey: String? = null,
+    ) = LocalTitleCandidate(
+        id = id,
+        type = type,
+        title = title,
+        preferredMetaProviderKey = preferredMetaProviderKey,
+    )
 
     @Test
     fun candidatePrecomputesNormalizedTitleAndWordSet() {
@@ -303,6 +308,24 @@ class LocalTitleMatcherTest {
 
         assertIs<LocalTitleMatch.Found>(result)
         assertEquals("2", result.candidate.id)
+    }
+
+
+    @Test
+    fun providerSpecificIdsRemainDistinctAndMatchingPreservesTheSelectedProvider() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "The Matrix",
+            candidates = listOf(
+                candidate("shared-id", "movie", "The Matrix", "provider-a"),
+                candidate("shared-id", "movie", "The Matrix Reloaded", "provider-b"),
+            ),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("The Matrix", result.candidate.title)
+        assertEquals("provider-a", result.candidate.preferredMetaProviderKey)
     }
 
     @Test
