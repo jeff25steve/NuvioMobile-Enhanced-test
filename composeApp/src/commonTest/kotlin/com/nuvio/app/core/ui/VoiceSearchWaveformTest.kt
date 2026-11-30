@@ -63,6 +63,28 @@ class VoiceSearchWaveformTest {
     }
 
     @Test
+    fun expandedRibbonUsesAVisiblePortionOfTheAvailableBarHeight() {
+        val point = voiceSearchRibbonPoint(
+            inputLevel = 0.9f,
+            progress = 0.5f,
+            strand = 1,
+            phase = 0f,
+        )
+
+        assertTrue(point.halfWidth >= 0.05f)
+        assertTrue(kotlin.math.abs(point.centerY - 0.5f) >= 0.08f)
+    }
+
+    @Test
+    fun ribbonEnvelopeKeepsTheWaveContinuousBetweenEnergyPackets() {
+        val middle = voiceSearchRibbonEnvelope(progress = 0.5f, phase = 0f)
+        val quarter = voiceSearchRibbonEnvelope(progress = 0.25f, phase = 0f)
+
+        assertTrue(middle >= 0.35f)
+        assertTrue(quarter >= 0.35f)
+    }
+
+    @Test
     fun ribbonSurfaceTapersToTheEnergyFilamentAtBothEnds() {
         for (progress in listOf(0f, 1f)) {
             val edge = voiceSearchRibbonPoint(0.9f, progress, 2, 1.1f)
