@@ -114,6 +114,17 @@ class VoiceSearchWaveformTest {
     }
 
     @Test
+    fun ribbonLightingRemainsFiniteForInvalidAndExtremeGeometry() {
+        val invalid = voiceSearchRibbonSpecular(Float.NaN, Float.POSITIVE_INFINITY, 9)
+        val extreme = voiceSearchRibbonSpecular(Float.MAX_VALUE, -Float.MAX_VALUE, -4)
+        val invalidPerspective = voiceSearchRibbonPerspective(Float.NaN)
+
+        assertTrue(invalid.isFinite() && invalid in 0f..1f)
+        assertTrue(extreme.isFinite() && extreme in 0f..1f)
+        assertTrue(invalidPerspective.isFinite() && invalidPerspective in 0.7f..1.3f)
+    }
+
+    @Test
     fun ribbonPerspectiveSeparatesNearAndFarSurfaceSegments() {
         val near = voiceSearchRibbonPerspective(1f)
         val far = voiceSearchRibbonPerspective(-1f)
