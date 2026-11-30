@@ -227,10 +227,19 @@ object VoiceSearchCoordinator {
         // Reuse the same profile-scoped candidate snapshot for recognition hints and matching.
         // Starting recognition after this already-running warm-up avoids a second disk decode.
         scope.launch {
-            runCatching { indexWarmupJob?.await() }
+            val candidates = try {
+                indexWarmupJob?.await().orEmpty()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                emptyList()
+            }
             if (!isCurrent(sessionId)) return@launch
+            // Reuse the exact warmed candidate snapshot. Re-reading the title index here would
+            // re-read Library storage and revision metadata immediately before the recognizer
+            // starts, adding avoidable latency to the user's first spoken word.
             val contextualPhrases = withContext(Dispatchers.Default) {
-                runCatching { LocalVoiceTitleIndex.readContextualPhrases() }.getOrDefault(emptyList())
+                buildVoiceSearchContextualPhrases(candidates)
             }
             if (!isCurrent(sessionId)) return@launch
             PlatformVoiceSearch.start(
