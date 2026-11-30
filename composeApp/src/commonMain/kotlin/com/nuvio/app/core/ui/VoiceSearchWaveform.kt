@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -25,9 +24,6 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -60,7 +56,6 @@ internal fun VoiceSearchWaveform(
     navigationExpanded: Boolean,
     onCancel: (() -> Unit)? = null,
     accessibilityDescription: String = "Voice search active. Say a movie or TV show title.",
-    transcript: String = "",
     modifier: Modifier = Modifier,
 ) {
     val gpuBloomModifier = rememberVoiceSearchGpuBloomModifier()
@@ -512,20 +507,6 @@ internal fun VoiceSearchWaveform(
                     blendMode = BlendMode.Screen,
                 )
             }
-        }
-        if (transcript.isNotBlank()) {
-            Text(
-                text = transcript,
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 4.dp),
-                color = MaterialTheme.colorScheme.onSurface,
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Medium,
-                textAlign = TextAlign.Center,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
         }
     }
 }

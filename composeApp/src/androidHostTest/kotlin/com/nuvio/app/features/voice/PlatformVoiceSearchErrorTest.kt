@@ -137,6 +137,42 @@ class PlatformVoiceSearchErrorTest {
     }
 
     @Test
+    fun cachedLocaleAttemptRemainsRetryableAfterRecognizerBecomesReady() {
+        assertEquals(
+            true,
+            shouldRetryAndroidVoiceSearchWithFreshSupport(
+                error = SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+                cachedAttemptSessionId = 42L,
+                sessionId = 42L,
+            ),
+        )
+        assertEquals(
+            false,
+            shouldRetryAndroidVoiceSearchWithFreshSupport(
+                error = SpeechRecognizer.ERROR_NO_MATCH,
+                cachedAttemptSessionId = 42L,
+                sessionId = 42L,
+            ),
+        )
+        assertEquals(
+            false,
+            shouldRetryAndroidVoiceSearchWithFreshSupport(
+                error = SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+                cachedAttemptSessionId = null,
+                sessionId = 42L,
+            ),
+        )
+        assertEquals(
+            false,
+            shouldRetryAndroidVoiceSearchWithFreshSupport(
+                error = SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE,
+                cachedAttemptSessionId = 41L,
+                sessionId = 42L,
+            ),
+        )
+    }
+
+    @Test
     fun languageUnavailableErrorsInvalidateConfirmedLocaleButOtherErrorsDoNot() {
         assertEquals(
             true,

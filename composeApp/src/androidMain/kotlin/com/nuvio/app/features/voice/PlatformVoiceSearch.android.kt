@@ -73,6 +73,18 @@ internal fun isAndroidVoiceSearchLanguageUnavailable(error: Int): Boolean =
         error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
 
 /**
+ * A cached language remains an attempted locale until the recognizer session terminates.
+ * onReadyForSpeech confirms startup, not that later callbacks cannot reject that locale.
+ */
+internal fun shouldRetryAndroidVoiceSearchWithFreshSupport(
+    error: Int,
+    cachedAttemptSessionId: Long?,
+    sessionId: Long,
+): Boolean =
+    isAndroidVoiceSearchLanguageUnavailable(error) &&
+        cachedAttemptSessionId == sessionId
+
+/**
  * Prefer an exact locale, then a neutral language model, then a single unambiguous regional
  * model. Never let service-provided list ordering silently choose between multiple regions.
  */
@@ -694,7 +706,8 @@ actual object PlatformVoiceSearch {
                     if (pendingRecognitionSessionId == sessionId) {
                         pendingRecognitionLanguageTag?.let { confirmedInstalledLanguageTag = it }
                     }
-                    cachedLanguageAttemptSessionId = null
+                    // Keep the cached-locale attempt marker until this recognizer terminates.
+                    // A service may report LANGUAGE_UNAVAILABLE after onReadyForSpeech.
                     VoiceSearchCoordinator.receivePlatformListening(sessionId)
                 }
             }
@@ -730,8 +743,11 @@ actual object PlatformVoiceSearch {
                 if (!isCurrent(target, sessionId)) return
                 clearListeningStartTimeout()
                 if (
-                    isAndroidVoiceSearchLanguageUnavailable(error) &&
-                    cachedLanguageAttemptSessionId == sessionId
+                    shouldRetryAndroidVoiceSearchWithFreshSupport(
+                        error = error,
+                        cachedAttemptSessionId = cachedLanguageAttemptSessionId,
+                        sessionId = sessionId,
+                    )
                 ) {
                     // A previously confirmed locale can become unavailable after a recognizer
                     // service update or model change. Retry once with a fresh support response.

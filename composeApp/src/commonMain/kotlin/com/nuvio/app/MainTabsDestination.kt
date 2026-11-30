@@ -8,6 +8,8 @@ import com.nuvio.app.features.voice.PlatformVoiceSearch
 import com.nuvio.app.features.voice.VoiceSearchStatusMessage
 import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
@@ -19,6 +21,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -32,7 +37,11 @@ import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -339,32 +348,83 @@ internal fun MainTabsDestination(
                         NavBarStyle.COMPACT -> navBarScrollState.collapse()
                         else -> {}
                     }
-                    MainFloatingNavigationBar(
-                        modifier = Modifier.align(if (floatingBarOnTop) Alignment.TopCenter else Alignment.BottomCenter),
-                        scrollState = navBarScrollState,
-                        backdrop = navBarBackdrop,
-                        contentPadding = if (floatingBarOnTop) {
-                            PaddingValues(
-                                top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp,
-                                bottom = 8.dp,
+                    Column(
+                        modifier = Modifier
+                            .align(if (floatingBarOnTop) Alignment.TopCenter else Alignment.BottomCenter)
+                            .fillMaxSize(),
+                        verticalArrangement = if (floatingBarOnTop) Arrangement.Top else Arrangement.Bottom,
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        val voiceSearchMessage = voiceSearchFeedback ?: voiceSearchDisplayText
+                        val showVoiceSearchMessage =
+                            (voiceSearchUiState.isSurfaceActive || voiceSearchFeedback != null) &&
+                                voiceSearchMessage.isNotBlank()
+                        if (floatingBarOnTop) {
+                            MainFloatingNavigationBar(
+                                modifier = Modifier.fillMaxWidth(),
+                                scrollState = navBarScrollState,
+                                backdrop = navBarBackdrop,
+                                contentPadding = PaddingValues(
+                                    top = WindowInsets.statusBars.asPaddingValues().calculateTopPadding() + 10.dp,
+                                    bottom = 8.dp,
+                                ),
+                                items = floatingNavigationItems,
+                                glowEnabled = navBarGlowEnabled,
+                                inlineLabels = isTabletLayout,
+                                glassStyle = navBarGlass,
+                                defaultIconColorOverride = navBarDefaultIconColorOverride,
+                                voiceSearchActive = voiceSearchUiState.isSurfaceActive || voiceSearchFeedback != null,
+                                voiceSearchLevel = voiceSearchLevel,
+                                onVoiceSearchCancel = VoiceSearchCoordinator::cancel,
+                                voiceSearchAccessibilityDescription = voiceSearchFeedback ?: voiceSearchAccessibilityDescription,
                             )
+                            if (showVoiceSearchMessage) {
+                                VoiceSearchStatusLabel(voiceSearchMessage, Modifier.padding(top = 8.dp))
+                            }
                         } else {
-                            floatingNavigationBarPadding()
-                        },
-                        items = floatingNavigationItems,
-                        glowEnabled = navBarGlowEnabled,
-                        inlineLabels = isTabletLayout,
-                        glassStyle = navBarGlass,
-                        defaultIconColorOverride = navBarDefaultIconColorOverride,
-                        voiceSearchActive = voiceSearchUiState.isSurfaceActive || voiceSearchFeedback != null,
-                        voiceSearchLevel = voiceSearchLevel,
-                        onVoiceSearchCancel = VoiceSearchCoordinator::cancel,
-                        voiceSearchAccessibilityDescription = voiceSearchFeedback ?: voiceSearchAccessibilityDescription,
-                        voiceSearchTranscript = voiceSearchFeedback ?: voiceSearchDisplayText,
-                    )
+                            if (showVoiceSearchMessage) {
+                                VoiceSearchStatusLabel(voiceSearchMessage, Modifier.padding(bottom = 8.dp))
+                            }
+                            MainFloatingNavigationBar(
+                                modifier = Modifier.fillMaxWidth(),
+                                scrollState = navBarScrollState,
+                                backdrop = navBarBackdrop,
+                                contentPadding = floatingNavigationBarPadding(),
+                                items = floatingNavigationItems,
+                                glowEnabled = navBarGlowEnabled,
+                                inlineLabels = isTabletLayout,
+                                glassStyle = navBarGlass,
+                                defaultIconColorOverride = navBarDefaultIconColorOverride,
+                                voiceSearchActive = voiceSearchUiState.isSurfaceActive || voiceSearchFeedback != null,
+                                voiceSearchLevel = voiceSearchLevel,
+                                onVoiceSearchCancel = VoiceSearchCoordinator::cancel,
+                                voiceSearchAccessibilityDescription = voiceSearchFeedback ?: voiceSearchAccessibilityDescription,
+                            )
+                        }
+                    }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun VoiceSearchStatusLabel(message: String, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier.clip(RoundedCornerShape(18.dp)),
+        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shadowElevation = 6.dp,
+        shape = RoundedCornerShape(18.dp),
+    ) {
+        Text(
+            text = message,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+        )
     }
 }
 
@@ -387,7 +447,6 @@ private fun MainFloatingNavigationBar(
     voiceSearchLevel: StateFlow<Float>,
     onVoiceSearchCancel: (() -> Unit)? = null,
     voiceSearchAccessibilityDescription: String = "Voice search active. Say a movie or TV show title.",
-    voiceSearchTranscript: String = "",
 ) {
     val liquidGlassBarEffects by ThemeSettingsRepository.navBarLiquidGlassBarEffects.collectAsStateWithLifecycle()
     val liquidGlassSelectionEffects by ThemeSettingsRepository.navBarLiquidGlassSelectionEffects.collectAsStateWithLifecycle()
@@ -408,7 +467,6 @@ private fun MainFloatingNavigationBar(
         voiceSearchLevel = voiceSearchLevel,
         onVoiceSearchCancel = onVoiceSearchCancel,
         voiceSearchAccessibilityDescription = voiceSearchAccessibilityDescription,
-        voiceSearchTranscript = voiceSearchTranscript,
     )
 }
 
