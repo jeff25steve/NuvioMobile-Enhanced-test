@@ -322,7 +322,7 @@ object VoiceSearchCoordinator {
                                 sessionId = sessionId,
                                 transcript = transcript,
                                 settings = settings,
-                                onCandidates = ::appendConnectedChoices,
+                                onCandidates = { candidates -> appendConnectedChoices(candidates) },
                             )
                             if (!isCurrent(sessionId)) return@launch
                             val current = _uiState.value
@@ -356,7 +356,7 @@ object VoiceSearchCoordinator {
                             sessionId = sessionId,
                             transcript = transcript,
                             settings = settings,
-                            onCandidates = ::appendConnectedChoices,
+                            onCandidates = { candidates -> appendConnectedChoices(candidates) },
                         )
                         if (!isCurrent(sessionId)) return@launch
                         val current = _uiState.value
