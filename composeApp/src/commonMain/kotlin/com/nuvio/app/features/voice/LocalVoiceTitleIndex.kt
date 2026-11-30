@@ -246,13 +246,7 @@ internal object LocalVoiceTitleIndex {
                 LibraryStoragePayloadCodec.decode(libraryPayload).items
             else -> emptyList()
         }
-        libraryItems.forEach { item ->
-            addPreview(
-                target = libraryCandidates,
-                preview = item.toMetaPreview(),
-                sectionProviderKey = item.addonBaseUrl?.let(::voiceSearchProviderKey),
-            )
-        }
+        libraryItems.forEach { item -> addPreview(libraryCandidates, item.toMetaPreview()) }
 
         offlineMetadata.forEach { stored ->
             add(
