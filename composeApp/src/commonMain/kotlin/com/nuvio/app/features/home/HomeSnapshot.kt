@@ -195,6 +195,7 @@ private fun SnapshotMeta.toMetaPreview(): MetaPreview = MetaPreview(
     landscapePoster = landscapePoster,
     rawLandscapePosterUrl = rawLandscapePosterUrl,
     customPosterOverlayApplied = customPosterOverlayApplied,
+    alternateTitles = alternateTitles,
 )
 
 private fun CatalogTarget.toSnapshotTarget(): SnapshotTarget? = when (this) {
