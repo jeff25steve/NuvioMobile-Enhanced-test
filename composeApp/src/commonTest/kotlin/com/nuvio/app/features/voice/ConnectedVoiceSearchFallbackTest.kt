@@ -132,6 +132,7 @@ class ConnectedVoiceSearchFallbackTest {
     fun connectedResultsAreScoredAndUnrelatedProviderNoiseIsDropped() {
         val scored = scoreConnectedVoiceSearchCandidates(
             "The Matrix!",
+            null,
             listOf(
                 candidate("exact", "movie", "The Matrix", "Addon A"),
                 candidate("sequel", "movie", "The Matrix Reloaded", "Addon B"),
@@ -154,6 +155,7 @@ class ConnectedVoiceSearchFallbackTest {
     fun connectedSearchMatchesTitlesWhenSpokenQueryOmitsLeadingArticle() {
         val scored = scoreConnectedVoiceSearchCandidates(
             "Hunger Games",
+            null,
             listOf(candidate("1", "movie", "The Hunger Games", "Cinemeta")),
         )
 
