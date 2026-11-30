@@ -62,6 +62,16 @@ internal fun isCurrentMetaDetailsLoad(
     requestJob: Job,
 ): Boolean = activeRequestKey == requestKey && activeJob === requestJob
 
+internal fun metaDetailsRequestKey(
+    type: String,
+    id: String,
+    preferredMetaProviderKey: String?,
+): String = if (preferredMetaProviderKey == null) {
+    "$type:$id"
+} else {
+    "$type:$id:provider:$preferredMetaProviderKey"
+}
+
 object MetaDetailsRepository {
     private data class CachedMetaEntry(
         val baseMeta: MetaDetails,
@@ -300,11 +310,7 @@ object MetaDetailsRepository {
         id: String,
         preferredMetaProviderKey: String? = null,
     ): MetaDetails? {
-        val requestKey = if (preferredMetaProviderKey == null) {
-            "$type:$id"
-        } else {
-            "$type:$id:provider:$preferredMetaProviderKey"
-        }
+        val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey)
         val currentMeta = _uiState.value.meta?.takeIf {
             activeRequestKey == requestKey && it.type == type && it.id == id
         }
