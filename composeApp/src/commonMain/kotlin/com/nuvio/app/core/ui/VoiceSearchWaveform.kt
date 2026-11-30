@@ -34,6 +34,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collect
 import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.sqrt
@@ -76,6 +77,16 @@ internal fun VoiceSearchWaveform(
     // The frame coroutine is composition-scoped and switches to 30 Hz as the pill compacts.
     val phase = remember { mutableFloatStateOf(0f) }
     LaunchedEffect(level, reduceMotion, presentation.frameIntervalNanos) {
+        // Reduced motion is event-driven: freeze the travelling phase and draw only when the
+        // recogniser reports a new level. Do not keep a frame-clock coroutine invalidating the
+        // Canvas at 60 Hz while the visual is intentionally static.
+        if (!voiceSearchWaveformUsesContinuousFrameClock(reduceMotion)) {
+            level.collect { value ->
+                animatedLevel.floatValue = value.coerceIn(0f, 1f)
+            }
+            return@LaunchedEffect
+        }
+
         var previousUpdateNanos = withFrameNanos { it }
         var nextUpdateDeadlineNanos = previousUpdateNanos + presentation.frameIntervalNanos
         while (true) {

@@ -178,6 +178,12 @@ class VoiceSearchWaveformTest {
 
 
     @Test
+    fun reducedMotionUsesEventDrivenWaveformUpdatesInsteadOfAContinuousFrameClock() {
+        assertTrue(voiceSearchWaveformUsesContinuousFrameClock(reduceMotion = false))
+        assertTrue(!voiceSearchWaveformUsesContinuousFrameClock(reduceMotion = true))
+    }
+
+    @Test
     fun reducedMotionFreezesWaveformPhaseWhileAudioLevelRemainsAvailable() {
         assertEquals(0f, voiceSearchWaveformAnimationPhase(2.4f, reduceMotion = true))
         assertEquals(2.4f, voiceSearchWaveformAnimationPhase(2.4f, reduceMotion = false))
