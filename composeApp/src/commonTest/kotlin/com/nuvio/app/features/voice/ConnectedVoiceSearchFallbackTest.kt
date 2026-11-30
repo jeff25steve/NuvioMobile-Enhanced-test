@@ -34,6 +34,7 @@ class ConnectedVoiceSearchFallbackTest {
     fun connectedSearchMatchesMetadataBackedAlternateTitles() {
         val scored = scoreConnectedVoiceSearchCandidates(
             "Lord Rings",
+            null,
             listOf(
                 candidate("1", "movie", "The Lord of the Rings", "Cinemeta")
                     .copy(alternateTitles = listOf("Lord Rings")),
@@ -42,6 +43,24 @@ class ConnectedVoiceSearchFallbackTest {
 
         assertEquals(1, scored.size)
         assertEquals(1_000, scored.single().score)
+    }
+
+
+    @Test
+    fun connectedCandidateRankingUsesConfidenceAsABoundedTieBreaker() {
+        val lowConfidence = scoreConnectedVoiceSearchCandidates(
+            "The Matrix",
+            0.10f,
+            listOf(candidate("1", "movie", "The Matrix", "Cinemeta")),
+        ).single()
+        val highConfidence = scoreConnectedVoiceSearchCandidates(
+            "The Matrix",
+            0.95f,
+            listOf(candidate("1", "movie", "The Matrix", "Cinemeta")),
+        ).single()
+
+        assertTrue(highConfidence.score > lowConfidence.score)
+        assertEquals(1_000, highConfidence.score)
     }
 
     @Test
