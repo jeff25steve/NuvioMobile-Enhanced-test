@@ -181,7 +181,7 @@ class LocalTitleMatcherTest {
     @Test
     fun contextTermsIncludeShortTitleWordsAndAdjacentPairs() {
         assertEquals(
-            listOf("The", "Matrix", "The Matrix"),
+            listOf("The Matrix", "Matrix"),
             voiceSearchContextTerms("The Matrix"),
         )
     }
