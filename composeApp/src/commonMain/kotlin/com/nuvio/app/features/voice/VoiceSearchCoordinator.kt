@@ -239,6 +239,7 @@ object VoiceSearchCoordinator {
 
     private var searchJob: Job? = null
     private var indexWarmupJob: Deferred<List<LocalTitleCandidate>>? = null
+    private var contextualPhraseWarmupJob: Job? = null
     private var cachedContextualPhrasesProfileId: Int? = null
     private var cachedContextualPhrases: List<String> = emptyList()
 
@@ -264,6 +265,8 @@ object VoiceSearchCoordinator {
             searchJob = null
             indexWarmupJob?.cancel()
             indexWarmupJob = null
+            contextualPhraseWarmupJob?.cancel()
+            contextualPhraseWarmupJob = null
             cachedContextualPhrasesProfileId = null
             cachedContextualPhrases = emptyList()
             _audioLevel.value = 0f
@@ -292,21 +295,25 @@ object VoiceSearchCoordinator {
             PlatformVoiceSearch.start(sessionId = id, contextualPhrases = phrases)
         }
 
-        scope.launch {
-            val candidates = try {
-                warmup.await()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                return@launch
+        if (contextualPhraseWarmupJob?.isActive != true &&
+            cachedContextualPhrasesProfileId != profileId
+        ) {
+            contextualPhraseWarmupJob = scope.launch {
+                val candidates = try {
+                    warmup.await()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    return@launch
+                }
+                if (ProfileRepository.activeProfileId != profileId) return@launch
+                val phrases = withContext(Dispatchers.Default) {
+                    buildVoiceSearchContextualPhrases(candidates)
+                }
+                if (ProfileRepository.activeProfileId != profileId) return@launch
+                cachedContextualPhrasesProfileId = profileId
+                cachedContextualPhrases = phrases
             }
-            if (ProfileRepository.activeProfileId != profileId) return@launch
-            val phrases = withContext(Dispatchers.Default) {
-                buildVoiceSearchContextualPhrases(candidates)
-            }
-            if (ProfileRepository.activeProfileId != profileId) return@launch
-            cachedContextualPhrasesProfileId = profileId
-            cachedContextualPhrases = phrases
         }
     }
 
@@ -316,6 +323,8 @@ object VoiceSearchCoordinator {
         searchJob = null
         indexWarmupJob?.cancel()
         indexWarmupJob = null
+        contextualPhraseWarmupJob?.cancel()
+        contextualPhraseWarmupJob = null
         _audioLevel.value = 0f
         _uiState.value = VoiceSearchUiState()
         sessionId?.let {
