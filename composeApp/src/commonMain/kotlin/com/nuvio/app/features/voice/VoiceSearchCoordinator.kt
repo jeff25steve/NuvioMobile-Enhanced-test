@@ -458,7 +458,7 @@ object VoiceSearchCoordinator {
                         if (settings.canUseConnectedSources) {
                             val connectedChoices = searchConnectedSourcesIfAllowed(
                                 sessionId = sessionId,
-                                transcript = transcript,
+                                transcripts = transcripts,
                                 settings = settings,
                                 onCandidates = { candidates -> appendConnectedChoices(candidates) },
                             )
@@ -539,14 +539,14 @@ object VoiceSearchCoordinator {
 
     private suspend fun searchConnectedSourcesIfAllowed(
         sessionId: Long,
-        transcript: String,
+        transcripts: List<String>,
         settings: VoiceSearchSettingsState,
         onCandidates: suspend (List<VoiceSearchCandidate>) -> Unit,
     ): List<VoiceSearchCandidate> {
         if (!settings.canUseConnectedSources || !isCurrent(sessionId)) return emptyList()
         val candidates = withContext(Dispatchers.Default) {
             ConnectedVoiceSearchFallback.search(
-                finalTitle = transcript,
+                spokenTitles = transcripts,
                 includeMovies = settings.moviesEnabled,
                 includeTvShows = settings.tvShowsEnabled,
                 onCandidates = { incoming ->
