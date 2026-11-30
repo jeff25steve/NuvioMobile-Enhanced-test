@@ -1,5 +1,9 @@
 package com.nuvio.app.features.voice
 
+import com.nuvio.app.features.addons.AddonManifest
+import com.nuvio.app.features.addons.AddonResource
+import com.nuvio.app.features.addons.voiceSearchProviderKey
+import com.nuvio.app.features.addons.filterMetaManifestsForVoiceSearchProvider
 import com.nuvio.app.features.home.MetaPreview
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -175,6 +179,34 @@ class ConnectedVoiceSearchFallbackTest {
 
 
 
+
+    @Test
+    fun providerKeyIsStableDistinctAndDoesNotExposeManifestUrl() {
+        val first = manifest("catalog", "https://provider-one.test/manifest.json?token=secret")
+        val second = manifest("catalog", "https://provider-two.test/manifest.json?token=secret")
+
+        val firstKey = first.voiceSearchProviderKey()
+
+        assertEquals(firstKey, first.voiceSearchProviderKey())
+        assertTrue(firstKey != second.voiceSearchProviderKey())
+        assertFalse(firstKey.contains("provider-one"))
+        assertFalse(firstKey.contains("secret"))
+    }
+
+    @Test
+    fun preferredMetaProviderFilterNeverReturnsAnotherProviderForTheSameId() {
+        val first = manifest("catalog", "https://provider-one.test/manifest.json")
+        val second = manifest("catalog", "https://provider-two.test/manifest.json")
+
+        assertEquals(
+            listOf(second),
+            listOf(first, second).filterMetaManifestsForVoiceSearchProvider(second.voiceSearchProviderKey()),
+        )
+        assertTrue(
+            listOf(first, second).filterMetaManifestsForVoiceSearchProvider("missing-provider").isEmpty(),
+        )
+    }
+
     @Test
     fun identicalMediaIdsFromDistinctStableProvidersRemainDistinctEvenWhenLabelsMatch() {
         val first = candidate("tt123", "movie", "Example Film", "Catalog")
@@ -208,6 +240,17 @@ class ConnectedVoiceSearchFallbackTest {
         assertEquals(32 to 0, connectedVoiceSearchRequestBudgets(100, 0))
         assertEquals(0 to 32, connectedVoiceSearchRequestBudgets(0, 100))
     }
+
+
+    private fun manifest(id: String, transportUrl: String) = AddonManifest(
+        id = id,
+        name = id,
+        description = "",
+        version = "1",
+        resources = listOf(AddonResource("meta", listOf("movie"))),
+        types = listOf("movie"),
+        transportUrl = transportUrl,
+    )
 
     private fun candidate(id: String, type: String, title: String, source: String) =
         VoiceSearchCandidate(
