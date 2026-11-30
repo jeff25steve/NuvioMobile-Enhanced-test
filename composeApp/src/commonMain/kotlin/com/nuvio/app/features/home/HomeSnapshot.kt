@@ -3,6 +3,8 @@ package com.nuvio.app.features.home
 import com.nuvio.app.core.storage.AppFileCache
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.profiles.ProfileRepository
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -80,7 +82,23 @@ internal class HomeSnapshot(
     val heroItems: List<MetaPreview>,
 )
 
+
+internal class HomeSnapshotRevisionCache {
+    private val lock = SynchronizedObject()
+    private val revisions = mutableMapOf<String, Long>()
+
+    fun getOrRead(profileKey: String, read: () -> Long?): Long? = synchronized(lock) {
+        revisions[profileKey]?.let { return@synchronized it }
+        read()?.also { revisions[profileKey] = it }
+    }
+
+    fun update(profileKey: String, revision: Long) = synchronized(lock) {
+        revisions[profileKey] = revision
+    }
+}
+
 internal object HomeSnapshotStore {
+    private val revisionCache = HomeSnapshotRevisionCache()
     fun currentProfileKey(): String? {
         val profile = ProfileRepository.state.value.activeProfile ?: return null
         return "${profile.userId}|${profile.id}|${profile.profileIndex}"
@@ -93,12 +111,14 @@ internal object HomeSnapshotStore {
      * Reads only the persisted revision field so a warm voice index does not deserialize every
      * home catalogue item on each activation.
      */
-    fun revision(profileKey: String): Long? = runCatching {
-        val payload = AppFileCache.read(pathFor(profileKey))?.takeIf(String::isNotBlank) ?: return null
-        val root = homeSnapshotJson.parseToJsonElement(payload) as? JsonObject ?: return null
-        if (root["profileKey"]?.jsonPrimitive?.content != profileKey) return null
-        root["savedAtMillis"]?.jsonPrimitive?.longOrNull
-    }.getOrNull()
+    fun revision(profileKey: String): Long? = revisionCache.getOrRead(profileKey) {
+        runCatching {
+            val payload = AppFileCache.read(pathFor(profileKey))?.takeIf(String::isNotBlank) ?: return@runCatching null
+            val root = homeSnapshotJson.parseToJsonElement(payload) as? JsonObject ?: return@runCatching null
+            if (root["profileKey"]?.jsonPrimitive?.content != profileKey) return@runCatching null
+            root["savedAtMillis"]?.jsonPrimitive?.longOrNull
+        }.getOrNull()
+    }
 
     fun load(profileKey: String): HomeSnapshot? = runCatching {
         val payload = AppFileCache.read(pathFor(profileKey))?.takeIf(String::isNotBlank) ?: return null
@@ -151,6 +171,7 @@ internal object HomeSnapshotStore {
                 heroItems = heroItems.map { it.toSnapshotMeta() },
             )
             AppFileCache.write(pathFor(profileKey), homeSnapshotJson.encodeToString(payload))
+            revisionCache.update(profileKey, savedAtMillis)
         }
     }
 }

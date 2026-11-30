@@ -33,7 +33,7 @@ data class MetaPreview(
      */
     val customPosterOverlayApplied: Boolean = false,
     val alternateTitles: List<String> = emptyList(),
-    /** Optional provider pin for connected voice-search results; never persisted in home snapshots. */
+    /** Non-secret provider pin retained in local home snapshots so voice-search results reopen from the same source. */
     val preferredMetaProviderKey: String? = null,
 )
 
