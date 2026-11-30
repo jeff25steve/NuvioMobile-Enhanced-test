@@ -33,6 +33,8 @@ data class MetaPreview(
      */
     val customPosterOverlayApplied: Boolean = false,
     val alternateTitles: List<String> = emptyList(),
+    /** Optional provider pin for connected voice-search results; never persisted in home snapshots. */
+    val preferredMetaProviderKey: String? = null,
 )
 
 fun MetaPreview.stableKey(): String = "$type:$id"
