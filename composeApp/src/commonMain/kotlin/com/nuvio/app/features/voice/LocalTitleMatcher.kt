@@ -295,7 +295,7 @@ internal object LocalTitleMatcher {
             ).toInt()
     }
 
-    private const val TRANSCRIPT_CONFIDENCE_WEIGHT = 0.05f
+    private const val TRANSCRIPT_CONFIDENCE_WEIGHT = 0.02f
 
     private fun score(query: String, queryWords: List<String>, title: String, titleWords: List<String>): Int? {
         if (query == title) return 1_000
