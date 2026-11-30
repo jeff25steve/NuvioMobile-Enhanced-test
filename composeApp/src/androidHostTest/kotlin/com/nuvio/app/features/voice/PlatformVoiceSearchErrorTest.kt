@@ -1,6 +1,7 @@
 package com.nuvio.app.features.voice
 
 import android.speech.SpeechRecognizer
+import java.util.Locale
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -209,4 +210,16 @@ class PlatformVoiceSearchErrorTest {
             ),
         )
     }
+    @Test
+    fun languageHintOrderKeepsIrishEnglishAndBritishEnglishAheadOfUs() {
+        assertEquals(
+            listOf("en-IE", "en-GB", "en-US", "en-AU"),
+            androidVoiceSearchLanguageHints(Locale.forLanguageTag("en-IE")),
+        )
+        assertEquals(
+            listOf("en-GB", "en-IE", "en-US", "en-AU"),
+            androidVoiceSearchLanguageHints(Locale.forLanguageTag("en-GB")),
+        )
+    }
+
 }
