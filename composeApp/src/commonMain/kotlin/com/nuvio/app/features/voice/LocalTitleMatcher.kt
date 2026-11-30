@@ -6,6 +6,7 @@ internal data class LocalTitleCandidate(
     val id: String,
     val type: String,
     val title: String,
+    val artworkUrl: String? = null,
 )
 
 internal data class ScoredLocalTitleCandidate(
