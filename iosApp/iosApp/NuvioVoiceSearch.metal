@@ -1,6 +1,8 @@
 #include <metal_stdlib>
 using namespace metal;
 
+constant float kNuvioPi = 3.14159265358979323846;
+
 struct NuvioVoiceSearchVertexOut {
     float4 position [[position]];
     float2 uv;
@@ -19,10 +21,11 @@ vertex NuvioVoiceSearchVertexOut nuvioVoiceSearchVertex(uint vertexID [[vertex_i
         float2( 3.0, -1.0),
         float2(-1.0,  3.0)
     };
+    // Match the oversized full-screen triangle to normalized [0, 1] UVs.
     constexpr float2 coordinates[3] = {
-        float2(0.0, 1.0),
-        float2(2.0, 1.0),
-        float2(0.0, -1.0)
+        float2(0.0, 0.0),
+        float2(2.0, 0.0),
+        float2(0.0, 2.0)
     };
     NuvioVoiceSearchVertexOut output;
     output.position = float4(positions[vertexID], 0.0, 1.0);
@@ -34,7 +37,7 @@ float nuvioVoiceSearchHash(float2 point) {
     return fract(sin(dot(point, float2(127.1, 311.7))) * 43758.5453);
 }
 
-float3 nuvioVoiceSearchLayerColor(int layer, float tintInfluence) {
+float3 nuvioVoiceSearchLayerColor(int layer, float3 accentTint) {
     const float3 palette[6] = {
         float3(0.28, 0.62, 1.00),
         float3(0.30, 0.88, 1.00),
@@ -43,9 +46,8 @@ float3 nuvioVoiceSearchLayerColor(int layer, float tintInfluence) {
         float3(1.00, 0.70, 0.36),
         float3(0.35, 0.93, 0.76)
     };
-    float3 color = palette[layer];
-    if (layer == 0) color = mix(color, float3(0.96, 0.98, 1.0), tintInfluence * 0.34);
-    return color;
+    float accentWeight = layer == 0 ? 0.42 : 0.08;
+    return mix(palette[layer], accentTint, accentWeight);
 }
 
 fragment half4 nuvioVoiceSearchFragment(
@@ -58,7 +60,7 @@ fragment half4 nuvioVoiceSearchFragment(
     float time = uniforms.time;
     float microphone = clamp(uniforms.audioLevel, 0.0, 1.0);
     float activity = 0.16 + pow(microphone, 0.58) * 0.84;
-    float taper = pow(max(0.0, sin(M_PI_F * x)), 0.72);
+    float taper = pow(max(0.0, sin(kNuvioPi * x)), 0.72);
 
     float3 accumulatedColor = float3(0.0);
     float totalDensity = 0.0;
@@ -86,7 +88,7 @@ fragment half4 nuvioVoiceSearchFragment(
         float softBloom = exp(-normalizedDistance * normalizedDistance * 0.105);
         float underside = exp(-pow((y - center + width * 0.42) / (width * 2.5), 2.0));
 
-        float3 layerColor = nuvioVoiceSearchLayerColor(layer, uniforms.tint.r);
+        float3 layerColor = nuvioVoiceSearchLayerColor(layer, uniforms.tint.rgb);
         float specular = pow(surfaceCore, 2.4) * (0.48 + 0.52 * perspective);
         float density = softBloom * (0.22 + activity * 0.20) + surfaceCore * (0.34 + activity * 0.52);
         density += underside * 0.035 * (1.0 - depth * 0.25);

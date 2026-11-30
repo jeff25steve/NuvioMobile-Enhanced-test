@@ -131,7 +131,7 @@ internal fun voiceSearchRibbonEnvelope(progress: Float, phase: Float): Float {
     return (0.42f + packetEnvelope * 0.58f) * edgeTaper
 }
 
-/** Precomputes the phase-dependent packet envelope once per frame. All four ribbons share it. */
+/** Precomputes the phase-dependent packet envelope once per frame. All six ribbons share it. */
 internal fun fillVoiceSearchRibbonEnvelopeSamples(
     phase: Float,
     envelopeSamples: FloatArray,
@@ -168,7 +168,7 @@ internal fun voiceSearchRibbonSpecular(slope: Float, depth: Float, strand: Int):
     val safeDepth = if (depth.isFinite()) depth.coerceIn(-1f, 1f) else 0f
     val normalFacing = 1f / kotlin.math.sqrt(1f + safeSlope * safeSlope)
     val frontFacing = ((safeDepth + 1f) * 0.5f).coerceIn(0f, 1f)
-    val strandLightBias = 0.92f + (strand.coerceIn(0, 3) * 0.025f)
+    val strandLightBias = 0.90f + (strand.coerceIn(0, 5) * 0.02f)
     val highlight = (normalFacing * frontFacing * strandLightBias).coerceIn(0f, 1f)
     return highlight * highlight * highlight * highlight
 }
@@ -181,8 +181,8 @@ internal fun voiceSearchRibbonPerspective(depth: Float): Float {
 
 
 /**
- * Local light energy coupled to the real microphone envelope and travelling packet field.
- * Silence never creates a synthetic light pulse.
+ * Local light energy coupled to the microphone envelope and the travelling ambient packet field.
+ * Microphone silence leaves the ambient layer active; speech intensifies its illumination.
  */
 internal fun voiceSearchGlassLightIntensity(
     inputLevel: Float,
