@@ -206,28 +206,14 @@ internal class VoiceSearchSessionTracker {
     }
 }
 
-internal const val VOICE_SEARCH_CONTEXT_HINT_BUDGET_MS = 50L
+internal fun startPlatformVoiceSearchImmediately(
+    sessionId: Long,
+    cachedContextualPhrases: List<String>,
+    startPlatform: (Long, List<String>) -> Unit,
+) {
+    startPlatform(sessionId, cachedContextualPhrases)
+}
 
-/**
- * Reuse contextual phrases when the index is already warm, but never make microphone startup
- * wait for a cold catalogue decode. A timeout only stops waiting; the independent index job
- * remains alive for final local matching after the user finishes speaking.
- */
-internal suspend fun prepareVoiceSearchContextualPhrases(
-    indexWarmup: Deferred<List<LocalTitleCandidate>>?,
-    budgetMillis: Long = VOICE_SEARCH_CONTEXT_HINT_BUDGET_MS,
-): List<String> = withTimeoutOrNull(budgetMillis) {
-    val candidates = try {
-        indexWarmup?.await().orEmpty()
-    } catch (cancelled: CancellationException) {
-        throw cancelled
-    } catch (_: Exception) {
-        emptyList()
-    }
-    withContext(Dispatchers.Default) {
-        buildVoiceSearchContextualPhrases(candidates)
-    }
-}.orEmpty()
 
 object VoiceSearchCoordinator {
     // Platform callbacks, UI actions and session ownership are serialized on the main dispatcher.
@@ -245,6 +231,8 @@ object VoiceSearchCoordinator {
 
     private var searchJob: Job? = null
     private var indexWarmupJob: Deferred<List<LocalTitleCandidate>>? = null
+    private var cachedContextualPhrasesProfileId: Int? = null
+    private var cachedContextualPhrases: List<String> = emptyList()
 
     fun start() {
         VoiceSearchSettingsRepository.ensureLoaded()
@@ -268,6 +256,8 @@ object VoiceSearchCoordinator {
             searchJob = null
             indexWarmupJob?.cancel()
             indexWarmupJob = null
+            cachedContextualPhrasesProfileId = null
+            cachedContextualPhrases = emptyList()
             _audioLevel.value = 0f
             _uiState.value = VoiceSearchUiState()
         }
@@ -275,28 +265,39 @@ object VoiceSearchCoordinator {
 
         val sessionId = sessions.begin(profileId)
         indexWarmupJob?.cancel()
-        indexWarmupJob = scope.async(Dispatchers.Default) {
-            // Read the already-persisted profile-local metadata while the recogniser starts.
-            // The final transcript then reuses this revisioned cache instead of waiting for disk
-            // reads and JSON decoding after the user has finished speaking. The coordinator checks
-            // session ownership on its main dispatcher before consuming this result.
+        val warmup = scope.async(Dispatchers.Default) {
             LocalVoiceTitleIndex.readCandidates()
         }
+        indexWarmupJob = warmup
         _audioLevel.value = 0f
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.RequestingPermission)
         PlatformVoiceSearch.setVoiceSurfaceVisible(sessionId, true)
-        // Reuse the same profile-scoped candidate snapshot for recognition hints and matching.
-        // Starting recognition after this already-running warm-up avoids a second disk decode.
+
+        // Never put disk reads, JSON decoding or phrase generation in front of microphone startup.
+        // Reuse only an already-computed in-memory snapshot; a cold first session starts with no
+        // hints and the newly warmed phrases are cached for the next session.
+        val immediatePhrases = cachedContextualPhrases.takeIf {
+            cachedContextualPhrasesProfileId == profileId
+        }.orEmpty()
+        startPlatformVoiceSearchImmediately(sessionId, immediatePhrases) { id, phrases ->
+            PlatformVoiceSearch.start(sessionId = id, contextualPhrases = phrases)
+        }
+
         scope.launch {
-            // Give an already-warm index a tiny opportunity to provide native vocabulary hints.
-            // A cold read must never delay microphone permission/recognizer startup; the same
-            // Deferred remains available to the final local match after capture completes.
-            val contextualPhrases = prepareVoiceSearchContextualPhrases(indexWarmupJob)
-            if (!isCurrent(sessionId)) return@launch
-            PlatformVoiceSearch.start(
-                sessionId = sessionId,
-                contextualPhrases = contextualPhrases,
-            )
+            val candidates = try {
+                warmup.await()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return@launch
+            }
+            if (!isCurrent(sessionId) || ProfileRepository.activeProfileId != profileId) return@launch
+            val phrases = withContext(Dispatchers.Default) {
+                buildVoiceSearchContextualPhrases(candidates)
+            }
+            if (!isCurrent(sessionId) || ProfileRepository.activeProfileId != profileId) return@launch
+            cachedContextualPhrasesProfileId = profileId
+            cachedContextualPhrases = phrases
         }
     }
 
