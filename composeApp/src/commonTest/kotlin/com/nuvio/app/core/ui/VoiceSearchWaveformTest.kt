@@ -102,6 +102,28 @@ class VoiceSearchWaveformTest {
     }
 
     @Test
+    fun ribbonLightingRespondsToSurfaceOrientationAndDepth() {
+        val frontFacing = voiceSearchRibbonSpecular(0f, 1f, 0)
+        val grazing = voiceSearchRibbonSpecular(2.4f, -1f, 0)
+        val rearFacing = voiceSearchRibbonSpecular(0f, -1f, 0)
+
+        assertTrue(frontFacing > rearFacing)
+        assertTrue(frontFacing > grazing)
+        assertTrue(frontFacing in 0f..1f)
+        assertTrue(rearFacing in 0f..1f)
+    }
+
+    @Test
+    fun ribbonPerspectiveSeparatesNearAndFarSurfaceSegments() {
+        val near = voiceSearchRibbonPerspective(1f)
+        val far = voiceSearchRibbonPerspective(-1f)
+
+        assertTrue(near > far)
+        assertTrue(near in 0.7f..1.3f)
+        assertTrue(far in 0.7f..1.3f)
+    }
+
+    @Test
     fun ribbonSurfaceGeometryWrapsSeamlessly() {
         val fullCycle = (2.0 * kotlin.math.PI).toFloat()
         for (strand in 0..3) {
