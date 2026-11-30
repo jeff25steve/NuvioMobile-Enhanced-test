@@ -212,30 +212,55 @@ internal object LocalVoiceTitleIndex {
             target: MutableMap<String, LocalTitleCandidate>,
             preview: MetaPreview,
             sectionProviderKey: String? = null,
+            serverConnectionId: String? = null,
         ) {
+            val providerKey = preview.preferredMetaProviderKey ?: sectionProviderKey
+            val resolvedPreview = if (serverConnectionId != null && providerKey == null) {
+                preview.withServerVoiceSearchIdentity(serverConnectionId)
+            } else {
+                preview
+            }
             add(
                 target = target,
-                type = preview.type,
-                id = preview.id,
-                title = preview.name,
-                artworkUrl = preview.landscapePoster?.takeIf(String::isNotBlank)
-                    ?: preview.rawLandscapePosterUrl?.takeIf(String::isNotBlank)
-                    ?: preview.banner?.takeIf(String::isNotBlank)
-                    ?: preview.poster?.takeIf(String::isNotBlank)
-                    ?: preview.rawPosterUrl?.takeIf(String::isNotBlank),
-                alternateTitles = preview.alternateTitles,
-                preferredMetaProviderKey = preview.preferredMetaProviderKey ?: sectionProviderKey,
+                type = resolvedPreview.type,
+                id = resolvedPreview.id,
+                title = resolvedPreview.name,
+                artworkUrl = resolvedPreview.landscapePoster?.takeIf(String::isNotBlank)
+                    ?: resolvedPreview.rawLandscapePosterUrl?.takeIf(String::isNotBlank)
+                    ?: resolvedPreview.banner?.takeIf(String::isNotBlank)
+                    ?: resolvedPreview.poster?.takeIf(String::isNotBlank)
+                    ?: resolvedPreview.rawPosterUrl?.takeIf(String::isNotBlank),
+                alternateTitles = resolvedPreview.alternateTitles,
+                preferredMetaProviderKey = providerKey,
             )
         }
 
         if (!profileKey.isNullOrBlank()) {
             HomeSnapshotStore.load(profileKey)?.let { snapshot ->
-                snapshot.heroItems.forEach { addPreview(homeCandidates, it) }
+                val sectionPreviewIds = mutableSetOf<String>()
                 snapshot.sections.forEach { (_, section) ->
                     val sectionProviderKey = (section.target as? CatalogTarget.Addon)
                         ?.manifestUrl
                         ?.let(::voiceSearchProviderKey)
-                    section.items.forEach { addPreview(homeCandidates, it, sectionProviderKey) }
+                    val serverConnectionId = (section.target as? CatalogTarget.Server)?.connectionId
+                    section.items.forEach { preview ->
+                        val normalizedType = normalizeType(preview.type) ?: preview.type.lowercase()
+                        sectionPreviewIds += "$normalizedType:${preview.id}"
+                        addPreview(
+                            target = homeCandidates,
+                            preview = preview,
+                            sectionProviderKey = sectionProviderKey,
+                            serverConnectionId = serverConnectionId,
+                        )
+                    }
+                }
+                snapshot.heroItems.forEach { preview ->
+                    val normalizedType = normalizeType(preview.type) ?: preview.type.lowercase()
+                    if (preview.preferredMetaProviderKey != null ||
+                        "$normalizedType:${preview.id}" !in sectionPreviewIds
+                    ) {
+                        addPreview(homeCandidates, preview)
+                    }
                 }
             }
         }
