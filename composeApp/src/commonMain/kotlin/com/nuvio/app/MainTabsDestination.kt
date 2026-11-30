@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
@@ -304,7 +305,8 @@ internal fun MainTabsDestination(
                         tabsRouteActive && useNativeBottomTabs -> 49.dp
                         // A top pill floats over the content like the tablet CLASSIC bar, so
                         // nothing needs to be kept clear at the bottom.
-                        tabsRouteActive && navBarStyleSetting != NavBarStyle.CLASSIC && !floatingBarOnTop -> 72.dp
+                        tabsRouteActive && navBarStyleSetting != NavBarStyle.CLASSIC && !floatingBarOnTop ->
+                            72.dp + if (voiceSearchUiState.isSurfaceActive || voiceSearchFeedback != null) 44.dp else 0.dp
                         else -> 0.dp
                     },
                     LocalNuvioNavBarScrollState provides navBarScrollState,
