@@ -166,20 +166,6 @@ internal fun sanitizeAndroidVoiceSearchBiasingPhrases(phrases: List<String>): Li
 internal fun shouldApplyAndroidVoiceSearchBiasingPhrases(apiLevel: Int, phrases: List<String>): Boolean =
     apiLevel >= 33 && sanitizeAndroidVoiceSearchBiasingPhrases(phrases).isNotEmpty()
 
-internal fun androidVoiceSearchLanguageHints(locale: Locale): List<String> {
-    val language = locale.language.takeIf(String::isNotBlank) ?: return emptyList()
-    if (!language.equals("en", ignoreCase = true)) return listOf(locale.toLanguageTag())
-    val requestedRegion = locale.country.uppercase(Locale.ROOT)
-    val preferredRegions = when (requestedRegion) {
-        "IE" -> listOf("IE", "GB", "US", "AU")
-        "GB" -> listOf("GB", "IE", "US", "AU")
-        "US" -> listOf("US", "GB", "IE", "AU")
-        "AU" -> listOf("AU", "GB", "IE", "US")
-        else -> listOf(requestedRegion, "GB", "IE", "US", "AU")
-    }
-    return preferredRegions.distinct().filter(String::isNotBlank).map { "en-$it" }
-}
-
 internal data class AndroidVoiceSearchTranscriptAlternative(
     val text: String,
     val confidence: Float? = null,
@@ -630,13 +616,6 @@ internal actual object PlatformVoiceSearch {
                 }
             }
 
-            override fun onLanguageDetection(results: Bundle?) {
-                if (!isCurrent(target, sessionId)) return
-                val detected = results?.getString(SpeechRecognizer.DETECTED_LANGUAGE)
-                    ?: return
-                VoiceSearchCoordinator.receivePlatformDetectedLanguage(sessionId, detected)
-            }
-
             override fun onError(error: Int) {
                 if (!isCurrent(target, sessionId)) return
                 clearListeningStartTimeout()
@@ -658,13 +637,6 @@ internal actual object PlatformVoiceSearch {
                     .distinct()
                     .take(5)
                 val confidenceScores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
-                val wordConfidence = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                    results?.getParcelableArrayList<android.speech.RecognitionPart>(
-                        SpeechRecognizer.RECOGNITION_PARTS,
-                    )
-                } else {
-                    null
-                }
                 val transcriptQuality = AndroidVoiceSearchTranscriptQuality(
                     alternatives = transcripts.mapIndexed { index, transcript ->
                         AndroidVoiceSearchTranscriptAlternative(
@@ -672,8 +644,6 @@ internal actual object PlatformVoiceSearch {
                             confidence = confidenceScores?.getOrNull(index),
                         )
                     },
-                    detectedLanguage = results?.getString(SpeechRecognizer.DETECTED_LANGUAGE),
-                    hasWordConfidence = !wordConfidence.isNullOrEmpty(),
                 )
                 stopCurrentRecognizer()
                 VoiceSearchCoordinator.receivePlatformTranscriptQuality(sessionId, transcriptQuality)
