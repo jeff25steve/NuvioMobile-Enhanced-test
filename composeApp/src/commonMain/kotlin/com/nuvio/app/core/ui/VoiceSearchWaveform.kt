@@ -144,6 +144,7 @@ internal fun VoiceSearchWaveform(
     val depthUpperPaths = remember { Array(depthPathCount) { Path() } }
     val depthLowerPaths = remember { Array(depthPathCount) { Path() } }
     val depthCenterPaths = remember { Array(depthPathCount) { Path() } }
+    val depthGlintPaths = remember { Array(depthPathCount) { Path() } }
     val centers = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
     val halfWidths = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
     val upperXs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
@@ -226,6 +227,7 @@ internal fun VoiceSearchWaveform(
                 depthUpperPaths[pathIndex].rewind()
                 depthLowerPaths[pathIndex].rewind()
                 depthCenterPaths[pathIndex].rewind()
+                depthGlintPaths[pathIndex].rewind()
             }
 
             // The blue energy filament remains visible when speech is quiet.
@@ -297,6 +299,12 @@ internal fun VoiceSearchWaveform(
                         (depth + 1f) * 0.5f * activeDepthBucketCount
                     ).toInt().coerceIn(0, activeDepthBucketCount - 1)
                     val pathIndex = depthBucket * WAVEFORM_STRAND_COUNT + strand
+                    val previous = (sample - 1).coerceAtLeast(0)
+                    val next = (sample + 2).coerceAtMost(sampleCount)
+                    val tangentSpan = (next - previous).coerceAtLeast(1) * sampleStep
+                    val tangentSlope = (centerSamples[next] - centerSamples[previous]) *
+                        size.height / tangentSpan
+                    val specular = voiceSearchRibbonSpecular(tangentSlope, depth, strand)
 
                     depthSurfacePaths[pathIndex].apply {
                         moveTo(topX[sample], topY[sample])
@@ -319,6 +327,12 @@ internal fun VoiceSearchWaveform(
                             (sample + 1) * sampleStep,
                             centerSamples[sample + 1] * size.height,
                         )
+                    }
+                    if (specular > 0.075f) {
+                        depthGlintPaths[pathIndex].apply {
+                            moveTo(topX[sample], topY[sample])
+                            lineTo(topX[sample + 1], topY[sample + 1])
+                        }
                     }
                 }
             }
@@ -375,6 +389,15 @@ internal fun VoiceSearchWaveform(
                         style = filamentStroke,
                         blendMode = BlendMode.Screen,
                     )
+                    // Glints are emitted only by camera-facing, gently oriented surface facets.
+                    // Their discontinuous placement makes the ribbon read as a curved material,
+                    // not a uniformly outlined neon stroke.
+                    drawPath(
+                        path = depthGlintPaths[pathIndex],
+                        color = Color.White.copy(alpha = 0.22f + strength * 0.66f),
+                        style = Stroke(width = 1.45f, cap = StrokeCap.Round),
+                        blendMode = BlendMode.Screen,
+                    )
                 }
             }
 
@@ -391,12 +414,15 @@ internal fun VoiceSearchWaveform(
                 val envelope = particleEnvelopes[sourceParticle]
                 val row = particleRows[sourceParticle]
                 val ripple = sin(phaseValue * 2f + particle * 2.31f)
+                val particleDepth = voiceSearchRibbonDepth(xRatio, strand, phaseValue)
+                val perspective = voiceSearchRibbonPerspective(particleDepth)
                 val y = centers[strand][sample] * size.height +
                     row * (0.008f + strength * 0.022f) * size.height * envelope +
                     ripple * (0.003f + strength * 0.009f) * size.height * envelope
                 val shimmer = (0.46f + 0.54f * ripple).coerceIn(0f, 1f)
-                val alpha = (0.045f + strength * 0.42f) * envelope * shimmer
-                val radius = 0.58f + (particle % 4) * 0.20f
+                val alpha = (0.045f + strength * 0.42f) * envelope * shimmer *
+                    (0.68f + perspective * 0.32f)
+                val radius = (0.58f + (particle % 4) * 0.20f) * perspective
                 val tint = particleColors[particle % particleColors.size]
 
                 drawCircle(
