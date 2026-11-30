@@ -146,13 +146,16 @@ internal object LocalTitleMatcher {
         candidates: List<LocalTitleCandidate>,
         includeMovies: Boolean,
         includeTvShows: Boolean,
+        transcriptConfidenceScores: List<Float?> = emptyList(),
     ): LocalTitleMatch {
-        val queries = spokenTitles.asSequence()
-            .map(::normalizeForSearch)
-            .filter { it.length >= 3 }
-            .distinct()
+        val queryEntries = spokenTitles.mapIndexed { index, spokenTitle ->
+            normalizeForSearch(spokenTitle) to transcriptConfidenceScores.getOrNull(index)
+                ?.takeIf { confidence -> confidence in 0f..1f }
+        }.filter { (query, _) -> query.length >= 3 }
+            .distinctBy { (query, _) -> query }
             .take(5)
-            .toList()
+        val queries = queryEntries.map { it.first }
+        val queryConfidences = queryEntries.map { it.second }
         if (queries.isEmpty() || (!includeMovies && !includeTvShows)) {
             return LocalTitleMatch.NoMatch
         }
@@ -188,7 +191,12 @@ internal object LocalTitleMatcher {
                                     queryWords[index],
                                     variantWords,
                                 ) ?: Int.MIN_VALUE
-                                maxOf(queryTokenScore, containmentScore)
+                                val titleScore = maxOf(queryTokenScore, containmentScore)
+                                if (titleScore == Int.MIN_VALUE) {
+                                    Int.MIN_VALUE
+                                } else {
+                                    applyTranscriptConfidence(titleScore, queryConfidences[index])
+                                }
                             } ?: Int.MIN_VALUE
                         }
                     }
@@ -261,6 +269,20 @@ internal object LocalTitleMatcher {
             else -> 835
         }
     }
+
+    /**
+     * Confidence is a small tie-break signal, not a replacement for title evidence.
+     * A 5% contribution keeps a weak ASR hypothesis from overriding a clearly better title match.
+     */
+    private fun applyTranscriptConfidence(baseScore: Int, confidence: Float?): Int {
+        val validConfidence = confidence?.takeIf { it in 0f..1f } ?: return baseScore
+        return (
+            baseScore * (1f - TRANSCRIPT_CONFIDENCE_WEIGHT) +
+                validConfidence * 1_000f * TRANSCRIPT_CONFIDENCE_WEIGHT
+            ).toInt()
+    }
+
+    private const val TRANSCRIPT_CONFIDENCE_WEIGHT = 0.05f
 
     private fun score(query: String, queryWords: List<String>, title: String, titleWords: List<String>): Int? {
         if (query == title) return 1_000
