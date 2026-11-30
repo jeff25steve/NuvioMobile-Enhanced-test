@@ -492,7 +492,7 @@ object VoiceSearchCoordinator {
                         )
                         val connectedChoices = searchConnectedSourcesIfAllowed(
                             sessionId = sessionId,
-                            transcript = transcript,
+                            transcripts = transcripts,
                             settings = settings,
                             onCandidates = { candidates -> appendConnectedChoices(candidates) },
                         )
