@@ -144,3 +144,20 @@
 - [ ] Capture repeatable cold-start/first-useful-hypothesis timings and waveform frame-time/GPU evidence.
 - [ ] Request a full code review and address critical/high findings.
 - [ ] Squash source changes into one integration commit on `main-build-testing`; clearly report any device-only criteria that remain unverified.
+
+
+## Implementation delta and verification status
+
+The coordinated implementation now also includes:
+
+- Recognition starts synchronously from the already-cached contextual phrase snapshot; cold profile index reads and phrase generation run in the background.
+- An in-flight profile index warm-up is reused across normal voice-search sessions and cancelled only by explicit cancellation or profile changes.
+- Android records privacy-safe elapsed-time milestones for permission, recognition support, model preparation, recogniser readiness, first useful hypothesis and final result. These are instrumentation points, not measured device benchmarks.
+- Transcript confidence is retained with its original hypothesis and contributes a bounded 2% tie-breaker to local and connected title ranking.
+- Distinctive sequel/franchise words cannot be silently dropped by prefix matching; ordered function-word omissions and verified metadata aliases remain supported.
+- Provider identity is carried from add-on/server results through local snapshots, candidate deduplication, navigation and provider-pinned details loading. A pinned lookup never silently falls back to another provider.
+- iOS waits for the analyzer finalisation task before publishing the final transcription, while the existing bounded timeout owns stalled finalisation.
+- Compact waveform rendering uses fewer depth passes; reduced-motion behaviour has an explicit geometry test.
+- Regression coverage now includes Irish English locale preference, provider-ID collisions, server-native IDs, malformed aliases, confidence weighting, a fixed title evaluation corpus and warm-up reuse.
+
+**Verification is still pending.** The latest observed Android and iOS CI runs were on the unmodified target-branch head and failed on common Kotlin compilation errors. The isolated implementation branch fixes those reported blockers, but its tests and builds have not yet run. No real-device latency, microphone interruption, iOS 26 finalisation, or GPU/frame-time measurements are claimed complete.
