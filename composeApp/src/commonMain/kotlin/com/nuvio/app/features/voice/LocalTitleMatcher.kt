@@ -8,6 +8,7 @@ internal data class LocalTitleCandidate(
     val title: String,
     val artworkUrl: String? = null,
 ) {
+    val normalizedMediaType: String = LocalTitleMatcher.normalizeMediaType(type)
     val normalizedTitle: String = LocalTitleMatcher.normalize(title)
     val normalizedWords: Set<String> = LocalTitleMatcher.words(normalizedTitle)
 }
@@ -43,13 +44,13 @@ internal object LocalTitleMatcher {
         val queryWords = words(query)
         val scored = candidates.asSequence()
             .filter { candidate ->
-                when (normalizeMediaType(candidate.type)) {
+                when (candidate.normalizedMediaType) {
                     "movie" -> includeMovies
                     "series" -> includeTvShows
                     else -> false
                 }
             }
-            .distinctBy { "${normalizeMediaType(it.type)}:${it.id}" }
+            .distinctBy { "${it.normalizedMediaType}:${it.id}" }
             .mapNotNull { candidate ->
                 val title = candidate.normalizedTitle
                 if (title.isBlank()) return@mapNotNull null
@@ -150,7 +151,7 @@ internal object LocalTitleMatcher {
         return previous[right.length].takeIf { it <= maximumDistance }
     }
 
-    private fun normalizeMediaType(type: String): String = when (
+    internal fun normalizeMediaType(type: String): String = when (
         type.trim().lowercase().replace(" ", "").replace("_", "")
     ) {
         "movie", "film" -> "movie"

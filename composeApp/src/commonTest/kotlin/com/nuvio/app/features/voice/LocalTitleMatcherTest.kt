@@ -16,6 +16,7 @@ class LocalTitleMatcherTest {
     fun candidatePrecomputesNormalizedTitleAndWordSet() {
         val indexed = candidate("1", "movie", "The Lord of the Rings!")
 
+        assertEquals("movie", indexed.normalizedMediaType)
         assertEquals("the lord of the rings", indexed.normalizedTitle)
         assertEquals(setOf("the", "lord", "of", "rings"), indexed.normalizedWords)
     }
