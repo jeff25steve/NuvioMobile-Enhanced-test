@@ -173,8 +173,6 @@ internal data class AndroidVoiceSearchTranscriptAlternative(
 
 internal data class AndroidVoiceSearchTranscriptQuality(
     val alternatives: List<AndroidVoiceSearchTranscriptAlternative>,
-    val detectedLanguage: String? = null,
-    val hasWordConfidence: Boolean = false,
 )
 
 internal actual object PlatformVoiceSearch {
