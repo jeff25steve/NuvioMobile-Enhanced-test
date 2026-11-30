@@ -307,34 +307,67 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         }
 
         resultsTask = Task { [weak self] in
-            var segments: [String] = []
+            var finalizedSegments: [[(text: String, confidence: Float?)]] = []
             do {
                 for try await result in transcriber.results {
                     guard let self, self.sessionID == requestID, self.isListening else { return }
-                    let text = String(result.text.characters)
-                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                    let alternatives = result.alternatives.prefix(5).compactMap { attributedText
+                        -> (text: String, confidence: Float?)? in
+                        let text = String(attributedText.characters)
+                            .trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !text.isEmpty else { return nil }
+                        return (text, Self.averageTranscriptionConfidence(in: attributedText))
+                    }
+
                     if result.isFinal {
-                        if !text.isEmpty {
-                            segments.append(text)
-                        }
-                    } else if let coordinatorID = self.coordinatorSessionID {
-                        // Apple guarantees the alternatives array is ordered from most to least
-                        // likely. Keep them transient and pass each live hypothesis to the same
-                        // shared matcher rather than promoting a speculative phrase to final.
-                        let alternatives = result.alternatives
-                            .map { String($0.characters).trimmingCharacters(in: .whitespacesAndNewlines) }
-                            .filter { !$0.isEmpty }
-                            .prefix(5)
                         if !alternatives.isEmpty {
-                            VoiceSearchCoordinator.shared.receivePlatformPartialTranscripts(
-                                sessionId: coordinatorID,
-                                partialTranscripts: Array(alternatives)
-                            )
+                            finalizedSegments.append(alternatives)
+                        } else {
+                            let primary = String(result.text.characters)
+                                .trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !primary.isEmpty {
+                                finalizedSegments.append([
+                                    (primary, Self.averageTranscriptionConfidence(in: result.text))
+                                ])
+                            }
                         }
+                    } else if let coordinatorID = self.coordinatorSessionID, !alternatives.isEmpty {
+                        // Apple orders alternatives from most to least likely. Keep confidence
+                        // attached to each exact alternative; never re-index scores after filtering.
+                        VoiceSearchCoordinator.shared.receivePlatformPartialTranscripts(
+                            sessionId: coordinatorID,
+                            partialTranscripts: alternatives.map(\\.text),
+                            confidenceScores: alternatives.map { $0.confidence ?? -1 }
+                        )
                     }
                 }
                 guard let self, self.sessionID == requestID, self.isListening else { return }
-                self.finishWithTranscript(segments.joined(separator: " "))
+
+                // Frequent finalization can split one utterance into several non-overlapping
+                // segments. Build a bounded beam of complete transcript alternatives rather than
+                // sending isolated segment alternatives as if each were a whole title.
+                var hypotheses: [(text: String, confidence: Float?)] = [("", nil)]
+                for segment in finalizedSegments {
+                    let expanded = hypotheses.flatMap { prefix in
+                        segment.map { next in
+                            let text = [prefix.text, next.text]
+                                .filter { !$0.isEmpty }
+                                .joined(separator: " ")
+                            let confidence: Float?
+                            if let previous = prefix.confidence, let current = next.confidence {
+                                confidence = (previous + current) / 2
+                            } else {
+                                confidence = nil
+                            }
+                            return (text, confidence)
+                        }
+                    }
+                    let ranked = expanded.allSatisfy { $0.confidence != nil }
+                        ? expanded.sorted { ($0.confidence ?? 0) > ($1.confidence ?? 0) }
+                        : expanded
+                    hypotheses = Array(ranked.prefix(5))
+                }
+                self.finishWithTranscriptAlternatives(hypotheses)
             } catch {
                 guard let self, self.sessionID == requestID, self.isListening else { return }
                 self.finishWithError("Offline speech recognition couldn't finish. Try again.")
@@ -499,6 +532,42 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         } else {
             legacyRequest?.endAudio()
         }
+    }
+
+    private static func averageTranscriptionConfidence(in text: AttributedString) -> Float? {
+        let values = text.runs.compactMap { run -> Float? in
+            guard let confidence = run[AttributeScopes.SpeechAttributes.ConfidenceAttribute.self] else {
+                return nil
+            }
+            return Float(confidence)
+        }
+        guard !values.isEmpty else { return nil }
+        return values.reduce(0, +) / Float(values.count)
+    }
+
+    private func finishWithTranscriptAlternatives(
+        _ hypotheses: [(text: String, confidence: Float?)]
+    ) {
+        guard isListening, let coordinatorID = coordinatorSessionID else { return }
+        let alternatives = hypotheses
+            .map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+        let confidenceScores = hypotheses
+            .filter { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            .map { $0.confidence ?? -1 }
+        stopCapture()
+        guard !alternatives.isEmpty else {
+            VoiceSearchCoordinator.shared.receivePlatformError(
+                sessionId: coordinatorID,
+                message: "No title was heard. Press and hold Search to try again."
+            )
+            return
+        }
+        VoiceSearchCoordinator.shared.receivePlatformTranscriptAlternatives(
+            sessionId: coordinatorID,
+            spokenTitles: alternatives,
+            confidenceScores: confidenceScores
+        )
     }
 
     private func finishWithTranscript(_ transcript: String) {
