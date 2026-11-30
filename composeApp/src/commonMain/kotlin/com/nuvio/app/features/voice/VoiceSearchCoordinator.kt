@@ -112,7 +112,7 @@ data class VoiceSearchCandidate(
     val score: Int,
     val artworkUrl: String? = null,
 ) {
-    val identity: String get() = "${mediaType.lowercase()}:$mediaId"
+    val identity: String get() = "${mediaType.lowercase()}:${sourceLabel.trim().lowercase()}:$mediaId"
 }
 
 data class VoiceSearchUiState(
