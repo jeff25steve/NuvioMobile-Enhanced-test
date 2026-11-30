@@ -183,29 +183,6 @@ internal fun MainTabsDestination(
         null -> null
     }
     var voiceSearchFeedback by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(voiceSearchStatusText, useNativeNavigation, useNativeTabBar) {
-        val message = voiceSearchStatusText
-        val nativeNavigationOwnsFeedback = useNativeNavigation && useNativeTabBar
-        if (nativeNavigationOwnsFeedback) {
-            voiceSearchFeedback = null
-            PlatformVoiceSearch.showFeedback(message.orEmpty())
-            if (message != null) {
-                delay(3_800)
-                PlatformVoiceSearch.showFeedback("")
-            }
-        } else {
-            PlatformVoiceSearch.showFeedback("")
-            if (message == null) {
-                voiceSearchFeedback = null
-            } else {
-                voiceSearchFeedback = message
-                delay(3_800)
-                if (voiceSearchFeedback == message) {
-                    voiceSearchFeedback = null
-                }
-            }
-        }
-    }
     if (voiceSearchUiState.phase == com.nuvio.app.features.voice.VoiceSearchPhase.ShowingChoices) {
         VoiceSearchChoiceDialog(
             choices = voiceSearchUiState.choices,
@@ -243,6 +220,28 @@ internal fun MainTabsDestination(
             useNativeTabBar
         } else {
             liquidGlassNativeTabBarSupported && liquidGlassNativeTabBarEnabled && initialHomeReady
+        }
+        LaunchedEffect(voiceSearchStatusText, useNativeBottomTabs) {
+            val message = voiceSearchStatusText
+            if (useNativeBottomTabs) {
+                voiceSearchFeedback = null
+                PlatformVoiceSearch.showFeedback(message.orEmpty())
+                if (message != null) {
+                    delay(3_800)
+                    PlatformVoiceSearch.showFeedback("")
+                }
+            } else {
+                PlatformVoiceSearch.showFeedback("")
+                if (message == null) {
+                    voiceSearchFeedback = null
+                } else {
+                    voiceSearchFeedback = message
+                    delay(3_800)
+                    if (voiceSearchFeedback == message) {
+                        voiceSearchFeedback = null
+                    }
+                }
+            }
         }
         val tabsRouteActive = rootRouteActive
         val navBarScrollState = rememberNuvioNavBarScrollState()

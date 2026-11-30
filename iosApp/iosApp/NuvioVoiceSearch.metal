@@ -1,7 +1,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-constant float kNuvioPi = 3.14159265358979323846;
+constexpr float kNuvioPi = 3.14159265358979323846;
 
 struct NuvioVoiceSearchVertexOut {
     float4 position [[position]];

@@ -77,11 +77,10 @@ final class NuvioVoiceSearchMetalRenderer: NSObject, MTKViewDelegate {
 
     func resetAnimation() {
         inputLock.lock()
-        let currentLevel = targetAudioLevel
-        inputLock.unlock()
         elapsedTime = 0
         lastFrameTime = 0
-        displayedAudioLevel = currentLevel
+        displayedAudioLevel = targetAudioLevel
+        inputLock.unlock()
     }
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) {}
@@ -94,14 +93,10 @@ final class NuvioVoiceSearchMetalRenderer: NSObject, MTKViewDelegate {
             return
         }
 
-        inputLock.lock()
-        let targetLevel = targetAudioLevel
-        let tintColor = tint
-        let reduceMotion = reduceMotionEnabled
-        inputLock.unlock()
-
         let now = CACurrentMediaTime()
         let delta: Float
+
+        inputLock.lock()
         if lastFrameTime > 0, now.isFinite {
             delta = Float(min(1.0 / 15.0, max(0, now - lastFrameTime)))
         } else {
@@ -109,24 +104,28 @@ final class NuvioVoiceSearchMetalRenderer: NSObject, MTKViewDelegate {
         }
         lastFrameTime = now
 
-        if reduceMotion {
-            displayedAudioLevel = targetLevel
+        if reduceMotionEnabled {
+            displayedAudioLevel = targetAudioLevel
             elapsedTime = 0
         } else {
-            let timeConstant: Float = targetLevel > displayedAudioLevel ? 0.060 : 0.320
+            let timeConstant: Float = targetAudioLevel > displayedAudioLevel ? 0.060 : 0.320
             let blend = 1 - exp(-delta / timeConstant)
-            displayedAudioLevel += (targetLevel - displayedAudioLevel) * blend
+            displayedAudioLevel += (targetAudioLevel - displayedAudioLevel) * blend
             elapsedTime = (elapsedTime + delta).truncatingRemainder(dividingBy: 4.8)
         }
+        let frameTime = elapsedTime
+        let frameAudioLevel = displayedAudioLevel
+        let frameTint = tint
+        inputLock.unlock()
 
         var uniforms = NuvioVoiceSearchWaveUniforms(
             resolution: SIMD2<Float>(
                 Float(max(1, view.drawableSize.width)),
                 Float(max(1, view.drawableSize.height))
             ),
-            time: elapsedTime,
-            audioLevel: displayedAudioLevel,
-            tint: tintColor
+            time: frameTime,
+            audioLevel: frameAudioLevel,
+            tint: frameTint
         )
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(
