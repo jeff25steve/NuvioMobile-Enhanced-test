@@ -130,6 +130,13 @@ data class VoiceSearchCandidate(
 ) {
     val identity: String
         get() = "${mediaType.lowercase()}:${sourceIdentity.ifBlank { sourceLabel.trim().lowercase() }}:$mediaId"
+    val normalizedTitleVariants: List<String> = (
+        sequenceOf(title) + alternateTitles.asSequence().take(8)
+    )
+        .map { LocalTitleMatcher.normalizeForSearch(it.take(160)) }
+        .filter(String::isNotBlank)
+        .distinct()
+        .toList()
 }
 
 data class VoiceSearchUiState(
