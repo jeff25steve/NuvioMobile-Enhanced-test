@@ -283,9 +283,15 @@ internal fun VoiceSearchWaveform(
                     val slope = (centerSamples[next] - centerSamples[previous]) *
                         size.height / span
                     val inverseLength = 1f / sqrt(1f + slope * slope)
-                    val halfWidthPx = thicknessSamples[sample] * size.height
+                    val sampleProgress = sample.toFloat() / sampleCount
+                    val sampleDepth = voiceSearchRibbonDepth(sampleProgress, strand, phaseValue)
+                    val perspective = voiceSearchRibbonPerspective(sampleDepth)
+                    val halfWidthPx = thicknessSamples[sample] * size.height * perspective
                     val x = sample * sampleStep
-                    val y = centerSamples[sample] * size.height
+                    // A tiny depth parallax separates crossing strands without shifting the
+                    // overall composition away from the bar's exact vertical centre.
+                    val y = centerSamples[sample] * size.height +
+                        sampleDepth * size.height * 0.012f
                     topX[sample] = x + slope * inverseLength * halfWidthPx
                     topY[sample] = y - inverseLength * halfWidthPx
                     bottomX[sample] = x - slope * inverseLength * halfWidthPx
