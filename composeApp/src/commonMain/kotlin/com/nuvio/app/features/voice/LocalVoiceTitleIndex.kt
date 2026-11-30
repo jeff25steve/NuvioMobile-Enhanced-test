@@ -185,6 +185,12 @@ internal object LocalVoiceTitleIndex {
             val providerKey = preferredMetaProviderKey?.takeIf(String::isNotBlank)
             val key = "$mediaType:${providerKey ?: "local"}:$id"
             val usableArtwork = artworkUrl?.takeIf(String::isNotBlank)
+            val safeAlternateTitles = alternateTitles.asSequence()
+                .map { it.trim().take(160) }
+                .filter(String::isNotBlank)
+                .distinctBy(LocalTitleMatcher::normalize)
+                .take(8)
+                .toList()
             val existing = target[key]
             when {
                 existing == null && target.size < MAX_INDEX_CANDIDATES -> {
@@ -193,13 +199,13 @@ internal object LocalVoiceTitleIndex {
                         type = mediaType,
                         title = title,
                         artworkUrl = usableArtwork,
-                        alternateTitles = alternateTitles,
+                        alternateTitles = safeAlternateTitles,
                         preferredMetaProviderKey = providerKey,
                     )
                 }
                 existing != null -> {
                     val artwork = existing.artworkUrl?.takeIf(String::isNotBlank) ?: usableArtwork
-                    val aliases = (existing.alternateTitles + alternateTitles)
+                    val aliases = (existing.alternateTitles + safeAlternateTitles)
                         .distinctBy(LocalTitleMatcher::normalize)
                         .take(8)
                     if (artwork != existing.artworkUrl || aliases != existing.alternateTitles) {
