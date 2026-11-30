@@ -435,7 +435,6 @@ internal actual object PlatformVoiceSearch {
                     stopCurrentRecognizer()
                 }
             }
-            return@onSupportResult
         }
 
         override fun onError(error: Int) {
