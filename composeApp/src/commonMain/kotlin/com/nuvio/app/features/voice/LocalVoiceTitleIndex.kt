@@ -60,9 +60,6 @@ internal object LocalVoiceTitleIndex {
     private val cache = LocalVoiceTitleIndexCache<LocalTitleCandidate>()
 
     fun readContextualPhrases(maxPhrases: Int = 100): List<String> =
-        buildVoiceSearchContextualPhrases(readCandidates(), maxPhrases)
-
-    fun readContextualPhrases(maxPhrases: Int = 100): List<String> =
         buildVoiceSearchContextualPhrases(readSourceOrderedCandidates(), maxPhrases)
 
     fun findCandidate(type: String, id: String): LocalTitleCandidate? =
