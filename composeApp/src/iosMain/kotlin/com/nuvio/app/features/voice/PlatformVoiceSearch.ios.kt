@@ -3,11 +3,11 @@ package com.nuvio.app.features.voice
 import platform.Foundation.NSNotificationCenter
 
 internal actual object PlatformVoiceSearch {
-    actual fun start(sessionId: Long) {
+    actual fun start(sessionId: Long, contextualPhrases: List<String>) {
         NSNotificationCenter.defaultCenter.postNotificationName(
             "NuvioVoiceSearchStart",
             null,
-            mapOf("sessionId" to sessionId),
+            mapOf("sessionId" to sessionId, "contextualPhrases" to contextualPhrases),
         )
     }
 
