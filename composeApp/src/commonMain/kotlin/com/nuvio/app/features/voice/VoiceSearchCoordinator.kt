@@ -227,11 +227,15 @@ object VoiceSearchCoordinator {
         // Reuse the same profile-scoped candidate snapshot for recognition hints and matching.
         // Starting recognition after this already-running warm-up avoids a second disk decode.
         scope.launch {
-            val candidates = runCatching { indexWarmupJob?.await().orEmpty() }.getOrDefault(emptyList())
+            runCatching { indexWarmupJob?.await() }
+            if (!isCurrent(sessionId)) return@launch
+            val contextualPhrases = withContext(Dispatchers.Default) {
+                runCatching { LocalVoiceTitleIndex.readContextualPhrases() }.getOrDefault(emptyList())
+            }
             if (!isCurrent(sessionId)) return@launch
             PlatformVoiceSearch.start(
                 sessionId = sessionId,
-                contextualPhrases = buildVoiceSearchContextualPhrases(candidates),
+                contextualPhrases = contextualPhrases,
             )
         }
     }
