@@ -189,8 +189,16 @@ internal fun mergeVoiceSearchCandidates(
         for (candidate in candidates) {
             if (candidate.mediaId.isBlank() || candidate.title.isBlank()) continue
             val mediaType = normalizeVoiceSearchMediaType(candidate.mediaType) ?: continue
-            val canonical = candidate.copy(mediaType = mediaType)
-            if (canonical.identity !in unique) unique[canonical.identity] = canonical
+            val canonical = candidate.copy(
+                mediaType = mediaType,
+                artworkUrl = candidate.artworkUrl?.takeIf(String::isNotBlank),
+            )
+            val existing = unique[canonical.identity]
+            when {
+                existing == null -> unique[canonical.identity] = canonical
+                existing.artworkUrl.isNullOrBlank() && !canonical.artworkUrl.isNullOrBlank() ->
+                    unique[canonical.identity] = existing.copy(artworkUrl = canonical.artworkUrl)
+            }
             if (unique.size >= maximumResults) return unique.values.toList()
         }
     }
