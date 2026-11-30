@@ -377,6 +377,8 @@ final class NuvioVoiceSearchWaveformView: UIView {
             1.0,
             max(1.0 / 3.0, min(size.width / 96.0, size.height / 30.0))
         )
+        // Keep the compact pill's 2.5D appearance while halving its depth-layer draw passes.
+        let activeDepthBucketCount = geometryScale >= 0.85 ? Self.depthBucketCount : 4
         let sampleStep = size.width / CGFloat(sampleCount)
 
         for sample in 0...sampleCount {
@@ -386,7 +388,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
             )
         }
 
-        for pathIndex in 0..<(Self.depthBucketCount * Self.strandCount) {
+        for pathIndex in 0..<(activeDepthBucketCount * Self.strandCount) {
             depthSurfaces[pathIndex].removeAllPoints()
             depthUpperEdges[pathIndex].removeAllPoints()
             depthLowerEdges[pathIndex].removeAllPoints()
@@ -428,8 +430,8 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 let progress = (CGFloat(sample) + 0.5) / CGFloat(sampleCount)
                 let depth = sin(progress * .pi * 2.4 + phase + CGFloat(strand) * 2.1)
                 let bucket = min(
-                    Self.depthBucketCount - 1,
-                    max(0, Int((depth + 1) * 0.5 * CGFloat(Self.depthBucketCount)))
+                    activeDepthBucketCount - 1,
+                    max(0, Int((depth + 1) * 0.5 * CGFloat(activeDepthBucketCount)))
                 )
                 let pathIndex = bucket * Self.strandCount + strand
                 let upperStart = ribbonUpperPoints[strand][sample]
@@ -492,7 +494,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
         context.restoreGState()
 
         // Ordered local buckets allow depth relationships to change at individual crossings.
-        for bucket in 0..<Self.depthBucketCount {
+        for bucket in 0..<activeDepthBucketCount {
             for strand in 0..<Self.strandCount {
                 let pathIndex = bucket * Self.strandCount + strand
                 let tint = strand == 0 ? accent : Self.strandPalette[strand]
