@@ -18,6 +18,7 @@ internal data class VoiceSearchWaveformPresentation(
     val scale: Float,
     val sampleCount: Int,
     val particleCount: Int,
+    val depthBucketCount: Int,
     val frameIntervalNanos: Long,
 )
 
@@ -38,6 +39,8 @@ internal fun voiceSearchWaveformPresentation(
         scale = safeScale,
         sampleCount = sampleCount,
         particleCount = particleCount,
+        // Compact pills keep the same 2.5D ribbon language with half the depth-layer draw work.
+        depthBucketCount = if (isExpanded) 8 else 4,
         frameIntervalNanos = if (isExpanded) {
             VOICE_SEARCH_WAVEFORM_EXPANDED_FRAME_INTERVAL_NANOS
         } else {
