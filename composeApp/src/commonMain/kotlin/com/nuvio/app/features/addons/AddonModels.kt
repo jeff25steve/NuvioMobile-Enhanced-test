@@ -30,13 +30,15 @@ data class AddonResource(
  * guaranteed unique across independently configured providers; the transport URL hash keeps
  * two instances distinct without placing credentials or raw URLs in navigation state.
  */
-fun AddonManifest.voiceSearchProviderKey(): String {
+fun voiceSearchProviderKey(transportUrl: String): String {
     var hash = -3_750_763_033_460_289_579L // FNV-1a 64-bit offset basis
     for (character in transportUrl) {
         hash = (hash xor character.code.toLong()) * 1_099_511_628_211L
     }
-    return "$id:${hash.toULong().toString(16)}"
+    return hash.toULong().toString(16)
 }
+
+fun AddonManifest.voiceSearchProviderKey(): String = voiceSearchProviderKey(transportUrl)
 
 internal fun List<AddonManifest>.filterMetaManifestsForVoiceSearchProvider(
     preferredProviderKey: String?,
