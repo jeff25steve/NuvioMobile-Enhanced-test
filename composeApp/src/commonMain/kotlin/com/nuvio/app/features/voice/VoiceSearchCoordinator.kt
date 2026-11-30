@@ -339,10 +339,13 @@ object VoiceSearchCoordinator {
     private fun receivePlatformTranscriptQualities(
         sessionId: Long,
         quality: VoiceSearchTranscriptQuality,
-    ) = receivePlatformTranscripts(
-        sessionId,
-        rankVoiceSearchTranscriptAlternatives(quality.alternatives),
-    )
+    ) {
+        if (!isCurrent(sessionId)) return
+        receivePlatformTranscripts(
+            sessionId,
+            rankVoiceSearchTranscriptAlternatives(quality.alternatives),
+        )
+    }
 
     fun receivePlatformTranscript(sessionId: Long, spokenTitle: String) =
         receivePlatformTranscripts(sessionId, listOf(spokenTitle))
