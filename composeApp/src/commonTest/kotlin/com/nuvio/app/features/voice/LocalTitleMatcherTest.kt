@@ -118,6 +118,81 @@ class LocalTitleMatcherTest {
     }
 
 
+
+    @Test
+    fun fixedEvaluationCorpusRecognisesCompleteAndVerifiedAlternateTitles() {
+        val cases = listOf(
+            "The Matrix" to LocalTitleCandidate("matrix", "movie", "The Matrix"),
+            "Lord Rings" to LocalTitleCandidate("lotr", "movie", "The Lord of the Rings"),
+            "The Quiet Girl" to LocalTitleCandidate(
+                id = "quiet-girl",
+                type = "movie",
+                title = "An Cailín Ciúin",
+                alternateTitles = listOf("The Quiet Girl"),
+            ),
+            "The Banshees of Inisherin" to LocalTitleCandidate(
+                "banshees",
+                "movie",
+                "The Banshees of Inisherin",
+            ),
+            "Spider Man No Way Home" to LocalTitleCandidate(
+                "no-way-home",
+                "movie",
+                "Spider-Man: No Way Home",
+            ),
+        )
+
+        cases.forEach { (spokenTitle, expected) ->
+            val result = LocalTitleMatcher.match(
+                spokenTitle = spokenTitle,
+                candidates = listOf(expected),
+                includeMovies = true,
+                includeTvShows = true,
+            )
+            assertIs<LocalTitleMatch.Found>(result, "Failed to match $spokenTitle")
+            assertEquals(expected.id, result.candidate.id, "Wrong result for $spokenTitle")
+        }
+    }
+
+    @Test
+    fun shortReorderedAndIncompleteTitlesDoNotMatchDistinctiveSequels() {
+        val cases = listOf(
+            "Dune" to LocalTitleCandidate("dune-two", "movie", "Dune Part Two"),
+            "The Matrix" to LocalTitleCandidate("matrix-reloaded", "movie", "The Matrix Reloaded"),
+            "Rings Lord" to LocalTitleCandidate("lotr", "movie", "The Lord of the Rings"),
+            "Up" to LocalTitleCandidate("up-in-the-air", "movie", "Up in the Air"),
+        )
+
+        cases.forEach { (spokenTitle, candidate) ->
+            assertEquals(
+                LocalTitleMatch.NoMatch,
+                LocalTitleMatcher.match(
+                    spokenTitle = spokenTitle,
+                    candidates = listOf(candidate),
+                    includeMovies = true,
+                    includeTvShows = true,
+                ),
+                "Unexpected match for $spokenTitle",
+            )
+        }
+    }
+
+    @Test
+    fun sameTitleAcrossMovieAndSeriesRemainsAmbiguous() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "The Bear",
+            candidates = listOf(
+                LocalTitleCandidate("the-bear-film", "movie", "The Bear"),
+                LocalTitleCandidate("the-bear-series", "series", "The Bear"),
+            ),
+            includeMovies = true,
+            includeTvShows = true,
+        )
+
+        assertIs<LocalTitleMatch.Ambiguous>(result)
+        assertEquals(2, result.candidates.size)
+    }
+
     @Test
     fun titlePrefixesDoNotIgnoreDistinctiveSequelWords() {
         assertEquals(null, LocalTitleMatcher.scoreTitle("Dune", "Dune Part Two"))
