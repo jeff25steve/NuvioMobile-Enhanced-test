@@ -95,6 +95,7 @@ data class VoiceSearchUiState(
     val statusMessage: VoiceSearchStatusMessage? = null,
     val choices: List<VoiceSearchCandidate> = emptyList(),
     val transcript: String = "",
+    val isSearchingLocalCatalogue: Boolean = false,
     val isSearchingConnectedSources: Boolean = false,
 ) {
     val isListening: Boolean get() = phase == VoiceSearchPhase.Listening
@@ -281,9 +282,15 @@ object VoiceSearchCoordinator {
         )
         searchJob?.cancel()
         searchJob = scope.launch {
+            val pendingIndexWarmup = indexWarmupJob?.takeUnless { it.isCompleted }
             _uiState.value = VoiceSearchUiState(
-                phase = VoiceSearchPhase.SearchingLocal,
+                phase = if (pendingIndexWarmup != null) {
+                    VoiceSearchPhase.ShowingChoices
+                } else {
+                    VoiceSearchPhase.SearchingLocal
+                },
                 transcript = transcript,
+                isSearchingLocalCatalogue = pendingIndexWarmup != null,
             )
             try {
                 VoiceSearchSettingsRepository.ensureLoaded()

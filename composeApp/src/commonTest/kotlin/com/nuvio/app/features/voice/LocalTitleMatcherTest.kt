@@ -13,6 +13,14 @@ class LocalTitleMatcherTest {
         )
 
     @Test
+    fun candidatePrecomputesNormalizedTitleAndWordSet() {
+        val indexed = candidate("1", "movie", "The Lord of the Rings!")
+
+        assertEquals("the lord of the rings", indexed.normalizedTitle)
+        assertEquals(setOf("the", "lord", "of", "rings"), indexed.normalizedWords)
+    }
+
+    @Test
     fun exactMatchIgnoresCaseAndPunctuation() {
         val result = LocalTitleMatcher.match(
             spokenTitle = "THE LORD OF THE RINGS!",

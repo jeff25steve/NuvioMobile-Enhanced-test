@@ -7,7 +7,10 @@ internal data class LocalTitleCandidate(
     val type: String,
     val title: String,
     val artworkUrl: String? = null,
-)
+) {
+    val normalizedTitle: String = LocalTitleMatcher.normalize(title)
+    val normalizedWords: Set<String> = LocalTitleMatcher.words(normalizedTitle)
+}
 
 internal data class ScoredLocalTitleCandidate(
     val candidate: LocalTitleCandidate,
@@ -24,6 +27,8 @@ internal sealed interface LocalTitleMatch {
  * Deterministic title matching only. No model, embedding, web search or remote metadata lookup.
  */
 internal object LocalTitleMatcher {
+    private val punctuationRegex = Regex("[^\\p{L}\\p{N}]+")
+    private val whitespaceRegex = Regex("\\s+")
     fun match(
         spokenTitle: String,
         candidates: List<LocalTitleCandidate>,
@@ -35,6 +40,7 @@ internal object LocalTitleMatcher {
             return LocalTitleMatch.NoMatch
         }
 
+        val queryWords = words(query)
         val scored = candidates.asSequence()
             .filter { candidate ->
                 when (normalizeMediaType(candidate.type)) {
@@ -45,9 +51,9 @@ internal object LocalTitleMatcher {
             }
             .distinctBy { "${normalizeMediaType(it.type)}:${it.id}" }
             .mapNotNull { candidate ->
-                val title = normalize(candidate.title)
+                val title = candidate.normalizedTitle
                 if (title.isBlank()) return@mapNotNull null
-                score(query, title)?.let { candidate to it }
+                score(query, queryWords, title, candidate.normalizedWords)?.let { candidate to it }
             }
             .sortedByDescending { it.second }
             .toList()
@@ -69,22 +75,23 @@ internal object LocalTitleMatcher {
 
     internal fun normalize(value: String): String = value
         .lowercase()
-        .replace(Regex("[^\\p{L}\\p{N}]+"), " ")
+        .replace(punctuationRegex, " ")
         .trim()
-        .replace(Regex("\\s+"), " ")
+        .replace(whitespaceRegex, " ")
+
+    internal fun words(normalizedValue: String): Set<String> =
+        if (normalizedValue.isBlank()) emptySet() else normalizedValue.split(' ').toSet()
 
     internal fun scoreTitle(spokenTitle: String, candidateTitle: String): Int? {
         val query = normalize(spokenTitle)
         val title = normalize(candidateTitle)
         if (query.length < 2 || title.isBlank()) return null
-        return score(query, title)
+        return score(query, words(query), title, words(title))
     }
 
-    private fun score(query: String, title: String): Int? {
+    private fun score(query: String, queryWords: Set<String>, title: String, titleWords: Set<String>): Int? {
         if (query == title) return 1_000
 
-        val queryWords = query.split(' ').toSet()
-        val titleWords = title.split(' ').toSet()
         if (queryWords == titleWords) return 975
 
         if (title.startsWith(query) && query.length >= 4) return 930

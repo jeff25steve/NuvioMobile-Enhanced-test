@@ -44,24 +44,38 @@ object DownloadsRepository {
     private val voiceSearchMetadataRevisionByProfile = mutableMapOf<Int, Long>()
     private val voiceSearchMetadataFingerprintByProfile = mutableMapOf<Int, Int>()
     private val voiceSearchShowMetadataFingerprintByProfile = mutableMapOf<Int, Int>()
+    private val voiceSearchDecodedPayloadByProfile = mutableMapOf<Int, StoredDownloadsPayload>()
 
     /**
-     * Revision changes only when title/identity/artwork metadata changes. Download byte and
-     * transfer-state progress deliberately do not invalidate the voice-search title index.
-     * This getter never initialises DownloadsRepository or resumes a transfer.
+     * Returns the metadata revision and decoded payload together. The payload is retained for
+     * the current revision, avoiding duplicate JSON decoding on a cold read and disk work on a
+     * warm read. This never initialises DownloadsRepository or resumes a transfer.
      */
-    internal fun voiceSearchTitleMetadataRevision(profileIndex: Int): Long =
-        synchronized(voiceSearchMetadataLock) {
-            voiceSearchMetadataRevisionByProfile[profileIndex]?.let { return@synchronized it }
-            val decoded = DownloadsCodec.decodePayload(
+    internal fun voiceSearchTitleMetadataSnapshot(
+        profileIndex: Int,
+    ): VoiceSearchTitleMetadataSnapshot = synchronized(voiceSearchMetadataLock) {
+        val decoded = voiceSearchDecodedPayloadByProfile[profileIndex] ?: run {
+            val payload = DownloadsCodec.decodePayload(
                 DownloadsStorage.loadPayload(profileIndex).orEmpty(),
             )
-            val showFingerprint = decoded.showMetadata.hashCode()
+            val showFingerprint = payload.showMetadata.hashCode()
             voiceSearchShowMetadataFingerprintByProfile[profileIndex] = showFingerprint
-            voiceSearchMetadataFingerprintByProfile[profileIndex] =
-                voiceSearchMetadataFingerprint(decoded.items, showFingerprint)
-            0L.also { voiceSearchMetadataRevisionByProfile[profileIndex] = it }
+            if (profileIndex !in voiceSearchMetadataRevisionByProfile) {
+                voiceSearchMetadataRevisionByProfile[profileIndex] = 0L
+                voiceSearchMetadataFingerprintByProfile[profileIndex] =
+                    voiceSearchMetadataFingerprint(payload.items, showFingerprint)
+            }
+            voiceSearchDecodedPayloadByProfile[profileIndex] = payload
+            payload
         }
+        VoiceSearchTitleMetadataSnapshot(
+            revision = voiceSearchMetadataRevisionByProfile[profileIndex] ?: 0L,
+            payload = decoded,
+        )
+    }
+
+    internal fun voiceSearchTitleMetadataRevision(profileIndex: Int): Long =
+        voiceSearchTitleMetadataSnapshot(profileIndex).revision
 
     private fun initialiseVoiceSearchMetadataRevision(
         profileIndex: Int,
@@ -97,6 +111,7 @@ object DownloadsRepository {
                 voiceSearchMetadataRevisionByProfile[profileIndex] =
                     (voiceSearchMetadataRevisionByProfile[profileIndex] ?: 0L) + 1L
                 voiceSearchMetadataFingerprintByProfile[profileIndex] = fingerprint
+                voiceSearchDecodedPayloadByProfile.remove(profileIndex)
             }
         }
     }
@@ -105,6 +120,7 @@ object DownloadsRepository {
         voiceSearchMetadataRevisionByProfile.clear()
         voiceSearchMetadataFingerprintByProfile.clear()
         voiceSearchShowMetadataFingerprintByProfile.clear()
+        voiceSearchDecodedPayloadByProfile.clear()
     }
 
     fun ensureLoaded() {
@@ -1013,6 +1029,11 @@ internal fun DownloadItem.hasPlayableLocalFile(): Boolean =
 internal data class StoredDownloadsPayload(
     val items: List<DownloadItem> = emptyList(),
     val showMetadata: Map<String, StoredOfflineMeta> = emptyMap(),
+)
+
+internal data class VoiceSearchTitleMetadataSnapshot(
+    val revision: Long,
+    val payload: StoredDownloadsPayload,
 )
 
 @Serializable

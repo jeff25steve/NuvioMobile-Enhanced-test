@@ -870,13 +870,10 @@ final class NuvioSegmentedTabBarView: UIView {
         controlWidthConstraint.constant = expanded.width - 4
         controlHeightConstraint.constant = barHeight - 5
         let currentSurfaceWidth = isExpanded ? expanded.width : collapsedSize.width
-        // Fill the existing capsule's inner width. Keep the drawing height compact:
-        // the waveform may span the full beam, but it must never enlarge the glass pill.
+        let currentSurfaceHeight = isExpanded ? barHeight : collapsedSize.height
+        // Fill the usable inner bounds of the active glass surface without changing its geometry.
         voiceWaveformWidthConstraint.constant = max(36, currentSurfaceWidth - 12)
-        voiceWaveformHeightConstraint.constant = min(
-            30,
-            voiceWaveformWidthConstraint.constant * (30.0 / 96.0)
-        )
+        voiceWaveformHeightConstraint.constant = max(1, currentSurfaceHeight - 8)
         voiceSearchTap.isEnabled = isVoiceSearchActive
         segmentedControl.alpha = isVoiceSearchActive ? 0 : (isExpanded ? 1 : 0)
         collapsedIcon.alpha = isVoiceSearchActive ? 0 : (isExpanded ? 0 : 1)

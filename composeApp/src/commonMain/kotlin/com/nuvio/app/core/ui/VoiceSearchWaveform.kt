@@ -6,9 +6,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -23,7 +25,6 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.geometry.Offset
@@ -177,7 +178,7 @@ internal fun VoiceSearchWaveform(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(if (transcript.isBlank()) 30.dp else 42.dp)
+            .fillMaxHeight()
             .then(
                 if (onCancel != null) {
                     Modifier.clickable(
@@ -210,13 +211,9 @@ internal fun VoiceSearchWaveform(
                 )
             }
             Canvas(
-                Modifier.fillMaxWidth()
-                    .height(if (transcript.isBlank()) 30.dp else 20.dp)
-                    .graphicsLayer {
-                        // Keep the beam full-width in both navigation states; only its
-                        // vertical envelope and geometry density contract in compact mode.
-                        scaleY = presentation.scale
-                    },
+                Modifier.fillMaxWidth().then(
+                    if (transcript.isBlank()) Modifier.fillMaxHeight() else Modifier.weight(1f),
+                ),
             ) {
             val sampleCount = presentation.sampleCount
             val centerY = size.height * 0.5f

@@ -1,9 +1,8 @@
 package com.nuvio.app.features.voice
 
-import com.nuvio.app.features.downloads.DownloadsCodec
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadsRepository
-import com.nuvio.app.features.downloads.DownloadsStorage
+import com.nuvio.app.features.downloads.StoredDownloadsPayload
 import com.nuvio.app.features.downloads.OfflineMetadataRepository
 import com.nuvio.app.features.downloads.toMetaDetails
 import com.nuvio.app.features.home.HomeSnapshotStore
@@ -92,34 +91,34 @@ internal object LocalVoiceTitleIndex {
             ?: libraryPayload?.let(LibraryStoragePayloadCodec::contentRevision)
             ?: libraryPayload?.hashCode()?.toLong()
             ?: 0L
-        val downloadsRevision = DownloadsRepository.voiceSearchTitleMetadataRevision(profileIndex)
+        val downloadsSnapshot = DownloadsRepository.voiceSearchTitleMetadataSnapshot(profileIndex)
         val offlineMetadata = OfflineMetadataRepository.voiceSearchSnapshot()
         val revision = LocalVoiceTitleIndexRevision(
             profileIndex = profileIndex,
             profileIdentity = profileIdentity,
             homeSnapshotRevision = homeRevision,
             libraryContentRevision = libraryRevision,
-            downloadMetadataRevision = downloadsRevision,
+            downloadMetadataRevision = downloadsSnapshot.revision,
             offlineMetadataRevision = offlineMetadata.revision,
         )
 
         return cache.getOrBuild(revision) {
             buildCandidates(
-                profileIndex = profileIndex,
                 profileKey = profileKey,
                 librarySnapshot = librarySnapshot,
                 libraryPayload = libraryPayload,
                 offlineMetadata = offlineMetadata.items,
+                downloadsPayload = downloadsSnapshot.payload,
             )
         }
     }
 
     private fun buildCandidates(
-        profileIndex: Int,
         profileKey: String?,
         librarySnapshot: LibraryLocalSnapshot?,
         libraryPayload: String?,
         offlineMetadata: List<com.nuvio.app.features.downloads.StoredOfflineMeta>,
+        downloadsPayload: StoredDownloadsPayload,
     ): List<LocalTitleCandidate> {
         val candidates = linkedMapOf<String, LocalTitleCandidate>()
 
@@ -181,9 +180,8 @@ internal object LocalVoiceTitleIndex {
             )
         }
 
-        val downloadsPayload = DownloadsStorage.loadPayload(profileIndex).orEmpty()
-        if (downloadsPayload.isNotBlank()) {
-            val decoded = DownloadsCodec.decodePayload(downloadsPayload)
+        if (downloadsPayload.items.isNotEmpty() || downloadsPayload.showMetadata.isNotEmpty()) {
+            val decoded = downloadsPayload
             // Group once instead of rescanning the complete downloads list for every show.
             val itemsByShowId = decoded.items.groupBy(DownloadItem::parentMetaId)
             decoded.showMetadata.values.forEach { stored ->

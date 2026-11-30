@@ -76,6 +76,7 @@ private enum class VoiceSearchChoiceFilter {
 internal fun VoiceSearchChoiceDialog(
     choices: List<VoiceSearchCandidate>,
     transcript: String,
+    isSearchingLocalCatalogue: Boolean,
     isSearchingConnectedSources: Boolean,
     onSelect: (VoiceSearchCandidate) -> Unit,
     onDismiss: () -> Unit,
@@ -190,7 +191,7 @@ internal fun VoiceSearchChoiceDialog(
                     }
                 }
 
-                if (isSearchingConnectedSources) {
+                if (isSearchingLocalCatalogue || isSearchingConnectedSources) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -204,7 +205,13 @@ internal fun VoiceSearchChoiceDialog(
                             strokeWidth = 1.8.dp,
                         )
                         Text(
-                            text = stringResource(Res.string.voice_search_results_loading),
+                            text = stringResource(
+                                if (isSearchingLocalCatalogue) {
+                                    Res.string.voice_search_local_search_prompt
+                                } else {
+                                    Res.string.voice_search_results_loading
+                                },
+                            ),
                             color = secondary,
                             style = MaterialTheme.typography.labelMedium,
                         )
@@ -236,7 +243,8 @@ internal fun VoiceSearchChoiceDialog(
                             }
                         }
                     }
-                    isSearchingConnectedSources && filteredChoices.isEmpty() -> {
+                    (isSearchingLocalCatalogue || isSearchingConnectedSources) &&
+                        filteredChoices.isEmpty() -> {
                         LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()

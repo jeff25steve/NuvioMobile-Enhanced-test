@@ -180,6 +180,7 @@ internal fun MainTabsDestination(
         VoiceSearchChoiceDialog(
             choices = voiceSearchUiState.choices,
             transcript = voiceSearchUiState.transcript,
+            isSearchingLocalCatalogue = voiceSearchUiState.isSearchingLocalCatalogue,
             isSearchingConnectedSources = voiceSearchUiState.isSearchingConnectedSources,
             onSelect = VoiceSearchCoordinator::selectCandidate,
             onDismiss = VoiceSearchCoordinator::cancel,
