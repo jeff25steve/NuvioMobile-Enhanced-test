@@ -324,6 +324,22 @@ object VoiceSearchCoordinator {
         }
     }
 
+    fun receivePlatformTranscriptAlternatives(
+        sessionId: Long,
+        spokenTitles: List<String>,
+        confidenceScores: List<Float>,
+    ) {
+        if (!isCurrent(sessionId)) return
+        receivePlatformTranscriptQualities(
+            sessionId,
+            VoiceSearchTranscriptQuality(
+                alternatives = spokenTitles.mapIndexed { index, text ->
+                    VoiceSearchTranscriptAlternative(text, confidenceScores.getOrNull(index))
+                },
+            ),
+        )
+    }
+
     fun receivePlatformTranscriptQuality(
         sessionId: Long,
         quality: VoiceSearchTranscriptQuality,
