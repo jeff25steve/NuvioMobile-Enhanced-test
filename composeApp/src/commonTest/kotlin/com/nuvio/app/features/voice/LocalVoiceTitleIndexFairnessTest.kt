@@ -22,6 +22,27 @@ class LocalVoiceTitleIndexFairnessTest {
         )
     }
 
+
+    @Test
+    fun identicalIdsFromDifferentMetadataProvidersRemainDistinctInTheLocalIndex() {
+        val first = LocalTitleCandidate(
+            id = "shared-id",
+            type = "movie",
+            title = "The Matrix",
+            preferredMetaProviderKey = "provider-a",
+        )
+        val second = LocalTitleCandidate(
+            id = "shared-id",
+            type = "movie",
+            title = "The Matrix Reloaded",
+            preferredMetaProviderKey = "provider-b",
+        )
+
+        val selected = selectFairVoiceSearchCandidates(sources = listOf(listOf(first), listOf(second)))
+
+        assertEquals(listOf("provider-a", "provider-b"), selected.map { it.preferredMetaProviderKey })
+    }
+
     @Test
     fun duplicateMediaAcrossSourcesIsKeptOnceAndArtworkIsEnriched() {
         val selected = selectFairVoiceSearchCandidates(
