@@ -53,6 +53,21 @@ class ConnectedVoiceSearchFallbackTest {
     }
 
     @Test
+    fun duplicateCandidateKeepsAvailableArtworkWhenLocalCopyHasNone() {
+        val local = candidate("1", "movie", "Dune", "On this device").copy(score = 1_000)
+        val connected = candidate("1", "movie", "Dune", "Cinemeta").copy(
+            score = 950,
+            artworkUrl = "https://image.test/dune-landscape.jpg",
+        )
+
+        val merged = rankVoiceSearchCandidates(listOf(listOf(local), listOf(connected)))
+
+        assertEquals(1, merged.size)
+        assertEquals("https://image.test/dune-landscape.jpg", merged.single().artworkUrl)
+        assertEquals("On this device", merged.single().sourceLabel)
+    }
+
+    @Test
     fun mergedResultsAreCappedAcrossAllSources() {
         val firstSource = (1..40).map { candidate("$it", "movie", "Movie $it", "Source A") }
         val secondSource = (41..80).map { candidate("$it", "series", "Series $it", "Source B") }
