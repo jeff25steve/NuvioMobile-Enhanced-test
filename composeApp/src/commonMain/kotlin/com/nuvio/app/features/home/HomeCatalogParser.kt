@@ -64,6 +64,7 @@ internal object HomeCatalogParser {
                     landscapePoster = landscapePoster,
                     runtime = meta.string("runtime")?.trim()?.takeIf { it.isNotBlank() },
                     status = meta.string("status")?.trim()?.takeIf { it.isNotBlank() },
+                    alternateTitles = parseAlternateTitles(meta),
                 )
                 if (seenKeys.add(item.stableKey())) {
                     add(item)
@@ -74,6 +75,21 @@ internal object HomeCatalogParser {
             items = parsedItems,
             rawItemCount = metas.size,
         )
+    }
+
+    private fun parseAlternateTitles(meta: JsonObject): List<String> {
+        val aliases = buildList {
+            listOf("aliases", "alternateTitles", "alternativeTitles", "aka").forEach { key ->
+                meta.array(key).mapNotNull { value ->
+                    value.jsonPrimitive.contentOrNull?.trim()?.takeIf(String::isNotBlank)
+                }.forEach(::add)
+                meta.string(key)?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+            }
+            listOf("originalTitle", "originalName", "original_title", "original_name").forEach { key ->
+                meta.string(key)?.trim()?.takeIf(String::isNotBlank)?.let(::add)
+            }
+        }
+        return aliases.distinctBy { it.lowercase() }
     }
 
     private fun JsonObject.string(name: String): String? =
