@@ -66,6 +66,9 @@ enum class VoiceSearchStartBlockReason {
 internal fun voiceSearchAcceptsAudioLevel(phase: VoiceSearchPhase): Boolean =
     phase == VoiceSearchPhase.Listening
 
+internal fun voiceSearchAcceptsPartialTranscript(phase: VoiceSearchPhase): Boolean =
+    phase == VoiceSearchPhase.Listening
+
 internal fun voiceSearchStartBlockReason(
     settings: VoiceSearchSettingsState,
 ): VoiceSearchStartBlockReason? = when {
@@ -80,6 +83,7 @@ data class VoiceSearchCandidate(
     val title: String,
     val sourceLabel: String,
     val score: Int,
+    val artworkUrl: String? = null,
 ) {
     val identity: String get() = "${mediaType.lowercase()}:$mediaId"
 }
@@ -88,6 +92,8 @@ data class VoiceSearchUiState(
     val phase: VoiceSearchPhase = VoiceSearchPhase.Idle,
     val statusMessage: VoiceSearchStatusMessage? = null,
     val choices: List<VoiceSearchCandidate> = emptyList(),
+    val transcript: String = "",
+    val isSearchingConnectedSources: Boolean = false,
 ) {
     val isListening: Boolean get() = phase == VoiceSearchPhase.Listening
 
