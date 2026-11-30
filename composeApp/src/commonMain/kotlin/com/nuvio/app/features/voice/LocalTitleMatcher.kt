@@ -152,7 +152,7 @@ internal object LocalTitleMatcher {
             return LocalTitleMatch.NoMatch
         }
 
-        val queryWords = queries.map(::words)
+        val queryWords = queries.map(::orderedWords)
         val scored = candidates.asSequence()
             .filter { candidate ->
                 when (candidate.normalizedMediaType) {
@@ -167,7 +167,7 @@ internal object LocalTitleMatcher {
                 val bestScore = variants
                     .map { variant ->
                         val normalized = normalizeForSearch(variant)
-                        val variantWords = words(normalized)
+                        val variantWords = orderedWords(normalized)
                         if (normalized.isBlank()) {
                             Int.MIN_VALUE
                         } else {
@@ -245,12 +245,12 @@ internal object LocalTitleMatcher {
      * words or promote a single generic article to a title.
      */
     private fun scoreContainedTitleWords(
-        queryWords: Set<String>,
-        titleWords: Set<String>,
+        queryWords: List<String>,
+        titleWords: List<String>,
     ): Int? {
         if (queryWords.size < 1 || titleWords.size < 2) return null
         if (queryWords.any { it.length < 4 }) return null
-        if (!titleWords.containsAll(queryWords)) return null
+        if (!isOrderedSubsequence(queryWords, titleWords)) return null
         return when {
             queryWords.size == titleWords.size -> 940
             queryWords.size >= 2 -> 870
@@ -258,7 +258,7 @@ internal object LocalTitleMatcher {
         }
     }
 
-    private fun score(query: String, queryWords: Set<String>, title: String, titleWords: Set<String>): Int? {
+    private fun score(query: String, queryWords: List<String>, title: String, titleWords: List<String>): Int? {
         if (query == title) return 1_000
 
         if (queryWords == titleWords) return 975
@@ -275,6 +275,22 @@ internal object LocalTitleMatcher {
         val distance = levenshteinWithinDistance(query, title, maximumDistance) ?: return null
         val similarity = (longest - distance).toDouble() / longest.toDouble()
         return (similarity * 1_000).toInt()
+    }
+
+    private fun orderedWords(normalizedValue: String): List<String> =
+        if (normalizedValue.isBlank()) emptyList() else normalizedValue.split(' ')
+
+    /** Returns true only when every spoken token occurs in the title in the same order. */
+    private fun isOrderedSubsequence(queryWords: List<String>, titleWords: List<String>): Boolean {
+        if (queryWords.isEmpty()) return false
+        var queryIndex = 0
+        for (titleWord in titleWords) {
+            if (titleWord == queryWords[queryIndex]) {
+                queryIndex++
+                if (queryIndex == queryWords.size) return true
+            }
+        }
+        return false
     }
 
     private fun levenshteinWithinDistance(
