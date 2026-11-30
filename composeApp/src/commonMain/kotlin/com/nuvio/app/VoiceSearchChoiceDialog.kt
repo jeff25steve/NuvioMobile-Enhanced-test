@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -213,7 +214,7 @@ internal fun VoiceSearchChoiceDialog(
                     Spacer(Modifier.size(8.dp))
                 }
 
-                HorizontalDivider(color = primary.copy(alpha = 0.10f))
+                HorizontalHorizontalDivider(color = primary.copy(alpha = 0.10f))
 
                 when {
                     filteredChoices.isNotEmpty() -> {
