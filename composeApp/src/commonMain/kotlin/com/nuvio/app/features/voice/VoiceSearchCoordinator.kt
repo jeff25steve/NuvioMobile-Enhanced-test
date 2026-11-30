@@ -4,11 +4,13 @@ import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
 import com.nuvio.app.features.settings.VoiceSearchSettingsState
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -180,7 +182,7 @@ object VoiceSearchCoordinator {
     val results: Flow<VoiceSearchNavigationTarget> = resultChannel.receiveAsFlow()
 
     private var searchJob: Job? = null
-    private var indexWarmupJob: Job? = null
+    private var indexWarmupJob: Deferred<List<LocalTitleCandidate>>? = null
 
     fun start() {
         VoiceSearchSettingsRepository.ensureLoaded()
@@ -211,11 +213,11 @@ object VoiceSearchCoordinator {
 
         val sessionId = sessions.begin(profileId)
         indexWarmupJob?.cancel()
-        indexWarmupJob = scope.launch(Dispatchers.Default) {
+        indexWarmupJob = scope.async(Dispatchers.Default) {
             // Read the already-persisted profile-local metadata while the recogniser starts.
             // The final transcript then reuses this revisioned cache instead of waiting for disk
             // reads and JSON decoding after the user has finished speaking.
-            if (isCurrent(sessionId)) LocalVoiceTitleIndex.readCandidates()
+            if (isCurrent(sessionId)) LocalVoiceTitleIndex.readCandidates() else emptyList()
         }
         _audioLevel.value = 0f
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.RequestingPermission)
@@ -289,13 +291,16 @@ object VoiceSearchCoordinator {
 
                 // Join the warm-up if the user speaks before it completes. This prevents
                 // duplicate disk reads and makes the result path deterministic.
-                indexWarmupJob?.join()
+                val warmedCandidates = indexWarmupJob?.await()
                 if (!isCurrent(sessionId)) return@launch
                 indexWarmupJob = null
+                val candidates = warmedCandidates ?: withContext(Dispatchers.Default) {
+                    LocalVoiceTitleIndex.readCandidates()
+                }
                 val match = withContext(Dispatchers.Default) {
                     LocalTitleMatcher.match(
                         spokenTitle = transcript,
-                        candidates = LocalVoiceTitleIndex.readCandidates(),
+                        candidates = candidates,
                         includeMovies = settings.moviesEnabled,
                         includeTvShows = settings.tvShowsEnabled,
                     )
