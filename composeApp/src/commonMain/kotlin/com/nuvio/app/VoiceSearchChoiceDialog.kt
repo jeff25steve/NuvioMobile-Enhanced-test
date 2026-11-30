@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.weight
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -40,8 +39,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -65,6 +62,8 @@ import nuvio.composeapp.generated.resources.voice_search_no_filtered_results
 import nuvio.composeapp.generated.resources.voice_search_results_loading
 import nuvio.composeapp.generated.resources.voice_search_results_subtitle
 import nuvio.composeapp.generated.resources.voice_search_choose_title
+import nuvio.composeapp.generated.resources.voice_search_media_movie
+import nuvio.composeapp.generated.resources.voice_search_media_tv_show
 import org.jetbrains.compose.resources.stringResource
 
 private enum class VoiceSearchChoiceFilter {
@@ -291,9 +290,9 @@ private fun VoiceSearchChoiceRow(
 ) {
     val isMovie = candidate.mediaType.equals("movie", ignoreCase = true)
     val mediaType = if (isMovie) {
-        stringResource(Res.string.voice_search_filter_movies).removeSuffix("s")
+        stringResource(Res.string.voice_search_media_movie)
     } else {
-        stringResource(Res.string.voice_search_filter_tv)
+        stringResource(Res.string.voice_search_media_tv_show)
     }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.onSurface
