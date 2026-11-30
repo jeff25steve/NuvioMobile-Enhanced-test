@@ -2,9 +2,9 @@ package com.nuvio.app
 
 import androidx.compose.runtime.collectAsState
 import com.nuvio.app.core.ui.NativeTabBridge
-import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.voice.VoiceSearchNavigationTarget
 import com.nuvio.app.features.voice.VoiceSearchCoordinator
+import com.nuvio.app.features.voice.PlatformVoiceSearch
 import com.nuvio.app.features.voice.VoiceSearchStatusMessage
 import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
 import androidx.compose.foundation.layout.Box
@@ -25,7 +25,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.mutableStateOf
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -180,8 +182,29 @@ internal fun MainTabsDestination(
         VoiceSearchStatusMessage.Unknown -> stringResource(Res.string.voice_search_error_unknown)
         null -> null
     }
-    LaunchedEffect(voiceSearchStatusText) {
-        voiceSearchStatusText?.let { message -> NuvioToastController.show(message) }
+    var voiceSearchFeedback by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(voiceSearchStatusText, useNativeNavigation, useNativeTabBar) {
+        val message = voiceSearchStatusText
+        val nativeNavigationOwnsFeedback = useNativeNavigation && useNativeTabBar
+        if (nativeNavigationOwnsFeedback) {
+            voiceSearchFeedback = null
+            PlatformVoiceSearch.showFeedback(message.orEmpty())
+            if (message != null) {
+                delay(3_800)
+                PlatformVoiceSearch.showFeedback("")
+            }
+        } else {
+            PlatformVoiceSearch.showFeedback("")
+            if (message == null) {
+                voiceSearchFeedback = null
+            } else {
+                voiceSearchFeedback = message
+                delay(3_800)
+                if (voiceSearchFeedback == message) {
+                    voiceSearchFeedback = null
+                }
+            }
+        }
     }
     if (voiceSearchUiState.phase == com.nuvio.app.features.voice.VoiceSearchPhase.ShowingChoices) {
         VoiceSearchChoiceDialog(
@@ -334,11 +357,11 @@ internal fun MainTabsDestination(
                         inlineLabels = isTabletLayout,
                         glassStyle = navBarGlass,
                         defaultIconColorOverride = navBarDefaultIconColorOverride,
-                        voiceSearchActive = voiceSearchUiState.isSurfaceActive,
+                        voiceSearchActive = voiceSearchUiState.isSurfaceActive || voiceSearchFeedback != null,
                         voiceSearchLevel = voiceSearchLevel,
                         onVoiceSearchCancel = VoiceSearchCoordinator::cancel,
-                        voiceSearchAccessibilityDescription = voiceSearchAccessibilityDescription,
-                        voiceSearchTranscript = voiceSearchDisplayText,
+                        voiceSearchAccessibilityDescription = voiceSearchFeedback ?: voiceSearchAccessibilityDescription,
+                        voiceSearchTranscript = voiceSearchFeedback ?: voiceSearchDisplayText,
                     )
                 }
             }

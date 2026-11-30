@@ -58,7 +58,7 @@ internal fun voiceSearchWaveformPresentation(
     )
 }
 
-/** Matches the native iOS exponential amplitude follower (50 ms attack, 185 ms release). */
+/** Shared exponential audio follower: responsive attack and a longer release to bridge short pauses. */
 internal fun smoothVoiceSearchAudioLevel(
     currentLevel: Float,
     targetLevel: Float,
@@ -66,7 +66,7 @@ internal fun smoothVoiceSearchAudioLevel(
 ): Float {
     val current = currentLevel.coerceIn(0f, 1f)
     val target = targetLevel.coerceIn(0f, 1f)
-    val timeConstant = if (target > current) 0.050f else 0.185f
+    val timeConstant = if (target > current) 0.060f else 0.320f
     // Do not impose a minimum frame delta: displays above 120 Hz must not accelerate the follower.
     val delta = if (deltaSeconds.isFinite()) deltaSeconds.coerceIn(0f, 1f / 15f) else 0f
     val blend = 1f - exp(-delta / timeConstant)
@@ -259,6 +259,12 @@ private fun ribbonHalfWidth(
 /** Perceptual gain shared by the point and sampled geometry paths. */
 internal fun voiceSearchRibbonStrength(inputLevel: Float): Float =
     inputLevel.coerceIn(0f, 1f).pow(0.58f)
+
+/** Keeps the beam visibly alive at silence and maps microphone energy into the remaining range. */
+internal fun voiceSearchAmbientStrength(inputLevel: Float): Float {
+    val safeLevel = if (inputLevel.isFinite()) inputLevel.coerceIn(0f, 1f) else 0f
+    return 0.16f + voiceSearchRibbonStrength(safeLevel) * 0.84f
+}
 
 /** Fills caller-owned buffers without short-lived geometry objects per sample. */
 internal fun fillVoiceSearchRibbonSamples(

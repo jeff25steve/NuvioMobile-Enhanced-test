@@ -1,6 +1,7 @@
 import SwiftUI
 import Combine
 import UIKit
+import MetalKit
 import QuartzCore
 import ComposeApp
 
@@ -100,7 +101,7 @@ struct NuvioSegmentedTabBar: UIViewRepresentable {
  
 @available(iOS 26.0, *)
 final class NuvioVoiceSearchWaveformView: UIView {
-    private static let strandCount = 4
+    private static let strandCount = 6
     private static let minimumSampleCount = 32
     private static let maximumSampleCount = voiceSearchWaveformMaximumSampleCount
     private static let particleCount = 137
@@ -110,12 +111,14 @@ final class NuvioVoiceSearchWaveformView: UIView {
         UIColor(red: 0.30, green: 0.72, blue: 1.00, alpha: 1),
         UIColor(red: 101.0 / 255.0, green: 223.0 / 255.0, blue: 1.00, alpha: 1),
         UIColor(red: 154.0 / 255.0, green: 137.0 / 255.0, blue: 1.00, alpha: 1),
-        UIColor(red: 240.0 / 255.0, green: 160.0 / 255.0, blue: 220.0 / 255.0, alpha: 1)
+        UIColor(red: 240.0 / 255.0, green: 160.0 / 255.0, blue: 220.0 / 255.0, alpha: 1),
+        UIColor(red: 1.00, green: 198.0 / 255.0, blue: 108.0 / 255.0, alpha: 1),
+        UIColor(red: 117.0 / 255.0, green: 240.0 / 255.0, blue: 196.0 / 255.0, alpha: 1)
     ]
     private static let particleXPositions: [CGFloat] = (0..<137).map {
         (CGFloat(($0 * 17) % 137) + 0.5) / 137
     }
-    private static let particleStrands: [Int] = (0..<137).map { $0 % 4 }
+    private static let particleStrands: [Int] = (0..<137).map { $0 % Self.strandCount }
     private static let particleRows: [CGFloat] = (0..<137).map {
         CGFloat(($0 % 7) - 3)
     }
@@ -132,41 +135,45 @@ final class NuvioVoiceSearchWaveformView: UIView {
     private var animationPhase: CGFloat = 0
     private var lastFrameTimestamp: CFTimeInterval = 0
     private var displayLink: CADisplayLink?
+    private var metalSurface: MTKView?
+    private var metalRenderer: NuvioVoiceSearchMetalRenderer?
+    private let statusLabel = UILabel()
 
     // Reusable paths are split into eight local depth layers per strand.
-    private let depthSurfaces = (0..<32).map { _ in UIBezierPath() }
-    private let depthUpperEdges = (0..<32).map { _ in UIBezierPath() }
-    private let depthLowerEdges = (0..<32).map { _ in UIBezierPath() }
-    private let depthCenterLines = (0..<32).map { _ in UIBezierPath() }
+    private let depthSurfaces = (0..<(Self.strandCount * Self.depthBucketCount)).map { _ in UIBezierPath() }
+    private let depthUpperEdges = (0..<(Self.strandCount * Self.depthBucketCount)).map { _ in UIBezierPath() }
+    private let depthLowerEdges = (0..<(Self.strandCount * Self.depthBucketCount)).map { _ in UIBezierPath() }
     private var ribbonCenters = Array(
         repeating: [CGFloat](repeating: 0, count: voiceSearchWaveformMaximumSampleCount + 1),
-        count: 4
+        count: Self.strandCount
     )
     private var ribbonProjectedCenters = Array(
         repeating: [CGFloat](repeating: 0, count: voiceSearchWaveformMaximumSampleCount + 1),
-        count: 4
+        count: Self.strandCount
     )
     private var ribbonHalfWidths = Array(
         repeating: [CGFloat](repeating: 0, count: voiceSearchWaveformMaximumSampleCount + 1),
-        count: 4
+        count: Self.strandCount
     )
     private var ribbonUpperPoints = Array(
         repeating: [CGPoint](repeating: .zero, count: voiceSearchWaveformMaximumSampleCount + 1),
-        count: 4
+        count: Self.strandCount
     )
     private var ribbonLowerPoints = Array(
         repeating: [CGPoint](repeating: .zero, count: voiceSearchWaveformMaximumSampleCount + 1),
-        count: 4
+        count: Self.strandCount
     )
     private var ribbonEnvelopeSamples = [CGFloat](repeating: 0, count: voiceSearchWaveformMaximumSampleCount + 1)
     private var ribbonGradients: [CGGradient] = []
     private var glassGlowGradients: [CGGradient] = []
+    private var fusedCoreGradient: CGGradient?
     private var particlePalette: [UIColor] = []
 
     var waveformTintColor: UIColor = .label {
         didSet {
             if !oldValue.isEqual(waveformTintColor) {
                 rebuildRibbonGradients()
+                metalRenderer?.setTintColor(waveformTintColor)
                 setNeedsDisplay()
             }
         }
@@ -175,8 +182,10 @@ final class NuvioVoiceSearchWaveformView: UIView {
     var audioLevel: CGFloat = 0 {
         didSet {
             targetAudioLevel = min(1, max(0, audioLevel))
-            if displayLink == nil {
+            metalRenderer?.setAudioLevel(targetAudioLevel)
+            if displayLink == nil || UIAccessibility.isReduceMotionEnabled {
                 displayedAudioLevel = targetAudioLevel
+                metalSurface?.setNeedsDisplay()
                 setNeedsDisplay()
             }
         }
@@ -192,19 +201,77 @@ final class NuvioVoiceSearchWaveformView: UIView {
         depthSurfaces.forEach { $0.lineJoinStyle = .round }
         depthUpperEdges.forEach { $0.lineCapStyle = .round }
         depthLowerEdges.forEach { $0.lineCapStyle = .round }
-        depthCenterLines.forEach { $0.lineCapStyle = .round }
         rebuildRibbonGradients()
+        statusLabel.font = .systemFont(ofSize: 10, weight: .semibold)
+        statusLabel.textAlignment = .center
+        statusLabel.textColor = .white
+        statusLabel.numberOfLines = 1
+        statusLabel.lineBreakMode = .byTruncatingTail
+        statusLabel.layer.shadowColor = UIColor.black.cgColor
+        statusLabel.layer.shadowOpacity = 0.72
+        statusLabel.layer.shadowRadius = 2
+        statusLabel.layer.shadowOffset = .zero
+        statusLabel.isHidden = true
+        addSubview(statusLabel)
+        statusLabel.translatesAutoresizingMaskIntoConstraints = false
+        NSLayoutConstraint.activate([
+            statusLabel.leadingAnchor.constraint(greaterThanOrEqualTo: leadingAnchor, constant: 8),
+            statusLabel.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -8),
+            statusLabel.centerXAnchor.constraint(equalTo: centerXAnchor),
+            statusLabel.topAnchor.constraint(equalTo: topAnchor, constant: 1),
+            statusLabel.heightAnchor.constraint(equalToConstant: 13)
+        ])
         NotificationCenter.default.addObserver(
             self,
             selector: #selector(reduceMotionPreferenceDidChange),
             name: UIAccessibility.reduceMotionStatusDidChangeNotification,
             object: nil
         )
+        installMetalRendererIfAvailable()
     }
 
     deinit {
         displayLink?.invalidate()
+        metalSurface?.delegate = nil
         NotificationCenter.default.removeObserver(self)
+    }
+
+    private func installMetalRendererIfAvailable() {
+        guard let device = MTLCreateSystemDefaultDevice(),
+              let renderer = NuvioVoiceSearchMetalRenderer(
+                device: device,
+                pixelFormat: .bgra8Unorm
+              ) else {
+            return
+        }
+
+        let surface = MTKView(frame: .zero, device: device)
+        surface.translatesAutoresizingMaskIntoConstraints = false
+        surface.isOpaque = false
+        surface.backgroundColor = .clear
+        surface.layer.isOpaque = false
+        surface.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+        surface.colorPixelFormat = .bgra8Unorm
+        surface.depthStencilPixelFormat = .invalid
+        surface.framebufferOnly = true
+        surface.enableSetNeedsDisplay = true
+        surface.isPaused = true
+        surface.preferredFramesPerSecond = 60
+        surface.delegate = renderer
+
+        renderer.setTintColor(waveformTintColor)
+        renderer.setAudioLevel(targetAudioLevel)
+        renderer.setReduceMotionEnabled(UIAccessibility.isReduceMotionEnabled)
+
+        insertSubview(surface, belowSubview: statusLabel)
+        NSLayoutConstraint.activate([
+            surface.leadingAnchor.constraint(equalTo: leadingAnchor),
+            surface.trailingAnchor.constraint(equalTo: trailingAnchor),
+            surface.topAnchor.constraint(equalTo: topAnchor),
+            surface.bottomAnchor.constraint(equalTo: bottomAnchor)
+        ])
+        metalRenderer = renderer
+        metalSurface = surface
     }
 
     override func didMoveToWindow() {
@@ -215,11 +282,20 @@ final class NuvioVoiceSearchWaveformView: UIView {
     override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
         super.traitCollectionDidChange(previousTraitCollection)
         rebuildRibbonGradients()
+        metalRenderer?.setTintColor(waveformTintColor)
         setNeedsDisplay()
     }
 
     required init?(coder: NSCoder) {
         fatalError("init(coder:) has not been implemented")
+    }
+
+    func setFeedback(_ message: String) {
+        statusLabel.text = message
+        statusLabel.isHidden = message.isEmpty
+        if !message.isEmpty {
+            UIAccessibility.post(notification: .announcement, argument: message)
+        }
     }
 
     func setExpanded(_ expanded: Bool) {
@@ -237,6 +313,8 @@ final class NuvioVoiceSearchWaveformView: UIView {
             targetAudioLevel = 0
             displayedAudioLevel = 0
             animationPhase = 0
+            metalRenderer?.setAudioLevel(0)
+            metalRenderer?.resetAnimation()
         }
         updateAnimationState()
     }
@@ -247,8 +325,9 @@ final class NuvioVoiceSearchWaveformView: UIView {
     }
 
     private func updatePreferredFrameRate() {
-        guard let displayLink else { return }
         let preferredRate = isExpanded ? 60 : 30
+        metalSurface?.preferredFramesPerSecond = preferredRate
+        guard let displayLink else { return }
         // Best-effort preference: Core Animation may choose a lower rate for device/power state.
         displayLink.preferredFrameRateRange = CAFrameRateRange(
             minimum: 30,
@@ -258,6 +337,22 @@ final class NuvioVoiceSearchWaveformView: UIView {
     }
 
     private func updateAnimationState() {
+        if let metalSurface {
+            let shouldAnimate = isVoiceSearchActive && window != nil &&
+                !UIAccessibility.isReduceMotionEnabled
+            metalRenderer?.setReduceMotionEnabled(UIAccessibility.isReduceMotionEnabled)
+            metalSurface.preferredFramesPerSecond = isExpanded ? 60 : 30
+            metalSurface.enableSetNeedsDisplay = !shouldAnimate
+            metalSurface.isPaused = !shouldAnimate
+            if !shouldAnimate {
+                metalSurface.setNeedsDisplay()
+            }
+            displayLink?.invalidate()
+            displayLink = nil
+            lastFrameTimestamp = 0
+            return
+        }
+
         guard isVoiceSearchActive, window != nil, !UIAccessibility.isReduceMotionEnabled else {
             displayLink?.invalidate()
             displayLink = nil
@@ -292,8 +387,8 @@ final class NuvioVoiceSearchWaveformView: UIView {
         )
         lastFrameTimestamp = link.timestamp
 
-        // Fast attack and slower release keep speech readable without amplifying silence.
-        let timeConstant: CGFloat = targetAudioLevel > displayedAudioLevel ? 0.050 : 0.185
+        // A responsive rise plus slower decay bridges short pauses between spoken words.
+        let timeConstant: CGFloat = targetAudioLevel > displayedAudioLevel ? 0.060 : 0.320
         let blend = 1 - exp(-delta / timeConstant)
         displayedAudioLevel += (targetAudioLevel - displayedAudioLevel) * blend
         animationPhase = (animationPhase + delta * (2 * .pi / 4.8)).truncatingRemainder(dividingBy: 2 * .pi)
@@ -304,6 +399,16 @@ final class NuvioVoiceSearchWaveformView: UIView {
         let colors = [waveformTintColor] + Array(Self.strandPalette.dropFirst())
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         particlePalette = colors + [UIColor(red: 1.00, green: 198.0 / 255.0, blue: 108.0 / 255.0, alpha: 1)]
+        fusedCoreGradient = CGGradient(
+            colorsSpace: colorSpace,
+            colors: [
+                UIColor.white.withAlphaComponent(0.92).cgColor,
+                waveformTintColor.withAlphaComponent(0.54).cgColor,
+                UIColor(red: 0.36, green: 0.48, blue: 1.0, alpha: 0.16).cgColor,
+                UIColor.clear.cgColor
+            ] as CFArray,
+            locations: [0, 0.22, 0.58, 1]
+        )
         ribbonGradients = colors.compactMap { tint in
             let gradientColors = [
                 UIColor.white.withAlphaComponent(0.48).cgColor,
@@ -381,7 +486,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
         )
 
         let amplitude = 0.030 + strength * 0.235
-        let layerOffset = (index - 1.5) * 0.032 * strength
+        let layerOffset = (index - 2.5) * 0.026 * strength
         let centerY = 0.5 +
             (carrier + detail) * amplitude * envelope * fold +
             layerOffset * envelope
@@ -401,11 +506,12 @@ final class NuvioVoiceSearchWaveformView: UIView {
     }
 
     override func draw(_ rect: CGRect) {
-        guard bounds.width > 0, bounds.height > 0,
+        guard metalSurface == nil,
+              bounds.width > 0, bounds.height > 0,
               let context = UIGraphicsGetCurrentContext() else { return }
 
         let rawLevel = UIAccessibility.isReduceMotionEnabled ? targetAudioLevel : displayedAudioLevel
-        let strength = pow(min(1, max(0, rawLevel)), 0.58)
+        let strength = 0.16 + pow(min(1, max(0, rawLevel)), 0.58) * 0.84
         let phase = UIAccessibility.isReduceMotionEnabled ? 0 : animationPhase
         let accent = waveformTintColor.resolvedColor(with: traitCollection)
         let size = bounds.size
@@ -432,7 +538,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
             depthSurfaces[pathIndex].removeAllPoints()
             depthUpperEdges[pathIndex].removeAllPoints()
             depthLowerEdges[pathIndex].removeAllPoints()
-            depthCenterLines[pathIndex].removeAllPoints()
         }
 
         for strand in 0..<Self.strandCount {
@@ -480,15 +585,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 let upperEnd = ribbonUpperPoints[strand][sample + 1]
                 let lowerStart = ribbonLowerPoints[strand][sample]
                 let lowerEnd = ribbonLowerPoints[strand][sample + 1]
-                let centerStart = CGPoint(
-                    x: CGFloat(sample) * sampleStep,
-                    y: ribbonCenters[strand][sample] * size.height
-                )
-                let centerEnd = CGPoint(
-                    x: CGFloat(sample + 1) * sampleStep,
-                    y: ribbonCenters[strand][sample + 1] * size.height
-                )
-
                 depthSurfaces[pathIndex].move(to: upperStart)
                 depthSurfaces[pathIndex].addLine(to: upperEnd)
                 depthSurfaces[pathIndex].addLine(to: lowerEnd)
@@ -499,8 +595,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 depthUpperEdges[pathIndex].addLine(to: upperEnd)
                 depthLowerEdges[pathIndex].move(to: lowerStart)
                 depthLowerEdges[pathIndex].addLine(to: lowerEnd)
-                depthCenterLines[pathIndex].move(to: centerStart)
-                depthCenterLines[pathIndex].addLine(to: centerEnd)
             }
         }
 
@@ -531,62 +625,23 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 context.restoreGState()
             }
 
-            let reflection = light * (0.34 + 0.66 * exp(-pow((progress - 0.5) / 0.37, 2)))
-            if reflection > 0.015 {
-                let halfSpan = size.width * 0.105
-                let startX = max(0, packetX - halfSpan)
-                let endX = min(size.width, packetX + halfSpan)
-                context.setShadow(
-                    offset: .zero,
-                    blur: max(0.7, size.height * 0.025),
-                    color: UIColor.systemBlue.withAlphaComponent(0.16).cgColor
-                )
-                context.setStrokeColor(UIColor(red: 0.45, green: 0.82, blue: 1, alpha: 0.16).cgColor)
-                context.setAlpha(reflection * 0.9)
-                context.setLineWidth(max(0.7, size.height * 0.055))
-                context.beginPath()
-                context.move(to: CGPoint(x: startX, y: size.height * 0.16))
-                context.addLine(to: CGPoint(x: endX, y: size.height * 0.16))
-                context.strokePath()
-                context.setShadow(offset: .zero, blur: 0, color: nil)
-                context.setStrokeColor(UIColor(red: 0.55, green: 0.61, blue: 1, alpha: 0.11).cgColor)
-                context.setAlpha(reflection * 0.68)
-                context.setLineWidth(max(0.6, size.height * 0.04))
-                context.beginPath()
-                context.move(to: CGPoint(x: startX, y: size.height * 0.84))
-                context.addLine(to: CGPoint(x: endX, y: size.height * 0.84))
-                context.strokePath()
-            }
         }
         context.restoreGState()
-        context.saveGState()
-        context.setBlendMode(.screen)
-        context.setLineCap(.round)
-        context.setShadow(
-            offset: .zero,
-            blur: (1.8 * geometryScale) / renderScale,
-            color: UIColor.systemBlue.withAlphaComponent(0.42).cgColor
-        )
-        context.setStrokeColor(UIColor(red: 52.0 / 255.0, green: 142.0 / 255.0, blue: 1, alpha: 0.11 + strength * 0.07).cgColor)
-        context.setLineWidth((6.2 * geometryScale) / renderScale)
-        context.beginPath()
-        context.move(to: CGPoint(x: 0, y: centerY))
-        context.addLine(to: CGPoint(x: bounds.width, y: centerY))
-        context.strokePath()
-        context.setShadow(offset: .zero, blur: 0, color: nil)
-        context.setStrokeColor(UIColor(red: 52.0 / 255.0, green: 142.0 / 255.0, blue: 1, alpha: 0.28 + strength * 0.18).cgColor)
-        context.setLineWidth((2.1 * geometryScale) / renderScale)
-        context.beginPath()
-        context.move(to: CGPoint(x: 0, y: centerY))
-        context.addLine(to: CGPoint(x: bounds.width, y: centerY))
-        context.strokePath()
-        context.setStrokeColor(UIColor.white.withAlphaComponent(0.24 + strength * 0.22).cgColor)
-        context.setLineWidth((0.62 * geometryScale) / renderScale)
-        context.beginPath()
-        context.move(to: CGPoint(x: bounds.width * 0.24, y: centerY))
-        context.addLine(to: CGPoint(x: bounds.width * 0.76, y: centerY))
-        context.strokePath()
-        context.restoreGState()
+        // Keep a fused point of light while preserving an uninterrupted ambient field.
+        if let fusedCoreGradient {
+            context.saveGState()
+            context.setBlendMode(.screen)
+            let coreRadius = size.height * (0.19 + strength * 0.12)
+            context.drawRadialGradient(
+                fusedCoreGradient,
+                startCenter: CGPoint(x: size.width * 0.5, y: centerY),
+                startRadius: 0,
+                endCenter: CGPoint(x: size.width * 0.5, y: centerY),
+                endRadius: coreRadius * 2.25,
+                options: []
+            )
+            context.restoreGState()
+        }
 
         // Ordered local buckets allow depth relationships to change at individual crossings.
         for bucket in 0..<activeDepthBucketCount {
@@ -596,7 +651,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 let surface = depthSurfaces[pathIndex].cgPath
                 let upper = depthUpperEdges[pathIndex].cgPath
                 let lower = depthLowerEdges[pathIndex].cgPath
-                let center = depthCenterLines[pathIndex].cgPath
 
                 // Keep the soft bloom around the complete closed surface, then fill its face.
                 context.saveGState()
@@ -643,10 +697,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 context.addPath(upper)
                 context.strokePath()
                 context.setShadow(offset: .zero, blur: 0, color: nil)
-                context.setStrokeColor(tint.withAlphaComponent(0.30 + strength * 0.32).cgColor)
-                context.setLineWidth((0.58 * geometryScale) / renderScale)
-                context.addPath(center)
-                context.strokePath()
                 context.restoreGState()
             }
         }
@@ -686,16 +736,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
             ))
             context.setAlpha(1)
 
-            if particle % 13 == 0 && strength > 0.08 {
-                context.beginPath()
-                context.setStrokeColor(UIColor.white.cgColor)
-                context.setAlpha(alpha * 0.48)
-                context.setLineWidth((0.48 * geometryScale) / renderScale)
-                context.move(to: CGPoint(x: xRatio * size.width - radius * 1.8, y: y))
-                context.addLine(to: CGPoint(x: xRatio * size.width + radius * 1.8, y: y))
-                context.strokePath()
-                context.setAlpha(1)
-            }
         }
         context.restoreGState()
     }
@@ -719,6 +759,7 @@ final class NuvioSegmentedTabBarView: UIView {
     private let collapsedIcon = UIImageView()
     private let voiceWaveform = NuvioVoiceSearchWaveformView()
     private var isVoiceSearchActive = false
+    private var voiceSearchFeedbackMessage: String?
     private var isExpanded = true
     private var isCompact = false
     private var hasLaidOut = false
@@ -792,6 +833,23 @@ final class NuvioSegmentedTabBarView: UIView {
         collapsedTap.isEnabled = false
         collapsedLongPress.isEnabled = false
         voiceSearchTap.isEnabled = false
+        NotificationCenter.default.addObserver(
+            self,
+            selector: #selector(handleVoiceSearchFeedback(_:)),
+            name: NSNotification.Name("NuvioVoiceSearchFeedback"),
+            object: nil
+        )
+    }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+    }
+
+    @objc private func handleVoiceSearchFeedback(_ notification: Notification) {
+        guard let message = notification.userInfo?["message"] as? String else { return }
+        voiceSearchFeedbackMessage = message.isEmpty ? nil : message
+        voiceWaveform.setFeedback(message)
+        setVoiceSearch(active: isVoiceSearchActive, tint: voiceWaveform.waveformTintColor)
     }
 
     @available(*, unavailable)
@@ -826,28 +884,48 @@ final class NuvioSegmentedTabBarView: UIView {
             }
     }
 
+    private var isVoiceSearchVisible: Bool {
+        isVoiceSearchActive || voiceSearchFeedbackMessage != nil
+    }
+
     func setVoiceSearch(active: Bool, tint: UIColor) {
         voiceWaveform.waveformTintColor = tint
-        voiceWaveform.setAnimationActive(active)
-        guard active != isVoiceSearchActive else { return }
+        let wasVisible = isVoiceSearchVisible
         isVoiceSearchActive = active
-        if active {
-            triggerUpwardJellyBounce()
-            voiceWaveform.accessibilityLabel = "Voice search active. Say a movie or TV show title."
-            voiceWaveform.accessibilityCustomActions = [
-                UIAccessibilityCustomAction(
-                    name: "Cancel voice search",
-                    target: self,
-                    selector: #selector(cancelVoiceSearchFromAccessibility)
-                )
-            ]
-            UIAccessibility.post(notification: .announcement, argument: "Voice search active.")
+        let isVisible = isVoiceSearchVisible
+        voiceWaveform.setAnimationActive(isVisible)
+        if isVisible {
+            voiceWaveform.accessibilityLabel = voiceSearchFeedbackMessage ??
+                "Voice search active. Say a movie or TV show title."
+        }
+        guard isVisible != wasVisible else {
+            applyState()
+            return
+        }
+        if isVisible {
+            if active {
+                triggerUpwardJellyBounce()
+                UIAccessibility.post(notification: .announcement, argument: "Voice search active.")
+            }
+            voiceWaveform.accessibilityLabel = voiceSearchFeedbackMessage ??
+                "Voice search active. Say a movie or TV show title."
+            if active {
+                voiceWaveform.accessibilityCustomActions = [
+                    UIAccessibilityCustomAction(
+                        name: "Cancel voice search",
+                        target: self,
+                        selector: #selector(cancelVoiceSearchFromAccessibility)
+                    )
+                ]
+            } else {
+                voiceWaveform.accessibilityCustomActions = nil
+            }
         } else {
             voiceWaveform.accessibilityCustomActions = nil
         }
         guard hasLaidOut, window != nil else {
             applyState()
-            if !active {
+            if !isVisible {
                 UIAccessibility.post(notification: .layoutChanged, argument: segmentedControl)
             }
             return
@@ -857,7 +935,7 @@ final class NuvioSegmentedTabBarView: UIView {
                 self.applyState()
                 self.layoutIfNeeded()
             }
-            if !active {
+            if !isVisible {
                 UIAccessibility.post(notification: .layoutChanged, argument: segmentedControl)
             }
             return
@@ -871,7 +949,7 @@ final class NuvioSegmentedTabBarView: UIView {
                 self.layoutIfNeeded()
             },
             completion: { _ in
-                if !active {
+                if !isVisible {
                     UIAccessibility.post(notification: .layoutChanged, argument: self.segmentedControl)
                 }
             }
@@ -971,19 +1049,18 @@ final class NuvioSegmentedTabBarView: UIView {
         let currentSurfaceHeight = isExpanded ? barHeight : collapsedSize.height
         // Fill the usable inner bounds of the active glass surface without changing its geometry.
         voiceWaveformWidthConstraint.constant = max(36, currentSurfaceWidth - 12)
-        let waveformPresentationScale = min(1, currentSurfaceHeight / max(1, barHeight))
-        voiceWaveformHeightConstraint.constant = min(
-            30 * waveformPresentationScale,
-            max(1, currentSurfaceHeight - 8)
+        voiceWaveformHeightConstraint.constant = max(
+            30,
+            currentSurfaceHeight - 8
         )
         voiceSearchTap.isEnabled = isVoiceSearchActive
-        segmentedControl.alpha = isVoiceSearchActive ? 0 : (isExpanded ? 1 : 0)
-        collapsedIcon.alpha = isVoiceSearchActive ? 0 : (isExpanded ? 0 : 1)
-        voiceWaveform.alpha = isVoiceSearchActive ? 1 : 0
-        voiceWaveform.isHidden = !isVoiceSearchActive
-        segmentedControl.isUserInteractionEnabled = isExpanded && !isVoiceSearchActive
-        collapsedTap.isEnabled = !isExpanded && !isVoiceSearchActive
-        collapsedLongPress.isEnabled = !isExpanded && !isVoiceSearchActive
+        segmentedControl.alpha = isVoiceSearchVisible ? 0 : (isExpanded ? 1 : 0)
+        collapsedIcon.alpha = isVoiceSearchVisible ? 0 : (isExpanded ? 0 : 1)
+        voiceWaveform.alpha = isVoiceSearchVisible ? 1 : 0
+        voiceWaveform.isHidden = !isVoiceSearchVisible
+        segmentedControl.isUserInteractionEnabled = isExpanded && !isVoiceSearchVisible
+        collapsedTap.isEnabled = !isExpanded && !isVoiceSearchVisible
+        collapsedLongPress.isEnabled = !isExpanded && !isVoiceSearchVisible
     }
 
     override func layoutSubviews() {

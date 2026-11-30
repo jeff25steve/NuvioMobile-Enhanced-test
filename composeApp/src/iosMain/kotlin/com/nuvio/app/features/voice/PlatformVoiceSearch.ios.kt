@@ -26,4 +26,12 @@ internal actual object PlatformVoiceSearch {
             mapOf("sessionId" to sessionId, "visible" to visible),
         )
     }
+
+    actual fun showFeedback(message: String) {
+        NSNotificationCenter.defaultCenter.postNotificationName(
+            "NuvioVoiceSearchFeedback",
+            null,
+            mapOf("message" to message),
+        )
+    }
 }

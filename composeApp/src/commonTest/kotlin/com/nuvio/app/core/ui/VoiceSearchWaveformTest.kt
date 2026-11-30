@@ -32,6 +32,17 @@ class VoiceSearchWaveformTest {
     }
 
     @Test
+    fun ambientLightNeverCollapsesAndSpeechProgressivelyIntensifiesIt() {
+        val silent = voiceSearchAmbientStrength(0f)
+        val quiet = voiceSearchAmbientStrength(0.08f)
+        val speaking = voiceSearchAmbientStrength(0.72f)
+        assertEquals(0.16f, silent, 0.0001f)
+        assertTrue(quiet > silent)
+        assertTrue(speaking > quiet)
+        assertEquals(0.16f, voiceSearchAmbientStrength(Float.NaN), 0.0001f)
+    }
+
+    @Test
     fun microphoneLevelsAreClampedToTheirSupportedRange() {
         assertEquals(
             voiceSearchWaveformDisplacement(0f, 0.2f, 0f, 0f),
@@ -46,11 +57,34 @@ class VoiceSearchWaveformTest {
     @Test
     fun waveformPhaseWrapsWithoutAVisibleJump() {
         val fullCycle = (2.0 * kotlin.math.PI).toFloat()
-        for (strand in 0..3) {
+        for (strand in 0..5) {
             val start = voiceSearchWaveformDisplacement(0.65f, 0.37f, strand.toFloat(), 0f)
             val end = voiceSearchWaveformDisplacement(0.65f, 0.37f, strand.toFloat(), fullCycle)
             assertEquals(start, end, 0.0001f)
         }
+    }
+
+    @Test
+    fun ambientFieldContinuesMovingWhenTheMicrophoneIsSilent() {
+        val silentStrength = voiceSearchAmbientStrength(0f)
+        val firstPacket = voiceSearchPacketCenter(0, 0f)
+        val laterPacket = voiceSearchPacketCenter(0, kotlin.math.PI.toFloat())
+        val firstCenter = voiceSearchRibbonPoint(0f, 0.3f, 2, 0f).centerY
+        val laterCenter = voiceSearchRibbonPoint(0f, 0.3f, 2, kotlin.math.PI.toFloat()).centerY
+
+        assertTrue(silentStrength > 0f)
+        assertTrue(abs(laterPacket - firstPacket) > 0.45f)
+        assertTrue(abs(laterCenter - firstCenter) > 0.01f)
+    }
+
+    @Test
+    fun allSixLightSheetsHaveDistinctFiniteGeometry() {
+        val points = (0..5).map { strand ->
+            voiceSearchRibbonPoint(0.42f, 0.37f, strand, 0.8f)
+        }
+
+        assertTrue(points.map { it.centerY }.distinct().size > 3)
+        assertTrue(points.all { it.centerY.isFinite() && it.halfWidth.isFinite() && it.depth.isFinite() })
     }
 
     @Test
@@ -95,7 +129,7 @@ class VoiceSearchWaveformTest {
 
     @Test
     fun ribbonsOccupyDistinctDepthLayers() {
-        val positions = (0..3).map { strand ->
+        val positions = (0..5).map { strand ->
             voiceSearchRibbonPoint(0.8f, 0.43f, strand, 0.7f).centerY
         }
         assertTrue(positions.distinct().size > 1)
@@ -200,10 +234,10 @@ class VoiceSearchWaveformTest {
 
 
     @Test
-    fun audioSmoothingUsesMatchingExponentialAttackAndReleaseTimeConstants() {
+    fun audioSmoothingUsesResponsiveAttackAndPauseResistantReleaseTimeConstants() {
         val frameDeltaSeconds = 1f / 30f
-        val expectedAttack = (1f - exp(-frameDeltaSeconds / 0.050f))
-        val expectedRelease = exp(-frameDeltaSeconds / 0.185f)
+        val expectedAttack = (1f - exp(-frameDeltaSeconds / 0.060f))
+        val expectedRelease = exp(-frameDeltaSeconds / 0.320f)
 
         assertEquals(
             expectedAttack,

@@ -58,6 +58,20 @@ internal fun shouldFallbackToRequestOnlyAndroidModelDownload(error: Int): Boolea
 internal fun shouldFallbackToAndroidRecognitionWithoutSupportCheck(error: Int): Boolean =
     error == SpeechRecognizer.ERROR_CANNOT_CHECK_SUPPORT
 
+/** Reuse only a locale that has reached onReadyForSpeech in an earlier session. */
+internal fun chooseConfirmedAndroidVoiceSearchLanguage(
+    confirmedTag: String?,
+    requestedTag: String,
+): String? {
+    if (confirmedTag.isNullOrBlank()) return null
+    return chooseMatchingAndroidVoiceSearchLanguage(listOf(confirmedTag), requestedTag)
+}
+
+/** A cached locale must be rediscovered when the service says it is no longer usable. */
+internal fun isAndroidVoiceSearchLanguageUnavailable(error: Int): Boolean =
+    error == SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED ||
+        error == SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE
+
 /**
  * Prefer an exact locale, then a neutral language model, then a single unambiguous regional
  * model. Never let service-provided list ordering silently choose between multiple regions.
@@ -210,6 +224,12 @@ actual object PlatformVoiceSearch {
     private var supportCheckTimeout: Runnable? = null
     private var listeningStartTimeout: Runnable? = null
     private var startupTiming: AndroidVoiceSearchStartupTiming? = null
+    // This cache is session-safe and process-local: keep only a locale that actually reached
+    // onReadyForSpeech, and never persist recognizer availability across app launches.
+    private var confirmedInstalledLanguageTag: String? = null
+    private var pendingRecognitionLanguageTag: String? = null
+    private var pendingRecognitionSessionId: Long? = null
+    private var cachedLanguageAttemptSessionId: Long? = null
 
     private fun finishStartupTiming(sessionId: Long, outcome: String) {
         val timing = startupTiming?.takeIf { it.sessionId == sessionId } ?: return
@@ -322,7 +342,11 @@ actual object PlatformVoiceSearch {
         return true
     }
 
-    private fun startOnDeviceRecognition(activity: Activity, sessionId: Long) {
+    private fun startOnDeviceRecognition(
+        activity: Activity,
+        sessionId: Long,
+        forceSupportCheck: Boolean = false,
+    ) {
         if (activeSessionId != sessionId) return
         VoiceSearchCoordinator.receivePlatformPreparing(sessionId)
         if (!SpeechRecognizer.isOnDeviceRecognitionAvailable(activity.applicationContext)) {
@@ -343,7 +367,22 @@ actual object PlatformVoiceSearch {
         recognizer = created
         created.setRecognitionListener(listenerFor(created, sessionId))
         val requestedLocale = Locale.forLanguageTag(Locale.getDefault().toLanguageTag())
-        val requestedIntent = recognitionIntent(requestedLocale.toLanguageTag())
+        val requestedTag = requestedLocale.toLanguageTag()
+        val requestedIntent = recognitionIntent(requestedTag)
+        val confirmedLocale = if (forceSupportCheck) {
+            null
+        } else {
+            chooseConfirmedAndroidVoiceSearchLanguage(
+                confirmedInstalledLanguageTag,
+                requestedTag,
+            )
+        }
+        if (confirmedLocale != null) {
+            cachedLanguageAttemptSessionId = sessionId
+            startListening(created, recognitionIntent(confirmedLocale), sessionId)
+            return
+        }
+        cachedLanguageAttemptSessionId = null
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             beginRecognitionSupportCheck(created, activity, sessionId, requestedIntent)
@@ -610,6 +649,8 @@ actual object PlatformVoiceSearch {
 
     private fun startListening(target: SpeechRecognizer, request: Intent, sessionId: Long) {
         if (!isCurrent(target, sessionId)) return
+        pendingRecognitionLanguageTag = request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)
+        pendingRecognitionSessionId = sessionId
         startupTiming?.takeIf { it.sessionId == sessionId }?.recognizerStartRequestedAtMs =
             SystemClock.elapsedRealtime()
         clearListeningStartTimeout()
@@ -650,6 +691,10 @@ actual object PlatformVoiceSearch {
                     clearListeningStartTimeout()
                     startupTiming?.takeIf { it.sessionId == sessionId }?.recognizerReadyAtMs =
                         SystemClock.elapsedRealtime()
+                    if (pendingRecognitionSessionId == sessionId) {
+                        pendingRecognitionLanguageTag?.let { confirmedInstalledLanguageTag = it }
+                    }
+                    cachedLanguageAttemptSessionId = null
                     VoiceSearchCoordinator.receivePlatformListening(sessionId)
                 }
             }
@@ -684,6 +729,34 @@ actual object PlatformVoiceSearch {
             override fun onError(error: Int) {
                 if (!isCurrent(target, sessionId)) return
                 clearListeningStartTimeout()
+                if (
+                    isAndroidVoiceSearchLanguageUnavailable(error) &&
+                    cachedLanguageAttemptSessionId == sessionId
+                ) {
+                    // A previously confirmed locale can become unavailable after a recognizer
+                    // service update or model change. Retry once with a fresh support response.
+                    cachedLanguageAttemptSessionId = null
+                    if (confirmedInstalledLanguageTag == pendingRecognitionLanguageTag) {
+                        confirmedInstalledLanguageTag = null
+                    }
+                    pendingRecognitionLanguageTag = null
+                    pendingRecognitionSessionId = null
+                    val activity = activityReference?.get()
+                    stopCurrentRecognizer()
+                    if (activity != null && activeSessionId == sessionId) {
+                        startOnDeviceRecognition(
+                            activity = activity,
+                            sessionId = sessionId,
+                            forceSupportCheck = true,
+                        )
+                    } else {
+                        VoiceSearchCoordinator.receivePlatformError(
+                            sessionId,
+                            VoiceSearchPlatformError.OnDeviceUnavailable,
+                        )
+                    }
+                    return
+                }
                 finishStartupTiming(sessionId, "error:${mapAndroidVoiceSearchError(error)}")
                 VoiceSearchCoordinator.receivePlatformError(
                     sessionId,
@@ -775,6 +848,9 @@ actual object PlatformVoiceSearch {
         clearListeningStartTimeout()
         val current = recognizer
         recognizer = null
+        pendingRecognitionLanguageTag = null
+        pendingRecognitionSessionId = null
+        cachedLanguageAttemptSessionId = null
         runCatching { current?.cancel() }
         runCatching { current?.destroy() }
     }

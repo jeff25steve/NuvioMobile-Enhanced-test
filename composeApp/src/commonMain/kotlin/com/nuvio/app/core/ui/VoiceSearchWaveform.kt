@@ -63,6 +63,7 @@ internal fun VoiceSearchWaveform(
     transcript: String = "",
     modifier: Modifier = Modifier,
 ) {
+    val gpuBloomModifier = rememberVoiceSearchGpuBloomModifier()
     val reduceMotion = systemReduceMotionEnabled
     val waveformColor = MaterialTheme.nuvio.colors.accent
     val presentation = remember(presentationScale, navigationExpanded) {
@@ -233,13 +234,13 @@ internal fun VoiceSearchWaveform(
             .semantics { contentDescription = accessibilityDescription },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().then(gpuBloomModifier)) {
             val sampleCount = presentation.sampleCount
             val centerY = size.height * 0.5f
             val inputLevel = animatedLevel.floatValue.coerceIn(0f, 1f)
             // Keep a visible, gently moving ambient field during silence. Speech energy
             // drives the remaining range, so quiet words still register without a hard state swap.
-            val strength = 0.16f + voiceSearchRibbonStrength(inputLevel) * 0.84f
+            val strength = voiceSearchAmbientStrength(inputLevel)
             val phaseValue = if (reduceMotion) 0f else phase.floatValue
             val sampleStep = size.width / sampleCount
 

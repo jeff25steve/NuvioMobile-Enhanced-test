@@ -121,6 +121,42 @@ class PlatformVoiceSearchErrorTest {
     }
 
     @Test
+    fun onlyAConfirmedLocaleCompatibleWithTheCurrentDeviceLanguageIsReused() {
+        assertEquals(
+            "en-GB",
+            chooseConfirmedAndroidVoiceSearchLanguage("en-GB", "en-IE"),
+        )
+        assertEquals(
+            null,
+            chooseConfirmedAndroidVoiceSearchLanguage("fr-FR", "en-IE"),
+        )
+        assertEquals(
+            null,
+            chooseConfirmedAndroidVoiceSearchLanguage(null, "en-IE"),
+        )
+    }
+
+    @Test
+    fun languageUnavailableErrorsInvalidateConfirmedLocaleButOtherErrorsDoNot() {
+        assertEquals(
+            true,
+            isAndroidVoiceSearchLanguageUnavailable(SpeechRecognizer.ERROR_LANGUAGE_NOT_SUPPORTED),
+        )
+        assertEquals(
+            true,
+            isAndroidVoiceSearchLanguageUnavailable(SpeechRecognizer.ERROR_LANGUAGE_UNAVAILABLE),
+        )
+        assertEquals(
+            false,
+            isAndroidVoiceSearchLanguageUnavailable(SpeechRecognizer.ERROR_NO_MATCH),
+        )
+        assertEquals(
+            false,
+            isAndroidVoiceSearchLanguageUnavailable(SpeechRecognizer.ERROR_SERVER),
+        )
+    }
+
+    @Test
     fun localeSelectionDoesNotDependOnRegionalListOrder() {
         assertEquals(
             null,
