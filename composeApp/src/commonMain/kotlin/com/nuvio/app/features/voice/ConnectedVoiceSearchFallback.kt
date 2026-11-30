@@ -29,7 +29,7 @@ private const val CONNECTED_SEARCH_MAX_QUERY_LENGTH = 160
  * connected-source request budget before alternatives are considered.
  */
 internal fun <T> interleaveVoiceSearchAlternatives(perAlternative: List<List<T>>): List<T> {
-    val maximumDepth = perAlternative.maxOfOrNull(List<T>::size) ?: return emptyList()
+    val maximumDepth = perAlternative.maxOfOrNull { it.size } ?: return emptyList()
     return buildList {
         for (index in 0 until maximumDepth) {
             perAlternative.forEach { requests -> requests.getOrNull(index)?.let(::add) }
@@ -63,8 +63,8 @@ internal fun connectedVoiceSearchRequestBudgets(
  * The only network-capable path for voice-title fallback.
  *
  * It deliberately bypasses SearchRepository.search() and its UI/history pipeline. It reads the
- * already-loaded enabled source definitions, sends only the final title and catalogue media type,
- * and returns in-memory metadata for the caller's explicit chooser.
+ * already-loaded enabled source definitions, sends only bounded on-device transcript hypotheses
+ * and catalogue media types, and returns in-memory metadata for the caller's explicit chooser.
  */
 internal object ConnectedVoiceSearchFallback {
     suspend fun search(
