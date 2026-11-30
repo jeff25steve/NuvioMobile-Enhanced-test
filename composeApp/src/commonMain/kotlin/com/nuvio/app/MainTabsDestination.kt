@@ -409,6 +409,7 @@ internal fun mainFloatingNavigationItems(
             drawable = Res.drawable.sidebar_search,
             label = stringResource(Res.string.compose_nav_search),
             onLongClick = onVoiceSearchRequested,
+            longPressTimeoutMillis = 360L,
         ),
     )
     add(
@@ -445,6 +446,8 @@ internal fun mainFloatingNavigationItems(
                     defaultIconColorOverride = iconColorOverride ?: defaultIconColorOverride,
                 )
             },
+            // ProfileSwitcherTab owns its own long-press-and-drag recognizer for quick switching.
+            delegateLongPressToChild = true,
         ),
     )
 }

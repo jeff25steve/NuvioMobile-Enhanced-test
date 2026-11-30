@@ -84,6 +84,24 @@ internal fun chooseMatchingAndroidVoiceSearchLanguage(
     }
     val neutral = sameLanguage.filter { (_, locale) -> locale.country.isBlank() }
     if (neutral.size == 1) return neutral.single().first
+
+    // Regional English models differ. For Irish English, British English is the closest
+    // available fallback; don't reject the language only because en-IE isn't installed.
+    val preferredRegions = when {
+        requestedLanguage.equals("en", ignoreCase = true) &&
+            requested.country.equals("IE", ignoreCase = true) -> listOf("GB", "US", "AU", "NZ")
+        requestedLanguage.equals("en", ignoreCase = true) &&
+            requested.country.equals("NZ", ignoreCase = true) -> listOf("NZ", "AU", "GB", "US")
+        requestedLanguage.equals("en", ignoreCase = true) &&
+            requested.country.equals("AU", ignoreCase = true) -> listOf("AU", "GB", "US")
+        else -> emptyList()
+    }
+    preferredRegions.firstNotNullOfOrNull { region ->
+        sameLanguage.firstOrNull { (_, locale) ->
+            locale.country.equals(region, ignoreCase = true)
+        }?.first
+    }?.let { return it }
+
     if (sameLanguage.size == 1) return sameLanguage.single().first
     return null
 }
@@ -137,7 +155,7 @@ internal fun resolveAndroidVoiceSearchLanguageAvailability(
 
 internal actual object PlatformVoiceSearch {
     private const val REQUEST_RECORD_AUDIO = 4_631
-    private const val SUPPORT_CHECK_TIMEOUT_MS = 8_000L
+    private const val SUPPORT_CHECK_TIMEOUT_MS = 2_000L
     private const val LISTENING_START_TIMEOUT_MS = 15_000L
 
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -472,8 +490,11 @@ internal actual object PlatformVoiceSearch {
 
     private fun recognitionIntent(languageTag: String): Intent =
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            // Voice Search is a short title query, not dictation. Android documents this
+            // model as tuned for search terms; the recognizer itself remains on-device.
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_WEB_SEARCH)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             // The recognizer itself is created with createOnDeviceSpeechRecognizer().
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
@@ -561,12 +582,15 @@ internal actual object PlatformVoiceSearch {
             override fun onResults(results: Bundle?) {
                 if (!isCurrent(target, sessionId)) return
                 clearListeningStartTimeout()
-                val transcript = results
+                val transcripts = results
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
                     .orEmpty()
+                    .map(String::trim)
+                    .filter(String::isNotBlank)
+                    .distinct()
+                    .take(5)
                 stopCurrentRecognizer()
-                VoiceSearchCoordinator.receivePlatformTranscript(sessionId, transcript)
+                VoiceSearchCoordinator.receivePlatformTranscripts(sessionId, transcripts)
             }
 
             override fun onPartialResults(partialResults: Bundle?) {

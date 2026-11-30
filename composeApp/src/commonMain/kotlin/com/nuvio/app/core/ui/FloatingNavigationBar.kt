@@ -91,6 +91,8 @@ internal class FloatingNavigationItem(
     val drawable: DrawableResource? = null,
     val content: (@Composable (onClick: () -> Unit, defaultIconColorOverride: Color?) -> Unit)? = null,
     val onLongClick: (() -> Unit)? = null,
+    val delegateLongPressToChild: Boolean = false,
+    val longPressTimeoutMillis: Long? = null,
 )
 
 /**
@@ -721,6 +723,12 @@ internal suspend fun PointerInputScope.detectJellyTabGestures(
 ) {
     awaitEachGesture {
         val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+        val initialItems = currentItems()
+        val initialVisualIndex = motion.hitTestIndex(down.position.x / density)
+        val initialLogicalIndex = logicalNavIndex(initialVisualIndex, initialItems.size, isRtl())
+        val initialItem = initialItems.getOrNull(initialLogicalIndex)
+        val longPressTimeoutMillis = initialItem?.longPressTimeoutMillis
+            ?: viewConfiguration.longPressTimeoutMillis
         if (isVoiceSearchActive()) {
             // In Voice Search mode, leave taps available to the bar's cancel click target.
             // Do not consume this gesture; only wait for it to finish before re-arming.
@@ -738,7 +746,7 @@ internal suspend fun PointerInputScope.detectJellyTabGestures(
         try {
             while (true) {
                 val remainingLongPressMillis =
-                    (viewConfiguration.longPressTimeoutMillis - (lastUptimeMillis - down.uptimeMillis))
+                    (longPressTimeoutMillis - (lastUptimeMillis - down.uptimeMillis))
                         .coerceAtLeast(0L)
                 val event = if (!claimed && !longPressDeadlineReached) {
                     withTimeoutOrNull(remainingLongPressMillis) {
@@ -772,6 +780,12 @@ internal suspend fun PointerInputScope.detectJellyTabGestures(
                         }
                         finished = true
                         break
+                    }
+                    // The profile tab owns a nested long-press-and-drag gesture. Yield this
+                    // pointer stream before the parent consumes drag deltas, so the child can
+                    // track the finger across its quick-switch popup.
+                    if (item?.delegateLongPressToChild == true) {
+                        return@awaitEachGesture
                     }
                     // Items without a long-press action retain their normal tap behavior.
                     continue

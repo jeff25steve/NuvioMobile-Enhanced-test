@@ -11,6 +11,8 @@ internal data class LocalTitleCandidate(
     val normalizedMediaType: String = LocalTitleMatcher.normalizeMediaType(type)
     val normalizedTitle: String = LocalTitleMatcher.normalize(title)
     val normalizedWords: Set<String> = LocalTitleMatcher.words(normalizedTitle)
+    val normalizedSearchTitle: String = LocalTitleMatcher.normalizeForSearch(title)
+    val searchWords: Set<String> = LocalTitleMatcher.words(normalizedSearchTitle)
 }
 
 internal data class ScoredLocalTitleCandidate(
@@ -35,13 +37,35 @@ internal object LocalTitleMatcher {
         candidates: List<LocalTitleCandidate>,
         includeMovies: Boolean,
         includeTvShows: Boolean,
+    ): LocalTitleMatch = match(
+        spokenTitles = listOf(spokenTitle),
+        candidates = candidates,
+        includeMovies = includeMovies,
+        includeTvShows = includeTvShows,
+    )
+
+    /**
+     * Score every recognizer hypothesis against each indexed title and retain the strongest
+     * title-level score. Android can return several on-device hypotheses for one utterance;
+     * using only the first makes a single ASR wording error fatal.
+     */
+    fun match(
+        spokenTitles: List<String>,
+        candidates: List<LocalTitleCandidate>,
+        includeMovies: Boolean,
+        includeTvShows: Boolean,
     ): LocalTitleMatch {
-        val query = normalize(spokenTitle)
-        if (query.length < 3 || (!includeMovies && !includeTvShows)) {
+        val queries = spokenTitles.asSequence()
+            .map(::normalizeForSearch)
+            .filter { it.length >= 3 }
+            .distinct()
+            .take(5)
+            .toList()
+        if (queries.isEmpty() || (!includeMovies && !includeTvShows)) {
             return LocalTitleMatch.NoMatch
         }
 
-        val queryWords = words(query)
+        val queryWords = queries.map(::words)
         val scored = candidates.asSequence()
             .filter { candidate ->
                 when (candidate.normalizedMediaType) {
@@ -52,9 +76,12 @@ internal object LocalTitleMatcher {
             }
             .distinctBy { "${it.normalizedMediaType}:${it.id}" }
             .mapNotNull { candidate ->
-                val title = candidate.normalizedTitle
+                val title = candidate.normalizedSearchTitle
                 if (title.isBlank()) return@mapNotNull null
-                score(query, queryWords, title, candidate.normalizedWords)?.let { candidate to it }
+                val bestScore = queries.indices.maxOfOrNull { index ->
+                    score(queries[index], queryWords[index], title, candidate.searchWords) ?: Int.MIN_VALUE
+                } ?: Int.MIN_VALUE
+                if (bestScore == Int.MIN_VALUE) null else candidate to bestScore
             }
             .sortedByDescending { it.second }
             .toList()
@@ -83,9 +110,23 @@ internal object LocalTitleMatcher {
     internal fun words(normalizedValue: String): Set<String> =
         if (normalizedValue.isBlank()) emptySet() else normalizedValue.split(' ').toSet()
 
+    /**
+     * Voice queries commonly omit grammatical articles ("Hunger Games" for "The Hunger Games").
+     * Strip only a leading English article from both sides; keep the canonical display title.
+     */
+    internal fun normalizeForSearch(value: String): String {
+        val normalized = normalize(value)
+        return when {
+            normalized.startsWith("the ") -> normalized.removePrefix("the ")
+            normalized.startsWith("a ") -> normalized.removePrefix("a ")
+            normalized.startsWith("an ") -> normalized.removePrefix("an ")
+            else -> normalized
+        }
+    }
+
     internal fun scoreTitle(spokenTitle: String, candidateTitle: String): Int? {
-        val query = normalize(spokenTitle)
-        val title = normalize(candidateTitle)
+        val query = normalizeForSearch(spokenTitle)
+        val title = normalizeForSearch(candidateTitle)
         if (query.length < 2 || title.isBlank()) return null
         return score(query, words(query), title, words(title))
     }

@@ -98,6 +98,17 @@ class ConnectedVoiceSearchFallbackTest {
     }
 
     @Test
+    fun connectedSearchMatchesTitlesWhenSpokenQueryOmitsLeadingArticle() {
+        val scored = scoreConnectedVoiceSearchCandidates(
+            "Hunger Games",
+            listOf(candidate("1", "movie", "The Hunger Games", "Cinemeta")),
+        )
+
+        assertEquals(1, scored.size)
+        assertEquals(1_000, scored.single().score)
+    }
+
+    @Test
     fun combinedChoicesRankByTitleRelevanceBeforeProviderOrder() {
         val weakFirst = candidate("weak", "movie", "The Matrix Reloaded", "Addon A").copy(score = 930)
         val exactSecond = candidate("exact", "movie", "The Matrix", "On this device").copy(score = 1_000)

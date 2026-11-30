@@ -34,6 +34,33 @@ class LocalTitleMatcherTest {
     }
 
     @Test
+    fun titleMatchesWhenSpokenQueryOmitsLeadingArticle() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "Hunger Games",
+            candidates = listOf(candidate("1", "movie", "The Hunger Games")),
+            includeMovies = true,
+            includeTvShows = true,
+        )
+
+        assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("1", result.candidate.id)
+        assertEquals(1_000, result.score)
+    }
+
+    @Test
+    fun bestRecognizerAlternativeCanRecoverAnIncorrectFirstHypothesis() {
+        val result = LocalTitleMatcher.match(
+            spokenTitles = listOf("under games", "Hunger Games"),
+            candidates = listOf(candidate("1", "movie", "The Hunger Games")),
+            includeMovies = true,
+            includeTvShows = true,
+        )
+
+        assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("1", result.candidate.id)
+    }
+
+    @Test
     fun closeSpokenTitleToleratesOneSmallRecognitionError() {
         val result = LocalTitleMatcher.match(
             spokenTitle = "interstelar",

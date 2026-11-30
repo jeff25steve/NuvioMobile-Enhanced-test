@@ -267,9 +267,18 @@ object VoiceSearchCoordinator {
         }
     }
 
-    fun receivePlatformTranscript(sessionId: Long, spokenTitle: String) {
+    fun receivePlatformTranscript(sessionId: Long, spokenTitle: String) =
+        receivePlatformTranscripts(sessionId, listOf(spokenTitle))
+
+    fun receivePlatformTranscripts(sessionId: Long, spokenTitles: List<String>) {
         if (!isCurrent(sessionId)) return
-        val transcript = spokenTitle.trim().take(160)
+        val transcripts = spokenTitles.asSequence()
+            .map { it.trim().take(160) }
+            .filter(String::isNotBlank)
+            .distinct()
+            .take(5)
+            .toList()
+        val transcript = transcripts.firstOrNull().orEmpty()
         _audioLevel.value = 0f
         if (transcript.isBlank()) {
             receivePlatformError(sessionId, VoiceSearchPlatformError.NoSpeech)
@@ -307,7 +316,7 @@ object VoiceSearchCoordinator {
                 }
                 val match = withContext(Dispatchers.Default) {
                     LocalTitleMatcher.match(
-                        spokenTitle = transcript,
+                        spokenTitles = transcripts,
                         candidates = candidates,
                         includeMovies = settings.moviesEnabled,
                         includeTvShows = settings.tvShowsEnabled,
