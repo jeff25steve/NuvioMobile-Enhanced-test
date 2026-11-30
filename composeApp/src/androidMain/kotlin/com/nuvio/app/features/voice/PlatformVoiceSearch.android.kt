@@ -693,12 +693,6 @@ actual object PlatformVoiceSearch {
             override fun onResults(results: Bundle?) {
                 if (!isCurrent(target, sessionId)) return
                 clearListeningStartTimeout()
-                startupTiming?.takeIf { it.sessionId == sessionId }?.let { timing ->
-                    val now = SystemClock.elapsedRealtime()
-                    if (timing.firstUsefulHypothesisAtMs == null) timing.firstUsefulHypothesisAtMs = now
-                    timing.finalResultAtMs = now
-                }
-                finishStartupTiming(sessionId, "completed")
                 val transcriptQuality = VoiceSearchTranscriptQuality(
                     alternatives = mapAndroidVoiceSearchAlternatives(
                         transcripts = results
@@ -707,6 +701,16 @@ actual object PlatformVoiceSearch {
                         confidenceScores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES),
                     ),
                 )
+                startupTiming?.takeIf { it.sessionId == sessionId }?.let { timing ->
+                    val now = SystemClock.elapsedRealtime()
+                    if (timing.firstUsefulHypothesisAtMs == null &&
+                        transcriptQuality.alternatives.any { it.text.trim().length >= 2 }
+                    ) {
+                        timing.firstUsefulHypothesisAtMs = now
+                    }
+                    timing.finalResultAtMs = now
+                }
+                finishStartupTiming(sessionId, "completed")
                 stopCurrentRecognizer()
                 VoiceSearchCoordinator.receivePlatformTranscriptQuality(sessionId, transcriptQuality)
             }
