@@ -62,7 +62,7 @@
 - [ ] Test confidence is only a small tie-breaker and cannot override a materially stronger title match.
 - [ ] Run tests and confirm new cases fail against current text-only matching.
 - [ ] Pass transcript/confidence pairs to local scoring without independently sorting the lists.
-- [ ] Use confidence as a bounded 5% ranking contribution; absent confidence is neutral.
+- [ ] Use confidence as a bounded 2% ranking contribution; absent confidence is neutral.
 - [ ] Run matcher, coordinator and Android host tests.
 
 ### Task 3: Provider identity from search through details
