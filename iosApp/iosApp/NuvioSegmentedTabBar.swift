@@ -110,6 +110,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
     }
 
     private var isVoiceSearchActive = false
+    private var isExpanded = true
     private var targetAudioLevel: CGFloat = 0
     private var displayedAudioLevel: CGFloat = 0
     private var animationPhase: CGFloat = 0
