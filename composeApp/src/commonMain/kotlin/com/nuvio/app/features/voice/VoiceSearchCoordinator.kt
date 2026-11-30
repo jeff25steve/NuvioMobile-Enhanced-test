@@ -212,7 +212,7 @@ internal class VoiceSearchSessionTracker {
 internal fun <T> reuseVoiceSearchWarmup(
     existing: Deferred<T>?,
     create: () -> Deferred<T>,
-): Deferred<T> = existing?.takeUnless(Deferred<T>::isCancelled) ?: create()
+): Deferred<T> = existing?.takeUnless { it.isCancelled } ?: create()
 
 internal fun startPlatformVoiceSearchImmediately(
     sessionId: Long,
