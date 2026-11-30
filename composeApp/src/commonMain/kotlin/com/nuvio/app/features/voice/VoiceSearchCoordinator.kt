@@ -367,7 +367,7 @@ object VoiceSearchCoordinator {
         )
     }
 
-    fun receivePlatformTranscriptQuality(
+    internal fun receivePlatformTranscriptQuality(
         sessionId: Long,
         quality: VoiceSearchTranscriptQuality,
     ) = receivePlatformTranscriptQualities(sessionId, quality)
