@@ -166,6 +166,31 @@ internal fun sanitizeAndroidVoiceSearchBiasingPhrases(phrases: List<String>): Li
 internal fun shouldApplyAndroidVoiceSearchBiasingPhrases(apiLevel: Int, phrases: List<String>): Boolean =
     apiLevel >= 33 && sanitizeAndroidVoiceSearchBiasingPhrases(phrases).isNotEmpty()
 
+internal fun androidVoiceSearchLanguageHints(locale: Locale): List<String> {
+    val language = locale.language.takeIf(String::isNotBlank) ?: return emptyList()
+    if (!language.equals("en", ignoreCase = true)) return listOf(locale.toLanguageTag())
+    val requestedRegion = locale.country.uppercase(Locale.ROOT)
+    val preferredRegions = when (requestedRegion) {
+        "IE" -> listOf("IE", "GB", "US", "AU")
+        "GB" -> listOf("GB", "IE", "US", "AU")
+        "US" -> listOf("US", "GB", "IE", "AU")
+        "AU" -> listOf("AU", "GB", "IE", "US")
+        else -> listOf(requestedRegion, "GB", "IE", "US", "AU")
+    }
+    return preferredRegions.distinct().filter(String::isNotBlank).map { "en-$it" }
+}
+
+internal data class AndroidVoiceSearchTranscriptAlternative(
+    val text: String,
+    val confidence: Float? = null,
+)
+
+internal data class AndroidVoiceSearchTranscriptQuality(
+    val alternatives: List<AndroidVoiceSearchTranscriptAlternative>,
+    val detectedLanguage: String? = null,
+    val hasWordConfidence: Boolean = false,
+)
+
 internal actual object PlatformVoiceSearch {
     private const val REQUEST_RECORD_AUDIO = 4_631
     private const val SUPPORT_CHECK_TIMEOUT_MS = 2_000L
@@ -287,7 +312,9 @@ internal actual object PlatformVoiceSearch {
         }
         recognizer = created
         created.setRecognitionListener(listenerFor(created, sessionId))
-        val intent = recognitionIntent(Locale.getDefault().toLanguageTag())
+        val requestedLocale = Locale.forLanguageTag(Locale.getDefault().toLanguageTag())
+        val languageHints = androidVoiceSearchLanguageHints(requestedLocale)
+        val intent = recognitionIntent(languageHints.firstOrNull() ?: requestedLocale.toLanguageTag())
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             beginRecognitionSupportCheck(created, activity, sessionId, intent)
@@ -515,6 +542,20 @@ internal actual object PlatformVoiceSearch {
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             // The recognizer itself is created with createOnDeviceSpeechRecognizer().
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+            // Native language auto-detection is optional and recognizer-dependent. Keep its
+            // candidate set constrained to English regional variants; don't enable language
+            // switching, which could silently change the transcript locale mid-utterance.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val allowedLanguages = androidVoiceSearchLanguageHints(Locale.forLanguageTag(languageTag))
+                if (allowedLanguages.size > 1) {
+                    putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
+                    putStringArrayListExtra(
+                        RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES,
+                        ArrayList(allowedLanguages),
+                    )
+                }
+            }
+            putExtra(RecognizerIntent.EXTRA_REQUEST_WORD_CONFIDENCE, Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
             if (shouldApplyAndroidVoiceSearchBiasingPhrases(Build.VERSION.SDK_INT, contextualPhrases)) {
                 putStringArrayListExtra(
                     RecognizerIntent.EXTRA_BIASING_STRINGS,
@@ -592,6 +633,13 @@ internal actual object PlatformVoiceSearch {
                 }
             }
 
+            override fun onLanguageDetection(results: Bundle?) {
+                if (!isCurrent(target, sessionId)) return
+                val detected = results?.getString(SpeechRecognizer.DETECTED_LANGUAGE)
+                    ?: return
+                VoiceSearchCoordinator.receivePlatformDetectedLanguage(sessionId, detected)
+            }
+
             override fun onError(error: Int) {
                 if (!isCurrent(target, sessionId)) return
                 clearListeningStartTimeout()
@@ -612,18 +660,44 @@ internal actual object PlatformVoiceSearch {
                     .filter(String::isNotBlank)
                     .distinct()
                     .take(5)
+                val confidenceScores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+                val wordConfidence = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    results?.getParcelableArrayList<android.speech.RecognitionPart>(
+                        SpeechRecognizer.RECOGNITION_PARTS,
+                    )
+                } else {
+                    null
+                }
+                val transcriptQuality = AndroidVoiceSearchTranscriptQuality(
+                    alternatives = transcripts.mapIndexed { index, transcript ->
+                        AndroidVoiceSearchTranscriptAlternative(
+                            text = transcript,
+                            confidence = confidenceScores?.getOrNull(index),
+                        )
+                    },
+                    detectedLanguage = results?.getString(SpeechRecognizer.DETECTED_LANGUAGE),
+                    hasWordConfidence = !wordConfidence.isNullOrEmpty(),
+                )
                 stopCurrentRecognizer()
-                VoiceSearchCoordinator.receivePlatformTranscripts(sessionId, transcripts)
+                VoiceSearchCoordinator.receivePlatformTranscriptQuality(sessionId, transcriptQuality)
             }
 
             override fun onPartialResults(partialResults: Bundle?) {
                 if (!isCurrent(target, sessionId)) return
-                val transcript = partialResults
+                val transcripts = partialResults
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    ?.firstOrNull()
                     .orEmpty()
-                if (transcript.isNotBlank()) {
-                    VoiceSearchCoordinator.receivePlatformPartialTranscript(sessionId, transcript)
+                    .map(String::trim)
+                    .filter(String::isNotBlank)
+                    .distinct()
+                    .take(5)
+                val confidenceScores = partialResults?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+                if (transcripts.isNotEmpty()) {
+                    VoiceSearchCoordinator.receivePlatformPartialTranscripts(
+                        sessionId,
+                        transcripts,
+                        confidenceScores?.toList().orEmpty(),
+                    )
                 }
             }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
