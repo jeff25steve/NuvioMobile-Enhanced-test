@@ -100,7 +100,14 @@ class ConnectedVoiceSearchFallbackTest {
         )
 
         assertEquals(listOf("exact", "sequel"), scored.map { it.mediaId })
-        assertEquals(listOf(1_000, 930), scored.map { it.score })
+        assertEquals(listOf(1_000, 900), scored.map { it.score })
+    }
+
+
+    @Test
+    fun orderedTitleMatchingSkipsOnlyFunctionWordsAndPenalizesExtraDistinctiveWords() {
+        assertEquals(950, LocalTitleMatcher.scoreTitle("Lord Rings", "The Lord of the Rings"))
+        assertEquals(900, LocalTitleMatcher.scoreTitle("Lord Rings", "Lord Rings Again"))
     }
 
     @Test
