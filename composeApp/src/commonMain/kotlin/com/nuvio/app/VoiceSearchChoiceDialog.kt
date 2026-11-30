@@ -236,7 +236,7 @@ internal fun VoiceSearchChoiceDialog(
                             }
                         }
                     }
-                    isSearchingConnectedSources && choices.isEmpty() -> {
+                    isSearchingConnectedSources && filteredChoices.isEmpty() -> {
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
