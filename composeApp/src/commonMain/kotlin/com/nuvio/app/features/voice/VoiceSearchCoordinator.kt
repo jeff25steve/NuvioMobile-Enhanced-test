@@ -1,5 +1,6 @@
 package com.nuvio.app.features.voice
 
+import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
 import com.nuvio.app.features.settings.VoiceSearchSettingsState
@@ -18,6 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlin.time.TimeSource
 
 internal data class VoiceSearchTranscriptAlternative(
     val text: String,
@@ -277,7 +279,13 @@ object VoiceSearchCoordinator {
         val sessionId = sessions.begin(profileId)
         val warmup = reuseVoiceSearchWarmup(indexWarmupJob) {
             scope.async(Dispatchers.Default) {
-                LocalVoiceTitleIndex.readCandidates()
+                val started = TimeSource.Monotonic.markNow()
+                val candidates = LocalVoiceTitleIndex.readCandidates()
+                InAppLogger.info(
+                    "VoiceSearch/Timing",
+                    "localIndexWarmupMs=${started.elapsedNow().inWholeMilliseconds} candidates=${candidates.size}",
+                )
+                candidates
             }
         }
         indexWarmupJob = warmup
@@ -307,9 +315,14 @@ object VoiceSearchCoordinator {
                     return@launch
                 }
                 if (ProfileRepository.activeProfileId != profileId) return@launch
+                val phraseBuildStarted = TimeSource.Monotonic.markNow()
                 val phrases = withContext(Dispatchers.Default) {
                     buildVoiceSearchContextualPhrases(candidates)
                 }
+                InAppLogger.info(
+                    "VoiceSearch/Timing",
+                    "contextualPhraseBuildMs=${phraseBuildStarted.elapsedNow().inWholeMilliseconds} phrases=${phrases.size}",
+                )
                 if (ProfileRepository.activeProfileId != profileId) return@launch
                 cachedContextualPhrasesProfileId = profileId
                 cachedContextualPhrases = phrases
