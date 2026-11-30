@@ -437,7 +437,7 @@ object VoiceSearchCoordinator {
                 }
                 val match = withContext(Dispatchers.Default) {
                     LocalTitleMatcher.match(
-                        spokenTitles = transcripts,
+                        transcriptAlternatives = transcriptAlternatives,
                         transcriptConfidenceScores = transcriptConfidenceScores,
                         candidates = candidates,
                         includeMovies = settings.moviesEnabled,
@@ -484,7 +484,7 @@ object VoiceSearchCoordinator {
                         if (settings.canUseConnectedSources) {
                             val connectedChoices = searchConnectedSourcesIfAllowed(
                                 sessionId = sessionId,
-                                transcripts = transcripts,
+                                transcriptAlternatives = hypotheses,
                                 settings = settings,
                                 onCandidates = { candidates -> appendConnectedChoices(candidates) },
                             )
@@ -518,7 +518,7 @@ object VoiceSearchCoordinator {
                         )
                         val connectedChoices = searchConnectedSourcesIfAllowed(
                             sessionId = sessionId,
-                            transcripts = transcripts,
+                            transcriptAlternatives = hypotheses,
                             settings = settings,
                             onCandidates = { candidates -> appendConnectedChoices(candidates) },
                         )
@@ -565,7 +565,7 @@ object VoiceSearchCoordinator {
 
     private suspend fun searchConnectedSourcesIfAllowed(
         sessionId: Long,
-        transcripts: List<String>,
+        transcriptAlternatives: List<VoiceSearchTranscriptAlternative>,
         settings: VoiceSearchSettingsState,
         onCandidates: suspend (List<VoiceSearchCandidate>) -> Unit,
     ): List<VoiceSearchCandidate> {
