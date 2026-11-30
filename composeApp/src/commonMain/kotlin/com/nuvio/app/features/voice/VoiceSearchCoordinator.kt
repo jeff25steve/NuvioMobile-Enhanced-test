@@ -326,15 +326,8 @@ object VoiceSearchCoordinator {
 
     fun receivePlatformTranscriptQuality(
         sessionId: Long,
-        quality: AndroidVoiceSearchTranscriptQuality,
-    ) = receivePlatformTranscriptQualities(
-        sessionId,
-        VoiceSearchTranscriptQuality(
-            alternatives = quality.alternatives.map {
-                VoiceSearchTranscriptAlternative(it.text, it.confidence)
-            },
-        ),
-    )
+        quality: VoiceSearchTranscriptQuality,
+    ) = receivePlatformTranscriptQualities(sessionId, quality)
 
     private fun receivePlatformTranscriptQualities(
         sessionId: Long,
