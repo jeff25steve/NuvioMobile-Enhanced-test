@@ -82,13 +82,13 @@ internal object HomeCatalogParser {
             listOf("aliases", "alternateTitles", "alternativeTitles", "aka").forEach { key ->
                 meta.array(key).mapNotNull { value ->
                     (value as? JsonPrimitive)
-                        ?.takeIf(JsonPrimitive::isString)
+                        ?.takeIf { it.isString }
                         ?.contentOrNull
                         ?.trim()
                         ?.takeIf(String::isNotBlank)
                 }.forEach(::add)
                 (meta[key] as? JsonPrimitive)
-                    ?.takeIf(JsonPrimitive::isString)
+                    ?.takeIf { it.isString }
                     ?.contentOrNull
                     ?.trim()
                     ?.takeIf(String::isNotBlank)
@@ -96,7 +96,7 @@ internal object HomeCatalogParser {
             }
             listOf("originalTitle", "originalName", "original_title", "original_name").forEach { key ->
                 (meta[key] as? JsonPrimitive)
-                    ?.takeIf(JsonPrimitive::isString)
+                    ?.takeIf { it.isString }
                     ?.contentOrNull
                     ?.trim()
                     ?.takeIf(String::isNotBlank)
