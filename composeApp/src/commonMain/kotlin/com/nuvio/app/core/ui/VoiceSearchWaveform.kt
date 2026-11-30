@@ -99,13 +99,10 @@ internal fun VoiceSearchWaveform(
                 targetLevel = level.value,
                 deltaSeconds = deltaSeconds,
             )
-            if (reduceMotion) {
-                phase.floatValue = 0f
-            } else {
-                phase.floatValue = (
-                    phase.floatValue + deltaSeconds * (2f * PI.toFloat() / 4.8f)
-                ) % (2f * PI.toFloat())
-            }
+            val nextPhase = (
+                phase.floatValue + deltaSeconds * (2f * PI.toFloat() / 4.8f)
+            ) % (2f * PI.toFloat())
+            phase.floatValue = voiceSearchWaveformAnimationPhase(nextPhase, reduceMotion)
         }
     }
 
