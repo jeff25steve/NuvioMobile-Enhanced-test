@@ -140,7 +140,7 @@ class ConnectedVoiceSearchFallbackTest {
         val ranked = rankVoiceSearchCandidates(listOf(listOf(lower), listOf(higher)))
 
         assertEquals(1, ranked.size)
-        assertEquals("On this device", ranked.single().sourceLabel)
+        assertEquals("Addon A", ranked.single().sourceLabel)
         assertEquals(1_000, ranked.single().score)
     }
 
