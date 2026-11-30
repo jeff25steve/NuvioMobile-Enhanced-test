@@ -56,13 +56,13 @@ internal fun voiceSearchContextTerms(title: String): List<String> {
     val words = title.trim().split(Regex("\\s+")).filter(String::isNotBlank)
     if (words.isEmpty()) return emptyList()
     val result = linkedSetOf<String>()
-    result += title.trim()
-    if (words.size >= 2) {
-        words.forEachIndexed { index, word ->
-            if (word.length >= 3) result += word
-            if (index < words.lastIndex) {
-                result += "${word} ${words[index + 1]}"
-            }
+    // Whole title only when already short enough for Apple's phrase guidance.
+    if (title.trim().length <= 32) result += title.trim()
+    words.forEachIndexed { index, word ->
+        if (word.length >= 3) result += word
+        if (index < words.lastIndex) {
+            val next = words[index + 1]
+            if (word.length + next.length + 1 <= 32) result += "$word $next"
         }
     }
     return result.toList()
