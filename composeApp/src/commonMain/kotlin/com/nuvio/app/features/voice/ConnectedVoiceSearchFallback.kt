@@ -1,6 +1,7 @@
 package com.nuvio.app.features.voice
 
 import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.catalog.fetchCatalogPage
 import com.nuvio.app.features.home.MetaPreview
@@ -9,6 +10,7 @@ import com.nuvio.app.features.search.SearchRepository
 import com.nuvio.app.features.servers.ServerCatalog
 import com.nuvio.app.features.servers.ServerMediaKind
 import com.nuvio.app.features.servers.ServerSearchRef
+import com.nuvio.app.features.servers.ServerItemRef
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -162,7 +164,14 @@ internal object ConnectedVoiceSearchFallback {
             .asSequence()
              .filter { preview -> isMediaTypeEnabled(preview.type, includeMovies, includeTvShows) }
             .take(CONNECTED_SEARCH_MAX_SOURCE_RESULTS)
-            .map { preview -> preview.toVoiceSearchCandidate(request.addon.displayTitle) }
+            .map { preview ->
+                val providerKey = manifest.voiceSearchProviderKey()
+                preview.toVoiceSearchCandidate(
+                    sourceLabel = request.addon.displayTitle,
+                    sourceIdentity = "addon:$providerKey",
+                    preferredMetaProviderKey = providerKey,
+                )
+            }
             .toList()
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -188,7 +197,28 @@ internal object ConnectedVoiceSearchFallback {
                     isMediaTypeEnabled(preview.type, includeMovies, includeTvShows)
             }
             .take(CONNECTED_SEARCH_MAX_SOURCE_RESULTS)
-            .map { preview -> preview.toVoiceSearchCandidate(request.connection.name) }
+            .map { preview ->
+                val providerKey = preview.preferredMetaProviderKey
+                val resolvedPreview = if (
+                    providerKey == null &&
+                    !preview.id.startsWith("tmdb:", ignoreCase = true) &&
+                    !ServerItemRef.isServerId(preview.id)
+                ) {
+                    preview.copy(
+                        id = ServerItemRef(
+                            connectionId = request.connection.id,
+                            itemId = preview.id,
+                        ).encode(),
+                    )
+                } else {
+                    preview
+                }
+                resolvedPreview.toVoiceSearchCandidate(
+                    sourceLabel = request.connection.name,
+                    sourceIdentity = "server:${request.connection.id}",
+                    preferredMetaProviderKey = providerKey,
+                )
+            }
             .toList()
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -282,7 +312,11 @@ internal fun normalizeVoiceSearchMediaType(type: String): String? = when (
     else -> null
 }
 
-internal fun MetaPreview.toVoiceSearchCandidate(sourceLabel: String): VoiceSearchCandidate {
+internal fun MetaPreview.toVoiceSearchCandidate(
+    sourceLabel: String,
+    sourceIdentity: String = sourceLabel.trim().lowercase(),
+    preferredMetaProviderKey: String? = this.preferredMetaProviderKey,
+): VoiceSearchCandidate {
     val canonicalType = requireNotNull(normalizeVoiceSearchMediaType(type))
     return VoiceSearchCandidate(
         mediaId = id,
@@ -294,5 +328,7 @@ internal fun MetaPreview.toVoiceSearchCandidate(sourceLabel: String): VoiceSearc
             ?: banner?.takeIf(String::isNotBlank)
             ?: poster?.takeIf(String::isNotBlank),
         alternateTitles = alternateTitles,
+        sourceIdentity = sourceIdentity,
+        preferredMetaProviderKey = preferredMetaProviderKey,
     )
 }
