@@ -301,6 +301,7 @@ actual object PlatformVoiceSearch {
         waitingForPermissionSession = null
         val activity = activityReference?.get()
         if (activity == null) {
+            finishStartupTiming(sessionId, "activity-unavailable")
             activeSessionId = null
             generation += 1L
             VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.Interrupted)
@@ -311,6 +312,7 @@ actual object PlatformVoiceSearch {
         if (grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED) {
             startOnDeviceRecognition(activity, sessionId)
         } else {
+            finishStartupTiming(sessionId, "permission-denied")
             activeSessionId = null
             generation += 1L
             VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.PermissionDenied)
@@ -434,6 +436,7 @@ actual object PlatformVoiceSearch {
                     startListening(target, recognitionIntent(installedMatch), sessionId)
                 }
                 pendingMatch != null -> {
+                    finishStartupTiming(sessionId, "language-download-scheduled")
                     VoiceSearchCoordinator.receivePlatformError(
                         sessionId,
                         VoiceSearchPlatformError.LanguageDownloadScheduled,
@@ -457,6 +460,7 @@ actual object PlatformVoiceSearch {
                     }
                 }
                 else -> {
+                    finishStartupTiming(sessionId, "language-download-failed")
                     VoiceSearchCoordinator.receivePlatformError(
                         sessionId,
                         VoiceSearchPlatformError.LanguageUnavailable,
@@ -544,6 +548,7 @@ actual object PlatformVoiceSearch {
                         if (isCurrent(target, sessionId)) {
                             startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadScheduledAtMs =
                                 SystemClock.elapsedRealtime()
+                            finishStartupTiming(sessionId, "language-download-scheduled")
                             VoiceSearchCoordinator.receivePlatformError(
                                 sessionId,
                                 VoiceSearchPlatformError.LanguageDownloadScheduled,
