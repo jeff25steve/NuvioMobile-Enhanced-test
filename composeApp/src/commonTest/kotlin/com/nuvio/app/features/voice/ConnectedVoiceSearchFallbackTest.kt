@@ -16,11 +16,28 @@ class ConnectedVoiceSearchFallbackTest {
             poster = "https://image.test/poster.jpg",
             banner = "https://image.test/banner.jpg",
             landscapePoster = "https://image.test/landscape.jpg",
+            alternateTitles = listOf("Gojira"),
         )
 
         val candidate = preview.toVoiceSearchCandidate("Cinemeta")
 
         assertEquals("https://image.test/landscape.jpg", candidate.artworkUrl)
+        assertEquals(listOf("Gojira"), candidate.alternateTitles)
+    }
+
+
+    @Test
+    fun connectedSearchMatchesMetadataBackedAlternateTitles() {
+        val scored = scoreConnectedVoiceSearchCandidates(
+            "Lord Rings",
+            listOf(
+                candidate("1", "movie", "The Lord of the Rings", "Cinemeta")
+                    .copy(alternateTitles = listOf("Lord Rings")),
+            ),
+        )
+
+        assertEquals(1, scored.size)
+        assertEquals(1_000, scored.single().score)
     }
 
     @Test
