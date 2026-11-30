@@ -230,12 +230,17 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         guard let locale = await DictationTranscriber.supportedLocale(equivalentTo: Locale.current) else {
             throw VoiceSearchEngineError.unsupportedLocale
         }
-        let transcriber = DictationTranscriber(locale: locale, preset: .progressiveShortDictation)
+        let installedLocales = await DictationTranscriber.installedLocales
+        let installedLocale = installedLocales.first(where: {
+            $0.identifier == locale.identifier
+        })
+        let selectedLocale = installedLocale ?? locale
+        let transcriber = DictationTranscriber(locale: selectedLocale, preset: .progressiveShortDictation)
 
-        // This installs only Apple's incoming on-device language assets. Microphone audio and
-        // transcripts are never uploaded by this app.
-        if let installRequest = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
-            try await installRequest.downloadAndInstall()
+        if installedLocale == nil {
+            if let installRequest = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+                try await installRequest.downloadAndInstall()
+            }
         }
         guard sessionID == requestID, isListening else { return }
 
