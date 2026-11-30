@@ -9,6 +9,15 @@ import kotlin.test.assertTrue
 
 class VoiceSearchCoordinatorTest {
     @Test
+    fun partialTranscriptsAreAcceptedOnlyWhileListening() {
+        assertFalse(voiceSearchAcceptsPartialTranscript(VoiceSearchPhase.RequestingPermission))
+        assertFalse(voiceSearchAcceptsPartialTranscript(VoiceSearchPhase.PreparingOnDeviceRecognizer))
+        assertTrue(voiceSearchAcceptsPartialTranscript(VoiceSearchPhase.Listening))
+        assertFalse(voiceSearchAcceptsPartialTranscript(VoiceSearchPhase.ProcessingFinalResult))
+        assertFalse(voiceSearchAcceptsPartialTranscript(VoiceSearchPhase.ShowingChoices))
+    }
+
+    @Test
     fun audioLevelsAreAcceptedOnlyAfterThePlatformReportsListening() {
         assertFalse(voiceSearchAcceptsAudioLevel(VoiceSearchPhase.RequestingPermission))
         assertFalse(voiceSearchAcceptsAudioLevel(VoiceSearchPhase.PreparingOnDeviceRecognizer))
