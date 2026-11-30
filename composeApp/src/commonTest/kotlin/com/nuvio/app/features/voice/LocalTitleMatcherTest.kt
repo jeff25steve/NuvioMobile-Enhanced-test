@@ -178,4 +178,45 @@ class LocalTitleMatcherTest {
         )
         assertEquals(LocalTitleMatch.NoMatch, result)
     }
+    @Test
+    fun contextTermsIncludeShortTitleWordsAndAdjacentPairs() {
+        assertEquals(
+            listOf("The", "Matrix", "The Matrix"),
+            voiceSearchContextTerms("The Matrix"),
+        )
+    }
+
+    @Test
+    fun metadataBackedAlternateTitleCanRecoverSpokenName() {
+        val indexed = LocalTitleCandidate(
+            id = "1",
+            type = "movie",
+            title = "Official Catalogue Title",
+            alternateTitles = listOf("The Original Name"),
+        )
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "The Original Name",
+            candidates = listOf(indexed),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+        assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("1", result.candidate.id)
+    }
+
+    @Test
+    fun recognizerAlternativesAreConfidenceRankedAndNormalized() {
+        assertEquals(
+            listOf("The Office", "The Matrix"),
+            rankVoiceSearchTranscriptAlternatives(
+                listOf(
+                    VoiceSearchTranscriptAlternative("The Matrix", 0.82f),
+                    VoiceSearchTranscriptAlternative("The Office", 0.91f),
+                    VoiceSearchTranscriptAlternative("the matrix!", 0.70f),
+                ),
+            ),
+        )
+    }
+
 }
+
