@@ -125,20 +125,6 @@ internal fun VoiceSearchWaveform(
     val particleColors = remember(strandColors) {
         strandColors + Color(0xFFFFC66C)
     }
-    val ribbonSurfaceBrushes = remember(strandColors) {
-        strandColors.map { tint ->
-            // A multi-band reflection profile gives each ribbon a rounded, glass-coated
-            // cross-section: bright upper bevel, cool body reflection, and a deep underside.
-            Brush.verticalGradient(
-                0f to Color.White.copy(alpha = 0.78f),
-                0.12f to tint.copy(alpha = 0.82f),
-                0.30f to Color.White.copy(alpha = 0.34f),
-                0.52f to tint.copy(alpha = 0.50f),
-                0.78f to Color(0xFF07152F).copy(alpha = 0.82f),
-                1f to Color(0xFF020612).copy(alpha = 0.96f),
-            )
-        }
-    }
     val bloomStroke = remember {
         Stroke(width = 5.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     }
@@ -207,6 +193,23 @@ internal fun VoiceSearchWaveform(
             val strength = voiceSearchRibbonStrength(inputLevel)
             val phaseValue = if (reduceMotion) 0f else phase.floatValue
             val sampleStep = size.width / sampleCount
+
+            // Anchor the material gradient around the ribbon's actual vertical centre.
+            // A full-canvas gradient barely changes across a thin ribbon and reads flat;
+            // this short cross-section gradient produces a visible bevel and dark underside.
+            val surfaceGradientHalfHeight = (size.height * 0.19f).coerceAtLeast(5f)
+            val ribbonSurfaceBrushes = strandColors.map { tint ->
+                Brush.verticalGradient(
+                    0f to Color.White.copy(alpha = 0.92f),
+                    0.16f to tint.copy(alpha = 0.88f),
+                    0.34f to Color.White.copy(alpha = 0.42f),
+                    0.54f to tint.copy(alpha = 0.56f),
+                    0.82f to Color(0xFF07152F).copy(alpha = 0.88f),
+                    1f to Color(0xFF020612).copy(alpha = 0.98f),
+                    startY = centerY - surfaceGradientHalfHeight,
+                    endY = centerY + surfaceGradientHalfHeight,
+                )
+            }
 
             // The packet envelope depends only on x and phase, so calculate it once per frame.
             fillVoiceSearchRibbonEnvelopeSamples(
