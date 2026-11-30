@@ -231,6 +231,8 @@ internal fun MetaPreview.toVoiceSearchCandidate(sourceLabel: String): VoiceSearc
         title = name,
         sourceLabel = sourceLabel,
         score = 0,
-        artworkUrl = landscapePoster ?: banner ?: poster,
+        artworkUrl = landscapePoster?.takeIf(String::isNotBlank)
+            ?: banner?.takeIf(String::isNotBlank)
+            ?: poster?.takeIf(String::isNotBlank),
     )
 }
