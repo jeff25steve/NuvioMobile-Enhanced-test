@@ -3373,6 +3373,7 @@
     <string name="settings_voice_search_connected_disclosure_cancel">Not now</string>
     <string name="voice_search_choose_title">Choose a title</string>
     <string name="voice_search_cancel">Cancel</string>
+    <string name="voice_search_filter_button">Filter results</string>
     <string name="voice_search_filter_all">All</string>
     <string name="voice_search_filter_movies">Movies</string>
     <string name="voice_search_filter_tv">TV shows</string>
