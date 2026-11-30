@@ -370,11 +370,7 @@ object VoiceSearchCoordinator {
         searchJob = scope.launch {
             val pendingIndexWarmup = indexWarmupJob?.takeUnless { it.isCompleted }
             _uiState.value = VoiceSearchUiState(
-                phase = if (pendingIndexWarmup != null) {
-                    VoiceSearchPhase.ShowingChoices
-                } else {
-                    VoiceSearchPhase.SearchingLocal
-                },
+                phase = VoiceSearchPhase.SearchingLocal,
                 transcript = transcript,
                 isSearchingLocalCatalogue = pendingIndexWarmup != null,
             )
