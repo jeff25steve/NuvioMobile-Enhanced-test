@@ -48,6 +48,40 @@ internal class LocalVoiceTitleIndexCache<T> {
 }
 
 /**
+ * Selects candidates round-robin across independent catalogue sources. The per-source lists
+ * are bounded by the caller; this final cap therefore cannot let a large Home snapshot consume
+ * every slot before Library, offline metadata and Downloads are considered.
+ */
+internal fun selectFairVoiceSearchCandidates(
+    sources: List<List<LocalTitleCandidate>>,
+    maxCandidates: Int = 4_000,
+): List<LocalTitleCandidate> {
+    if (maxCandidates <= 0 || sources.isEmpty()) return emptyList()
+    val selected = linkedMapOf<String, LocalTitleCandidate>()
+    var sourceIndex = 0
+    while (selected.size < maxCandidates && sources.any { sourceIndex < it.size }) {
+        sources.forEach { source ->
+            val candidate = source.getOrNull(sourceIndex) ?: return@forEach
+            val key = "${candidate.normalizedMediaType}:${candidate.id}"
+            val existing = selected[key]
+            if (existing == null) {
+                if (selected.size < maxCandidates) selected[key] = candidate
+            } else {
+                val artwork = existing.artworkUrl?.takeIf(String::isNotBlank)
+                    ?: candidate.artworkUrl?.takeIf(String::isNotBlank)
+                val aliases = (existing.alternateTitles + candidate.alternateTitles)
+                    .distinctBy(LocalTitleMatcher::normalize)
+                if (artwork != existing.artworkUrl || aliases != existing.alternateTitles) {
+                    selected[key] = existing.copy(artworkUrl = artwork, alternateTitles = aliases)
+                }
+            }
+        }
+        sourceIndex++
+    }
+    return selected.values.toList()
+}
+
+/**
  * Reads only already-persisted, profile-scoped media metadata.
  *
  * This class deliberately avoids repository ensureLoaded/refresh methods: those can resume sync,
@@ -129,9 +163,13 @@ internal object LocalVoiceTitleIndex {
         offlineMetadata: List<com.nuvio.app.features.downloads.StoredOfflineMeta>,
         downloadsPayload: StoredDownloadsPayload,
     ): List<LocalTitleCandidate> {
-        val candidates = linkedMapOf<String, LocalTitleCandidate>()
+        val homeCandidates = linkedMapOf<String, LocalTitleCandidate>()
+        val libraryCandidates = linkedMapOf<String, LocalTitleCandidate>()
+        val offlineCandidates = linkedMapOf<String, LocalTitleCandidate>()
+        val downloadCandidates = linkedMapOf<String, LocalTitleCandidate>()
 
         fun add(
+            target: MutableMap<String, LocalTitleCandidate>,
             type: String,
             id: String,
             title: String,
@@ -142,10 +180,10 @@ internal object LocalVoiceTitleIndex {
             if (id.isBlank() || title.isBlank()) return
             val key = "$mediaType:$id"
             val usableArtwork = artworkUrl?.takeIf(String::isNotBlank)
-            val existing = candidates[key]
+            val existing = target[key]
             when {
-                existing == null && candidates.size < MAX_INDEX_CANDIDATES -> {
-                    candidates[key] = LocalTitleCandidate(
+                existing == null && target.size < MAX_INDEX_CANDIDATES -> {
+                    target[key] = LocalTitleCandidate(
                         id = id,
                         type = mediaType,
                         title = title,
@@ -153,14 +191,20 @@ internal object LocalVoiceTitleIndex {
                         alternateTitles = alternateTitles,
                     )
                 }
-                existing != null && existing.artworkUrl.isNullOrBlank() && usableArtwork != null -> {
-                    candidates[key] = existing.copy(artworkUrl = usableArtwork)
+                existing != null -> {
+                    val artwork = existing.artworkUrl?.takeIf(String::isNotBlank) ?: usableArtwork
+                    val aliases = (existing.alternateTitles + alternateTitles)
+                        .distinctBy(LocalTitleMatcher::normalize)
+                    if (artwork != existing.artworkUrl || aliases != existing.alternateTitles) {
+                        target[key] = existing.copy(artworkUrl = artwork, alternateTitles = aliases)
+                    }
                 }
             }
         }
 
-        fun addPreview(preview: MetaPreview) {
+        fun addPreview(target: MutableMap<String, LocalTitleCandidate>, preview: MetaPreview) {
             add(
+                target = target,
                 type = preview.type,
                 id = preview.id,
                 title = preview.name,
@@ -174,8 +218,10 @@ internal object LocalVoiceTitleIndex {
 
         if (!profileKey.isNullOrBlank()) {
             HomeSnapshotStore.load(profileKey)?.let { snapshot ->
-                snapshot.heroItems.forEach(::addPreview)
-                snapshot.sections.forEach { (_, section) -> section.items.forEach(::addPreview) }
+                snapshot.heroItems.forEach { addPreview(homeCandidates, it) }
+                snapshot.sections.forEach { (_, section) ->
+                    section.items.forEach { addPreview(homeCandidates, it) }
+                }
             }
         }
 
@@ -185,14 +231,15 @@ internal object LocalVoiceTitleIndex {
                 LibraryStoragePayloadCodec.decode(libraryPayload).items
             else -> emptyList()
         }
-        libraryItems.forEach { item -> addPreview(item.toMetaPreview()) }
+        libraryItems.forEach { item -> addPreview(libraryCandidates, item.toMetaPreview()) }
 
         offlineMetadata.forEach { stored ->
             add(
-                stored.type,
-                stored.showId,
-                stored.title,
-                stored.background?.takeIf(String::isNotBlank) ?: stored.poster,
+                target = offlineCandidates,
+                type = stored.type,
+                id = stored.showId,
+                title = stored.title,
+                artworkUrl = stored.background?.takeIf(String::isNotBlank) ?: stored.poster,
             )
         }
 
@@ -202,24 +249,36 @@ internal object LocalVoiceTitleIndex {
             val itemsByShowId = decoded.items.groupBy(DownloadItem::parentMetaId)
             decoded.showMetadata.values.forEach { stored ->
                 val meta = stored.toMetaDetails(itemsByShowId[stored.showId].orEmpty())
-                add(meta.type, meta.id, meta.name, meta.background?.takeIf(String::isNotBlank) ?: meta.poster)
+                add(
+                    target = downloadCandidates,
+                    type = meta.type,
+                    id = meta.id,
+                    title = meta.name,
+                    artworkUrl = meta.background?.takeIf(String::isNotBlank) ?: meta.poster,
+                )
             }
             decoded.items.asSequence()
                 .filter { !it.isEpisode && it.parentMetaId.isNotBlank() }
                 .forEach { item ->
                     add(
-                        item.parentMetaType,
-                        item.parentMetaId,
-                        item.title,
-                        item.background?.takeIf(String::isNotBlank) ?: item.poster,
+                        target = downloadCandidates,
+                        type = item.parentMetaType,
+                        id = item.parentMetaId,
+                        title = item.title,
+                        artworkUrl = item.background?.takeIf(String::isNotBlank) ?: item.poster,
                     )
                 }
         }
 
-        // Preserve source insertion order (Home, Library, offline metadata, Downloads).
-        // The contextual phrase selector samples this order so a large Home section does not
-        // consume every recogniser hint. Matching itself ranks by score, not input order.
-        return candidates.values.toList()
+        return selectFairVoiceSearchCandidates(
+            sources = listOf(
+                homeCandidates.values.toList(),
+                libraryCandidates.values.toList(),
+                offlineCandidates.values.toList(),
+                downloadCandidates.values.toList(),
+            ),
+            maxCandidates = MAX_INDEX_CANDIDATES,
+        )
     }
 
     private fun normalizeType(type: String): String? = when (
