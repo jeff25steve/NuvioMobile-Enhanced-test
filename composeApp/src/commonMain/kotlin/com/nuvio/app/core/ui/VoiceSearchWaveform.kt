@@ -37,7 +37,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 private const val WAVEFORM_STRAND_COUNT = 4
-private const val WAVEFORM_PARTICLE_COUNT = 137
+private const val WAVEFORM_PARTICLE_COUNT = 196
 private const val WAVEFORM_DEPTH_BUCKET_COUNT = 8
 private const val WAVEFORM_SAMPLE_BUFFER_SIZE = VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT + 1
 private const val WAVEFORM_MAX_FRAME_DELTA_NANOS = 66_666_666L
@@ -378,7 +378,7 @@ internal fun VoiceSearchWaveform(
             // A denser deterministic veil follows the full beam, with varied depth rows.
             for (particle in 0 until presentation.particleCount) {
                 // Select evenly across the cached full-density veil so compact mode remains airy
-                // instead of stacking all 137 particles into a narrow capsule.
+                // instead of stacking all 196 particles into a narrow capsule.
                 val sourceParticle = (
                     particle * WAVEFORM_PARTICLE_COUNT / presentation.particleCount
                 ).coerceIn(0, WAVEFORM_PARTICLE_COUNT - 1)
