@@ -32,6 +32,7 @@ data class MetaPreview(
      * Keeps original null URLs distinguishable from an item that was never overlaid.
      */
     val customPosterOverlayApplied: Boolean = false,
+    val alternateTitles: List<String> = emptyList(),
 )
 
 fun MetaPreview.stableKey(): String = "$type:$id"
