@@ -133,6 +133,7 @@ internal fun FloatingNavigationBar(
     voiceSearchLevel: StateFlow<Float> = idleVoiceSearchLevel,
     onVoiceSearchCancel: (() -> Unit)? = null,
     voiceSearchAccessibilityDescription: String = "Voice search active. Say a movie or TV show title.",
+    voiceSearchTranscript: String = "",
 ) {
     if (items.isEmpty()) return
     val showGlow = !floatingNavigationGlowSupported || glowEnabled
@@ -632,6 +633,7 @@ internal fun FloatingNavigationBar(
                                     level = voiceSearchLevel,
                                     onCancel = null,
                                     accessibilityDescription = voiceSearchAccessibilityDescription,
+                                    transcript = voiceSearchTranscript,
                                     presentationScale = voiceWaveformPresentationScale,
                                     navigationExpanded = labelFraction >= 0.5f,
                                     modifier = Modifier.align(Alignment.Center),
