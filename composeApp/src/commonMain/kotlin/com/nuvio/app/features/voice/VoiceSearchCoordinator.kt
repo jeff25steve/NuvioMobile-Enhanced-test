@@ -572,7 +572,7 @@ object VoiceSearchCoordinator {
         if (!settings.canUseConnectedSources || !isCurrent(sessionId)) return emptyList()
         val candidates = withContext(Dispatchers.Default) {
             ConnectedVoiceSearchFallback.search(
-                spokenTitles = transcripts,
+                transcriptAlternatives = transcriptAlternatives,
                 includeMovies = settings.moviesEnabled,
                 includeTvShows = settings.tvShowsEnabled,
                 onCandidates = { incoming ->
