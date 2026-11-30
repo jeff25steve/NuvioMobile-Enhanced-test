@@ -456,7 +456,6 @@ object VoiceSearchCoordinator {
                             VoiceSearchNavigationTarget(
                                 mediaId = candidate.id,
                                 mediaType = candidate.type,
-                                preferredMetaProviderKey = candidate.preferredMetaProviderKey,
                             ),
                         )
                         finishSession(sessionId)
@@ -471,6 +470,7 @@ object VoiceSearchCoordinator {
                                 sourceLabel = "On this device",
                                 score = scored.score,
                                 artworkUrl = candidate.artworkUrl,
+                                sourceIdentity = "local",
                             )
                         }
                         _uiState.value = VoiceSearchUiState(
