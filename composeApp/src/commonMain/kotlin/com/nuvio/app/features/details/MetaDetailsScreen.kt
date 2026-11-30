@@ -198,7 +198,6 @@ private val watchedMarkerDiagnosticLog = Logger.withTag("WatchedMarkerDiag")
 fun MetaDetailsScreen(
     type: String,
     id: String,
-    preferredMetaProviderKey: String? = null,
     initialSeasonNumber: Int? = null,
     initialEpisodeNumber: Int? = null,
     onBack: () -> Unit,
@@ -213,6 +212,7 @@ fun MetaDetailsScreen(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
+    preferredMetaProviderKey: String? = null,
 ) {
     val playbackAvailability = rememberPlaybackAvailability()
     val shuffleProfile by remember {
