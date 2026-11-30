@@ -35,8 +35,9 @@ internal fun rankVoiceSearchTranscriptAlternatives(
     .filter { it.text.isNotBlank() }
     .distinctBy { LocalTitleMatcher.normalize(it.text) }
     .sortedWith(
-        compareByDescending<VoiceSearchTranscriptAlternative> { it.confidence ?: -1f }
-            .thenBy { it.text.length },
+        compareByDescending<VoiceSearchTranscriptAlternative> {
+            it.confidence?.takeIf { score -> score in 0f..1f } ?: -1f
+        }.thenBy { it.text.length },
     )
     .take(5)
     .map { it.text }
