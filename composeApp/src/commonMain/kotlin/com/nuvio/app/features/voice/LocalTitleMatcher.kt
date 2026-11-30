@@ -235,7 +235,7 @@ internal object LocalTitleMatcher {
         val query = normalizeForSearch(spokenTitle)
         val title = normalizeForSearch(candidateTitle)
         if (query.length < 2 || title.isBlank()) return null
-        return score(query, words(query), title, words(title))
+        return score(query, orderedWords(query), title, orderedWords(title))
     }
 
     /**
@@ -250,10 +250,9 @@ internal object LocalTitleMatcher {
     ): Int? {
         if (queryWords.size < 1 || titleWords.size < 2) return null
         if (queryWords.any { it.length < 4 }) return null
-        if (!isOrderedSubsequence(queryWords, titleWords)) return null
+        if (!areOnlyFunctionWordsOmitted(queryWords, titleWords)) return null
         return when {
-            queryWords.size == titleWords.size -> 940
-            queryWords.size >= 2 -> 870
+            queryWords.size >= 2 -> 950
             else -> 835
         }
     }
@@ -263,8 +262,10 @@ internal object LocalTitleMatcher {
 
         if (queryWords == titleWords) return 975
 
-        if (title.startsWith(query) && query.length >= 4) return 930
-        if (query.startsWith(title) && title.length >= 5) return 900
+        if (title.startsWith(query) && query.length >= 4) {
+            return if (titleWords.size > queryWords.size) 900 else 930
+        }
+        if (query.startsWith(title) && title.length >= 5) return 880
 
         if (query.length < 5) return null
         val longest = maxOf(query.length, title.length)
@@ -280,18 +281,30 @@ internal object LocalTitleMatcher {
     private fun orderedWords(normalizedValue: String): List<String> =
         if (normalizedValue.isBlank()) emptyList() else normalizedValue.split(' ')
 
-    /** Returns true only when every spoken token occurs in the title in the same order. */
-    private fun isOrderedSubsequence(queryWords: List<String>, titleWords: List<String>): Boolean {
+    /**
+     * Preserve spoken token order and allow only omitted grammatical function words.
+     * Extra distinctive title words are not silently treated as a complete title match.
+     */
+    private fun areOnlyFunctionWordsOmitted(
+        queryWords: List<String>,
+        titleWords: List<String>,
+    ): Boolean {
         if (queryWords.isEmpty()) return false
         var queryIndex = 0
         for (titleWord in titleWords) {
-            if (titleWord == queryWords[queryIndex]) {
+            if (queryIndex < queryWords.size && titleWord == queryWords[queryIndex]) {
                 queryIndex++
-                if (queryIndex == queryWords.size) return true
+            } else if (titleWord !in FUNCTION_WORDS) {
+                return false
             }
         }
-        return false
+        return queryIndex == queryWords.size
     }
+
+    private val FUNCTION_WORDS = setOf(
+        "a", "an", "the", "and", "or", "but", "of", "to", "in", "on", "at",
+        "for", "from", "with", "by", "as", "into", "over", "under",
+    )
 
     private fun levenshteinWithinDistance(
         left: String,
