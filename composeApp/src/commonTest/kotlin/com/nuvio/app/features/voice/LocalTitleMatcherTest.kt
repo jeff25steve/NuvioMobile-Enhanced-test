@@ -149,7 +149,7 @@ class LocalTitleMatcherTest {
         )
 
         assertEquals(
-            listOf("The Office", "The Matrix"),
+            listOf("The Matrix", "The Office"),
             buildVoiceSearchContextualPhrases(candidates),
         )
         assertEquals(emptyList(), buildVoiceSearchContextualPhrases(emptyList()))
