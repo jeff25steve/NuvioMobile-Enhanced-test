@@ -117,6 +117,13 @@ class LocalTitleMatcherTest {
         assertEquals(LocalTitleMatch.NoMatch, result)
     }
 
+
+    @Test
+    fun titlePrefixesDoNotIgnoreDistinctiveSequelWords() {
+        assertEquals(null, LocalTitleMatcher.scoreTitle("Dune", "Dune Part Two"))
+        assertEquals(null, LocalTitleMatcher.scoreTitle("The Matrix", "The Matrix Reloaded"))
+    }
+
     @Test
     fun fuzzyMatcherAcceptsTheExact84PercentSimilarityBoundary() {
         val spokenTitle = "a".repeat(100)
