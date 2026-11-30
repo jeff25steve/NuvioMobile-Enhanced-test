@@ -46,7 +46,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
@@ -214,7 +213,7 @@ internal fun VoiceSearchChoiceDialog(
                     Spacer(Modifier.size(8.dp))
                 }
 
-                HorizontalHorizontalDivider(color = primary.copy(alpha = 0.10f))
+                HorizontalHorizontalHorizontalDivider(color = primary.copy(alpha = 0.10f))
 
                 when {
                     filteredChoices.isNotEmpty() -> {
