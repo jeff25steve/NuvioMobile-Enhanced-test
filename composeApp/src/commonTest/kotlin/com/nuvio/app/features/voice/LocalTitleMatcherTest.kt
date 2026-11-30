@@ -251,5 +251,29 @@ class LocalTitleMatcherTest {
         )
     }
 
-}
 
+    @Test
+    fun reorderedDistinctTitleWordsDoNotProduceAContainedTitleMatch() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "Star Wars Sith Revenge",
+            candidates = listOf(candidate("1", "movie", "Star Wars: Revenge of the Sith")),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertIs<LocalTitleMatch.NoMatch>(result)
+    }
+
+    @Test
+    fun orderedTitleWordsCanSkipAnInternalFunctionWord() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "Star Wars Revenge Sith",
+            candidates = listOf(candidate("1", "movie", "Star Wars: Revenge of the Sith")),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("1", result.candidate.id)
+    }
+}
