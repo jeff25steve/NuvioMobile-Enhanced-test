@@ -185,6 +185,7 @@ internal private data class AndroidVoiceSearchStartupTiming(
     var supportCheckStartedAtMs: Long? = null,
     var supportCheckCompletedAtMs: Long? = null,
     var modelDownloadStartedAtMs: Long? = null,
+    var modelDownloadScheduledAtMs: Long? = null,
     var modelDownloadCompletedAtMs: Long? = null,
     var recognizerStartRequestedAtMs: Long? = null,
     var recognizerReadyAtMs: Long? = null,
@@ -220,6 +221,7 @@ actual object PlatformVoiceSearch {
                 "permissionMs=${elapsedSince(started, timing.permissionResolvedAtMs)} " +
                 "supportCheckMs=${timing.supportCheckStartedAtMs?.let { elapsedSince(it, timing.supportCheckCompletedAtMs) }} " +
                 "modelPreparationMs=${elapsedSince(timing.modelDownloadStartedAtMs ?: started, timing.modelDownloadCompletedAtMs)} " +
+                "modelDownloadScheduledMs=${elapsedSince(started, timing.modelDownloadScheduledAtMs)} " +
                 "recognizerCommandMs=${elapsedSince(started, timing.recognizerStartRequestedAtMs)} " +
                 "readyForSpeechMs=${elapsedSince(started, timing.recognizerReadyAtMs)} " +
                 "firstUsefulHypothesisMs=${elapsedSince(started, timing.firstUsefulHypothesisAtMs)} " +
@@ -495,6 +497,8 @@ actual object PlatformVoiceSearch {
         runCatching { target.triggerModelDownload(request) }
             .onSuccess {
                 if (isCurrent(target, sessionId)) {
+                    startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadScheduledAtMs =
+                        SystemClock.elapsedRealtime()
                     VoiceSearchCoordinator.receivePlatformError(
                         sessionId,
                         VoiceSearchPlatformError.LanguageDownloadScheduled,
@@ -538,7 +542,7 @@ actual object PlatformVoiceSearch {
 
                     override fun onScheduled() {
                         if (isCurrent(target, sessionId)) {
-                            startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadCompletedAtMs =
+                            startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadScheduledAtMs =
                                 SystemClock.elapsedRealtime()
                             VoiceSearchCoordinator.receivePlatformError(
                                 sessionId,
