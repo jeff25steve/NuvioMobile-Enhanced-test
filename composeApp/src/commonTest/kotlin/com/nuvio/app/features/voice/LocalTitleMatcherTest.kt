@@ -149,10 +149,17 @@ class LocalTitleMatcherTest {
         )
 
         assertEquals(
-            listOf("The Office", "The Matrix", "Matrix"),
+            listOf("The Office", "The Matrix"),
             buildVoiceSearchContextualPhrases(candidates),
         )
         assertEquals(emptyList(), buildVoiceSearchContextualPhrases(emptyList()))
+    }
+
+
+    @Test
+    fun contextualHintsPreferCompleteTitlesAndDistinctivePairsOverGenericSingleWords() {
+        assertEquals(listOf("Dark Knight"), voiceSearchContextTerms("Dark Knight"))
+        assertEquals(listOf("Dune"), voiceSearchContextTerms("Dune"))
     }
 
     @Test
