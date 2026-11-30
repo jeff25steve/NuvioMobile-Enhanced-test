@@ -84,6 +84,10 @@ public final class VoiceSearchFrameTimingBenchmark {
                         throw new AssertionError("Search navigation item could not be resolved");
                     }
                     search.longClick();
+                    if (!device.wait(Until.hasObject(By.descContains("Listening")), 6_000L)) {
+                        throw new AssertionError(
+                                "Voice search did not reach the listening waveform; verify microphone permission and the installed on-device model");
+                    }
                     SystemClock.sleep(WAVEFORM_CAPTURE_MS);
                     device.pressBack();
                     return Unit.INSTANCE;
