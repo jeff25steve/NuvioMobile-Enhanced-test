@@ -269,6 +269,7 @@ internal fun mergeVoiceSearchCandidates(
                         ?: canonical.artworkUrl?.takeIf(String::isNotBlank)
                     val aliases = (existing.alternateTitles + canonical.alternateTitles)
                         .distinctBy(LocalTitleMatcher::normalize)
+                        .take(8)
                     if (artwork != existing.artworkUrl || aliases != existing.alternateTitles) {
                         unique[canonical.identity] = existing.copy(
                             artworkUrl = artwork,
