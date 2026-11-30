@@ -18,7 +18,6 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class VoiceSearchTranscriptAlternative(
     val text: String,
@@ -295,11 +294,11 @@ object VoiceSearchCoordinator {
             } catch (_: Exception) {
                 return@launch
             }
-            if (!isCurrent(sessionId) || ProfileRepository.activeProfileId != profileId) return@launch
+            if (ProfileRepository.activeProfileId != profileId) return@launch
             val phrases = withContext(Dispatchers.Default) {
                 buildVoiceSearchContextualPhrases(candidates)
             }
-            if (!isCurrent(sessionId) || ProfileRepository.activeProfileId != profileId) return@launch
+            if (ProfileRepository.activeProfileId != profileId) return@launch
             cachedContextualPhrasesProfileId = profileId
             cachedContextualPhrases = phrases
         }
@@ -437,7 +436,7 @@ object VoiceSearchCoordinator {
                 }
                 val match = withContext(Dispatchers.Default) {
                     LocalTitleMatcher.match(
-                        transcriptAlternatives = transcriptAlternatives,
+                        spokenTitles = transcripts,
                         transcriptConfidenceScores = transcriptConfidenceScores,
                         candidates = candidates,
                         includeMovies = settings.moviesEnabled,
