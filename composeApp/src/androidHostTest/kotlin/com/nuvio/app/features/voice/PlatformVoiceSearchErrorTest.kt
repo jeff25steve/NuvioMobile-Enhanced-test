@@ -210,4 +210,18 @@ class PlatformVoiceSearchErrorTest {
         )
     }
 
+    @Test
+    fun rejectsInvalidRecognizerConfidenceRatherThanRankingItFirst() {
+        assertEquals(
+            listOf("The Matrix", "The Office"),
+            rankVoiceSearchTranscriptAlternatives(
+                listOf(
+                    VoiceSearchTranscriptAlternative("The Matrix", 1.5f),
+                    VoiceSearchTranscriptAlternative("The Office", 0.87f),
+                ),
+            ),
+        )
+    }
+
+
 }
