@@ -113,9 +113,9 @@ internal fun voiceSearchRibbonEnvelope(progress: Float, phase: Float): Float {
     val secondCenter = voiceSearchPacketCenter(1, phase)
     val thirdCenter = voiceSearchPacketCenter(2, phase)
 
-    val firstDistance = (position - firstCenter) / 0.12f
-    val secondDistance = (position - secondCenter) / 0.12f
-    val thirdDistance = (position - thirdCenter) / 0.12f
+    val firstDistance = (position - firstCenter) / 0.19f
+    val secondDistance = (position - secondCenter) / 0.19f
+    val thirdDistance = (position - thirdCenter) / 0.19f
     val packetEnvelope = max(
         exp(-(firstDistance * firstDistance)),
         max(
@@ -124,7 +124,7 @@ internal fun voiceSearchRibbonEnvelope(progress: Float, phase: Float): Float {
         ),
     )
     val edgeTaper = sin(PI.toFloat() * position).coerceAtLeast(0f)
-    return packetEnvelope * edgeTaper
+    return (0.42f + packetEnvelope * 0.58f) * edgeTaper
 }
 
 /** Precomputes the phase-dependent packet envelope once per frame. All four ribbons share it. */
@@ -181,8 +181,8 @@ private fun ribbonCenterY(
         position * PI.toFloat() * 2.4f +
             phase + strand * 0.72f,
     )
-    val amplitude = 0.016f + strength * 0.105f
-    val layerOffset = (strand - 1.5f) * 0.014f * strength
+    val amplitude = 0.030f + strength * 0.235f
+    val layerOffset = (strand - 1.5f) * 0.032f * strength
     return 0.5f +
         (carrier + detail) * amplitude * envelope * fold +
         layerOffset * envelope
@@ -198,7 +198,7 @@ private fun ribbonHalfWidth(
         0.5f + 0.5f * sin(phase * 2f + strand * 1.7f)
     )
     val strandThickness = 0.82f + 0.18f * (strand % 2f)
-    return (0.0035f + strength * 0.026f) *
+    return (0.014f + strength * 0.082f) *
         envelope * thicknessPulse * strandThickness
 }
 
