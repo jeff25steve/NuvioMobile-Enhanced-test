@@ -151,6 +151,7 @@ internal object ConnectedVoiceSearchFallback {
         includeTvShows: Boolean,
     ): List<VoiceSearchCandidate> = try {
         val manifest = request.addon.manifest ?: return emptyList()
+        val providerKey = manifest.voiceSearchProviderKey()
         fetchCatalogPage(
             manifestUrl = manifest.transportUrl,
             type = request.type,
@@ -163,7 +164,6 @@ internal object ConnectedVoiceSearchFallback {
              .filter { preview -> isMediaTypeEnabled(preview.type, includeMovies, includeTvShows) }
             .take(CONNECTED_SEARCH_MAX_SOURCE_RESULTS)
             .map { preview ->
-                val providerKey = manifest.voiceSearchProviderKey()
                 preview.toVoiceSearchCandidate(
                     sourceLabel = request.addon.displayTitle,
                     sourceIdentity = "addon:$providerKey",
