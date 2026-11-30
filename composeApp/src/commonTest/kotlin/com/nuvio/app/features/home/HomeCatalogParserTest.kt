@@ -148,6 +148,27 @@ class HomeCatalogParserTest {
         )
     }
 
+
+    @Test
+    fun `parse catalog response ignores malformed and non string alternate titles`() {
+        val result = HomeCatalogParser.parseCatalogResponse(
+            payload = """
+                {
+                  "metas": [
+                    {
+                      "id": "tt2",
+                      "type": "movie",
+                      "name": "Example",
+                      "aliases": ["Valid Alias", 42, null, {"title": "Not an alias"}, ["Nested"]]
+                    }
+                  ]
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("Valid Alias"), result.items.single().alternateTitles)
+    }
+
     @Test
     fun `parse catalog response ignores non text values`() {
         val result = HomeCatalogParser.parseCatalogResponse(
