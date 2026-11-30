@@ -155,6 +155,18 @@ internal fun VoiceSearchWaveform(
             )
         }
     }
+    val fusedCoreBrush = remember(waveformColor) {
+        Brush.radialGradient(
+            colorStops = arrayOf(
+                0f to Color.White.copy(alpha = 0.96f),
+                0.10f to Color(0xFFFFF8E8).copy(alpha = 0.92f),
+                0.24f to waveformColor.copy(alpha = 0.78f),
+                0.48f to Color(0xFF62DFFF).copy(alpha = 0.34f),
+                0.76f to Color(0xFF9A89FF).copy(alpha = 0.12f),
+                1f to Color.Transparent,
+            ),
+        )
+    }
     val bloomStroke = remember {
         Stroke(width = 5.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     }
@@ -225,7 +237,9 @@ internal fun VoiceSearchWaveform(
             val sampleCount = presentation.sampleCount
             val centerY = size.height * 0.5f
             val inputLevel = animatedLevel.floatValue.coerceIn(0f, 1f)
-            val strength = voiceSearchRibbonStrength(inputLevel)
+            // Keep a visible, gently moving ambient field during silence. Speech energy
+            // drives the remaining range, so quiet words still register without a hard state swap.
+            val strength = 0.16f + voiceSearchRibbonStrength(inputLevel) * 0.84f
             val phaseValue = if (reduceMotion) 0f else phase.floatValue
             val sampleStep = size.width / sampleCount
 
@@ -445,6 +459,26 @@ internal fun VoiceSearchWaveform(
                     }
                 }
             }
+
+            // Fuse the six sheets into one luminous centre. The broad radial bloom gives
+            // the field volume; the smaller white-hot centre keeps it reading as one energy form.
+            val coreY = (0 until WAVEFORM_STRAND_COUNT).sumOf { strand ->
+                centers[strand][sampleCount / 2].toDouble()
+            }.toFloat() / WAVEFORM_STRAND_COUNT * size.height
+            val coreRadius = size.height * (0.19f + strength * 0.12f)
+            drawCircle(
+                brush = fusedCoreBrush,
+                radius = coreRadius * 2.25f,
+                center = Offset(size.width * 0.5f, coreY),
+                alpha = 0.72f + strength * 0.24f,
+                blendMode = BlendMode.Screen,
+            )
+            drawCircle(
+                color = Color.White.copy(alpha = 0.54f + strength * 0.40f),
+                radius = coreRadius * (0.16f + strength * 0.10f),
+                center = Offset(size.width * 0.5f, coreY),
+                blendMode = BlendMode.Screen,
+            )
 
             // A denser deterministic veil follows the full beam, with varied depth rows.
             for (particle in 0 until presentation.particleCount) {
