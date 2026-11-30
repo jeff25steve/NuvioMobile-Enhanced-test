@@ -313,13 +313,12 @@ internal actual object PlatformVoiceSearch {
         recognizer = created
         created.setRecognitionListener(listenerFor(created, sessionId))
         val requestedLocale = Locale.forLanguageTag(Locale.getDefault().toLanguageTag())
-        val languageHints = androidVoiceSearchLanguageHints(requestedLocale)
-        val intent = recognitionIntent(languageHints.firstOrNull() ?: requestedLocale.toLanguageTag())
+        val requestedIntent = recognitionIntent(requestedLocale.toLanguageTag())
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            beginRecognitionSupportCheck(created, activity, sessionId, intent)
+            beginRecognitionSupportCheck(created, activity, sessionId, requestedIntent)
         } else {
-            startListening(created, intent, sessionId)
+            startListening(created, requestedIntent, sessionId)
         }
     }
 
@@ -387,26 +386,33 @@ internal actual object PlatformVoiceSearch {
             if (!isCurrent(target, sessionId) || !consumePendingSupportCheck(target, sessionId)) return
             val requestedTag = request.getStringExtra(RecognizerIntent.EXTRA_LANGUAGE)
                 ?: Locale.getDefault().toLanguageTag()
-            when (
-                val availability = resolveAndroidVoiceSearchLanguageAvailability(
-                    installedLanguages = recognitionSupport.installedOnDeviceLanguages,
-                    pendingLanguages = recognitionSupport.pendingOnDeviceLanguages,
-                    downloadableLanguages = recognitionSupport.supportedOnDeviceLanguages,
-                    requestedTag = requestedTag,
-                )
-            ) {
-                is AndroidVoiceSearchLanguageAvailability.Installed -> {
-                    startListening(target, recognitionIntent(availability.tag), sessionId)
+            val installedMatch = chooseMatchingAndroidVoiceSearchLanguage(
+                recognitionSupport.installedOnDeviceLanguages,
+                requestedTag,
+            )
+            val downloadableMatch = chooseMatchingAndroidVoiceSearchLanguage(
+                recognitionSupport.supportedOnDeviceLanguages,
+                requestedTag,
+            )
+            val pendingMatch = chooseMatchingAndroidVoiceSearchLanguage(
+                recognitionSupport.pendingOnDeviceLanguages,
+                requestedTag,
+            )
+            // Prefer the installed locale closest to the device language. For Irish English,
+            // en-GB is the first documented practical fallback, then neutral/regional options.
+            when {
+                installedMatch != null -> {
+                    startListening(target, recognitionIntent(installedMatch), sessionId)
                 }
-                is AndroidVoiceSearchLanguageAvailability.PendingDownload -> {
+                pendingMatch != null -> {
                     VoiceSearchCoordinator.receivePlatformError(
                         sessionId,
                         VoiceSearchPlatformError.LanguageDownloadScheduled,
                     )
                     stopCurrentRecognizer()
                 }
-                is AndroidVoiceSearchLanguageAvailability.Downloadable -> {
-                    val languageIntent = recognitionIntent(availability.tag)
+                downloadableMatch != null -> {
+                    val languageIntent = recognitionIntent(downloadableMatch)
                     when (androidVoiceSearchModelDownloadApi(Build.VERSION.SDK_INT)) {
                         AndroidVoiceSearchModelDownloadApi.WithProgressCallbacks ->
                             requestLanguagePack(target, activity, sessionId, languageIntent)
@@ -421,7 +427,7 @@ internal actual object PlatformVoiceSearch {
                         }
                     }
                 }
-                AndroidVoiceSearchLanguageAvailability.Unsupported -> {
+                else -> {
                     VoiceSearchCoordinator.receivePlatformError(
                         sessionId,
                         VoiceSearchPlatformError.LanguageUnavailable,
@@ -429,6 +435,7 @@ internal actual object PlatformVoiceSearch {
                     stopCurrentRecognizer()
                 }
             }
+            return@onSupportResult
         }
 
         override fun onError(error: Int) {
@@ -542,20 +549,11 @@ internal actual object PlatformVoiceSearch {
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             // The recognizer itself is created with createOnDeviceSpeechRecognizer().
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-            // Native language auto-detection is optional and recognizer-dependent. Keep its
-            // candidate set constrained to English regional variants; don't enable language
-            // switching, which could silently change the transcript locale mid-utterance.
+            // Don't request language auto-detection for a single-locale title utterance.
+            // The locale is selected from installed on-device models before listening begins.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                val allowedLanguages = androidVoiceSearchLanguageHints(Locale.forLanguageTag(languageTag))
-                if (allowedLanguages.size > 1) {
-                    putExtra(RecognizerIntent.EXTRA_ENABLE_LANGUAGE_DETECTION, true)
-                    putStringArrayListExtra(
-                        RecognizerIntent.EXTRA_LANGUAGE_DETECTION_ALLOWED_LANGUAGES,
-                        ArrayList(allowedLanguages),
-                    )
-                }
+                putExtra(RecognizerIntent.EXTRA_REQUEST_WORD_CONFIDENCE, true)
             }
-            putExtra(RecognizerIntent.EXTRA_REQUEST_WORD_CONFIDENCE, Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
             if (shouldApplyAndroidVoiceSearchBiasingPhrases(Build.VERSION.SDK_INT, contextualPhrases)) {
                 putStringArrayListExtra(
                     RecognizerIntent.EXTRA_BIASING_STRINGS,
