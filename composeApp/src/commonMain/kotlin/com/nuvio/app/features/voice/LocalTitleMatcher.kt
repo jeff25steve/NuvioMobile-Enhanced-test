@@ -15,6 +15,32 @@ internal data class LocalTitleCandidate(
     val searchWords: Set<String> = LocalTitleMatcher.words(normalizedSearchTitle)
 }
 
+/**
+ * Select a small, stable spread of canonical local titles for native speech-context hints.
+ * Sampling across the source-ordered index avoids letting the first catalogue section consume
+ * the entire hint budget. No aliases or recognition output are introduced.
+ */
+internal fun buildVoiceSearchContextualPhrases(
+    candidates: List<LocalTitleCandidate>,
+    maxPhrases: Int = 100,
+): List<String> {
+    if (maxPhrases <= 0 || candidates.isEmpty()) return emptyList()
+    val unique = candidates.asSequence()
+        .map { it.title.trim() }
+        .filter { it.isNotBlank() && it.length <= 80 }
+        .distinctBy(LocalTitleMatcher::normalize)
+        .toList()
+    if (unique.size <= maxPhrases) return unique
+    val selected = ArrayList<String>(maxPhrases)
+    val used = HashSet<String>(maxPhrases)
+    repeat(maxPhrases) { slot ->
+        val index = (slot.toLong() * unique.size / maxPhrases).toInt()
+        val title = unique[index]
+        if (used.add(LocalTitleMatcher.normalize(title))) selected += title
+    }
+    return selected
+}
+
 internal data class ScoredLocalTitleCandidate(
     val candidate: LocalTitleCandidate,
     val score: Int,
