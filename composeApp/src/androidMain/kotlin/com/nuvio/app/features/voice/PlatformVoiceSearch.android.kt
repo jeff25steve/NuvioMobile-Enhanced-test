@@ -178,7 +178,7 @@ internal fun mapAndroidVoiceSearchAlternatives(
 internal fun shouldApplyAndroidVoiceSearchBiasingPhrases(apiLevel: Int, phrases: List<String>): Boolean =
     apiLevel >= 33 && sanitizeAndroidVoiceSearchBiasingPhrases(phrases).isNotEmpty()
 
-internal private data class AndroidVoiceSearchStartupTiming(
+private data class AndroidVoiceSearchStartupTiming(
     val sessionId: Long,
     val startedAtMs: Long,
     var permissionResolvedAtMs: Long? = null,
