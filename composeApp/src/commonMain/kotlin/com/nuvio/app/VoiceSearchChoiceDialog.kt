@@ -99,7 +99,7 @@ internal fun VoiceSearchChoiceDialog(
         }
     }
     val backdrop = sheetBackdrop?.backdrop
-    val shape = RoundedCornerShape(30.dp)
+    val shape = RoundedCornerShape(28.dp)
     val listState = rememberLazyListState()
     val surfaceColor = MaterialTheme.colorScheme.surface
     val primary = MaterialTheme.colorScheme.onSurface
