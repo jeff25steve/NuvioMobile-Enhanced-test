@@ -171,7 +171,7 @@ internal object LocalTitleMatcher {
         }
 
         val queryWords = queries.map(::orderedWords)
-        val scored = candidates.asSequence()
+        val evidence = candidates.asSequence()
             .filter { candidate ->
                 when (candidate.normalizedMediaType) {
                     "movie" -> includeMovies
@@ -181,33 +181,45 @@ internal object LocalTitleMatcher {
             }
             .distinctBy(LocalTitleCandidate::identity)
             .mapNotNull { candidate ->
-                val bestScore = candidate.normalizedSearchTitleVariants
-                    .maxOfOrNull { normalized ->
-                        val variantWords = orderedWords(normalized)
-                        queries.indices.maxOfOrNull { index ->
-                            val query = queries[index]
-                            val queryTokenScore = score(
-                                query,
-                                queryWords[index],
-                                normalized,
-                                variantWords,
-                            ) ?: Int.MIN_VALUE
-                            val containmentScore = scoreContainedTitleWords(
-                                queryWords[index],
-                                variantWords,
-                            ) ?: Int.MIN_VALUE
-                            val titleScore = maxOf(queryTokenScore, containmentScore)
-                            if (titleScore == Int.MIN_VALUE) {
-                                Int.MIN_VALUE
-                            } else {
-                                applyTranscriptConfidence(titleScore, queryConfidences[index])
-                            }
-                        } ?: Int.MIN_VALUE
-                    } ?: Int.MIN_VALUE
-                if (bestScore == Int.MIN_VALUE) null else candidate to bestScore
+                var bestTitleScore = Int.MIN_VALUE
+                var bestConfidence: Float? = null
+                candidate.normalizedSearchTitleVariants.forEach { normalized ->
+                    val variantWords = orderedWords(normalized)
+                    queries.indices.forEach { index ->
+                        val query = queries[index]
+                        val queryTokenScore = score(query, queryWords[index], normalized, variantWords)
+                            ?: Int.MIN_VALUE
+                        val containmentScore = scoreContainedTitleWords(queryWords[index], variantWords)
+                            ?: Int.MIN_VALUE
+                        val titleScore = maxOf(queryTokenScore, containmentScore)
+                        val confidence = queryConfidences[index]
+                        if (
+                            titleScore > bestTitleScore ||
+                            (titleScore == bestTitleScore &&
+                                (confidence ?: -1f) > (bestConfidence ?: -1f))
+                        ) {
+                            bestTitleScore = titleScore
+                            bestConfidence = confidence
+                        }
+                    }
+                }
+                if (bestTitleScore == Int.MIN_VALUE) null
+                else Triple(candidate, bestTitleScore, bestConfidence)
             }
-            .sortedByDescending { it.second }
             .toList()
+
+        val strongestTitleEvidence = evidence.maxOfOrNull { it.second }
+            ?: return LocalTitleMatch.NoMatch
+        val scored = evidence.map { (candidate, titleScore, confidence) ->
+            // Confidence may separate near-identical title candidates, but is ignored when the
+            // underlying title evidence differs by 35 points or more.
+            val confidenceTieBreak = if (strongestTitleEvidence - titleScore < 35) {
+                ((confidence ?: 0f) * TRANSCRIPT_CONFIDENCE_TIE_BREAK_POINTS).toInt()
+            } else {
+                0
+            }
+            candidate to (titleScore + confidenceTieBreak)
+        }.sortedByDescending { it.second }
 
         val best = scored.firstOrNull() ?: return LocalTitleMatch.NoMatch
         val nearMatches = scored.takeWhile { best.second - it.second < 35 }
@@ -216,11 +228,7 @@ internal object LocalTitleMatcher {
                 nearMatches.map { (candidate, score) -> ScoredLocalTitleCandidate(candidate, score) },
             )
         }
-
-        val secondScore = scored.getOrNull(1)?.second ?: Int.MIN_VALUE
-        if (best.second < 820 || (secondScore != Int.MIN_VALUE && best.second - secondScore < 35)) {
-            return LocalTitleMatch.NoMatch
-        }
+        if (best.second < 820) return LocalTitleMatch.NoMatch
         return LocalTitleMatch.Found(best.first, best.second)
     }
 
@@ -265,9 +273,15 @@ internal object LocalTitleMatcher {
         if (normalizedQuery.length < 2 || normalizedCandidateTitle.isBlank()) return null
         val queryWords = orderedWords(normalizedQuery)
         val titleWords = orderedWords(normalizedCandidateTitle)
+        val prefixSuggestionScore = if (
+            queryWords.isNotEmpty() &&
+            titleWords.size > queryWords.size &&
+            titleWords.take(queryWords.size) == queryWords
+        ) 900 else Int.MIN_VALUE
         val baseScore = maxOf(
             score(normalizedQuery, queryWords, normalizedCandidateTitle, titleWords) ?: Int.MIN_VALUE,
             scoreContainedTitleWords(queryWords, titleWords) ?: Int.MIN_VALUE,
+            prefixSuggestionScore,
         ).takeIf { it != Int.MIN_VALUE } ?: return null
         return applyTranscriptConfidence(baseScore, transcriptConfidence)
     }
@@ -282,18 +296,31 @@ internal object LocalTitleMatcher {
         queryWords: List<String>,
         titleWords: List<String>,
     ): Int? {
-        if (queryWords.size < 1 || titleWords.size < 2) return null
-        if (queryWords.any { it.length < 4 }) return null
-        if (!areOnlyFunctionWordsOmitted(queryWords, titleWords)) return null
-        return when {
-            queryWords.size >= 2 -> 950
-            else -> 835
+        if (queryWords.isEmpty() || titleWords.size < 2) return null
+        if (
+            queryWords.all { it.length >= 4 } &&
+            areOnlyFunctionWordsOmitted(queryWords, titleWords)
+        ) {
+            return if (queryWords.size >= 2) 950 else 835
         }
+
+        // Some canonical titles prepend a franchise marker that speech commonly omits.
+        // Accept only a complete, distinctive three-or-more-word suffix with at least two
+        // meaningful words, and only when at most two leading tokens were omitted.
+        val omittedPrefixCount = titleWords.size - queryWords.size
+        val distinctiveWords = queryWords.count { it !in FUNCTION_WORDS && it.length >= 4 }
+        if (
+            queryWords.size >= 3 &&
+            omittedPrefixCount in 1..2 &&
+            distinctiveWords >= 2 &&
+            titleWords.takeLast(queryWords.size) == queryWords
+        ) return 930
+        return null
     }
 
     /**
      * Confidence is a small tie-break signal, not a replacement for title evidence.
-     * A 5% contribution keeps a weak ASR hypothesis from overriding a clearly better title match.
+     * A 2% contribution keeps a weak ASR hypothesis from overriding a clearly better title match.
      */
     private fun applyTranscriptConfidence(baseScore: Int, confidence: Float?): Int {
         val validConfidence = confidence?.takeIf { it in 0f..1f } ?: return baseScore
@@ -304,6 +331,7 @@ internal object LocalTitleMatcher {
     }
 
     private const val TRANSCRIPT_CONFIDENCE_WEIGHT = 0.02f
+    private const val TRANSCRIPT_CONFIDENCE_TIE_BREAK_POINTS = 60f
 
     private fun score(query: String, queryWords: List<String>, title: String, titleWords: List<String>): Int? {
         if (query == title) return 1_000

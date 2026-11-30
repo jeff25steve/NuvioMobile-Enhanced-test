@@ -32,26 +32,40 @@ internal data class VoiceSearchTranscriptQuality(
 
 internal fun rankVoiceSearchTranscriptQuality(
     alternatives: List<VoiceSearchTranscriptAlternative>,
-): List<VoiceSearchTranscriptAlternative> = alternatives.asSequence()
-    .mapIndexed { index, alternative ->
-        index to alternative.copy(
+): List<VoiceSearchTranscriptAlternative> {
+    val unique = linkedMapOf<String, Pair<Int, VoiceSearchTranscriptAlternative>>()
+    alternatives.forEachIndexed { index, alternative ->
+        val sanitized = alternative.copy(
             text = alternative.text.trim().take(160),
             confidence = alternative.confidence?.takeIf { score -> score in 0f..1f },
         )
+        if (sanitized.text.isBlank()) return@forEachIndexed
+
+        val key = LocalTitleMatcher.normalize(sanitized.text)
+        val existing = unique[key]
+        if (existing == null) {
+            unique[key] = index to sanitized
+        } else {
+            // Keep the recognizer's first display wording but retain the strongest confidence
+            // observed for that same normalized hypothesis.
+            val strongestConfidence = listOfNotNull(
+                existing.second.confidence,
+                sanitized.confidence,
+            ).maxOrNull()
+            unique[key] = existing.first to existing.second.copy(confidence = strongestConfidence)
+        }
     }
-    .filter { (_, alternative) -> alternative.text.isNotBlank() }
-    // Attach confidence to the original hypothesis before sorting or deduplicating. If a service
-    // omits confidence, preserve its supplied alternative order rather than guessing by length.
-    .sortedWith(
-        compareByDescending<Pair<Int, VoiceSearchTranscriptAlternative>> {
-            it.second.confidence ?: -1f
-        }.thenBy { it.first },
-    )
-    // Keep the highest-confidence copy of a duplicate, not whichever wording happened to arrive first.
-    .distinctBy { (_, alternative) -> LocalTitleMatcher.normalize(alternative.text) }
-    .take(5)
-    .map { (_, alternative) -> alternative }
-    .toList()
+
+    return unique.values.asSequence()
+        .sortedWith(
+            compareByDescending<Pair<Int, VoiceSearchTranscriptAlternative>> {
+                it.second.confidence ?: -1f
+            }.thenBy { it.first },
+        )
+        .take(5)
+        .map { it.second }
+        .toList()
+}
 
 internal fun rankVoiceSearchTranscriptAlternatives(
     alternatives: List<VoiceSearchTranscriptAlternative>,

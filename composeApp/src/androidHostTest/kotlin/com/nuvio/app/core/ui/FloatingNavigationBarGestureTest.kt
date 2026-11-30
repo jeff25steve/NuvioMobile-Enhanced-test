@@ -123,6 +123,8 @@ class FloatingNavigationBarGestureTest {
 
     @Test
     fun leavingVoiceSearchRestoresTabTargetsAcrossTheFullTrack() {
+        // The active waveform has an infinite frame animation; keep the test clock deterministic.
+        compose.mainClock.autoAdvance = false
         val voiceSearchActive = mutableStateOf(true)
         val items = List(4) { index ->
             FloatingNavigationItem(
@@ -166,6 +168,8 @@ class FloatingNavigationBarGestureTest {
 
     @Test
     fun voiceSearchWaveformUsesTheFullFloatingTrackWidth() {
+        // The active waveform has an infinite frame animation; keep the test clock deterministic.
+        compose.mainClock.autoAdvance = false
         val items = List(4) { index ->
             FloatingNavigationItem(
                 label = "Voice layout tab $index",

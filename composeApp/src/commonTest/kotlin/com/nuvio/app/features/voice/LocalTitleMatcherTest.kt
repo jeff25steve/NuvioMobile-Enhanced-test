@@ -382,6 +382,16 @@ class LocalTitleMatcherTest {
                 ),
             ),
         )
+        assertEquals(
+            0.99f,
+            rankVoiceSearchTranscriptQuality(
+                listOf(
+                    VoiceSearchTranscriptAlternative("The Matrix", 0.20f),
+                    VoiceSearchTranscriptAlternative("The Office", 0.80f),
+                    VoiceSearchTranscriptAlternative("the matrix!", 0.99f),
+                ),
+            ).first().confidence,
+        )
     }
 
     @Test
