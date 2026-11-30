@@ -297,17 +297,6 @@ internal fun normalizeVoiceSearchMediaType(type: String): String? = when (
     else -> null
 }
 
-internal fun MetaPreview.withServerVoiceSearchIdentity(connectionId: String): MetaPreview =
-    if (
-        preferredMetaProviderKey == null &&
-        !id.startsWith("tmdb:", ignoreCase = true) &&
-        !ServerItemRef.isServerId(id)
-    ) {
-        copy(id = ServerItemRef(connectionId = connectionId, itemId = id).encode())
-    } else {
-        this
-    }
-
 internal fun MetaPreview.toVoiceSearchCandidate(
     sourceLabel: String,
     sourceIdentity: String = sourceLabel.trim().lowercase(),
