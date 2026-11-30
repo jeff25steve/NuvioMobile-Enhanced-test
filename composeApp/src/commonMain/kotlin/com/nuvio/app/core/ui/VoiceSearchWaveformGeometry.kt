@@ -39,7 +39,7 @@ internal fun voiceSearchWaveformPresentation(
     val sampleCount = (VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT * safeScale)
         .roundToInt()
         .coerceIn(VOICE_SEARCH_WAVEFORM_MIN_SAMPLE_COUNT, VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT)
-    val particleCount = (137f * safeScale).roundToInt().coerceIn(36, 137)
+    val particleCount = (196f * safeScale).roundToInt().coerceIn(52, 196)
     return VoiceSearchWaveformPresentation(
         scale = safeScale,
         sampleCount = sampleCount,
