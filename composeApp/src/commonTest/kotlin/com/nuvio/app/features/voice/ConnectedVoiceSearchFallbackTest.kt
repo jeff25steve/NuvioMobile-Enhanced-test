@@ -5,6 +5,7 @@ import com.nuvio.app.features.addons.AddonResource
 import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.features.addons.filterMetaManifestsForVoiceSearchProvider
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.servers.ServerItemRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -200,6 +201,26 @@ class ConnectedVoiceSearchFallbackTest {
 
 
 
+
+
+    @Test
+    fun serverNativeIdsAreScopedToTheirConnectionWhileCatalogIdsKeepProviderPins() {
+        val native = MetaPreview(id = "shared-id", type = "movie", name = "Server title")
+            .withServerVoiceSearchIdentity("server-a")
+        val catalog = MetaPreview(
+            id = "tt123",
+            type = "movie",
+            name = "Catalog title",
+            preferredMetaProviderKey = "provider-key",
+        ).withServerVoiceSearchIdentity("server-a")
+        val tmdb = MetaPreview(id = "tmdb:123", type = "movie", name = "TMDB title")
+            .withServerVoiceSearchIdentity("server-a")
+
+        assertEquals(ServerItemRef("server-a", "shared-id").encode(), native.id)
+        assertEquals("provider-key", catalog.preferredMetaProviderKey)
+        assertEquals("tt123", catalog.id)
+        assertEquals("tmdb:123", tmdb.id)
+    }
 
     @Test
     fun providerKeyIsStableDistinctAndDoesNotExposeManifestUrl() {
