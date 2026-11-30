@@ -257,6 +257,14 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         }
         // Apply context through the documented mutable analyzer context API after construction.
         try await analyzer.setContext(analysisContext)
+        // Prime the on-device analysis resources before microphone capture begins, then
+        // explicitly start the AsyncStream input sequence. This avoids lazy first-buffer setup.
+        try await analyzer.prepareToAnalyze(in: audioFormat)
+        try await analyzer.start(inputSequence: inputSequence)
+        guard sessionID == requestID, isListening else {
+            try? analyzer.cancelAndFinishNow()
+            return
+        }
 
         self.cancelAnalyzer = {
             try? analyzer.cancelAndFinishNow()
