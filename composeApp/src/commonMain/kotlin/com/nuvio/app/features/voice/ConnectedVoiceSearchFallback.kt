@@ -199,7 +199,7 @@ internal object ConnectedVoiceSearchFallback {
                 val providerKey = preview.preferredMetaProviderKey
                 preview.withServerVoiceSearchIdentity(request.connection.id).toVoiceSearchCandidate(
                     sourceLabel = request.connection.name,
-                    sourceIdentity = "server:${request.connection.id}",
+                    sourceIdentity = providerKey?.let { "addon:$it" } ?: "server:${request.connection.id}",
                     preferredMetaProviderKey = providerKey,
                 )
             }
