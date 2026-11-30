@@ -200,6 +200,12 @@ final class NuvioVoiceSearchWaveformView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    func setExpanded(_ expanded: Bool) {
+        guard expanded != isExpanded else { return }
+        isExpanded = expanded
+        setNeedsDisplay()
+    }
+
     func setAnimationActive(_ active: Bool) {
         guard active != isVoiceSearchActive else { return }
         isVoiceSearchActive = active
@@ -378,7 +384,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
             max(1.0 / 3.0, min(size.width / 96.0, size.height / 30.0))
         )
         // Keep the compact pill's 2.5D appearance while halving its depth-layer draw passes.
-        let activeDepthBucketCount = geometryScale >= 0.85 ? Self.depthBucketCount : 4
+        let activeDepthBucketCount = isExpanded ? Self.depthBucketCount : 4
         let sampleStep = size.width / CGFloat(sampleCount)
 
         for sample in 0...sampleCount {
@@ -844,6 +850,7 @@ final class NuvioSegmentedTabBarView: UIView {
     func setExpanded(_ expanded: Bool) {
         guard expanded != isExpanded else { return }
         isExpanded = expanded
+        voiceWaveform.setExpanded(expanded)
         guard hasLaidOut, window != nil else {
             applyState()
             return
