@@ -10,7 +10,6 @@ import com.nuvio.app.features.search.SearchRepository
 import com.nuvio.app.features.servers.ServerCatalog
 import com.nuvio.app.features.servers.ServerMediaKind
 import com.nuvio.app.features.servers.ServerSearchRef
-import com.nuvio.app.features.servers.ServerItemRef
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
