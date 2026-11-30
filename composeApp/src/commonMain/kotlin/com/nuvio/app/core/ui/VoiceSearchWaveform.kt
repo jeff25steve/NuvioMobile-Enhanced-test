@@ -199,28 +199,7 @@ internal fun VoiceSearchWaveform(
             .semantics { contentDescription = accessibilityDescription },
         contentAlignment = Alignment.Center,
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            if (transcript.isNotBlank()) {
-                Text(
-                    text = transcript,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                    color = MaterialTheme.colorScheme.onSurface,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium,
-                    textAlign = TextAlign.Center,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Canvas(
-                Modifier.fillMaxWidth().then(
-                    if (transcript.isBlank()) Modifier.fillMaxHeight() else Modifier.weight(1f),
-                ),
-            ) {
+        Canvas(Modifier.fillMaxSize()) {
             val sampleCount = presentation.sampleCount
             val centerY = size.height * 0.5f
             val inputLevel = animatedLevel.floatValue.coerceIn(0f, 1f)
@@ -414,7 +393,19 @@ internal fun VoiceSearchWaveform(
                     )
                 }
             }
-        }
+        if (transcript.isNotBlank()) {
+            Text(
+                text = transcript,
+                modifier = Modifier.align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                color = MaterialTheme.colorScheme.onSurface,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Medium,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }
