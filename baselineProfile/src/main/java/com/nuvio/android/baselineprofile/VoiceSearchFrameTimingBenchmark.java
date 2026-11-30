@@ -64,9 +64,15 @@ public final class VoiceSearchFrameTimingBenchmark {
                             .apply();
                     UiDevice device = UiDevice.getInstance(
                             InstrumentationRegistry.getInstrumentation());
-                    device.executeShellCommand(
-                            "pm grant " + StartupReadiness.TARGET_APP_PACKAGE
-                                    + " android.permission.RECORD_AUDIO");
+                    try {
+                        device.executeShellCommand(
+                                "pm grant " + StartupReadiness.TARGET_APP_PACKAGE
+                                        + " android.permission.RECORD_AUDIO");
+                    } catch (java.io.IOException exception) {
+                        throw new IllegalStateException(
+                                "Unable to grant microphone permission for voice-search benchmark",
+                                exception);
+                    }
                     scope.startActivityAndWait();
                     StartupReadiness.awaitHomeAndFullyDrawn(
                             device,
