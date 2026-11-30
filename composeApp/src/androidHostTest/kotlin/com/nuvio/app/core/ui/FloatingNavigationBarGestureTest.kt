@@ -13,6 +13,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.fetchSemanticsNode
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -119,6 +120,49 @@ class FloatingNavigationBarGestureTest {
         assertTrue(
             last.right - first.left > 180f,
             "Navigation targets must span the full track, not collapse into the Crossfade content width",
+        )
+    }
+
+    @Test
+    fun leavingVoiceSearchRestoresTabTargetsAcrossTheFullTrack() {
+        val voiceSearchActive = mutableStateOf(true)
+        val items = List(4) { index ->
+            FloatingNavigationItem(
+                label = "Restore tab $index",
+                selected = index == 0,
+                onClick = {},
+            )
+        }
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f)) {
+                NuvioTheme {
+                    Box(Modifier.size(320.dp, 96.dp)) {
+                        FloatingNavigationBar(
+                            items = items,
+                            contentPadding = PaddingValues(0.dp),
+                            voiceSearchActive = voiceSearchActive.value,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.mainClock.advanceTimeBy(240L)
+        compose.onNodeWithContentDescription("Restore tab 0").assertDoesNotExist()
+
+        compose.runOnIdle { voiceSearchActive.value = false }
+        compose.mainClock.advanceTimeBy(240L)
+
+        val first = compose.onNodeWithContentDescription("Restore tab 0")
+            .fetchSemanticsNode().boundsInRoot
+        val last = compose.onNodeWithContentDescription("Restore tab 3")
+            .fetchSemanticsNode().boundsInRoot
+
+        assertTrue(first.width > 0f)
+        assertTrue(last.width > 0f)
+        assertTrue(
+            last.right - first.left > 180f,
+            "Leaving Voice Search must restore tab targets across the full floating track",
         )
     }
 
