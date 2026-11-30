@@ -166,15 +166,6 @@ internal fun sanitizeAndroidVoiceSearchBiasingPhrases(phrases: List<String>): Li
 internal fun shouldApplyAndroidVoiceSearchBiasingPhrases(apiLevel: Int, phrases: List<String>): Boolean =
     apiLevel >= 33 && sanitizeAndroidVoiceSearchBiasingPhrases(phrases).isNotEmpty()
 
-internal data class AndroidVoiceSearchTranscriptAlternative(
-    val text: String,
-    val confidence: Float? = null,
-)
-
-internal data class AndroidVoiceSearchTranscriptQuality(
-    val alternatives: List<AndroidVoiceSearchTranscriptAlternative>,
-)
-
 internal actual object PlatformVoiceSearch {
     private const val REQUEST_RECORD_AUDIO = 4_631
     private const val SUPPORT_CHECK_TIMEOUT_MS = 2_000L
@@ -635,9 +626,9 @@ internal actual object PlatformVoiceSearch {
                     .distinct()
                     .take(5)
                 val confidenceScores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
-                val transcriptQuality = AndroidVoiceSearchTranscriptQuality(
+                val transcriptQuality = VoiceSearchTranscriptQuality(
                     alternatives = transcripts.mapIndexed { index, transcript ->
-                        AndroidVoiceSearchTranscriptAlternative(
+                        VoiceSearchTranscriptAlternative(
                             text = transcript,
                             confidence = confidenceScores?.getOrNull(index),
                         )
