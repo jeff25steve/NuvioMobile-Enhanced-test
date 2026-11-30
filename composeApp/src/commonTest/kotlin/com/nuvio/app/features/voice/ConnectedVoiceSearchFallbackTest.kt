@@ -174,6 +174,20 @@ class ConnectedVoiceSearchFallbackTest {
     }
 
 
+
+    @Test
+    fun identicalMediaIdsFromDistinctStableProvidersRemainDistinctEvenWhenLabelsMatch() {
+        val first = candidate("tt123", "movie", "Example Film", "Catalog")
+            .copy(sourceIdentity = "addon:provider-a")
+        val second = candidate("tt123", "movie", "Unrelated Film", "Catalog")
+            .copy(sourceIdentity = "addon:provider-b")
+
+        val merged = mergeVoiceSearchCandidates(listOf(listOf(first, second)))
+
+        assertEquals(2, merged.size)
+        assertTrue(merged[0].identity != merged[1].identity)
+    }
+
     @Test
     fun transcriptAlternativesAreInterleavedInsteadOfExhaustingTheFirstHypothesis() {
         assertEquals(
