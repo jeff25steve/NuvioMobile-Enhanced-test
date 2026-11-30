@@ -641,7 +641,7 @@ internal fun FloatingNavigationBar(
                                     navigationExpanded = labelFraction >= 0.5f,
                                     modifier = Modifier
                                         .align(Alignment.Center)
-                                        .height(30.dp * voiceWaveformPresentationScale)
+                                        .height(voiceSearchWaveformCanvasHeight(trackHeight.value).dp)
                                         .clip(floatingBarShape),
                                 )
                             }

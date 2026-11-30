@@ -14,6 +14,10 @@ internal const val VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT = 96
 internal const val VOICE_SEARCH_WAVEFORM_COMPACT_FRAME_INTERVAL_NANOS = 33_333_333L
 internal const val VOICE_SEARCH_WAVEFORM_EXPANDED_FRAME_INTERVAL_NANOS = 16_666_667L
 
+/** Keep the visual substantial inside the pill; density scaling must never shrink its height. */
+internal fun voiceSearchWaveformCanvasHeight(trackHeightDp: Float): Float =
+    (trackHeightDp - 8f).coerceAtLeast(40f)
+
 internal data class VoiceSearchWaveformPresentation(
     val scale: Float,
     val sampleCount: Int,
@@ -231,7 +235,7 @@ private fun ribbonCenterY(
         position * PI.toFloat() * 2.4f +
             phase + strand * 0.72f,
     )
-    val amplitude = 0.030f + strength * 0.235f
+    val amplitude = 0.052f + strength * 0.245f
     val layerOffset = (strand - 1.5f) * 0.032f * strength
     return 0.5f +
         (carrier + detail) * amplitude * envelope * fold +
@@ -248,7 +252,7 @@ private fun ribbonHalfWidth(
         0.5f + 0.5f * sin(phase * 2f + strand * 1.7f)
     )
     val strandThickness = 0.82f + 0.18f * (strand % 2f)
-    return (0.014f + strength * 0.082f) *
+    return (0.019f + strength * 0.088f) *
         envelope * thicknessPulse * strandThickness
 }
 

@@ -139,28 +139,6 @@ internal fun VoiceSearchWaveform(
             )
         }
     }
-    val upperGlassReflectionBrush = remember {
-        Brush.horizontalGradient(
-            colorStops = arrayOf(
-                0f to Color.Transparent,
-                0.24f to Color(0xFF72CFFF).copy(alpha = 0.035f),
-                0.5f to Color.White.copy(alpha = 0.16f),
-                0.76f to Color(0xFF72CFFF).copy(alpha = 0.035f),
-                1f to Color.Transparent,
-            ),
-        )
-    }
-    val lowerGlassReflectionBrush = remember {
-        Brush.horizontalGradient(
-            colorStops = arrayOf(
-                0f to Color.Transparent,
-                0.28f to Color(0xFF8C9CFF).copy(alpha = 0.025f),
-                0.5f to Color(0xFFB4E9FF).copy(alpha = 0.11f),
-                0.72f to Color(0xFF8C9CFF).copy(alpha = 0.025f),
-                1f to Color.Transparent,
-            ),
-        )
-    }
     val ribbonSurfaceBrushes = remember(strandColors) {
         strandColors.map { tint ->
             Brush.verticalGradient(
@@ -183,9 +161,6 @@ internal fun VoiceSearchWaveform(
     }
     val specularStroke = remember {
         Stroke(width = 1.08f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    }
-    val filamentStroke = remember {
-        Stroke(width = 0.58f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     }
     val ribbonShadowStroke = remember {
         Stroke(width = 6.0f, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -288,61 +263,7 @@ internal fun VoiceSearchWaveform(
                     )
                 }
 
-                val reflection = voiceSearchGlassReflectionEnvelope(
-                    packetProgress,
-                    phaseValue,
-                    inputLevel,
-                )
-                if (reflection > 0.015f) {
-                    val halfSpan = size.width * 0.105f
-                    val startX = (packetX - halfSpan).coerceAtLeast(0f)
-                    val endX = (packetX + halfSpan).coerceAtMost(size.width)
-                    drawLine(
-                        brush = upperGlassReflectionBrush,
-                        start = Offset(startX, size.height * 0.16f),
-                        end = Offset(endX, size.height * 0.16f),
-                        strokeWidth = (size.height * 0.055f).coerceAtLeast(0.7f),
-                        alpha = reflection * 0.9f,
-                        cap = StrokeCap.Round,
-                        blendMode = BlendMode.Screen,
-                    )
-                    drawLine(
-                        brush = lowerGlassReflectionBrush,
-                        start = Offset(startX, size.height * 0.84f),
-                        end = Offset(endX, size.height * 0.84f),
-                        strokeWidth = (size.height * 0.04f).coerceAtLeast(0.6f),
-                        alpha = reflection * 0.68f,
-                        cap = StrokeCap.Round,
-                        blendMode = BlendMode.Screen,
-                    )
-                }
             }
-
-            // The blue energy filament remains visible when speech is quiet.
-            drawLine(
-                color = Color(0xFF348EFF).copy(alpha = 0.11f + strength * 0.07f),
-                start = Offset(0f, centerY),
-                end = Offset(size.width, centerY),
-                strokeWidth = 6.2f,
-                cap = StrokeCap.Round,
-                blendMode = BlendMode.Screen,
-            )
-            drawLine(
-                color = Color(0xFF348EFF).copy(alpha = 0.28f + strength * 0.18f),
-                start = Offset(0f, centerY),
-                end = Offset(size.width, centerY),
-                strokeWidth = 2.1f,
-                cap = StrokeCap.Round,
-                blendMode = BlendMode.Screen,
-            )
-            drawLine(
-                color = Color.White.copy(alpha = 0.24f + strength * 0.22f),
-                start = Offset(size.width * 0.24f, centerY),
-                end = Offset(size.width * 0.76f, centerY),
-                strokeWidth = 0.62f,
-                cap = StrokeCap.Round,
-                blendMode = BlendMode.Screen,
-            )
 
             // Every short ribbon segment receives its own local depth bucket. This permits a
             // strand to pass behind one neighbour and in front of another later in the same frame.
@@ -506,12 +427,6 @@ internal fun VoiceSearchWaveform(
                         style = specularStroke,
                         blendMode = BlendMode.Screen,
                     )
-                    drawPath(
-                        path = depthCenterPaths[pathIndex],
-                        color = tint.copy(alpha = 0.30f + strength * 0.32f),
-                        style = filamentStroke,
-                        blendMode = BlendMode.Screen,
-                    )
                     // Glints are emitted only by camera-facing, gently oriented surface facets.
                     // Their discontinuous placement makes the ribbon read as a curved material,
                     // not a uniformly outlined neon stroke.
@@ -559,16 +474,6 @@ internal fun VoiceSearchWaveform(
                     center = Offset(xRatio * size.width, y),
                     blendMode = BlendMode.Screen,
                 )
-                if (particle % 13 == 0 && strength > 0.08f) {
-                    drawLine(
-                        color = Color.White.copy(alpha = alpha * 0.48f),
-                        start = Offset(xRatio * size.width - radius * 1.8f, y),
-                        end = Offset(xRatio * size.width + radius * 1.8f, y),
-                        strokeWidth = 0.48f,
-                        cap = StrokeCap.Round,
-                        blendMode = BlendMode.Screen,
-                    )
-                }
             }
         }
         if (transcript.isNotBlank()) {
