@@ -127,13 +127,20 @@ internal object LocalVoiceTitleIndex {
             val mediaType = normalizeType(type) ?: return
             if (id.isBlank() || title.isBlank()) return
             val key = "$mediaType:$id"
-            if (key !in candidates && candidates.size < MAX_INDEX_CANDIDATES) {
-                candidates[key] = LocalTitleCandidate(
-                    id = id,
-                    type = mediaType,
-                    title = title,
-                    artworkUrl = artworkUrl?.takeIf(String::isNotBlank),
-                )
+            val usableArtwork = artworkUrl?.takeIf(String::isNotBlank)
+            val existing = candidates[key]
+            when {
+                existing == null && candidates.size < MAX_INDEX_CANDIDATES -> {
+                    candidates[key] = LocalTitleCandidate(
+                        id = id,
+                        type = mediaType,
+                        title = title,
+                        artworkUrl = usableArtwork,
+                    )
+                }
+                existing != null && existing.artworkUrl.isNullOrBlank() && usableArtwork != null -> {
+                    candidates[key] = existing.copy(artworkUrl = usableArtwork)
+                }
             }
         }
 
