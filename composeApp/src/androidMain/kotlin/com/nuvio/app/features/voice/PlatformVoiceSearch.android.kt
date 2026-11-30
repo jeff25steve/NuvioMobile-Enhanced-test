@@ -490,6 +490,8 @@ actual object PlatformVoiceSearch {
         request: Intent,
     ) {
         if (!isCurrent(target, sessionId)) return
+        startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadStartedAtMs =
+            SystemClock.elapsedRealtime()
         runCatching { target.triggerModelDownload(request) }
             .onSuccess {
                 if (isCurrent(target, sessionId)) {
@@ -517,6 +519,8 @@ actual object PlatformVoiceSearch {
         sessionId: Long,
         request: Intent,
     ) {
+        startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadStartedAtMs =
+            SystemClock.elapsedRealtime()
         runCatching {
             target.triggerModelDownload(
                 request,
@@ -526,12 +530,16 @@ actual object PlatformVoiceSearch {
 
                     override fun onSuccess() {
                         if (isCurrent(target, sessionId)) {
+                            startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadCompletedAtMs =
+                                SystemClock.elapsedRealtime()
                             startListening(target, request, sessionId)
                         }
                     }
 
                     override fun onScheduled() {
                         if (isCurrent(target, sessionId)) {
+                            startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadCompletedAtMs =
+                                SystemClock.elapsedRealtime()
                             VoiceSearchCoordinator.receivePlatformError(
                                 sessionId,
                                 VoiceSearchPlatformError.LanguageDownloadScheduled,
@@ -591,6 +599,8 @@ actual object PlatformVoiceSearch {
 
     private fun startListening(target: SpeechRecognizer, request: Intent, sessionId: Long) {
         if (!isCurrent(target, sessionId)) return
+        startupTiming?.takeIf { it.sessionId == sessionId }?.recognizerStartRequestedAtMs =
+            SystemClock.elapsedRealtime()
         clearListeningStartTimeout()
         val timeout = Runnable {
             if (isCurrent(target, sessionId)) {
@@ -627,6 +637,8 @@ actual object PlatformVoiceSearch {
             override fun onReadyForSpeech(params: Bundle?) {
                 if (isCurrent(target, sessionId)) {
                     clearListeningStartTimeout()
+                    startupTiming?.takeIf { it.sessionId == sessionId }?.recognizerReadyAtMs =
+                        SystemClock.elapsedRealtime()
                     VoiceSearchCoordinator.receivePlatformListening(sessionId)
                 }
             }
@@ -661,6 +673,7 @@ actual object PlatformVoiceSearch {
             override fun onError(error: Int) {
                 if (!isCurrent(target, sessionId)) return
                 clearListeningStartTimeout()
+                finishStartupTiming(sessionId, "error:${mapAndroidVoiceSearchError(error)}")
                 VoiceSearchCoordinator.receivePlatformError(
                     sessionId,
                     mapAndroidVoiceSearchError(error),
@@ -671,6 +684,12 @@ actual object PlatformVoiceSearch {
             override fun onResults(results: Bundle?) {
                 if (!isCurrent(target, sessionId)) return
                 clearListeningStartTimeout()
+                startupTiming?.takeIf { it.sessionId == sessionId }?.let { timing ->
+                    val now = SystemClock.elapsedRealtime()
+                    if (timing.firstUsefulHypothesisAtMs == null) timing.firstUsefulHypothesisAtMs = now
+                    timing.finalResultAtMs = now
+                }
+                finishStartupTiming(sessionId, "completed")
                 val transcriptQuality = VoiceSearchTranscriptQuality(
                     alternatives = mapAndroidVoiceSearchAlternatives(
                         transcripts = results
@@ -689,6 +708,11 @@ actual object PlatformVoiceSearch {
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     .orEmpty()
                 val confidenceScores = partialResults?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
+                if (transcripts.any { it.isNotBlank() && it.trim().length >= 2 }) {
+                    startupTiming?.takeIf {
+                        it.sessionId == sessionId && it.firstUsefulHypothesisAtMs == null
+                    }?.firstUsefulHypothesisAtMs = SystemClock.elapsedRealtime()
+                }
                 if (transcripts.any(String::isNotBlank)) {
                     VoiceSearchCoordinator.receivePlatformPartialTranscripts(
                         sessionId,
