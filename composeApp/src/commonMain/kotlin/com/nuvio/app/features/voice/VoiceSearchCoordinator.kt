@@ -19,6 +19,31 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal data class VoiceSearchTranscriptAlternative(
+    val text: String,
+    val confidence: Float? = null,
+)
+
+internal data class VoiceSearchTranscriptQuality(
+    val alternatives: List<VoiceSearchTranscriptAlternative>,
+    val detectedLanguage: String? = null,
+    val hasWordConfidence: Boolean = false,
+)
+
+internal fun rankVoiceSearchTranscriptAlternatives(
+    alternatives: List<VoiceSearchTranscriptAlternative>,
+): List<String> = alternatives.asSequence()
+    .map { it.copy(text = it.text.trim().take(160)) }
+    .filter { it.text.isNotBlank() }
+    .distinctBy { LocalTitleMatcher.normalize(it.text) }
+    .sortedWith(
+        compareByDescending<VoiceSearchTranscriptAlternative> { it.confidence ?: -1f }
+            .thenBy { it.text.length },
+    )
+    .take(5)
+    .map { it.text }
+    .toList()
+
 enum class VoiceSearchPhase {
     Idle,
     RequestingPermission,
@@ -281,13 +306,52 @@ object VoiceSearchCoordinator {
         }
     }
 
-    fun receivePlatformPartialTranscript(sessionId: Long, partialTranscript: String) {
+    fun receivePlatformPartialTranscript(sessionId: Long, partialTranscript: String) =
+        receivePlatformPartialTranscripts(sessionId, listOf(partialTranscript))
+
+    fun receivePlatformPartialTranscripts(
+        sessionId: Long,
+        partialTranscripts: List<String>,
+        confidenceScores: List<Float> = emptyList(),
+    ) {
         if (!isCurrent(sessionId) || !voiceSearchAcceptsPartialTranscript(_uiState.value.phase)) return
-        val transcript = partialTranscript.trim().take(160)
+        val transcript = rankVoiceSearchTranscriptAlternatives(
+            partialTranscripts.mapIndexed { index, value ->
+                VoiceSearchTranscriptAlternative(value, confidenceScores.getOrNull(index))
+            },
+        ).firstOrNull().orEmpty()
         if (transcript.isNotEmpty() && transcript != _uiState.value.transcript) {
             _uiState.value = _uiState.value.copy(transcript = transcript)
         }
     }
+
+    fun receivePlatformDetectedLanguage(sessionId: Long, languageTag: String) {
+        if (!isCurrent(sessionId)) return
+        // Locale telemetry is intentionally not persisted. It can be observed in memory by
+        // future per-session diagnostics without collecting audio or transcript history.
+    }
+
+    fun receivePlatformTranscriptQuality(
+        sessionId: Long,
+        quality: AndroidVoiceSearchTranscriptQuality,
+    ) = receivePlatformTranscriptQualities(
+        sessionId,
+        VoiceSearchTranscriptQuality(
+            alternatives = quality.alternatives.map {
+                VoiceSearchTranscriptAlternative(it.text, it.confidence)
+            },
+            detectedLanguage = quality.detectedLanguage,
+            hasWordConfidence = quality.hasWordConfidence,
+        ),
+    )
+
+    private fun receivePlatformTranscriptQualities(
+        sessionId: Long,
+        quality: VoiceSearchTranscriptQuality,
+    ) = receivePlatformTranscripts(
+        sessionId,
+        rankVoiceSearchTranscriptAlternatives(quality.alternatives),
+    )
 
     fun receivePlatformTranscript(sessionId: Long, spokenTitle: String) =
         receivePlatformTranscripts(sessionId, listOf(spokenTitle))
@@ -297,7 +361,7 @@ object VoiceSearchCoordinator {
         val transcripts = spokenTitles.asSequence()
             .map { it.trim().take(160) }
             .filter(String::isNotBlank)
-            .distinct()
+            .distinctBy(LocalTitleMatcher::normalize)
             .take(5)
             .toList()
         val transcript = transcripts.firstOrNull().orEmpty()
