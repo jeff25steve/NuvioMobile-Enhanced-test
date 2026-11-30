@@ -64,6 +64,23 @@ class ConnectedVoiceSearchFallbackTest {
         assertEquals(999, highConfidence.score)
     }
 
+
+    @Test
+    fun highTranscriptConfidenceCannotOverrideStrongerTitleEvidence() {
+        val exactLowConfidence = scoreConnectedVoiceSearchCandidates(
+            "Lord Rings",
+            0.0f,
+            listOf(candidate("1", "movie", "Lord Rings", "Cinemeta")),
+        ).single()
+        val functionWordMatchHighConfidence = scoreConnectedVoiceSearchCandidates(
+            "Lord Rings",
+            1.0f,
+            listOf(candidate("2", "movie", "The Lord of the Rings", "Cinemeta")),
+        ).single()
+
+        assertTrue(exactLowConfidence.score > functionWordMatchHighConfidence.score)
+    }
+
     @Test
     fun mediaTypeFilterDoesNotLeakDisabledCategories() {
         assertTrue(isMediaTypeEnabled("movie", includeMovies = true, includeTvShows = false))
