@@ -243,19 +243,33 @@ object VoiceSearchCoordinator {
         }
     }
 
+    fun receivePlatformPartialTranscript(sessionId: Long, partialTranscript: String) {
+        if (!isCurrent(sessionId) || !voiceSearchAcceptsPartialTranscript(_uiState.value.phase)) return
+        val transcript = partialTranscript.trim().take(160)
+        if (transcript.isNotEmpty() && transcript != _uiState.value.transcript) {
+            _uiState.value = _uiState.value.copy(transcript = transcript)
+        }
+    }
+
     fun receivePlatformTranscript(sessionId: Long, spokenTitle: String) {
         if (!isCurrent(sessionId)) return
-        val transcript = spokenTitle.trim()
+        val transcript = spokenTitle.trim().take(160)
         _audioLevel.value = 0f
         if (transcript.isBlank()) {
             receivePlatformError(sessionId, VoiceSearchPlatformError.NoSpeech)
             return
         }
 
-        _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.ProcessingFinalResult)
+        _uiState.value = VoiceSearchUiState(
+            phase = VoiceSearchPhase.ProcessingFinalResult,
+            transcript = transcript,
+        )
         searchJob?.cancel()
         searchJob = scope.launch {
-            _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.SearchingLocal)
+            _uiState.value = VoiceSearchUiState(
+                phase = VoiceSearchPhase.SearchingLocal,
+                transcript = transcript,
+            )
             try {
                 VoiceSearchSettingsRepository.ensureLoaded()
                 val settings = VoiceSearchSettingsRepository.state.value
@@ -272,18 +286,20 @@ object VoiceSearchCoordinator {
                 if (!isCurrent(sessionId)) return@launch
                 when (match) {
                     is LocalTitleMatch.Found -> {
-                        if (!isCurrent(sessionId)) return@launch
                         val candidate = match.candidate
-                        val result = VoiceSearchNavigationTarget(
-                            mediaId = candidate.id,
-                            mediaType = candidate.type,
+                        _uiState.value = VoiceSearchUiState(
+                            phase = VoiceSearchPhase.OpeningDetail,
+                            transcript = transcript,
                         )
-                        _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.OpeningDetail)
-                        resultChannel.send(result)
+                        resultChannel.send(
+                            VoiceSearchNavigationTarget(
+                                mediaId = candidate.id,
+                                mediaType = candidate.type,
+                            ),
+                        )
                         finishSession(sessionId)
                     }
                     is LocalTitleMatch.Ambiguous -> {
-                        if (!isCurrent(sessionId)) return@launch
                         val localChoices = match.candidates.map { scored ->
                             val candidate = scored.candidate
                             VoiceSearchCandidate(
@@ -292,34 +308,68 @@ object VoiceSearchCoordinator {
                                 title = candidate.title,
                                 sourceLabel = "On this device",
                                 score = scored.score,
+                                artworkUrl = candidate.artworkUrl,
                             )
                         }
-                        val connectedChoices = searchConnectedSourcesIfAllowed(
-                            sessionId = sessionId,
+                        _uiState.value = VoiceSearchUiState(
+                            phase = VoiceSearchPhase.ShowingChoices,
+                            choices = rankVoiceSearchCandidates(listOf(localChoices)),
                             transcript = transcript,
-                            settings = settings,
+                            isSearchingConnectedSources = settings.canUseConnectedSources,
                         )
-                        if (!isCurrent(sessionId)) return@launch
-                        showChoices(sessionId, listOf(localChoices, connectedChoices))
+                        if (settings.canUseConnectedSources) {
+                            val connectedChoices = searchConnectedSourcesIfAllowed(
+                                sessionId = sessionId,
+                                transcript = transcript,
+                                settings = settings,
+                                onCandidates = ::appendConnectedChoices,
+                            )
+                            if (!isCurrent(sessionId)) return@launch
+                            val current = _uiState.value
+                            if (current.phase == VoiceSearchPhase.ShowingChoices) {
+                                _uiState.value = current.copy(
+                                    choices = rankVoiceSearchCandidates(listOf(current.choices, connectedChoices)),
+                                    isSearchingConnectedSources = false,
+                                )
+                            }
+                        }
                     }
                     LocalTitleMatch.NoMatch -> {
-                        if (!isCurrent(sessionId)) return@launch
+                        if (!settings.canUseConnectedSources) {
+                            _uiState.value = VoiceSearchUiState(
+                                phase = VoiceSearchPhase.Error,
+                                statusMessage = VoiceSearchStatusMessage.NoLocalMatch,
+                                transcript = transcript,
+                            )
+                            finishSession(sessionId, preserveUiState = true)
+                            return@launch
+                        }
+
+                        // Present the chooser immediately. It starts as a clear loading state;
+                        // the first provider hit appears without waiting for the slowest source.
+                        _uiState.value = VoiceSearchUiState(
+                            phase = VoiceSearchPhase.ShowingChoices,
+                            transcript = transcript,
+                            isSearchingConnectedSources = true,
+                        )
                         val connectedChoices = searchConnectedSourcesIfAllowed(
                             sessionId = sessionId,
                             transcript = transcript,
                             settings = settings,
+                            onCandidates = ::appendConnectedChoices,
                         )
                         if (!isCurrent(sessionId)) return@launch
-                        if (connectedChoices.isNotEmpty()) {
-                            showChoices(sessionId, listOf(connectedChoices))
+                        val current = _uiState.value
+                        if (current.choices.isNotEmpty()) {
+                            _uiState.value = current.copy(
+                                choices = rankVoiceSearchCandidates(listOf(current.choices, connectedChoices)),
+                                isSearchingConnectedSources = false,
+                            )
                         } else {
                             _uiState.value = VoiceSearchUiState(
                                 phase = VoiceSearchPhase.Error,
-                                statusMessage = if (settings.canUseConnectedSources) {
-                                    VoiceSearchStatusMessage.NoConnectedMatch
-                                } else {
-                                    VoiceSearchStatusMessage.NoLocalMatch
-                                },
+                                statusMessage = VoiceSearchStatusMessage.NoConnectedMatch,
+                                transcript = transcript,
                             )
                             finishSession(sessionId, preserveUiState = true)
                         }
@@ -332,6 +382,7 @@ object VoiceSearchCoordinator {
                     _uiState.value = VoiceSearchUiState(
                         phase = VoiceSearchPhase.Error,
                         statusMessage = VoiceSearchStatusMessage.LocalCatalogueReadFailed,
+                        transcript = transcript,
                     )
                     finishSession(sessionId, preserveUiState = true)
                 }
@@ -339,47 +390,47 @@ object VoiceSearchCoordinator {
         }
     }
 
+    private fun appendConnectedChoices(candidates: List<VoiceSearchCandidate>) {
+        if (candidates.isEmpty()) return
+        val current = _uiState.value
+        if (current.phase != VoiceSearchPhase.ShowingChoices) return
+        _uiState.value = current.copy(
+            choices = rankVoiceSearchCandidates(listOf(current.choices, candidates)),
+        )
+    }
+
     private suspend fun searchConnectedSourcesIfAllowed(
         sessionId: Long,
         transcript: String,
         settings: VoiceSearchSettingsState,
+        onCandidates: suspend (List<VoiceSearchCandidate>) -> Unit,
     ): List<VoiceSearchCandidate> {
         if (!settings.canUseConnectedSources || !isCurrent(sessionId)) return emptyList()
-        _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.SearchingConnectedSources)
         val candidates = withContext(Dispatchers.Default) {
             ConnectedVoiceSearchFallback.search(
                 finalTitle = transcript,
                 includeMovies = settings.moviesEnabled,
                 includeTvShows = settings.tvShowsEnabled,
+                onCandidates = { incoming ->
+                    withContext(Dispatchers.Main.immediate) {
+                        if (isCurrent(sessionId) &&
+                            _uiState.value.phase == VoiceSearchPhase.ShowingChoices
+                        ) {
+                            onCandidates(incoming)
+                        }
+                    }
+                },
             )
         }
         return candidates.takeIf { isCurrent(sessionId) }.orEmpty()
-    }
-
-    private fun showChoices(
-        sessionId: Long,
-        sources: List<List<VoiceSearchCandidate>>,
-    ) {
-        if (!isCurrent(sessionId)) return
-        val choices = rankVoiceSearchCandidates(sources)
-        if (choices.isEmpty()) {
-            _uiState.value = VoiceSearchUiState(
-                phase = VoiceSearchPhase.Error,
-                statusMessage = VoiceSearchStatusMessage.NoCloseMatch,
-            )
-            finishSession(sessionId, preserveUiState = true)
-            return
-        }
-        _uiState.value = VoiceSearchUiState(
-            phase = VoiceSearchPhase.ShowingChoices,
-            choices = choices,
-        )
     }
 
     fun selectCandidate(candidate: VoiceSearchCandidate) {
         val sessionId = sessions.currentSessionId ?: return
         if (!isCurrent(sessionId) || _uiState.value.phase != VoiceSearchPhase.ShowingChoices) return
         val selected = _uiState.value.choices.firstOrNull { it.identity == candidate.identity } ?: return
+        searchJob?.cancel()
+        searchJob = null
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.OpeningDetail)
         scope.launch {
             if (!isCurrent(sessionId) || _uiState.value.phase != VoiceSearchPhase.OpeningDetail) {
