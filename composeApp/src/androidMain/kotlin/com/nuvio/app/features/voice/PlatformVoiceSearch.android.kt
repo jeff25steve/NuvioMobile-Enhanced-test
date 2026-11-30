@@ -163,6 +163,16 @@ internal fun sanitizeAndroidVoiceSearchBiasingPhrases(phrases: List<String>): Li
         .take(100)
         .toList()
 
+internal fun mapAndroidVoiceSearchAlternatives(
+    transcripts: List<String>,
+    confidenceScores: FloatArray?,
+): List<VoiceSearchTranscriptAlternative> = transcripts.mapIndexed { index, transcript ->
+    VoiceSearchTranscriptAlternative(
+        text = transcript,
+        confidence = confidenceScores?.getOrNull(index),
+    )
+}
+
 internal fun shouldApplyAndroidVoiceSearchBiasingPhrases(apiLevel: Int, phrases: List<String>): Boolean =
     apiLevel >= 33 && sanitizeAndroidVoiceSearchBiasingPhrases(phrases).isNotEmpty()
 
@@ -618,21 +628,13 @@ internal actual object PlatformVoiceSearch {
             override fun onResults(results: Bundle?) {
                 if (!isCurrent(target, sessionId)) return
                 clearListeningStartTimeout()
-                val transcripts = results
-                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    .orEmpty()
-                    .map(String::trim)
-                    .filter(String::isNotBlank)
-                    .distinct()
-                    .take(5)
-                val confidenceScores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
                 val transcriptQuality = VoiceSearchTranscriptQuality(
-                    alternatives = transcripts.mapIndexed { index, transcript ->
-                        VoiceSearchTranscriptAlternative(
-                            text = transcript,
-                            confidence = confidenceScores?.getOrNull(index),
-                        )
-                    },
+                    alternatives = mapAndroidVoiceSearchAlternatives(
+                        transcripts = results
+                            ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                            .orEmpty(),
+                        confidenceScores = results?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES),
+                    ),
                 )
                 stopCurrentRecognizer()
                 VoiceSearchCoordinator.receivePlatformTranscriptQuality(sessionId, transcriptQuality)
@@ -643,12 +645,8 @@ internal actual object PlatformVoiceSearch {
                 val transcripts = partialResults
                     ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
                     .orEmpty()
-                    .map(String::trim)
-                    .filter(String::isNotBlank)
-                    .distinct()
-                    .take(5)
                 val confidenceScores = partialResults?.getFloatArray(SpeechRecognizer.CONFIDENCE_SCORES)
-                if (transcripts.isNotEmpty()) {
+                if (transcripts.any(String::isNotBlank)) {
                     VoiceSearchCoordinator.receivePlatformPartialTranscripts(
                         sessionId,
                         transcripts,
