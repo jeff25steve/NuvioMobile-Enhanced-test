@@ -123,17 +123,27 @@ internal object LocalVoiceTitleIndex {
     ): List<LocalTitleCandidate> {
         val candidates = linkedMapOf<String, LocalTitleCandidate>()
 
-        fun add(type: String, id: String, title: String) {
+        fun add(type: String, id: String, title: String, artworkUrl: String? = null) {
             val mediaType = normalizeType(type) ?: return
             if (id.isBlank() || title.isBlank()) return
             val key = "$mediaType:$id"
             if (key !in candidates && candidates.size < MAX_INDEX_CANDIDATES) {
-                candidates[key] = LocalTitleCandidate(id, mediaType, title)
+                candidates[key] = LocalTitleCandidate(
+                    id = id,
+                    type = mediaType,
+                    title = title,
+                    artworkUrl = artworkUrl?.takeIf(String::isNotBlank),
+                )
             }
         }
 
         fun addPreview(preview: MetaPreview) {
-            add(preview.type, preview.id, preview.name)
+            add(
+                type = preview.type,
+                id = preview.id,
+                title = preview.name,
+                artworkUrl = preview.landscapePoster ?: preview.banner ?: preview.poster,
+            )
         }
 
         if (!profileKey.isNullOrBlank()) {
@@ -151,7 +161,9 @@ internal object LocalVoiceTitleIndex {
         }
         libraryItems.forEach { item -> addPreview(item.toMetaPreview()) }
 
-        offlineMetadata.forEach { stored -> add(stored.type, stored.showId, stored.title) }
+        offlineMetadata.forEach { stored ->
+            add(stored.type, stored.showId, stored.title, stored.background ?: stored.poster)
+        }
 
         val downloadsPayload = DownloadsStorage.loadPayload(profileIndex).orEmpty()
         if (downloadsPayload.isNotBlank()) {
@@ -160,12 +172,12 @@ internal object LocalVoiceTitleIndex {
             val itemsByShowId = decoded.items.groupBy(DownloadItem::parentMetaId)
             decoded.showMetadata.values.forEach { stored ->
                 val meta = stored.toMetaDetails(itemsByShowId[stored.showId].orEmpty())
-                add(meta.type, meta.id, meta.name)
+                add(meta.type, meta.id, meta.name, meta.background ?: meta.poster)
             }
             decoded.items.asSequence()
                 .filter { !it.isEpisode && it.parentMetaId.isNotBlank() }
                 .forEach { item ->
-                    add(item.parentMetaType, item.parentMetaId, item.title)
+                    add(item.parentMetaType, item.parentMetaId, item.title, item.background ?: item.poster)
                 }
         }
 
