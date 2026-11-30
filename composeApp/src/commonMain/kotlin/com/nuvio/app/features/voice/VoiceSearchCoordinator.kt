@@ -18,6 +18,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 internal data class VoiceSearchTranscriptAlternative(
     val text: String,
@@ -192,6 +193,29 @@ internal class VoiceSearchSessionTracker {
     }
 }
 
+internal const val VOICE_SEARCH_CONTEXT_HINT_BUDGET_MS = 50L
+
+/**
+ * Reuse contextual phrases when the index is already warm, but never make microphone startup
+ * wait for a cold catalogue decode. A timeout only stops waiting; the independent index job
+ * remains alive for final local matching after the user finishes speaking.
+ */
+internal suspend fun prepareVoiceSearchContextualPhrases(
+    indexWarmup: Deferred<List<LocalTitleCandidate>>?,
+    budgetMillis: Long = VOICE_SEARCH_CONTEXT_HINT_BUDGET_MS,
+): List<String> = withTimeoutOrNull(budgetMillis) {
+    val candidates = try {
+        indexWarmup?.await().orEmpty()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        emptyList()
+    }
+    withContext(Dispatchers.Default) {
+        buildVoiceSearchContextualPhrases(candidates)
+    }
+}.orEmpty()
+
 object VoiceSearchCoordinator {
     // Platform callbacks, UI actions and session ownership are serialized on the main dispatcher.
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
@@ -251,20 +275,10 @@ object VoiceSearchCoordinator {
         // Reuse the same profile-scoped candidate snapshot for recognition hints and matching.
         // Starting recognition after this already-running warm-up avoids a second disk decode.
         scope.launch {
-            val candidates = try {
-                indexWarmupJob?.await().orEmpty()
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                emptyList()
-            }
-            if (!isCurrent(sessionId)) return@launch
-            // Reuse the exact warmed candidate snapshot. Re-reading the title index here would
-            // re-read Library storage and revision metadata immediately before the recognizer
-            // starts, adding avoidable latency to the user's first spoken word.
-            val contextualPhrases = withContext(Dispatchers.Default) {
-                buildVoiceSearchContextualPhrases(candidates)
-            }
+            // Give an already-warm index a tiny opportunity to provide native vocabulary hints.
+            // A cold read must never delay microphone permission/recognizer startup; the same
+            // Deferred remains available to the final local match after capture completes.
+            val contextualPhrases = prepareVoiceSearchContextualPhrases(indexWarmupJob)
             if (!isCurrent(sessionId)) return@launch
             PlatformVoiceSearch.start(
                 sessionId = sessionId,
