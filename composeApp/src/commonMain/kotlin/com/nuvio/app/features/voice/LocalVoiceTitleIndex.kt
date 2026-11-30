@@ -1,5 +1,7 @@
 package com.nuvio.app.features.voice
 
+import com.nuvio.app.features.addons.voiceSearchProviderKey
+import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.downloads.StoredDownloadsPayload
@@ -62,7 +64,7 @@ internal fun selectFairVoiceSearchCandidates(
     while (selected.size < maxCandidates && sources.any { sourceIndex < it.size }) {
         sources.forEach { source ->
             val candidate = source.getOrNull(sourceIndex) ?: return@forEach
-            val key = "${candidate.normalizedMediaType}:${candidate.id}"
+            val key = candidate.identity
             val existing = selected[key]
             if (existing == null) {
                 if (selected.size < maxCandidates) selected[key] = candidate
@@ -175,10 +177,12 @@ internal object LocalVoiceTitleIndex {
             title: String,
             artworkUrl: String? = null,
             alternateTitles: List<String> = emptyList(),
+            preferredMetaProviderKey: String? = null,
         ) {
             val mediaType = normalizeType(type) ?: return
             if (id.isBlank() || title.isBlank()) return
-            val key = "$mediaType:$id"
+            val providerKey = preferredMetaProviderKey?.takeIf(String::isNotBlank)
+            val key = "$mediaType:${providerKey ?: "local"}:$id"
             val usableArtwork = artworkUrl?.takeIf(String::isNotBlank)
             val existing = target[key]
             when {
@@ -189,6 +193,7 @@ internal object LocalVoiceTitleIndex {
                         title = title,
                         artworkUrl = usableArtwork,
                         alternateTitles = alternateTitles,
+                        preferredMetaProviderKey = providerKey,
                     )
                 }
                 existing != null -> {
@@ -202,7 +207,11 @@ internal object LocalVoiceTitleIndex {
             }
         }
 
-        fun addPreview(target: MutableMap<String, LocalTitleCandidate>, preview: MetaPreview) {
+        fun addPreview(
+            target: MutableMap<String, LocalTitleCandidate>,
+            preview: MetaPreview,
+            sectionProviderKey: String? = null,
+        ) {
             add(
                 target = target,
                 type = preview.type,
@@ -214,6 +223,7 @@ internal object LocalVoiceTitleIndex {
                     ?: preview.poster?.takeIf(String::isNotBlank)
                     ?: preview.rawPosterUrl?.takeIf(String::isNotBlank),
                 alternateTitles = preview.alternateTitles,
+                preferredMetaProviderKey = preview.preferredMetaProviderKey ?: sectionProviderKey,
             )
         }
 
@@ -221,7 +231,10 @@ internal object LocalVoiceTitleIndex {
             HomeSnapshotStore.load(profileKey)?.let { snapshot ->
                 snapshot.heroItems.forEach { addPreview(homeCandidates, it) }
                 snapshot.sections.forEach { (_, section) ->
-                    section.items.forEach { addPreview(homeCandidates, it) }
+                    val sectionProviderKey = (section.target as? CatalogTarget.Addon)
+                        ?.manifestUrl
+                        ?.let(::voiceSearchProviderKey)
+                    section.items.forEach { addPreview(homeCandidates, it, sectionProviderKey) }
                 }
             }
         }
