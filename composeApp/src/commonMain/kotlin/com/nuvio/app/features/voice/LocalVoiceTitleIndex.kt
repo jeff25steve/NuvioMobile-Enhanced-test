@@ -213,6 +213,7 @@ internal object LocalVoiceTitleIndex {
                     ?: preview.banner?.takeIf(String::isNotBlank)
                     ?: preview.poster?.takeIf(String::isNotBlank)
                     ?: preview.rawPosterUrl?.takeIf(String::isNotBlank),
+                alternateTitles = preview.alternateTitles,
             )
         }
 
