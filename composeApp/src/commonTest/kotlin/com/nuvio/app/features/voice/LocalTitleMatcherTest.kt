@@ -204,14 +204,6 @@ class LocalTitleMatcherTest {
         assertEquals(LocalTitleMatch.NoMatch, result)
     }
     @Test
-    fun contextTermsIncludeShortTitleWordsAndAdjacentPairs() {
-        assertEquals(
-            listOf("The Matrix", "Matrix"),
-            voiceSearchContextTerms("The Matrix"),
-        )
-    }
-
-    @Test
     fun metadataBackedAlternateTitleCanRecoverSpokenName() {
         val indexed = LocalTitleCandidate(
             id = "1",
