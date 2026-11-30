@@ -8,12 +8,15 @@ internal data class LocalTitleCandidate(
     val title: String,
     val artworkUrl: String? = null,
     val alternateTitles: List<String> = emptyList(),
+    val preferredMetaProviderKey: String? = null,
 ) {
     val normalizedMediaType: String = LocalTitleMatcher.normalizeMediaType(type)
     val normalizedTitle: String = LocalTitleMatcher.normalize(title)
     val normalizedWords: Set<String> = LocalTitleMatcher.words(normalizedTitle)
     val normalizedSearchTitle: String = LocalTitleMatcher.normalizeForSearch(title)
     val searchWords: Set<String> = LocalTitleMatcher.words(normalizedSearchTitle)
+    val identity: String
+        get() = "$normalizedMediaType:${preferredMetaProviderKey ?: "local"}:$id"
 }
 
 /**
@@ -169,7 +172,7 @@ internal object LocalTitleMatcher {
                     else -> false
                 }
             }
-            .distinctBy { "${it.normalizedMediaType}:${it.id}" }
+            .distinctBy(LocalTitleCandidate::identity)
             .mapNotNull { candidate ->
                 val variants = sequenceOf(candidate.title) + candidate.alternateTitles.asSequence()
                 val bestScore = variants
