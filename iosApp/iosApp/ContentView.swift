@@ -36,6 +36,8 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     private var legacyTask: SFSpeechRecognitionTask?
     private var finishAnalyzerInput: (() -> Void)?
     private var cancelAnalyzer: (() -> Void)?
+    private var analyzerFinalizationTask: Task<Void, Never>?
+    private var finalizationTimeoutTask: Task<Void, Never>?
     private var resultsTask: Task<Void, Never>?
     private var silenceTask: Task<Void, Never>?
     private var initialTimeoutTask: Task<Void, Never>?
@@ -145,6 +147,10 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         initialTimeoutTask?.cancel()
         silenceTask = nil
         initialTimeoutTask = nil
+        finalizationTimeoutTask?.cancel()
+        finalizationTimeoutTask = nil
+        analyzerFinalizationTask?.cancel()
+        analyzerFinalizationTask = nil
         closeAudioCapture()
         resultsTask?.cancel()
         resultsTask = nil
@@ -275,7 +281,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         self.cancelAnalyzer = {
             try? analyzer.cancelAndFinishNow()
         }
-        self.finishAnalyzerInput = {
+        self.finishAnalyzerInput = { [weak self] in
             do {
                 for input in try converter.flush() {
                     inputBuilder.yield(input)
@@ -284,6 +290,20 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
                 // Any incomplete trailing buffer is discarded locally.
             }
             inputBuilder.finish()
+
+            // Manual cancellation marks the session inactive before closing capture. In that
+            // case cancelAndFinishNow() owns teardown; only normal end-of-speech finalizes.
+            guard let self, self.sessionID == requestID, self.isListening else { return }
+            self.analyzerFinalizationTask = Task { @MainActor [weak self] in
+                do {
+                    try await analyzer.finalizeAndFinishThroughEndOfInput()
+                } catch {
+                    guard let self, self.sessionID == requestID, self.isListening else { return }
+                    self.finishWithError(
+                        "Offline speech recognition could not finalize the captured audio. Try again."
+                    )
+                }
+            }
         }
 
         resultsTask = Task { [weak self] in
@@ -439,7 +459,20 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         closeAudioCapture()
         NuvioVoiceSearchAudioLevelStore.shared.set(0)
 
-        if legacyRequest != nil {
+        if analyzerFinalizationTask != nil {
+            // SpeechAnalyzer must terminate its input sequence and finalize its modules before
+            // the transcriber result stream can be trusted to finish. Bound that wait so a
+            // framework/service stall cannot leave the navigation surface stuck indefinitely.
+            finalizationTimeoutTask?.cancel()
+            finalizationTimeoutTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                guard !Task.isCancelled, let self,
+                      self.sessionID == requestID, self.isListening else { return }
+                self.finishWithError(
+                    "Offline speech recognition did not finish its final result in time. Try again."
+                )
+            }
+        } else if legacyRequest != nil {
             // End the single on-device input stream, allowing SFSpeechRecognizer to emit its
             // final result. A partial hypothesis is never promoted to a final title.
             Task { [weak self] in
