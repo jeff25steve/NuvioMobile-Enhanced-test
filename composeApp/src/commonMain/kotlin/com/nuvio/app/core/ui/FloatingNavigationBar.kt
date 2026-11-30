@@ -33,6 +33,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Brush
@@ -638,7 +639,10 @@ internal fun FloatingNavigationBar(
                                     transcript = voiceSearchTranscript,
                                     presentationScale = voiceWaveformPresentationScale,
                                     navigationExpanded = labelFraction >= 0.5f,
-                                    modifier = Modifier.align(Alignment.Center),
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .height(30.dp * voiceWaveformPresentationScale)
+                                        .clip(floatingBarShape),
                                 )
                             }
                             }

@@ -4,6 +4,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.MaterialTheme
@@ -37,7 +38,7 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 private const val WAVEFORM_STRAND_COUNT = 4
-private const val WAVEFORM_PARTICLE_COUNT = 196
+private const val WAVEFORM_PARTICLE_COUNT = 137
 private const val WAVEFORM_DEPTH_BUCKET_COUNT = 8
 private const val WAVEFORM_SAMPLE_BUFFER_SIZE = VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT + 1
 private const val WAVEFORM_MAX_FRAME_DELTA_NANOS = 66_666_666L
@@ -125,6 +126,55 @@ internal fun VoiceSearchWaveform(
     val particleColors = remember(strandColors) {
         strandColors + Color(0xFFFFC66C)
     }
+    // Cache colour-only shaders; moving packet positions are supplied to draw calls.
+    val packetGlowBrushes = remember(strandColors) {
+        strandColors.map { tint ->
+            Brush.radialGradient(
+                colorStops = arrayOf(
+                    0f to Color.White.copy(alpha = 0.18f),
+                    0.24f to tint.copy(alpha = 0.16f),
+                    0.62f to tint.copy(alpha = 0.055f),
+                    1f to Color.Transparent,
+                ),
+            )
+        }
+    }
+    val upperGlassReflectionBrush = remember {
+        Brush.horizontalGradient(
+            colorStops = arrayOf(
+                0f to Color.Transparent,
+                0.24f to Color(0xFF72CFFF).copy(alpha = 0.035f),
+                0.5f to Color.White.copy(alpha = 0.16f),
+                0.76f to Color(0xFF72CFFF).copy(alpha = 0.035f),
+                1f to Color.Transparent,
+            ),
+        )
+    }
+    val lowerGlassReflectionBrush = remember {
+        Brush.horizontalGradient(
+            colorStops = arrayOf(
+                0f to Color.Transparent,
+                0.28f to Color(0xFF8C9CFF).copy(alpha = 0.025f),
+                0.5f to Color(0xFFB4E9FF).copy(alpha = 0.11f),
+                0.72f to Color(0xFF8C9CFF).copy(alpha = 0.025f),
+                1f to Color.Transparent,
+            ),
+        )
+    }
+    val ribbonSurfaceBrushes = remember(strandColors) {
+        strandColors.map { tint ->
+            Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0f to Color.White.copy(alpha = 0.92f),
+                    0.16f to tint.copy(alpha = 0.88f),
+                    0.34f to Color.White.copy(alpha = 0.42f),
+                    0.54f to tint.copy(alpha = 0.56f),
+                    0.82f to Color(0xFF07152F).copy(alpha = 0.88f),
+                    1f to Color(0xFF020612).copy(alpha = 0.98f),
+                ),
+            )
+        }
+    }
     val bloomStroke = remember {
         Stroke(width = 5.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     }
@@ -136,6 +186,12 @@ internal fun VoiceSearchWaveform(
     }
     val filamentStroke = remember {
         Stroke(width = 0.58f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    }
+    val ribbonShadowStroke = remember {
+        Stroke(width = 6.0f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    }
+    val upperBloomStroke = remember {
+        Stroke(width = 3.0f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     }
 
     // Reuse depth-bucket paths and sample coordinates; local ordering changes at each crossing.
@@ -162,7 +218,7 @@ internal fun VoiceSearchWaveform(
         IntArray(WAVEFORM_PARTICLE_COUNT) { it % WAVEFORM_STRAND_COUNT }
     }
     val particleRows = remember {
-        IntArray(WAVEFORM_PARTICLE_COUNT) { (it % 11) - 5 }
+        IntArray(WAVEFORM_PARTICLE_COUNT) { (it % 7) - 3 }
     }
     val particleEnvelopes = remember {
         FloatArray(WAVEFORM_PARTICLE_COUNT) { particle ->
@@ -196,23 +252,6 @@ internal fun VoiceSearchWaveform(
             val phaseValue = if (reduceMotion) 0f else phase.floatValue
             val sampleStep = size.width / sampleCount
 
-            // Anchor the material gradient around the ribbon's actual vertical centre.
-            // A full-canvas gradient barely changes across a thin ribbon and reads flat;
-            // this short cross-section gradient produces a visible bevel and dark underside.
-            val surfaceGradientHalfHeight = (size.height * 0.19f).coerceAtLeast(5f)
-            val ribbonSurfaceBrushes = strandColors.map { tint ->
-                Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = 0.92f),
-                    0.16f to tint.copy(alpha = 0.88f),
-                    0.34f to Color.White.copy(alpha = 0.42f),
-                    0.54f to tint.copy(alpha = 0.56f),
-                    0.82f to Color(0xFF07152F).copy(alpha = 0.88f),
-                    1f to Color(0xFF020612).copy(alpha = 0.98f),
-                    startY = centerY - surfaceGradientHalfHeight,
-                    endY = centerY + surfaceGradientHalfHeight,
-                )
-            }
-
             // The packet envelope depends only on x and phase, so calculate it once per frame.
             fillVoiceSearchRibbonEnvelopeSamples(
                 phase = phaseValue,
@@ -230,6 +269,53 @@ internal fun VoiceSearchWaveform(
                 depthLowerPaths[pathIndex].rewind()
                 depthCenterPaths[pathIndex].rewind()
                 depthGlintPaths[pathIndex].rewind()
+            }
+
+
+            // Real microphone energy illuminates the glass before it reaches the ribbon surface.
+            val packetGlowRadius = size.height * (0.34f + strength * 0.28f)
+            for (packet in 0 until 3) {
+                val packetX = voiceSearchPacketCenter(packet, phaseValue) * size.width
+                val packetProgress = packetX / size.width.coerceAtLeast(1f)
+                val light = voiceSearchGlassLightIntensity(inputLevel, packetProgress, phaseValue)
+                if (light > 0.012f) {
+                    drawCircle(
+                        brush = packetGlowBrushes[packet % packetGlowBrushes.size],
+                        radius = packetGlowRadius,
+                        center = Offset(packetX, centerY),
+                        alpha = light * 0.78f,
+                        blendMode = BlendMode.Screen,
+                    )
+                }
+
+                val reflection = voiceSearchGlassReflectionEnvelope(
+                    packetProgress,
+                    phaseValue,
+                    inputLevel,
+                )
+                if (reflection > 0.015f) {
+                    val halfSpan = size.width * 0.105f
+                    val startX = (packetX - halfSpan).coerceAtLeast(0f)
+                    val endX = (packetX + halfSpan).coerceAtMost(size.width)
+                    drawLine(
+                        brush = upperGlassReflectionBrush,
+                        start = Offset(startX, size.height * 0.16f),
+                        end = Offset(endX, size.height * 0.16f),
+                        strokeWidth = (size.height * 0.055f).coerceAtLeast(0.7f),
+                        alpha = reflection * 0.9f,
+                        cap = StrokeCap.Round,
+                        blendMode = BlendMode.Screen,
+                    )
+                    drawLine(
+                        brush = lowerGlassReflectionBrush,
+                        start = Offset(startX, size.height * 0.84f),
+                        end = Offset(endX, size.height * 0.84f),
+                        strokeWidth = (size.height * 0.04f).coerceAtLeast(0.6f),
+                        alpha = reflection * 0.68f,
+                        cap = StrokeCap.Round,
+                        blendMode = BlendMode.Screen,
+                    )
+                }
             }
 
             // The blue energy filament remains visible when speech is quiet.
@@ -389,11 +475,7 @@ internal fun VoiceSearchWaveform(
                     drawPath(
                         path = depthCenterPaths[pathIndex],
                         color = Color(0xFF01040D).copy(alpha = 0.34f + strength * 0.22f),
-                        style = Stroke(
-                            width = 4.2f + strength * 3.4f,
-                            cap = StrokeCap.Round,
-                            join = StrokeJoin.Round,
-                        ),
+                        style = ribbonShadowStroke,
                     )
                     drawPath(
                         path = depthSurfacePaths[pathIndex],
@@ -415,7 +497,7 @@ internal fun VoiceSearchWaveform(
                     drawPath(
                         path = upper,
                         color = tint.copy(alpha = 0.42f + strength * 0.30f),
-                        style = Stroke(width = 3.0f, cap = StrokeCap.Round, join = StrokeJoin.Round),
+                        style = upperBloomStroke,
                         blendMode = BlendMode.Screen,
                     )
                     drawPath(

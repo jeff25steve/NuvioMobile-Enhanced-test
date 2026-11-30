@@ -39,7 +39,7 @@ internal fun voiceSearchWaveformPresentation(
     val sampleCount = (VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT * safeScale)
         .roundToInt()
         .coerceIn(VOICE_SEARCH_WAVEFORM_MIN_SAMPLE_COUNT, VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT)
-    val particleCount = (196f * safeScale).roundToInt().coerceIn(52, 196)
+    val particleCount = (137f * safeScale).roundToInt().coerceIn(36, 137)
     return VoiceSearchWaveformPresentation(
         scale = safeScale,
         sampleCount = sampleCount,
@@ -173,6 +173,35 @@ internal fun voiceSearchRibbonSpecular(slope: Float, depth: Float, strand: Int):
 internal fun voiceSearchRibbonPerspective(depth: Float): Float {
     val safeDepth = if (depth.isFinite()) depth.coerceIn(-1f, 1f) else 0f
     return 0.88f + (safeDepth + 1f) * 0.06f
+}
+
+
+/**
+ * Local light energy coupled to the real microphone envelope and travelling packet field.
+ * Silence never creates a synthetic light pulse.
+ */
+internal fun voiceSearchGlassLightIntensity(
+    inputLevel: Float,
+    progress: Float,
+    phase: Float,
+): Float {
+    val safeLevel = if (inputLevel.isFinite()) inputLevel.coerceIn(0f, 1f) else 0f
+    val safeProgress = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
+    val safePhase = if (phase.isFinite()) phase else 0f
+    return (voiceSearchRibbonStrength(safeLevel) *
+        voiceSearchRibbonEnvelope(safeProgress, safePhase)).coerceIn(0f, 1f)
+}
+
+/** Packet-following reflection envelope for the upper/lower inner glass bevels. */
+internal fun voiceSearchGlassReflectionEnvelope(
+    progress: Float,
+    phase: Float,
+    inputLevel: Float,
+): Float {
+    val safeProgress = if (progress.isFinite()) progress.coerceIn(0f, 1f) else 0f
+    val light = voiceSearchGlassLightIntensity(inputLevel, safeProgress, phase)
+    return (light * (0.34f + 0.66f * voiceSearchParticleEnvelope(safeProgress)))
+        .coerceIn(0f, 1f)
 }
 
 /** The broader particle veil echoes the second reference while remaining attached to the beam. */

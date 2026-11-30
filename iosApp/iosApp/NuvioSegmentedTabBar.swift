@@ -142,6 +142,10 @@ final class NuvioVoiceSearchWaveformView: UIView {
         repeating: [CGFloat](repeating: 0, count: voiceSearchWaveformMaximumSampleCount + 1),
         count: 4
     )
+    private var ribbonProjectedCenters = Array(
+        repeating: [CGFloat](repeating: 0, count: voiceSearchWaveformMaximumSampleCount + 1),
+        count: 4
+    )
     private var ribbonHalfWidths = Array(
         repeating: [CGFloat](repeating: 0, count: voiceSearchWaveformMaximumSampleCount + 1),
         count: 4
@@ -156,6 +160,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
     )
     private var ribbonEnvelopeSamples = [CGFloat](repeating: 0, count: voiceSearchWaveformMaximumSampleCount + 1)
     private var ribbonGradients: [CGGradient] = []
+    private var glassGlowGradients: [CGGradient] = []
     private var particlePalette: [UIColor] = []
 
     var waveformTintColor: UIColor = .label {
@@ -312,6 +317,19 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 locations: [0, 0.28, 0.63, 1]
             )
         }
+        glassGlowGradients = colors.compactMap { tint in
+            let glowColors = [
+                UIColor.white.withAlphaComponent(0.18).cgColor,
+                tint.withAlphaComponent(0.15).cgColor,
+                tint.withAlphaComponent(0.045).cgColor,
+                UIColor.clear.cgColor
+            ] as CFArray
+            return CGGradient(
+                colorsSpace: colorSpace,
+                colors: glowColors,
+                locations: [0, 0.24, 0.62, 1]
+            )
+        }
     }
 
     private func packetCenter(_ packet: Int, phase: CGFloat) -> CGFloat {
@@ -325,9 +343,9 @@ final class NuvioVoiceSearchWaveformView: UIView {
         let secondCenter = packetCenter(1, phase: phase)
         let thirdCenter = packetCenter(2, phase: phase)
 
-        let firstDistance = (position - firstCenter) / 0.12
-        let secondDistance = (position - secondCenter) / 0.12
-        let thirdDistance = (position - thirdCenter) / 0.12
+        let firstDistance = (position - firstCenter) / 0.19
+        let secondDistance = (position - secondCenter) / 0.19
+        let thirdDistance = (position - thirdCenter) / 0.19
         let packetEnvelope = max(
             exp(-(firstDistance * firstDistance)),
             max(
@@ -335,7 +353,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 exp(-(thirdDistance * thirdDistance))
             )
         )
-        return packetEnvelope * max(0, sin(.pi * position))
+        return (0.42 + packetEnvelope * 0.58) * max(0, sin(.pi * position))
     }
 
     private func ribbonPoint(
@@ -362,8 +380,8 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 phase + index * 0.72
         )
 
-        let amplitude = 0.016 + strength * 0.105
-        let layerOffset = (index - 1.5) * 0.014 * strength
+        let amplitude = 0.030 + strength * 0.235
+        let layerOffset = (index - 1.5) * 0.032 * strength
         let centerY = 0.5 +
             (carrier + detail) * amplitude * envelope * fold +
             layerOffset * envelope
@@ -372,7 +390,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
             0.5 + 0.5 * sin(phase * 2 + index * 1.7)
         )
         let strandThickness = 0.82 + 0.18 * CGFloat(strand % 2)
-        let halfWidth = (0.0035 + strength * 0.026) *
+        let halfWidth = (0.014 + strength * 0.082) *
             envelope * thicknessPulse * strandThickness
 
         return (
@@ -427,17 +445,19 @@ final class NuvioVoiceSearchWaveformView: UIView {
                     envelope: ribbonEnvelopeSamples[sample]
                 )
                 ribbonCenters[strand][sample] = point.centerY
+                ribbonProjectedCenters[strand][sample] = point.centerY + point.depth * 0.012
                 ribbonHalfWidths[strand][sample] = point.halfWidth
 
                 let previous = max(0, sample - 1)
                 let next = min(sampleCount, sample + 1)
                 let span = CGFloat(max(1, next - previous)) * sampleStep
-                let slope = (ribbonCenters[strand][next] - ribbonCenters[strand][previous]) *
+                let slope = (ribbonProjectedCenters[strand][next] - ribbonProjectedCenters[strand][previous]) *
                     size.height / span
                 let inverseLength = 1 / sqrt(1 + slope * slope)
-                let halfWidth = point.halfWidth * size.height
+                let perspective = 0.88 + (point.depth + 1) * 0.06
+                let halfWidth = point.halfWidth * size.height * perspective
                 let x = CGFloat(sample) * sampleStep
-                let y = point.centerY * size.height
+                let y = ribbonProjectedCenters[strand][sample] * size.height
                 ribbonUpperPoints[strand][sample] = CGPoint(
                     x: x + slope * inverseLength * halfWidth,
                     y: y - inverseLength * halfWidth
@@ -486,6 +506,59 @@ final class NuvioVoiceSearchWaveformView: UIView {
 
         let centerY = bounds.midY
         let renderScale = max(1, traitCollection.displayScale)
+        // Cached radial gradients let each moving packet illuminate the native glass without
+        // allocating a shader on every CADisplayLink frame.
+        context.saveGState()
+        context.setBlendMode(.screen)
+        context.setLineCap(.round)
+        let glowRadius = size.height * (0.34 + strength * 0.28)
+        for packet in 0..<3 {
+            let packetX = packetCenter(packet, phase: phase) * size.width
+            let progress = packetX / max(1, size.width)
+            let edgeTaper = max(0, sin(.pi * progress))
+            let light = min(1, max(0, strength * edgeTaper))
+            if light > 0.012, packet < glassGlowGradients.count {
+                context.saveGState()
+                context.setAlpha(light * 0.78)
+                context.drawRadialGradient(
+                    glassGlowGradients[packet],
+                    startCenter: CGPoint(x: packetX, y: centerY),
+                    startRadius: 0,
+                    endCenter: CGPoint(x: packetX, y: centerY),
+                    endRadius: glowRadius,
+                    options: []
+                )
+                context.restoreGState()
+            }
+
+            let reflection = light * (0.34 + 0.66 * exp(-pow((progress - 0.5) / 0.37, 2)))
+            if reflection > 0.015 {
+                let halfSpan = size.width * 0.105
+                let startX = max(0, packetX - halfSpan)
+                let endX = min(size.width, packetX + halfSpan)
+                context.setShadow(
+                    offset: .zero,
+                    blur: max(0.7, size.height * 0.025),
+                    color: UIColor.systemBlue.withAlphaComponent(0.16).cgColor
+                )
+                context.setStrokeColor(UIColor(red: 0.45, green: 0.82, blue: 1, alpha: 0.16).cgColor)
+                context.setAlpha(reflection * 0.9)
+                context.setLineWidth(max(0.7, size.height * 0.055))
+                context.beginPath()
+                context.move(to: CGPoint(x: startX, y: size.height * 0.16))
+                context.addLine(to: CGPoint(x: endX, y: size.height * 0.16))
+                context.strokePath()
+                context.setShadow(offset: .zero, blur: 0, color: nil)
+                context.setStrokeColor(UIColor(red: 0.55, green: 0.61, blue: 1, alpha: 0.11).cgColor)
+                context.setAlpha(reflection * 0.68)
+                context.setLineWidth(max(0.6, size.height * 0.04))
+                context.beginPath()
+                context.move(to: CGPoint(x: startX, y: size.height * 0.84))
+                context.addLine(to: CGPoint(x: endX, y: size.height * 0.84))
+                context.strokePath()
+            }
+        }
+        context.restoreGState()
         context.saveGState()
         context.setBlendMode(.screen)
         context.setLineCap(.round)
@@ -898,7 +971,11 @@ final class NuvioSegmentedTabBarView: UIView {
         let currentSurfaceHeight = isExpanded ? barHeight : collapsedSize.height
         // Fill the usable inner bounds of the active glass surface without changing its geometry.
         voiceWaveformWidthConstraint.constant = max(36, currentSurfaceWidth - 12)
-        voiceWaveformHeightConstraint.constant = max(1, currentSurfaceHeight - 8)
+        let waveformPresentationScale = min(1, currentSurfaceHeight / max(1, barHeight))
+        voiceWaveformHeightConstraint.constant = min(
+            30 * waveformPresentationScale,
+            max(1, currentSurfaceHeight - 8)
+        )
         voiceSearchTap.isEnabled = isVoiceSearchActive
         segmentedControl.alpha = isVoiceSearchActive ? 0 : (isExpanded ? 1 : 0)
         collapsedIcon.alpha = isVoiceSearchActive ? 0 : (isExpanded ? 0 : 1)
