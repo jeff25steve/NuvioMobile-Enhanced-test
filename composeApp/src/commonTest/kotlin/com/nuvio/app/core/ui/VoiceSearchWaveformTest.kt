@@ -297,12 +297,13 @@ class VoiceSearchWaveformTest {
     @Test
     fun adaptiveSamplingLeavesUnusedBufferTailUntouched() {
         val phase = 0.83f
-        val envelopes = FloatArray(97)
-        val centers = FloatArray(97)
-        val widths = FloatArray(97)
+        val unusedSentinel = -1f
+        val envelopes = FloatArray(97) { unusedSentinel }
+        val centers = FloatArray(97) { unusedSentinel }
+        val widths = FloatArray(97) { unusedSentinel }
         fillVoiceSearchRibbonEnvelopeSamples(phase, envelopes, sampleCount = 32)
         fillVoiceSearchRibbonSamples(
-            inputStrength = 0.73f,
+            inputStrength = voiceSearchRibbonStrength(0.73f),
             strand = 2,
             phase = phase,
             envelopeSamples = envelopes,
@@ -311,18 +312,22 @@ class VoiceSearchWaveformTest {
             sampleCount = 32,
         )
 
-        assertEquals(
-            voiceSearchRibbonPoint(0.73f, 10f / 32f, 2, phase).centerY,
-            centers[10],
-            0.0001f,
-        )
-        assertEquals(
-            voiceSearchRibbonPoint(0.73f, 1f, 2, phase).centerY,
-            centers[32],
-            0.0001f,
-        )
-        assertEquals(0f, centers[33], 0.0001f)
-        assertEquals(0f, widths[33], 0.0001f)
+        for (sample in listOf(10, 32)) {
+            val point = voiceSearchRibbonPoint(
+                inputLevel = 0.73f,
+                progress = sample.toFloat() / 32,
+                strand = 2,
+                phase = phase,
+            )
+            assertEquals(point.centerY, centers[sample], 0.0001f)
+            assertEquals(point.halfWidth, widths[sample], 0.0001f)
+        }
+
+        for (sample in 33 until envelopes.size) {
+            assertEquals(unusedSentinel, envelopes[sample], 0.0001f)
+            assertEquals(unusedSentinel, centers[sample], 0.0001f)
+            assertEquals(unusedSentinel, widths[sample], 0.0001f)
+        }
     }
 
     @Test
