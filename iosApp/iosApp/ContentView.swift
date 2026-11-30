@@ -354,7 +354,9 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
                                 .filter { !$0.isEmpty }
                                 .joined(separator: " ")
                             let confidence: Float?
-                            if let previous = prefix.confidence, let current = next.confidence {
+                            if prefix.text.isEmpty {
+                                confidence = next.confidence
+                            } else if let previous = prefix.confidence, let current = next.confidence {
                                 confidence = (previous + current) / 2
                             } else {
                                 confidence = nil
