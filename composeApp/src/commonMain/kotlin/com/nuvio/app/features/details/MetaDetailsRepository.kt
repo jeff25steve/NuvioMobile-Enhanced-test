@@ -90,7 +90,7 @@ object MetaDetailsRepository {
     fun load(type: String, id: String, preferredMetaProviderKey: String? = null) {
         log.d { "load() called — type=$type id=$id" }
         InAppLogger.info("Metadata/MetaDetailsRepository", "Loading meta type=$type id=$id")
-        val requestKey = if (preferredMetaProviderKey == null) "$type:$id" else "$type:$id:provider:$preferredMetaProviderKey"
+        val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey)
         ServerItemRef.parse(id)?.let { ref ->
             loadServerMeta(requestKey, ref)
             return
