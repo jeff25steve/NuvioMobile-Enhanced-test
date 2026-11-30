@@ -60,19 +60,21 @@ internal object LocalVoiceTitleIndex {
     private val cache = LocalVoiceTitleIndexCache<LocalTitleCandidate>()
 
     fun readContextualPhrases(maxPhrases: Int = 100): List<String> =
+        buildVoiceSearchContextualPhrases(readCandidates(), maxPhrases)
+
+    fun readContextualPhrases(maxPhrases: Int = 100): List<String> =
         buildVoiceSearchContextualPhrases(readSourceOrderedCandidates(), maxPhrases)
+
+    fun findCandidate(type: String, id: String): LocalTitleCandidate? =
+        readCandidates().firstOrNull {
+            it.id == id && it.type == normalizeType(type)
+        }
 
     fun readCandidates(): List<LocalTitleCandidate> = readSourceOrderedCandidates().sortedWith(
         compareBy<LocalTitleCandidate> { it.title.lowercase() }
             .thenBy { it.type }
             .thenBy { it.id },
     )
-
-    private fun readSourceOrderedCandidates(): List<LocalTitleCandidate> {
-        val profileIndex = ProfileRepository.activeProfileId(type: String, id: String): LocalTitleCandidate? =
-        readCandidates().firstOrNull {
-            it.id == id && it.type == normalizeType(type)
-        }
 
     private fun readSourceOrderedCandidates(): List<LocalTitleCandidate> {
         val profileIndex = ProfileRepository.activeProfileId
@@ -210,8 +212,10 @@ internal object LocalVoiceTitleIndex {
                 }
         }
 
-        // Preserve source insertion order (Home, Library, offline metadata, Downloads) for
-        // contextual hint selection. readCandidates() retains its historical sorted order.
+        // Preserve source insertion order (Home, Library, offline metadata, Downloads).
+        // The contextual phrase selector samples this order so a large Home section does not
+        // consume every recogniser hint. Matching itself ranks by score, not input order.
+        return candidates.values.toList()
     }
 
     private fun normalizeType(type: String): String? = when (
