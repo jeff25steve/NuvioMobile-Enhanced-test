@@ -123,6 +123,31 @@ class HomeCatalogParserTest {
         assertEquals(null, movie.status)
     }
 
+
+    @Test
+    fun `parse catalog response preserves metadata backed alternate titles`() {
+        val result = HomeCatalogParser.parseCatalogResponse(
+            payload = """
+                {
+                  "metas": [
+                    {
+                      "id": "tt1",
+                      "type": "movie",
+                      "name": "The Lord of the Rings",
+                      "aliases": ["Lord Rings", "LOTR", ""],
+                      "originalTitle": "The Fellowship of the Ring"
+                    }
+                  ]
+                }
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            listOf("Lord Rings", "LOTR", "The Fellowship of the Ring"),
+            result.items.single().alternateTitles,
+        )
+    }
+
     @Test
     fun `parse catalog response ignores non text values`() {
         val result = HomeCatalogParser.parseCatalogResponse(
