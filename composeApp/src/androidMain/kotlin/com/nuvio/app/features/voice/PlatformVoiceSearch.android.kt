@@ -474,6 +474,7 @@ internal actual object PlatformVoiceSearch {
         Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
             // The recognizer itself is created with createOnDeviceSpeechRecognizer().
             putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
         }
@@ -568,8 +569,16 @@ internal actual object PlatformVoiceSearch {
                 VoiceSearchCoordinator.receivePlatformTranscript(sessionId, transcript)
             }
 
-            // Partial hypotheses never leave the platform adapter.
-            override fun onPartialResults(partialResults: Bundle?) = Unit
+            override fun onPartialResults(partialResults: Bundle?) {
+                if (!isCurrent(target, sessionId)) return
+                val transcript = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    .orEmpty()
+                if (transcript.isNotBlank()) {
+                    VoiceSearchCoordinator.receivePlatformPartialTranscript(sessionId, transcript)
+                }
+            }
             override fun onEvent(eventType: Int, params: Bundle?) = Unit
         }
 
