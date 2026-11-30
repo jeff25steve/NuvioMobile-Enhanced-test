@@ -252,6 +252,34 @@ class LocalTitleMatcherTest {
     }
 
 
+
+    @Test
+    fun confidenceIsAttachedBeforeDuplicateHypothesesAreRemoved() {
+        assertEquals(
+            listOf("The Matrix", "The Office"),
+            rankVoiceSearchTranscriptAlternatives(
+                listOf(
+                    VoiceSearchTranscriptAlternative("The Matrix", 0.20f),
+                    VoiceSearchTranscriptAlternative("The Office", 0.80f),
+                    VoiceSearchTranscriptAlternative("the matrix!", 0.99f),
+                ),
+            ),
+        )
+    }
+
+    @Test
+    fun alternativesWithoutConfidenceKeepRecognizerOrder() {
+        assertEquals(
+            listOf("A Longer Spoken Title", "Short"),
+            rankVoiceSearchTranscriptAlternatives(
+                listOf(
+                    VoiceSearchTranscriptAlternative("A Longer Spoken Title"),
+                    VoiceSearchTranscriptAlternative("Short"),
+                ),
+            ),
+        )
+    }
+
     @Test
     fun reorderedDistinctTitleWordsDoNotProduceAContainedTitleMatch() {
         val result = LocalTitleMatcher.match(
