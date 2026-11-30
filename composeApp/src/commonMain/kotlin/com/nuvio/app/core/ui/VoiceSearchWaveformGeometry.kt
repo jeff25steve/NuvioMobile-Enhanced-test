@@ -26,6 +26,9 @@ internal data class VoiceSearchWaveformPresentation(
  * Presentation scale comes from the navigation pill's current measured geometry. Smaller pills
  * use fewer path segments and a lower frame target; expanded pills use the full 96-segment detail.
  */
+internal fun voiceSearchWaveformAnimationPhase(phase: Float, reduceMotion: Boolean): Float =
+    if (reduceMotion) 0f else phase
+
 internal fun voiceSearchWaveformPresentation(
     scale: Float,
     isExpanded: Boolean = scale >= 0.85f,
