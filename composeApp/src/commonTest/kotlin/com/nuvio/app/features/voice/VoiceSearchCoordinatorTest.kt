@@ -118,6 +118,31 @@ class VoiceSearchCoordinatorTest {
         assertTrue(listening.blocksNavigation)
     }
 
+
+    @Test
+    fun aLiveProfileIndexWarmupIsReusedInsteadOfRestarted() = runTest {
+        val existing = CompletableDeferred(listOf(LocalTitleCandidate("1", "movie", "The Matrix")))
+        var createdReplacement = false
+
+        val reused = reuseVoiceSearchWarmup(existing) {
+            createdReplacement = true
+            CompletableDeferred(emptyList())
+        }
+
+        assertEquals(existing, reused)
+        assertFalse(createdReplacement)
+    }
+
+    @Test
+    fun aCancelledProfileIndexWarmupIsReplaced() = runTest {
+        val cancelled = CompletableDeferred<List<LocalTitleCandidate>>().also { it.cancel() }
+        val replacement = CompletableDeferred(emptyList<LocalTitleCandidate>())
+
+        val reused = reuseVoiceSearchWarmup(cancelled) { replacement }
+
+        assertEquals(replacement, reused)
+    }
+
     @Test
     fun platformRecognitionStartsImmediatelyWithoutWaitingForColdIndexWarmup() = runTest {
         val warmup = CompletableDeferred<List<LocalTitleCandidate>>()
