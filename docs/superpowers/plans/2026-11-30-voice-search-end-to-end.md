@@ -155,6 +155,7 @@ The coordinated implementation now also includes:
 - Android records privacy-safe elapsed-time milestones for permission, recognition support, model preparation, recogniser readiness, first useful hypothesis and final result. These are instrumentation points, not measured device benchmarks.
 - Transcript confidence is retained with its original hypothesis and contributes a bounded 2% tie-breaker to local and connected title ranking.
 - Distinctive sequel/franchise words cannot be silently dropped by prefix matching; ordered function-word omissions and verified metadata aliases remain supported.
+- Canonical titles and up to eight bounded alternate titles are normalised once when local/connected candidates are built, not repeatedly during each match.
 - Provider identity is carried from add-on/server results through local snapshots, candidate deduplication, navigation and provider-pinned details loading. A pinned lookup never silently falls back to another provider.
 - iOS waits for the analyzer finalisation task before publishing the final transcription, while the existing bounded timeout owns stalled finalisation.
 - Compact waveform rendering uses fewer depth passes; reduced-motion behaviour has an explicit geometry test.
