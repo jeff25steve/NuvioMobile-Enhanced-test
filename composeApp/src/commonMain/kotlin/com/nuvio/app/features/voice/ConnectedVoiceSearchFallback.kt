@@ -25,6 +25,41 @@ private const val CONNECTED_SEARCH_MAX_SOURCE_REQUESTS = 32
 private const val CONNECTED_SEARCH_MAX_QUERY_LENGTH = 160
 
 /**
+ * Interleave query-specific work so the primary ASR hypothesis cannot consume the entire
+ * connected-source request budget before alternatives are considered.
+ */
+internal fun <T> interleaveVoiceSearchAlternatives(perAlternative: List<List<T>>): List<T> {
+    val maximumDepth = perAlternative.maxOfOrNull(List<T>::size) ?: return emptyList()
+    return buildList {
+        for (index in 0 until maximumDepth) {
+            perAlternative.forEach { requests -> requests.getOrNull(index)?.let(::add) }
+        }
+    }
+}
+
+/** Reserve half the bounded request budget for each enabled source family, then redistribute. */
+internal fun connectedVoiceSearchRequestBudgets(
+    addonRequestCount: Int,
+    serverRequestCount: Int,
+    maximumRequests: Int = CONNECTED_SEARCH_MAX_SOURCE_REQUESTS,
+): Pair<Int, Int> {
+    val addonCount = addonRequestCount.coerceAtLeast(0)
+    val serverCount = serverRequestCount.coerceAtLeast(0)
+    val budget = maximumRequests.coerceAtLeast(0)
+    if (serverCount == 0) return minOf(addonCount, budget) to 0
+    if (addonCount == 0) return 0 to minOf(serverCount, budget)
+
+    var addonLimit = minOf(addonCount, budget / 2)
+    var serverLimit = minOf(serverCount, budget - budget / 2)
+    var remaining = budget - addonLimit - serverLimit
+    val addonExtra = minOf(remaining, addonCount - addonLimit)
+    addonLimit += addonExtra
+    remaining -= addonExtra
+    serverLimit += minOf(remaining, serverCount - serverLimit)
+    return addonLimit to serverLimit
+}
+
+/**
  * The only network-capable path for voice-title fallback.
  *
  * It deliberately bypasses SearchRepository.search() and its UI/history pipeline. It reads the
@@ -33,55 +68,68 @@ private const val CONNECTED_SEARCH_MAX_QUERY_LENGTH = 160
  */
 internal object ConnectedVoiceSearchFallback {
     suspend fun search(
-        finalTitle: String,
+        spokenTitles: List<String>,
         includeMovies: Boolean,
         includeTvShows: Boolean,
         onCandidates: suspend (List<VoiceSearchCandidate>) -> Unit = {},
     ): List<VoiceSearchCandidate> {
-        val query = finalTitle.trim()
-        // Never silently alter what was recognised: reject oversized titles rather than
-        // sending a truncated, potentially different query to third-party sources.
-        if (query.length !in 2..CONNECTED_SEARCH_MAX_QUERY_LENGTH ||
-            (!includeMovies && !includeTvShows)
-        ) return emptyList()
+        val queries = spokenTitles.asSequence()
+            .map(String::trim)
+            .filter { it.length in 2..CONNECTED_SEARCH_MAX_QUERY_LENGTH }
+            .distinctBy(LocalTitleMatcher::normalize)
+            .take(5)
+            .toList()
+        if (queries.isEmpty() || (!includeMovies && !includeTvShows)) return emptyList()
 
         // Do not initialize AddonRepository or ServerRepository here. Voice fallback may only use
         // sources that are already enabled and available in the current in-memory configuration.
         val addons = AddonRepository.uiState.value.addons.enabledAddons()
-        val addonRequests = SearchRepository.buildSearchRequests(addons, query)
-            .filter { request -> isMediaTypeEnabled(request.type, includeMovies, includeTvShows) }
-            .take(CONNECTED_SEARCH_MAX_SOURCE_REQUESTS)
-        val serverRequests = ServerCatalog.searchTargets()
-            .filter { ref ->
-                when (ref.kind) {
-                    ServerMediaKind.MOVIE -> includeMovies
-                    ServerMediaKind.SERIES -> includeTvShows
-                    else -> false
-                }
+        val addonRequestsByQuery = queries.map { query ->
+            SearchRepository.buildSearchRequests(addons, query)
+                .filter { request -> isMediaTypeEnabled(request.type, includeMovies, includeTvShows) }
+                .map { request -> query to request }
+        }
+        val serverTargets = ServerCatalog.searchTargets().filter { ref ->
+            when (ref.kind) {
+                ServerMediaKind.MOVIE -> includeMovies
+                ServerMediaKind.SERIES -> includeTvShows
+                else -> false
             }
-            .take((CONNECTED_SEARCH_MAX_SOURCE_REQUESTS - addonRequests.size).coerceAtLeast(0))
-
+        }
+        val serverRequestsByQuery = queries.map { query ->
+            serverTargets.map { request -> query to request }
+        }
+        val allAddonRequests = interleaveVoiceSearchAlternatives(addonRequestsByQuery)
+        val allServerRequests = interleaveVoiceSearchAlternatives(serverRequestsByQuery)
+        val (addonLimit, serverLimit) = connectedVoiceSearchRequestBudgets(
+            addonRequestCount = allAddonRequests.size,
+            serverRequestCount = allServerRequests.size,
+        )
+        val addonRequests = allAddonRequests.take(addonLimit)
+        val serverRequests = allServerRequests.take(serverLimit)
         if (addonRequests.isEmpty() && serverRequests.isEmpty()) return emptyList()
 
         val semaphore = Semaphore(CONNECTED_SEARCH_CONCURRENCY)
         val completed = withTimeoutOrNull(CONNECTED_SEARCH_TIMEOUT_MS) {
             coroutineScope {
-                val addonJobs = addonRequests.map { request ->
+                val addonJobs = addonRequests.map { (query, request) ->
                     async {
                         semaphore.withPermit {
                             loadAddon(request, query, includeMovies, includeTvShows)
-                        }.also { candidates ->
-                            val scored = scoreConnectedVoiceSearchCandidates(query, candidates)
+                        }.let { candidates ->
+                            scoreConnectedVoiceSearchCandidates(query, candidates)
+                        }.also { scored ->
                             if (scored.isNotEmpty()) onCandidates(scored)
                         }
                     }
                 }
-                val serverJobs = serverRequests.map { request ->
+                val serverJobs = serverRequests.map { (query, request) ->
                     async {
                         semaphore.withPermit {
                             loadServer(request, query, includeMovies, includeTvShows)
-                        }.also { candidates ->
-                            val scored = scoreConnectedVoiceSearchCandidates(query, candidates)
+                        }.let { candidates ->
+                            scoreConnectedVoiceSearchCandidates(query, candidates)
+                        }.also { scored ->
                             if (scored.isNotEmpty()) onCandidates(scored)
                         }
                     }
@@ -90,9 +138,8 @@ internal object ConnectedVoiceSearchFallback {
             }
         } ?: emptyList()
 
-        val scored = scoreConnectedVoiceSearchCandidates(query, completed)
         return rankVoiceSearchCandidates(
-            sources = listOf(scored),
+            sources = listOf(completed),
             maximumResults = CONNECTED_SEARCH_MAX_TOTAL_RESULTS,
         )
     }
