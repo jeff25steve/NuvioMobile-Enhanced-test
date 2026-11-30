@@ -56,17 +56,32 @@ internal fun voiceSearchContextTerms(title: String): List<String> {
     val words = title.trim().split(Regex("\\s+")).filter(String::isNotBlank)
     if (words.isEmpty()) return emptyList()
     val result = linkedSetOf<String>()
-    // Whole title only when already short enough for Apple's phrase guidance.
+    // Prefer distinctive pairs and meaningful words; articles and conjunctions add little bias.
     if (title.trim().length <= 32) result += title.trim()
     words.forEachIndexed { index, word ->
-        if (word.length >= 3) result += word
+        val normalizedWord = LocalTitleMatcher.normalize(word)
+        if (normalizedWord.length >= 3 && normalizedWord !in VOICE_SEARCH_CONTEXT_STOP_WORDS) {
+            result += word
+        }
         if (index < words.lastIndex) {
             val next = words[index + 1]
-            if (word.length + next.length + 1 <= 32) result += "$word $next"
+            val first = normalizedWord
+            val second = LocalTitleMatcher.normalize(next)
+            if (first.length + second.length + 1 <= 32 &&
+                first !in VOICE_SEARCH_CONTEXT_STOP_WORDS &&
+                second !in VOICE_SEARCH_CONTEXT_STOP_WORDS
+            ) {
+                result += "$word $next"
+            }
         }
     }
     return result.toList()
 }
+
+private val VOICE_SEARCH_CONTEXT_STOP_WORDS = setOf(
+    "a", "an", "the", "and", "or", "of", "to", "in", "on", "at", "for", "from",
+    "with", "by", "as", "is", "it", "its", "this", "that",
+)
 
 internal data class LocalTitleMatchScore(
     val candidate: LocalTitleCandidate,
