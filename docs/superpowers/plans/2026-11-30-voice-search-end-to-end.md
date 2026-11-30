@@ -153,6 +153,7 @@ The coordinated implementation now also includes:
 - Recognition starts synchronously from the already-cached contextual phrase snapshot; cold profile index reads and phrase generation run in the background.
 - An in-flight profile index warm-up is reused across normal voice-search sessions and cancelled only by explicit cancellation or profile changes.
 - Android records privacy-safe elapsed-time milestones for permission, recognition support, model preparation, recogniser readiness, first useful hypothesis and final result. These are instrumentation points, not measured device benchmarks.
+- A physical-device Macrobenchmark journey now captures voice-waveform `FrameTimingMetric` distributions (CPU frame duration and frame overrun where supported); it skips when the on-device recogniser is unavailable.
 - Transcript confidence is retained with its original hypothesis and contributes a bounded 2% tie-breaker to local and connected title ranking.
 - Distinctive sequel/franchise words cannot be silently dropped by prefix matching; ordered function-word omissions and verified metadata aliases remain supported.
 - Canonical titles and up to eight bounded alternate titles are normalised once when local/connected candidates are built, not repeatedly during each match.
