@@ -36,7 +36,6 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     private var legacyTask: SFSpeechRecognitionTask?
     private var finishAnalyzerInput: (() -> Void)?
     private var cancelAnalyzer: (() -> Void)?
-    private var analysisTask: Task<Void, Never>?
     private var resultsTask: Task<Void, Never>?
     private var silenceTask: Task<Void, Never>?
     private var initialTimeoutTask: Task<Void, Never>?
@@ -85,9 +84,8 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
                 return
             }
 
-            // SpeechAnalyzer/SpeechTranscriber on iOS 26 performs local analysis and does not
-            // use Apple's speech-recognition service. Request the legacy Speech permission only
-            // for the older SFSpeechRecognizer path, which requires it.
+            // DictationTranscriber/SpeechAnalyzer on iOS 26 performs local analysis.
+            // Request legacy Speech permission only for the older SFSpeechRecognizer path.
             if #unavailable(iOS 26.0) {
                 let speechAllowed = await self.requestSpeechRecognitionAccess()
                 guard self.sessionID == requestID, self.isListening, !Task.isCancelled else { return }
@@ -148,9 +146,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         silenceTask = nil
         initialTimeoutTask = nil
         closeAudioCapture()
-        analysisTask?.cancel()
         resultsTask?.cancel()
-        analysisTask = nil
         resultsTask = nil
         legacyTask?.cancel()
         legacyTask = nil
