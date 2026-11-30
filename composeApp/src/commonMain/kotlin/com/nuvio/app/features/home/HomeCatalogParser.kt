@@ -103,7 +103,7 @@ internal object HomeCatalogParser {
                     ?.let(::add)
             }
         }
-        return aliases.distinctBy { it.lowercase() }
+        return aliases.asSequence().map { it.take(160) }.distinctBy { it.lowercase() }.take(8).toList()
     }
 
     private fun JsonObject.string(name: String): String? =
