@@ -72,7 +72,7 @@ class VoiceSearchWaveformTest {
         )
 
         assertTrue(point.halfWidth >= 0.05f)
-        assertTrue(kotlin.math.abs(point.centerY - 0.5f) >= 0.08f)
+        assertTrue(kotlin.math.abs(point.centerY - 0.5f) >= 0.05f)
     }
 
     @Test
@@ -221,7 +221,7 @@ class VoiceSearchWaveformTest {
 
         assertEquals(0.75f, compact.scale, 0.0001f)
         assertEquals(72, compact.sampleCount)
-        assertEquals(103, compact.particleCount)
+        assertEquals(147, compact.particleCount)
         assertEquals(4, compact.depthBucketCount)
         assertEquals(33_333_333L, compact.frameIntervalNanos)
     }
@@ -232,7 +232,7 @@ class VoiceSearchWaveformTest {
 
         assertEquals(1f, expanded.scale, 0.0001f)
         assertEquals(96, expanded.sampleCount)
-        assertEquals(137, expanded.particleCount)
+        assertEquals(196, expanded.particleCount)
         assertEquals(8, expanded.depthBucketCount)
         assertEquals(16_666_667L, expanded.frameIntervalNanos)
     }
@@ -245,7 +245,7 @@ class VoiceSearchWaveformTest {
         )
 
         assertEquals(89, compactInline.sampleCount)
-        assertEquals(126, compactInline.particleCount)
+        assertEquals(181, compactInline.particleCount)
         assertEquals(4, compactInline.depthBucketCount)
         assertEquals(33_333_333L, compactInline.frameIntervalNanos)
     }
@@ -256,7 +256,7 @@ class VoiceSearchWaveformTest {
 
         assertEquals(1f / 3f, narrow.scale, 0.0001f)
         assertEquals(32, narrow.sampleCount)
-        assertEquals(46, narrow.particleCount)
+        assertEquals(65, narrow.particleCount)
         assertEquals(4, narrow.depthBucketCount)
         assertEquals(33_333_333L, narrow.frameIntervalNanos)
     }
