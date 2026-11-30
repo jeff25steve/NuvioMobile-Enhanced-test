@@ -237,13 +237,17 @@ internal fun VoiceSearchChoiceDialog(
                         }
                     }
                     isSearchingConnectedSources && filteredChoices.isEmpty() -> {
-                        Column(
+                        LazyColumn(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .weight(1f),
                             verticalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
-                            repeat(3) {
+                            items(
+                                items = listOf(0, 1, 2),
+                                key = { "voice-search-skeleton-$it" },
+                                contentType = { "voice-search-skeleton" },
+                            ) {
                                 VoiceSearchChoiceSkeletonRow()
                             }
                         }
