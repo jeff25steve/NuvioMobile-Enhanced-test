@@ -57,9 +57,10 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         super.init()
     }
 
-    func start(sessionID coordinatorID: Int64) {
+    func start(sessionID coordinatorID: Int64, contextualPhrases: [String]) {
         guard !isListening else { return }
         coordinatorSessionID = coordinatorID
+        let contextualPhrases = Self.sanitizeContextualPhrases(contextualPhrases)
         sessionID += 1
         let requestID = sessionID
         isListening = true
@@ -100,9 +101,15 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
                 try self.configureAudioSession()
                 self.installInterruptionObserver(for: requestID)
                 if #available(iOS 26.0, *) {
-                    try await self.startSpeechAnalyzer(requestID: requestID)
+                    try await self.startSpeechAnalyzer(
+                        requestID: requestID,
+                        contextualPhrases: contextualPhrases
+                    )
                 } else {
-                    try self.startLegacyOnDeviceRecognizer(requestID: requestID)
+                    try self.startLegacyOnDeviceRecognizer(
+                        requestID: requestID,
+                        contextualPhrases: contextualPhrases
+                    )
                 }
             } catch {
                 guard self.sessionID == requestID, self.isListening, !Task.isCancelled else { return }
@@ -217,11 +224,17 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     }
 
     @available(iOS 26.0, *)
-    private func startSpeechAnalyzer(requestID: Int) async throws {
-        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: Locale.current) else {
+    private func startSpeechAnalyzer(
+        requestID: Int,
+        contextualPhrases: [String]
+    ) async throws {
+        // DictationTranscriber is Apple's iOS 26 SpeechAnalyzer module that explicitly
+        // supports AnalysisContext.contextualStrings. SpeechTranscriber does not consume
+        // this vocabulary, so do not attach hints to a module that silently ignores them.
+        guard let locale = await DictationTranscriber.supportedLocale(equivalentTo: Locale.current) else {
             throw VoiceSearchEngineError.unsupportedLocale
         }
-        let transcriber = SpeechTranscriber(locale: locale, preset: .transcription)
+        let transcriber = DictationTranscriber(locale: locale, preset: .transcription)
 
         // This installs only Apple's incoming on-device language assets. Microphone audio and
         // transcripts are never uploaded by this app.
@@ -231,9 +244,17 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         guard sessionID == requestID, isListening else { return }
 
         let audioFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
-        let analyzer = SpeechAnalyzer(modules: [transcriber])
         let converter = AnalyzerInputConverter(analyzerFormat: audioFormat)
         let (inputSequence, inputBuilder) = AsyncStream.makeStream(of: AnalyzerInput.self)
+        var analysisContext = AnalysisContext()
+        if !contextualPhrases.isEmpty {
+            analysisContext.contextualStrings[.general] = contextualPhrases
+        }
+        let analyzer = SpeechAnalyzer(
+            inputSequence: inputSequence,
+            modules: [transcriber],
+            analysisContext: analysisContext
+        )
 
         self.cancelAnalyzer = {
             try? analyzer.cancelAndFinishNow()
@@ -308,22 +329,12 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         }
         startInitialSpeechTimeout(requestID: requestID)
 
-        analysisTask = Task { [weak self] in
-            do {
-                let lastSampleTime = try await analyzer.analyzeSequence(inputSequence)
-                if let lastSampleTime {
-                    try await analyzer.finalizeAndFinish(through: lastSampleTime)
-                } else {
-                    try analyzer.cancelAndFinishNow()
-                }
-            } catch {
-                guard let self, self.sessionID == requestID, self.isListening else { return }
-                self.finishWithError("Offline speech recognition couldn't finish. Try again.")
-            }
-        }
     }
 
-    private func startLegacyOnDeviceRecognizer(requestID: Int) throws {
+    private func startLegacyOnDeviceRecognizer(
+        requestID: Int,
+        contextualPhrases: [String]
+    ) throws {
         guard let recognizer = SFSpeechRecognizer(locale: Locale.current),
               recognizer.supportsOnDeviceRecognition else {
             throw VoiceSearchEngineError.onDeviceRecognitionUnavailable
@@ -331,6 +342,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
 
         let request = SFSpeechAudioBufferRecognitionRequest()
         request.requiresOnDeviceRecognition = true
+        request.contextualStrings = contextualPhrases
         request.shouldReportPartialResults = true
         request.taskHint = .search
         legacyRecognizer = recognizer
@@ -495,6 +507,17 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         previousAudioMode = nil
         previousAudioOptions = nil
         // Do not deactivate the session: Nuvio may still be playing media in the mini-player.
+    }
+
+    private static func sanitizeContextualPhrases(_ phrases: [String]) -> [String] {
+        var seen = Set<String>()
+        return phrases.compactMap { phrase in
+            let value = phrase.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !value.isEmpty, value.count <= 80 else { return nil }
+            let key = value.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current)
+            guard seen.insert(key).inserted else { return nil }
+            return value
+        }.prefix(100).map { $0 }
     }
 
     private static func normalizedAudioLevel(_ buffer: AVAudioPCMBuffer) -> Float {
@@ -2623,7 +2646,11 @@ struct NativeNavContentView: View {
             NotificationCenter.default.publisher(for: Notification.Name("NuvioVoiceSearchStart"))
         ) { notification in
             guard let session = notification.userInfo?["sessionId"] as? NSNumber else { return }
-            NuvioOfflineVoiceSearchEngine.shared.start(sessionID: session.int64Value)
+            let phrases = notification.userInfo?["contextualPhrases"] as? [String] ?? []
+            NuvioOfflineVoiceSearchEngine.shared.start(
+                sessionID: session.int64Value,
+                contextualPhrases: phrases
+            )
         }
         .onReceive(
             NotificationCenter.default.publisher(for: Notification.Name("NuvioVoiceSearchStop"))
