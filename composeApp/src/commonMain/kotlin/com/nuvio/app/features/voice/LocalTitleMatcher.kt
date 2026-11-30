@@ -26,29 +26,25 @@ internal fun buildVoiceSearchContextualPhrases(
     maxPhrases: Int = 100,
 ): List<String> {
     if (maxPhrases <= 0 || candidates.isEmpty()) return emptyList()
-    // Apple's guidance favours short phrases; Android accepts up to 100 hints, so rank
-    // candidates by distinctiveness and cross-catalogue coverage before applying the shared cap.
-    val counts = HashMap<String, Int>()
-    val display = HashMap<String, String>()
-    candidates.forEach { candidate ->
-        (sequenceOf(candidate.title) + candidate.alternateTitles.asSequence())
-            .flatMap(::voiceSearchContextTerms)
-            .map(String::trim)
-            .filter { it.isNotBlank() && it.length <= 48 }
-            .forEach { phrase ->
-                val key = LocalTitleMatcher.normalize(phrase)
-                if (key.isNotBlank()) {
-                    counts[key] = (counts[key] ?: 0) + 1
-                    display.putIfAbsent(key, phrase)
-                }
-            }
+    // Apple's guidance favours short phrases that can be spoken without pausing.
+    // Sample across the source-ordered catalogue so one Home carousel cannot crowd out
+    // Library and downloaded titles. Preserve first-seen order as a deterministic tie-break.
+    val unique = candidates.asSequence()
+        .flatMap { candidate ->
+            sequenceOf(candidate.title) + candidate.alternateTitles.asSequence()
+        }
+        .flatMap(::voiceSearchContextTerms)
+        .map(String::trim)
+        .filter { it.isNotBlank() && it.length <= 48 }
+        .distinctBy(LocalTitleMatcher::normalize)
+        .toList()
+    if (unique.size <= maxPhrases) return unique
+    val selected = ArrayList<String>(maxPhrases)
+    repeat(maxPhrases) { slot ->
+        val index = (slot.toLong() * unique.size / maxPhrases).toInt()
+        selected += unique[index]
     }
-    val ranked = counts.keys.sortedWith(
-        compareBy<String> { counts[it] ?: 0 }
-            .thenByDescending { it.length }
-            .thenBy { it },
-    )
-    return ranked.take(maxPhrases).mapNotNull(display::get)
+    return selected
 }
 
 /**
