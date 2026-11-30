@@ -209,6 +209,11 @@ internal class VoiceSearchSessionTracker {
     }
 }
 
+internal fun <T> reuseVoiceSearchWarmup(
+    existing: Deferred<T>?,
+    create: () -> Deferred<T>,
+): Deferred<T> = existing?.takeUnless(Deferred<T>::isCancelled) ?: create()
+
 internal fun startPlatformVoiceSearchImmediately(
     sessionId: Long,
     cachedContextualPhrases: List<String>,
@@ -267,9 +272,10 @@ object VoiceSearchCoordinator {
         if (sessions.currentSessionId != null) return
 
         val sessionId = sessions.begin(profileId)
-        indexWarmupJob?.cancel()
-        val warmup = scope.async(Dispatchers.Default) {
-            LocalVoiceTitleIndex.readCandidates()
+        val warmup = reuseVoiceSearchWarmup(indexWarmupJob) {
+            scope.async(Dispatchers.Default) {
+                LocalVoiceTitleIndex.readCandidates()
+            }
         }
         indexWarmupJob = warmup
         _audioLevel.value = 0f
@@ -669,8 +675,8 @@ object VoiceSearchCoordinator {
 
     private fun finishSession(sessionId: Long, preserveUiState: Boolean = false) {
         if (!sessions.end(sessionId)) return
-        indexWarmupJob?.cancel()
-        indexWarmupJob = null
+        // Let a profile-local index warm-up finish after normal session completion. Explicit
+        // cancellation and profile changes still cancel it; the next session reuses a live result.
         _audioLevel.value = 0f
         PlatformVoiceSearch.setVoiceSurfaceVisible(sessionId, false)
         if (!preserveUiState && _uiState.value.phase != VoiceSearchPhase.ShowingChoices) {
