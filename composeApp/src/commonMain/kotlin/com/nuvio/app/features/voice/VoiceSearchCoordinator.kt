@@ -29,9 +29,9 @@ internal data class VoiceSearchTranscriptQuality(
     val alternatives: List<VoiceSearchTranscriptAlternative>,
 )
 
-internal fun rankVoiceSearchTranscriptAlternatives(
+internal fun rankVoiceSearchTranscriptQuality(
     alternatives: List<VoiceSearchTranscriptAlternative>,
-): List<String> = alternatives.asSequence()
+): List<VoiceSearchTranscriptAlternative> = alternatives.asSequence()
     .mapIndexed { index, alternative ->
         index to alternative.copy(
             text = alternative.text.trim().take(160),
@@ -49,8 +49,12 @@ internal fun rankVoiceSearchTranscriptAlternatives(
     // Keep the highest-confidence copy of a duplicate, not whichever wording happened to arrive first.
     .distinctBy { (_, alternative) -> LocalTitleMatcher.normalize(alternative.text) }
     .take(5)
-    .map { (_, alternative) -> alternative.text }
+    .map { (_, alternative) -> alternative }
     .toList()
+
+internal fun rankVoiceSearchTranscriptAlternatives(
+    alternatives: List<VoiceSearchTranscriptAlternative>,
+): List<String> = rankVoiceSearchTranscriptQuality(alternatives).map { it.text }
 
 enum class VoiceSearchPhase {
     Idle,
@@ -373,23 +377,27 @@ object VoiceSearchCoordinator {
         quality: VoiceSearchTranscriptQuality,
     ) {
         if (!isCurrent(sessionId)) return
-        receivePlatformTranscripts(
-            sessionId,
-            rankVoiceSearchTranscriptAlternatives(quality.alternatives),
-        )
+        receivePlatformTranscriptHypotheses(sessionId, quality.alternatives)
     }
 
     fun receivePlatformTranscript(sessionId: Long, spokenTitle: String) =
         receivePlatformTranscripts(sessionId, listOf(spokenTitle))
 
     fun receivePlatformTranscripts(sessionId: Long, spokenTitles: List<String>) {
+        receivePlatformTranscriptHypotheses(
+            sessionId,
+            spokenTitles.map { VoiceSearchTranscriptAlternative(it) },
+        )
+    }
+
+    private fun receivePlatformTranscriptHypotheses(
+        sessionId: Long,
+        spokenHypotheses: List<VoiceSearchTranscriptAlternative>,
+    ) {
         if (!isCurrent(sessionId)) return
-        val transcripts = spokenTitles.asSequence()
-            .map { it.trim().take(160) }
-            .filter(String::isNotBlank)
-            .distinctBy(LocalTitleMatcher::normalize)
-            .take(5)
-            .toList()
+        val hypotheses = rankVoiceSearchTranscriptQuality(spokenHypotheses)
+        val transcripts = hypotheses.map { it.text }
+        val transcriptConfidenceScores = hypotheses.map { it.confidence }
         val transcript = transcripts.firstOrNull().orEmpty()
         _audioLevel.value = 0f
         if (transcript.isBlank()) {
@@ -425,6 +433,7 @@ object VoiceSearchCoordinator {
                 val match = withContext(Dispatchers.Default) {
                     LocalTitleMatcher.match(
                         spokenTitles = transcripts,
+                        transcriptConfidenceScores = transcriptConfidenceScores,
                         candidates = candidates,
                         includeMovies = settings.moviesEnabled,
                         includeTvShows = settings.tvShowsEnabled,
