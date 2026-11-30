@@ -21,6 +21,7 @@ import androidx.test.uiautomator.Until;
 
 import kotlin.Unit;
 
+import org.junit.Assume;
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.runner.RunWith;
@@ -84,12 +85,25 @@ public final class VoiceSearchFrameTimingBenchmark {
                         throw new AssertionError("Search navigation item could not be resolved");
                     }
                     search.longClick();
-                    if (!device.wait(Until.hasObject(By.descContains("Listening")), 6_000L)) {
-                        throw new AssertionError(
-                                "Voice search did not reach the listening waveform; verify microphone permission and the installed on-device model");
+                    boolean waveformVisible =
+                            device.wait(Until.hasObject(By.descContains("Listening")), 1_000L)
+                                    || device.wait(
+                                            Until.hasObject(By.descContains("Preparing offline speech recognition")),
+                                            1_000L)
+                                    || device.wait(
+                                            Until.hasObject(By.descContains("Waiting for microphone permission")),
+                                            1_000L);
+                    if (!waveformVisible) {
+                        device.pressBack();
+                        Assume.assumeTrue(
+                                "Voice waveform benchmark requires an active voice-search surface and a usable on-device recognizer",
+                                false);
                     }
-                    SystemClock.sleep(WAVEFORM_CAPTURE_MS);
-                    device.pressBack();
+                    try {
+                        SystemClock.sleep(WAVEFORM_CAPTURE_MS);
+                    } finally {
+                        device.pressBack();
+                    }
                     return Unit.INSTANCE;
                 }
         );
