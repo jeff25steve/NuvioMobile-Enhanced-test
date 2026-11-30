@@ -471,7 +471,7 @@ object VoiceSearchCoordinator {
                                 sourceLabel = "On this device",
                                 score = scored.score,
                                 artworkUrl = candidate.artworkUrl,
-                                sourceIdentity = candidate.identity,
+                                sourceIdentity = candidate.preferredMetaProviderKey?.let { "addon:$it" } ?: "local",
                                 preferredMetaProviderKey = candidate.preferredMetaProviderKey,
                             )
                         }
