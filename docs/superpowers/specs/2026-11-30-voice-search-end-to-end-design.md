@@ -62,3 +62,17 @@ Provider identity must not rely on a display label. The design uses a stable non
 
 ## Validation limits
 The current execution environment has no repository checkout, adb executable or attached Android device. CI can validate host tests/build targets, but OEM recognition, Irish-English accuracy, measured microphone startup, GPU cost and physical-device frame time require real-device measurements and must not be claimed without evidence.
+
+
+## Implementation delta
+
+The implementation follows the design with additional end-to-end safeguards:
+
+- Voice recognition starts before cold index decoding; warm-up is profile-scoped and reused across sessions.
+- ASR confidence remains attached to its original hypothesis and has a bounded 2% effect on ranking.
+- Provider identity is a non-secret transport fingerprint and is preserved through local index, chooser, navigation, cached details and provider-specific lookup.
+- Provider-pinned lookups fail visibly rather than silently substituting another provider.
+- iOS final transcript publication waits for analyzer finalisation.
+- Android startup milestones are instrumented without logging transcript text or audio.
+
+Validation remains pending on the isolated branch. The target-branch CI failures were traced to common Kotlin compilation blockers; those fixes are present in the implementation but have not yet been verified by a new build.
