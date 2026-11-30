@@ -181,7 +181,10 @@ class VoiceSearchWaveformTest {
     fun reducedMotionFreezesWaveformPhaseWhileAudioLevelRemainsAvailable() {
         assertEquals(0f, voiceSearchWaveformAnimationPhase(2.4f, reduceMotion = true))
         assertEquals(2.4f, voiceSearchWaveformAnimationPhase(2.4f, reduceMotion = false))
-        assertTrue(voiceSearchWaveformDisplacement(0.8f, 0.5f, 0f, 0f) != 0f)
+        val frozenPhase = voiceSearchWaveformAnimationPhase(2.4f, reduceMotion = true)
+        val quiet = abs(voiceSearchWaveformDisplacement(0.05f, 0.2f, 0f, frozenPhase))
+        val loud = abs(voiceSearchWaveformDisplacement(0.9f, 0.2f, 0f, frozenPhase))
+        assertTrue(loud > quiet)
     }
 
     @Test
