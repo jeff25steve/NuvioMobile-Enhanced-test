@@ -255,7 +255,12 @@ internal object LocalTitleMatcher {
         val query = normalizeForSearch(spokenTitle)
         val title = normalizeForSearch(candidateTitle)
         if (query.length < 2 || title.isBlank()) return null
-        val baseScore = score(query, orderedWords(query), title, orderedWords(title)) ?: return null
+        val queryWords = orderedWords(query)
+        val titleWords = orderedWords(title)
+        val baseScore = maxOf(
+            score(query, queryWords, title, titleWords) ?: Int.MIN_VALUE,
+            scoreContainedTitleWords(queryWords, titleWords) ?: Int.MIN_VALUE,
+        ).takeIf { it != Int.MIN_VALUE } ?: return null
         return applyTranscriptConfidence(baseScore, transcriptConfidence)
     }
 
@@ -297,10 +302,12 @@ internal object LocalTitleMatcher {
 
         if (queryWords == titleWords) return 975
 
+        // A prefix is not a complete title when it silently drops distinctive sequel/franchise
+        // words. Function-word omissions are handled separately by ordered containment below.
         if (title.startsWith(query) && query.length >= 4) {
-            return if (titleWords.size > queryWords.size) 900 else 930
+            return if (titleWords.size == queryWords.size) 930 else null
         }
-        if (query.startsWith(title) && title.length >= 5) return 880
+        if (query.startsWith(title) && title.length >= 5) return null
 
         if (query.length < 5) return null
         val longest = maxOf(query.length, title.length)
