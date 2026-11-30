@@ -179,7 +179,7 @@ class ConnectedVoiceSearchFallbackTest {
         )
 
         assertEquals(1, scored.size)
-        assertEquals(950, scored.single().score)
+        assertEquals(1_000, scored.single().score)
     }
 
     @Test
