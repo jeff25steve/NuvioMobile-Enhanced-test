@@ -2,11 +2,14 @@ package com.nuvio.app.core.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableFloatStateOf
@@ -24,6 +27,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -55,6 +61,7 @@ internal fun VoiceSearchWaveform(
     navigationExpanded: Boolean,
     onCancel: (() -> Unit)? = null,
     accessibilityDescription: String = "Voice search active. Say a movie or TV show title.",
+    transcript: String = "",
     modifier: Modifier = Modifier,
 ) {
     val reduceMotion = systemReduceMotionEnabled
@@ -169,7 +176,7 @@ internal fun VoiceSearchWaveform(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(30.dp)
+            .height(if (transcript.isBlank()) 30.dp else 42.dp)
             .then(
                 if (onCancel != null) {
                     Modifier.clickable(
@@ -184,13 +191,32 @@ internal fun VoiceSearchWaveform(
             .semantics { contentDescription = accessibilityDescription },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(
-            Modifier.fillMaxSize().graphicsLayer {
-                // Keep the beam full-width in both navigation states; only its
-                // vertical envelope and geometry density contract in compact mode.
-                scaleY = presentation.scale
-            },
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center,
         ) {
+            if (transcript.isNotBlank()) {
+                Text(
+                    text = transcript,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Canvas(
+                Modifier.fillMaxWidth()
+                    .height(if (transcript.isBlank()) 30.dp else 20.dp)
+                    .graphicsLayer {
+                        // Keep the beam full-width in both navigation states; only its
+                        // vertical envelope and geometry density contract in compact mode.
+                        scaleY = presentation.scale
+                    },
+            ) {
             val sampleCount = presentation.sampleCount
             val centerY = size.height * 0.5f
             val inputLevel = animatedLevel.floatValue.coerceIn(0f, 1f)
@@ -382,6 +408,7 @@ internal fun VoiceSearchWaveform(
                     )
                 }
             }
+        }
         }
     }
 }
