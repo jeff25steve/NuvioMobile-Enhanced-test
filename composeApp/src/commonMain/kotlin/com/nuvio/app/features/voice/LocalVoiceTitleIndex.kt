@@ -131,7 +131,13 @@ internal object LocalVoiceTitleIndex {
     ): List<LocalTitleCandidate> {
         val candidates = linkedMapOf<String, LocalTitleCandidate>()
 
-        fun add(type: String, id: String, title: String, artworkUrl: String? = null) {
+        fun add(
+            type: String,
+            id: String,
+            title: String,
+            artworkUrl: String? = null,
+            alternateTitles: List<String> = emptyList(),
+        ) {
             val mediaType = normalizeType(type) ?: return
             if (id.isBlank() || title.isBlank()) return
             val key = "$mediaType:$id"
@@ -144,6 +150,7 @@ internal object LocalVoiceTitleIndex {
                         type = mediaType,
                         title = title,
                         artworkUrl = usableArtwork,
+                        alternateTitles = alternateTitles,
                     )
                 }
                 existing != null && existing.artworkUrl.isNullOrBlank() && usableArtwork != null -> {
