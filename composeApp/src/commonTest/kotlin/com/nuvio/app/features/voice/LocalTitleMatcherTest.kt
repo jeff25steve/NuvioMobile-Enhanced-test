@@ -222,6 +222,22 @@ class LocalTitleMatcherTest {
     }
 
     @Test
+    fun wordContainmentRecoversTitlesAcrossMissingFunctionWords() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "lord rings",
+            candidates = listOf(
+                candidate("1", "movie", "The Lord of the Rings"),
+                candidate("2", "movie", "The Lord Rings Again"),
+            ),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("1", result.candidate.id)
+    }
+
+    @Test
     fun recognizerAlternativesAreConfidenceRankedAndNormalized() {
         assertEquals(
             listOf("The Office", "The Matrix"),
