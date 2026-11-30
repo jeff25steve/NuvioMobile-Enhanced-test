@@ -281,19 +281,23 @@ internal fun VoiceSearchWaveform(
                 for (sample in 0..sampleCount) {
                     val previous = (sample - 1).coerceAtLeast(0)
                     val next = (sample + 1).coerceAtMost(sampleCount)
+                    val previousProgress = previous.toFloat() / sampleCount
+                    val nextProgress = next.toFloat() / sampleCount
+                    val previousDepth = voiceSearchRibbonDepth(previousProgress, strand, phaseValue)
+                    val nextDepth = voiceSearchRibbonDepth(nextProgress, strand, phaseValue)
+                    val previousY = centerSamples[previous] + previousDepth * 0.012f
+                    val nextY = centerSamples[next] + nextDepth * 0.012f
                     val span = (next - previous).coerceAtLeast(1) * sampleStep
-                    val slope = (centerSamples[next] - centerSamples[previous]) *
-                        size.height / span
+                    // Derive the surface normal from the final parallax-adjusted centreline,
+                    // not the pre-projection curve, so bevels remain perpendicular to the mesh.
+                    val slope = (nextY - previousY) * size.height / span
                     val inverseLength = 1f / sqrt(1f + slope * slope)
                     val sampleProgress = sample.toFloat() / sampleCount
                     val sampleDepth = voiceSearchRibbonDepth(sampleProgress, strand, phaseValue)
                     val perspective = voiceSearchRibbonPerspective(sampleDepth)
                     val halfWidthPx = thicknessSamples[sample] * size.height * perspective
                     val x = sample * sampleStep
-                    // A tiny depth parallax separates crossing strands without shifting the
-                    // overall composition away from the bar's exact vertical centre.
-                    val y = centerSamples[sample] * size.height +
-                        sampleDepth * size.height * 0.012f
+                    val y = (centerSamples[sample] + sampleDepth * 0.012f) * size.height
                     topX[sample] = x + slope * inverseLength * halfWidthPx
                     topY[sample] = y - inverseLength * halfWidthPx
                     bottomX[sample] = x - slope * inverseLength * halfWidthPx
@@ -310,8 +314,20 @@ internal fun VoiceSearchWaveform(
                     val previous = (sample - 1).coerceAtLeast(0)
                     val next = (sample + 2).coerceAtMost(sampleCount)
                     val tangentSpan = (next - previous).coerceAtLeast(1) * sampleStep
-                    val tangentSlope = (centerSamples[next] - centerSamples[previous]) *
-                        size.height / tangentSpan
+                    val previousDepth = voiceSearchRibbonDepth(
+                        previous.toFloat() / sampleCount,
+                        strand,
+                        phaseValue,
+                    )
+                    val nextDepth = voiceSearchRibbonDepth(
+                        next.toFloat() / sampleCount,
+                        strand,
+                        phaseValue,
+                    )
+                    val tangentSlope = (
+                        centerSamples[next] + nextDepth * 0.012f -
+                            centerSamples[previous] - previousDepth * 0.012f
+                        ) * size.height / tangentSpan
                     val specular = voiceSearchRibbonSpecular(tangentSlope, depth, strand)
 
                     depthSurfacePaths[pathIndex].apply {
@@ -330,10 +346,23 @@ internal fun VoiceSearchWaveform(
                         lineTo(bottomX[sample + 1], bottomY[sample + 1])
                     }
                     depthCenterPaths[pathIndex].apply {
-                        moveTo(sample * sampleStep, centerSamples[sample] * size.height)
+                        val startDepth = voiceSearchRibbonDepth(
+                            sample.toFloat() / sampleCount,
+                            strand,
+                            phaseValue,
+                        )
+                        val endDepth = voiceSearchRibbonDepth(
+                            (sample + 1f) / sampleCount,
+                            strand,
+                            phaseValue,
+                        )
+                        moveTo(
+                            sample * sampleStep,
+                            (centerSamples[sample] + startDepth * 0.012f) * size.height,
+                        )
                         lineTo(
                             (sample + 1) * sampleStep,
-                            centerSamples[sample + 1] * size.height,
+                            (centerSamples[sample + 1] + endDepth * 0.012f) * size.height,
                         )
                     }
                     if (specular > 0.075f) {
