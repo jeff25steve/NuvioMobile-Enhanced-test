@@ -254,12 +254,20 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
             do {
                 for try await result in transcriber.results {
                     guard let self, self.sessionID == requestID, self.isListening else { return }
+                    let text = String(result.text.characters)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
                     if result.isFinal {
-                        let text = String(result.text.characters)
-                            .trimmingCharacters(in: .whitespacesAndNewlines)
                         if !text.isEmpty {
                             segments.append(text)
                         }
+                    } else if !text.isEmpty, let coordinatorID = self.coordinatorSessionID {
+                        // Show the volatile transcript locally as it changes; only final
+                        // segments are used to form the title sent to the matching pipeline.
+                        let preview = (segments + [text]).joined(separator: " ")
+                        VoiceSearchCoordinator.shared.receivePlatformPartialTranscript(
+                            sessionId: coordinatorID,
+                            partialTranscript: preview
+                        )
                     }
                 }
                 guard let self, self.sessionID == requestID, self.isListening else { return }
@@ -336,6 +344,11 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
                     if result.isFinal {
                         self.finishWithTranscript(self.legacyTranscript)
                         return
+                    } else if !self.legacyTranscript.isEmpty, let coordinatorID = self.coordinatorSessionID {
+                        VoiceSearchCoordinator.shared.receivePlatformPartialTranscript(
+                            sessionId: coordinatorID,
+                            partialTranscript: self.legacyTranscript
+                        )
                     }
                 }
                 if error != nil {
