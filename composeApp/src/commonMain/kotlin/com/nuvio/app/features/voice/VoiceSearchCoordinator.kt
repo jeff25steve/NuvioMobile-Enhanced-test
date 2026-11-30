@@ -228,7 +228,7 @@ object VoiceSearchCoordinator {
     private val _audioLevel = MutableStateFlow(0f)
     val audioLevel: StateFlow<Float> = _audioLevel.asStateFlow()
 
-    // The navigation event intentionally carries only canonical media identity.
+    // Navigation carries canonical media identity plus an optional non-secret provider pin.
     private val resultChannel = Channel<VoiceSearchNavigationTarget>(Channel.BUFFERED)
     val results: Flow<VoiceSearchNavigationTarget> = resultChannel.receiveAsFlow()
 
