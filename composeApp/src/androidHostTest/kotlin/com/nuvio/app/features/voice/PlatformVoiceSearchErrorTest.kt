@@ -6,6 +6,23 @@ import org.junit.Test
 
 class PlatformVoiceSearchErrorTest {
     @Test
+    fun contextualBiasingPhrasesAreSanitizedAndDeduplicated() {
+        assertEquals(
+            listOf("The Matrix", "The Office"),
+            sanitizeAndroidVoiceSearchBiasingPhrases(
+                listOf(" The Matrix ", "The Matrix!", "The Office", "", "x".repeat(81)),
+            ),
+        )
+    }
+
+    @Test
+    fun contextualBiasingIsOnlyAppliedWhenApiAndPhraseRequirementsAreMet() {
+        assertEquals(false, shouldApplyAndroidVoiceSearchBiasingPhrases(32, listOf("The Matrix")))
+        assertEquals(false, shouldApplyAndroidVoiceSearchBiasingPhrases(33, emptyList()))
+        assertEquals(true, shouldApplyAndroidVoiceSearchBiasingPhrases(33, listOf("The Matrix")))
+    }
+
+    @Test
     fun mapsNoSpeechAndPermissionErrorsPrecisely() {
         assertEquals(VoiceSearchPlatformError.NoSpeech, mapAndroidVoiceSearchError(SpeechRecognizer.ERROR_NO_MATCH))
         assertEquals(VoiceSearchPlatformError.NoSpeech, mapAndroidVoiceSearchError(SpeechRecognizer.ERROR_SPEECH_TIMEOUT))
