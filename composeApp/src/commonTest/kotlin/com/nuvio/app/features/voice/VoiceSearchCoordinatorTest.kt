@@ -119,22 +119,25 @@ class VoiceSearchCoordinatorTest {
     }
 
     @Test
-    fun contextHintBudgetDoesNotCancelAnIndexWarmupThatIsStillRunning() = runTest {
+    fun platformRecognitionStartsImmediatelyWithoutWaitingForColdIndexWarmup() = runTest {
         val warmup = CompletableDeferred<List<LocalTitleCandidate>>()
+        var started = false
+        var receivedSession = -1L
+        var receivedPhrases = emptyList<String>()
 
-        val phrases = prepareVoiceSearchContextualPhrases(warmup, budgetMillis = 1)
+        startPlatformVoiceSearchImmediately(
+            sessionId = 42L,
+            cachedContextualPhrases = listOf("The Matrix"),
+        ) { sessionId, phrases ->
+            started = true
+            receivedSession = sessionId
+            receivedPhrases = phrases
+        }
 
-        assertTrue(phrases.isEmpty())
+        assertTrue(started)
+        assertEquals(42L, receivedSession)
+        assertEquals(listOf("The Matrix"), receivedPhrases)
+        assertFalse(warmup.isCompleted)
         assertFalse(warmup.isCancelled)
-        warmup.complete(listOf(LocalTitleCandidate("1", "movie", "The Matrix")))
-    }
-
-    @Test
-    fun readyIndexCanStillSupplyContextualHintsWithinTheStartupBudget() = runTest {
-        val warmup = CompletableDeferred(listOf(LocalTitleCandidate("1", "movie", "The Matrix")))
-
-        val phrases = prepareVoiceSearchContextualPhrases(warmup, budgetMillis = 1_000)
-
-        assertTrue(phrases.contains("The Matrix"))
     }
 }
