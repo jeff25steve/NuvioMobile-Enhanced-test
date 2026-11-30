@@ -606,16 +606,16 @@ object VoiceSearchCoordinator {
                 includeTvShows = settings.tvShowsEnabled,
                 onCandidates = { incoming ->
                     withContext(Dispatchers.Main.immediate) {
-                        if (!firstConnectedResultLogged && incoming.isNotEmpty()) {
-                            firstConnectedResultLogged = true
-                            InAppLogger.info(
-                                "VoiceSearch/Timing",
-                                "timeToFirstConnectedResultMs=${connectedSearchStarted.elapsedNow().inWholeMilliseconds} candidates=${incoming.size}",
-                            )
-                        }
                         if (isCurrent(sessionId) &&
                             _uiState.value.phase == VoiceSearchPhase.ShowingChoices
                         ) {
+                            if (!firstConnectedResultLogged && incoming.isNotEmpty()) {
+                                firstConnectedResultLogged = true
+                                InAppLogger.info(
+                                    "VoiceSearch/Timing",
+                                    "timeToFirstConnectedResultMs=${connectedSearchStarted.elapsedNow().inWholeMilliseconds} candidates=${incoming.size}",
+                                )
+                            }
                             onCandidates(incoming)
                         }
                     }
