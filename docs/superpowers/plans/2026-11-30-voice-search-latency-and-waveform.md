@@ -33,8 +33,8 @@
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/VoiceSearchWaveform.kt`
 - Modify: `iosApp/iosApp/NuvioSegmentedTabBar.swift`
 
-- [ ] Replace fixed Compose waveform heights/scaling with measured parent height while retaining the existing ribbon renderer.
-- [ ] Size the iOS waveform to the available inner height of the active expanded or collapsed glass surface.
+- [x] Replace fixed Compose waveform heights/scaling with measured parent height while retaining the existing ribbon renderer.
+- [x] Size the iOS waveform to the available inner height of the active expanded or collapsed glass surface.
 
 ### Task 2: Lower local matching cost
 
@@ -43,9 +43,9 @@
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/voice/LocalVoiceTitleIndex.kt`
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/downloads/DownloadsRepository.kt`
 
-- [ ] Precompute normalized title and word-set metadata when candidates are built.
-- [ ] Reuse precomputed metadata during matching without changing scoring, thresholds or ambiguity rules.
-- [ ] Return the decoded downloads snapshot with its metadata revision so the cold first read decodes the persisted payload once.
+- [x] Precompute normalized title and word-set metadata when candidates are built.
+- [x] Reuse precomputed metadata during matching without changing scoring, thresholds or ambiguity rules.
+- [x] Return the decoded downloads snapshot with its metadata revision so the cold first read decodes the persisted payload once.
 
 ### Task 3: Earlier loading feedback
 
@@ -54,15 +54,15 @@
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/MainTabsDestination.kt`
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/VoiceSearchChoiceDialog.kt`
 
-- [ ] When the final transcript arrives while index warmup is still running, show the existing chooser skeleton immediately.
-- [ ] Distinguish local catalogue loading from connected-source loading in the status label.
-- [ ] Keep fast warmed-index exact matches on the direct navigation path without flashing the chooser.
+- [x] When the final transcript arrives while index warmup is still running, show the existing chooser skeleton immediately.
+- [x] Distinguish local catalogue loading from connected-source loading in the status label.
+- [x] Keep fast warmed-index exact matches on the direct navigation path without flashing the chooser.
 
 ### Task 4: Regression coverage and review
 
 **Files:**
 - Modify: existing voice matcher/index/coordinator common tests as needed.
 
-- [ ] Add regression assertions for precomputed matching metadata, unchanged scoring and early loading state.
-- [ ] Review the final diff and branch head.
-- [ ] Defer all test/build/performance execution until the user authorizes it.
+- [x] Add regression assertions for precomputed matching metadata, unchanged scoring and early loading state.
+- [x] Review the final diff and branch head.
+- [x] Defer all test/build/performance execution until the user authorizes it.
