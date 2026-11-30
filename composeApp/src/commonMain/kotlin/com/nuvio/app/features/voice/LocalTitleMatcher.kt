@@ -247,11 +247,16 @@ internal object LocalTitleMatcher {
         }
     }
 
-    internal fun scoreTitle(spokenTitle: String, candidateTitle: String): Int? {
+    internal fun scoreTitle(
+        spokenTitle: String,
+        candidateTitle: String,
+        transcriptConfidence: Float? = null,
+    ): Int? {
         val query = normalizeForSearch(spokenTitle)
         val title = normalizeForSearch(candidateTitle)
         if (query.length < 2 || title.isBlank()) return null
-        return score(query, orderedWords(query), title, orderedWords(title))
+        val baseScore = score(query, orderedWords(query), title, orderedWords(title)) ?: return null
+        return applyTranscriptConfidence(baseScore, transcriptConfidence)
     }
 
     /**
