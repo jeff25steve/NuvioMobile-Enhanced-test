@@ -119,6 +119,26 @@ class LocalTitleMatcherTest {
 
 
 
+
+    @Test
+    fun titleVariantsAreNormalizedAndBoundedWhenCandidatesAreBuilt() {
+        val candidate = LocalTitleCandidate(
+            id = "1",
+            type = "movie",
+            title = "The Matrix",
+            alternateTitles = listOf(
+                "Matrix Reloaded",
+                " MATRIX RELOADED ",
+                "A Very Long Alias ".repeat(20),
+            ),
+        )
+
+        assertEquals(
+            listOf("matrix", "matrix reloaded", "a very long alias ".repeat(8).trim()),
+            candidate.normalizedSearchTitleVariants,
+        )
+    }
+
     @Test
     fun fixedEvaluationCorpusRecognisesCompleteAndVerifiedAlternateTitles() {
         val cases = listOf(
