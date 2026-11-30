@@ -152,8 +152,8 @@ internal object LocalVoiceTitleIndex {
                 artworkUrl = preview.landscapePoster?.takeIf(String::isNotBlank)
                     ?: preview.rawLandscapePosterUrl?.takeIf(String::isNotBlank)
                     ?: preview.banner?.takeIf(String::isNotBlank)
-                    ?: preview.rawPosterUrl?.takeIf(String::isNotBlank)
-                    ?: preview.poster?.takeIf(String::isNotBlank),
+                    ?: preview.poster?.takeIf(String::isNotBlank)
+                    ?: preview.rawPosterUrl?.takeIf(String::isNotBlank),
             )
         }
 
