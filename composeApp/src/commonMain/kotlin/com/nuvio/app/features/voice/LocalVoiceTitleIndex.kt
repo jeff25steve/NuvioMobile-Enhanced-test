@@ -142,7 +142,11 @@ internal object LocalVoiceTitleIndex {
                 type = preview.type,
                 id = preview.id,
                 title = preview.name,
-                artworkUrl = preview.landscapePoster ?: preview.banner ?: preview.poster,
+                artworkUrl = preview.landscapePoster?.takeIf(String::isNotBlank)
+                    ?: preview.rawLandscapePosterUrl?.takeIf(String::isNotBlank)
+                    ?: preview.banner?.takeIf(String::isNotBlank)
+                    ?: preview.rawPosterUrl?.takeIf(String::isNotBlank)
+                    ?: preview.poster?.takeIf(String::isNotBlank),
             )
         }
 
@@ -162,7 +166,12 @@ internal object LocalVoiceTitleIndex {
         libraryItems.forEach { item -> addPreview(item.toMetaPreview()) }
 
         offlineMetadata.forEach { stored ->
-            add(stored.type, stored.showId, stored.title, stored.background ?: stored.poster)
+            add(
+                stored.type,
+                stored.showId,
+                stored.title,
+                stored.background?.takeIf(String::isNotBlank) ?: stored.poster,
+            )
         }
 
         val downloadsPayload = DownloadsStorage.loadPayload(profileIndex).orEmpty()
@@ -172,12 +181,17 @@ internal object LocalVoiceTitleIndex {
             val itemsByShowId = decoded.items.groupBy(DownloadItem::parentMetaId)
             decoded.showMetadata.values.forEach { stored ->
                 val meta = stored.toMetaDetails(itemsByShowId[stored.showId].orEmpty())
-                add(meta.type, meta.id, meta.name, meta.background ?: meta.poster)
+                add(meta.type, meta.id, meta.name, meta.background?.takeIf(String::isNotBlank) ?: meta.poster)
             }
             decoded.items.asSequence()
                 .filter { !it.isEpisode && it.parentMetaId.isNotBlank() }
                 .forEach { item ->
-                    add(item.parentMetaType, item.parentMetaId, item.title, item.background ?: item.poster)
+                    add(
+                        item.parentMetaType,
+                        item.parentMetaId,
+                        item.title,
+                        item.background?.takeIf(String::isNotBlank) ?: item.poster,
+                    )
                 }
         }
 
