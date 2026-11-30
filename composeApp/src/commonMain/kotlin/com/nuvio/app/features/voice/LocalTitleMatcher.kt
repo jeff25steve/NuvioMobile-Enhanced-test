@@ -59,7 +59,12 @@ internal fun voiceSearchContextTerms(title: String): List<String> {
     if (title.trim().length <= 32) result += title.trim()
     words.forEachIndexed { index, word ->
         val normalizedWord = LocalTitleMatcher.normalize(word)
-        if (normalizedWord.length >= 3 && normalizedWord !in VOICE_SEARCH_CONTEXT_STOP_WORDS) {
+        // A standalone token is useful only when the entire title is one word. For
+        // multi-word titles, individual generic words such as "Dark", "Home" or "Lost"
+        // create more recognition bias than value; keep the complete title and distinctive pairs.
+        if (words.size == 1 && normalizedWord.length >= 3 &&
+            normalizedWord !in VOICE_SEARCH_CONTEXT_STOP_WORDS
+        ) {
             result += word
         }
         if (index < words.lastIndex) {
