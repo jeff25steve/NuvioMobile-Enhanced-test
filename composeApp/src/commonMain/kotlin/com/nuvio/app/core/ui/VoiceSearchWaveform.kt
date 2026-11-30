@@ -145,6 +145,7 @@ internal fun VoiceSearchWaveform(
     val depthLowerPaths = remember { Array(depthPathCount) { Path() } }
     val depthCenterPaths = remember { Array(depthPathCount) { Path() } }
     val depthGlintPaths = remember { Array(depthPathCount) { Path() } }
+    val depthGlintIntensities = remember { FloatArray(depthPathCount) }
     val centers = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
     val halfWidths = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
     val upperXs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
@@ -223,6 +224,7 @@ internal fun VoiceSearchWaveform(
             val activeDepthBucketCount = presentation.depthBucketCount
             val activeDepthPathCount = activeDepthBucketCount * WAVEFORM_STRAND_COUNT
             for (pathIndex in 0 until activeDepthPathCount) {
+                depthGlintIntensities[pathIndex] = 0f
                 depthSurfacePaths[pathIndex].rewind()
                 depthUpperPaths[pathIndex].rewind()
                 depthLowerPaths[pathIndex].rewind()
@@ -335,6 +337,10 @@ internal fun VoiceSearchWaveform(
                         )
                     }
                     if (specular > 0.075f) {
+                        depthGlintIntensities[pathIndex] = maxOf(
+                            depthGlintIntensities[pathIndex],
+                            specular,
+                        )
                         depthGlintPaths[pathIndex].apply {
                             moveTo(topX[sample], topY[sample])
                             lineTo(topX[sample + 1], topY[sample + 1])
@@ -398,12 +404,17 @@ internal fun VoiceSearchWaveform(
                     // Glints are emitted only by camera-facing, gently oriented surface facets.
                     // Their discontinuous placement makes the ribbon read as a curved material,
                     // not a uniformly outlined neon stroke.
-                    drawPath(
-                        path = depthGlintPaths[pathIndex],
-                        color = Color.White.copy(alpha = 0.22f + strength * 0.66f),
-                        style = Stroke(width = 1.45f, cap = StrokeCap.Round),
-                        blendMode = BlendMode.Screen,
-                    )
+                    val glintIntensity = depthGlintIntensities[pathIndex]
+                    if (glintIntensity > 0f) {
+                        drawPath(
+                            path = depthGlintPaths[pathIndex],
+                            color = Color.White.copy(
+                                alpha = (0.12f + strength * 0.72f) * glintIntensity,
+                            ),
+                            style = Stroke(width = 0.9f + glintIntensity * 0.8f, cap = StrokeCap.Round),
+                            blendMode = BlendMode.Screen,
+                        )
+                    }
                 }
             }
 
