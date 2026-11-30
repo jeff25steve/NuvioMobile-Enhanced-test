@@ -16,7 +16,7 @@ internal const val VOICE_SEARCH_WAVEFORM_EXPANDED_FRAME_INTERVAL_NANOS = 16_666_
 
 /** Keep the visual substantial inside the pill; density scaling must never shrink its height. */
 internal fun voiceSearchWaveformCanvasHeight(trackHeightDp: Float): Float =
-    (trackHeightDp - 8f).coerceAtLeast(40f)
+    (trackHeightDp - 2f).coerceAtLeast(42f)
 
 internal data class VoiceSearchWaveformPresentation(
     val scale: Float,

@@ -37,7 +37,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-private const val WAVEFORM_STRAND_COUNT = 4
+private const val WAVEFORM_STRAND_COUNT = 6
 private const val WAVEFORM_PARTICLE_COUNT = 137
 private const val WAVEFORM_DEPTH_BUCKET_COUNT = 8
 private const val WAVEFORM_SAMPLE_BUFFER_SIZE = VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT + 1
@@ -46,12 +46,12 @@ private const val WAVEFORM_MAX_FRAME_DELTA_NANOS = 66_666_666L
 /**
  * A compact audio-reactive 2.5D ribbon surface inspired by the supplied Siri-style references.
  *
- * Four translucent filled ribbons cross around a luminous filament. Surface shading, a bright
- * upper rim, a dark underside and dynamic draw ordering create the sense of a folded light ribbon
- * without a heavyweight 3D scene or a full-layer post-processing pass.
+ * Six independently phased translucent light sheets cross around a fused luminous core.
+ * Surface shading, depth ordering and a powered spindle envelope create a richer volumetric
+ * light-field impression without allocating a heavyweight 3D scene or post-processing layer.
  *
- * The recogniser supplies an amplitude envelope, not a frequency spectrum; the geometry responds
- * only to that real level and its smoothed presentation value.
+ * The recogniser supplies an amplitude envelope, not a frequency spectrum; the six spatial
+ * harmonics are synthetic visual structure, while their intensity responds to the real mic level.
  */
 @Composable
 internal fun VoiceSearchWaveform(
@@ -121,10 +121,12 @@ internal fun VoiceSearchWaveform(
             Color(0xFF65DFFF),
             Color(0xFF9A89FF),
             Color(0xFFF0A0DC),
+            Color(0xFFFFC66C),
+            Color(0xFF75F0C4),
         )
     }
     val particleColors = remember(strandColors) {
-        strandColors + Color(0xFFFFC66C)
+        strandColors
     }
     // Cache colour-only shaders; moving packet positions are supplied to draw calls.
     val packetGlowBrushes = remember(strandColors) {

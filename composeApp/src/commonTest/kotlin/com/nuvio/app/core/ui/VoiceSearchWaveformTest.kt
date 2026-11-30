@@ -250,9 +250,9 @@ class VoiceSearchWaveformTest {
 
     @Test
     fun compactAndExpandedBarsGiveTheWaveformMostOfTheirAvailableHeight() {
-        assertEquals(40f, voiceSearchWaveformCanvasHeight(48f), 0.0001f)
-        assertEquals(56f, voiceSearchWaveformCanvasHeight(64f), 0.0001f)
-        assertEquals(40f, voiceSearchWaveformCanvasHeight(36f), 0.0001f)
+        assertEquals(46f, voiceSearchWaveformCanvasHeight(48f), 0.0001f)
+        assertEquals(62f, voiceSearchWaveformCanvasHeight(64f), 0.0001f)
+        assertEquals(42f, voiceSearchWaveformCanvasHeight(36f), 0.0001f)
     }
 
     @Test
