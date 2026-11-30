@@ -219,7 +219,12 @@ internal fun scoreConnectedVoiceSearchCandidates(
     return candidates.mapNotNull { candidate ->
         val score = candidate.normalizedTitleVariants
             .mapNotNull { title ->
-                LocalTitleMatcher.scoreNormalizedTitle(normalizedQuery, title, transcriptConfidence)
+                LocalTitleMatcher.scoreNormalizedTitle(
+                    normalizedQuery = normalizedQuery,
+                    normalizedCandidateTitle = title,
+                    transcriptConfidence = transcriptConfidence,
+                    allowPrefixSuggestions = true,
+                )
             }
             .maxOrNull() ?: return@mapNotNull null
         candidate.copy(score = score)
