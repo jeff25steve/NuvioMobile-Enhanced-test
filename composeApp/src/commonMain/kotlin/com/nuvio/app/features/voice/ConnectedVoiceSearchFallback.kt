@@ -197,21 +197,7 @@ internal object ConnectedVoiceSearchFallback {
             .take(CONNECTED_SEARCH_MAX_SOURCE_RESULTS)
             .map { preview ->
                 val providerKey = preview.preferredMetaProviderKey
-                val resolvedPreview = if (
-                    providerKey == null &&
-                    !preview.id.startsWith("tmdb:", ignoreCase = true) &&
-                    !ServerItemRef.isServerId(preview.id)
-                ) {
-                    preview.copy(
-                        id = ServerItemRef(
-                            connectionId = request.connection.id,
-                            itemId = preview.id,
-                        ).encode(),
-                    )
-                } else {
-                    preview
-                }
-                resolvedPreview.toVoiceSearchCandidate(
+                preview.withServerVoiceSearchIdentity(request.connection.id).toVoiceSearchCandidate(
                     sourceLabel = request.connection.name,
                     sourceIdentity = "server:${request.connection.id}",
                     preferredMetaProviderKey = providerKey,
@@ -310,6 +296,17 @@ internal fun normalizeVoiceSearchMediaType(type: String): String? = when (
     "series", "show", "tv", "tvshow" -> "series"
     else -> null
 }
+
+internal fun MetaPreview.withServerVoiceSearchIdentity(connectionId: String): MetaPreview =
+    if (
+        preferredMetaProviderKey == null &&
+        !id.startsWith("tmdb:", ignoreCase = true) &&
+        !ServerItemRef.isServerId(id)
+    ) {
+        copy(id = ServerItemRef(connectionId = connectionId, itemId = id).encode())
+    } else {
+        this
+    }
 
 internal fun MetaPreview.toVoiceSearchCandidate(
     sourceLabel: String,
