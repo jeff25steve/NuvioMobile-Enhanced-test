@@ -26,26 +26,29 @@ internal fun buildVoiceSearchContextualPhrases(
     maxPhrases: Int = 100,
 ): List<String> {
     if (maxPhrases <= 0 || candidates.isEmpty()) return emptyList()
-    // Apple's own guidance favours short phrases that can be spoken without pausing.
-    // Prefer short title tokens and verified alternate titles over feeding long full titles.
-    val unique = candidates.asSequence()
-        .flatMap { candidate ->
-            sequenceOf(candidate.title) + candidate.alternateTitles.asSequence()
-        }
-        .flatMap(::voiceSearchContextTerms)
-        .map(String::trim)
-        .filter { it.isNotBlank() && it.length <= 48 }
-        .distinctBy(LocalTitleMatcher::normalize)
-        .toList()
-    if (unique.size <= maxPhrases) return unique
-    val selected = ArrayList<String>(maxPhrases)
-    val used = HashSet<String>(maxPhrases)
-    repeat(maxPhrases) { slot ->
-        val index = (slot.toLong() * unique.size / maxPhrases).toInt()
-        val phrase = unique[index]
-        if (used.add(LocalTitleMatcher.normalize(phrase))) selected += phrase
+    // Apple's guidance favours short phrases; Android accepts up to 100 hints, so rank
+    // candidates by distinctiveness and cross-catalogue coverage before applying the shared cap.
+    val counts = HashMap<String, Int>()
+    val display = HashMap<String, String>()
+    candidates.forEach { candidate ->
+        (sequenceOf(candidate.title) + candidate.alternateTitles.asSequence())
+            .flatMap(::voiceSearchContextTerms)
+            .map(String::trim)
+            .filter { it.isNotBlank() && it.length <= 48 }
+            .forEach { phrase ->
+                val key = LocalTitleMatcher.normalize(phrase)
+                if (key.isNotBlank()) {
+                    counts[key] = (counts[key] ?: 0) + 1
+                    display.putIfAbsent(key, phrase)
+                }
+            }
     }
-    return selected
+    val ranked = counts.keys.sortedWith(
+        compareBy<String> { counts[it] ?: 0 }
+            .thenByDescending { it.length }
+            .thenBy { it },
+    )
+    return ranked.take(maxPhrases).mapNotNull(display::get)
 }
 
 /**
