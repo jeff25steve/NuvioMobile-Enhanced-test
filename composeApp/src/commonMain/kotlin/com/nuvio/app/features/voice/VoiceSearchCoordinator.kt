@@ -26,8 +26,6 @@ internal data class VoiceSearchTranscriptAlternative(
 
 internal data class VoiceSearchTranscriptQuality(
     val alternatives: List<VoiceSearchTranscriptAlternative>,
-    val detectedLanguage: String? = null,
-    val hasWordConfidence: Boolean = false,
 )
 
 internal fun rankVoiceSearchTranscriptAlternatives(
@@ -325,12 +323,6 @@ object VoiceSearchCoordinator {
         }
     }
 
-    fun receivePlatformDetectedLanguage(sessionId: Long, languageTag: String) {
-        if (!isCurrent(sessionId)) return
-        // Locale telemetry is intentionally not persisted. It can be observed in memory by
-        // future per-session diagnostics without collecting audio or transcript history.
-    }
-
     fun receivePlatformTranscriptQuality(
         sessionId: Long,
         quality: AndroidVoiceSearchTranscriptQuality,
@@ -340,8 +332,6 @@ object VoiceSearchCoordinator {
             alternatives = quality.alternatives.map {
                 VoiceSearchTranscriptAlternative(it.text, it.confidence)
             },
-            detectedLanguage = quality.detectedLanguage,
-            hasWordConfidence = quality.hasWordConfidence,
         ),
     )
 
