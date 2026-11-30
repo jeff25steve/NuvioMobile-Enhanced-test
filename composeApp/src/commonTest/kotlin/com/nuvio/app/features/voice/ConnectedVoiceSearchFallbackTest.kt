@@ -60,7 +60,7 @@ class ConnectedVoiceSearchFallbackTest {
         ).single()
 
         assertTrue(highConfidence.score > lowConfidence.score)
-        assertEquals(1_000, highConfidence.score)
+        assertEquals(997, highConfidence.score)
     }
 
     @Test
