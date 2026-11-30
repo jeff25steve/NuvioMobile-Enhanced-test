@@ -203,6 +203,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
     func setExpanded(_ expanded: Bool) {
         guard expanded != isExpanded else { return }
         isExpanded = expanded
+        updatePreferredFrameRate()
         setNeedsDisplay()
     }
 
@@ -225,8 +226,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
 
     private func updatePreferredFrameRate() {
         guard let displayLink else { return }
-        let scale = min(1.0, max(1.0 / 3.0, min(bounds.width / 96.0, bounds.height / 30.0)))
-        let preferredRate = scale >= 0.85 ? 60 : 30
+        let preferredRate = isExpanded ? 60 : 30
         // Best-effort preference: Core Animation may choose a lower rate for device/power state.
         displayLink.preferredFrameRateRange = CAFrameRateRange(
             minimum: 30,
