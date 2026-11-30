@@ -295,9 +295,19 @@ object MetaDetailsRepository {
         return true
     }
 
-    fun peek(type: String, id: String): MetaDetails? {
-        val requestKey = "$type:$id"
-        val currentMeta = _uiState.value.meta?.takeIf { it.type == type && it.id == id }
+    fun peek(
+        type: String,
+        id: String,
+        preferredMetaProviderKey: String? = null,
+    ): MetaDetails? {
+        val requestKey = if (preferredMetaProviderKey == null) {
+            "$type:$id"
+        } else {
+            "$type:$id:provider:$preferredMetaProviderKey"
+        }
+        val currentMeta = _uiState.value.meta?.takeIf {
+            activeRequestKey == requestKey && it.type == type && it.id == id
+        }
         if (currentMeta != null) return currentMeta
 
         val cachedEntry = cachedMetaByRequestKey[requestKey]
@@ -311,7 +321,11 @@ object MetaDetailsRepository {
             return cachedMeta.withUnreleasedFilter()
         }
 
-        return OfflineMetadataRepository.getSavedMetaDetails(id)?.withUnreleasedFilter()
+        return if (preferredMetaProviderKey == null) {
+            OfflineMetadataRepository.getSavedMetaDetails(id)?.withUnreleasedFilter()
+        } else {
+            null
+        }
     }
 
     suspend fun withPreferredMoreLikeThis(
