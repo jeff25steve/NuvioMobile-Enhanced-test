@@ -7,6 +7,7 @@ internal data class LocalTitleCandidate(
     val type: String,
     val title: String,
     val artworkUrl: String? = null,
+    val alternateTitles: List<String> = emptyList(),
 ) {
     val normalizedMediaType: String = LocalTitleMatcher.normalizeMediaType(type)
     val normalizedTitle: String = LocalTitleMatcher.normalize(title)
@@ -25,9 +26,15 @@ internal fun buildVoiceSearchContextualPhrases(
     maxPhrases: Int = 100,
 ): List<String> {
     if (maxPhrases <= 0 || candidates.isEmpty()) return emptyList()
+    // Apple's own guidance favours short phrases that can be spoken without pausing.
+    // Prefer short title tokens and verified alternate titles over feeding long full titles.
     val unique = candidates.asSequence()
-        .map { it.title.trim() }
-        .filter { it.isNotBlank() && it.length <= 80 }
+        .flatMap { candidate ->
+            sequenceOf(candidate.title) + candidate.alternateTitles.asSequence()
+        }
+        .flatMap(::voiceSearchContextTerms)
+        .map(String::trim)
+        .filter { it.isNotBlank() && it.length <= 48 }
         .distinctBy(LocalTitleMatcher::normalize)
         .toList()
     if (unique.size <= maxPhrases) return unique
@@ -35,11 +42,51 @@ internal fun buildVoiceSearchContextualPhrases(
     val used = HashSet<String>(maxPhrases)
     repeat(maxPhrases) { slot ->
         val index = (slot.toLong() * unique.size / maxPhrases).toInt()
-        val title = unique[index]
-        if (used.add(LocalTitleMatcher.normalize(title))) selected += title
+        val phrase = unique[index]
+        if (used.add(LocalTitleMatcher.normalize(phrase))) selected += phrase
     }
     return selected
 }
+
+/**
+ * Short contextual terms keep Apple's dictation hint budget focused. A multi-word title is
+ * represented by short contiguous phrases rather than one long utterance-sized vocabulary item.
+ */
+internal fun voiceSearchContextTerms(title: String): List<String> {
+    val words = title.trim().split(Regex("\\s+")).filter(String::isNotBlank)
+    if (words.isEmpty()) return emptyList()
+    val result = linkedSetOf<String>()
+    result += title.trim()
+    if (words.size >= 2) {
+        words.forEachIndexed { index, word ->
+            if (word.length >= 3) result += word
+            if (index < words.lastIndex) {
+                result += "${word} ${words[index + 1]}"
+            }
+        }
+    }
+    return result.toList()
+}
+
+internal data class LocalTitleMatchScore(
+    val candidate: LocalTitleCandidate,
+    val score: Int,
+)
+
+/**
+ * Generate only metadata-backed alternate speech forms. These are title words and contiguous
+ * title bigrams already supplied by the catalogue, never guessed pronunciations.
+ */
+internal fun buildLocalTitleSpeechAliases(candidates: List<LocalTitleCandidate>): List<LocalTitleCandidate> =
+    candidates.map { candidate ->
+        candidate.copy(
+            alternateTitles = candidate.alternateTitles.asSequence()
+                .map(String::trim)
+                .filter(String::isNotBlank)
+                .distinctBy(LocalTitleMatcher::normalize)
+                .toList(),
+        )
+    }
 
 internal data class ScoredLocalTitleCandidate(
     val candidate: LocalTitleCandidate,
