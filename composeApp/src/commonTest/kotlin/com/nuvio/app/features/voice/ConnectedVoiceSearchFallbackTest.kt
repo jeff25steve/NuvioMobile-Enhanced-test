@@ -40,7 +40,7 @@ class ConnectedVoiceSearchFallbackTest {
     }
 
     @Test
-    fun mergedResultsDeduplicateByCanonicalTypeAndIdAndPreserveSourceOrder() {
+    fun providerSpecificIdsDoNotCollapseAcrossDifferentSources() {
         val local = candidate("1", "movie", "Dune", "On this device")
         val addonDuplicate = candidate("1", "film", "Dune", "Addon A")
         val addonSeries = candidate("1", "series", "Dune", "Addon B")
@@ -49,22 +49,28 @@ class ConnectedVoiceSearchFallbackTest {
             listOf(listOf(local), listOf(addonDuplicate, addonSeries)),
         )
 
-        assertEquals(listOf(local, addonSeries.copy(mediaType = "series")), merged)
+        assertEquals(
+            listOf(local, addonDuplicate.copy(mediaType = "movie"), addonSeries.copy(mediaType = "series")),
+            merged,
+        )
     }
 
     @Test
-    fun duplicateCandidateKeepsAvailableArtworkWhenLocalCopyHasNone() {
+    fun sameMediaIdFromLocalAndProviderRemainsDistinctWithoutCanonicalExternalId() {
         val local = candidate("1", "movie", "Dune", "On this device").copy(score = 1_000)
         val connected = candidate("1", "movie", "Dune", "Cinemeta").copy(
             score = 950,
             artworkUrl = "https://image.test/dune-landscape.jpg",
         )
 
-        val merged = rankVoiceSearchCandidates(listOf(listOf(local), listOf(connected)))
+        val ranked = rankVoiceSearchCandidates(listOf(listOf(local), listOf(connected)))
 
-        assertEquals(1, merged.size)
-        assertEquals("https://image.test/dune-landscape.jpg", merged.single().artworkUrl)
-        assertEquals("On this device", merged.single().sourceLabel)
+        assertEquals(2, ranked.size)
+        assertEquals(null, ranked.first { it.sourceLabel == "On this device" }.artworkUrl)
+        assertEquals(
+            "https://image.test/dune-landscape.jpg",
+            ranked.first { it.sourceLabel == "Cinemeta" }.artworkUrl,
+        )
     }
 
     @Test
@@ -123,12 +129,24 @@ class ConnectedVoiceSearchFallbackTest {
     @Test
     fun duplicateCandidateKeepsItsHighestRankedSource() {
         val lower = candidate("1", "movie", "Dune", "Addon A").copy(score = 900)
-        val higher = candidate("1", "film", "Dune", "On this device").copy(score = 1_000)
+        val higher = candidate("1", "film", "Dune", "Addon A").copy(score = 1_000)
         val ranked = rankVoiceSearchCandidates(listOf(listOf(lower), listOf(higher)))
 
         assertEquals(1, ranked.size)
         assertEquals("On this device", ranked.single().sourceLabel)
         assertEquals(1_000, ranked.single().score)
+    }
+
+
+    @Test
+    fun identicalProviderIdsFromDifferentAddonsRemainSeparateCandidates() {
+        val first = candidate("tt123", "movie", "Example Film", "Addon One")
+        val second = candidate("tt123", "movie", "Unrelated Film", "Addon Two")
+
+        val ranked = rankVoiceSearchCandidates(listOf(listOf(first), listOf(second)))
+
+        assertEquals(2, ranked.size)
+        assertTrue(ranked[0].identity != ranked[1].identity)
     }
 
     private fun candidate(id: String, type: String, title: String, source: String) =
