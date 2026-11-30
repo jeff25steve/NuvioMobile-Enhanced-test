@@ -243,6 +243,18 @@ object MetaDetailsRepository {
                 return@launchActiveLoad
             }
 
+            if (preferredMetaProviderKey != null) {
+                InAppLogger.error(
+                    "Metadata/MetaDetailsRepository",
+                    "Pinned voice-search provider failed to resolve type=$type id=$id",
+                )
+                val message = getString(Res.string.details_load_failed_all_addons)
+                if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                _uiState.value = MetaDetailsUiState(errorMessage = message)
+                activeRequestKey = null
+                return@launchActiveLoad
+            }
+
             val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             if (tmdbMeta != null) {
