@@ -223,8 +223,10 @@ actual object PlatformVoiceSearch {
                 "modelPreparationMs=${elapsedSince(timing.modelDownloadStartedAtMs ?: started, timing.modelDownloadCompletedAtMs)} " +
                 "modelDownloadScheduledMs=${elapsedSince(started, timing.modelDownloadScheduledAtMs)} " +
                 "recognizerCommandMs=${elapsedSince(started, timing.recognizerStartRequestedAtMs)} " +
+                "recognizerStartupMs=${elapsedSince(timing.recognizerStartRequestedAtMs ?: started, timing.recognizerReadyAtMs)} " +
                 "readyForSpeechMs=${elapsedSince(started, timing.recognizerReadyAtMs)} " +
                 "firstUsefulHypothesisMs=${elapsedSince(started, timing.firstUsefulHypothesisAtMs)} " +
+                "firstUsefulAfterReadyMs=${elapsedSince(timing.recognizerReadyAtMs ?: started, timing.firstUsefulHypothesisAtMs)} " +
                 "finalResultMs=${elapsedSince(started, timing.finalResultAtMs)}",
         )
         startupTiming = null
