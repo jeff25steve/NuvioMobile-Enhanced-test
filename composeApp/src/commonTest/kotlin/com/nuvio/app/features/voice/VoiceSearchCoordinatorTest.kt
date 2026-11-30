@@ -6,6 +6,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.test.runTest
 
 class VoiceSearchCoordinatorTest {
     @Test
@@ -114,5 +116,25 @@ class VoiceSearchCoordinatorTest {
 
         assertTrue(listening.isSurfaceActive)
         assertTrue(listening.blocksNavigation)
+    }
+
+    @Test
+    fun contextHintBudgetDoesNotCancelAnIndexWarmupThatIsStillRunning() = runTest {
+        val warmup = CompletableDeferred<List<LocalTitleCandidate>>()
+
+        val phrases = prepareVoiceSearchContextualPhrases(warmup, budgetMillis = 1)
+
+        assertTrue(phrases.isEmpty())
+        assertFalse(warmup.isCancelled)
+        warmup.complete(listOf(LocalTitleCandidate("1", "movie", "The Matrix")))
+    }
+
+    @Test
+    fun readyIndexCanStillSupplyContextualHintsWithinTheStartupBudget() = runTest {
+        val warmup = CompletableDeferred(listOf(LocalTitleCandidate("1", "movie", "The Matrix")))
+
+        val phrases = prepareVoiceSearchContextualPhrases(warmup, budgetMillis = 1_000)
+
+        assertTrue(phrases.contains("The Matrix"))
     }
 }
