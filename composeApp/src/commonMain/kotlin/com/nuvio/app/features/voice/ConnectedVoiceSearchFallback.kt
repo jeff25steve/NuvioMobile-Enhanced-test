@@ -201,7 +201,9 @@ internal fun scoreConnectedVoiceSearchCandidates(
     spokenTitle: String,
     candidates: List<VoiceSearchCandidate>,
 ): List<VoiceSearchCandidate> = candidates.mapNotNull { candidate ->
-    val score = LocalTitleMatcher.scoreTitle(spokenTitle, candidate.title) ?: return@mapNotNull null
+    val score = (sequenceOf(candidate.title) + candidate.alternateTitles.asSequence())
+        .mapNotNull { title -> LocalTitleMatcher.scoreTitle(spokenTitle, title) }
+        .maxOrNull() ?: return@mapNotNull null
     candidate.copy(score = score)
 }
 
@@ -243,8 +245,18 @@ internal fun mergeVoiceSearchCandidates(
             val existing = unique[canonical.identity]
             when {
                 existing == null -> unique[canonical.identity] = canonical
-                existing.artworkUrl.isNullOrBlank() && !canonical.artworkUrl.isNullOrBlank() ->
-                    unique[canonical.identity] = existing.copy(artworkUrl = canonical.artworkUrl)
+                else -> {
+                    val artwork = existing.artworkUrl?.takeIf(String::isNotBlank)
+                        ?: canonical.artworkUrl?.takeIf(String::isNotBlank)
+                    val aliases = (existing.alternateTitles + canonical.alternateTitles)
+                        .distinctBy(LocalTitleMatcher::normalize)
+                    if (artwork != existing.artworkUrl || aliases != existing.alternateTitles) {
+                        unique[canonical.identity] = existing.copy(
+                            artworkUrl = artwork,
+                            alternateTitles = aliases,
+                        )
+                    }
+                }
             }
             if (unique.size >= maximumResults) return unique.values.toList()
         }
@@ -281,5 +293,6 @@ internal fun MetaPreview.toVoiceSearchCandidate(sourceLabel: String): VoiceSearc
         artworkUrl = landscapePoster?.takeIf(String::isNotBlank)
             ?: banner?.takeIf(String::isNotBlank)
             ?: poster?.takeIf(String::isNotBlank),
+        alternateTitles = alternateTitles,
     )
 }
