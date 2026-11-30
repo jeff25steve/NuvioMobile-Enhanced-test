@@ -343,6 +343,22 @@ object VoiceSearchCoordinator {
         rankVoiceSearchTranscriptAlternatives(quality.alternatives),
     )
 
+    fun receivePlatformPartialTranscripts(
+        sessionId: Long,
+        partialTranscripts: List<String>,
+        confidenceScores: List<Float> = emptyList(),
+    ) {
+        if (!isCurrent(sessionId) || !voiceSearchAcceptsPartialTranscript(_uiState.value.phase)) return
+        val transcript = rankVoiceSearchTranscriptAlternatives(
+            partialTranscripts.mapIndexed { index, text ->
+                VoiceSearchTranscriptAlternative(text, confidenceScores.getOrNull(index))
+            },
+        ).firstOrNull().orEmpty()
+        if (transcript.isNotEmpty() && transcript != _uiState.value.transcript) {
+            _uiState.value = _uiState.value.copy(transcript = transcript)
+        }
+    }
+
     fun receivePlatformTranscript(sessionId: Long, spokenTitle: String) =
         receivePlatformTranscripts(sessionId, listOf(spokenTitle))
 
