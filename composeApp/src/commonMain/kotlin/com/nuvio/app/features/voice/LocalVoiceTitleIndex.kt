@@ -59,6 +59,9 @@ internal object LocalVoiceTitleIndex {
     private const val MAX_INDEX_CANDIDATES = 4_000
     private val cache = LocalVoiceTitleIndexCache<LocalTitleCandidate>()
 
+    fun readContextualPhrases(maxPhrases: Int = 100): List<String> =
+        buildVoiceSearchContextualPhrases(readCandidates(), maxPhrases)
+
     fun findCandidate(type: String, id: String): LocalTitleCandidate? =
         readCandidates().firstOrNull {
             it.id == id && it.type == normalizeType(type)
@@ -200,11 +203,10 @@ internal object LocalVoiceTitleIndex {
                 }
         }
 
-        return candidates.values.sortedWith(
-            compareBy<LocalTitleCandidate> { it.title.lowercase() }
-                .thenBy { it.type }
-                .thenBy { it.id },
-        )
+        // Preserve source insertion order (Home, Library, offline metadata, Downloads).
+        // The contextual phrase selector samples this order so a large Home section does not
+        // consume every recogniser hint. Matching itself ranks by score, not input order.
+        return candidates.values.toList()
     }
 
     private fun normalizeType(type: String): String? = when (
