@@ -25,6 +25,27 @@ data class AddonResource(
     val idPrefixes: List<String> = emptyList(),
 )
 
+/**
+ * Stable, non-secret identity for a configured add-on instance. Manifest IDs alone are not
+ * guaranteed unique across independently configured providers; the transport URL hash keeps
+ * two instances distinct without placing credentials or raw URLs in navigation state.
+ */
+fun AddonManifest.voiceSearchProviderKey(): String {
+    var hash = -3_750_763_033_460_289_579L // FNV-1a 64-bit offset basis
+    for (character in transportUrl) {
+        hash = (hash xor character.code.toLong()) * 1_099_511_628_211L
+    }
+    return "$id:${hash.toULong().toString(16)}"
+}
+
+internal fun List<AddonManifest>.filterMetaManifestsForVoiceSearchProvider(
+    preferredProviderKey: String?,
+): List<AddonManifest> = if (preferredProviderKey == null) {
+    this
+} else {
+    filter { manifest -> manifest.voiceSearchProviderKey() == preferredProviderKey }
+}
+
 fun AddonManifest.supportsResource(name: String, type: String, id: String): Boolean =
     resources.any { resource ->
         resource.name == name &&
