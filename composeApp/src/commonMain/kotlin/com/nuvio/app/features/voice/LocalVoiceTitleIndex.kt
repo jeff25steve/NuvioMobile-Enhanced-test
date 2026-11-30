@@ -201,6 +201,7 @@ internal object LocalVoiceTitleIndex {
                     val artwork = existing.artworkUrl?.takeIf(String::isNotBlank) ?: usableArtwork
                     val aliases = (existing.alternateTitles + alternateTitles)
                         .distinctBy(LocalTitleMatcher::normalize)
+                        .take(8)
                     if (artwork != existing.artworkUrl || aliases != existing.alternateTitles) {
                         target[key] = existing.copy(artworkUrl = artwork, alternateTitles = aliases)
                     }
