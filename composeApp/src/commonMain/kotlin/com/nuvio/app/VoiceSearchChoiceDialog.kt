@@ -22,7 +22,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Divider
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -32,6 +32,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ import com.nuvio.app.core.ui.nuvioSheetSurface
 import com.nuvio.app.features.voice.VoiceSearchCandidate
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.voice_search_cancel
+import nuvio.composeapp.generated.resources.voice_search_filter_button
 import nuvio.composeapp.generated.resources.voice_search_filter_all
 import nuvio.composeapp.generated.resources.voice_search_filter_movies
 import nuvio.composeapp.generated.resources.voice_search_filter_tv
@@ -91,7 +93,14 @@ internal fun VoiceSearchChoiceDialog(
             }
         }
     }
-    val backdrop = LocalNuvioSheetBackdrop.current?.backdrop
+    val sheetBackdrop = LocalNuvioSheetBackdrop.current
+    DisposableEffect(sheetBackdrop) {
+        if (sheetBackdrop != null) sheetBackdrop.activeSheets += 1
+        onDispose {
+            if (sheetBackdrop != null) sheetBackdrop.activeSheets -= 1
+        }
+    }
+    val backdrop = sheetBackdrop?.backdrop
     val shape = RoundedCornerShape(30.dp)
     val listState = rememberLazyListState()
     val surfaceColor = MaterialTheme.colorScheme.surface
@@ -111,7 +120,7 @@ internal fun VoiceSearchChoiceDialog(
                 modifier = Modifier
                     .fillMaxWidth(0.92f)
                     .widthIn(max = 520.dp)
-                    .heightIn(min = 300.dp, max = maxHeight * 0.82f)
+                    .heightIn(min = minOf(300.dp, maxHeight * 0.82f), max = maxHeight * 0.82f)
                     .nuvioSheetSurface(
                         backdrop = backdrop,
                         shape = shape,
@@ -150,7 +159,7 @@ internal fun VoiceSearchChoiceDialog(
                         ) {
                             Icon(
                                 imageVector = Icons.Filled.FilterList,
-                                contentDescription = stringResource(Res.string.voice_search_filter_all),
+                                contentDescription = stringResource(Res.string.voice_search_filter_button),
                                 tint = if (filter == VoiceSearchChoiceFilter.All) secondary else accent,
                             )
                         }
@@ -206,7 +215,7 @@ internal fun VoiceSearchChoiceDialog(
                     Spacer(Modifier.size(8.dp))
                 }
 
-                Divider(color = primary.copy(alpha = 0.10f))
+                HorizontalDivider(color = primary.copy(alpha = 0.10f))
 
                 when {
                     filteredChoices.isNotEmpty() -> {
