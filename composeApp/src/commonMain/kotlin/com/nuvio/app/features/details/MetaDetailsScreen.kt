@@ -275,8 +275,8 @@ fun MetaDetailsScreen(
         PlayerSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
-    var autoLoadAttempted by remember(type, id) { mutableStateOf(false) }
-    var observedOfflineState by remember(type, id) { mutableStateOf(false) }
+    var autoLoadAttempted by remember(type, id, preferredMetaProviderKey) { mutableStateOf(false) }
+    var observedOfflineState by remember(type, id, preferredMetaProviderKey) { mutableStateOf(false) }
     var selectedEpisodeForActions by remember(type, id) { mutableStateOf<MetaVideo?>(null) }
     var selectedEpisodeZoomAnchor by remember(type, id) { mutableStateOf<PosterZoomAnchor?>(null) }
     val episodeOverlayBackdrop = rememberNuvioBackdrop()
