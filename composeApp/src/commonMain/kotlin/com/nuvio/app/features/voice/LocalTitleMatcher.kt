@@ -164,14 +164,29 @@ internal object LocalTitleMatcher {
             }
             .distinctBy { "${it.normalizedMediaType}:${it.id}" }
             .mapNotNull { candidate ->
-                val titleVariants = sequenceOf(candidate.title) + candidate.alternateTitles.asSequence()
-                val bestScore = titleVariants
+                val variants = sequenceOf(candidate.title) + candidate.alternateTitles.asSequence()
+                val bestScore = variants
                     .map { variant ->
                         val normalized = normalizeForSearch(variant)
-                        if (normalized.isBlank()) Int.MIN_VALUE
-                        else queries.indices.maxOfOrNull { index ->
-                            score(queries[index], queryWords[index], normalized, words(normalized)) ?: Int.MIN_VALUE
-                        } ?: Int.MIN_VALUE
+                        val variantWords = words(normalized)
+                        if (normalized.isBlank()) {
+                            Int.MIN_VALUE
+                        } else {
+                            queries.indices.maxOfOrNull { index ->
+                                val query = queries[index]
+                                val queryTokenScore = score(
+                                    query,
+                                    queryWords[index],
+                                    normalized,
+                                    variantWords,
+                                ) ?: Int.MIN_VALUE
+                                val containmentScore = scoreContainedTitleWords(
+                                    queryWords[index],
+                                    variantWords,
+                                ) ?: Int.MIN_VALUE
+                                maxOf(queryTokenScore, containmentScore)
+                            } ?: Int.MIN_VALUE
+                        }
                     }
                     .maxOrNull() ?: Int.MIN_VALUE
                 if (bestScore == Int.MIN_VALUE) null else candidate to bestScore
@@ -222,6 +237,26 @@ internal object LocalTitleMatcher {
         val title = normalizeForSearch(candidateTitle)
         if (query.length < 2 || title.isBlank()) return null
         return score(query, words(query), title, words(title))
+    }
+
+    /**
+     * ASR frequently drops a quiet article or conjunction around a correctly heard title noun.
+     * Accept a contiguous ordered sequence of title words at a conservative score only when it
+     * contains a distinctive word (>=4 letters). This is not a token-bag match and cannot reorder
+     * words or promote a single generic article to a title.
+     */
+    private fun scoreContainedTitleWords(
+        queryWords: Set<String>,
+        titleWords: Set<String>,
+    ): Int? {
+        if (queryWords.size < 1 || titleWords.size < 2) return null
+        if (queryWords.any { it.length < 4 }) return null
+        if (!titleWords.containsAll(queryWords)) return null
+        return when {
+            queryWords.size == titleWords.size -> 940
+            queryWords.size >= 2 -> 870
+            else -> 835
+        }
     }
 
     private fun score(query: String, queryWords: Set<String>, title: String, titleWords: Set<String>): Int? {
