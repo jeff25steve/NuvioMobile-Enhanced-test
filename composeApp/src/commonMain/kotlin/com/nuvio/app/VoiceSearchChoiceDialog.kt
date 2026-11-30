@@ -116,8 +116,8 @@ internal fun VoiceSearchChoiceDialog(
         ) {
             Column(
                 modifier = Modifier
-                    .fillMaxWidth(0.92f)
                     .widthIn(max = 520.dp)
+                    .fillMaxWidth(0.92f)
                     .heightIn(min = minOf(300.dp, maxHeight * 0.82f), max = maxHeight * 0.82f)
                     .nuvioSheetSurface(
                         backdrop = backdrop,
@@ -240,18 +240,12 @@ internal fun VoiceSearchChoiceDialog(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .weight(1f)
-                                .padding(vertical = 24.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center,
+                                .weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(7.dp),
                         ) {
-                            CircularProgressIndicator(color = accent, strokeWidth = 2.dp)
-                            Spacer(Modifier.size(14.dp))
-                            Text(
-                                text = stringResource(Res.string.voice_search_results_loading),
-                                color = secondary,
-                                style = MaterialTheme.typography.bodyMedium,
-                            )
+                            repeat(3) {
+                                VoiceSearchChoiceSkeletonRow()
+                            }
                         }
                     }
                     else -> {
@@ -360,6 +354,45 @@ private fun VoiceSearchChoiceRow(
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun VoiceSearchChoiceSkeletonRow() {
+    val placeholder = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 86.dp)
+            .padding(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(width = 124.dp, height = 70.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(placeholder),
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.78f)
+                    .heightIn(min = 12.dp, max = 12.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(placeholder),
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(0.52f)
+                    .heightIn(min = 9.dp, max = 9.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(placeholder),
             )
         }
     }
