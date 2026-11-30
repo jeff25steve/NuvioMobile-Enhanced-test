@@ -216,8 +216,9 @@ object VoiceSearchCoordinator {
         indexWarmupJob = scope.async(Dispatchers.Default) {
             // Read the already-persisted profile-local metadata while the recogniser starts.
             // The final transcript then reuses this revisioned cache instead of waiting for disk
-            // reads and JSON decoding after the user has finished speaking.
-            if (isCurrent(sessionId)) LocalVoiceTitleIndex.readCandidates() else emptyList()
+            // reads and JSON decoding after the user has finished speaking. The coordinator checks
+            // session ownership on its main dispatcher before consuming this result.
+            LocalVoiceTitleIndex.readCandidates()
         }
         _audioLevel.value = 0f
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.RequestingPermission)
