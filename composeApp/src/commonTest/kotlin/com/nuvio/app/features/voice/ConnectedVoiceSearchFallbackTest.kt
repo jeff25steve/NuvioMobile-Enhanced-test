@@ -164,10 +164,10 @@ class ConnectedVoiceSearchFallbackTest {
 
 
     @Test
-    fun orderedTitleMatchingSkipsOnlyFunctionWordsAndPenalizesExtraDistinctiveWords() {
+    fun localTitleMatchingSkipsFunctionWordsButRejectsIncompleteSequelPrefixes() {
         assertEquals(950, LocalTitleMatcher.scoreTitle("Lord Rings", "The Lord of the Rings"))
-        assertEquals(900, LocalTitleMatcher.scoreTitle("Lord Rings", "Lord Rings Again"))
-        assertEquals(900, LocalTitleMatcher.scoreTitle("Matrix", "Matrix Reloaded"))
+        assertEquals(null, LocalTitleMatcher.scoreTitle("Lord Rings", "Lord Rings Again"))
+        assertEquals(null, LocalTitleMatcher.scoreTitle("Matrix", "Matrix Reloaded"))
     }
 
     @Test
