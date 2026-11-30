@@ -124,8 +124,11 @@ data class VoiceSearchCandidate(
     val score: Int,
     val artworkUrl: String? = null,
     val alternateTitles: List<String> = emptyList(),
+    val sourceIdentity: String = "",
+    val preferredMetaProviderKey: String? = null,
 ) {
-    val identity: String get() = "${mediaType.lowercase()}:${sourceLabel.trim().lowercase()}:$mediaId"
+    val identity: String
+        get() = "${mediaType.lowercase()}:${sourceIdentity.ifBlank { sourceLabel.trim().lowercase() }}:$mediaId"
 }
 
 data class VoiceSearchUiState(
@@ -159,6 +162,7 @@ data class VoiceSearchUiState(
 data class VoiceSearchNavigationTarget(
     val mediaId: String,
     val mediaType: String,
+    val preferredMetaProviderKey: String? = null,
 )
 
 /**
@@ -452,6 +456,7 @@ object VoiceSearchCoordinator {
                             VoiceSearchNavigationTarget(
                                 mediaId = candidate.id,
                                 mediaType = candidate.type,
+                                preferredMetaProviderKey = candidate.preferredMetaProviderKey,
                             ),
                         )
                         finishSession(sessionId)
@@ -597,6 +602,7 @@ object VoiceSearchCoordinator {
                 VoiceSearchNavigationTarget(
                     mediaId = selected.mediaId,
                     mediaType = selected.mediaType,
+                    preferredMetaProviderKey = selected.preferredMetaProviderKey,
                 ),
             )
             if (isCurrent(sessionId)) finishSession(sessionId)
