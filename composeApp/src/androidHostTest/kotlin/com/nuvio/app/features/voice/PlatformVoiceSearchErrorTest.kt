@@ -94,6 +94,32 @@ class PlatformVoiceSearchErrorTest {
         )
     }
 
+
+    @Test
+    fun irishEnglishUsesBritishEnglishOnlyWhenExactIrishModelIsUnavailable() {
+        assertEquals(
+            "en-IE",
+            chooseMatchingAndroidVoiceSearchLanguage(
+                listOf("en-US", "en-GB", "en-IE"),
+                "en-IE",
+            ),
+        )
+        assertEquals(
+            "en-GB",
+            chooseMatchingAndroidVoiceSearchLanguage(
+                listOf("en-US", "en-GB"),
+                "en-IE",
+            ),
+        )
+        assertEquals(
+            "en-US",
+            chooseMatchingAndroidVoiceSearchLanguage(
+                listOf("en-US"),
+                "en-IE",
+            ),
+        )
+    }
+
     @Test
     fun localeSelectionDoesNotDependOnRegionalListOrder() {
         assertEquals(
