@@ -154,6 +154,27 @@ internal fun voiceSearchRibbonDepth(progress: Float, strand: Int, phase: Float):
     return sin(position * PI.toFloat() * 2.4f + phase + strand.toFloat() * 2.1f)
 }
 
+/**
+ * View-facing highlight response for a ribbon segment. The 2D curve tangent supplies the
+ * surface normal in the canvas plane; depth selects which side of the folded ribbon faces camera.
+ * This is deliberately deterministic and allocation-free so it can be evaluated per segment.
+ */
+internal fun voiceSearchRibbonSpecular(slope: Float, depth: Float, strand: Int): Float {
+    val safeSlope = if (slope.isFinite()) slope.coerceIn(-8f, 8f) else 0f
+    val safeDepth = if (depth.isFinite()) depth.coerceIn(-1f, 1f) else 0f
+    val normalFacing = 1f / kotlin.math.sqrt(1f + safeSlope * safeSlope)
+    val frontFacing = ((safeDepth + 1f) * 0.5f).coerceIn(0f, 1f)
+    val strandLightBias = 0.92f + (strand.coerceIn(0, 3) * 0.025f)
+    val highlight = (normalFacing * frontFacing * strandLightBias).coerceIn(0f, 1f)
+    return highlight * highlight * highlight * highlight
+}
+
+/** Perspective scale keeps near-facing folds visually broader than folds receding behind them. */
+internal fun voiceSearchRibbonPerspective(depth: Float): Float {
+    val safeDepth = if (depth.isFinite()) depth.coerceIn(-1f, 1f) else 0f
+    return 0.88f + (safeDepth + 1f) * 0.06f
+}
+
 /** The broader particle veil echoes the second reference while remaining attached to the beam. */
 internal fun voiceSearchParticleEnvelope(progress: Float): Float {
     val position = progress.coerceIn(0f, 1f)
