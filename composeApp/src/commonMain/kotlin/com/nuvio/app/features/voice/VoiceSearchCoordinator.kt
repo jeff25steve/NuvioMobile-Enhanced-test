@@ -224,7 +224,16 @@ object VoiceSearchCoordinator {
         _audioLevel.value = 0f
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.RequestingPermission)
         PlatformVoiceSearch.setVoiceSurfaceVisible(sessionId, true)
-        PlatformVoiceSearch.start(sessionId)
+        // Reuse the same profile-scoped candidate snapshot for recognition hints and matching.
+        // Starting recognition after this already-running warm-up avoids a second disk decode.
+        scope.launch {
+            val candidates = runCatching { indexWarmupJob?.await().orEmpty() }.getOrDefault(emptyList())
+            if (!isCurrent(sessionId)) return@launch
+            PlatformVoiceSearch.start(
+                sessionId = sessionId,
+                contextualPhrases = buildVoiceSearchContextualPhrases(candidates),
+            )
+        }
     }
 
     fun cancel() {
