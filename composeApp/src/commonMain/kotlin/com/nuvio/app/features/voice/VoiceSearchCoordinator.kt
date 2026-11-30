@@ -32,16 +32,24 @@ internal data class VoiceSearchTranscriptQuality(
 internal fun rankVoiceSearchTranscriptAlternatives(
     alternatives: List<VoiceSearchTranscriptAlternative>,
 ): List<String> = alternatives.asSequence()
-    .map { it.copy(text = it.text.trim().take(160)) }
-    .filter { it.text.isNotBlank() }
-    .distinctBy { LocalTitleMatcher.normalize(it.text) }
+    .mapIndexed { index, alternative ->
+        index to alternative.copy(
+            text = alternative.text.trim().take(160),
+            confidence = alternative.confidence?.takeIf { score -> score in 0f..1f },
+        )
+    }
+    .filter { (_, alternative) -> alternative.text.isNotBlank() }
+    // Attach confidence to the original hypothesis before sorting or deduplicating. If a service
+    // omits confidence, preserve its supplied alternative order rather than guessing by length.
     .sortedWith(
-        compareByDescending<VoiceSearchTranscriptAlternative> {
-            it.confidence?.takeIf { score -> score in 0f..1f } ?: -1f
-        }.thenBy { it.text.length },
+        compareByDescending<Pair<Int, VoiceSearchTranscriptAlternative>> {
+            it.second.confidence ?: -1f
+        }.thenBy { it.first },
     )
+    // Keep the highest-confidence copy of a duplicate, not whichever wording happened to arrive first.
+    .distinctBy { (_, alternative) -> LocalTitleMatcher.normalize(alternative.text) }
     .take(5)
-    .map { it.text }
+    .map { (_, alternative) -> alternative.text }
     .toList()
 
 enum class VoiceSearchPhase {
