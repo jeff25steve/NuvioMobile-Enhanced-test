@@ -1,5 +1,11 @@
 package com.nuvio.app
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.runtime.collectAsState
 import com.nuvio.app.core.ui.NativeTabBridge
 import com.nuvio.app.features.voice.VoiceSearchNavigationTarget
@@ -18,9 +24,19 @@ import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.background
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -39,11 +55,10 @@ import kotlinx.coroutines.flow.collect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -307,7 +322,7 @@ internal fun MainTabsDestination(
                         // A top pill floats over the content like the tablet CLASSIC bar, so
                         // nothing needs to be kept clear at the bottom.
                         tabsRouteActive && navBarStyleSetting != NavBarStyle.CLASSIC && !floatingBarOnTop ->
-                            72.dp + if (voiceSearchUiState.isSurfaceActive || voiceSearchFeedback != null) 44.dp else 0.dp
+                            72.dp + if (voiceSearchUiState.isSurfaceActive || voiceSearchFeedback != null) 76.dp else 0.dp
                         else -> 0.dp
                     },
                     LocalNuvioNavBarScrollState provides navBarScrollState,
@@ -362,6 +377,18 @@ internal fun MainTabsDestination(
                         val showVoiceSearchMessage =
                             (voiceSearchUiState.isSurfaceActive || voiceSearchFeedback != null) &&
                                 voiceSearchMessage.isNotBlank()
+                        val voiceSearchIsListening =
+                            voiceSearchUiState.phase == com.nuvio.app.features.voice.VoiceSearchPhase.Listening
+                        val voiceSearchIsBusy = when (voiceSearchUiState.phase) {
+                            com.nuvio.app.features.voice.VoiceSearchPhase.RequestingPermission,
+                            com.nuvio.app.features.voice.VoiceSearchPhase.PreparingOnDeviceRecognizer,
+                            com.nuvio.app.features.voice.VoiceSearchPhase.ProcessingFinalResult,
+                            com.nuvio.app.features.voice.VoiceSearchPhase.SearchingLocal,
+                            com.nuvio.app.features.voice.VoiceSearchPhase.SearchingConnectedSources,
+                            com.nuvio.app.features.voice.VoiceSearchPhase.OpeningDetail -> true
+                            else -> false
+                        }
+                        val voiceSearchHasError = voiceSearchFeedback != null
                         if (floatingBarOnTop) {
                             MainFloatingNavigationBar(
                                 modifier = Modifier.fillMaxWidth(),
@@ -381,12 +408,32 @@ internal fun MainTabsDestination(
                                 onVoiceSearchCancel = VoiceSearchCoordinator::cancel,
                                 voiceSearchAccessibilityDescription = voiceSearchFeedback ?: voiceSearchAccessibilityDescription,
                             )
-                            if (showVoiceSearchMessage) {
-                                VoiceSearchStatusLabel(voiceSearchMessage, Modifier.padding(top = 8.dp))
+                            AnimatedVisibility(
+                                visible = showVoiceSearchMessage,
+                                enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 3 },
+                                exit = fadeOut(tween(120)) + slideOutVertically(tween(120)) { it / 4 },
+                                modifier = Modifier.padding(top = 8.dp),
+                            ) {
+                                VoiceSearchStatusCard(
+                                    message = voiceSearchMessage,
+                                    isListening = voiceSearchIsListening,
+                                    isBusy = voiceSearchIsBusy,
+                                    isError = voiceSearchHasError,
+                                )
                             }
                         } else {
-                            if (showVoiceSearchMessage) {
-                                VoiceSearchStatusLabel(voiceSearchMessage, Modifier.padding(bottom = 8.dp))
+                            AnimatedVisibility(
+                                visible = showVoiceSearchMessage,
+                                enter = fadeIn(tween(180)) + slideInVertically(tween(180)) { it / 3 },
+                                exit = fadeOut(tween(120)) + slideOutVertically(tween(120)) { it / 4 },
+                                modifier = Modifier.padding(bottom = 8.dp),
+                            ) {
+                                VoiceSearchStatusCard(
+                                    message = voiceSearchMessage,
+                                    isListening = voiceSearchIsListening,
+                                    isBusy = voiceSearchIsBusy,
+                                    isError = voiceSearchHasError,
+                                )
                             }
                             MainFloatingNavigationBar(
                                 modifier = Modifier.fillMaxWidth(),
@@ -412,22 +459,80 @@ internal fun MainTabsDestination(
 }
 
 @Composable
-private fun VoiceSearchStatusLabel(message: String, modifier: Modifier = Modifier) {
+private fun VoiceSearchStatusCard(
+    message: String,
+    isListening: Boolean,
+    isBusy: Boolean,
+    isError: Boolean,
+) {
+    val colors = MaterialTheme.colorScheme
+    val accent = colors.primary
+    val icon = when {
+        isError -> Icons.Rounded.Close
+        isListening -> Icons.Rounded.Mic
+        else -> Icons.Rounded.Search
+    }
+
     Surface(
-        modifier = modifier.clip(RoundedCornerShape(18.dp)),
-        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.94f),
-        contentColor = MaterialTheme.colorScheme.onSurface,
-        shadowElevation = 6.dp,
-        shape = RoundedCornerShape(18.dp),
+        modifier = Modifier
+            .padding(horizontal = 18.dp)
+            .widthIn(max = 520.dp)
+            .fillMaxWidth(),
+        color = colors.surface.copy(alpha = 0.97f),
+        contentColor = colors.onSurface,
+        shadowElevation = 12.dp,
+        tonalElevation = 3.dp,
+        shape = RoundedCornerShape(22.dp),
+        border = BorderStroke(1.dp, colors.outlineVariant.copy(alpha = 0.52f)),
     ) {
-        Text(
-            text = message,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            maxLines = 2,
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(
+                        color = (if (isError) colors.error else accent).copy(alpha = 0.13f),
+                        shape = CircleShape,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isBusy && !isError) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(19.dp),
+                        color = accent,
+                        strokeWidth = 2.dp,
+                    )
+                } else {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (isError) colors.error else accent,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.compose_nav_search),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.onSurfaceVariant,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
     }
 }
 
