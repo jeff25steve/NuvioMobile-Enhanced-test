@@ -1,8 +1,6 @@
 package com.nuvio.app.features.library
 
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -50,7 +48,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -124,6 +121,7 @@ import coil3.request.ImageRequest
 import com.nuvio.app.core.i18n.localizedMonthName
 import com.nuvio.app.core.i18n.localizedShortMonthName
 import com.nuvio.app.core.ui.ScreenActivityEffect
+import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.shouldDrawNuvioInputFieldOutline
 import com.nuvio.app.core.ui.glass.LiquidGlassSettings
 import com.nuvio.app.core.ui.glass.isLiquidGlassBackdropReady
@@ -190,6 +188,7 @@ import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import com.nuvio.app.features.servers.ServerRepository
 import com.nuvio.app.features.home.components.HomePosterCard
 import com.nuvio.app.features.home.components.HomeSkeletonRow
+import com.nuvio.app.features.home.components.rememberPosterGridColumnCount
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingRefreshIntent
 import com.nuvio.app.features.watched.WatchedClock
@@ -518,9 +517,9 @@ fun LibraryScreen(
         runCatching { LibraryWatchedFilter.valueOf(libraryWatchedFilterName) }.getOrDefault(LibraryWatchedFilter.ALL)
     }
     val coroutineScope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
-    ScreenActivityEffect(listState) { screenActive ->
-        if (!screenActive) listState.stopScroll()
+    val scrollStates = rememberLibraryModeScrollStates()
+    ScreenActivityEffect(scrollStates) { screenActive ->
+        if (!screenActive) scrollStates.all().forEach { state -> state.stopScroll() }
     }
     val isRemoteSource = uiState.sourceMode != LibrarySourceMode.LOCAL
     val effectiveSortOption = effectiveLibrarySortOption(
@@ -683,10 +682,10 @@ fun LibraryScreen(
         }
     }
 
-    ScreenActivityEffect(scrollToTopRequests) { screenActive ->
+    ScreenActivityEffect(sourceMode, scrollToTopRequests) { screenActive ->
         if (!screenActive) return@ScreenActivityEffect
         scrollToTopRequests.collect {
-            listState.animateScrollToItem(0)
+            scrollStates.forMode(sourceMode).animateScrollToItem(0)
         }
     }
 
@@ -805,7 +804,7 @@ fun LibraryScreen(
         isLiquidGlassSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CALENDAR)
     val hasSavedControls = sourceMode == LibraryViewMode.Saved &&
         uiState.isLoaded && uiState.sections.isNotEmpty()
-    val anyLibraryGlassEnabled = libraryBackdropCaptureRequired(
+    val anyLibraryGlassEnabled = LocalScreenActive.current && libraryBackdropCaptureRequired(
         masterEnabled = LiquidGlassSettings.enabled,
         platformSupported = isLiquidGlassAvailable(),
         sourceMode = sourceMode,
@@ -813,7 +812,7 @@ fun LibraryScreen(
         showReleaseCalendar = showReleaseCalendar,
         isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
     )
-    val shouldCaptureLibraryContentBackdrop = libraryContentBackdropCaptureRequired(
+    val shouldCaptureLibraryContentBackdrop = LocalScreenActive.current && libraryContentBackdropCaptureRequired(
         masterEnabled = LiquidGlassSettings.enabled,
         platformSupported = isLiquidGlassAvailable(),
         sourceMode = sourceMode,
@@ -821,7 +820,7 @@ fun LibraryScreen(
         showReleaseCalendar = showReleaseCalendar,
         isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
     )
-    val shouldCaptureLibraryBackdrop = libraryStaticBackdropCaptureRequired(
+    val shouldCaptureLibraryBackdrop = LocalScreenActive.current && libraryStaticBackdropCaptureRequired(
         masterEnabled = LiquidGlassSettings.enabled,
         platformSupported = isLiquidGlassAvailable(),
         sourceMode = sourceMode,
@@ -1058,7 +1057,7 @@ fun LibraryScreen(
                     },
                     bottomContentPadding = if (sourceMode == LibraryViewMode.Saved) 0.dp else NuvioTokens.Space.s4,
                 )
-                if (sourceMode != LibraryViewMode.Saved) {
+                if (librarySourceSwitchSlot(sourceMode) == LibrarySourceSwitchSlot.STANDARD_HEADER) {
                     Spacer(modifier = Modifier.height(4.dp))
                     CompositionLocalProvider(
                         LocalLiquidGlassBackdrop provides if (shouldCaptureLibraryBackdrop) libraryBackdrop else null,
@@ -1089,28 +1088,13 @@ fun LibraryScreen(
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                 }
-                LibrarySourceSwitch(
-                    selectedMode = sourceMode,
-                    showServers = hasServers,
-                    onModeSelected = LibraryDisplaySettingsRepository::setViewMode,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
             }
         }
 
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            val windowSize = LocalWindowInfo.current.containerSize
-            val density = LocalDensity.current
-            val windowShortSide = with(density) { minOf(windowSize.width, windowSize.height).toDp() }
-            // This viewport starts below the compact title header. In Saved mode, the source pill
-            // and filters are overlaid here so poster artwork can scroll behind their glass surfaces.
-            val isLandscape = maxWidth > maxHeight
-            val gridColumns = remember(isLandscape, windowShortSide) {
-                libraryGridColumnCount(
-                    isLandscape = isLandscape,
-                    isTablet = windowShortSide >= 600.dp,
-                )
-            }
+            // Use the shared grid policy against the actual content viewport width. This keeps
+            // poster density aligned with the rest of the app on resizable and split-screen layouts.
+            val gridColumns = rememberPosterGridColumnCount(maxWidth)
 
             // Capture only the scrolling list. The pinned controls are a sibling overlay and
             // must never be recorded into the same backdrop they consume.
@@ -1138,7 +1122,7 @@ fun LibraryScreen(
                     0.dp
                 },
                 transparentBackground = sourceMode == LibraryViewMode.Saved && anyLibraryGlassEnabled,
-                listState = listState,
+                listState = scrollStates.forMode(sourceMode),
                 autoHidesNativeTabBar = true,
             ) {
 
@@ -1286,7 +1270,7 @@ fun LibraryScreen(
             }
         }
     }
-            if (sourceMode == LibraryViewMode.Saved) {
+            if (librarySourceSwitchSlot(sourceMode) == LibrarySourceSwitchSlot.SAVED_PINNED_OVERLAY) {
                 CompositionLocalProvider(
                     LocalLiquidGlassBackdrop provides if (
                         libraryPinnedChromeUsesContentBackdrop(
@@ -4689,13 +4673,6 @@ private fun libraryCalendarDatePlusDays(date: LibraryCalendarDate, days: Int): L
         }
     }
     return LibraryCalendarDate(year, month, day)
-}
-
-internal fun libraryGridColumnCount(isLandscape: Boolean, isTablet: Boolean): Int = when {
-    isTablet && isLandscape -> 7
-    isTablet -> 5
-    isLandscape -> 6
-    else -> 3
 }
 
 @Composable
