@@ -468,7 +468,8 @@ fun TabletDetailHero(
                     Spacer(modifier = Modifier.height(space.s24))
                     actions()
                 }
-            }        }
+            }
+        }
 
         if (heroTrailerSourceUrl != null) {
             val useNativeNavigation = LocalUseNativeNavigation.current

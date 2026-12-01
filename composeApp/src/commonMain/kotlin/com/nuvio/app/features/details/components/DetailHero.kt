@@ -348,7 +348,7 @@ fun DetailHero(
                                 textAlign = TextAlign.Center,
                             )
                         }
-                    }                    }
+                    }
                 }
             }
         }

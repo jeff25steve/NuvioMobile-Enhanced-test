@@ -1218,7 +1218,7 @@ fun MetaDetailsScreen(
                             !isHeroCollapsed.value
                     }
                     var heroBackdropPainter by remember(backdropUrl) { mutableStateOf<Painter?>(null) }
-                    var heroContentArtworkResolved by remember(meta.id, initialArtworkUrl) {
+                    var heroContentArtworkResolved by remember(meta.id, initialArtworkUrl, backdropUrl) {
                         mutableStateOf(initialArtworkUrl.isNullOrBlank() || (meta.background ?: meta.poster).isNullOrBlank())
                     }
                     val onBackdropLoaded: (Painter, ImageBitmap?) -> Unit = { painter, _ ->
