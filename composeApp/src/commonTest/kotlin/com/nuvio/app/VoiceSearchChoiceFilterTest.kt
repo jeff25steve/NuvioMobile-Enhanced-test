@@ -3,6 +3,8 @@ package com.nuvio.app
 import com.nuvio.app.features.voice.VoiceSearchCandidate
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class VoiceSearchChoiceFilterTest {
     @Test
@@ -49,6 +51,36 @@ class VoiceSearchChoiceFilterTest {
         assertEquals(
             choices,
             filterVoiceSearchChoices(choices, VoiceSearchChoiceFilter.All),
+        )
+    }
+
+    @Test
+    fun resultRowsRecognizeMovieAndTvMediaTypeAliases() {
+        assertTrue(isVoiceSearchMovie("Film"))
+        assertTrue(isVoiceSearchMovie("movie"))
+        assertFalse(isVoiceSearchMovie("TV Show"))
+        assertFalse(isVoiceSearchMovie("series"))
+    }
+
+    @Test
+    fun connectedSearchShowsAContinuationSkeletonOnlyAfterResultsArrive() {
+        assertTrue(
+            shouldShowVoiceSearchContinuationSkeleton(
+                visibleChoiceCount = 2,
+                isSearchingConnectedSources = true,
+            ),
+        )
+        assertFalse(
+            shouldShowVoiceSearchContinuationSkeleton(
+                visibleChoiceCount = 0,
+                isSearchingConnectedSources = true,
+            ),
+        )
+        assertFalse(
+            shouldShowVoiceSearchContinuationSkeleton(
+                visibleChoiceCount = 2,
+                isSearchingConnectedSources = false,
+            ),
         )
     }
 
