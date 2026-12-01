@@ -9,7 +9,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -19,7 +19,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.animateContentSize
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -90,6 +90,7 @@ import com.nuvio.app.features.voice.normalizeVoiceSearchMediaType
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.rating_imdb
 import nuvio.composeapp.generated.resources.voice_search_cancel
+import nuvio.composeapp.generated.resources.voice_search_closest_match
 import nuvio.composeapp.generated.resources.voice_search_choose_title
 import nuvio.composeapp.generated.resources.voice_search_filter_all
 import nuvio.composeapp.generated.resources.voice_search_filter_movies
@@ -97,6 +98,7 @@ import nuvio.composeapp.generated.resources.voice_search_filter_tv
 import nuvio.composeapp.generated.resources.voice_search_local_search_prompt
 import nuvio.composeapp.generated.resources.voice_search_media_movie
 import nuvio.composeapp.generated.resources.voice_search_media_tv_show
+import nuvio.composeapp.generated.resources.voice_search_more_matches
 import nuvio.composeapp.generated.resources.voice_search_no_filtered_results
 import nuvio.composeapp.generated.resources.voice_search_results_loading
 import nuvio.composeapp.generated.resources.voice_search_results_subtitle

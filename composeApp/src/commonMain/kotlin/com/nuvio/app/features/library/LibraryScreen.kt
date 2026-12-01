@@ -3266,7 +3266,7 @@ private fun LazyListScope.librarySections(
     }
 }
 
-private fun LibraryItem.libraryReleaseInfoKey(): String = "${type.lowercase()}:$id"
+internal fun LibraryItem.libraryReleaseInfoKey(): String = "${type.lowercase()}:$id"
 
 @Composable
 private fun LibraryCalendarLoadingState() {
