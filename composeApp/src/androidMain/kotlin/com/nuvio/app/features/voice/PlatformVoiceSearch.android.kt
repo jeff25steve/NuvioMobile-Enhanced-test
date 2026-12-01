@@ -344,6 +344,7 @@ actual object PlatformVoiceSearch {
             finishStartupTiming(sessionId, "activity-unavailable")
             activeSessionId = null
             generation += 1L
+            contextualPhrases = emptyList()
             VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.Interrupted)
             return true
         }
@@ -355,6 +356,7 @@ actual object PlatformVoiceSearch {
             finishStartupTiming(sessionId, "permission-denied")
             activeSessionId = null
             generation += 1L
+            contextualPhrases = emptyList()
             VoiceSearchCoordinator.receivePlatformError(sessionId, VoiceSearchPlatformError.PermissionDenied)
         }
         return true
@@ -373,9 +375,9 @@ actual object PlatformVoiceSearch {
         }
 
         stopCurrentRecognizer()
-        val created = runCatching {
+        val created = try {
             SpeechRecognizer.createOnDeviceSpeechRecognizer(activity.applicationContext)
-        }.getOrElse { error ->
+        } catch (error: Exception) {
             VoiceSearchCoordinator.receivePlatformError(
                 sessionId,
                 mapAndroidVoiceSearchStartFailure(error),
@@ -429,13 +431,13 @@ actual object PlatformVoiceSearch {
         supportCheckTimeout = timeout
         mainHandler.postDelayed(timeout, SUPPORT_CHECK_TIMEOUT_MS)
 
-        runCatching {
+        try {
             target.checkRecognitionSupport(
                 request,
                 activity.mainExecutor,
                 supportCallback(target, activity, sessionId, request),
             )
-        }.onFailure {
+        } catch (_: Exception) {
             if (consumePendingSupportCheck(target, sessionId)) {
                 startListening(target, request, sessionId)
             }
@@ -557,27 +559,26 @@ actual object PlatformVoiceSearch {
         if (!isCurrent(target, sessionId)) return
         startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadStartedAtMs =
             SystemClock.elapsedRealtime()
-        runCatching { target.triggerModelDownload(request) }
-            .onSuccess {
-                if (isCurrent(target, sessionId)) {
-                    startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadScheduledAtMs =
-                        SystemClock.elapsedRealtime()
-                    VoiceSearchCoordinator.receivePlatformError(
-                        sessionId,
-                        VoiceSearchPlatformError.LanguageDownloadScheduled,
-                    )
-                    stopCurrentRecognizer()
-                }
+        try {
+            target.triggerModelDownload(request)
+            if (isCurrent(target, sessionId)) {
+                startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadScheduledAtMs =
+                    SystemClock.elapsedRealtime()
+                VoiceSearchCoordinator.receivePlatformError(
+                    sessionId,
+                    VoiceSearchPlatformError.LanguageDownloadScheduled,
+                )
+                stopCurrentRecognizer()
             }
-            .onFailure {
-                if (isCurrent(target, sessionId)) {
-                    VoiceSearchCoordinator.receivePlatformError(
-                        sessionId,
-                        VoiceSearchPlatformError.LanguageUnavailable,
-                    )
-                    stopCurrentRecognizer()
-                }
+        } catch (_: Exception) {
+            if (isCurrent(target, sessionId)) {
+                VoiceSearchCoordinator.receivePlatformError(
+                    sessionId,
+                    VoiceSearchPlatformError.LanguageUnavailable,
+                )
+                stopCurrentRecognizer()
             }
+        }
     }
 
     private fun requestLanguagePack(
@@ -588,7 +589,7 @@ actual object PlatformVoiceSearch {
     ) {
         startupTiming?.takeIf { it.sessionId == sessionId }?.modelDownloadStartedAtMs =
             SystemClock.elapsedRealtime()
-        runCatching {
+        try {
             target.triggerModelDownload(
                 request,
                 activity.mainExecutor,
@@ -631,7 +632,7 @@ actual object PlatformVoiceSearch {
                     }
                 },
             )
-        }.onFailure {
+        } catch (_: Exception) {
             if (isCurrent(target, sessionId)) {
                 VoiceSearchCoordinator.receivePlatformError(
                     sessionId,
@@ -685,17 +686,18 @@ actual object PlatformVoiceSearch {
         listeningStartTimeout = timeout
         mainHandler.postDelayed(timeout, LISTENING_START_TIMEOUT_MS)
 
-        runCatching { target.startListening(request) }
-            .onFailure { error ->
-                clearListeningStartTimeout()
-                if (isCurrent(target, sessionId)) {
-                    VoiceSearchCoordinator.receivePlatformError(
-                        sessionId,
-                        mapAndroidVoiceSearchStartFailure(error),
-                    )
-                    stopCurrentRecognizer()
-                }
+        try {
+            target.startListening(request)
+        } catch (error: Exception) {
+            clearListeningStartTimeout()
+            if (isCurrent(target, sessionId)) {
+                VoiceSearchCoordinator.receivePlatformError(
+                    sessionId,
+                    mapAndroidVoiceSearchStartFailure(error),
+                )
+                stopCurrentRecognizer()
             }
+        }
     }
 
     private fun listenerFor(target: SpeechRecognizer, sessionId: Long): RecognitionListener =
@@ -899,8 +901,16 @@ actual object PlatformVoiceSearch {
         pendingRecognitionLanguageTag = null
         pendingRecognitionSessionId = null
         cachedLanguageAttemptSessionId = null
-        runCatching { current?.cancel() }
-        runCatching { current?.destroy() }
+        try {
+            current?.cancel()
+        } catch (_: Exception) {
+            // Best-effort stop; a failed cancellation must not skip destroy().
+        }
+        try {
+            current?.destroy()
+        } catch (_: Exception) {
+            // The session has already been fenced; teardown failures are non-recoverable here.
+        }
     }
 
     private inline fun runOnMain(crossinline action: () -> Unit) {
