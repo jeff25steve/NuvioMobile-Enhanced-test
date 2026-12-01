@@ -1,0 +1,1090 @@
+package com.nuvio.app.features.settings
+
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PlayCircle
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VideoLibrary
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.CachePolicy
+import coil3.request.ImageRequest
+import com.nuvio.app.core.ui.LocalNuvioSheetBackdrop
+import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
+import com.nuvio.app.core.ui.NuvioBottomSheetDivider
+import com.nuvio.app.core.ui.NuvioDropdownOption
+import com.nuvio.app.core.ui.NuvioInputField
+import com.nuvio.app.core.ui.NuvioModalBottomSheet
+import com.nuvio.app.core.ui.NuvioNativeLiquidGlassSwitch
+import com.nuvio.app.core.ui.NuvioSystemBackHandler
+import com.nuvio.app.core.ui.dismissNuvioBottomSheet
+import com.nuvio.app.core.ui.glass.LiquidGlassMaterial
+import com.nuvio.app.core.ui.glass.LiquidGlassStyle
+import com.nuvio.app.core.ui.glass.LiquidGlassSurface
+import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceGroup
+import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceOverrides
+import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceRecipe
+import com.nuvio.app.core.ui.glass.LiquidGlassSurfacesSettings
+import com.nuvio.app.core.ui.glass.LiquidGlassTextContrastScope
+import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
+import com.nuvio.app.core.ui.glass.LocalLiquidGlassPreviewOverrides
+import com.nuvio.app.core.ui.glass.LocalLiquidGlassPreviewSettings
+import com.nuvio.app.core.ui.glass.canUseClearLiquidGlassMaterial
+import com.nuvio.app.core.ui.glass.effectiveLiquidGlassMaterial
+import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
+import com.nuvio.app.core.ui.glass.isLiquidGlassBackdropReady
+import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
+import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
+import com.nuvio.app.core.ui.glass.isLiquidRefractionSupported
+import com.nuvio.app.core.ui.glass.liquidGlassForSurface
+import com.nuvio.app.core.ui.glass.liquidGlassIconTint
+import com.nuvio.app.core.ui.glass.liquidGlassShape
+import com.nuvio.app.core.ui.glass.liquidGlassStandaloneSurfaces
+import com.nuvio.app.core.ui.glass.liquidGlassSurfaceRecipe
+import com.nuvio.app.core.ui.glass.nuvioBackdropSource
+import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
+import com.nuvio.app.core.ui.isNativeLiquidGlassControlsAvailable
+import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.nuvioConsumePointerEvents
+import com.nuvio.app.core.ui.nuvioSheetSurface
+import com.nuvio.app.core.ui.shouldDrawNuvioInputFieldOutline
+import com.nuvio.app.core.ui.usesNativeNuvioBottomSheet
+import com.nuvio.app.features.catalog.CATEGORY_HEADER_PREVIEW_SUBTITLE
+import com.nuvio.app.features.catalog.CATEGORY_HEADER_PREVIEW_TITLE
+import com.nuvio.app.features.catalog.CatalogHeader
+import com.nuvio.app.features.catalog.CatalogHeaderPreviewGrid
+import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.cloud.CloudLibraryItemType
+import com.nuvio.app.features.cloud.CloudLibraryUiState
+import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.details.MetaScreenSettingsRepository
+import com.nuvio.app.features.details.MetaTrailer
+import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.details.components.DetailActions
+import com.nuvio.app.features.details.components.DetailFloatingHeader
+import com.nuvio.app.features.details.components.DetailGlassChipsPreview
+import com.nuvio.app.features.details.components.DetailGlassContentCardPreview
+import com.nuvio.app.features.details.components.DetailTrailersSection
+import com.nuvio.app.features.details.components.EpisodeGoToSheet
+import com.nuvio.app.features.details.components.EpisodeNavigatorBar
+import com.nuvio.app.features.details.components.EpisodeNavigatorEmptyState
+import com.nuvio.app.features.details.components.EpisodeSortSheet
+import com.nuvio.app.features.details.components.filteredAndSortedForNavigator
+import com.nuvio.app.features.details.components.rememberEpisodeNavigatorState
+import com.nuvio.app.features.downloads.DownloadStatus
+import com.nuvio.app.features.downloads.DownloadsSettingsRepository
+import com.nuvio.app.features.home.HomeCatalogSection
+import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.home.components.HomeCatalogRowSection
+import com.nuvio.app.features.home.components.PosterGridRow
+import com.nuvio.app.features.library.ActiveDownloadCard
+import com.nuvio.app.features.library.ActiveDownloadPosterCard
+import com.nuvio.app.features.library.CloudLibrarySearchField
+import com.nuvio.app.features.library.CloudLibraryToolbar
+import com.nuvio.app.features.library.LibraryCalendarGlassPreview
+import com.nuvio.app.features.library.LibraryLayoutMode
+import com.nuvio.app.features.library.LibrarySavedControls
+import com.nuvio.app.features.library.LibraryServerShelf
+import com.nuvio.app.features.library.LibrarySortOption
+import com.nuvio.app.features.library.LibrarySourceMode
+import com.nuvio.app.features.library.LibrarySourceSwitch
+import com.nuvio.app.features.library.LibraryVerticalProjection
+import com.nuvio.app.features.library.LibraryViewMode
+import com.nuvio.app.features.library.libraryCloudHeaderScrimColorStops
+import com.nuvio.app.features.library.libraryCloudPreviewViewportTopInset
+import com.nuvio.app.features.library.libraryCloudToolbarBackgroundColor
+import com.nuvio.app.features.library.serverLibraryContent
+import com.nuvio.app.features.player.PlayerChapter
+import com.nuvio.app.features.player.PlayerControlsShell
+import com.nuvio.app.features.player.PlayerLayoutMetrics
+import com.nuvio.app.features.player.PlayerPlaybackSnapshot
+import com.nuvio.app.features.player.PlayerResizeMode
+import com.nuvio.app.features.servers.ServerConnection
+import com.nuvio.app.features.servers.ServerLibrary
+import com.nuvio.app.features.servers.ServerLibraryRef
+import com.nuvio.app.features.servers.ServerMediaKind
+import com.nuvio.app.features.streams.AddonStreamGroup
+import com.nuvio.app.features.streams.ProviderFilterRow
+import com.nuvio.app.features.streams.ResumeBanner
+import com.nuvio.app.features.streams.StreamBadge
+import com.nuvio.app.features.streams.StreamBadgePlacement
+import com.nuvio.app.features.streams.StreamCard
+import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.StreamSearchField
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_back
+import nuvio.composeapp.generated.resources.action_play
+import nuvio.composeapp.generated.resources.cloud_library_playable_file_count
+import nuvio.composeapp.generated.resources.cloud_library_provider_all
+import nuvio.composeapp.generated.resources.cloud_library_status_ready
+import nuvio.composeapp.generated.resources.collections_editor_tmdb_genre_comedy
+import nuvio.composeapp.generated.resources.community_membership_title
+import nuvio.composeapp.generated.resources.compose_search_placeholder
+import nuvio.composeapp.generated.resources.compose_settings_page_appearance
+import nuvio.composeapp.generated.resources.compose_settings_root_appearance_description
+import nuvio.composeapp.generated.resources.downloads_section_active
+import nuvio.composeapp.generated.resources.downloads_section_downloaded
+import nuvio.composeapp.generated.resources.library_title
+import nuvio.composeapp.generated.resources.media_series
+import nuvio.composeapp.generated.resources.profile_insights_stat_time
+import nuvio.composeapp.generated.resources.settings_appearance_section_display
+import nuvio.composeapp.generated.resources.settings_liquid_glass_custom_icon_color
+import nuvio.composeapp.generated.resources.settings_liquid_glass_custom_icon_color_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_customize
+import nuvio.composeapp.generated.resources.settings_liquid_glass_customize_action
+import nuvio.composeapp.generated.resources.settings_liquid_glass_customize_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_done
+import nuvio.composeapp.generated.resources.settings_liquid_glass_global_note
+import nuvio.composeapp.generated.resources.settings_liquid_glass_group_category_header
+import nuvio.composeapp.generated.resources.settings_liquid_glass_group_category_header_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_group_detail_page
+import nuvio.composeapp.generated.resources.settings_liquid_glass_group_detail_page_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_group_library
+import nuvio.composeapp.generated.resources.settings_liquid_glass_group_library_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_group_stream_picker
+import nuvio.composeapp.generated.resources.settings_liquid_glass_group_stream_picker_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_ios_native_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_lens_requires_active_refraction
+import nuvio.composeapp.generated.resources.settings_liquid_glass_lens_requires_rounded_corners
+import nuvio.composeapp.generated.resources.settings_liquid_glass_library_background_choose
+import nuvio.composeapp.generated.resources.settings_liquid_glass_library_background_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_library_background_error
+import nuvio.composeapp.generated.resources.settings_liquid_glass_library_background_remove
+import nuvio.composeapp.generated.resources.settings_liquid_glass_library_background_title
+import nuvio.composeapp.generated.resources.settings_liquid_glass_link_effects
+import nuvio.composeapp.generated.resources.settings_liquid_glass_link_effects_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_available_streams
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_cast_crew
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_category_header
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_category_header_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_choose_source
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_detail_page
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_detail_page_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_layout
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_library
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_library_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_seasons_header
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_stream_picker
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_stream_picker_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_reset
+import nuvio.composeapp.generated.resources.settings_liquid_glass_suggested
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_bottom_sheets
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_bottom_sheets_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_category_header_back_button
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_category_header_title
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_detail_chips
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_detail_content_cards
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_detail_episode_go_to
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_detail_episode_search
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_detail_episode_sort
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_detail_header
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_detail_primary_action
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_detail_trailer_menu
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_detail_trailer_selector
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_details
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_highlight_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_library
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_library_calendar
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_library_cloud_cards
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_library_cloud_filters
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_library_cloud_search
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_library_saved_sort_filter
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_library_saved_type_filter
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_material_header
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_player
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_search
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_settings
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_shadow_description
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_stream_filters
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_stream_results
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_stream_selection
+import nuvio.composeapp.generated.resources.settings_liquid_glass_surface_vibrancy_description
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_blur_radius
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_chromatic_aberration
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_chromatic_aberration_description
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_corner_radius
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_depth_effect
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_depth_effect_description
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_highlight
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_material_clear
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_material_frosted
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_material_liquid
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_refraction_amount
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_refraction_height
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_shadow
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_tint_opacity
+import nuvio.composeapp.generated.resources.settings_nav_bar_glass_vibrancy
+import org.jetbrains.compose.resources.stringResource
+
+private data class LiquidGlassCloudPreviewItem(
+    val matchText: String,
+    val providerId: String,
+    val type: CloudLibraryItemType,
+)
+
+@Composable
+private fun LiquidGlassLibraryPosterBackdrop(
+    state: androidx.compose.foundation.lazy.LazyListState,
+    baseBackground: Color,
+) {
+    LazyColumn(
+        state = state,
+        modifier = Modifier
+            .fillMaxSize()
+            .background(baseBackground),
+        contentPadding = PaddingValues(top = 28.dp, bottom = 12.dp, start = 8.dp, end = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        items(
+            items = liquidGlassSearchPreviewPosterRows,
+            key = { row -> row.first().title },
+        ) { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { poster ->
+                    LiquidGlassSearchPreviewPosterTile(
+                        poster = poster,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LiquidGlassLibraryCloudBackdrop() {
+    val platformContext = LocalPlatformContext.current
+    val cloudBackgroundImageUri by remember {
+        ThemeSettingsRepository.ensureLoaded()
+        ThemeSettingsRepository.customLibraryCloudBackgroundImageUri
+    }.collectAsStateWithLifecycle()
+    val cloudBackgroundImageRevision by remember {
+        ThemeSettingsRepository.customLibraryCloudBackgroundImageRevision
+    }.collectAsStateWithLifecycle()
+    val cloudBackgroundImageRequest = remember(
+        cloudBackgroundImageUri,
+        cloudBackgroundImageRevision,
+        platformContext,
+    ) {
+        cloudBackgroundImageUri?.takeIf { isLocalBackgroundImageUri(it) }?.let { imageUri ->
+            ImageRequest.Builder(platformContext)
+                .data(imageUri)
+                // Keep preview-sized decodes separate from the full-screen Library image cache entry.
+                .memoryCacheKey("$imageUri#library-cloud-preview-$cloudBackgroundImageRevision")
+                .memoryCachePolicy(CachePolicy.ENABLED)
+                .diskCachePolicy(CachePolicy.DISABLED)
+                .build()
+        }
+    }
+
+    // Cloud has its own backdrop: black by default, with only the selected custom image above it.
+    // Keeping black underneath also prevents stale/failed image loads from revealing Saved artwork.
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black),
+    ) {
+        cloudBackgroundImageRequest?.let { request ->
+            AsyncImage(
+                model = request,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop,
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+internal fun LiquidGlassLibraryPreview(
+    settings: LiquidGlassSurfacesSettings,
+    selectedSurface: LiquidGlassSurface,
+    onSelectSurface: (LiquidGlassSurface) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val backdrop = rememberNuvioBackdrop()
+    val posterBackdropListState = rememberLazyListState()
+    var viewModeName by rememberSaveable { mutableStateOf(LibraryViewMode.Saved.name) }
+    val viewMode = remember(viewModeName) {
+        runCatching { LibraryViewMode.valueOf(viewModeName) }.getOrDefault(LibraryViewMode.Saved)
+    }
+    var savedType by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedSort by rememberSaveable { mutableStateOf(LibrarySortOption.ADDED_DESC.name) }
+    var cloudProvider by rememberSaveable { mutableStateOf<String?>(null) }
+    var cloudTypeName by rememberSaveable { mutableStateOf<String?>(null) }
+    var cloudQuery by rememberSaveable { mutableStateOf("") }
+    var showCalendarPreview by rememberSaveable(selectedSurface) {
+        mutableStateOf(selectedSurface == LiquidGlassSurface.LIBRARY_CALENDAR)
+    }
+    var previewDownloadPaused by rememberSaveable { mutableStateOf(false) }
+
+    val previewSavedItems = remember {
+        listOf(
+            MetaPreview("studio-saved-arrival", "movie", "Arrival"),
+            MetaPreview("studio-saved-dune", "movie", "Dune"),
+            MetaPreview("studio-saved-blade-runner", "movie", "Blade Runner 2049"),
+            MetaPreview("studio-saved-severance", "series", "Severance"),
+            MetaPreview("studio-saved-silo", "series", "Silo"),
+            MetaPreview("studio-saved-foundation", "series", "Foundation"),
+        )
+    }
+    val previewDownloadedSection = remember {
+        HomeCatalogSection(
+            key = "studio-offline-movies",
+            title = "Downloaded",
+            subtitle = "Available offline",
+            addonName = "Nuvio",
+            target = CatalogTarget.Library(contentType = "movie", sectionType = "downloads"),
+            items = listOf(
+                MetaPreview("studio-offline-dune", "movie", "Dune: Part Two"),
+                MetaPreview("studio-offline-arrival", "movie", "Arrival"),
+                MetaPreview("studio-offline-matrix", "movie", "The Matrix"),
+            ),
+        )
+    }
+    val previewServerShelves = remember {
+        val livingRoomConnection = ServerConnection(
+            id = "studio-server-living-room",
+            providerId = "jellyfin",
+            name = "Living Room",
+            address = "https://preview.invalid",
+            remoteServerId = "studio-preview",
+            remoteUserId = "studio-preview-user",
+            userName = "Preview",
+            credentialRef = "studio-preview-only",
+        )
+        val bedroomConnection = ServerConnection(
+            id = "studio-server-bedroom",
+            providerId = "jellyfin",
+            name = "Bedroom",
+            address = "https://preview.invalid",
+            remoteServerId = "studio-preview",
+            remoteUserId = "studio-preview-user",
+            userName = "Preview",
+            credentialRef = "studio-preview-only",
+        )
+        val livingRoomLibrary = ServerLibrary("movies", "Movies", ServerMediaKind.MOVIE)
+        val bedroomLibrary = ServerLibrary("series", "TV Shows", ServerMediaKind.SERIES)
+        listOf(
+            LibraryServerShelf(
+                ref = ServerLibraryRef(livingRoomConnection, livingRoomLibrary),
+                section = HomeCatalogSection(
+                    key = "studio-server-living-room-movies",
+                    title = "Living Room · Movies",
+                    subtitle = "Jellyfin",
+                    addonName = "Jellyfin",
+                    target = CatalogTarget.Server(livingRoomConnection.id, livingRoomLibrary.id, "movie"),
+                    items = listOf(
+                        MetaPreview("studio-server-blade-runner", "movie", "Blade Runner 2049"),
+                        MetaPreview("studio-server-dune", "movie", "Dune"),
+                        MetaPreview("studio-server-arrival", "movie", "Arrival"),
+                    ),
+                ),
+            ),
+            LibraryServerShelf(
+                ref = ServerLibraryRef(bedroomConnection, bedroomLibrary),
+                section = HomeCatalogSection(
+                    key = "studio-server-bedroom-series",
+                    title = "Bedroom · TV Shows",
+                    subtitle = "Jellyfin",
+                    addonName = "Jellyfin",
+                    target = CatalogTarget.Server(bedroomConnection.id, bedroomLibrary.id, "series"),
+                    items = listOf(
+                        MetaPreview("studio-server-severance", "series", "Severance"),
+                        MetaPreview("studio-server-silo", "series", "Silo"),
+                        MetaPreview("studio-server-foundation", "series", "Foundation"),
+                    ),
+                ),
+            ),
+        )
+    }
+
+    val cloudPreviewItems = remember {
+        listOf(
+            LiquidGlassCloudPreviewItem("Tenzing 2160p HDR release", "preview:torrentio", CloudLibraryItemType.Torrent),
+            LiquidGlassCloudPreviewItem("Nobody Wants This season 2", "preview:comet", CloudLibraryItemType.Usenet),
+            LiquidGlassCloudPreviewItem("Foundation episode 5", "preview:torrentio", CloudLibraryItemType.WebDownload),
+            LiquidGlassCloudPreviewItem("One Piece latest episode", "preview:comet", CloudLibraryItemType.File),
+            LiquidGlassCloudPreviewItem("Cloud download complete", "preview:torrentio", CloudLibraryItemType.Torrent),
+        )
+    }
+    val visibleCloudPreviewItems = remember(cloudPreviewItems, cloudQuery, cloudProvider, cloudTypeName) {
+        cloudPreviewItems.filter { item ->
+            (cloudQuery.isBlank() || item.matchText.contains(cloudQuery, ignoreCase = true)) &&
+                (cloudProvider.isNullOrBlank() || item.providerId == cloudProvider) &&
+                (cloudTypeName.isNullOrBlank() || item.type.name == cloudTypeName)
+        }
+    }
+    val previewSelectableSurfaces = libraryStudioSelectableSurfaces(
+        mode = viewMode,
+        calendarVisible = showCalendarPreview,
+        cloudCardsVisible = visibleCloudPreviewItems.isNotEmpty(),
+    )
+    val selectPreviewSurface: (LiquidGlassSurface) -> Unit = { surface ->
+        if (surface in previewSelectableSurfaces) onSelectSurface(surface)
+    }
+    val previewDownloadCards = remember(previewDownloadPaused) {
+        listOf(
+            ActiveDownloadCard(
+                title = "Dune: Part Two",
+                poster = null,
+                isShow = false,
+                contentId = "studio-preview-download",
+                status = if (previewDownloadPaused) DownloadStatus.Paused else DownloadStatus.Downloading,
+                progressFraction = 0.68f,
+                segmentProgresses = listOf(0.68f),
+                totalEpisodeCount = 1,
+            ),
+            ActiveDownloadCard(
+                title = "Severance · Season 2",
+                poster = null,
+                isShow = true,
+                contentId = "studio-preview-queued-series",
+                status = DownloadStatus.Queued,
+                progressFraction = 0f,
+                segmentProgresses = listOf(0f, 0f, 0f),
+                totalEpisodeCount = 3,
+            ),
+            ActiveDownloadCard(
+                title = "Arrival",
+                poster = null,
+                isShow = false,
+                contentId = "studio-preview-failed-movie",
+                status = DownloadStatus.Failed,
+                progressFraction = 0f,
+                segmentProgresses = listOf(0f),
+                totalEpisodeCount = 1,
+            ),
+        )
+    }
+    val libraryRecipe = remember(settings) {
+        liquidGlassSurfaceRecipe(LiquidGlassSurface.LIBRARY, settings.forSurface(LiquidGlassSurface.LIBRARY))
+    }
+    val cloudSearchRecipe = remember(settings) {
+        liquidGlassSurfaceRecipe(
+            LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
+            settings.forSurface(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH),
+        )
+    }
+    val cloudCardsRecipe = remember(settings) {
+        liquidGlassSurfaceRecipe(
+            LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
+            settings.forSurface(LiquidGlassSurface.LIBRARY_CLOUD_CARDS),
+        )
+    }
+    val savedSortOption = remember(savedSort) {
+        runCatching { LibrarySortOption.valueOf(savedSort) }
+            .getOrDefault(LibrarySortOption.ADDED_DESC)
+    }
+    val rendererAvailable = isLiquidGlassAvailable()
+    val baseBackground = MaterialTheme.colorScheme.background
+    val headerHeight = when (viewMode) {
+        LibraryViewMode.Cloud -> 132.dp
+        LibraryViewMode.Saved -> 190.dp
+        LibraryViewMode.Downloaded, LibraryViewMode.Servers -> 104.dp
+    }
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(332.dp)
+            .clip(RoundedCornerShape(14.dp)),
+    ) {
+        // Saved uses poster artwork; Cloud uses black unless its custom image is available.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .nuvioBackdropSource(backdrop),
+        ) {
+            if (viewMode == LibraryViewMode.Cloud) {
+                LiquidGlassLibraryCloudBackdrop()
+            } else {
+                LiquidGlassLibraryPosterBackdrop(
+                    state = posterBackdropListState,
+                    baseBackground = baseBackground,
+                )
+            }
+        }
+
+        // Keep Cloud filters, search and the blank icon cards in one scroll container, matching production.
+        CompositionLocalProvider(
+            LocalLiquidGlassBackdrop provides backdrop,
+            LocalLiquidGlassPreviewSettings provides settings,
+        ) {
+            if (viewMode == LibraryViewMode.Cloud) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = libraryCloudPreviewViewportTopInset(viewMode, headerHeight)),
+                    contentPadding = PaddingValues(bottom = 8.dp, start = 8.dp, end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(MaterialTheme.nuvio.spacing.listGap),
+                ) {
+                    stickyHeader(key = "library-cloud-preview-controls") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(libraryCloudToolbarBackgroundColor(artworkBackgroundActive = viewMode == LibraryViewMode.Cloud))
+                                .nuvioConsumePointerEvents(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            val allProvidersLabel = stringResource(Res.string.cloud_library_provider_all)
+                            val providerOptions = remember(allProvidersLabel) {
+                                listOf(
+                                    NuvioDropdownOption("", allProvidersLabel),
+                                    NuvioDropdownOption("preview:torrentio", "Torrentio"),
+                                    NuvioDropdownOption("preview:comet", "Comet"),
+                                )
+                            }
+                            CloudLibraryToolbar(
+                                uiState = CloudLibraryUiState(isLoaded = true, isEnabled = true),
+                                selectedProviderId = cloudProvider,
+                                selectedType = cloudTypeName
+                                    ?.let { name -> CloudLibraryItemType.entries.firstOrNull { it.name == name } },
+                                availableTypes = CloudLibraryItemType.entries,
+                                onProviderSelected = { cloudProvider = it },
+                                onTypeSelected = { cloudTypeName = it?.name },
+                                onRefresh = {},
+                                modifier = Modifier.padding(horizontal = 8.dp),
+                                previewGlass = true,
+                                selectedPreviewSurface = selectedSurface,
+                                onPreviewSurfaceSelected = selectPreviewSurface,
+                                previewProviderOptions = providerOptions,
+                            )
+
+                            val cloudSearchShape = liquidGlassShape(
+                                surface = LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
+                                defaultShape = RoundedCornerShape(12.dp),
+                                preview = true,
+                            )
+                            val cloudSearchGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
+                                surface = LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
+                                preview = true,
+                                platformSupported = rendererAvailable,
+                            )
+                            val nativeCloudSearchEnabled = isNativeLiquidGlassControlsAvailable() &&
+                                selectedSurface == LiquidGlassSurface.LIBRARY_CLOUD_SEARCH &&
+                                isLiquidGlassSurfaceEffectivelyEnabled(
+                                    LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
+                                    preview = true,
+                                    platformSupported = true,
+                                )
+                            CloudLibrarySearchField(
+                                query = cloudQuery,
+                                onQueryChange = { cloudQuery = it },
+                                nativeGlassEnabled = nativeCloudSearchEnabled,
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 8.dp)
+                                    .then(
+                                        if (cloudSearchGlassEnabled && !nativeCloudSearchEnabled) {
+                                            Modifier.liquidGlassForSurface(
+                                                surface = LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
+                                                shape = cloudSearchShape,
+                                                tint = MaterialTheme.colorScheme.surface.copy(alpha = cloudSearchRecipe.tintOpacity),
+                                                fallback = MaterialTheme.nuvio.colors.surfaceCard,
+                                                blurRadius = cloudSearchRecipe.blurRadiusDp.dp,
+                                                refractionHeight = cloudSearchRecipe.refractionHeightDp.dp,
+                                                refractionAmount = cloudSearchRecipe.refractionAmountDp.dp,
+                                                preview = true,
+                                            )
+                                        } else {
+                                            Modifier
+                                        },
+                                    ),
+                                transparentContainer = cloudSearchGlassEnabled,
+                                shape = cloudSearchShape,
+                                showOutline = shouldDrawNuvioInputFieldOutline(
+                                    glassSurfaceEnabled = cloudSearchGlassEnabled,
+                                    glassRimCanRender = cloudSearchGlassEnabled && isLiquidGlassBackdropReady(backdrop),
+                                ),
+                                onGlassSurfaceInteracted = {
+                                    selectPreviewSurface(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH)
+                                },
+                            )
+                        }
+                    }
+                    items(
+                        items = visibleCloudPreviewItems,
+                        key = { item -> item.matchText },
+                    ) { item ->
+                        val cardShape = liquidGlassShape(
+                            surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
+                            defaultShape = MaterialTheme.shapes.medium,
+                            preview = true,
+                        )
+                        val cardGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
+                            surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
+                            preview = true,
+                            platformSupported = rendererAvailable,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp, vertical = 6.dp)
+                                .then(
+                                    if (cardGlassEnabled) {
+                                        Modifier.liquidGlassForSurface(
+                                            surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
+                                            shape = cardShape,
+                                            tint = MaterialTheme.colorScheme.surface.copy(alpha = cloudCardsRecipe.tintOpacity),
+                                            fallback = MaterialTheme.nuvio.colors.surfaceCard,
+                                            blurRadius = cloudCardsRecipe.blurRadiusDp.dp,
+                                            refractionHeight = cloudCardsRecipe.refractionHeightDp.dp,
+                                            refractionAmount = cloudCardsRecipe.refractionAmountDp.dp,
+                                            withShadow = true,
+                                            preview = true,
+                                        )
+                                    } else {
+                                        Modifier
+                                            .clip(cardShape)
+                                            .background(MaterialTheme.colorScheme.surfaceContainerLow, cardShape)
+                                    },
+                                )
+                                .then(
+                                    if (selectedSurface == LiquidGlassSurface.LIBRARY_CLOUD_CARDS) {
+                                        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, cardShape)
+                                    } else {
+                                        Modifier
+                                    },
+                                )
+                                .clickable { selectPreviewSurface(LiquidGlassSurface.LIBRARY_CLOUD_CARDS) },
+                            contentAlignment = Alignment.CenterStart,
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.Top,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
+                                    contentDescription = stringResource(
+                                        Res.string.settings_liquid_glass_surface_library_cloud_cards,
+                                    ),
+                                    modifier = Modifier.padding(top = 2.dp).size(22.dp),
+                                    tint = liquidGlassIconTint(
+                                        LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
+                                        if (cardGlassEnabled) {
+                                            MaterialTheme.nuvio.colors.textSecondary
+                                        } else {
+                                            MaterialTheme.nuvio.colors.textMuted
+                                        },
+                                    ),
+                                )
+                                LiquidGlassTextContrastScope(enabled = cardGlassEnabled) {
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = item.matchText,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (cardGlassEnabled) {
+                                            MaterialTheme.nuvio.colors.textPrimary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurface
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${item.providerId.substringAfter(':')} • ${item.type.name}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = if (cardGlassEnabled) {
+                                            MaterialTheme.nuvio.colors.textSecondary
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    Text(
+                                        text = "${stringResource(Res.string.cloud_library_status_ready)} • ${stringResource(Res.string.cloud_library_playable_file_count, 3)}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (cardGlassEnabled) {
+                                            MaterialTheme.nuvio.colors.textMuted
+                                        } else {
+                                            MaterialTheme.colorScheme.onSurfaceVariant
+                                        },
+                                        maxLines = 1,
+                                    )
+                                }
+                                }
+                                if (item.type != CloudLibraryItemType.File) {
+                                    IconButton(
+                                        onClick = { selectPreviewSurface(LiquidGlassSurface.LIBRARY_CLOUD_CARDS) },
+                                        modifier = Modifier.size(32.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.PlayArrow,
+                                            contentDescription = stringResource(Res.string.action_play),
+                                            modifier = Modifier.size(20.dp),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            } else if (viewMode == LibraryViewMode.Saved) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(top = headerHeight + 8.dp),
+                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(
+                        items = previewSavedItems.chunked(3),
+                        key = { row -> row.joinToString("|") { item -> item.id } },
+                    ) { posterRow ->
+                        PosterGridRow(
+                            items = posterRow,
+                            columns = 3,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                            onPosterClick = {},
+                        )
+                    }
+                }
+            } else if (viewMode == LibraryViewMode.Downloaded) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(top = headerHeight + 8.dp),
+                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    item(key = "studio-download-active-heading") {
+                        Text(
+                            text = stringResource(Res.string.downloads_section_active),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.nuvio.colors.textPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    item(key = "studio-download-active-card") {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            previewDownloadCards.forEach { card ->
+                                ActiveDownloadPosterCard(
+                                    item = card,
+                                    posterPattern = "",
+                                    onClick = {},
+                                    onTogglePause = {
+                                        if (card.contentId == "studio-preview-download") {
+                                            previewDownloadPaused = !previewDownloadPaused
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+                    item(key = "studio-download-completed-row") {
+                        HomeCatalogRowSection(section = previewDownloadedSection, sectionPadding = 8.dp, onPosterClick = {})
+                    }
+                }
+            } else if (viewMode == LibraryViewMode.Servers) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(top = headerHeight + 8.dp),
+                    contentPadding = PaddingValues(bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    serverLibraryContent(
+                        shelves = previewServerShelves,
+                        watchedKeys = emptySet(),
+                        fullyWatchedSeriesKeys = emptySet(),
+                        onCatalogClick = {},
+                        onPosterClick = {},
+                        onPosterLongClick = {},
+                        onRetry = {},
+                    )
+                }
+            }
+
+            // The poster-backed surface scrolls behind a separate fixed Library header, like Search.
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(headerHeight + 8.dp)
+                    .align(Alignment.TopCenter)
+                    .background(
+                        if (viewMode == LibraryViewMode.Cloud) {
+                            Brush.verticalGradient(
+                                colorStops = libraryCloudHeaderScrimColorStops().toTypedArray(),
+                            )
+                        } else {
+                            Brush.verticalGradient(
+                                listOf(
+                                    baseBackground.copy(alpha = 0.28f),
+                                    baseBackground.copy(alpha = 0.12f),
+                                    Color.Transparent,
+                                ),
+                            )
+                        },
+                    ),
+            )
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .align(Alignment.TopCenter)
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.library_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    color = MaterialTheme.nuvio.colors.textPrimary,
+                    fontWeight = FontWeight.SemiBold,
+                )
+
+                val sourceSwitchShape = liquidGlassShape(
+                    surface = LiquidGlassSurface.LIBRARY,
+                    defaultShape = RoundedCornerShape(20.dp),
+                    preview = true,
+                )
+                val sourceSwitchGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
+                    surface = LiquidGlassSurface.LIBRARY,
+                    preview = true,
+                    platformSupported = rendererAvailable,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp),
+                ) {
+                    LibrarySourceSwitch(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (sourceSwitchGlassEnabled) {
+                                    Modifier.liquidGlassForSurface(
+                                        surface = LiquidGlassSurface.LIBRARY,
+                                        shape = sourceSwitchShape,
+                                        tint = MaterialTheme.colorScheme.surface.copy(alpha = libraryRecipe.tintOpacity),
+                                        fallback = MaterialTheme.nuvio.colors.surfaceCard,
+                                        blurRadius = libraryRecipe.blurRadiusDp.dp,
+                                        refractionHeight = libraryRecipe.refractionHeightDp.dp,
+                                        refractionAmount = libraryRecipe.refractionAmountDp.dp,
+                                        preview = true,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .then(
+                                if (selectedSurface == LiquidGlassSurface.LIBRARY) {
+                                    Modifier.border(2.dp, MaterialTheme.colorScheme.primary, sourceSwitchShape)
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        selectedMode = viewMode,
+                        showServers = true,
+                        onModeSelected = { viewModeName = it.name },
+                        onPreviewModeSelected = { mode ->
+                            viewModeName = mode.name
+                            onSelectSurface(libraryStudioPrimarySurface(mode))
+                        },
+                        trailingActions = {
+                            if (viewMode == LibraryViewMode.Saved) {
+                                IconButton(onClick = { selectPreviewSurface(LiquidGlassSurface.LIBRARY) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = null,
+                                        tint = liquidGlassIconTint(
+                                            LiquidGlassSurface.LIBRARY,
+                                            MaterialTheme.nuvio.colors.textMuted,
+                                        ),
+                                    )
+                                }
+                                IconButton(onClick = { selectPreviewSurface(LiquidGlassSurface.LIBRARY) }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.GridView,
+                                        contentDescription = null,
+                                        tint = liquidGlassIconTint(
+                                            LiquidGlassSurface.LIBRARY,
+                                            MaterialTheme.nuvio.colors.textMuted,
+                                        ),
+                                    )
+                                }
+                                IconButton(onClick = { showCalendarPreview = true }) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CalendarMonth,
+                                        contentDescription = null,
+                                        tint = liquidGlassIconTint(
+                                            LiquidGlassSurface.LIBRARY,
+                                            MaterialTheme.nuvio.colors.textMuted,
+                                        ),
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { selectPreviewSurface(LiquidGlassSurface.LIBRARY) }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Download,
+                                    contentDescription = null,
+                                    tint = liquidGlassIconTint(
+                                        LiquidGlassSurface.LIBRARY,
+                                        MaterialTheme.nuvio.colors.textMuted,
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                }
+
+                if (viewMode == LibraryViewMode.Saved) {
+                    val projection = remember(savedType) {
+                        LibraryVerticalProjection(
+                            availableSections = emptyList(),
+                            selectedSectionKey = null,
+                            availableTypes = listOf("movie", "series"),
+                            selectedType = savedType,
+                            entries = emptyList(),
+                        )
+                    }
+                    val savedTypeGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
+                        surface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
+                        preview = true,
+                        platformSupported = rendererAvailable,
+                    )
+                    val savedSortGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
+                        surface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
+                        preview = true,
+                        platformSupported = rendererAvailable,
+                    )
+                    LiquidGlassTextContrastScope(
+                        enabled = savedTypeGlassEnabled || savedSortGlassEnabled,
+                    ) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.LOCAL,
+                        sortOption = savedSortOption,
+                        verticalProjection = projection,
+                        onSectionSelected = {},
+                        onTypeSelected = { savedType = it },
+                        onSortSelected = { savedSort = it.name },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp)
+                            .padding(top = 8.dp, bottom = 14.dp),
+                        typeGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
+                        sortGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
+                        previewGlass = true,
+                        selectedPreviewSurface = selectedSurface,
+                        onPreviewSurfaceSelected = selectPreviewSurface,
+                    )
+                    }
+                }
+            }
+            if (showCalendarPreview) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.44f))
+                        .clickable { showCalendarPreview = false },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LibraryCalendarGlassPreview(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp)
+                            .height(300.dp),
+                        selectedPreview = selectedSurface == LiquidGlassSurface.LIBRARY_CALENDAR,
+                        onSelect = { selectPreviewSurface(LiquidGlassSurface.LIBRARY_CALENDAR) },
+                        onDismissPreview = { showCalendarPreview = false },
+                    )
+                }
+            }
+        }
+    }
+}

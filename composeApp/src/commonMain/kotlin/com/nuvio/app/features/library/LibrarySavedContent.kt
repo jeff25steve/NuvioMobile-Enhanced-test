@@ -15,6 +15,8 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
@@ -29,6 +31,7 @@ import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.PosterGridRow
 import com.nuvio.app.features.home.components.PosterGridSkeletonRow
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.action_clear
 import nuvio.composeapp.generated.resources.library_filter_all_types
 import nuvio.composeapp.generated.resources.library_filter_genre
 import nuvio.composeapp.generated.resources.library_filter_list
@@ -49,6 +52,19 @@ import nuvio.composeapp.generated.resources.library_sort_released_asc
 import nuvio.composeapp.generated.resources.library_sort_released_desc
 import org.jetbrains.compose.resources.stringResource
 
+internal fun libraryHasActiveSavedFilters(
+    selectedSectionKey: String?,
+    selectedType: String?,
+    selectedGenre: String?,
+    selectedYear: String?,
+    watchedFilter: LibraryWatchedFilter,
+): Boolean =
+    !selectedSectionKey.isNullOrBlank() ||
+        !selectedType.isNullOrBlank() ||
+        !selectedGenre.isNullOrBlank() ||
+        !selectedYear.isNullOrBlank() ||
+        watchedFilter != LibraryWatchedFilter.ALL
+
 @Composable
 internal fun LibrarySavedControls(
     layoutMode: LibraryLayoutMode,
@@ -68,6 +84,8 @@ internal fun LibrarySavedControls(
     previewGlass: Boolean = false,
     selectedPreviewSurface: LiquidGlassSurface? = null,
     onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
+    showClearFilters: Boolean = false,
+    onClearFilters: () -> Unit = {},
 ) {
     val sortOptions = availableLibrarySortOptions(sourceMode)
     val allTypesLabel = stringResource(Res.string.library_filter_all_types)
@@ -185,8 +203,48 @@ internal fun LibrarySavedControls(
                 onGlassSurfaceInteracted = { onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER) },
             )
         }
+
     }
 
+    val chipCount = (if (sourceMode.isRemoteTrackingSource) 1 else 0) + 2 +
+        (if (verticalProjection.availableGenres.isNotEmpty()) 1 else 0) +
+        (if (verticalProjection.availableYears.isNotEmpty()) 1 else 0) + 1
+
+    BoxWithConstraints(modifier = modifier) {
+        val available = minOf(maxWidth, CompactFilterRowMaxWidth)
+        val singleRow = layoutMode == LibraryLayoutMode.VERTICAL &&
+            CompactFilterMinChipWidth * chipCount + FilterChipSpacing * (chipCount - 1) <= available
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (singleRow) {
+                LibraryFilterRow(modifier = Modifier.widthIn(max = CompactFilterRowMaxWidth), shrinkToFit = true) {
+                    leadingChips(true)
+                    facetChips(true)
+                }
+            } else {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    leadingChips(false)
+                }
+            }
+            if (layoutMode == LibraryLayoutMode.VERTICAL && !singleRow) {
+                LibraryFilterRow {
+                    facetChips(true)
+                }
+            }
+            if (showClearFilters) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onClearFilters) {
+                        Text(stringResource(Res.string.action_clear))
+                    }
+                }
+            }
+        }
+    }
 }
 
 private val CompactFilterRowMaxWidth = 960.dp

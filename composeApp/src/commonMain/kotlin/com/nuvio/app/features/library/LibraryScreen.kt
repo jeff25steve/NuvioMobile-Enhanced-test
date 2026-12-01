@@ -1,8 +1,6 @@
 package com.nuvio.app.features.library
 
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -50,7 +48,6 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -124,6 +121,7 @@ import coil3.request.ImageRequest
 import com.nuvio.app.core.i18n.localizedMonthName
 import com.nuvio.app.core.i18n.localizedShortMonthName
 import com.nuvio.app.core.ui.ScreenActivityEffect
+import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.shouldDrawNuvioInputFieldOutline
 import com.nuvio.app.core.ui.glass.LiquidGlassSettings
 import com.nuvio.app.core.ui.glass.isLiquidGlassBackdropReady
@@ -190,6 +188,7 @@ import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import com.nuvio.app.features.servers.ServerRepository
 import com.nuvio.app.features.home.components.HomePosterCard
 import com.nuvio.app.features.home.components.HomeSkeletonRow
+import com.nuvio.app.features.home.components.rememberPosterGridColumnCount
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingRefreshIntent
 import com.nuvio.app.features.watched.WatchedClock
@@ -518,9 +517,9 @@ fun LibraryScreen(
         runCatching { LibraryWatchedFilter.valueOf(libraryWatchedFilterName) }.getOrDefault(LibraryWatchedFilter.ALL)
     }
     val coroutineScope = rememberCoroutineScope()
-    val listState = rememberLazyListState()
-    ScreenActivityEffect(listState) { screenActive ->
-        if (!screenActive) listState.stopScroll()
+    val scrollStates = rememberLibraryModeScrollStates()
+    ScreenActivityEffect(scrollStates) { screenActive ->
+        if (!screenActive) scrollStates.all().forEach { state -> state.stopScroll() }
     }
     val isRemoteSource = uiState.sourceMode != LibrarySourceMode.LOCAL
     val effectiveSortOption = effectiveLibrarySortOption(
@@ -539,17 +538,29 @@ fun LibraryScreen(
             uiState.sections
         }
     }
+    val downloadedProjection = remember(sourceMode, currentModeSections, downloadsUiState.items) {
+        if (sourceMode == LibraryViewMode.Downloaded) {
+            projectDownloadedLibrary(currentModeSections, downloadsUiState.items)
+        } else {
+            DownloadedLibraryProjection(emptyList(), currentModeSections)
+        }
+    }
+    val displayedModeSections = if (sourceMode == LibraryViewMode.Downloaded) {
+        downloadedProjection.completedSections
+    } else {
+        currentModeSections
+    }
     val orderListKeys = if (!sourceMode.showsLibrarySections) emptyList() else {
-        if (displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) currentModeSections.map { it.type }
-        else listOfNotNull(currentModeSections.firstOrNull { it.type == displaySettings.selectedSectionKey }?.type
-            ?: currentModeSections.firstOrNull()?.type)
+        if (displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) displayedModeSections.map { it.type }
+        else listOfNotNull(displayedModeSections.firstOrNull { it.type == displaySettings.selectedSectionKey }?.type
+            ?: displayedModeSections.firstOrNull()?.type)
     }
     val providerOrders = rememberLibraryProviderOrders(uiState.sourceMode, orderListKeys, effectiveSortOption)
     val visibleSortOption = if (providerOrders.failed) LibrarySortOption.DEFAULT else effectiveSortOption
-    val sortedSections = remember(currentModeSections, displaySettings, uiState.sourceMode, sourceMode, providerOrders) {
+    val sortedSections = remember(displayedModeSections, displaySettings, uiState.sourceMode, sourceMode, providerOrders) {
         if (sourceMode.showsLibrarySections && displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) {
             sortLibrarySections(
-                sections = currentModeSections,
+                sections = displayedModeSections,
                 selected = visibleSortOption,
                 sourceMode = uiState.sourceMode,
                 providerOrders = providerOrders.ranks,
@@ -559,7 +570,7 @@ fun LibraryScreen(
         }
     }
     val verticalProjection = remember(
-        currentModeSections,
+        displayedModeSections,
         uiState.sourceMode,
         libraryGenre,
         libraryYear,
@@ -572,7 +583,7 @@ fun LibraryScreen(
     ) {
         if (sourceMode.showsLibrarySections && displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
             buildLibraryVerticalProjection(
-                sections = currentModeSections,
+                sections = displayedModeSections,
                 sourceMode = uiState.sourceMode,
                 selectedSectionKey = displaySettings.selectedSectionKey,
                 selectedType = displaySettings.selectedType,
@@ -630,7 +641,8 @@ fun LibraryScreen(
     }
     val effectivePosterLongClick = onPosterLongClick
     val activeDownloadItemFor: (LibraryItem) -> ActiveDownloadCard? = { item ->
-        activeDownloadShelfItem(item, downloadsUiState.items)
+        if (sourceMode == LibraryViewMode.Downloaded) null
+        else activeDownloadShelfItem(item, downloadsUiState.items)
     }
     val onActiveDownloadTogglePause: (ActiveDownloadCard) -> Unit = { activeCard ->
         val downloadIds = activeCard.movieDownload?.let { listOf(it.id) }
@@ -683,19 +695,19 @@ fun LibraryScreen(
         }
     }
 
-    ScreenActivityEffect(scrollToTopRequests) { screenActive ->
+    ScreenActivityEffect(sourceMode, scrollToTopRequests) { screenActive ->
         if (!screenActive) return@ScreenActivityEffect
         scrollToTopRequests.collect {
-            listState.animateScrollToItem(0)
+            scrollStates.forMode(sourceMode).animateScrollToItem(0)
         }
     }
 
     val currentModeItems = remember(sourceMode, uiState.items, currentModeSections) {
-        if (sourceMode == LibraryViewMode.Downloaded) {
-            currentModeSections.flatMap { it.items }.distinctBy(LibraryItem::libraryReleaseInfoKey)
-        } else {
-            uiState.items
-        }
+        libraryItemsForMetadataHydration(
+            sourceMode = sourceMode,
+            allItems = uiState.items,
+            sections = currentModeSections,
+        )
     }
 
     LaunchedEffect(sourceMode, currentModeItems) {
@@ -805,27 +817,36 @@ fun LibraryScreen(
         isLiquidGlassSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CALENDAR)
     val hasSavedControls = sourceMode == LibraryViewMode.Saved &&
         uiState.isLoaded && uiState.sections.isNotEmpty()
-    val anyLibraryGlassEnabled = libraryBackdropCaptureRequired(
-        masterEnabled = LiquidGlassSettings.enabled,
-        platformSupported = isLiquidGlassAvailable(),
-        sourceMode = sourceMode,
-        hasSavedControls = hasSavedControls,
-        showReleaseCalendar = showReleaseCalendar,
-        isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
+    val anyLibraryGlassEnabled = libraryBackdropCaptureAllowed(
+        screenActive = LocalScreenActive.current,
+        captureRequired = libraryBackdropCaptureRequired(
+            masterEnabled = LiquidGlassSettings.enabled,
+            platformSupported = isLiquidGlassAvailable(),
+            sourceMode = sourceMode,
+            hasSavedControls = hasSavedControls,
+            showReleaseCalendar = showReleaseCalendar,
+            isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
+        ),
     )
-    val shouldCaptureLibraryContentBackdrop = libraryContentBackdropCaptureRequired(
-        masterEnabled = LiquidGlassSettings.enabled,
-        platformSupported = isLiquidGlassAvailable(),
-        sourceMode = sourceMode,
-        hasSavedControls = hasSavedControls,
-        showReleaseCalendar = showReleaseCalendar,
-        isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
+    val shouldCaptureLibraryContentBackdrop = libraryBackdropCaptureAllowed(
+        screenActive = LocalScreenActive.current,
+        captureRequired = libraryContentBackdropCaptureRequired(
+            masterEnabled = LiquidGlassSettings.enabled,
+            platformSupported = isLiquidGlassAvailable(),
+            sourceMode = sourceMode,
+            hasSavedControls = hasSavedControls,
+            showReleaseCalendar = showReleaseCalendar,
+            isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
+        ),
     )
-    val shouldCaptureLibraryBackdrop = libraryStaticBackdropCaptureRequired(
-        masterEnabled = LiquidGlassSettings.enabled,
-        platformSupported = isLiquidGlassAvailable(),
-        sourceMode = sourceMode,
-        isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
+    val shouldCaptureLibraryBackdrop = libraryBackdropCaptureAllowed(
+        screenActive = LocalScreenActive.current,
+        captureRequired = libraryStaticBackdropCaptureRequired(
+            masterEnabled = LiquidGlassSettings.enabled,
+            platformSupported = isLiquidGlassAvailable(),
+            sourceMode = sourceMode,
+            isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
+        ),
     )
     val cloudBackgroundActive = libraryHeaderUsesArtworkBackdrop(
         sourceMode = sourceMode,
@@ -1058,7 +1079,7 @@ fun LibraryScreen(
                     },
                     bottomContentPadding = if (sourceMode == LibraryViewMode.Saved) 0.dp else NuvioTokens.Space.s4,
                 )
-                if (sourceMode != LibraryViewMode.Saved) {
+                if (librarySourceSwitchSlot(sourceMode) == LibrarySourceSwitchSlot.STANDARD_HEADER) {
                     Spacer(modifier = Modifier.height(4.dp))
                     CompositionLocalProvider(
                         LocalLiquidGlassBackdrop provides if (shouldCaptureLibraryBackdrop) libraryBackdrop else null,
@@ -1089,28 +1110,13 @@ fun LibraryScreen(
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                 }
-                LibrarySourceSwitch(
-                    selectedMode = sourceMode,
-                    showServers = hasServers,
-                    onModeSelected = LibraryDisplaySettingsRepository::setViewMode,
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                )
             }
         }
 
         BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            val windowSize = LocalWindowInfo.current.containerSize
-            val density = LocalDensity.current
-            val windowShortSide = with(density) { minOf(windowSize.width, windowSize.height).toDp() }
-            // This viewport starts below the compact title header. In Saved mode, the source pill
-            // and filters are overlaid here so poster artwork can scroll behind their glass surfaces.
-            val isLandscape = maxWidth > maxHeight
-            val gridColumns = remember(isLandscape, windowShortSide) {
-                libraryGridColumnCount(
-                    isLandscape = isLandscape,
-                    isTablet = windowShortSide >= 600.dp,
-                )
-            }
+            // Use the shared grid policy against the actual content viewport width. This keeps
+            // poster density aligned with the rest of the app on resizable and split-screen layouts.
+            val gridColumns = rememberPosterGridColumnCount(maxWidth)
 
             // Capture only the scrolling list. The pinned controls are a sibling overlay and
             // must never be recorded into the same backdrop they consume.
@@ -1138,7 +1144,7 @@ fun LibraryScreen(
                     0.dp
                 },
                 transparentBackground = sourceMode == LibraryViewMode.Saved && anyLibraryGlassEnabled,
-                listState = listState,
+                listState = scrollStates.forMode(sourceMode),
                 autoHidesNativeTabBar = true,
             ) {
 
@@ -1193,6 +1199,44 @@ fun LibraryScreen(
                     onRetry = { serverShelvesRequest++ },
                 )
             } else {
+                if (sourceMode == LibraryViewMode.Downloaded && downloadedProjection.activeEntries.isNotEmpty()) {
+                    item(key = "library-downloads-active-heading") {
+                        Text(
+                            text = stringResource(Res.string.downloads_section_active),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    item(key = "library-downloads-active-shelf") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            downloadedProjection.activeEntries.forEach { entry ->
+                                ActiveDownloadPosterCard(
+                                    item = entry.activeCard,
+                                    posterPattern = effectivePosterPattern,
+                                    onClick = { effectivePosterClick?.invoke(entry.libraryItem) },
+                                    onTogglePause = { onActiveDownloadTogglePause(entry.activeCard) },
+                                )
+                            }
+                        }
+                    }
+                }
+                if (sourceMode == LibraryViewMode.Downloaded && displayedModeSections.isNotEmpty()) {
+                    item(key = "library-downloads-completed-heading") {
+                        Text(
+                            text = stringResource(Res.string.downloads_section_downloaded),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
                 when {
                     sourceMode == LibraryViewMode.Saved && (!uiState.isLoaded || (uiState.isLoading && uiState.sections.isEmpty())) -> {
                         if (displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
@@ -1234,7 +1278,10 @@ fun LibraryScreen(
                         }
                     }
 
-                    currentModeSections.isEmpty() -> {
+                    sourceMode == LibraryViewMode.Downloaded && displayedModeSections.isEmpty() &&
+                        downloadedProjection.activeEntries.isNotEmpty() -> Unit
+
+                    displayedModeSections.isEmpty() -> {
                         item {
                             HomeEmptyStateCard(
                                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -1286,7 +1333,7 @@ fun LibraryScreen(
             }
         }
     }
-            if (sourceMode == LibraryViewMode.Saved) {
+            if (librarySourceSwitchSlot(sourceMode) == LibrarySourceSwitchSlot.SAVED_PINNED_OVERLAY) {
                 CompositionLocalProvider(
                     LocalLiquidGlassBackdrop provides if (
                         libraryPinnedChromeUsesContentBackdrop(
@@ -1355,6 +1402,19 @@ fun LibraryScreen(
                                 onGenreSelected = { libraryGenre = it },
                                 onYearSelected = { libraryYear = it },
                                 onWatchedFilterSelected = { libraryWatchedFilterName = it.name },
+                                showClearFilters = libraryHasActiveSavedFilters(
+                                    selectedSectionKey = displaySettings.selectedSectionKey,
+                                    selectedType = displaySettings.selectedType,
+                                    selectedGenre = libraryGenre,
+                                    selectedYear = libraryYear,
+                                    watchedFilter = libraryWatchedFilter,
+                                ),
+                                onClearFilters = {
+                                    LibraryDisplaySettingsRepository.clearFilters()
+                                    libraryGenre = null
+                                    libraryYear = null
+                                    libraryWatchedFilterName = LibraryWatchedFilter.ALL.name
+                                },
                                 typeGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
                                 sortGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
                                 modifier = Modifier
@@ -4689,13 +4749,6 @@ private fun libraryCalendarDatePlusDays(date: LibraryCalendarDate, days: Int): L
         }
     }
     return LibraryCalendarDate(year, month, day)
-}
-
-internal fun libraryGridColumnCount(isLandscape: Boolean, isTablet: Boolean): Int = when {
-    isTablet && isLandscape -> 7
-    isTablet -> 5
-    isLandscape -> 6
-    else -> 3
 }
 
 @Composable

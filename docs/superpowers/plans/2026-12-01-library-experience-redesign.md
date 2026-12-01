@@ -284,3 +284,17 @@ Do not trigger aggregate build, APK/AAB, iOS distribution or CI tasks as a subst
 ### Known implementation/verification limit
 
 The installed Context7 source for Compose Multiplatform is not tagged specifically to the repository's `1.13.0-rc01` pin, and the Backdrop documentation does not identify a `2.0.1`-specific API snapshot. The implementation therefore must reuse APIs already present in the branch and verify any new calls against the pinned source/dependency metadata before writing them. The connected repository workflow currently provides GitHub file/tree/commit operations, not a local Gradle runtime; do not claim a test passed unless a supported runner is actually used and returns success.
+
+
+---
+
+## Implementation handoff — 2026-12-01
+
+Implementation is authored on `work/library-experience-redesign` and is ready for final integration review. The feature work is grouped into four substantive implementation commits plus one focused regression-test hardening commit:
+
+- Shared destination selector ownership, independent scroll state, width-aware poster grid and inactive backdrop lifecycle.
+- Responsive Saved filters, a non-destructive Clear action, active/completed Downloaded partition, failed-only series visibility, and unique server shelf keys.
+- Four-mode Liquid Glass Studio preview extracted to its own file, with deterministic local Downloaded and Servers fixtures and mode-aware surface selection.
+- Regression coverage for Saved control composition, clear semantics, per-mode scroll retention, download projection and metadata hydration, server keys, preview surface selection, and inactive capture.
+
+**Verification status:** tests and builds have not yet been executed. The repository connector does not provide a local Gradle runtime. The completed integration update is intended to trigger the repository's configured Android and iOS CI workflows once; test/build status must be taken from those workflow results, not inferred from the source diff.
