@@ -525,7 +525,7 @@ object VoiceSearchCoordinator {
                 }
                 if (!isCurrent(sessionId)) return@launch
                 val match = withContext(Dispatchers.Default) {
-                    LocalTitleMatcher.match(
+                    LocalTitleMatcher.matchCancellable(
                         spokenTitles = transcripts,
                         transcriptConfidenceScores = transcriptConfidenceScores,
                         candidates = candidates,

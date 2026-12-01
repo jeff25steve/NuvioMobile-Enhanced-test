@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
+import kotlinx.coroutines.test.runTest
 
 class LocalTitleMatcherTest {
     private fun candidate(
@@ -105,6 +106,29 @@ class LocalTitleMatcherTest {
         assertIs<LocalTitleMatch.Found>(result)
         assertEquals("1", result.candidate.id)
         assertEquals(1_000, result.score)
+    }
+
+    @Test
+    fun cancellableMatcherReturnsTheSameBestResultAsTheSynchronousPath() = runTest {
+        val candidates = listOf(
+            candidate("weak", "movie", "The Matrix Reloaded"),
+            candidate("exact", "movie", "The Matrix"),
+        )
+        val expected = LocalTitleMatcher.match(
+            spokenTitles = listOf("The Matrix"),
+            candidates = candidates,
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        val actual = LocalTitleMatcher.matchCancellable(
+            spokenTitles = listOf("The Matrix"),
+            candidates = candidates,
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertEquals(expected, actual)
     }
 
     @Test

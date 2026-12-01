@@ -1,5 +1,7 @@
 package com.nuvio.app.features.voice
 
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlin.math.abs
 
 internal data class LocalTitleCandidate(
@@ -187,7 +189,46 @@ internal object LocalTitleMatcher {
         includeMovies: Boolean,
         includeTvShows: Boolean,
         transcriptConfidenceScores: List<Float?> = emptyList(),
+    ): LocalTitleMatch = matchInternal(
+        spokenTitles = spokenTitles,
+        candidates = candidates,
+        includeMovies = includeMovies,
+        includeTvShows = includeTvShows,
+        transcriptConfidenceScores = transcriptConfidenceScores,
+        checkCancellation = {},
+    )
+
+    /**
+     * Cancellable variant for the live search path. A profile switch or user cancellation should
+     * not leave a large local catalogue scan consuming a Default dispatcher thread.
+     */
+    suspend fun matchCancellable(
+        spokenTitles: List<String>,
+        candidates: List<LocalTitleCandidate>,
+        includeMovies: Boolean,
+        includeTvShows: Boolean,
+        transcriptConfidenceScores: List<Float?> = emptyList(),
     ): LocalTitleMatch {
+        val context = currentCoroutineContext()
+        return matchInternal(
+            spokenTitles = spokenTitles,
+            candidates = candidates,
+            includeMovies = includeMovies,
+            includeTvShows = includeTvShows,
+            transcriptConfidenceScores = transcriptConfidenceScores,
+            checkCancellation = { context.ensureActive() },
+        )
+    }
+
+    private fun matchInternal(
+        spokenTitles: List<String>,
+        candidates: List<LocalTitleCandidate>,
+        includeMovies: Boolean,
+        includeTvShows: Boolean,
+        transcriptConfidenceScores: List<Float?>,
+        checkCancellation: () -> Unit,
+    ): LocalTitleMatch {
+        checkCancellation()
         val queries = spokenTitles.mapIndexed { index, spokenTitle ->
             val normalized = normalizeForSearch(spokenTitle)
             val confidence = transcriptConfidenceScores.getOrNull(index)
@@ -205,6 +246,7 @@ internal object LocalTitleMatcher {
 
         val evidence = candidates.asSequence()
             .filter { candidate ->
+                checkCancellation()
                 when (candidate.normalizedMediaType) {
                     "movie" -> includeMovies
                     "series" -> includeTvShows
@@ -216,6 +258,7 @@ internal object LocalTitleMatcher {
                 var bestTitleScore = Int.MIN_VALUE
                 var bestConfidence: Float? = null
                 candidate.normalizedSearchTitleVariants.forEachIndexed { variantIndex, normalized ->
+                    checkCancellation()
                     val titleWords = candidate.normalizedSearchTitleVariantWords[variantIndex]
                     queries.forEach { query ->
                         val titleScore = scorePreparedTitle(
