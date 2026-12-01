@@ -53,7 +53,7 @@
 - **Modify** `composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryScreen.kt`: mode-specific Downloaded projection and active/completed ordering.
 - **Modify** `composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryDownloadedContent.kt`: projection of unfinished/attention entries versus completed offline sections; failed-series visibility.
 - **Create** `composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryDownloadedContentTest.kt`: download projection and mixed-state tests.
-- **Create** `composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibrarySavedContentTest.kt`: restored filter-row presence and clear-action tests.
+- **Create** `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/library/LibrarySavedContentTest.kt`: restored filter-row presence and clear-action tests.
 - **Extend** `composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryDisplaySettingsTest.kt`: verify clear semantics preserve layout/sort.
 - **Modify** `composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryServerContent.kt`: collision-resistant shelf keys.
 - **Extend** `composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryServerContentTest.kt`: duplicate display-name identity test.
@@ -140,7 +140,7 @@
 
 - [ ] **Step 1: Add failing Saved-filter composition tests.**
 
-  Create `LibrarySavedContentTest.librarySavedControlsRenderExpectedFilterRows`. Host the real `LibrarySavedControls` with representative vertical projection data and assert the List, Type, Sort, Genre, Year and Watched controls are exposed when their corresponding values are present. Add a horizontal-layout case asserting its supported leading controls remain available. Use localized strings or stable test tags; do not add visible debug labels.
+  Create `LibrarySavedContentTest.librarySavedControlsRenderExpectedFilterRows` in `androidHostTest`. Host the real `LibrarySavedControls` with representative vertical projection data and assert the List, Type, Sort, Genre, Year and Watched controls are exposed when their corresponding values are present. Add a horizontal-layout case asserting its supported leading controls remain available. Use localized strings or stable test tags; do not add visible debug labels.
 
 - [ ] **Step 2: Restore the responsive filter composition.**
 
