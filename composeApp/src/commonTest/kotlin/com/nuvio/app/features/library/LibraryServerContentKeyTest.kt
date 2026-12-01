@@ -27,5 +27,9 @@ class LibraryServerContentKeyTest {
             libraryServerShelfKey(ref("server-one"), "catalog:movies"),
             libraryServerShelfKey(ref("server-two"), "catalog:movies"),
         )
+        assertNotEquals(
+            libraryServerShelfKey(ref("server-one"), "error"),
+            libraryServerShelfKey(ref("server-two"), "error"),
+        )
     }
 }

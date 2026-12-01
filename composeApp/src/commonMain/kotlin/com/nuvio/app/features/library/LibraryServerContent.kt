@@ -82,7 +82,7 @@ internal fun LazyListScope.serverLibraryContent(
                     )
                 }
             } else if (shelf.failure != null) {
-                item(key = "server-shelf-error:${shelf.ref.connection.id}:${shelf.ref.library.id}") {
+                item(key = libraryServerShelfKey(shelf.ref, "error")) {
                     HomeEmptyStateCard(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         title = stringResource(Res.string.library_server_load_failed, shelf.ref.title),
