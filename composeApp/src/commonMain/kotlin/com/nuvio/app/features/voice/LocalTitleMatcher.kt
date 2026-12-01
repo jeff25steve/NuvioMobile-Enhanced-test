@@ -26,6 +26,9 @@ internal data class LocalTitleCandidate(
         .filter(String::isNotBlank)
         .distinct()
         .toList()
+    /** Token boundaries are immutable for this candidate; compute them once at index build. */
+    val normalizedSearchTitleVariantWords: List<List<String>> =
+        normalizedSearchTitleVariants.map(LocalTitleMatcher::orderedWords)
     val identity: String
         get() = "$normalizedMediaType:${preferredMetaProviderKey ?: "local"}:$id"
 }
@@ -138,6 +141,29 @@ internal sealed interface LocalTitleMatch {
 internal object LocalTitleMatcher {
     private val punctuationRegex = Regex("[^\\p{L}\\p{N}\\p{M}]+")
     private val whitespaceRegex = Regex("\\s+")
+
+    private data class PreparedQuery(
+        val normalized: String,
+        val words: List<String>,
+        val confidence: Float?,
+        val spokenYear: Int?,
+        val yearlessTitle: String?,
+        val yearlessWords: List<String>,
+    )
+
+    private fun prepareQuery(normalized: String, confidence: Float?): PreparedQuery {
+        val words = orderedWords(normalized)
+        val spokenYear = trailingVoiceSearchYear(normalized)
+        val yearlessTitle = spokenYear?.let { normalized.substringBeforeLast(' ').trim() }
+        return PreparedQuery(
+            normalized = normalized,
+            words = words,
+            confidence = confidence,
+            spokenYear = spokenYear,
+            yearlessTitle = yearlessTitle,
+            yearlessWords = yearlessTitle?.let(::orderedWords).orEmpty(),
+        )
+    }
     fun match(
         spokenTitle: String,
         candidates: List<LocalTitleCandidate>,
@@ -162,14 +188,17 @@ internal object LocalTitleMatcher {
         includeTvShows: Boolean,
         transcriptConfidenceScores: List<Float?> = emptyList(),
     ): LocalTitleMatch {
-        val queryEntries = spokenTitles.mapIndexed { index, spokenTitle ->
-            normalizeForSearch(spokenTitle) to transcriptConfidenceScores.getOrNull(index)
-                ?.takeIf { confidence -> confidence in 0f..1f }
-        }.filter { (query, _) -> query.length >= 3 }
-            .distinctBy { (query, _) -> query }
+        val queries = spokenTitles.mapIndexed { index, spokenTitle ->
+            val normalized = normalizeForSearch(spokenTitle)
+            val confidence = transcriptConfidenceScores.getOrNull(index)
+                ?.takeIf { it in 0f..1f }
+            normalized to confidence
+        }.asSequence()
+            .filter { (normalized, _) -> normalized.length >= 3 }
+            .distinctBy { it.first }
             .take(5)
-        val queries = queryEntries.map { it.first }
-        val queryConfidences = queryEntries.map { it.second }
+            .map { (normalized, confidence) -> prepareQuery(normalized, confidence) }
+            .toList()
         if (queries.isEmpty() || (!includeMovies && !includeTvShows)) {
             return LocalTitleMatch.NoMatch
         }
@@ -186,22 +215,22 @@ internal object LocalTitleMatcher {
             .mapNotNull { candidate ->
                 var bestTitleScore = Int.MIN_VALUE
                 var bestConfidence: Float? = null
-                candidate.normalizedSearchTitleVariants.forEach { normalized ->
-                    queries.indices.forEach { index ->
-                        val query = queries[index]
-                        val titleScore = scoreNormalizedTitle(
-                            normalizedQuery = query,
+                candidate.normalizedSearchTitleVariants.forEachIndexed { variantIndex, normalized ->
+                    val titleWords = candidate.normalizedSearchTitleVariantWords[variantIndex]
+                    queries.forEach { query ->
+                        val titleScore = scorePreparedTitle(
+                            query = query,
                             normalizedCandidateTitle = normalized,
+                            candidateWords = titleWords,
                             releaseYear = candidate.releaseYear,
                         ) ?: Int.MIN_VALUE
-                        val confidence = queryConfidences[index]
                         if (
                             titleScore > bestTitleScore ||
                             (titleScore == bestTitleScore &&
-                                (confidence ?: -1f) > (bestConfidence ?: -1f))
+                                (query.confidence ?: -1f) > (bestConfidence ?: -1f))
                         ) {
                             bestTitleScore = titleScore
-                            bestConfidence = confidence
+                            bestConfidence = query.confidence
                         }
                     }
                 }
@@ -327,8 +356,26 @@ internal object LocalTitleMatcher {
         releaseYear: Int? = null,
     ): Int? {
         if (normalizedQuery.length < 2 || normalizedCandidateTitle.isBlank()) return null
-        val queryWords = orderedWords(normalizedQuery)
-        val titleWords = orderedWords(normalizedCandidateTitle)
+        return scorePreparedTitle(
+            query = prepareQuery(normalizedQuery, transcriptConfidence),
+            normalizedCandidateTitle = normalizedCandidateTitle,
+            candidateWords = orderedWords(normalizedCandidateTitle),
+            allowPrefixSuggestions = allowPrefixSuggestions,
+            releaseYear = releaseYear,
+        )
+    }
+
+    private fun scorePreparedTitle(
+        query: PreparedQuery,
+        normalizedCandidateTitle: String,
+        candidateWords: List<String>,
+        allowPrefixSuggestions: Boolean = false,
+        releaseYear: Int? = null,
+    ): Int? {
+        val normalizedQuery = query.normalized
+        if (normalizedQuery.length < 2 || normalizedCandidateTitle.isBlank()) return null
+        val queryWords = query.words
+        val titleWords = candidateWords
         val prefixSuggestionScore = if (
             allowPrefixSuggestions &&
             queryWords.isNotEmpty() &&
@@ -344,10 +391,9 @@ internal object LocalTitleMatcher {
         // A spoken trailing year is disambiguation evidence only when the catalogue confirms it.
         // It can rescue a strong title match where the year isn't part of the canonical title,
         // but never strips a numeric title token without independent title evidence.
-        val spokenYear = trailingVoiceSearchYear(normalizedQuery)
-        val yearlessScore = if (spokenYear != null && releaseYear == spokenYear) {
-            val titleQuery = normalizedQuery.substringBeforeLast(' ').trim()
-            val titleWordsWithoutYear = orderedWords(titleQuery)
+        val yearlessScore = if (query.spokenYear != null && releaseYear == query.spokenYear) {
+            val titleQuery = query.yearlessTitle.orEmpty()
+            val titleWordsWithoutYear = query.yearlessWords
             if (titleQuery.length >= 3 && titleWordsWithoutYear.isNotEmpty()) {
                 maxOf(
                     score(titleQuery, titleWordsWithoutYear, normalizedCandidateTitle, titleWords)
@@ -364,7 +410,7 @@ internal object LocalTitleMatcher {
         val baseScore = maxOf(fullTitleScore, yearBoostedScore)
             .takeIf { it != Int.MIN_VALUE }
             ?: return null
-        return applyTranscriptConfidence(baseScore, transcriptConfidence)
+        return applyTranscriptConfidence(baseScore, query.confidence)
     }
 
     internal fun trailingVoiceSearchYear(normalizedQuery: String): Int? {
@@ -444,7 +490,7 @@ internal object LocalTitleMatcher {
         return (similarity * 1_000).toInt()
     }
 
-    private fun orderedWords(normalizedValue: String): List<String> =
+    internal fun orderedWords(normalizedValue: String): List<String> =
         if (normalizedValue.isBlank()) emptyList() else normalizedValue.split(' ')
 
     /**

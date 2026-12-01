@@ -201,6 +201,10 @@ class LocalTitleMatcherTest {
         assertEquals("matrix", candidate.normalizedSearchTitleVariants[0])
         assertEquals("matrix reloaded", candidate.normalizedSearchTitleVariants[1])
         assertEquals(3, candidate.normalizedSearchTitleVariants.size)
+        assertEquals(
+            candidate.normalizedSearchTitleVariants.map(LocalTitleMatcher::orderedWords),
+            candidate.normalizedSearchTitleVariantWords,
+        )
         assertTrue(candidate.normalizedSearchTitleVariants.last().length <= 160)
     }
 
