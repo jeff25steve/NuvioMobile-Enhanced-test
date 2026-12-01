@@ -172,7 +172,7 @@ internal object ConnectedVoiceSearchFallback {
             .toList()
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Throwable) {
+    } catch (_: Exception) {
         emptyList()
     }
 
@@ -205,7 +205,7 @@ internal object ConnectedVoiceSearchFallback {
             .toList()
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (_: Throwable) {
+    } catch (_: Exception) {
         emptyList()
     }
 }

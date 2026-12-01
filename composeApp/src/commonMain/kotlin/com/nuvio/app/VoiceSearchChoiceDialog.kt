@@ -3,6 +3,7 @@ package com.nuvio.app
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -33,6 +34,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -59,6 +61,7 @@ import com.nuvio.app.core.ui.LocalNuvioSheetBackdrop
 import com.nuvio.app.core.ui.nuvioSheetSurface
 import com.nuvio.app.features.voice.VoiceSearchCandidate
 import com.nuvio.app.features.voice.formatVoiceSearchImdbRating
+import com.nuvio.app.features.voice.normalizeVoiceSearchMediaType
 import com.nuvio.app.features.player.PlayerTitleArtwork
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import nuvio.composeapp.generated.resources.Res
@@ -78,10 +81,35 @@ import org.jetbrains.compose.resources.stringResource
 import org.jetbrains.compose.resources.painterResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
-private enum class VoiceSearchChoiceFilter {
+internal enum class VoiceSearchChoiceFilter {
     All,
     Movies,
     TvShows,
+}
+
+internal data class VoiceSearchChoiceCounts(
+    val all: Int,
+    val movies: Int,
+    val tvShows: Int,
+)
+
+internal fun voiceSearchChoiceCounts(
+    choices: List<VoiceSearchCandidate>,
+): VoiceSearchChoiceCounts = VoiceSearchChoiceCounts(
+    all = choices.size,
+    movies = choices.count { normalizeVoiceSearchMediaType(it.mediaType) == "movie" },
+    tvShows = choices.count { normalizeVoiceSearchMediaType(it.mediaType) == "series" },
+)
+
+internal fun filterVoiceSearchChoices(
+    choices: List<VoiceSearchCandidate>,
+    filter: VoiceSearchChoiceFilter,
+): List<VoiceSearchCandidate> = when (filter) {
+    VoiceSearchChoiceFilter.All -> choices
+    VoiceSearchChoiceFilter.Movies ->
+        choices.filter { normalizeVoiceSearchMediaType(it.mediaType) == "movie" }
+    VoiceSearchChoiceFilter.TvShows ->
+        choices.filter { normalizeVoiceSearchMediaType(it.mediaType) == "series" }
 }
 
 internal enum class VoiceSearchArtworkLoadState {
@@ -110,7 +138,7 @@ internal fun voiceSearchArtworkPresentation(
     VoiceSearchArtworkLoadState.Loaded ->
         VoiceSearchArtworkPresentation(showImage = true, showProgress = false, showFallback = false)
     VoiceSearchArtworkLoadState.Failed ->
-        VoiceSearchArtworkPresentation(showImage = true, showProgress = false, showFallback = true)
+        VoiceSearchArtworkPresentation(showImage = false, showProgress = false, showFallback = true)
 }
 
 @Composable
@@ -125,14 +153,9 @@ internal fun VoiceSearchChoiceDialog(
     var filter by remember { mutableStateOf(VoiceSearchChoiceFilter.All) }
     PlayerSettingsRepository.ensureShowPlayerTitleLogoLoaded()
     val showOfficialTitleLogo by PlayerSettingsRepository.showPlayerTitleLogoPreference.collectAsStateWithLifecycle()
+    val choiceCounts = remember(choices) { voiceSearchChoiceCounts(choices) }
     val filteredChoices = remember(choices, filter) {
-        choices.filter { candidate ->
-            when (filter) {
-                VoiceSearchChoiceFilter.All -> true
-                VoiceSearchChoiceFilter.Movies -> candidate.mediaType.equals("movie", ignoreCase = true)
-                VoiceSearchChoiceFilter.TvShows -> candidate.mediaType.equals("series", ignoreCase = true)
-            }
-        }
+        filterVoiceSearchChoices(choices, filter)
     }
     val sheetBackdrop = LocalNuvioSheetBackdrop.current
     DisposableEffect(sheetBackdrop) {
@@ -144,6 +167,9 @@ internal fun VoiceSearchChoiceDialog(
     val backdrop = sheetBackdrop?.backdrop
     val shape = RoundedCornerShape(28.dp)
     val listState = rememberLazyListState()
+    LaunchedEffect(filter) {
+        listState.scrollToItem(0)
+    }
     val surfaceColor = MaterialTheme.colorScheme.surface
     val primary = MaterialTheme.colorScheme.onSurface
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
@@ -209,15 +235,17 @@ internal fun VoiceSearchChoiceDialog(
                     VoiceSearchScopeSegment(
                         text = stringResource(Res.string.voice_search_filter_all),
                         selected = filter == VoiceSearchChoiceFilter.All,
+                        count = choiceCounts.all,
                         selectedColor = accent,
                         primary = primary,
                         secondary = secondary,
-                        modifier = Modifier.weight(0.8f),
+                        modifier = Modifier.weight(1f),
                         onClick = { filter = VoiceSearchChoiceFilter.All },
                     )
                     VoiceSearchScopeSegment(
                         text = stringResource(Res.string.voice_search_filter_movies),
                         selected = filter == VoiceSearchChoiceFilter.Movies,
+                        count = choiceCounts.movies,
                         selectedColor = accent,
                         primary = primary,
                         secondary = secondary,
@@ -227,6 +255,7 @@ internal fun VoiceSearchChoiceDialog(
                     VoiceSearchScopeSegment(
                         text = stringResource(Res.string.voice_search_filter_tv),
                         selected = filter == VoiceSearchChoiceFilter.TvShows,
+                        count = choiceCounts.tvShows,
                         selectedColor = accent,
                         primary = primary,
                         secondary = secondary,
@@ -345,6 +374,7 @@ internal fun VoiceSearchChoiceDialog(
 private fun VoiceSearchScopeSegment(
     text: String,
     selected: Boolean,
+    count: Int,
     selectedColor: Color,
     primary: Color,
     secondary: Color,
@@ -364,14 +394,34 @@ private fun VoiceSearchScopeSegment(
             .padding(horizontal = 8.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(
-            text = text,
-            color = if (selected) primary else secondary,
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = text,
+                modifier = Modifier.weight(1f),
+                color = if (selected) primary else secondary,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = count.toString(),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(
+                        if (selected) selectedColor.copy(alpha = 0.24f)
+                        else primary.copy(alpha = 0.08f),
+                    )
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                color = if (selected) primary else secondary,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
     }
 }
 

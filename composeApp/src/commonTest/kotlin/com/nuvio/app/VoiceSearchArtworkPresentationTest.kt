@@ -49,9 +49,9 @@ class VoiceSearchArtworkPresentationTest {
     }
 
     @Test
-    fun failedArtworkFallsBackToTheMovieOrSeriesIcon() {
+    fun failedArtworkStopsTheRequestAndFallsBackToTheMovieOrSeriesIcon() {
         assertEquals(
-            VoiceSearchArtworkPresentation(showImage = true, showProgress = false, showFallback = true),
+            VoiceSearchArtworkPresentation(showImage = false, showProgress = false, showFallback = true),
             voiceSearchArtworkPresentation(VoiceSearchArtworkLoadState.Failed),
         )
     }

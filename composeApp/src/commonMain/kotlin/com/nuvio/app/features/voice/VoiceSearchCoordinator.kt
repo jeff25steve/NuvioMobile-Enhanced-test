@@ -635,7 +635,7 @@ object VoiceSearchCoordinator {
                 }
             } catch (cancelled: CancellationException) {
                 throw cancelled
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 if (isCurrent(sessionId)) {
                     _uiState.value = VoiceSearchUiState(
                         phase = VoiceSearchPhase.Error,
