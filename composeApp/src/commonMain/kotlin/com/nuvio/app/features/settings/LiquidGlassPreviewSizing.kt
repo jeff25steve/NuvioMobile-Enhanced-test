@@ -3,6 +3,7 @@ package com.nuvio.app.features.settings
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
+import com.nuvio.app.features.library.LibraryViewMode
 
 internal const val LIQUID_GLASS_PLAYER_PREVIEW_DESIGN_WIDTH_DP = 800f
 
@@ -33,3 +34,30 @@ internal fun liquidGlassDetailActionPreviewSelectableSurfaces(
 } else {
     setOf(LiquidGlassSurface.DETAILS)
 }
+
+
+/** Glass targets which are actually present in the selected Library Studio destination. */
+internal fun libraryStudioSelectableSurfaces(
+    mode: LibraryViewMode,
+    calendarVisible: Boolean,
+    cloudCardsVisible: Boolean = true,
+): Set<LiquidGlassSurface> = when (mode) {
+    LibraryViewMode.Saved -> buildSet {
+        add(LiquidGlassSurface.LIBRARY)
+        add(LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER)
+        add(LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER)
+        if (calendarVisible) add(LiquidGlassSurface.LIBRARY_CALENDAR)
+    }
+    LibraryViewMode.Downloaded -> setOf(LiquidGlassSurface.LIBRARY)
+    LibraryViewMode.Cloud -> buildSet {
+        add(LiquidGlassSurface.LIBRARY)
+        add(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS)
+        add(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH)
+        if (cloudCardsVisible) add(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
+    }
+    LibraryViewMode.Servers -> setOf(LiquidGlassSurface.LIBRARY)
+}
+
+internal fun libraryStudioPrimarySurface(mode: LibraryViewMode): LiquidGlassSurface =
+    if (mode == LibraryViewMode.Cloud) LiquidGlassSurface.LIBRARY_CLOUD_FILTERS
+    else LiquidGlassSurface.LIBRARY

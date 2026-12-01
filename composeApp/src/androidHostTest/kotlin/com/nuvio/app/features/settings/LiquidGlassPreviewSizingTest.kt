@@ -4,6 +4,7 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceOverrides
 import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceRecipe
+import com.nuvio.app.features.library.LibraryViewMode
 import com.nuvio.app.core.ui.glass.liquidGlassSurfaceRecipe
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -110,4 +111,38 @@ class LiquidGlassPreviewSizingTest {
             ),
         )
     }
+    @Test
+    fun libraryStudioExposesOnlyVisibleSavedSurfaces() {
+        assertEquals(
+            setOf(LiquidGlassSurface.LIBRARY, LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER, LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER),
+            libraryStudioSelectableSurfaces(LibraryViewMode.Saved, calendarVisible = false),
+        )
+        assertTrue(LiquidGlassSurface.LIBRARY_CALENDAR in libraryStudioSelectableSurfaces(LibraryViewMode.Saved, calendarVisible = true))
+    }
+
+    @Test
+    fun downloadedAndServersExposeOnlyTheNavigationMaterial() {
+        val expected = setOf(LiquidGlassSurface.LIBRARY)
+        assertEquals(expected, libraryStudioSelectableSurfaces(LibraryViewMode.Downloaded, calendarVisible = false))
+        assertEquals(expected, libraryStudioSelectableSurfaces(LibraryViewMode.Servers, calendarVisible = false))
+    }
+
+    @Test
+    fun cloudCardSurfaceIsSelectableOnlyWhenCloudResultsAreVisible() {
+        val withCards = libraryStudioSelectableSurfaces(LibraryViewMode.Cloud, calendarVisible = false, cloudCardsVisible = true)
+        val withoutCards = libraryStudioSelectableSurfaces(LibraryViewMode.Cloud, calendarVisible = false, cloudCardsVisible = false)
+        assertTrue(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS in withCards)
+        assertTrue(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH in withCards)
+        assertTrue(LiquidGlassSurface.LIBRARY_CLOUD_CARDS in withCards)
+        assertEquals(withCards - LiquidGlassSurface.LIBRARY_CLOUD_CARDS, withoutCards)
+    }
+
+    @Test
+    fun primaryStudioSurfaceMatchesEachDestination() {
+        assertEquals(LiquidGlassSurface.LIBRARY, libraryStudioPrimarySurface(LibraryViewMode.Saved))
+        assertEquals(LiquidGlassSurface.LIBRARY, libraryStudioPrimarySurface(LibraryViewMode.Downloaded))
+        assertEquals(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS, libraryStudioPrimarySurface(LibraryViewMode.Cloud))
+        assertEquals(LiquidGlassSurface.LIBRARY, libraryStudioPrimarySurface(LibraryViewMode.Servers))
+    }
 }
+
