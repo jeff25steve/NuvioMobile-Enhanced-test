@@ -204,19 +204,11 @@ internal fun LibrarySavedControls(
             )
         }
 
-        if (showClearFilters) {
-            FacetSlot(fillWidth) {
-                TextButton(onClick = onClearFilters) {
-                    Text(stringResource(Res.string.action_clear))
-                }
-            }
-        }
     }
 
     val chipCount = (if (sourceMode.isRemoteTrackingSource) 1 else 0) + 2 +
         (if (verticalProjection.availableGenres.isNotEmpty()) 1 else 0) +
-        (if (verticalProjection.availableYears.isNotEmpty()) 1 else 0) +
-        (if (showClearFilters) 1 else 0) + 1
+        (if (verticalProjection.availableYears.isNotEmpty()) 1 else 0) + 1
 
     BoxWithConstraints(modifier = modifier) {
         val available = minOf(maxWidth, CompactFilterRowMaxWidth)
@@ -239,6 +231,16 @@ internal fun LibrarySavedControls(
             if (layoutMode == LibraryLayoutMode.VERTICAL && !singleRow) {
                 LibraryFilterRow {
                     facetChips(true)
+                }
+            }
+            if (showClearFilters) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    TextButton(onClick = onClearFilters) {
+                        Text(stringResource(Res.string.action_clear))
+                    }
                 }
             }
         }
