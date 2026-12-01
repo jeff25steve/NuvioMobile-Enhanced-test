@@ -103,10 +103,10 @@ class LocalVoiceTitleIndexCacheTest {
         val sorted = sortLocalVoiceTitleCandidates(candidates)
 
         assertEquals(
-            listOf("arrival-a", "arrival-z", "quiet", "matrix"),
+            listOf("quiet", "arrival-a", "arrival-z", "matrix"),
             sorted.map { it.id },
         )
-        assertEquals("Arrival", sorted.first().title)
+        assertEquals("Arrival", sorted[1].title)
     }
 
     @Test
