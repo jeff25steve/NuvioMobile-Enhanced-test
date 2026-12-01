@@ -93,9 +93,9 @@ These are assets to build on. Do not replace these flows with static mock screen
 
 ### 5.2 Confirmed navigation composition defect
 
-The current `LibraryScreen.kt` renders a source selector in the non-Saved branch and then renders another source selector unconditionally. Saved also has a separately pinned selector in its scrolling viewport. This means selector ownership and placement are split across multiple composition paths; the non-Saved branch can visibly render duplicate destination selectors.
+The current `LibraryScreen.kt` has three source-selector render sites across two shell areas: one inside the `sourceMode != Saved` header branch, one unconditionally in the shared header, and one in the Saved pinned overlay. Consequently, Downloaded/Cloud/Servers have two header call paths, while Saved has a shared-header call plus its pinned-overlay call. The exact visual overlap depends on the surrounding measurement and viewport layering, but the code has more than one owner for every destination.
 
-The redesign must give the destination selector one unambiguous owner and one visible location. The implementation plan must account for the Saved pinned-chrome arrangement so it is not accidentally left with a second selector.
+The redesign assigns exactly one visible owner per mode: Saved uses the pinned overlay; Downloaded, Cloud and Servers use the standard header slot. The implementation must preserve the Saved top-inset reservation and the Cloud sticky toolbar while removing the other selector call paths.
 
 ### 5.3 Scroll and pinned chrome are coupled
 
@@ -114,6 +114,12 @@ Cloud currently uses a dedicated dark/custom-art background and a sticky toolbar
 The current Library Studio preview can select Saved, Downloaded and Cloud, but the source switch is constructed with `showServers = false`. Its representative content and glass controls are mainly designed around Saved and Cloud. Downloaded and Servers therefore do not have equally representative production-like previews.
 
 The redesigned preview must expose all four destinations and demonstrate the correct content hierarchy for each. The preview should not claim parity simply because the same selector is visible.
+
+### 5.6 Saved filter controls are not currently composed
+
+The current `LibrarySavedControls` implementation in `LibrarySavedContent.kt` creates the `facetChips` and `leadingChips` composable lambdas, but the function returns without invoking either lambda. The `LibraryFilterRow` helper is also defined but has no call site in the current file. The 17 November 2026 version of this file (`39c7d61f153ec1a1a144320d5ee6eb06c613e28f`) contains the missing responsive composition: it chooses one row when the available width permits, otherwise keeps leading filters in a horizontal row and places facets in a second row.
+
+This is a confirmed presentation regression in the current branch snapshot. The implementation must restore the responsive composition using the existing helpers and current Nuvio spacing/width rules, then add UI-level regression coverage that proves the active filter controls are present. Do not copy the historical file wholesale; reconcile the intended layout with current signatures, glass-preview parameters and the new clear-filter action.
 
 ## 6. Experience architecture
 
