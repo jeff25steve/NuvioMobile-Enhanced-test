@@ -296,13 +296,15 @@ internal object LocalTitleMatcher {
         }.sortedByDescending { it.second }
 
         val best = scored.firstOrNull() ?: return LocalTitleMatch.NoMatch
+        // Reject weak evidence before considering ambiguity. Otherwise two equally weak
+        // candidates can open a chooser even though neither reaches the acceptance threshold.
+        if (best.second < 820) return LocalTitleMatch.NoMatch
         val nearMatches = scored.takeWhile { best.second - it.second < 35 }
         if (nearMatches.size > 1) {
             return LocalTitleMatch.Ambiguous(
                 nearMatches.map { (candidate, score) -> ScoredLocalTitleCandidate(candidate, score) },
             )
         }
-        if (best.second < 820) return LocalTitleMatch.NoMatch
         return LocalTitleMatch.Found(best.first, best.second)
     }
 

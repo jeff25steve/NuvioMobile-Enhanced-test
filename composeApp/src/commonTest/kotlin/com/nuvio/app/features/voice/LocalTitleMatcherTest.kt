@@ -557,6 +557,22 @@ class LocalTitleMatcherTest {
 
 
 
+    @Test
+    fun similarlyRankedWeakMatchesDoNotOpenAChooser() {
+        val result = LocalTitleMatcher.match(
+            spokenTitles = listOf("King"),
+            transcriptConfidenceScores = listOf(0f),
+            candidates = listOf(
+                candidate("king-of", "movie", "King of"),
+                candidate("king-in", "movie", "King in"),
+            ),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertEquals(LocalTitleMatch.NoMatch, result)
+    }
+
     private data class EvaluationCase(
         val id: String,
         val title: String,
