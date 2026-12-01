@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Movie
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -168,6 +169,17 @@ internal fun VoiceSearchChoiceDialog(
     val filteredChoices = remember(choices, filter) {
         filterVoiceSearchChoices(choices, filter)
     }
+    val contentState = remember(
+        filteredChoices.size,
+        isSearchingLocalCatalogue,
+        isSearchingConnectedSources,
+    ) {
+        voiceSearchChoiceContentState(
+            visibleChoiceCount = filteredChoices.size,
+            isSearchingLocalCatalogue = isSearchingLocalCatalogue,
+            isSearchingConnectedSources = isSearchingConnectedSources,
+        )
+    }
     val gridState = rememberLazyGridState()
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
@@ -195,50 +207,88 @@ internal fun VoiceSearchChoiceDialog(
                 .align(Alignment.CenterHorizontally)
                 .padding(horizontal = 18.dp, vertical = 8.dp),
         ) {
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(bottom = 14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         text = stringResource(Res.string.voice_search_choose_title),
+                        modifier = Modifier.weight(1f),
                         color = primary,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    if (transcript.isNotBlank()) {
+                    Text(
+                        text = filteredChoices.size.toString(),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(accent.copy(alpha = 0.14f))
+                            .border(
+                                BorderStroke(1.dp, accent.copy(alpha = 0.16f)),
+                                RoundedCornerShape(12.dp),
+                            )
+                            .padding(horizontal = 13.dp, vertical = 8.dp),
+                        color = primary,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+                if (transcript.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f))
+                            .border(
+                                BorderStroke(1.dp, primary.copy(alpha = 0.055f)),
+                                RoundedCornerShape(15.dp),
+                            )
+                            .padding(horizontal = 12.dp, vertical = 11.dp),
+                        horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(accent.copy(alpha = 0.13f)),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Search,
+                                contentDescription = null,
+                                tint = accent,
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
                         Text(
                             text = stringResource(Res.string.voice_search_results_subtitle, transcript),
-                            color = secondary,
-                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.weight(1f),
+                            color = primary,
+                            style = MaterialTheme.typography.bodyLarge,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
-                Text(
-                    text = choiceCounts.all.toString(),
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(accent.copy(alpha = 0.16f))
-                        .padding(horizontal = 12.dp, vertical = 7.dp),
-                    color = primary,
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                )
             }
 
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(bottom = 10.dp)
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f))
+                    .padding(bottom = 12.dp)
+                    .clip(RoundedCornerShape(15.dp))
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.20f))
+                    .border(
+                        BorderStroke(1.dp, primary.copy(alpha = 0.045f)),
+                        RoundedCornerShape(15.dp),
+                    )
                     .selectableGroup()
                     .padding(4.dp),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -280,10 +330,13 @@ internal fun VoiceSearchChoiceDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 2.dp, bottom = 10.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f))
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.18f))
+                        .border(
+                            BorderStroke(1.dp, primary.copy(alpha = 0.05f)),
+                            RoundedCornerShape(13.dp),
+                        )
+                        .padding(horizontal = 13.dp, vertical = 10.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
@@ -308,8 +361,8 @@ internal fun VoiceSearchChoiceDialog(
 
             HorizontalDivider(color = primary.copy(alpha = 0.10f))
 
-            when {
-                filteredChoices.isNotEmpty() -> {
+            when (contentState) {
+                VoiceSearchChoiceContentState.Results -> {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 360.dp),
                         modifier = Modifier
@@ -345,7 +398,7 @@ internal fun VoiceSearchChoiceDialog(
                         }
                     }
                 }
-                isSearchingLocalCatalogue || isSearchingConnectedSources -> {
+                VoiceSearchChoiceContentState.InitialLoading -> {
                     LazyVerticalGrid(
                         columns = GridCells.Adaptive(minSize = 360.dp),
                         modifier = Modifier
@@ -364,18 +417,40 @@ internal fun VoiceSearchChoiceDialog(
                         }
                     }
                 }
-                else -> {
+                VoiceSearchChoiceContentState.Empty -> {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .weight(1f),
+                            .weight(1f)
+                            .padding(horizontal = 24.dp),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = stringResource(Res.string.voice_search_no_filtered_results),
-                            color = secondary,
-                            style = MaterialTheme.typography.bodyMedium,
-                        )
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(13.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(62.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Search,
+                                    contentDescription = null,
+                                    tint = secondary,
+                                    modifier = Modifier.size(27.dp),
+                                )
+                            }
+                            Text(
+                                text = stringResource(Res.string.voice_search_no_filtered_results),
+                                color = primary,
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.Medium,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            )
+                        }
                     }
                 }
             }
@@ -416,15 +491,22 @@ private fun VoiceSearchScopeSegment(
 ) {
     Box(
         modifier = modifier
-            .heightIn(min = 46.dp)
-            .clip(RoundedCornerShape(13.dp))
-            .background(if (selected) selectedColor.copy(alpha = 0.20f) else Color.Transparent)
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (selected) selectedColor.copy(alpha = 0.15f) else Color.Transparent)
+            .border(
+                BorderStroke(
+                    1.dp,
+                    if (selected) selectedColor.copy(alpha = 0.16f) else Color.Transparent,
+                ),
+                RoundedCornerShape(11.dp),
+            )
             .selectable(
                 selected = selected,
                 role = Role.RadioButton,
                 onClick = onClick,
             )
-            .padding(horizontal = 9.dp, vertical = 9.dp),
+            .padding(horizontal = 10.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center,
     ) {
         Row(
@@ -505,12 +587,12 @@ private fun VoiceSearchChoiceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 166.dp)
-            .clip(RoundedCornerShape(21.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
+            .heightIn(min = 180.dp)
+            .clip(RoundedCornerShape(19.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.19f))
             .border(
-                BorderStroke(1.dp, primary.copy(alpha = 0.07f)),
-                RoundedCornerShape(21.dp),
+                BorderStroke(1.dp, primary.copy(alpha = 0.075f)),
+                RoundedCornerShape(19.dp),
             )
             .clickable(role = Role.Button, onClick = onClick)
             .padding(10.dp)
@@ -520,8 +602,8 @@ private fun VoiceSearchChoiceRow(
     ) {
         Box(
             modifier = Modifier
-                .size(width = 112.dp, height = 146.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .size(width = 112.dp, height = 160.dp)
+                .clip(RoundedCornerShape(13.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
@@ -573,11 +655,11 @@ private fun VoiceSearchChoiceRow(
                 logoUrl = candidate.logoUrl,
                 showLogo = showOfficialTitleLogo &&
                     artworkState != VoiceSearchArtworkLoadState.Loading,
-                textStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                 textColor = primary,
                 maxLines = 2,
-                maxLogoHeight = 46.dp,
-                maxLogoWidth = 260.dp,
+                maxLogoHeight = 48.dp,
+                maxLogoWidth = 280.dp,
                 darkLogoTint = primary,
                 lightLogoTint = primary,
                 modifier = Modifier.fillMaxWidth(),
@@ -643,12 +725,12 @@ private fun VoiceSearchChoiceSkeletonRow() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 166.dp)
-            .clip(RoundedCornerShape(21.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.16f))
+            .heightIn(min = 180.dp)
+            .clip(RoundedCornerShape(19.dp))
+            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.15f))
             .border(
-                BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)),
-                RoundedCornerShape(21.dp),
+                BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f)),
+                RoundedCornerShape(19.dp),
             )
             .padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -656,8 +738,8 @@ private fun VoiceSearchChoiceSkeletonRow() {
     ) {
         Box(
             modifier = Modifier
-                .size(width = 112.dp, height = 146.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .size(width = 112.dp, height = 160.dp)
+                .clip(RoundedCornerShape(13.dp))
                 .background(placeholder),
         )
         Column(

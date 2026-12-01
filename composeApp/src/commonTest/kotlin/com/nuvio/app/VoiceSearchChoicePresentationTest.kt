@@ -1,0 +1,54 @@
+package com.nuvio.app
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class VoiceSearchChoicePresentationTest {
+    @Test
+    fun visibleResultsRemainVisibleWhileConnectedSourcesContinueSearching() {
+        assertEquals(
+            VoiceSearchChoiceContentState.Results,
+            voiceSearchChoiceContentState(
+                visibleChoiceCount = 3,
+                isSearchingLocalCatalogue = false,
+                isSearchingConnectedSources = true,
+            ),
+        )
+    }
+
+    @Test
+    fun localSearchWithoutResultsShowsInitialLoading() {
+        assertEquals(
+            VoiceSearchChoiceContentState.InitialLoading,
+            voiceSearchChoiceContentState(
+                visibleChoiceCount = 0,
+                isSearchingLocalCatalogue = true,
+                isSearchingConnectedSources = false,
+            ),
+        )
+    }
+
+    @Test
+    fun connectedSearchWithoutResultsShowsInitialLoading() {
+        assertEquals(
+            VoiceSearchChoiceContentState.InitialLoading,
+            voiceSearchChoiceContentState(
+                visibleChoiceCount = 0,
+                isSearchingLocalCatalogue = false,
+                isSearchingConnectedSources = true,
+            ),
+        )
+    }
+
+    @Test
+    fun completedSearchWithoutResultsShowsTheEmptyState() {
+        assertEquals(
+            VoiceSearchChoiceContentState.Empty,
+            voiceSearchChoiceContentState(
+                visibleChoiceCount = 0,
+                isSearchingLocalCatalogue = false,
+                isSearchingConnectedSources = false,
+            ),
+        )
+    }
+}

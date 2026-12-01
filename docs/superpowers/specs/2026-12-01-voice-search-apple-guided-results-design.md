@@ -1,0 +1,38 @@
+# Apple-Guided Voice Search Results Surface
+
+**Date:** 2026-12-01
+
+## Intent
+
+Make the voice-search chooser feel like a deliberate, native-quality media discovery surface. Improve visual hierarchy and scanning without changing search behaviour or making Nuvio look like a literal copy of another product.
+
+## Apple guidance applied
+
+- **Search fields:** Start with a broad scope, make category filters clear, prioritise results, and keep the query context visible.
+  - https://developer.apple.com/design/human-interface-guidelines/search-fields/
+- **Accessibility:** Use familiar controls, maintain perceivable contrast, and make the interface understandable through assistive technologies rather than colour alone.
+  - https://developer.apple.com/design/human-interface-guidelines/accessibility/
+- **Layout:** Order content by importance, align related information, and use restrained grouping and progressive disclosure.
+  - https://developer.apple.com/design/human-interface-guidelines/layout/
+- **2026 search guidance:** Distinguish the user's query from suggestions, keep results central, and use an intentional empty state that does not leave a blank screen.
+  - https://developer.apple.com/videos/play/wwdc2026/292/
+
+## Design decisions
+
+- Keep the recognised phrase visible in a distinct query-context surface above the results.
+- Show the count for the active filter, while each scope control retains its own count.
+- Keep All as the default broad scope; preserve Movies and TV as accessible radio-style scope controls.
+- Give the poster and title the strongest visual weight. Increase portrait artwork and title hierarchy while keeping release year, media type, and only valid IMDb ratings secondary.
+- Use a dedicated search-icon empty state and retain the translated no-results message.
+- Keep loading status visually distinct from the result cards. Initial skeletons and streamed continuation skeletons retain the same adaptive grid geometry.
+- Avoid decorative motion that could distract or conflict with reduced-motion preferences; use the existing sheet and platform transitions.
+- Keep the existing Nuvio modal-sheet bridge, including its iOS native sheet behavior.
+
+## Preserved behaviour
+
+- No changes to speech recognition, transcript matching, candidate ranking, metadata lookup, provider lookup, or result selection.
+- No provider/source names in the presentation.
+- Preserve stable candidate identity keys and content types.
+- Preserve poster-first loading, artwork fallback ordering, and the official title-logo preference.
+- Preserve incremental connected-source results and filter scroll reset.
+- No new dependencies or platform-specific code in commonMain.
