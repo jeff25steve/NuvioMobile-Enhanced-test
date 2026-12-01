@@ -105,7 +105,7 @@ final class VoiceSearchLifecycleTests: XCTestCase {
             of: Int.self,
             bufferingPolicy: .bufferingOldest(1)
         )
-        var iterator = stream.makeAsyncIterator()
+        let iterator = stream.makeAsyncIterator()
 
         XCTAssertFalse(voiceSearchAudioInputWasDropped(continuation.yield(1)))
         XCTAssertTrue(voiceSearchAudioInputWasDropped(continuation.yield(2)))

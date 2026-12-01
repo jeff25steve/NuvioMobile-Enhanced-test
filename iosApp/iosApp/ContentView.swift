@@ -613,6 +613,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
                 self?.receiveAudioLevel(level, requestID: requestID)
             }
         }
+        installEngineConfigurationObserver(for: requestID, engine: audioEngine)
         audioEngine.prepare()
         try audioEngine.start()
         // The native lifecycle gate moves into Listening only after audio capture succeeds.
