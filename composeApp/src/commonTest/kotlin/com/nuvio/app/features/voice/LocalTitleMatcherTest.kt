@@ -289,6 +289,24 @@ class LocalTitleMatcherTest {
     }
 
     @Test
+    fun fuzzyMatcherAcceptsOneAdjacentTranspositionAsOneEdit() {
+        assertEquals(900, LocalTitleMatcher.scoreTitle("teh matrix", "the matrix"))
+        assertIs<LocalTitleMatch.Found>(
+            LocalTitleMatcher.match(
+                spokenTitle = "teh matrix",
+                candidates = listOf(candidate("matrix", "movie", "The Matrix")),
+                includeMovies = true,
+                includeTvShows = false,
+            ),
+        )
+    }
+
+    @Test
+    fun fuzzyMatcherStillRejectsTwoAdjacentTranspositionsBeyondTheBound() {
+        assertEquals(null, LocalTitleMatcher.scoreTitle("teh matrxi", "the matrix"))
+    }
+
+    @Test
     fun fuzzyMatcherAcceptsTheExact84PercentSimilarityBoundary() {
         val spokenTitle = "a".repeat(100)
         val candidateTitle = "b".repeat(16) + "a".repeat(84)

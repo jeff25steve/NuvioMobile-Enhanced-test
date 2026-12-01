@@ -518,6 +518,11 @@ internal object LocalTitleMatcher {
         "for", "from", "with", "by", "as", "into", "over", "under",
     )
 
+    /**
+     * Banded optimal-string-alignment distance. In addition to insertions, deletions and
+     * substitutions, a single adjacent transposition costs one edit (common in ASR output).
+     * Three rolling rows keep memory linear and the diagonal band preserves the existing cutoff.
+     */
     private fun levenshteinWithinDistance(
         left: String,
         right: String,
@@ -526,6 +531,7 @@ internal object LocalTitleMatcher {
         if (abs(left.length - right.length) > maximumDistance) return null
 
         val outsideBand = maximumDistance + 1
+        var twoRowsBack = IntArray(right.length + 1) { outsideBand }
         var previous = IntArray(right.length + 1) { minOf(it, outsideBand) }
         var current = IntArray(right.length + 1) { outsideBand }
 
@@ -543,18 +549,28 @@ internal object LocalTitleMatcher {
                     if (left[i] == right[column - 1]) 0 else 1
                 val deletion = previous[column] + 1
                 val insertion = current[column - 1] + 1
-                val distance = minOf(substitution, deletion, insertion)
+                var distance = minOf(substitution, deletion, insertion)
+
+                if (
+                    i > 0 &&
+                    column > 1 &&
+                    left[i] == right[column - 2] &&
+                    left[i - 1] == right[column - 1]
+                ) {
+                    distance = minOf(distance, twoRowsBack[column - 2] + 1)
+                }
+
                 current[column] = distance
                 rowMinimum = minOf(rowMinimum, distance)
             }
 
-            // The next row's band can expand by only one cell at this edge.
             if (endColumn < right.length) current[endColumn + 1] = outsideBand
             if (rowMinimum > maximumDistance) return null
 
-            val swap = previous
+            val recycled = twoRowsBack
+            twoRowsBack = previous
             previous = current
-            current = swap
+            current = recycled
         }
 
         return previous[right.length].takeIf { it <= maximumDistance }
