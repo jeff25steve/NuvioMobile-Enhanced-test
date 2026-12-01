@@ -123,6 +123,22 @@ internal fun voiceSearchAcceptsAudioLevel(phase: VoiceSearchPhase): Boolean =
 internal fun voiceSearchAcceptsPartialTranscript(phase: VoiceSearchPhase): Boolean =
     phase == VoiceSearchPhase.Listening
 
+internal fun voiceSearchAcceptsPlatformPreparing(phase: VoiceSearchPhase): Boolean =
+    phase == VoiceSearchPhase.RequestingPermission ||
+        phase == VoiceSearchPhase.PreparingOnDeviceRecognizer
+
+internal fun voiceSearchAcceptsPlatformListening(phase: VoiceSearchPhase): Boolean =
+    phase == VoiceSearchPhase.RequestingPermission ||
+        phase == VoiceSearchPhase.PreparingOnDeviceRecognizer
+
+internal fun voiceSearchAcceptsFinalTranscript(phase: VoiceSearchPhase): Boolean =
+    phase == VoiceSearchPhase.Listening
+
+internal fun voiceSearchAcceptsPlatformError(phase: VoiceSearchPhase): Boolean =
+    phase == VoiceSearchPhase.RequestingPermission ||
+        phase == VoiceSearchPhase.PreparingOnDeviceRecognizer ||
+        phase == VoiceSearchPhase.Listening
+
 internal fun voiceSearchStartBlockReason(
     settings: VoiceSearchSettingsState,
 ): VoiceSearchStartBlockReason? = when {
@@ -374,12 +390,16 @@ object VoiceSearchCoordinator {
     fun onProfileChanged() = cancel()
 
     fun receivePlatformPreparing(sessionId: Long) {
-        if (!isCurrent(sessionId)) return
+        if (!isCurrent(sessionId) ||
+            !voiceSearchAcceptsPlatformPreparing(_uiState.value.phase)
+        ) return
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.PreparingOnDeviceRecognizer)
     }
 
     fun receivePlatformListening(sessionId: Long) {
-        if (!isCurrent(sessionId)) return
+        if (!isCurrent(sessionId) ||
+            !voiceSearchAcceptsPlatformListening(_uiState.value.phase)
+        ) return
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.Listening)
     }
 
@@ -451,7 +471,9 @@ object VoiceSearchCoordinator {
         sessionId: Long,
         spokenHypotheses: List<VoiceSearchTranscriptAlternative>,
     ) {
-        if (!isCurrent(sessionId)) return
+        if (!isCurrent(sessionId) ||
+            !voiceSearchAcceptsFinalTranscript(_uiState.value.phase)
+        ) return
         val hypotheses = rankVoiceSearchTranscriptQuality(spokenHypotheses)
         val transcripts = hypotheses.map { it.text }
         val transcriptConfidenceScores = hypotheses.map { it.confidence }
@@ -480,13 +502,25 @@ object VoiceSearchCoordinator {
                 if (!isCurrent(sessionId)) return@launch
 
                 // Join the warm-up if the user speaks before it completes. This prevents
-                // duplicate disk reads and makes the result path deterministic.
-                val warmedCandidates = indexWarmupJob?.await()
-                if (!isCurrent(sessionId)) return@launch
-                indexWarmupJob = null
-                val candidates = warmedCandidates ?: withContext(Dispatchers.Default) {
-                    LocalVoiceTitleIndex.readCandidates()
+                // duplicate disk reads and makes the result path deterministic. A corrupt or
+                // unavailable local snapshot must not prevent the independent connected-source
+                // fallback from finding the requested title.
+                var localIndexReadFailed = false
+                val candidates = try {
+                    val warmedCandidates = indexWarmupJob?.await()
+                    if (!isCurrent(sessionId)) return@launch
+                    indexWarmupJob = null
+                    warmedCandidates ?: withContext(Dispatchers.Default) {
+                        LocalVoiceTitleIndex.readCandidates()
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    indexWarmupJob = null
+                    localIndexReadFailed = true
+                    emptyList()
                 }
+                if (!isCurrent(sessionId)) return@launch
                 val match = withContext(Dispatchers.Default) {
                     LocalTitleMatcher.match(
                         spokenTitles = transcripts,
@@ -558,7 +592,11 @@ object VoiceSearchCoordinator {
                         if (!settings.canUseConnectedSources) {
                             _uiState.value = VoiceSearchUiState(
                                 phase = VoiceSearchPhase.Error,
-                                statusMessage = VoiceSearchStatusMessage.NoLocalMatch,
+                                statusMessage = if (localIndexReadFailed) {
+                                    VoiceSearchStatusMessage.LocalCatalogueReadFailed
+                                } else {
+                                    VoiceSearchStatusMessage.NoLocalMatch
+                                },
                                 transcript = transcript,
                             )
                             finishSession(sessionId, preserveUiState = true)
@@ -681,7 +719,9 @@ object VoiceSearchCoordinator {
     }
 
     fun receivePlatformError(sessionId: Long, error: VoiceSearchPlatformError) {
-        if (!isCurrent(sessionId)) return
+        if (!isCurrent(sessionId) ||
+            !voiceSearchAcceptsPlatformError(_uiState.value.phase)
+        ) return
         val message = when (error) {
             VoiceSearchPlatformError.PermissionDenied -> VoiceSearchStatusMessage.PermissionDenied
             VoiceSearchPlatformError.OnDeviceUnavailable -> VoiceSearchStatusMessage.OnDeviceUnavailable

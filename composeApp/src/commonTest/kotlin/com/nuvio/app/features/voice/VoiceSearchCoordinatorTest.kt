@@ -29,6 +29,48 @@ class VoiceSearchCoordinatorTest {
     }
 
     @Test
+    fun platformPreparationCannotRegressListeningOrFinalSearch() {
+        assertTrue(voiceSearchAcceptsPlatformPreparing(VoiceSearchPhase.RequestingPermission))
+        assertTrue(voiceSearchAcceptsPlatformPreparing(VoiceSearchPhase.PreparingOnDeviceRecognizer))
+        assertFalse(voiceSearchAcceptsPlatformPreparing(VoiceSearchPhase.Listening))
+        assertFalse(voiceSearchAcceptsPlatformPreparing(VoiceSearchPhase.SearchingLocal))
+        assertFalse(voiceSearchAcceptsPlatformPreparing(VoiceSearchPhase.ShowingChoices))
+    }
+
+    @Test
+    fun platformListeningCannotRegressFinalSearchOrChooser() {
+        assertTrue(voiceSearchAcceptsPlatformListening(VoiceSearchPhase.RequestingPermission))
+        assertTrue(voiceSearchAcceptsPlatformListening(VoiceSearchPhase.PreparingOnDeviceRecognizer))
+        assertFalse(voiceSearchAcceptsPlatformListening(VoiceSearchPhase.Listening))
+        assertFalse(voiceSearchAcceptsPlatformListening(VoiceSearchPhase.ProcessingFinalResult))
+        assertFalse(voiceSearchAcceptsPlatformListening(VoiceSearchPhase.SearchingLocal))
+        assertFalse(voiceSearchAcceptsPlatformListening(VoiceSearchPhase.ShowingChoices))
+    }
+
+    @Test
+    fun finalTranscriptIsAcceptedOnlyWhileListening() {
+        assertFalse(voiceSearchAcceptsFinalTranscript(VoiceSearchPhase.RequestingPermission))
+        assertFalse(voiceSearchAcceptsFinalTranscript(VoiceSearchPhase.PreparingOnDeviceRecognizer))
+        assertTrue(voiceSearchAcceptsFinalTranscript(VoiceSearchPhase.Listening))
+        assertFalse(voiceSearchAcceptsFinalTranscript(VoiceSearchPhase.ProcessingFinalResult))
+        assertFalse(voiceSearchAcceptsFinalTranscript(VoiceSearchPhase.SearchingLocal))
+        assertFalse(voiceSearchAcceptsFinalTranscript(VoiceSearchPhase.ShowingChoices))
+        assertFalse(voiceSearchAcceptsFinalTranscript(VoiceSearchPhase.OpeningDetail))
+    }
+
+    @Test
+    fun platformErrorsCannotReplaceFinalSearchOrChooserState() {
+        assertTrue(voiceSearchAcceptsPlatformError(VoiceSearchPhase.RequestingPermission))
+        assertTrue(voiceSearchAcceptsPlatformError(VoiceSearchPhase.PreparingOnDeviceRecognizer))
+        assertTrue(voiceSearchAcceptsPlatformError(VoiceSearchPhase.Listening))
+        assertFalse(voiceSearchAcceptsPlatformError(VoiceSearchPhase.ProcessingFinalResult))
+        assertFalse(voiceSearchAcceptsPlatformError(VoiceSearchPhase.SearchingLocal))
+        assertFalse(voiceSearchAcceptsPlatformError(VoiceSearchPhase.SearchingConnectedSources))
+        assertFalse(voiceSearchAcceptsPlatformError(VoiceSearchPhase.ShowingChoices))
+        assertFalse(voiceSearchAcceptsPlatformError(VoiceSearchPhase.OpeningDetail))
+    }
+
+    @Test
     fun disabledVoiceSearchCannotStart() {
         assertEquals(
             VoiceSearchStartBlockReason.Disabled,

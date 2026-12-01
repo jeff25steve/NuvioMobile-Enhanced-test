@@ -223,6 +223,7 @@ actual object PlatformVoiceSearch {
     private const val REQUEST_RECORD_AUDIO = 4_631
     private const val SUPPORT_CHECK_TIMEOUT_MS = 2_000L
     private const val LISTENING_START_TIMEOUT_MS = 15_000L
+    private const val FINAL_RESULT_TIMEOUT_MS = 12_000L
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private var activityReference: WeakReference<Activity>? = null
@@ -235,6 +236,7 @@ actual object PlatformVoiceSearch {
     private var pendingSupportCheckSessionId: Long? = null
     private var supportCheckTimeout: Runnable? = null
     private var listeningStartTimeout: Runnable? = null
+    private var finalResultTimeout: Runnable? = null
     private var startupTiming: AndroidVoiceSearchStartupTiming? = null
     // This cache is session-safe and process-local: keep only a locale that actually reached
     // onReadyForSpeech, and never persist recognizer availability across app launches.
@@ -740,12 +742,14 @@ actual object PlatformVoiceSearch {
                 if (isCurrent(target, sessionId)) {
                     // Stop driving the live waveform while the final transcript is being produced.
                     VoiceSearchCoordinator.receivePlatformLevel(sessionId, 0f)
+                    scheduleFinalResultTimeout(target, sessionId)
                 }
             }
 
             override fun onError(error: Int) {
                 if (!isCurrent(target, sessionId)) return
                 clearListeningStartTimeout()
+                clearFinalResultTimeout()
                 if (
                     shouldRetryAndroidVoiceSearchWithFreshSupport(
                         error = error,
@@ -788,6 +792,7 @@ actual object PlatformVoiceSearch {
             override fun onResults(results: Bundle?) {
                 if (!isCurrent(target, sessionId)) return
                 clearListeningStartTimeout()
+                clearFinalResultTimeout()
                 val transcriptQuality = VoiceSearchTranscriptQuality(
                     alternatives = mapAndroidVoiceSearchAlternatives(
                         transcripts = results
@@ -861,8 +866,31 @@ actual object PlatformVoiceSearch {
     private fun isCurrent(target: SpeechRecognizer, sessionId: Long): Boolean =
         generation == sessionId && activeSessionId == sessionId && recognizer === target
 
+    /** Bound the recognizer's final decoding phase after it reports end-of-speech. */
+    private fun scheduleFinalResultTimeout(target: SpeechRecognizer, sessionId: Long) {
+        clearFinalResultTimeout()
+        val timeout = Runnable {
+            if (isCurrent(target, sessionId)) {
+                finalResultTimeout = null
+                VoiceSearchCoordinator.receivePlatformError(
+                    sessionId,
+                    VoiceSearchPlatformError.Interrupted,
+                )
+                stopCurrentRecognizer()
+            }
+        }
+        finalResultTimeout = timeout
+        mainHandler.postDelayed(timeout, FINAL_RESULT_TIMEOUT_MS)
+    }
+
+    private fun clearFinalResultTimeout() {
+        finalResultTimeout?.let(mainHandler::removeCallbacks)
+        finalResultTimeout = null
+    }
+
     private fun stopCurrentRecognizer() {
         clearSupportCheckTimeout()
+        clearFinalResultTimeout()
         pendingSupportCheckTarget = null
         pendingSupportCheckSessionId = null
         clearListeningStartTimeout()

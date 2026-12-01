@@ -2,6 +2,17 @@ import XCTest
 @testable import Nuvio
 
 final class VoiceSearchLifecycleTests: XCTestCase {
+    func testPreparationGateEndsWhenCaptureStartsOrSessionTerminates() {
+        var lifecycle = VoiceSearchLifecycle()
+        let session = lifecycle.begin()
+
+        XCTAssertTrue(lifecycle.isPreparing(session))
+        XCTAssertTrue(lifecycle.markListening(session))
+        XCTAssertFalse(lifecycle.isPreparing(session))
+        XCTAssertTrue(lifecycle.terminate(sessionID: session, as: .cancelled))
+        XCTAssertFalse(lifecycle.isPreparing(session))
+    }
+
     func testFinalResultCanOnlyBePublishedAfterInputFinalization() {
         var lifecycle = VoiceSearchLifecycle()
         let session = lifecycle.begin()
