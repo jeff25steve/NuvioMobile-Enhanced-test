@@ -85,6 +85,20 @@ class VoiceSearchMetadataTest {
     }
 
     @Test
+    fun downloadedMetaDetailsUseTheSameExplicitImdbFallback() {
+        val details = com.nuvio.app.features.details.MetaDetails(
+            id = "arrival",
+            type = "movie",
+            name = "Arrival",
+            externalRatings = listOf(
+                MetaExternalRating(source = "Rotten Tomatoes", value = 94.0),
+                MetaExternalRating(source = "IMDb", value = 8.5),
+            ),
+        )
+        assertEquals("8.5", details.voiceSearchImdbRating())
+    }
+
+    @Test
     fun imdbRatingIsFiniteAndBoundedBeforeDisplay() {
         assertEquals("8.7", formatVoiceSearchImdbRating("8.67"))
         assertEquals("7.0", formatVoiceSearchImdbRating("7.0"))

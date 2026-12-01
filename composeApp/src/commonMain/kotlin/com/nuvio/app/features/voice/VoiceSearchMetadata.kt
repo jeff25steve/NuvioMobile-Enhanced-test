@@ -1,6 +1,7 @@
 package com.nuvio.app.features.voice
 
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.details.MetaDetails
 import kotlin.math.roundToInt
 
 private val VOICE_SEARCH_RELEASE_YEAR = Regex("(?:18|19|20|21)\\d{2}")
@@ -51,14 +52,23 @@ internal fun MetaPreview.voiceSearchReleaseYear(): Int? =
     voiceSearchReleaseYear(rawReleaseDate = rawReleaseDate, releaseInfo = releaseInfo)
 
 /** Prefer the dedicated IMDb field, then accept only an explicitly IMDb-labelled external score. */
-internal fun MetaPreview.voiceSearchImdbRating(): String? {
-    val direct = imdbRating?.takeIf { formatVoiceSearchImdbRating(it) != null }
+internal fun voiceSearchImdbRating(
+    directRating: String?,
+    externalRatings: List<com.nuvio.app.features.details.MetaExternalRating>,
+): String? {
+    val direct = directRating?.takeIf { formatVoiceSearchImdbRating(it) != null }
     if (direct != null) return direct
     return externalRatings.firstOrNull { it.source.contains("imdb", ignoreCase = true) }
         ?.value
         ?.takeIf { it.isFinite() && it in 0.0..10.0 }
         ?.toString()
 }
+
+internal fun MetaPreview.voiceSearchImdbRating(): String? =
+    voiceSearchImdbRating(imdbRating, externalRatings)
+
+internal fun MetaDetails.voiceSearchImdbRating(): String? =
+    voiceSearchImdbRating(imdbRating, externalRatings)
 
 /** IMDb ratings are only displayed when the existing metadata value is a real 0–10 score. */
 internal fun formatVoiceSearchImdbRating(value: String?): String? {

@@ -398,7 +398,7 @@ internal object LocalVoiceTitleIndex {
                     artworkUrl = meta.poster?.takeIf(String::isNotBlank) ?: meta.background,
                     artworkFallbackUrls = listOf(meta.background, meta.poster),
                     releaseYear = voiceSearchReleaseYear(null, meta.releaseInfo),
-                    imdbRating = meta.imdbRating,
+                    imdbRating = meta.voiceSearchImdbRating(),
                     logoUrl = meta.logo,
                 )
             }
@@ -411,6 +411,7 @@ internal object LocalVoiceTitleIndex {
                         id = item.parentMetaId,
                         title = item.title,
                         artworkUrl = item.poster?.takeIf(String::isNotBlank) ?: item.background,
+                        artworkFallbackUrls = listOf(item.background, item.poster),
                     )
                 }
         }
