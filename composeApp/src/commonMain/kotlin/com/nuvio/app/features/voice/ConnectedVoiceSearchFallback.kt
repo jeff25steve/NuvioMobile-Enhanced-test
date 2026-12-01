@@ -218,18 +218,20 @@ internal fun scoreConnectedVoiceSearchCandidates(
     val normalizedQuery = LocalTitleMatcher.normalizeForSearch(spokenTitle)
     val preparedQuery = LocalTitleMatcher.prepareQuery(normalizedQuery, transcriptConfidence)
     return candidates.mapNotNull { candidate ->
-        val score = candidate.normalizedTitleVariants.indices
-            .mapNotNull { index ->
-                LocalTitleMatcher.scorePreparedTitle(
-                    query = preparedQuery,
-                    normalizedCandidateTitle = candidate.normalizedTitleVariants[index],
-                    candidateWords = candidate.normalizedTitleVariantWords[index],
-                    allowPrefixSuggestions = true,
-                    releaseYear = candidate.releaseYear,
-                )
+        var bestScore: Int? = null
+        for (index in candidate.normalizedTitleVariants.indices) {
+            val score = LocalTitleMatcher.scorePreparedTitle(
+                query = preparedQuery,
+                normalizedCandidateTitle = candidate.normalizedTitleVariants[index],
+                candidateWords = candidate.normalizedTitleVariantWords[index],
+                allowPrefixSuggestions = true,
+                releaseYear = candidate.releaseYear,
+            )
+            if (score != null && (bestScore == null || score > bestScore)) {
+                bestScore = score
             }
-            .maxOrNull() ?: return@mapNotNull null
-        candidate.copy(score = score)
+        }
+        candidate.copy(score = bestScore ?: return@mapNotNull null)
     }
 }
 

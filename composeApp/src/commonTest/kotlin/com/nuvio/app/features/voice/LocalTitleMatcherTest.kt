@@ -290,11 +290,11 @@ class LocalTitleMatcherTest {
 
     @Test
     fun fuzzyMatcherAcceptsOneAdjacentTranspositionAsOneEdit() {
-        assertEquals(900, LocalTitleMatcher.scoreTitle("teh matrix", "the matrix"))
+        assertEquals(916, LocalTitleMatcher.scoreTitle("interstlelar", "Interstellar"))
         assertIs<LocalTitleMatch.Found>(
             LocalTitleMatcher.match(
-                spokenTitle = "teh matrix",
-                candidates = listOf(candidate("matrix", "movie", "The Matrix")),
+                spokenTitle = "interstlelar",
+                candidates = listOf(candidate("interstellar", "movie", "Interstellar")),
                 includeMovies = true,
                 includeTvShows = false,
             ),
@@ -303,7 +303,7 @@ class LocalTitleMatcherTest {
 
     @Test
     fun fuzzyMatcherStillRejectsTwoAdjacentTranspositionsBeyondTheBound() {
-        assertEquals(null, LocalTitleMatcher.scoreTitle("teh matrxi", "the matrix"))
+        assertEquals(null, LocalTitleMatcher.scoreTitle("interstlealr", "Interstellar"))
     }
 
     @Test
