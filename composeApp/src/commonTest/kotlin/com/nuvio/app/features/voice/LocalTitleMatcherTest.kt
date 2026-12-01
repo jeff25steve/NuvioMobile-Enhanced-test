@@ -40,6 +40,28 @@ class LocalTitleMatcherTest {
     }
 
     @Test
+    fun normalizationFoldsFullWidthLatinDigitsAndUnicodeSpacing() {
+        assertEquals(
+            "spider man no way home 2049",
+            LocalTitleMatcher.normalize("Ｓｐｉｄｅｒ　Ｍａｎ：Ｎｏ　Ｗａｙ　Ｈｏｍｅ　２０４９"),
+        )
+        assertEquals("l amour", LocalTitleMatcher.normalize("L’amour"))
+    }
+
+    @Test
+    fun fullWidthSpokenTitlesMatchTheirAsciiCatalogueEntries() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "Ｔｈｅ Ｍａｔｒｉｘ",
+            candidates = listOf(candidate("matrix", "movie", "The Matrix")),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("matrix", result.candidate.id)
+    }
+
+    @Test
     fun diacriticFoldStillPreservesNonLatinScripts() {
         assertEquals("東京", LocalTitleMatcher.normalize("東京"))
         assertEquals("москва", LocalTitleMatcher.normalize("Москва"))

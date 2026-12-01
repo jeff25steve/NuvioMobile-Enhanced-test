@@ -263,11 +263,38 @@ internal object LocalTitleMatcher {
         return LocalTitleMatch.Found(best.first, best.second)
     }
 
-    internal fun normalize(value: String): String = foldLatinSearchDiacritics(value)
+    internal fun normalize(value: String): String = foldLatinSearchDiacritics(
+        foldSearchCompatibilityCharacters(value),
+    )
         .lowercase()
         .replace(punctuationRegex, " ")
         .trim()
         .replace(whitespaceRegex, " ")
+
+    /**
+     * Fold compatibility characters that commonly appear in imported media titles and dictation.
+     * Full-width Latin letters/digits map to ASCII; Unicode spacing variants map to one space.
+     * This is deliberately narrow rather than applying destructive script-wide transliteration.
+     */
+    private fun foldSearchCompatibilityCharacters(value: String): String = buildString(value.length) {
+        value.forEach { character ->
+            when {
+                character.code in FULL_WIDTH_ASCII_START..FULL_WIDTH_ASCII_END ->
+                    append((character.code - FULL_WIDTH_ASCII_OFFSET).toChar())
+                character.code in UNICODE_SEARCH_SPACES ->
+                    append(' ')
+                character in CURLY_APOSTROPHES ->
+                    append('\'')
+                else -> append(character)
+            }
+        }
+    }
+
+    private val CURLY_APOSTROPHES = setOf('\u2018', '\u2019', '\u201B', '\u02BC')
+    private val UNICODE_SEARCH_SPACES = setOf(0x00A0, 0x2007, 0x202F, 0x3000)
+    private const val FULL_WIDTH_ASCII_START = 0xFF01
+    private const val FULL_WIDTH_ASCII_END = 0xFF5E
+    private const val FULL_WIDTH_ASCII_OFFSET = 0xFEE0
 
     /**
      * Fold common Latin accents without dropping letters from other scripts. Also remove
