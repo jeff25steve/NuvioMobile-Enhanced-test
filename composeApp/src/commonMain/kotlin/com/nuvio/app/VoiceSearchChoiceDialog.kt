@@ -80,6 +80,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
+import com.nuvio.app.core.ui.posterCardClickable
 import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerTitleArtwork
@@ -819,7 +820,13 @@ private fun VoiceSearchChoiceRow(
                     height = posterHeight,
                 )
                 .clip(RoundedCornerShape(posterCornerRadius))
-                .background(MaterialTheme.colorScheme.surfaceVariant),
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .posterCardClickable(
+                    onClick = onClick.takeIf { artworkState == VoiceSearchArtworkLoadState.Loaded },
+                    onLongClick = null,
+                    zoomImageUrl = artworkUrl,
+                    zoomCornerRadius = posterCornerRadius,
+                ),
             contentAlignment = Alignment.Center,
         ) {
             if (artworkPresentation.showImage && artworkRequest != null) {
