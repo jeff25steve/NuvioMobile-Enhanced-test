@@ -817,27 +817,36 @@ fun LibraryScreen(
         isLiquidGlassSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CALENDAR)
     val hasSavedControls = sourceMode == LibraryViewMode.Saved &&
         uiState.isLoaded && uiState.sections.isNotEmpty()
-    val anyLibraryGlassEnabled = LocalScreenActive.current && libraryBackdropCaptureRequired(
-        masterEnabled = LiquidGlassSettings.enabled,
-        platformSupported = isLiquidGlassAvailable(),
-        sourceMode = sourceMode,
-        hasSavedControls = hasSavedControls,
-        showReleaseCalendar = showReleaseCalendar,
-        isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
+    val anyLibraryGlassEnabled = libraryBackdropCaptureAllowed(
+        screenActive = LocalScreenActive.current,
+        captureRequired = libraryBackdropCaptureRequired(
+            masterEnabled = LiquidGlassSettings.enabled,
+            platformSupported = isLiquidGlassAvailable(),
+            sourceMode = sourceMode,
+            hasSavedControls = hasSavedControls,
+            showReleaseCalendar = showReleaseCalendar,
+            isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
+        ),
     )
-    val shouldCaptureLibraryContentBackdrop = LocalScreenActive.current && libraryContentBackdropCaptureRequired(
-        masterEnabled = LiquidGlassSettings.enabled,
-        platformSupported = isLiquidGlassAvailable(),
-        sourceMode = sourceMode,
-        hasSavedControls = hasSavedControls,
-        showReleaseCalendar = showReleaseCalendar,
-        isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
+    val shouldCaptureLibraryContentBackdrop = libraryBackdropCaptureAllowed(
+        screenActive = LocalScreenActive.current,
+        captureRequired = libraryContentBackdropCaptureRequired(
+            masterEnabled = LiquidGlassSettings.enabled,
+            platformSupported = isLiquidGlassAvailable(),
+            sourceMode = sourceMode,
+            hasSavedControls = hasSavedControls,
+            showReleaseCalendar = showReleaseCalendar,
+            isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
+        ),
     )
-    val shouldCaptureLibraryBackdrop = LocalScreenActive.current && libraryStaticBackdropCaptureRequired(
-        masterEnabled = LiquidGlassSettings.enabled,
-        platformSupported = isLiquidGlassAvailable(),
-        sourceMode = sourceMode,
-        isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
+    val shouldCaptureLibraryBackdrop = libraryBackdropCaptureAllowed(
+        screenActive = LocalScreenActive.current,
+        captureRequired = libraryStaticBackdropCaptureRequired(
+            masterEnabled = LiquidGlassSettings.enabled,
+            platformSupported = isLiquidGlassAvailable(),
+            sourceMode = sourceMode,
+            isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
+        ),
     )
     val cloudBackgroundActive = libraryHeaderUsesArtworkBackdrop(
         sourceMode = sourceMode,
