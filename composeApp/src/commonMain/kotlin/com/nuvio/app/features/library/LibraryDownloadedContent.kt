@@ -68,7 +68,7 @@ internal data class ActiveDownloadCard(
     val isShow: Boolean,
     /** The movie's id, or the show's id for a show. */
     val contentId: String,
-    /** The show's overall status: downloading wins over queued, which wins over paused. */
+    /** The show's priority is downloading, queued, failed, then paused. */
     val status: DownloadStatus,
     /** Overall progress, counting finished episodes as complete. */
     val progressFraction: Float,
@@ -160,6 +160,35 @@ private fun List<DownloadItem>.toLibraryItem(
     )
 }
 
+internal data class DownloadedLibraryEntry(
+    val libraryItem: LibraryItem,
+    val activeCard: ActiveDownloadCard,
+)
+
+internal data class DownloadedLibraryProjection(
+    val activeEntries: List<DownloadedLibraryEntry>,
+    val completedSections: List<LibrarySection>,
+)
+
+/** Keep active/problem titles in a separate action shelf and leave only completed titles below. */
+internal fun projectDownloadedLibrary(
+    sections: List<LibrarySection>,
+    downloads: List<DownloadItem>,
+): DownloadedLibraryProjection {
+    val items = sections.flatMap { it.items }.distinctBy { it.id }
+    val activeEntries = items.mapNotNull { item ->
+        activeDownloadShelfItem(item, downloads)?.let { card ->
+            DownloadedLibraryEntry(libraryItem = item, activeCard = card)
+        }
+    }
+    val activeIds = activeEntries.mapTo(mutableSetOf()) { it.libraryItem.id }
+    val completedSections = sections.mapNotNull { section ->
+        section.copy(items = section.items.filterNot { it.id in activeIds })
+            .takeIf { it.items.isNotEmpty() }
+    }
+    return DownloadedLibraryProjection(activeEntries, completedSections)
+}
+
 /** The in-progress state of [item]'s downloads, or null when nothing is left to download. */
 internal fun activeDownloadShelfItem(
     item: LibraryItem,
@@ -185,7 +214,7 @@ internal fun activeDownloadShelfItem(
         .filter { it.isEpisode && it.parentMetaId == item.id }
         .sortedForSeriesDownloads()
     val counts = episodes.statusCounts()
-    if (!counts.hasActive && counts.paused == 0) return null
+    if (!counts.hasActive && counts.paused == 0 && counts.failed == 0) return null
 
     val segmentProgresses = episodes.map { episode ->
         when (episode.status) {
@@ -202,6 +231,7 @@ internal fun activeDownloadShelfItem(
         status = when {
             counts.downloading > 0 -> DownloadStatus.Downloading
             counts.queued > 0 -> DownloadStatus.Queued
+            counts.failed > 0 -> DownloadStatus.Failed
             else -> DownloadStatus.Paused
         },
         progressFraction = segmentProgresses.average().toFloat(),

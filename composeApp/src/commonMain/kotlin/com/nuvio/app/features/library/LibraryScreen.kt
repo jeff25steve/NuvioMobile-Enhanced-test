@@ -538,17 +538,29 @@ fun LibraryScreen(
             uiState.sections
         }
     }
+    val downloadedProjection = remember(sourceMode, currentModeSections, downloadsUiState.items) {
+        if (sourceMode == LibraryViewMode.Downloaded) {
+            projectDownloadedLibrary(currentModeSections, downloadsUiState.items)
+        } else {
+            DownloadedLibraryProjection(emptyList(), currentModeSections)
+        }
+    }
+    val displayedModeSections = if (sourceMode == LibraryViewMode.Downloaded) {
+        downloadedProjection.completedSections
+    } else {
+        currentModeSections
+    }
     val orderListKeys = if (!sourceMode.showsLibrarySections) emptyList() else {
-        if (displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) currentModeSections.map { it.type }
-        else listOfNotNull(currentModeSections.firstOrNull { it.type == displaySettings.selectedSectionKey }?.type
-            ?: currentModeSections.firstOrNull()?.type)
+        if (displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) displayedModeSections.map { it.type }
+        else listOfNotNull(displayedModeSections.firstOrNull { it.type == displaySettings.selectedSectionKey }?.type
+            ?: displayedModeSections.firstOrNull()?.type)
     }
     val providerOrders = rememberLibraryProviderOrders(uiState.sourceMode, orderListKeys, effectiveSortOption)
     val visibleSortOption = if (providerOrders.failed) LibrarySortOption.DEFAULT else effectiveSortOption
-    val sortedSections = remember(currentModeSections, displaySettings, uiState.sourceMode, sourceMode, providerOrders) {
+    val sortedSections = remember(displayedModeSections, displaySettings, uiState.sourceMode, sourceMode, providerOrders) {
         if (sourceMode.showsLibrarySections && displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) {
             sortLibrarySections(
-                sections = currentModeSections,
+                sections = displayedModeSections,
                 selected = visibleSortOption,
                 sourceMode = uiState.sourceMode,
                 providerOrders = providerOrders.ranks,
@@ -558,7 +570,7 @@ fun LibraryScreen(
         }
     }
     val verticalProjection = remember(
-        currentModeSections,
+        displayedModeSections,
         uiState.sourceMode,
         libraryGenre,
         libraryYear,
@@ -571,7 +583,7 @@ fun LibraryScreen(
     ) {
         if (sourceMode.showsLibrarySections && displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
             buildLibraryVerticalProjection(
-                sections = currentModeSections,
+                sections = displayedModeSections,
                 sourceMode = uiState.sourceMode,
                 selectedSectionKey = displaySettings.selectedSectionKey,
                 selectedType = displaySettings.selectedType,
@@ -629,7 +641,8 @@ fun LibraryScreen(
     }
     val effectivePosterLongClick = onPosterLongClick
     val activeDownloadItemFor: (LibraryItem) -> ActiveDownloadCard? = { item ->
-        activeDownloadShelfItem(item, downloadsUiState.items)
+        if (sourceMode == LibraryViewMode.Downloaded) null
+        else activeDownloadShelfItem(item, downloadsUiState.items)
     }
     val onActiveDownloadTogglePause: (ActiveDownloadCard) -> Unit = { activeCard ->
         val downloadIds = activeCard.movieDownload?.let { listOf(it.id) }
@@ -689,9 +702,9 @@ fun LibraryScreen(
         }
     }
 
-    val currentModeItems = remember(sourceMode, uiState.items, currentModeSections) {
+    val currentModeItems = remember(sourceMode, uiState.items, displayedModeSections) {
         if (sourceMode == LibraryViewMode.Downloaded) {
-            currentModeSections.flatMap { it.items }.distinctBy(LibraryItem::libraryReleaseInfoKey)
+            displayedModeSections.flatMap { it.items }.distinctBy(LibraryItem::libraryReleaseInfoKey)
         } else {
             uiState.items
         }
@@ -1177,6 +1190,44 @@ fun LibraryScreen(
                     onRetry = { serverShelvesRequest++ },
                 )
             } else {
+                if (sourceMode == LibraryViewMode.Downloaded && downloadedProjection.activeEntries.isNotEmpty()) {
+                    item(key = "library-downloads-active-heading") {
+                        Text(
+                            text = stringResource(Res.string.downloads_section_active),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                    item(key = "library-downloads-active-shelf") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            downloadedProjection.activeEntries.forEach { entry ->
+                                ActiveDownloadPosterCard(
+                                    item = entry.activeCard,
+                                    posterPattern = effectivePosterPattern,
+                                    onClick = { effectivePosterClick?.invoke(entry.libraryItem) },
+                                    onTogglePause = { onActiveDownloadTogglePause(entry.activeCard) },
+                                )
+                            }
+                        }
+                    }
+                }
+                if (sourceMode == LibraryViewMode.Downloaded && displayedModeSections.isNotEmpty()) {
+                    item(key = "library-downloads-completed-heading") {
+                        Text(
+                            text = stringResource(Res.string.downloads_section_downloaded),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
+                }
                 when {
                     sourceMode == LibraryViewMode.Saved && (!uiState.isLoaded || (uiState.isLoading && uiState.sections.isEmpty())) -> {
                         if (displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
@@ -1218,7 +1269,10 @@ fun LibraryScreen(
                         }
                     }
 
-                    currentModeSections.isEmpty() -> {
+                    sourceMode == LibraryViewMode.Downloaded && displayedModeSections.isEmpty() &&
+                        downloadedProjection.activeEntries.isNotEmpty() -> Unit
+
+                    displayedModeSections.isEmpty() -> {
                         item {
                             HomeEmptyStateCard(
                                 modifier = Modifier.padding(horizontal = 16.dp),
@@ -1339,6 +1393,19 @@ fun LibraryScreen(
                                 onGenreSelected = { libraryGenre = it },
                                 onYearSelected = { libraryYear = it },
                                 onWatchedFilterSelected = { libraryWatchedFilterName = it.name },
+                                showClearFilters = libraryHasActiveSavedFilters(
+                                    selectedSectionKey = displaySettings.selectedSectionKey,
+                                    selectedType = displaySettings.selectedType,
+                                    selectedGenre = libraryGenre,
+                                    selectedYear = libraryYear,
+                                    watchedFilter = libraryWatchedFilter,
+                                ),
+                                onClearFilters = {
+                                    LibraryDisplaySettingsRepository.clearFilters()
+                                    libraryGenre = null
+                                    libraryYear = null
+                                    libraryWatchedFilterName = LibraryWatchedFilter.ALL.name
+                                },
                                 typeGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
                                 sortGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
                                 modifier = Modifier

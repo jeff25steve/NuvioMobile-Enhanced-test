@@ -1,0 +1,81 @@
+package com.nuvio.app.features.library
+
+import com.nuvio.app.features.downloads.DownloadItem
+import com.nuvio.app.features.downloads.DownloadStatus
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class LibraryDownloadedContentTest {
+    @Test
+    fun failedOnlySeriesRemainsInTheActiveShelf() {
+        val show = item("show", "series")
+        val active = activeDownloadShelfItem(show, listOf(episode("failed", "show", 1, 1, DownloadStatus.Failed)))
+        assertEquals(DownloadStatus.Failed, active?.status)
+        assertEquals(listOf(0f), active?.segmentProgresses)
+    }
+
+    @Test
+    fun activeAndCompletedTitlesAreSeparatedWithoutDuplicatingTheSeries() {
+        val show = item("show", "series")
+        val movie = item("movie")
+        val section = LibrarySection("saved", "Saved", listOf(show, movie))
+        val downloads = listOf(
+            episode("show-failed", "show", 1, 1, DownloadStatus.Failed),
+            movieDownload("movie-completed", "movie", DownloadStatus.Completed),
+        )
+        val projection = projectDownloadedLibrary(listOf(section), downloads)
+        assertEquals(listOf("show"), projection.activeEntries.map { it.libraryItem.id })
+        assertEquals(listOf("movie"), projection.completedSections.flatMap { it.items }.map { it.id })
+        assertFalse(projection.completedSections.flatMap { it.items }.any { it.id == "show" })
+    }
+
+    @Test
+    fun mixedSeriesPreservesCompletedAndUnfinishedEpisodeSegments() {
+        val show = item("show", "series")
+        val active = activeDownloadShelfItem(
+            show,
+            listOf(
+                episode("one", "show", 1, 1, DownloadStatus.Completed, 100, 100),
+                episode("two", "show", 1, 2, DownloadStatus.Failed),
+                episode("three", "show", 1, 3, DownloadStatus.Paused, 25, 100),
+            ),
+        )
+        assertEquals(DownloadStatus.Failed, active?.status)
+        assertEquals(1, active?.completedEpisodeCount)
+        assertEquals(listOf(1f, 0f, 0.25f), active?.segmentProgresses)
+    }
+
+    @Test
+    fun completedTitlesNeverAppearInActiveProjection() {
+        val movie = item("movie")
+        val projection = projectDownloadedLibrary(
+            listOf(LibrarySection("movies", "Movies", listOf(movie))),
+            listOf(movieDownload("done", "movie", DownloadStatus.Completed)),
+        )
+        assertTrue(projection.activeEntries.isEmpty())
+        assertEquals(listOf("movie"), projection.completedSections.single().items.map { it.id })
+    }
+
+    private fun item(id: String, type: String = "movie") =
+        LibraryItem(id = id, type = type, name = id, savedAtEpochMs = 1L)
+
+    private fun episode(
+        id: String, show: String, season: Int, number: Int, status: DownloadStatus,
+        bytes: Long = 0L, total: Long? = null,
+    ) = DownloadItem(
+        id = id, contentType = "video", parentMetaId = show, parentMetaType = "series",
+        videoId = "$season:$number", title = show, seasonNumber = season, episodeNumber = number,
+        streamTitle = "stream", providerName = "provider", sourceUrl = "https://example.invalid/$id",
+        fileName = "$id.mp4", status = status, downloadedBytes = bytes, totalBytes = total,
+        createdAtEpochMs = 1L, updatedAtEpochMs = 2L,
+    )
+
+    private fun movieDownload(id: String, movie: String, status: DownloadStatus) = DownloadItem(
+        id = id, contentType = "video", parentMetaId = movie, parentMetaType = "movie",
+        videoId = movie, title = movie, streamTitle = "stream", providerName = "provider",
+        sourceUrl = "https://example.invalid/$id", fileName = "$id.mp4", status = status,
+        createdAtEpochMs = 1L, updatedAtEpochMs = 2L,
+    )
+}

@@ -50,6 +50,13 @@ enum class LibraryViewMode {
         get() = this == Saved || this == Downloaded
 }
 
+internal fun clearLibrarySavedFilterSettings(
+    state: LibraryDisplaySettingsUiState,
+): LibraryDisplaySettingsUiState = state.copy(
+    selectedSectionKey = null,
+    selectedType = null,
+)
+
 object LibraryDisplaySettingsRepository {
     private val _uiState = MutableStateFlow(LibraryDisplaySettingsUiState())
     val uiState: StateFlow<LibraryDisplaySettingsUiState> = _uiState.asStateFlow()
@@ -103,6 +110,14 @@ object LibraryDisplaySettingsRepository {
         ensureLoaded()
         if (_uiState.value.selectedType == type) return
         _uiState.value = _uiState.value.copy(selectedType = type)
+        persist()
+    }
+
+    fun clearFilters() {
+        ensureLoaded()
+        val cleared = clearLibrarySavedFilterSettings(_uiState.value)
+        if (cleared == _uiState.value) return
+        _uiState.value = cleared
         persist()
     }
 

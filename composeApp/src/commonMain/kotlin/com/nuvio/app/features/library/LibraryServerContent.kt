@@ -45,6 +45,9 @@ internal suspend fun loadServerShelves(): List<LibraryServerShelf> = coroutineSc
     }.awaitAll()
 }
 
+internal fun libraryServerShelfKey(ref: ServerLibraryRef, sectionKey: String): String =
+    "server-shelf:${ref.connection.id.length}:${ref.connection.id}:${ref.library.id.length}:${ref.library.id}:$sectionKey"
+
 internal fun LazyListScope.serverLibraryContent(
     shelves: List<LibraryServerShelf>?,
     watchedKeys: Set<String>,
@@ -68,7 +71,7 @@ internal fun LazyListScope.serverLibraryContent(
         else -> shelves.forEach { shelf ->
             val section = shelf.section
             if (section != null && section.items.isNotEmpty()) {
-                item(key = "server-shelf:${section.key}") {
+                item(key = libraryServerShelfKey(shelf.ref, section.key)) {
                     HomeCatalogRowSection(
                         section = section,
                         watchedKeys = watchedKeys,
