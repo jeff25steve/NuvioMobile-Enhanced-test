@@ -81,3 +81,18 @@
 - [x] Give the first result a larger poster, stronger accent treatment, and localized “Closest match” label.
 - [x] Add a “More matches” heading before the remaining alternatives.
 - [x] Preserve stable keys and do not display uncalibrated matcher scores as percentages.
+
+
+### Task 6: Apple-guided motion and transitions
+
+**Files:**
+- Create: composeApp/src/commonMain/kotlin/com/nuvio/app/VoiceSearchMotion.kt
+- Create: composeApp/src/commonTest/kotlin/com/nuvio/app/VoiceSearchMotionTest.kt
+- Modify: composeApp/src/commonMain/kotlin/com/nuvio/app/VoiceSearchChoiceDialog.kt
+
+- [x] Define one tested motion profile for normal and Reduce Motion settings.
+- [x] Use keyed lazy-grid fades and restrained spring placement for result changes.
+- [x] Animate scope selection colours and return-to-top scrolling without delaying selection.
+- [x] Fade/resize the connected-search status and crossfade loading/results/empty states.
+- [x] Smooth featured-card size and colour changes; snap spatial changes under Reduce Motion.
+- [ ] Run the common tests and platform builds when authorised; do not start CI in this task.

@@ -1,16 +1,31 @@
 package com.nuvio.app
 
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.togetherWith
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.animateContentSize
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -57,6 +72,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
@@ -64,6 +80,7 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
+import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerTitleArtwork
 import com.nuvio.app.features.voice.VoiceSearchCandidate
@@ -183,13 +200,19 @@ internal fun VoiceSearchChoiceDialog(
             isSearchingConnectedSources = isSearchingConnectedSources,
         )
     }
+    val reduceMotion = systemReduceMotionEnabled
+    val motionProfile = remember(reduceMotion) { voiceSearchMotionProfile(reduceMotion) }
     val gridState = rememberLazyGridState()
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     LaunchedEffect(filter) {
-        gridState.scrollToItem(0)
+        if (motionProfile.animateFilterScroll) {
+            gridState.animateScrollToItem(0)
+        } else {
+            gridState.scrollToItem(0)
+        }
     }
     val primary = MaterialTheme.colorScheme.onSurface
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
@@ -230,7 +253,8 @@ internal fun VoiceSearchChoiceDialog(
                     Text(
                         text = filteredChoices.size.toString(),
                         modifier = Modifier
-                            .clip(RoundedCornerShape(12.dp))
+                            .animateContentSize(animationSpec = tween(motionProfile.contentFadeMillis))
+                        .clip(RoundedCornerShape(12.dp))
                             .background(accent.copy(alpha = 0.14f))
                             .border(
                                 BorderStroke(1.dp, accent.copy(alpha = 0.16f)),
@@ -304,6 +328,7 @@ internal fun VoiceSearchChoiceDialog(
                     selectedColor = accent,
                     primary = primary,
                     secondary = secondary,
+                    motionProfile = motionProfile,
                     modifier = Modifier.weight(1f),
                     onClick = { filter = VoiceSearchChoiceFilter.All },
                 )
@@ -314,6 +339,7 @@ internal fun VoiceSearchChoiceDialog(
                     selectedColor = accent,
                     primary = primary,
                     secondary = secondary,
+                    motionProfile = motionProfile,
                     modifier = Modifier.weight(1f),
                     onClick = { filter = VoiceSearchChoiceFilter.Movies },
                 )
@@ -324,12 +350,27 @@ internal fun VoiceSearchChoiceDialog(
                     selectedColor = accent,
                     primary = primary,
                     secondary = secondary,
+                    motionProfile = motionProfile,
                     modifier = Modifier.weight(1f),
                     onClick = { filter = VoiceSearchChoiceFilter.TvShows },
                 )
             }
 
-            if (isSearchingLocalCatalogue || isSearchingConnectedSources) {
+            AnimatedVisibility(
+                visible = isSearchingLocalCatalogue || isSearchingConnectedSources,
+                enter = if (motionProfile.itemPlacementEnabled) {
+                    fadeIn(tween(motionProfile.contentFadeMillis)) +
+                        expandVertically(animationSpec = tween(motionProfile.contentFadeMillis))
+                } else {
+                    fadeIn(tween(motionProfile.contentFadeMillis))
+                },
+                exit = if (motionProfile.itemPlacementEnabled) {
+                    fadeOut(tween(motionProfile.itemFadeOutMillis)) +
+                        shrinkVertically(animationSpec = tween(motionProfile.itemFadeOutMillis))
+                } else {
+                    fadeOut(tween(motionProfile.itemFadeOutMillis))
+                },
+            ) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -364,127 +405,176 @@ internal fun VoiceSearchChoiceDialog(
 
             HorizontalDivider(color = primary.copy(alpha = 0.10f))
 
-            when (contentState) {
-                VoiceSearchChoiceContentState.Results -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 360.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        state = gridState,
-                        contentPadding = PaddingValues(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        closestChoice?.let { candidate ->
-                            item(
-                                key = candidate.identity,
-                                span = { GridItemSpan(maxLineSpan) },
-                                contentType = "voice-search-closest-match",
-                            ) {
-                                VoiceSearchChoiceRow(
-                                    candidate = candidate,
-                                    showOfficialTitleLogo = showOfficialTitleLogo,
-                                    isClosestMatch = voiceSearchChoiceResultEmphasis(0) ==
-                                        VoiceSearchChoiceResultEmphasis.ClosestMatch,
-                                    onClick = { onSelect(candidate) },
+            AnimatedContent(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                targetState = contentState,
+                transitionSpec = {
+                    fadeIn(tween(motionProfile.contentFadeMillis)) togetherWith
+                        fadeOut(tween(motionProfile.contentFadeMillis))
+                },
+                label = "voice-search-results-content",
+            ) { visibleContentState ->
+                when (visibleContentState) {
+                    VoiceSearchChoiceContentState.Results -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 360.dp),
+                            modifier = Modifier.fillMaxSize(),
+                            state = gridState,
+                            contentPadding = PaddingValues(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            closestChoice?.let { candidate ->
+                                item(
+                                    key = candidate.identity,
+                                    span = { GridItemSpan(maxLineSpan) },
+                                    contentType = "voice-search-closest-match",
+                                ) {
+                                    VoiceSearchChoiceRow(
+                                        candidate = candidate,
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = tween(motionProfile.itemFadeInMillis),
+                                            placementSpec = if (motionProfile.itemPlacementEnabled) {
+                                                spring(stiffness = Spring.StiffnessMediumLow)
+                                            } else {
+                                                null
+                                            },
+                                            fadeOutSpec = tween(motionProfile.itemFadeOutMillis),
+                                        ),
+                                        showOfficialTitleLogo = showOfficialTitleLogo,
+                                        motionProfile = motionProfile,
+                                        isClosestMatch = voiceSearchChoiceResultEmphasis(0) ==
+                                            VoiceSearchChoiceResultEmphasis.ClosestMatch,
+                                        onClick = { onSelect(candidate) },
+                                    )
+                                }
+                            }
+                            if (alternativeChoices.isNotEmpty()) {
+                                item(
+                                    key = "voice-search-more-matches",
+                                    span = { GridItemSpan(maxLineSpan) },
+                                    contentType = "voice-search-section-heading",
+                                ) {
+                                    Text(
+                                        text = stringResource(Res.string.voice_search_more_matches),
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = tween(motionProfile.itemFadeInMillis),
+                                            placementSpec = if (motionProfile.itemPlacementEnabled) {
+                                                spring(stiffness = Spring.StiffnessMediumLow)
+                                            } else {
+                                                null
+                                            },
+                                            fadeOutSpec = tween(motionProfile.itemFadeOutMillis),
+                                        )
+                                            .fillMaxWidth()
+                                            .padding(top = 8.dp, bottom = 2.dp),
+                                        color = secondary,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                                items(
+                                    items = alternativeChoices,
+                                    key = { it.identity },
+                                    contentType = { "voice-search-candidate" },
+                                ) { candidate ->
+                                    VoiceSearchChoiceRow(
+                                        candidate = candidate,
+                                        modifier = Modifier.animateItem(
+                                            fadeInSpec = tween(motionProfile.itemFadeInMillis),
+                                            placementSpec = if (motionProfile.itemPlacementEnabled) {
+                                                spring(stiffness = Spring.StiffnessMediumLow)
+                                            } else {
+                                                null
+                                            },
+                                            fadeOutSpec = tween(motionProfile.itemFadeOutMillis),
+                                        ),
+                                        showOfficialTitleLogo = showOfficialTitleLogo,
+                                        motionProfile = motionProfile,
+                                        onClick = { onSelect(candidate) },
+                                    )
+                                }
+                            }
+                            if (shouldShowVoiceSearchContinuationSkeleton(
+                                    visibleChoiceCount = filteredChoices.size,
+                                    isSearchingConnectedSources = isSearchingConnectedSources,
                                 )
+                            ) {
+                                item(
+                                    key = "voice-search-connected-more",
+                                    contentType = "voice-search-skeleton",
+                                ) {
+                                    VoiceSearchChoiceSkeletonRow(modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(motionProfile.itemFadeInMillis),
+                                        placementSpec = if (motionProfile.itemPlacementEnabled) {
+                                            spring(stiffness = Spring.StiffnessMediumLow)
+                                        } else {
+                                            null
+                                        },
+                                        fadeOutSpec = tween(motionProfile.itemFadeOutMillis),
+                                    ))
+                                }
                             }
                         }
-                        if (alternativeChoices.isNotEmpty()) {
-                            item(
-                                key = "voice-search-more-matches",
-                                span = { GridItemSpan(maxLineSpan) },
-                                contentType = "voice-search-section-heading",
-                            ) {
-                                Text(
-                                    text = stringResource(Res.string.voice_search_more_matches),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(top = 8.dp, bottom = 2.dp),
-                                    color = secondary,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                )
-                            }
+                    }
+                    VoiceSearchChoiceContentState.InitialLoading -> {
+                        LazyVerticalGrid(
+                            columns = GridCells.Adaptive(minSize = 360.dp),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(vertical = 12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
                             items(
-                                items = alternativeChoices,
-                                key = { it.identity },
-                                contentType = { "voice-search-candidate" },
-                            ) { candidate ->
-                                VoiceSearchChoiceRow(
-                                    candidate = candidate,
-                                    showOfficialTitleLogo = showOfficialTitleLogo,
-                                    onClick = { onSelect(candidate) },
-                                )
-                            }
-                        }
-                        if (shouldShowVoiceSearchContinuationSkeleton(
-                                visibleChoiceCount = filteredChoices.size,
-                                isSearchingConnectedSources = isSearchingConnectedSources,
-                            )
-                        ) {
-                            item(
-                                key = "voice-search-connected-more",
-                                contentType = "voice-search-skeleton",
+                                items = listOf(0, 1, 2),
+                                key = { "voice-search-skeleton-$it" },
+                                contentType = { "voice-search-skeleton" },
                             ) {
-                                VoiceSearchChoiceSkeletonRow()
+                                VoiceSearchChoiceSkeletonRow(modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(motionProfile.itemFadeInMillis),
+                                        placementSpec = if (motionProfile.itemPlacementEnabled) {
+                                            spring(stiffness = Spring.StiffnessMediumLow)
+                                        } else {
+                                            null
+                                        },
+                                        fadeOutSpec = tween(motionProfile.itemFadeOutMillis),
+                                    ))
                             }
                         }
                     }
-                }
-                VoiceSearchChoiceContentState.InitialLoading -> {
-                    LazyVerticalGrid(
-                        columns = GridCells.Adaptive(minSize = 360.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f),
-                        contentPadding = PaddingValues(vertical = 12.dp),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        items(
-                            items = listOf(0, 1, 2),
-                            key = { "voice-search-skeleton-$it" },
-                            contentType = { "voice-search-skeleton" },
+                    VoiceSearchChoiceContentState.Empty -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(horizontal = 24.dp),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            VoiceSearchChoiceSkeletonRow()
-                        }
-                    }
-                }
-                VoiceSearchChoiceContentState.Empty -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .padding(horizontal = 24.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(13.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(62.dp)
-                                    .clip(CircleShape)
-                                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f)),
-                                contentAlignment = Alignment.Center,
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(13.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Filled.Search,
-                                    contentDescription = null,
-                                    tint = secondary,
-                                    modifier = Modifier.size(27.dp),
+                                Box(
+                                    modifier = Modifier
+                                        .size(62.dp)
+                                        .clip(CircleShape)
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.34f)),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Search,
+                                        contentDescription = null,
+                                        tint = secondary,
+                                        modifier = Modifier.size(27.dp),
+                                    )
+                                }
+                                Text(
+                                    text = stringResource(Res.string.voice_search_no_filtered_results),
+                                    color = primary,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                                 )
                             }
-                            Text(
-                                text = stringResource(Res.string.voice_search_no_filtered_results),
-                                color = primary,
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Medium,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                            )
                         }
                     }
                 }
@@ -521,18 +611,45 @@ private fun VoiceSearchScopeSegment(
     selectedColor: Color,
     primary: Color,
     secondary: Color,
+    motionProfile: VoiceSearchMotionProfile,
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
+    val selectionDuration = motionProfile.contentFadeMillis
+    val backgroundColor by animateColorAsState(
+        targetValue = if (selected) selectedColor.copy(alpha = 0.15f) else Color.Transparent,
+        animationSpec = tween(selectionDuration),
+        label = "voice-search-filter-background",
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (selected) selectedColor.copy(alpha = 0.16f) else Color.Transparent,
+        animationSpec = tween(selectionDuration),
+        label = "voice-search-filter-border",
+    )
+    val labelColor by animateColorAsState(
+        targetValue = if (selected) primary else secondary,
+        animationSpec = tween(selectionDuration),
+        label = "voice-search-filter-label",
+    )
+    val countBackground by animateColorAsState(
+        targetValue = if (selected) selectedColor.copy(alpha = 0.26f) else primary.copy(alpha = 0.08f),
+        animationSpec = tween(selectionDuration),
+        label = "voice-search-filter-count-background",
+    )
+    val countColor by animateColorAsState(
+        targetValue = if (selected) primary else secondary,
+        animationSpec = tween(selectionDuration),
+        label = "voice-search-filter-count",
+    )
     Box(
         modifier = modifier
             .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(11.dp))
-            .background(if (selected) selectedColor.copy(alpha = 0.15f) else Color.Transparent)
+            .background(backgroundColor)
             .border(
                 BorderStroke(
                     1.dp,
-                    if (selected) selectedColor.copy(alpha = 0.16f) else Color.Transparent,
+                    borderColor,
                 ),
                 RoundedCornerShape(11.dp),
             )
@@ -552,7 +669,7 @@ private fun VoiceSearchScopeSegment(
             Text(
                 text = text,
                 modifier = Modifier.weight(1f),
-                color = if (selected) primary else secondary,
+                color = labelColor,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 maxLines = 1,
@@ -563,11 +680,10 @@ private fun VoiceSearchScopeSegment(
                 modifier = Modifier
                     .clip(CircleShape)
                     .background(
-                        if (selected) selectedColor.copy(alpha = 0.26f)
-                        else primary.copy(alpha = 0.08f),
+                        countBackground,
                     )
                     .padding(horizontal = 7.dp, vertical = 3.dp),
-                color = if (selected) primary else secondary,
+                color = countColor,
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
             )
@@ -580,6 +696,8 @@ private fun VoiceSearchChoiceRow(
     candidate: VoiceSearchCandidate,
     showOfficialTitleLogo: Boolean,
     isClosestMatch: Boolean = false,
+    modifier: Modifier = Modifier,
+    motionProfile: VoiceSearchMotionProfile,
     onClick: () -> Unit,
 ) {
     val isMovie = isVoiceSearchMovie(candidate.mediaType)
@@ -591,7 +709,60 @@ private fun VoiceSearchChoiceRow(
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.onSurface
     val accent = MaterialTheme.colorScheme.primary
-    val cardShape = RoundedCornerShape(if (isClosestMatch) 24.dp else 19.dp)
+    val cardSizeSpec = if (motionProfile.itemPlacementEnabled) tween<Dp>(220) else snap()
+    val cardMinHeight by animateDpAsState(
+        targetValue = if (isClosestMatch) 224.dp else 180.dp,
+        animationSpec = cardSizeSpec,
+        label = "voice-search-card-height",
+    )
+    val posterWidth by animateDpAsState(
+        targetValue = if (isClosestMatch) 136.dp else 112.dp,
+        animationSpec = cardSizeSpec,
+        label = "voice-search-poster-width",
+    )
+    val posterHeight by animateDpAsState(
+        targetValue = if (isClosestMatch) 190.dp else 160.dp,
+        animationSpec = cardSizeSpec,
+        label = "voice-search-poster-height",
+    )
+    val cardPadding by animateDpAsState(
+        targetValue = if (isClosestMatch) 14.dp else 10.dp,
+        animationSpec = cardSizeSpec,
+        label = "voice-search-card-padding",
+    )
+    val posterCornerRadius by animateDpAsState(
+        targetValue = if (isClosestMatch) 16.dp else 13.dp,
+        animationSpec = cardSizeSpec,
+        label = "voice-search-poster-corners",
+    )
+    val cardCornerRadius by animateDpAsState(
+        targetValue = if (isClosestMatch) 24.dp else 19.dp,
+        animationSpec = cardSizeSpec,
+        label = "voice-search-card-corners",
+    )
+    val cardSpacing by animateDpAsState(
+        targetValue = if (isClosestMatch) 18.dp else 14.dp,
+        animationSpec = cardSizeSpec,
+        label = "voice-search-card-spacing",
+    )
+    val cardBackground by animateColorAsState(
+        targetValue = if (isClosestMatch) accent.copy(alpha = 0.055f)
+            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.19f),
+        animationSpec = tween(motionProfile.contentFadeMillis),
+        label = "voice-search-card-background",
+    )
+    val cardBorder by animateColorAsState(
+        targetValue = if (isClosestMatch) accent.copy(alpha = 0.34f)
+            else primary.copy(alpha = 0.075f),
+        animationSpec = tween(motionProfile.contentFadeMillis),
+        label = "voice-search-card-border",
+    )
+    val cardBorderWidth by animateDpAsState(
+        targetValue = if (isClosestMatch) 1.4.dp else 1.dp,
+        animationSpec = cardSizeSpec,
+        label = "voice-search-card-border-width",
+    )
+    val cardShape = RoundedCornerShape(cardCornerRadius)
     val imagePlaceholder = ColorPainter(MaterialTheme.colorScheme.surfaceVariant)
     val artworkUrls = remember(candidate.identity, candidate.artworkUrl, candidate.artworkFallbackUrls) {
         (listOfNotNull(candidate.artworkUrl) + candidate.artworkFallbackUrls)
@@ -623,35 +794,31 @@ private fun VoiceSearchChoiceRow(
     }
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = if (isClosestMatch) 224.dp else 180.dp)
+            .heightIn(min = cardMinHeight)
             .clip(cardShape)
-            .background(
-                if (isClosestMatch) accent.copy(alpha = 0.055f)
-                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.19f),
-            )
+            .background(cardBackground)
             .border(
                 BorderStroke(
-                    if (isClosestMatch) 1.4.dp else 1.dp,
-                    if (isClosestMatch) accent.copy(alpha = 0.34f)
-                    else primary.copy(alpha = 0.075f),
+                    cardBorderWidth,
+                    cardBorder,
                 ),
                 cardShape,
             )
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(if (isClosestMatch) 14.dp else 10.dp)
+            .padding(cardPadding)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(if (isClosestMatch) 18.dp else 14.dp),
+        horizontalArrangement = Arrangement.spacedBy(cardSpacing),
     ) {
         Box(
             modifier = Modifier
                 .size(
-                    width = if (isClosestMatch) 136.dp else 112.dp,
-                    height = if (isClosestMatch) 190.dp else 160.dp,
+                    width = posterWidth,
+                    height = posterHeight,
                 )
-                .clip(RoundedCornerShape(if (isClosestMatch) 16.dp else 13.dp))
+                .clip(RoundedCornerShape(posterCornerRadius))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
@@ -696,7 +863,11 @@ private fun VoiceSearchChoiceRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(if (isClosestMatch) 12.dp else 10.dp),
         ) {
-            if (isClosestMatch) {
+            AnimatedVisibility(
+                visible = isClosestMatch,
+                enter = fadeIn(tween(motionProfile.contentFadeMillis)),
+                exit = fadeOut(tween(motionProfile.itemFadeOutMillis)),
+            ) {
                 Text(
                     text = stringResource(Res.string.voice_search_closest_match),
                     modifier = Modifier
@@ -725,7 +896,9 @@ private fun VoiceSearchChoiceRow(
                 maxLogoWidth = if (isClosestMatch) 320.dp else 280.dp,
                 darkLogoTint = primary,
                 lightLogoTint = primary,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .animateContentSize(animationSpec = tween(motionProfile.contentFadeMillis)),
             )
             Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                 Row(
@@ -783,10 +956,10 @@ private fun VoiceSearchChoiceRow(
 }
 
 @Composable
-private fun VoiceSearchChoiceSkeletonRow() {
+private fun VoiceSearchChoiceSkeletonRow(modifier: Modifier = Modifier) {
     val placeholder = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .heightIn(min = 180.dp)
             .clip(RoundedCornerShape(19.dp))

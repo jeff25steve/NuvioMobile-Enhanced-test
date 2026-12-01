@@ -48,3 +48,15 @@ Make the voice-search chooser feel like a deliberate, native-quality media disco
 - The closest-match label describes relative ordering from the existing descending matcher score. Never expose the raw score as a confidence percentage or imply calibrated probability.
 - Apply the emphasis after filtering so the first result in All, Movies, or TV is always the highest-ranked result in that visible scope.
 - Preserve stable candidate identity keys, poster-first loading, artwork fallback order, IMDb/year metadata, official-title-logo preference, hidden provider names, and the existing selection callback.
+
+
+## Motion and transition refinement
+
+- Keep the existing iOS native page sheet and Android Material 3 modal sheet as the presentation layer; do not stack a second custom sheet animation on top.
+- Use brief, low-bounce spring placement and keyed lazy-grid fade transitions for result insertion, removal, and reordering.
+- Animate filter selection with restrained colour transitions, and scroll the result grid smoothly back to the top when a scope changes.
+- Keep the query/header anchored while loading status enters and exits with a short fade and restrained height transition.
+- Crossfade between initial loading, results, and empty states rather than sliding or scaling the entire content surface.
+- Smooth the featured-card-to-alternative visual change in place without changing candidate identity or poster request priority.
+- Respect the existing platform Reduce Motion setting: replace spatial placement/scrolling and card resizing with brief fades or immediate layout changes, while keeping state changes perceivable.
+- Keep all transitions interruptible; no animation may delay result selection or sheet dismissal.
