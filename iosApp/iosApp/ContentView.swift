@@ -44,6 +44,10 @@ struct VoiceSearchLifecycle {
         generation == sessionID
     }
 
+    func isPreparing(_ sessionID: Int) -> Bool {
+        generation == sessionID && phase == .preparing
+    }
+
     mutating func markListening(_ sessionID: Int) -> Bool {
         guard generation == sessionID, phase == .preparing else { return false }
         phase = .listening
@@ -122,6 +126,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     private var initialTimeoutTask: Task<Void, Never>?
     private var interruptionObserver: NSObjectProtocol?
     private var startupTask: Task<Void, Never>?
+    private var startupTimeoutTask: Task<Void, Never>?
     private var coordinatorSessionID: Int64?
     private var surfaceSessionID: Int64?
     private var lifecycle = VoiceSearchLifecycle()
@@ -176,6 +181,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
                 }
             }
 
+            self.startPreparationTimeout(requestID: requestID)
             do {
                 try self.configureAudioSession()
                 self.installInterruptionObserver(for: requestID)
@@ -221,6 +227,8 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         isListening = false
         startupTask?.cancel()
         startupTask = nil
+        startupTimeoutTask?.cancel()
+        startupTimeoutTask = nil
         NuvioVoiceSearchAudioLevelStore.shared.set(0)
         silenceTask?.cancel()
         initialTimeoutTask?.cancel()
@@ -292,6 +300,35 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
             options: [.mixWithOthers]
         )
         try session.setActive(true)
+    }
+
+    private func startPreparationTimeout(requestID: Int) {
+        startupTimeoutTask?.cancel()
+        startupTimeoutTask = Task { [weak self] in
+            do {
+                // AssetInventory may need to fetch an on-device model before capture can begin.
+                // Bound that preparation phase without timing out while the user is answering
+                // the system permission prompt.
+                try await Task.sleep(nanoseconds: 90_000_000_000)
+            } catch {
+                return
+            }
+            guard let self, self.lifecycle.isPreparing(requestID), self.isListening else { return }
+            self.finishWithError(
+                "Offline speech recognition took too long to prepare. Check your connection and try again."
+            )
+        }
+    }
+
+    private func markListening(requestID: Int) -> Bool {
+        guard lifecycle.markListening(requestID) else { return false }
+        startupTimeoutTask?.cancel()
+        startupTimeoutTask = nil
+        if let coordinatorID = coordinatorSessionID {
+            VoiceSearchCoordinator.shared.receivePlatformListening(sessionId: coordinatorID)
+        }
+        startInitialSpeechTimeout(requestID: requestID)
+        return true
     }
 
     private func startInitialSpeechTimeout(requestID: Int) {
@@ -485,16 +522,12 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         try audioEngine.start()
         // The native lifecycle gate moves into Listening only after audio capture succeeds.
         // This keeps callbacks in a single, testable preparing -> listening -> finalizing path.
-        guard lifecycle.markListening(requestID) else {
+        guard markListening(requestID: requestID) else {
             inputNode.removeTap(onBus: 0)
             audioEngine.stop()
             engine = nil
             throw VoiceSearchEngineError.sessionInvalidated
         }
-        if let coordinatorID = coordinatorSessionID {
-            VoiceSearchCoordinator.shared.receivePlatformListening(sessionId: coordinatorID)
-        }
-        startInitialSpeechTimeout(requestID: requestID)
 
     }
 
@@ -552,16 +585,12 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         try audioEngine.start()
         // The native lifecycle gate moves into Listening only after audio capture succeeds.
         // This keeps callbacks in a single, testable preparing -> listening -> finalizing path.
-        guard lifecycle.markListening(requestID) else {
+        guard markListening(requestID: requestID) else {
             inputNode.removeTap(onBus: 0)
             audioEngine.stop()
             engine = nil
             throw VoiceSearchEngineError.sessionInvalidated
         }
-        if let coordinatorID = coordinatorSessionID {
-            VoiceSearchCoordinator.shared.receivePlatformListening(sessionId: coordinatorID)
-        }
-        startInitialSpeechTimeout(requestID: requestID)
     }
 
     private func receiveAudioLevel(_ level: Float, requestID: Int) {
