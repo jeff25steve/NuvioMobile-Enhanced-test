@@ -41,7 +41,7 @@ class VoiceSearchCoordinatorTest {
     fun platformListeningCannotRegressFinalSearchOrChooser() {
         assertTrue(voiceSearchAcceptsPlatformListening(VoiceSearchPhase.RequestingPermission))
         assertTrue(voiceSearchAcceptsPlatformListening(VoiceSearchPhase.PreparingOnDeviceRecognizer))
-        assertTrue(voiceSearchAcceptsPlatformListening(VoiceSearchPhase.Listening))
+        assertFalse(voiceSearchAcceptsPlatformListening(VoiceSearchPhase.Listening))
         assertFalse(voiceSearchAcceptsPlatformListening(VoiceSearchPhase.ProcessingFinalResult))
         assertFalse(voiceSearchAcceptsPlatformListening(VoiceSearchPhase.SearchingLocal))
         assertFalse(voiceSearchAcceptsPlatformListening(VoiceSearchPhase.ShowingChoices))

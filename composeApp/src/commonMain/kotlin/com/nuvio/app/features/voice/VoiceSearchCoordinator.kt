@@ -129,8 +129,7 @@ internal fun voiceSearchAcceptsPlatformPreparing(phase: VoiceSearchPhase): Boole
 
 internal fun voiceSearchAcceptsPlatformListening(phase: VoiceSearchPhase): Boolean =
     phase == VoiceSearchPhase.RequestingPermission ||
-        phase == VoiceSearchPhase.PreparingOnDeviceRecognizer ||
-        phase == VoiceSearchPhase.Listening
+        phase == VoiceSearchPhase.PreparingOnDeviceRecognizer
 
 internal fun voiceSearchAcceptsFinalTranscript(phase: VoiceSearchPhase): Boolean =
     phase == VoiceSearchPhase.Listening
