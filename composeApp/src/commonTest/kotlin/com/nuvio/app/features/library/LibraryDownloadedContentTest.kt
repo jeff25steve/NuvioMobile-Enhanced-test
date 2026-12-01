@@ -48,6 +48,21 @@ class LibraryDownloadedContentTest {
     }
 
     @Test
+    fun metadataHydrationStillIncludesBothActiveAndCompletedDownloadedTitles() {
+        val active = item("active")
+        val completed = item("completed")
+        val sections = listOf(LibrarySection("movies", "Movies", listOf(active, completed)))
+
+        val hydrated = libraryItemsForMetadataHydration(
+            sourceMode = LibraryViewMode.Downloaded,
+            allItems = emptyList(),
+            sections = sections,
+        )
+
+        assertEquals(listOf("active", "completed"), hydrated.map { it.id })
+    }
+
+    @Test
     fun completedTitlesNeverAppearInActiveProjection() {
         val movie = item("movie")
         val projection = projectDownloadedLibrary(

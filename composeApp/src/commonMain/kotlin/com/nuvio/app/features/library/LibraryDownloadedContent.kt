@@ -170,6 +170,16 @@ internal data class DownloadedLibraryProjection(
     val completedSections: List<LibrarySection>,
 )
 
+internal fun libraryItemsForMetadataHydration(
+    sourceMode: LibraryViewMode,
+    allItems: List<LibraryItem>,
+    sections: List<LibrarySection>,
+): List<LibraryItem> = if (sourceMode == LibraryViewMode.Downloaded) {
+    sections.flatMap { it.items }.distinctBy(LibraryItem::libraryReleaseInfoKey)
+} else {
+    allItems
+}
+
 /** Keep active/problem titles in a separate action shelf and leave only completed titles below. */
 internal fun projectDownloadedLibrary(
     sections: List<LibrarySection>,

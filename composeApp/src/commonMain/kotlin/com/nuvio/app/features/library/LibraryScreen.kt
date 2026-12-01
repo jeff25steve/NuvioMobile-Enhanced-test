@@ -702,12 +702,12 @@ fun LibraryScreen(
         }
     }
 
-    val currentModeItems = remember(sourceMode, uiState.items, displayedModeSections) {
-        if (sourceMode == LibraryViewMode.Downloaded) {
-            displayedModeSections.flatMap { it.items }.distinctBy(LibraryItem::libraryReleaseInfoKey)
-        } else {
-            uiState.items
-        }
+    val currentModeItems = remember(sourceMode, uiState.items, currentModeSections) {
+        libraryItemsForMetadataHydration(
+            sourceMode = sourceMode,
+            allItems = uiState.items,
+            sections = currentModeSections,
+        )
     }
 
     LaunchedEffect(sourceMode, currentModeItems) {

@@ -161,6 +161,7 @@ import com.nuvio.app.features.downloads.DownloadsSettingsRepository
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.HomeCatalogRowSection
+import com.nuvio.app.features.home.components.PosterGridRow
 import com.nuvio.app.features.library.ActiveDownloadCard
 import com.nuvio.app.features.library.ActiveDownloadPosterCard
 import com.nuvio.app.features.library.CloudLibrarySearchField
@@ -406,6 +407,16 @@ internal fun LiquidGlassLibraryPreview(
     }
     var previewDownloadPaused by rememberSaveable { mutableStateOf(false) }
 
+    val previewSavedItems = remember {
+        listOf(
+            MetaPreview("studio-saved-arrival", "movie", "Arrival"),
+            MetaPreview("studio-saved-dune", "movie", "Dune"),
+            MetaPreview("studio-saved-blade-runner", "movie", "Blade Runner 2049"),
+            MetaPreview("studio-saved-severance", "series", "Severance"),
+            MetaPreview("studio-saved-silo", "series", "Silo"),
+            MetaPreview("studio-saved-foundation", "series", "Foundation"),
+        )
+    }
     val previewDownloadedSection = remember {
         HomeCatalogSection(
             key = "studio-offline-movies",
@@ -501,16 +512,38 @@ internal fun LiquidGlassLibraryPreview(
     val selectPreviewSurface: (LiquidGlassSurface) -> Unit = { surface ->
         if (surface in previewSelectableSurfaces) onSelectSurface(surface)
     }
-    val previewDownloadCard = remember(previewDownloadPaused) {
-        ActiveDownloadCard(
-            title = "Dune: Part Two",
-            poster = null,
-            isShow = false,
-            contentId = "studio-preview-download",
-            status = if (previewDownloadPaused) DownloadStatus.Paused else DownloadStatus.Downloading,
-            progressFraction = 0.68f,
-            segmentProgresses = listOf(0.68f),
-            totalEpisodeCount = 1,
+    val previewDownloadCards = remember(previewDownloadPaused) {
+        listOf(
+            ActiveDownloadCard(
+                title = "Dune: Part Two",
+                poster = null,
+                isShow = false,
+                contentId = "studio-preview-download",
+                status = if (previewDownloadPaused) DownloadStatus.Paused else DownloadStatus.Downloading,
+                progressFraction = 0.68f,
+                segmentProgresses = listOf(0.68f),
+                totalEpisodeCount = 1,
+            ),
+            ActiveDownloadCard(
+                title = "Severance · Season 2",
+                poster = null,
+                isShow = true,
+                contentId = "studio-preview-queued-series",
+                status = DownloadStatus.Queued,
+                progressFraction = 0f,
+                segmentProgresses = listOf(0f, 0f, 0f),
+                totalEpisodeCount = 3,
+            ),
+            ActiveDownloadCard(
+                title = "Arrival",
+                poster = null,
+                isShow = false,
+                contentId = "studio-preview-failed-movie",
+                status = DownloadStatus.Failed,
+                progressFraction = 0f,
+                segmentProgresses = listOf(0f),
+                totalEpisodeCount = 1,
+            ),
         )
     }
     val libraryRecipe = remember(settings) {
@@ -783,6 +816,24 @@ internal fun LiquidGlassLibraryPreview(
                         }
                     }
                 }
+            } else if (viewMode == LibraryViewMode.Saved) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxSize().padding(top = headerHeight + 8.dp),
+                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    items(
+                        items = previewSavedItems.chunked(3),
+                        key = { row -> row.joinToString("|") { item -> item.id } },
+                    ) { posterRow ->
+                        PosterGridRow(
+                            items = posterRow,
+                            columns = 3,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                            onPosterClick = {},
+                        )
+                    }
+                }
             } else if (viewMode == LibraryViewMode.Downloaded) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(top = headerHeight + 8.dp),
@@ -803,12 +854,18 @@ internal fun LiquidGlassLibraryPreview(
                             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp),
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            ActiveDownloadPosterCard(
-                                item = previewDownloadCard,
-                                posterPattern = "",
-                                onClick = {},
-                                onTogglePause = { previewDownloadPaused = !previewDownloadPaused },
-                            )
+                            previewDownloadCards.forEach { card ->
+                                ActiveDownloadPosterCard(
+                                    item = card,
+                                    posterPattern = "",
+                                    onClick = {},
+                                    onTogglePause = {
+                                        if (card.contentId == "studio-preview-download") {
+                                            previewDownloadPaused = !previewDownloadPaused
+                                        }
+                                    },
+                                )
+                            }
                         }
                     }
                     item(key = "studio-download-completed-row") {
