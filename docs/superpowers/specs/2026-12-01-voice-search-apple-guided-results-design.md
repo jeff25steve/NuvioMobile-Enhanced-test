@@ -25,6 +25,8 @@ Make the voice-search chooser feel like a deliberate, native-quality media disco
 - Give the poster and title the strongest visual weight. Increase portrait artwork and title hierarchy while keeping release year, media type, and only valid IMDb ratings secondary.
 - Use a dedicated search-icon empty state and retain the translated no-results message.
 - Keep loading status visually distinct from the result cards. Initial skeletons and streamed continuation skeletons retain the same adaptive grid geometry.
+- Keep the live recognised phrase visible while local and connected-source matching continues; show the current voice-search phase as secondary context rather than replacing the query with a generic progress message.
+- Give the active search surface an explicit, accessible cancel action and a clear phase label, with error styling that does not obscure the recognised query.
 - Avoid decorative motion that could distract or conflict with reduced-motion preferences; use the existing sheet and platform transitions.
 - Keep the existing Nuvio modal-sheet bridge, including its iOS native sheet behavior.
 

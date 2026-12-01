@@ -1,0 +1,34 @@
+package com.nuvio.app
+
+/** Text hierarchy for the floating voice-search status surface. */
+internal data class VoiceSearchStatusContent(
+    val primaryText: String,
+    val supportingText: String?,
+)
+
+/**
+ * Keep the recognised query visible while the coordinator moves through local and connected
+ * catalogue searches. Errors take precedence, but retain the query as supporting context.
+ */
+internal fun voiceSearchStatusContent(
+    transcript: String,
+    phaseMessage: String,
+    isError: Boolean,
+): VoiceSearchStatusContent {
+    val cleanTranscript = transcript.trim()
+    val cleanMessage = phaseMessage.trim()
+    return when {
+        isError -> VoiceSearchStatusContent(
+            primaryText = cleanMessage.ifBlank { cleanTranscript },
+            supportingText = cleanTranscript.takeIf { it.isNotBlank() && it != cleanMessage },
+        )
+        cleanTranscript.isNotBlank() -> VoiceSearchStatusContent(
+            primaryText = cleanTranscript,
+            supportingText = cleanMessage.takeIf { it.isNotBlank() && it != cleanTranscript },
+        )
+        else -> VoiceSearchStatusContent(
+            primaryText = cleanMessage,
+            supportingText = null,
+        )
+    }
+}

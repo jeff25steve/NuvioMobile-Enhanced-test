@@ -22,6 +22,7 @@
 
 - Results remain visible while connected sources are still loading.
 - Initial loading appears only before the first matching result arrives.
+- The floating voice-search status card keeps the recognised phrase visible during local/connected search and exposes an accessible cancel action.
 - The empty state appears only after both local and connected searches finish.
 - Poster and skeleton geometry remain identical to prevent layout shifts.
 - Narrow phone widths retain one column and readable metadata; wider screens use the existing adaptive grid.
@@ -49,8 +50,19 @@
 - [x] Increase poster/title prominence and keep skeleton geometry identical.
 - [x] Preserve stable grid keys, adaptive layout, IMDb/year metadata, poster-first loading, and official title logos.
 
-### Task 3: Verify
+### Task 3: Keep live query context through search handoff
 
-- [x] Run a focused standalone Kotlin compiler harness for the pure content-state resolver.
+**Files:**
+- Modify: composeApp/src/commonMain/kotlin/com/nuvio/app/MainTabsDestination.kt
+- Create: composeApp/src/commonMain/kotlin/com/nuvio/app/VoiceSearchStatusPresentation.kt
+- Create: composeApp/src/commonTest/kotlin/com/nuvio/app/VoiceSearchStatusPresentationTest.kt
+
+- [x] Preserve the recognised phrase as the primary text while search-phase feedback remains secondary.
+- [x] Give the floating status surface a visible, accessible cancel action and phase label.
+- [x] Restore the missing shared `Row` import that caused both Android and iOS compilation to fail.
+
+### Task 4: Verify
+
+- [x] Run focused standalone Kotlin compiler harnesses for the pure chooser and status-content resolvers.
 - [ ] Run the Compose Multiplatform common test task when a local checkout/build environment is available.
 - [ ] Verify Android and iOS presentation when device builds are authorised.
