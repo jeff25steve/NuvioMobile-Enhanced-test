@@ -380,7 +380,7 @@ internal object LocalVoiceTitleIndex {
                 id = stored.showId,
                 title = stored.title,
                 artworkUrl = stored.poster?.takeIf(String::isNotBlank) ?: stored.background,
-                artworkFallbackUrls = listOf(stored.background, stored.poster),
+                artworkFallbackUrls = listOfNotNull(stored.background, stored.poster),
             )
         }
 

@@ -54,6 +54,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
+import coil3.request.crossfade
 import com.nuvio.app.core.ui.LocalNuvioSheetBackdrop
 import com.nuvio.app.core.ui.nuvioSheetSurface
 import com.nuvio.app.features.voice.VoiceSearchCandidate
@@ -409,7 +410,7 @@ private fun VoiceSearchChoiceRow(
         artworkUrl?.let {
             ImageRequest.Builder(platformContext)
                 .data(it)
-                .crossfade(160)
+                .crossfade(true)
                 .build()
         }
     }

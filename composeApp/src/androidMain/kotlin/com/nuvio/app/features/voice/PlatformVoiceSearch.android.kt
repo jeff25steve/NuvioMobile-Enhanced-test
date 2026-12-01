@@ -329,6 +329,10 @@ actual object PlatformVoiceSearch {
 
     actual fun setVoiceSurfaceVisible(sessionId: Long, visible: Boolean) = Unit
 
+    // Android renders voice feedback in the Compose navigation surface. The native-tab
+    // notification bridge is iOS-only, so this platform hook intentionally has no side effect.
+    actual fun showFeedback(message: String) = Unit
+
     fun handlePermissionResult(requestCode: Int, grantResults: IntArray): Boolean {
         val sessionId = waitingForPermissionSession ?: return false
         if (requestCode != REQUEST_RECORD_AUDIO || activeSessionId != sessionId) return false

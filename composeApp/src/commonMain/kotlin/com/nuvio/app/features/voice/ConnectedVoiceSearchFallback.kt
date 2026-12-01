@@ -294,7 +294,7 @@ internal fun mergeVoiceSearchCandidates(
                             artworkFallbackUrls = artworkUrls.drop(1),
                             alternateTitles = aliases,
                             releaseYear = releaseYear,
-                            imdbRating = voiceSearchImdbRating(),
+                            imdbRating = imdbRating,
                             logoUrl = logoUrl,
                         )
                     }

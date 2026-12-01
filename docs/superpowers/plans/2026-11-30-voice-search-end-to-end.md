@@ -92,3 +92,12 @@
 | P2 | Test compact/expanded navigation and waveform clipping across real refresh-rate devices | Screenshot/frame-time matrix for supported display modes |
 
 A 10/10 score is not justified until those runtime and device criteria have evidence. Code-review scores must be described as source-review estimates, not measured performance or ASR accuracy.
+
+
+## CI compile failures found after the source pass (2026-12-01)
+
+The latest Android and iOS workflow logs on commit `2ec626801749e55055127266b830e3532dbc5fbb` were inspected. Both jobs failed before their regression suites could execute because of common Kotlin compilation errors. Android additionally reported that its `PlatformVoiceSearch` actual object omitted the expected `showFeedback(message)` member. The common errors included a missing Compose `setValue` delegate import in `MainTabsDestination`, the Coil 3 `crossfade` extension import and unsupported integer argument (Coil 3.6.3 expects a Boolean), nullable artwork fallback lists passed where non-null strings are required, and an IMDb merge assignment that called the two-argument metadata helper without its arguments.
+
+This source-only repair adds the missing imports, switches the chooser to Coil 3.6.3's supported `.crossfade(true)` API, filters nullable fallback URLs with `listOfNotNull`, preserves the already-merged IMDb value, and supplies the Android no-op implementation because Android voice feedback is rendered by the Compose navigation surface while the native notification bridge is iOS-only. The Android and iOS workflow logs both reported the same shared-source failures; these fixes address those observed diagnostics at their source.
+
+**Validation status:** Source edits were reviewed against the current branch, the exact CI diagnostics, Compose Multiplatform state-delegation guidance, and Coil 3.6.3 request APIs. No Gradle tasks, tests, builds, benchmarks, simulators, or CI workflows were run or started, as requested. The fixes are therefore not yet compile-verified; run the Android and iOS regression stages only after explicit authorization.
