@@ -259,10 +259,24 @@ class VoiceSearchWaveformTest {
     }
 
     @Test
-    fun shortHighRefreshFrameDeltasAreNotArtificiallyInflated() {
-        val delta = 1f / 240f
-        val expected = 1f - exp(-delta / 0.050f)
-        assertEquals(expected, smoothVoiceSearchAudioLevel(0f, 1f, delta), 0.0001f)
+    fun shortHighRefreshFrameDeltasPreserveElapsedTimeResponse() {
+        val regularFrameDelta = 1f / 60f
+        val highRefreshFrameDelta = 1f / 240f
+        val regularFrameResponse = smoothVoiceSearchAudioLevel(
+            currentLevel = 0f,
+            targetLevel = 1f,
+            deltaSeconds = regularFrameDelta,
+        )
+        var highRefreshResponse = 0f
+        repeat(4) {
+            highRefreshResponse = smoothVoiceSearchAudioLevel(
+                currentLevel = highRefreshResponse,
+                targetLevel = 1f,
+                deltaSeconds = highRefreshFrameDelta,
+            )
+        }
+
+        assertEquals(regularFrameResponse, highRefreshResponse, 0.0001f)
     }
 
 
