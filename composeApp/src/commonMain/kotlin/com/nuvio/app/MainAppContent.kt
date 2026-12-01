@@ -1832,7 +1832,9 @@ internal fun MainAppContent(
                                 DetailRoute(
                                     type = result.mediaType,
                                     id = result.mediaId,
+                                    title = result.title,
                                     preferredMetaProviderKey = result.preferredMetaProviderKey,
+                                    initialArtworkUrl = result.artworkUrl,
                                 ),
                             )
                         },

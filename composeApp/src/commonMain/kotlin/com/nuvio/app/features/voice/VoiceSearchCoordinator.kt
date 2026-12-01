@@ -208,6 +208,8 @@ data class VoiceSearchNavigationTarget(
     val mediaId: String,
     val mediaType: String,
     val preferredMetaProviderKey: String? = null,
+    val title: String? = null,
+    val artworkUrl: String? = null,
 )
 
 /**
@@ -546,6 +548,12 @@ object VoiceSearchCoordinator {
                                 mediaId = candidate.id,
                                 mediaType = candidate.type,
                                 preferredMetaProviderKey = candidate.preferredMetaProviderKey,
+                                title = candidate.title,
+                                artworkUrl = voiceSearchHandoffArtworkUrl(
+                                    primaryArtworkUrl = candidate.artworkUrl,
+                                    fallbackArtworkUrls = candidate.artworkFallbackUrls,
+                                    displayedArtworkUrl = null,
+                                ),
                             ),
                         )
                         finishSession(sessionId)
@@ -702,7 +710,14 @@ object VoiceSearchCoordinator {
     fun selectCandidate(candidate: VoiceSearchCandidate) {
         val sessionId = sessions.currentSessionId ?: return
         if (!isCurrent(sessionId) || _uiState.value.phase != VoiceSearchPhase.ShowingChoices) return
-        val selected = _uiState.value.choices.firstOrNull { it.identity == candidate.identity } ?: return
+        val selectedFromState = _uiState.value.choices.firstOrNull { it.identity == candidate.identity } ?: return
+        val selected = selectedFromState.copy(
+            artworkUrl = voiceSearchHandoffArtworkUrl(
+                primaryArtworkUrl = selectedFromState.artworkUrl,
+                fallbackArtworkUrls = selectedFromState.artworkFallbackUrls,
+                displayedArtworkUrl = candidate.artworkUrl,
+            ),
+        )
         searchJob?.cancel()
         searchJob = null
         _uiState.value = VoiceSearchUiState(phase = VoiceSearchPhase.OpeningDetail)
@@ -715,6 +730,8 @@ object VoiceSearchCoordinator {
                     mediaId = selected.mediaId,
                     mediaType = selected.mediaType,
                     preferredMetaProviderKey = selected.preferredMetaProviderKey,
+                    title = selected.title,
+                    artworkUrl = selected.artworkUrl,
                 ),
             )
             if (isCurrent(sessionId)) finishSession(sessionId)

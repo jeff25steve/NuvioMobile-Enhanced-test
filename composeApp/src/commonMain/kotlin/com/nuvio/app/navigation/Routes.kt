@@ -43,6 +43,8 @@ data class DetailRoute(
     @Deprecated("Voice search now uses the standard details pipeline.")
     val localOnly: Boolean = false,
     val preferredMetaProviderKey: String? = null,
+    /** Artwork shown immediately while the detail provider resolves full metadata. */
+    val initialArtworkUrl: String? = null,
 ) : AppRoute
 
 @Serializable

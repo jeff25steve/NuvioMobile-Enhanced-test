@@ -66,6 +66,7 @@ import com.nuvio.app.core.ui.ArtworkBackdrop
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.featherArtwork
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.details.detailInitialArtworkAlpha
 import com.nuvio.app.features.details.formatRuntimeForDisplay
 import com.nuvio.app.features.player.MiniPlayerController
 import nuvio.composeapp.generated.resources.Res
@@ -93,6 +94,7 @@ fun TabletDetailBackdrop(
     onBackdropLoaded: (Painter, ImageBitmap?) -> Unit,
     onHeroTrailerReady: () -> Unit,
     onHeroTrailerFinished: () -> Unit,
+    initialArtworkUrl: String? = null,
 ) {
     val backgroundColor = heroGradientColor ?: MaterialTheme.colorScheme.background
     val scrollProgress = {
@@ -124,6 +126,7 @@ fun TabletDetailBackdrop(
             onBackdropLoaded = onBackdropLoaded,
             onHeroTrailerReady = onHeroTrailerReady,
             onHeroTrailerFinished = onHeroTrailerFinished,
+            initialArtworkUrl = initialArtworkUrl,
         )
         Box(
             modifier = Modifier
@@ -148,6 +151,7 @@ private fun BackdropArtwork(
     onBackdropLoaded: (Painter, ImageBitmap?) -> Unit = { _, _ -> },
     onHeroTrailerReady: () -> Unit = {},
     onHeroTrailerFinished: () -> Unit = {},
+    initialArtworkUrl: String? = null,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val opacity = NuvioTokens.Opacity
@@ -162,8 +166,14 @@ private fun BackdropArtwork(
         animationSpec = tween(durationMillis = NuvioTokens.Motion.sheetEnterMillis),
         label = "tablet_detail_hero_gradient_intensity",
     )
-    val artworkModifier = Modifier
-        .fillMaxSize()
+    val artworkModifier = Modifier.fillMaxSize()
+    val imageUrl = meta.background ?: meta.poster
+    var backdropLoaded by remember(imageUrl) { mutableStateOf(false) }
+    val primaryArtworkAlpha by animateFloatAsState(
+        targetValue = if (initialArtworkUrl.isNullOrBlank() || backdropLoaded) 1f else 0f,
+        animationSpec = tween(durationMillis = 240),
+        label = "tablet_detail_artwork_handoff_alpha",
+    )
 
     Box(
         modifier = modifier
@@ -178,19 +188,35 @@ private fun BackdropArtwork(
                 },
             ),
     ) {
-        val imageUrl = meta.background ?: meta.poster
+        if (!initialArtworkUrl.isNullOrBlank()) {
+            AsyncImage(
+                model = initialArtworkUrl,
+                contentDescription = null,
+                modifier = artworkModifier.graphicsLayer {
+                    alpha = detailInitialArtworkAlpha(
+                        initialArtworkUrl,
+                        primaryArtworkAlpha,
+                        primaryArtworkLoaded = backdropLoaded,
+                    )
+                },
+                contentScale = ContentScale.Crop,
+            )
+        }
         if (imageUrl != null) {
             AsyncImage(
                 model = imageUrl,
                 contentDescription = meta.name,
-                modifier = artworkModifier,
+                modifier = artworkModifier.graphicsLayer {
+                    if (!initialArtworkUrl.isNullOrBlank()) alpha = primaryArtworkAlpha
+                },
                 alignment = BiasAlignment(0f, BackdropVerticalBias),
                 contentScale = ContentScale.Crop,
                 onSuccess = { state ->
+                    backdropLoaded = true
                     onBackdropLoaded(state.painter, loadedBackdropImageBitmap(state.result))
                 },
             )
-        } else {
+        } else if (initialArtworkUrl.isNullOrBlank()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()

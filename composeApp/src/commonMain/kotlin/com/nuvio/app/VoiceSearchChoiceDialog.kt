@@ -446,7 +446,9 @@ internal fun VoiceSearchChoiceDialog(
                                         motionProfile = motionProfile,
                                         isClosestMatch = voiceSearchChoiceResultEmphasis(0) ==
                                             VoiceSearchChoiceResultEmphasis.ClosestMatch,
-                                        onClick = { onSelect(candidate) },
+                                        onClick = { displayedArtworkUrl ->
+                                            onSelect(candidate.copy(artworkUrl = displayedArtworkUrl ?: candidate.artworkUrl))
+                                        },
                                     )
                                 }
                             }
@@ -492,7 +494,9 @@ internal fun VoiceSearchChoiceDialog(
                                         ),
                                         showOfficialTitleLogo = showOfficialTitleLogo,
                                         motionProfile = motionProfile,
-                                        onClick = { onSelect(candidate) },
+                                        onClick = { displayedArtworkUrl ->
+                                            onSelect(candidate.copy(artworkUrl = displayedArtworkUrl ?: candidate.artworkUrl))
+                                        },
                                     )
                                 }
                             }
@@ -699,7 +703,7 @@ private fun VoiceSearchChoiceRow(
     isClosestMatch: Boolean = false,
     modifier: Modifier = Modifier,
     motionProfile: VoiceSearchMotionProfile,
-    onClick: () -> Unit,
+    onClick: (displayedArtworkUrl: String?) -> Unit,
 ) {
     val isMovie = isVoiceSearchMovie(candidate.mediaType)
     val mediaType = if (isMovie) {
@@ -807,7 +811,7 @@ private fun VoiceSearchChoiceRow(
                 ),
                 cardShape,
             )
-            .clickable(role = Role.Button, onClick = onClick)
+            .clickable(role = Role.Button, onClick = { onClick(artworkUrl) })
             .padding(cardPadding)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
@@ -822,7 +826,9 @@ private fun VoiceSearchChoiceRow(
                 .clip(RoundedCornerShape(posterCornerRadius))
                 .background(MaterialTheme.colorScheme.surfaceVariant)
                 .posterCardClickable(
-                    onClick = onClick.takeIf { artworkState == VoiceSearchArtworkLoadState.Loaded },
+                    onClick = onClick.takeIf { artworkState == VoiceSearchArtworkLoadState.Loaded }?.let { click ->
+                        { click(artworkUrl) }
+                    },
                     onLongClick = null,
                     zoomImageUrl = artworkUrl,
                     zoomCornerRadius = posterCornerRadius,

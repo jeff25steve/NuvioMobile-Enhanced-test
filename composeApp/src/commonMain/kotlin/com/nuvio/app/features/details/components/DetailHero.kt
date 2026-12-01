@@ -57,6 +57,7 @@ import com.nuvio.app.core.ui.heroStretchZoom
 import com.nuvio.app.core.ui.platformNativeBarButtonAnchor
 import com.nuvio.app.core.ui.platformPhysicalTopInset
 import com.nuvio.app.features.details.MetaDetails
+import com.nuvio.app.features.details.detailInitialArtworkAlpha
 import com.nuvio.app.features.player.MiniPlayerController
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -85,6 +86,7 @@ fun DetailHero(
     onHeroTrailerEnded: () -> Unit = {},
     onHeroTrailerError: () -> Unit = {},
     modifier: Modifier = Modifier,
+    initialArtworkUrl: String? = null,
 ) {
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
@@ -136,6 +138,32 @@ fun DetailHero(
                     if (imageUrl != null) {
                         val backdropFocus = rememberBackdropFocusState(imageUrl)
                         val backdropRevealAlpha = backdropFocus.revealAlpha()
+                        var destinationArtworkLoaded by remember(imageUrl) { mutableStateOf(false) }
+                        if (!initialArtworkUrl.isNullOrBlank()) {
+                            AsyncImage(
+                                model = initialArtworkUrl,
+                                contentDescription = null,
+                                modifier = Modifier
+                                    .align(Alignment.TopCenter)
+                                    .fillMaxWidth()
+                                    .height(heroHeight)
+                                    .heroStretchZoom(stretchPx)
+                                    .graphicsLayer {
+                                        alpha = detailInitialArtworkAlpha(
+                                        initialArtworkUrl,
+                                        backdropRevealAlpha,
+                                        primaryArtworkLoaded = destinationArtworkLoaded,
+                                    )
+                                        translationY = scrollOffset() * 0.5f
+                                        scaleX = 1.08f
+                                        scaleY = 1.08f
+                                    },
+                                alignment = backdropFocus.focusedAlignment(
+                                    if (isTablet) Alignment.TopCenter else Alignment.Center,
+                                ),
+                                contentScale = ContentScale.Crop,
+                            )
+                        }
                         AsyncImage(
                             model = imageUrl,
                             contentDescription = meta.name,
@@ -155,6 +183,7 @@ fun DetailHero(
                             ),
                             contentScale = ContentScale.Crop,
                             onSuccess = { state ->
+                                destinationArtworkLoaded = true
                                 backdropFocus.onImageLoaded(state.result.image)
                                 onBackdropLoaded(
                                     state.painter,
@@ -162,6 +191,13 @@ fun DetailHero(
                                 )
                             },
                             onError = { backdropFocus.onImageFailed() },
+                        )
+                    } else if (!initialArtworkUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = initialArtworkUrl,
+                            contentDescription = null,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
                         )
                     } else {
                         Box(

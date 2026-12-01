@@ -213,6 +213,8 @@ fun MetaDetailsScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
     preferredMetaProviderKey: String? = null,
+    initialArtworkUrl: String? = null,
+    initialTitle: String? = null,
 ) {
     val playbackAvailability = rememberPlaybackAvailability()
     val shuffleProfile by remember {
@@ -463,9 +465,44 @@ fun MetaDetailsScreen(
         ) {
             when {
             displayedMeta == null && uiState.isLoading -> {
-                NuvioLoadingIndicator(
-                    modifier = Modifier.align(Alignment.Center),
-                )
+                if (initialArtworkUrl.isNullOrBlank()) {
+                    NuvioLoadingIndicator(modifier = Modifier.align(Alignment.Center))
+                } else {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AsyncImage(
+                            model = initialArtworkUrl,
+                            contentDescription = initialTitle,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Black.copy(alpha = 0.12f),
+                                            Color.Black.copy(alpha = 0.34f),
+                                            MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
+                                        ),
+                                    ),
+                                ),
+                        )
+                        initialTitle?.takeIf(String::isNotBlank)?.let { title ->
+                            Text(
+                                text = title,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 28.dp, vertical = 42.dp),
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = Color.White,
+                                maxLines = 2,
+                            )
+                        }
+                        NuvioLoadingIndicator(modifier = Modifier.align(Alignment.Center))
+                    }
+                }
             }
 
             displayedMeta == null && uiState.errorMessage != null -> {
@@ -1216,6 +1253,7 @@ fun MetaDetailsScreen(
                                     ) {
                                         TabletDetailBackdrop(
                                             meta = meta,
+                                            initialArtworkUrl = initialArtworkUrl,
                                             cinematic = cinematicBackground,
                                             backdropImage = cinematicBackdrop,
                                             scrollOffsetPx = detailScrollOffsetPx,
@@ -1298,6 +1336,7 @@ fun MetaDetailsScreen(
                                         } else {
                                             DetailHero(
                                                 meta = meta,
+                                                initialArtworkUrl = initialArtworkUrl,
                                                 isTablet = isTablet,
                                                 contentMaxWidth = contentMaxWidth,
                                                 scrollOffset = heroScrollOffset,

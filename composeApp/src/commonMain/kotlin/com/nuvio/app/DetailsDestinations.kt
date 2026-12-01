@@ -89,6 +89,8 @@ internal fun DetailsDestination(
         type = route.type,
         id = route.id,
         preferredMetaProviderKey = route.preferredMetaProviderKey,
+        initialArtworkUrl = route.initialArtworkUrl,
+        initialTitle = route.title,
         initialSeasonNumber = route.initialSeasonNumber,
         initialEpisodeNumber = route.initialEpisodeNumber,
         onBack = onBack,
