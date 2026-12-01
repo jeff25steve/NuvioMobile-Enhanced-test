@@ -9,6 +9,10 @@ internal data class LocalTitleCandidate(
     val artworkUrl: String? = null,
     val alternateTitles: List<String> = emptyList(),
     val preferredMetaProviderKey: String? = null,
+    val releaseYear: Int? = null,
+    val imdbRating: String? = null,
+    val logoUrl: String? = null,
+    val artworkFallbackUrls: List<String> = emptyList(),
 ) {
     val normalizedMediaType: String = LocalTitleMatcher.normalizeMediaType(type)
     val normalizedTitle: String = LocalTitleMatcher.normalize(title)
@@ -132,7 +136,7 @@ internal sealed interface LocalTitleMatch {
  * Deterministic title matching only. No model, embedding, web search or remote metadata lookup.
  */
 internal object LocalTitleMatcher {
-    private val punctuationRegex = Regex("[^\\p{L}\\p{N}]+")
+    private val punctuationRegex = Regex("[^\\p{L}\\p{N}\\p{M}]+")
     private val whitespaceRegex = Regex("\\s+")
     fun match(
         spokenTitle: String,
@@ -170,7 +174,6 @@ internal object LocalTitleMatcher {
             return LocalTitleMatch.NoMatch
         }
 
-        val queryWords = queries.map(::orderedWords)
         val evidence = candidates.asSequence()
             .filter { candidate ->
                 when (candidate.normalizedMediaType) {
@@ -184,14 +187,13 @@ internal object LocalTitleMatcher {
                 var bestTitleScore = Int.MIN_VALUE
                 var bestConfidence: Float? = null
                 candidate.normalizedSearchTitleVariants.forEach { normalized ->
-                    val variantWords = orderedWords(normalized)
                     queries.indices.forEach { index ->
                         val query = queries[index]
-                        val queryTokenScore = score(query, queryWords[index], normalized, variantWords)
-                            ?: Int.MIN_VALUE
-                        val containmentScore = scoreContainedTitleWords(queryWords[index], variantWords)
-                            ?: Int.MIN_VALUE
-                        val titleScore = maxOf(queryTokenScore, containmentScore)
+                        val titleScore = scoreNormalizedTitle(
+                            normalizedQuery = query,
+                            normalizedCandidateTitle = normalized,
+                            releaseYear = candidate.releaseYear,
+                        ) ?: Int.MIN_VALUE
                         val confidence = queryConfidences[index]
                         if (
                             titleScore > bestTitleScore ||
@@ -232,11 +234,63 @@ internal object LocalTitleMatcher {
         return LocalTitleMatch.Found(best.first, best.second)
     }
 
-    internal fun normalize(value: String): String = value
+    internal fun normalize(value: String): String = foldLatinSearchDiacritics(value)
         .lowercase()
         .replace(punctuationRegex, " ")
         .trim()
         .replace(whitespaceRegex, " ")
+
+    /**
+     * Fold common Latin accents without dropping letters from other scripts. Also remove
+     * combining marks so precomposed and decomposed forms of the same word compare equally.
+     */
+    private fun foldLatinSearchDiacritics(value: String): String = buildString(value.length) {
+        var followsLatinBase = false
+        for (character in value) {
+            val lower = character.lowercaseChar()
+            val folded = when (lower) {
+                'à', 'á', 'â', 'ã', 'ä', 'å', 'ā', 'ă', 'ą', 'ǎ' -> "a"
+                'æ' -> "ae"
+                'ç', 'ć', 'ĉ', 'ċ', 'č' -> "c"
+                'ď', 'đ' -> "d"
+                'è', 'é', 'ê', 'ë', 'ē', 'ĕ', 'ė', 'ę', 'ě' -> "e"
+                'ĝ', 'ğ', 'ġ', 'ģ' -> "g"
+                'ĥ', 'ħ' -> "h"
+                'ì', 'í', 'î', 'ï', 'ĩ', 'ī', 'ĭ', 'į', 'ı' -> "i"
+                'ĵ' -> "j"
+                'ķ' -> "k"
+                'ĺ', 'ļ', 'ľ', 'ŀ', 'ł' -> "l"
+                'ñ', 'ń', 'ņ', 'ň', 'ŋ' -> "n"
+                'ò', 'ó', 'ô', 'õ', 'ö', 'ø', 'ō', 'ő', 'ǒ' -> "o"
+                'œ' -> "oe"
+                'ŕ', 'ř' -> "r"
+                'ś', 'ŝ', 'ş', 'š' -> "s"
+                'ß' -> "ss"
+                'ţ', 'ť', 'ŧ' -> "t"
+                'þ' -> "th"
+                'ð' -> "d"
+                'ù', 'ú', 'û', 'ü', 'ũ', 'ū', 'ŭ', 'ů', 'ű', 'ų' -> "u"
+                'ŵ' -> "w"
+                'ý', 'ÿ', 'ŷ' -> "y"
+                'ź', 'ż', 'ž' -> "z"
+                else -> null
+            }
+            if (folded != null) {
+                append(folded)
+                followsLatinBase = true
+            } else {
+                when (character.category) {
+                    CharCategory.NON_SPACING_MARK,
+                    CharCategory.COMBINING_SPACING_MARK,
+                    CharCategory.ENCLOSING_MARK -> if (!followsLatinBase) append(lower)
+                    else -> {
+                        append(lower)
+                        followsLatinBase = lower in 'a'..'z'
+                    }
+                }
+            }
+        }
+    }
 
     internal fun words(normalizedValue: String): Set<String> =
         if (normalizedValue.isBlank()) emptySet() else normalizedValue.split(' ').toSet()
@@ -270,6 +324,7 @@ internal object LocalTitleMatcher {
         normalizedCandidateTitle: String,
         transcriptConfidence: Float? = null,
         allowPrefixSuggestions: Boolean = false,
+        releaseYear: Int? = null,
     ): Int? {
         if (normalizedQuery.length < 2 || normalizedCandidateTitle.isBlank()) return null
         val queryWords = orderedWords(normalizedQuery)
@@ -280,12 +335,43 @@ internal object LocalTitleMatcher {
             titleWords.size > queryWords.size &&
             titleWords.take(queryWords.size) == queryWords
         ) 900 else Int.MIN_VALUE
-        val baseScore = maxOf(
+        val fullTitleScore = maxOf(
             score(normalizedQuery, queryWords, normalizedCandidateTitle, titleWords) ?: Int.MIN_VALUE,
             scoreContainedTitleWords(queryWords, titleWords) ?: Int.MIN_VALUE,
             prefixSuggestionScore,
-        ).takeIf { it != Int.MIN_VALUE } ?: return null
+        )
+
+        // A spoken trailing year is disambiguation evidence only when the catalogue confirms it.
+        // It can rescue a strong title match where the year isn't part of the canonical title,
+        // but never strips a numeric title token without independent title evidence.
+        val spokenYear = trailingVoiceSearchYear(normalizedQuery)
+        val yearlessScore = if (spokenYear != null && releaseYear == spokenYear) {
+            val titleQuery = normalizedQuery.substringBeforeLast(' ').trim()
+            val titleWordsWithoutYear = orderedWords(titleQuery)
+            if (titleQuery.length >= 3 && titleWordsWithoutYear.isNotEmpty()) {
+                maxOf(
+                    score(titleQuery, titleWordsWithoutYear, normalizedCandidateTitle, titleWords)
+                        ?: Int.MIN_VALUE,
+                    scoreContainedTitleWords(titleWordsWithoutYear, titleWords) ?: Int.MIN_VALUE,
+                ).takeIf { it >= 820 }
+            } else {
+                null
+            }
+        } else {
+            null
+        }
+        val yearBoostedScore = yearlessScore?.plus(25) ?: Int.MIN_VALUE
+        val baseScore = maxOf(fullTitleScore, yearBoostedScore)
+            .takeIf { it != Int.MIN_VALUE }
+            ?: return null
         return applyTranscriptConfidence(baseScore, transcriptConfidence)
+    }
+
+    internal fun trailingVoiceSearchYear(normalizedQuery: String): Int? {
+        if (' ' !in normalizedQuery) return null
+        return normalizedQuery.substringAfterLast(' ')
+            .toIntOrNull()
+            ?.takeIf { it in 1888..2199 }
     }
 
     /**

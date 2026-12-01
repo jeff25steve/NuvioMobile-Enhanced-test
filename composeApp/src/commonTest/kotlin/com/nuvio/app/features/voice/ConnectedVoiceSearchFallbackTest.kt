@@ -13,6 +13,28 @@ import kotlin.test.assertTrue
 
 class ConnectedVoiceSearchFallbackTest {
     @Test
+    fun duplicateCandidatesMergeMissingArtworkAndDisplayMetadata() {
+        val base = candidate("arrival", "movie", "Arrival", "Cinemeta")
+            .copy(sourceIdentity = "same-source")
+        val enriched = base.copy(
+            artworkUrl = "poster",
+            artworkFallbackUrls = listOf("landscape"),
+            releaseYear = 2016,
+            imdbRating = "7.9",
+            logoUrl = "official-logo",
+        )
+
+        val merged = mergeVoiceSearchCandidates(listOf(listOf(base), listOf(enriched))).single()
+
+        assertEquals("poster", merged.artworkUrl)
+        assertEquals(listOf("landscape"), merged.artworkFallbackUrls)
+        assertEquals(2016, merged.releaseYear)
+        assertEquals("7.9", merged.imdbRating)
+        assertEquals("official-logo", merged.logoUrl)
+    }
+
+
+    @Test
     fun catalogPreviewArtworkIsCarriedIntoChooserCandidate() {
         val preview = MetaPreview(
             id = "godzilla",
@@ -26,10 +48,30 @@ class ConnectedVoiceSearchFallbackTest {
 
         val candidate = preview.toVoiceSearchCandidate("Cinemeta")
 
-        assertEquals("https://image.test/landscape.jpg", candidate.artworkUrl)
+        assertEquals("https://image.test/poster.jpg", candidate.artworkUrl)
+        assertEquals(
+            listOf("https://image.test/landscape.jpg", "https://image.test/banner.jpg"),
+            candidate.artworkFallbackUrls,
+        )
         assertEquals(listOf("Gojira"), candidate.alternateTitles)
     }
 
+
+    @Test
+    fun connectedSearchUsesConfirmedReleaseYearToDisambiguateSameTitle() {
+        val scored = scoreConnectedVoiceSearchCandidates(
+            spokenTitle = "The Matrix 1999",
+            transcriptConfidence = null,
+            candidates = listOf(
+                candidate("matrix-2021", "movie", "The Matrix", "Cinemeta")
+                    .copy(releaseYear = 2021),
+                candidate("matrix-1999", "movie", "The Matrix", "Cinemeta")
+                    .copy(releaseYear = 1999),
+            ),
+        )
+
+        assertEquals(listOf("matrix-1999"), scored.map { it.mediaId })
+    }
 
     @Test
     fun connectedSearchMatchesMetadataBackedAlternateTitles() {

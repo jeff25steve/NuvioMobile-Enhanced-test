@@ -1,7 +1,10 @@
 package com.nuvio.app
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -9,24 +12,22 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Movie
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -34,11 +35,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.ColorPainter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -49,12 +52,16 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import coil3.request.ImageRequest
 import com.nuvio.app.core.ui.LocalNuvioSheetBackdrop
 import com.nuvio.app.core.ui.nuvioSheetSurface
 import com.nuvio.app.features.voice.VoiceSearchCandidate
+import com.nuvio.app.features.voice.formatVoiceSearchImdbRating
+import com.nuvio.app.features.player.PlayerTitleArtwork
+import com.nuvio.app.features.player.PlayerSettingsRepository
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.voice_search_cancel
-import nuvio.composeapp.generated.resources.voice_search_filter_button
 import nuvio.composeapp.generated.resources.voice_search_filter_all
 import nuvio.composeapp.generated.resources.voice_search_filter_movies
 import nuvio.composeapp.generated.resources.voice_search_filter_tv
@@ -65,7 +72,10 @@ import nuvio.composeapp.generated.resources.voice_search_results_subtitle
 import nuvio.composeapp.generated.resources.voice_search_choose_title
 import nuvio.composeapp.generated.resources.voice_search_media_movie
 import nuvio.composeapp.generated.resources.voice_search_media_tv_show
+import nuvio.composeapp.generated.resources.rating_imdb
 import org.jetbrains.compose.resources.stringResource
+import org.jetbrains.compose.resources.painterResource
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 private enum class VoiceSearchChoiceFilter {
     All,
@@ -85,6 +95,9 @@ internal data class VoiceSearchArtworkPresentation(
     val showProgress: Boolean,
     val showFallback: Boolean,
 )
+
+internal fun nextVoiceSearchArtworkIndex(urls: List<String>, currentIndex: Int): Int? =
+    (currentIndex + 1).takeIf { it in urls.indices }
 
 internal fun voiceSearchArtworkPresentation(
     state: VoiceSearchArtworkLoadState,
@@ -109,7 +122,8 @@ internal fun VoiceSearchChoiceDialog(
     onDismiss: () -> Unit,
 ) {
     var filter by remember { mutableStateOf(VoiceSearchChoiceFilter.All) }
-    var filterMenuExpanded by remember { mutableStateOf(false) }
+    PlayerSettingsRepository.ensureShowPlayerTitleLogoLoaded()
+    val showOfficialTitleLogo by PlayerSettingsRepository.showPlayerTitleLogoPreference.collectAsStateWithLifecycle()
     val filteredChoices = remember(choices, filter) {
         choices.filter { candidate ->
             when (filter) {
@@ -178,44 +192,46 @@ internal fun VoiceSearchChoiceDialog(
                             )
                         }
                     }
-                    Box {
-                        IconButton(
-                            onClick = { filterMenuExpanded = true },
-                            modifier = Modifier.size(48.dp),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.FilterList,
-                                contentDescription = stringResource(Res.string.voice_search_filter_button),
-                                tint = if (filter == VoiceSearchChoiceFilter.All) secondary else accent,
-                            )
-                        }
-                        DropdownMenu(
-                            expanded = filterMenuExpanded,
-                            onDismissRequest = { filterMenuExpanded = false },
-                        ) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(Res.string.voice_search_filter_all)) },
-                                onClick = {
-                                    filter = VoiceSearchChoiceFilter.All
-                                    filterMenuExpanded = false
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(Res.string.voice_search_filter_movies)) },
-                                onClick = {
-                                    filter = VoiceSearchChoiceFilter.Movies
-                                    filterMenuExpanded = false
-                                },
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(Res.string.voice_search_filter_tv)) },
-                                onClick = {
-                                    filter = VoiceSearchChoiceFilter.TvShows
-                                    filterMenuExpanded = false
-                                },
-                            )
-                        }
-                    }
+
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp, bottom = 8.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(surfaceColor.copy(alpha = 0.34f))
+                        .selectableGroup()
+                        .padding(4.dp),
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    VoiceSearchScopeSegment(
+                        text = stringResource(Res.string.voice_search_filter_all),
+                        selected = filter == VoiceSearchChoiceFilter.All,
+                        selectedColor = accent,
+                        primary = primary,
+                        secondary = secondary,
+                        modifier = Modifier.weight(0.8f),
+                        onClick = { filter = VoiceSearchChoiceFilter.All },
+                    )
+                    VoiceSearchScopeSegment(
+                        text = stringResource(Res.string.voice_search_filter_movies),
+                        selected = filter == VoiceSearchChoiceFilter.Movies,
+                        selectedColor = accent,
+                        primary = primary,
+                        secondary = secondary,
+                        modifier = Modifier.weight(1f),
+                        onClick = { filter = VoiceSearchChoiceFilter.Movies },
+                    )
+                    VoiceSearchScopeSegment(
+                        text = stringResource(Res.string.voice_search_filter_tv),
+                        selected = filter == VoiceSearchChoiceFilter.TvShows,
+                        selectedColor = accent,
+                        primary = primary,
+                        secondary = secondary,
+                        modifier = Modifier.weight(1f),
+                        onClick = { filter = VoiceSearchChoiceFilter.TvShows },
+                    )
                 }
 
                 if (isSearchingLocalCatalogue || isSearchingConnectedSources) {
@@ -265,6 +281,7 @@ internal fun VoiceSearchChoiceDialog(
                             ) { candidate ->
                                 VoiceSearchChoiceRow(
                                     candidate = candidate,
+                                    showOfficialTitleLogo = showOfficialTitleLogo,
                                     onClick = { onSelect(candidate) },
                                 )
                             }
@@ -324,8 +341,43 @@ internal fun VoiceSearchChoiceDialog(
 }
 
 @Composable
+private fun VoiceSearchScopeSegment(
+    text: String,
+    selected: Boolean,
+    selectedColor: Color,
+    primary: Color,
+    secondary: Color,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = modifier
+            .heightIn(min = 40.dp)
+            .clip(RoundedCornerShape(11.dp))
+            .background(if (selected) selectedColor.copy(alpha = 0.18f) else Color.Transparent)
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .padding(horizontal = 8.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = text,
+            color = if (selected) primary else secondary,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
 private fun VoiceSearchChoiceRow(
     candidate: VoiceSearchCandidate,
+    showOfficialTitleLogo: Boolean,
     onClick: () -> Unit,
 ) {
     val isMovie = candidate.mediaType.equals("movie", ignoreCase = true)
@@ -337,21 +389,39 @@ private fun VoiceSearchChoiceRow(
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.onSurface
     val imagePlaceholder = ColorPainter(MaterialTheme.colorScheme.surfaceVariant)
-    var artworkState by remember(candidate.identity, candidate.artworkUrl) {
+    val artworkUrls = remember(candidate.identity, candidate.artworkUrl, candidate.artworkFallbackUrls) {
+        (listOfNotNull(candidate.artworkUrl) + candidate.artworkFallbackUrls)
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .distinct()
+            .take(5)
+    }
+    var artworkIndex by remember(candidate.identity, artworkUrls) { mutableIntStateOf(0) }
+    var artworkState by remember(candidate.identity, artworkUrls) {
         mutableStateOf(
-            if (candidate.artworkUrl.isNullOrBlank()) {
-                VoiceSearchArtworkLoadState.Missing
-            } else {
-                VoiceSearchArtworkLoadState.Loading
-            },
+            if (artworkUrls.isEmpty()) VoiceSearchArtworkLoadState.Missing
+            else VoiceSearchArtworkLoadState.Loading,
         )
     }
+    val artworkUrl = artworkUrls.getOrNull(artworkIndex)
+    val platformContext = LocalPlatformContext.current
+    val artworkRequest = remember(artworkUrl, platformContext) {
+        artworkUrl?.let {
+            ImageRequest.Builder(platformContext)
+                .data(it)
+                .crossfade(160)
+                .build()
+        }
+    }
     val artworkPresentation = voiceSearchArtworkPresentation(artworkState)
+    val imdbRating = remember(candidate.imdbRating) {
+        formatVoiceSearchImdbRating(candidate.imdbRating)
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 86.dp)
+            .heightIn(min = 126.dp)
             .clip(RoundedCornerShape(18.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.24f))
             .clickable(role = Role.Button, onClick = onClick)
@@ -362,14 +432,14 @@ private fun VoiceSearchChoiceRow(
     ) {
         Box(
             modifier = Modifier
-                .size(width = 124.dp, height = 70.dp)
+                .size(width = 76.dp, height = 110.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
-            if (artworkPresentation.showImage) {
+            if (artworkPresentation.showImage && artworkRequest != null) {
                 AsyncImage(
-                    model = candidate.artworkUrl,
+                    model = artworkRequest,
                     contentDescription = null,
                     placeholder = imagePlaceholder,
                     error = imagePlaceholder,
@@ -377,7 +447,15 @@ private fun VoiceSearchChoiceRow(
                     modifier = Modifier.matchParentSize(),
                     onLoading = { artworkState = VoiceSearchArtworkLoadState.Loading },
                     onSuccess = { artworkState = VoiceSearchArtworkLoadState.Loaded },
-                    onError = { artworkState = VoiceSearchArtworkLoadState.Failed },
+                    onError = {
+                        val nextIndex = nextVoiceSearchArtworkIndex(artworkUrls, artworkIndex)
+                        if (nextIndex == null) {
+                            artworkState = VoiceSearchArtworkLoadState.Failed
+                        } else {
+                            artworkIndex = nextIndex
+                            artworkState = VoiceSearchArtworkLoadState.Loading
+                        }
+                    },
                 )
             }
             if (artworkPresentation.showFallback) {
@@ -400,21 +478,51 @@ private fun VoiceSearchChoiceRow(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(5.dp),
         ) {
-            Text(
-                text = candidate.title,
-                color = primary,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
+            // The poster request starts first. Once its state settles, the shared player
+            // preference may load an official logo; PlayerTitleArtwork keeps text until success.
+            PlayerTitleArtwork(
+                title = candidate.title,
+                logoUrl = candidate.logoUrl,
+                showLogo = showOfficialTitleLogo &&
+                    artworkState != VoiceSearchArtworkLoadState.Loading,
+                textStyle = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.SemiBold),
+                textColor = primary,
                 maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
+                maxLogoHeight = 32.dp,
+                maxLogoWidth = 210.dp,
+                darkLogoTint = primary,
+                lightLogoTint = primary,
+                modifier = Modifier.fillMaxWidth(),
             )
-            Text(
-                text = "$mediaType  ·  ${candidate.sourceLabel}",
-                color = secondary,
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = buildString {
+                        append(mediaType)
+                        candidate.releaseYear?.let { append("  ·  ").append(it) }
+                    },
+                    color = secondary,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (imdbRating != null) {
+                    Image(
+                        painter = painterResource(Res.drawable.rating_imdb),
+                        contentDescription = "IMDb",
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.width(30.dp).height(14.dp),
+                    )
+                    Text(
+                        text = imdbRating,
+                        color = primary,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
     }
 }
@@ -425,14 +533,14 @@ private fun VoiceSearchChoiceSkeletonRow() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 86.dp)
+            .heightIn(min = 126.dp)
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(width = 124.dp, height = 70.dp)
+                .size(width = 76.dp, height = 110.dp)
                 .clip(RoundedCornerShape(12.dp))
                 .background(placeholder),
         )

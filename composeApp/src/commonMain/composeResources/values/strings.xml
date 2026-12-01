@@ -3221,8 +3221,8 @@
     <string name="compose_settings_root_layout_description">Home, cards, details, streams, and navigation</string>
     <string name="compose_settings_root_about_description">App info, updates, and acknowledgements</string>
     <string name="settings_playback_page_player">Player</string>
-    <string name="settings_playback_show_title_logo">Show title logo</string>
-    <string name="settings_playback_show_title_logo_description">Use title artwork in the player controls when available. The title text remains as a fallback.</string>
+    <string name="settings_playback_show_title_logo">Use official title logos</string>
+    <string name="settings_playback_show_title_logo_description">Show official movie and series logos in the player and Voice Search when available. Regular title text remains as a fallback.</string>
     <string name="settings_playback_control_glass">Glass Backgrounds on Controls</string>
     <string name="settings_playback_control_glass_description">Show the translucent round and pill backgrounds behind player buttons, time pills and the bottom bar. Turn off for plain icons and text.</string>
     <string name="settings_playback_show_skip_buttons">Show Skip Buttons</string>

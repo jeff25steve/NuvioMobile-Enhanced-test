@@ -45,6 +45,8 @@ internal fun PlayerTitleArtwork(
     maxLogoHeight: Dp,
     maxLogoWidth: Dp,
     modifier: Modifier = Modifier,
+    darkLogoTint: Color = Color.White,
+    lightLogoTint: Color? = null,
 ) {
     val url = logoUrl?.takeIf { it.isNotBlank() }
     if (showLogo && url != null) {
@@ -71,15 +73,19 @@ internal fun PlayerTitleArtwork(
             imageLoaded = painterState is AsyncImagePainter.State.Success,
         )
         val loadedResult = (painterState as? AsyncImagePainter.State.Success)?.result
-        val lightenLogo = remember(loadedResult) {
+        val logoTint = remember(loadedResult, darkLogoTint, lightLogoTint) {
             loadedResult?.let { result ->
                 runCatching {
-                    val bitmap = loadedBackdropImageBitmap(result) ?: return@runCatching false
+                    val bitmap = loadedBackdropImageBitmap(result) ?: return@runCatching null
                     val pixels = IntArray(bitmap.width * bitmap.height)
                     bitmap.readPixels(pixels)
-                    isDarkTitleLogo(pixels)
-                }.getOrDefault(false)
-            } ?: false
+                    when {
+                        isDarkTitleLogo(pixels) -> darkLogoTint
+                        lightLogoTint != null && isLightTitleLogo(pixels) -> lightLogoTint
+                        else -> null
+                    }
+                }.getOrNull()
+            }
         }
         Box(
             modifier = modifier.fillMaxWidth().animateContentSize(),
@@ -91,7 +97,7 @@ internal fun PlayerTitleArtwork(
                     contentDescription = title,
                     contentScale = ContentScale.Fit,
                     alignment = Alignment.CenterStart,
-                    colorFilter = if (lightenLogo) ColorFilter.tint(Color.White, BlendMode.SrcIn) else null,
+                    colorFilter = logoTint?.let { ColorFilter.tint(it, BlendMode.SrcIn) },
                     modifier = Modifier
                         .height(maxLogoHeight)
                         .widthIn(max = maxLogoWidth),
@@ -139,6 +145,28 @@ internal fun showPlayerTitleLogoArtwork(
     logoUrl: String?,
     imageLoaded: Boolean,
 ): Boolean = enabled && !logoUrl.isNullOrBlank() && imageLoaded
+
+/**
+ * True when visible logo pixels are predominantly very light. This lets a light-surface
+ * consumer recolour white artwork without altering multicolour or mid-tone official logos.
+ */
+internal fun isLightTitleLogo(pixels: IntArray, step: Int = 7): Boolean {
+    var luminanceSum = 0.0
+    var count = 0
+    var index = 0
+    while (index < pixels.size) {
+        val pixel = pixels[index]
+        if ((pixel ushr 24) >= 160) {
+            val red = (pixel ushr 16) and 255
+            val green = (pixel ushr 8) and 255
+            val blue = pixel and 255
+            luminanceSum += (0.2126 * red + 0.7152 * green + 0.0722 * blue) / 255.0
+            count++
+        }
+        index += step
+    }
+    return count >= 16 && luminanceSum / count > 0.88
+}
 
 /**
  * True when the visible (mostly opaque) pixels of a logo are dark on average, so it would be

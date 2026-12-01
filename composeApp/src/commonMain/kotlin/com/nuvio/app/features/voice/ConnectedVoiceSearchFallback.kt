@@ -224,6 +224,7 @@ internal fun scoreConnectedVoiceSearchCandidates(
                     normalizedCandidateTitle = title,
                     transcriptConfidence = transcriptConfidence,
                     allowPrefixSuggestions = true,
+                    releaseYear = candidate.releaseYear,
                 )
             }
             .maxOrNull() ?: return@mapNotNull null
@@ -270,15 +271,31 @@ internal fun mergeVoiceSearchCandidates(
             when {
                 existing == null -> unique[canonical.identity] = canonical
                 else -> {
-                    val artwork = existing.artworkUrl?.takeIf(String::isNotBlank)
-                        ?: canonical.artworkUrl?.takeIf(String::isNotBlank)
+                    val artworkUrls = (
+                        listOfNotNull(existing.artworkUrl, canonical.artworkUrl) +
+                            existing.artworkFallbackUrls + canonical.artworkFallbackUrls
+                        ).map(String::trim).filter(String::isNotBlank).distinct().take(5)
                     val aliases = (existing.alternateTitles + canonical.alternateTitles)
                         .distinctBy(LocalTitleMatcher::normalize)
                         .take(8)
-                    if (artwork != existing.artworkUrl || aliases != existing.alternateTitles) {
+                    val releaseYear = existing.releaseYear ?: canonical.releaseYear
+                    val imdbRating = existing.imdbRating ?: canonical.imdbRating
+                    val logoUrl = existing.logoUrl ?: canonical.logoUrl
+                    if (
+                        artworkUrls.firstOrNull() != existing.artworkUrl ||
+                        artworkUrls.drop(1) != existing.artworkFallbackUrls ||
+                        aliases != existing.alternateTitles ||
+                        releaseYear != existing.releaseYear ||
+                        imdbRating != existing.imdbRating ||
+                        logoUrl != existing.logoUrl
+                    ) {
                         unique[canonical.identity] = existing.copy(
-                            artworkUrl = artwork,
+                            artworkUrl = artworkUrls.firstOrNull(),
+                            artworkFallbackUrls = artworkUrls.drop(1),
                             alternateTitles = aliases,
+                            releaseYear = releaseYear,
+                            imdbRating = voiceSearchImdbRating(),
+                            logoUrl = logoUrl,
                         )
                     }
                 }
@@ -313,17 +330,20 @@ internal fun MetaPreview.toVoiceSearchCandidate(
     preferredMetaProviderKey: String? = this.preferredMetaProviderKey,
 ): VoiceSearchCandidate {
     val canonicalType = requireNotNull(normalizeVoiceSearchMediaType(type))
+    val artworkUrls = voiceSearchArtworkUrls()
     return VoiceSearchCandidate(
         mediaId = id,
         mediaType = canonicalType,
         title = name,
         sourceLabel = sourceLabel,
         score = 0,
-        artworkUrl = landscapePoster?.takeIf(String::isNotBlank)
-            ?: banner?.takeIf(String::isNotBlank)
-            ?: poster?.takeIf(String::isNotBlank),
+        artworkUrl = artworkUrls.firstOrNull(),
+        artworkFallbackUrls = artworkUrls.drop(1),
         alternateTitles = alternateTitles,
         sourceIdentity = sourceIdentity,
         preferredMetaProviderKey = preferredMetaProviderKey,
+        releaseYear = voiceSearchReleaseYear(),
+        imdbRating = imdbRating,
+        logoUrl = logo,
     )
 }

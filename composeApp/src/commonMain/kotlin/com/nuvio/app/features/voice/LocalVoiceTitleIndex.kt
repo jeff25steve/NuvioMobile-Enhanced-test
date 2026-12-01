@@ -70,12 +70,32 @@ internal fun selectFairVoiceSearchCandidates(
             if (existing == null) {
                 if (selected.size < maxCandidates) selected[key] = candidate
             } else {
-                val artwork = existing.artworkUrl?.takeIf(String::isNotBlank)
-                    ?: candidate.artworkUrl?.takeIf(String::isNotBlank)
+                val artworkUrls = (
+                    listOfNotNull(existing.artworkUrl, candidate.artworkUrl) +
+                        existing.artworkFallbackUrls + candidate.artworkFallbackUrls
+                    ).map(String::trim).filter(String::isNotBlank).distinct().take(5)
                 val aliases = (existing.alternateTitles + candidate.alternateTitles)
                     .distinctBy(LocalTitleMatcher::normalize)
-                if (artwork != existing.artworkUrl || aliases != existing.alternateTitles) {
-                    selected[key] = existing.copy(artworkUrl = artwork, alternateTitles = aliases)
+                    .take(8)
+                val releaseYear = existing.releaseYear ?: candidate.releaseYear
+                val imdbRating = existing.imdbRating ?: candidate.imdbRating
+                val logoUrl = existing.logoUrl ?: candidate.logoUrl
+                if (
+                    artworkUrls.firstOrNull() != existing.artworkUrl ||
+                    artworkUrls.drop(1) != existing.artworkFallbackUrls ||
+                    aliases != existing.alternateTitles ||
+                    releaseYear != existing.releaseYear ||
+                    imdbRating != existing.imdbRating ||
+                    logoUrl != existing.logoUrl
+                ) {
+                    selected[key] = existing.copy(
+                        artworkUrl = artworkUrls.firstOrNull(),
+                        artworkFallbackUrls = artworkUrls.drop(1),
+                        alternateTitles = aliases,
+                        releaseYear = releaseYear,
+                        imdbRating = imdbRating,
+                        logoUrl = logoUrl,
+                    )
                 }
             }
         }
@@ -213,12 +233,26 @@ internal object LocalVoiceTitleIndex {
             artworkUrl: String? = null,
             alternateTitles: List<String> = emptyList(),
             preferredMetaProviderKey: String? = null,
+            artworkFallbackUrls: List<String> = emptyList(),
+            releaseYear: Int? = null,
+            imdbRating: String? = null,
+            logoUrl: String? = null,
         ) {
             val mediaType = normalizeType(type) ?: return
             if (id.isBlank() || title.isBlank()) return
             val providerKey = preferredMetaProviderKey?.takeIf(String::isNotBlank)
             val key = "$mediaType:${providerKey ?: "local"}:$id"
-            val usableArtwork = artworkUrl?.takeIf(String::isNotBlank)
+            val safeArtworkUrls = (listOfNotNull(artworkUrl) + artworkFallbackUrls)
+                .asSequence()
+                .map(String::trim)
+                .filter(String::isNotBlank)
+                .distinct()
+                .take(5)
+                .toList()
+            val usableArtwork = safeArtworkUrls.firstOrNull()
+            val safeFallbackArtworkUrls = safeArtworkUrls.drop(1)
+            val safeLogoUrl = logoUrl?.trim()?.takeIf(String::isNotBlank)
+            val safeImdbRating = imdbRating?.trim()?.takeIf(String::isNotBlank)
             val safeAlternateTitles = alternateTitles.asSequence()
                 .map { it.trim().take(160) }
                 .filter(String::isNotBlank)
@@ -233,17 +267,41 @@ internal object LocalVoiceTitleIndex {
                         type = mediaType,
                         title = title,
                         artworkUrl = usableArtwork,
+                        artworkFallbackUrls = safeFallbackArtworkUrls,
                         alternateTitles = safeAlternateTitles,
                         preferredMetaProviderKey = providerKey,
+                        releaseYear = releaseYear,
+                        imdbRating = safeImdbRating,
+                        logoUrl = safeLogoUrl,
                     )
                 }
                 existing != null -> {
-                    val artwork = existing.artworkUrl?.takeIf(String::isNotBlank) ?: usableArtwork
+                    val mergedArtworkUrls = (
+                        listOfNotNull(existing.artworkUrl, usableArtwork) +
+                            existing.artworkFallbackUrls + safeFallbackArtworkUrls
+                        ).distinct().take(5)
                     val aliases = (existing.alternateTitles + safeAlternateTitles)
                         .distinctBy(LocalTitleMatcher::normalize)
                         .take(8)
-                    if (artwork != existing.artworkUrl || aliases != existing.alternateTitles) {
-                        target[key] = existing.copy(artworkUrl = artwork, alternateTitles = aliases)
+                    val mergedReleaseYear = existing.releaseYear ?: releaseYear
+                    val mergedImdbRating = existing.imdbRating ?: safeImdbRating
+                    val mergedLogoUrl = existing.logoUrl ?: safeLogoUrl
+                    if (
+                        mergedArtworkUrls.firstOrNull() != existing.artworkUrl ||
+                        mergedArtworkUrls.drop(1) != existing.artworkFallbackUrls ||
+                        aliases != existing.alternateTitles ||
+                        mergedReleaseYear != existing.releaseYear ||
+                        mergedImdbRating != existing.imdbRating ||
+                        mergedLogoUrl != existing.logoUrl
+                    ) {
+                        target[key] = existing.copy(
+                            artworkUrl = mergedArtworkUrls.firstOrNull(),
+                            artworkFallbackUrls = mergedArtworkUrls.drop(1),
+                            alternateTitles = aliases,
+                            releaseYear = mergedReleaseYear,
+                            imdbRating = mergedImdbRating,
+                            logoUrl = mergedLogoUrl,
+                        )
                     }
                 }
             }
@@ -261,18 +319,19 @@ internal object LocalVoiceTitleIndex {
             } else {
                 preview
             }
+            val artworkUrls = resolvedPreview.voiceSearchArtworkUrls()
             add(
                 target = target,
                 type = resolvedPreview.type,
                 id = resolvedPreview.id,
                 title = resolvedPreview.name,
-                artworkUrl = resolvedPreview.landscapePoster?.takeIf(String::isNotBlank)
-                    ?: resolvedPreview.rawLandscapePosterUrl?.takeIf(String::isNotBlank)
-                    ?: resolvedPreview.banner?.takeIf(String::isNotBlank)
-                    ?: resolvedPreview.poster?.takeIf(String::isNotBlank)
-                    ?: resolvedPreview.rawPosterUrl?.takeIf(String::isNotBlank),
+                artworkUrl = artworkUrls.firstOrNull(),
+                artworkFallbackUrls = artworkUrls.drop(1),
                 alternateTitles = resolvedPreview.alternateTitles,
                 preferredMetaProviderKey = providerKey,
+                releaseYear = resolvedPreview.voiceSearchReleaseYear(),
+                imdbRating = resolvedPreview.voiceSearchImdbRating(),
+                logoUrl = resolvedPreview.logo,
             )
         }
 
@@ -320,7 +379,8 @@ internal object LocalVoiceTitleIndex {
                 type = stored.type,
                 id = stored.showId,
                 title = stored.title,
-                artworkUrl = stored.background?.takeIf(String::isNotBlank) ?: stored.poster,
+                artworkUrl = stored.poster?.takeIf(String::isNotBlank) ?: stored.background,
+                artworkFallbackUrls = listOf(stored.background, stored.poster),
             )
         }
 
@@ -335,7 +395,11 @@ internal object LocalVoiceTitleIndex {
                     type = meta.type,
                     id = meta.id,
                     title = meta.name,
-                    artworkUrl = meta.background?.takeIf(String::isNotBlank) ?: meta.poster,
+                    artworkUrl = meta.poster?.takeIf(String::isNotBlank) ?: meta.background,
+                    artworkFallbackUrls = listOf(meta.background, meta.poster),
+                    releaseYear = voiceSearchReleaseYear(null, meta.releaseInfo),
+                    imdbRating = meta.imdbRating,
+                    logoUrl = meta.logo,
                 )
             }
             decoded.items.asSequence()
@@ -346,7 +410,7 @@ internal object LocalVoiceTitleIndex {
                         type = item.parentMetaType,
                         id = item.parentMetaId,
                         title = item.title,
-                        artworkUrl = item.background?.takeIf(String::isNotBlank) ?: item.poster,
+                        artworkUrl = item.poster?.takeIf(String::isNotBlank) ?: item.background,
                     )
                 }
         }

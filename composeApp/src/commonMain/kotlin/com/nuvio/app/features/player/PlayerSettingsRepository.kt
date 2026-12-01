@@ -177,8 +177,12 @@ val PlayerSettingsUiState.streamAutoPlayFallbackActive: Boolean
 object PlayerSettingsRepository {
     private val _uiState = MutableStateFlow(PlayerSettingsUiState())
     val uiState: StateFlow<PlayerSettingsUiState> = _uiState.asStateFlow()
+    private val _showPlayerTitleLogoPreference = MutableStateFlow(false)
+    val showPlayerTitleLogoPreference: StateFlow<Boolean> =
+        _showPlayerTitleLogoPreference.asStateFlow()
 
     private var hasLoaded = false
+    private var hasLoadedShowPlayerTitleLogo = false
     private var useLegacyPlayerLayout = false
     private var showPlayerTitleLogo = false
     private var showLoadingOverlay = true
@@ -302,14 +306,24 @@ object PlayerSettingsRepository {
         loadFromDisk()
     }
 
+    /** Loads only the shared title-logo switch for lightweight consumers such as Voice Search. */
+    fun ensureShowPlayerTitleLogoLoaded() {
+        if (hasLoadedShowPlayerTitleLogo) return
+        hasLoadedShowPlayerTitleLogo = true
+        showPlayerTitleLogo = PlayerSettingsStorage.loadShowPlayerTitleLogo() ?: false
+        _showPlayerTitleLogoPreference.value = showPlayerTitleLogo
+    }
+
     fun onProfileChanged() {
         loadFromDisk()
     }
 
     fun clearLocalState() {
         hasLoaded = false
+        hasLoadedShowPlayerTitleLogo = false
         useLegacyPlayerLayout = false
         showPlayerTitleLogo = false
+        _showPlayerTitleLogoPreference.value = false
         showLoadingOverlay = true
         showPlayerLoadingStatus = true
         pauseOverlayEnabled = true
@@ -430,8 +444,10 @@ object PlayerSettingsRepository {
 
     private fun loadFromDisk() {
         hasLoaded = true
+        hasLoadedShowPlayerTitleLogo = true
         useLegacyPlayerLayout = PlayerSettingsStorage.loadUseLegacyPlayerLayout() ?: false
         showPlayerTitleLogo = PlayerSettingsStorage.loadShowPlayerTitleLogo() ?: false
+        _showPlayerTitleLogoPreference.value = showPlayerTitleLogo
         showLoadingOverlay = PlayerSettingsStorage.loadShowLoadingOverlay() ?: true
         showPlayerLoadingStatus = PlayerSettingsStorage.loadShowPlayerLoadingStatus() ?: true
         pauseOverlayEnabled = PlayerSettingsStorage.loadPauseOverlayEnabled() ?: true
@@ -653,8 +669,10 @@ object PlayerSettingsRepository {
 
     fun setShowPlayerTitleLogo(enabled: Boolean) {
         ensureLoaded()
+        hasLoadedShowPlayerTitleLogo = true
         if (showPlayerTitleLogo == enabled) return
         showPlayerTitleLogo = enabled
+        _showPlayerTitleLogoPreference.value = enabled
         publish()
         PlayerSettingsStorage.saveShowPlayerTitleLogo(enabled)
     }

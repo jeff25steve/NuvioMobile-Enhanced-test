@@ -12,12 +12,14 @@ class LocalTitleMatcherTest {
         title: String,
         preferredMetaProviderKey: String? = null,
         alternateTitles: List<String> = emptyList(),
+        releaseYear: Int? = null,
     ) = LocalTitleCandidate(
         id = id,
         type = type,
         title = title,
         alternateTitles = alternateTitles,
         preferredMetaProviderKey = preferredMetaProviderKey,
+        releaseYear = releaseYear,
     )
 
     @Test
@@ -27,6 +29,34 @@ class LocalTitleMatcherTest {
         assertEquals("movie", indexed.normalizedMediaType)
         assertEquals("the lord of the rings", indexed.normalizedTitle)
         assertEquals(setOf("the", "lord", "of", "rings"), indexed.normalizedWords)
+    }
+
+    @Test
+    fun normalisationFoldsLatinDiacriticsAndCombiningMarks() {
+        assertEquals("amelie", LocalTitleMatcher.normalize("Amélie"))
+        assertEquals("amelie", LocalTitleMatcher.normalize("Ame\u0301lie"))
+        assertEquals("aeon cafe", LocalTitleMatcher.normalize("Æon Café"))
+        assertEquals("strasse", LocalTitleMatcher.normalize("Straße"))
+    }
+
+    @Test
+    fun diacriticFoldStillPreservesNonLatinScripts() {
+        assertEquals("東京", LocalTitleMatcher.normalize("東京"))
+        assertEquals("москва", LocalTitleMatcher.normalize("Москва"))
+        assertEquals("हिन्दी", LocalTitleMatcher.normalize("हिन्दी"))
+    }
+
+    @Test
+    fun accentInsensitiveMatchingDoesNotRequireRemoteMetadata() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "Amelie",
+            candidates = listOf(candidate("amelie", "movie", "Amélie")),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("amelie", result.candidate.id)
     }
 
     @Test
@@ -107,6 +137,38 @@ class LocalTitleMatcherTest {
         )
         assertIs<LocalTitleMatch.Ambiguous>(result)
         assertEquals(2, result.candidates.size)
+    }
+
+    @Test
+    fun aSpokenReleaseYearBreaksOtherwiseIdenticalTitleMatches() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "The Matrix 1999",
+            candidates = listOf(
+                candidate("matrix-2021", "movie", "The Matrix", releaseYear = 2021),
+                candidate("matrix-1999", "movie", "The Matrix", releaseYear = 1999),
+            ),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("matrix-1999", result.candidate.id)
+    }
+
+    @Test
+    fun numericWordsThatArePartOfTheTitleAreNotTreatedAsReleaseYears() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "Blade Runner 2049",
+            candidates = listOf(
+                candidate("blade-runner-2049", "movie", "Blade Runner 2049", releaseYear = 2017),
+                candidate("blade-runner", "movie", "Blade Runner", releaseYear = 1982),
+            ),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("blade-runner-2049", result.candidate.id)
     }
 
     @Test

@@ -141,6 +141,10 @@ data class VoiceSearchCandidate(
     val alternateTitles: List<String> = emptyList(),
     val sourceIdentity: String = "",
     val preferredMetaProviderKey: String? = null,
+    val releaseYear: Int? = null,
+    val imdbRating: String? = null,
+    val logoUrl: String? = null,
+    val artworkFallbackUrls: List<String> = emptyList(),
 ) {
     val identity: String
         get() = "${mediaType.lowercase()}:${sourceIdentity.ifBlank { sourceLabel.trim().lowercase() }}:$mediaId"
@@ -521,6 +525,10 @@ object VoiceSearchCoordinator {
                                 artworkUrl = candidate.artworkUrl,
                                 sourceIdentity = candidate.preferredMetaProviderKey?.let { "addon:$it" } ?: "local",
                                 preferredMetaProviderKey = candidate.preferredMetaProviderKey,
+                                releaseYear = candidate.releaseYear,
+                                imdbRating = candidate.imdbRating,
+                                logoUrl = candidate.logoUrl,
+                                artworkFallbackUrls = candidate.artworkFallbackUrls,
                             )
                         }
                         _uiState.value = VoiceSearchUiState(

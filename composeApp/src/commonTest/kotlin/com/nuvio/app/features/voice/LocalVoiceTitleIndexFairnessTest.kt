@@ -24,6 +24,41 @@ class LocalVoiceTitleIndexFairnessTest {
 
 
     @Test
+    fun duplicateLocalCandidatesMergeAllArtworkAndDisplayMetadata() {
+        val selected = selectFairVoiceSearchCandidates(
+            sources = listOf(
+                listOf(
+                    LocalTitleCandidate(
+                        id = "arrival",
+                        type = "movie",
+                        title = "Arrival",
+                        artworkUrl = "poster",
+                    ),
+                ),
+                listOf(
+                    LocalTitleCandidate(
+                        id = "arrival",
+                        type = "movie",
+                        title = "Arrival",
+                        artworkUrl = "landscape",
+                        artworkFallbackUrls = listOf("banner"),
+                        releaseYear = 2016,
+                        imdbRating = "7.9",
+                        logoUrl = "official-logo",
+                    ),
+                ),
+            ),
+        )
+
+        val candidate = selected.single()
+        assertEquals("poster", candidate.artworkUrl)
+        assertEquals(listOf("landscape", "banner"), candidate.artworkFallbackUrls)
+        assertEquals(2016, candidate.releaseYear)
+        assertEquals("7.9", candidate.imdbRating)
+        assertEquals("official-logo", candidate.logoUrl)
+    }
+
+    @Test
     fun identicalIdsFromDifferentMetadataProvidersRemainDistinctInTheLocalIndex() {
         val first = LocalTitleCandidate(
             id = "shared-id",
