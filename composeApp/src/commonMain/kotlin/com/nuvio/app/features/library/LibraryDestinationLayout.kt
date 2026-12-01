@@ -15,3 +15,9 @@ internal fun librarySourceSwitchSlot(mode: LibraryViewMode): LibrarySourceSwitch
     } else {
         LibrarySourceSwitchSlot.STANDARD_HEADER
     }
+
+/** Prevent retained, inactive Library destinations from keeping a backdrop capture alive. */
+internal fun libraryBackdropCaptureAllowed(
+    screenActive: Boolean,
+    captureRequired: Boolean,
+): Boolean = screenActive && captureRequired
