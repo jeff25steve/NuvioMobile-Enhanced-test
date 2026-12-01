@@ -17,3 +17,15 @@ internal fun voiceSearchChoiceContentState(
         VoiceSearchChoiceContentState.InitialLoading
     else -> VoiceSearchChoiceContentState.Empty
 }
+
+internal enum class VoiceSearchChoiceResultEmphasis {
+    ClosestMatch,
+    Alternative,
+}
+
+internal fun voiceSearchChoiceResultEmphasis(index: Int): VoiceSearchChoiceResultEmphasis =
+    if (index == 0) {
+        VoiceSearchChoiceResultEmphasis.ClosestMatch
+    } else {
+        VoiceSearchChoiceResultEmphasis.Alternative
+    }

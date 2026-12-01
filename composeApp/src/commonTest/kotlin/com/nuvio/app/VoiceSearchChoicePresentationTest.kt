@@ -41,6 +41,30 @@ class VoiceSearchChoicePresentationTest {
     }
 
     @Test
+    fun firstRankedResultReceivesClosestMatchEmphasis() {
+        assertEquals(
+            VoiceSearchChoiceResultEmphasis.ClosestMatch,
+            voiceSearchChoiceResultEmphasis(0),
+        )
+    }
+
+    @Test
+    fun allFollowingResultsRemainAlternatives() {
+        assertEquals(
+            VoiceSearchChoiceResultEmphasis.Alternative,
+            voiceSearchChoiceResultEmphasis(1),
+        )
+        assertEquals(
+            VoiceSearchChoiceResultEmphasis.Alternative,
+            voiceSearchChoiceResultEmphasis(4),
+        )
+        assertEquals(
+            VoiceSearchChoiceResultEmphasis.Alternative,
+            voiceSearchChoiceResultEmphasis(-1),
+        )
+    }
+
+    @Test
     fun completedSearchWithoutResultsShowsTheEmptyState() {
         assertEquals(
             VoiceSearchChoiceContentState.Empty,

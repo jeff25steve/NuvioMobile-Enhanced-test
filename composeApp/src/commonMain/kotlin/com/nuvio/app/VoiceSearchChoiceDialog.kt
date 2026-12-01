@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -169,6 +170,8 @@ internal fun VoiceSearchChoiceDialog(
     val filteredChoices = remember(choices, filter) {
         filterVoiceSearchChoices(choices, filter)
     }
+    val closestChoice = filteredChoices.firstOrNull()
+    val alternativeChoices = remember(filteredChoices) { filteredChoices.drop(1) }
     val contentState = remember(
         filteredChoices.size,
         isSearchingLocalCatalogue,
@@ -373,16 +376,48 @@ internal fun VoiceSearchChoiceDialog(
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        items(
-                            items = filteredChoices,
-                            key = { it.identity },
-                            contentType = { "voice-search-candidate" },
-                        ) { candidate ->
-                            VoiceSearchChoiceRow(
-                                candidate = candidate,
-                                showOfficialTitleLogo = showOfficialTitleLogo,
-                                onClick = { onSelect(candidate) },
-                            )
+                        closestChoice?.let { candidate ->
+                            item(
+                                key = candidate.identity,
+                                span = { GridItemSpan(maxLineSpan) },
+                                contentType = "voice-search-closest-match",
+                            ) {
+                                VoiceSearchChoiceRow(
+                                    candidate = candidate,
+                                    showOfficialTitleLogo = showOfficialTitleLogo,
+                                    isClosestMatch = voiceSearchChoiceResultEmphasis(0) ==
+                                        VoiceSearchChoiceResultEmphasis.ClosestMatch,
+                                    onClick = { onSelect(candidate) },
+                                )
+                            }
+                        }
+                        if (alternativeChoices.isNotEmpty()) {
+                            item(
+                                key = "voice-search-more-matches",
+                                span = { GridItemSpan(maxLineSpan) },
+                                contentType = "voice-search-section-heading",
+                            ) {
+                                Text(
+                                    text = stringResource(Res.string.voice_search_more_matches),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp, bottom = 2.dp),
+                                    color = secondary,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                            items(
+                                items = alternativeChoices,
+                                key = { it.identity },
+                                contentType = { "voice-search-candidate" },
+                            ) { candidate ->
+                                VoiceSearchChoiceRow(
+                                    candidate = candidate,
+                                    showOfficialTitleLogo = showOfficialTitleLogo,
+                                    onClick = { onSelect(candidate) },
+                                )
+                            }
                         }
                         if (shouldShowVoiceSearchContinuationSkeleton(
                                 visibleChoiceCount = filteredChoices.size,
@@ -544,6 +579,7 @@ private fun VoiceSearchScopeSegment(
 private fun VoiceSearchChoiceRow(
     candidate: VoiceSearchCandidate,
     showOfficialTitleLogo: Boolean,
+    isClosestMatch: Boolean = false,
     onClick: () -> Unit,
 ) {
     val isMovie = isVoiceSearchMovie(candidate.mediaType)
@@ -554,6 +590,8 @@ private fun VoiceSearchChoiceRow(
     }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.onSurface
+    val accent = MaterialTheme.colorScheme.primary
+    val cardShape = RoundedCornerShape(if (isClosestMatch) 24.dp else 19.dp)
     val imagePlaceholder = ColorPainter(MaterialTheme.colorScheme.surfaceVariant)
     val artworkUrls = remember(candidate.identity, candidate.artworkUrl, candidate.artworkFallbackUrls) {
         (listOfNotNull(candidate.artworkUrl) + candidate.artworkFallbackUrls)
@@ -587,23 +625,33 @@ private fun VoiceSearchChoiceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 180.dp)
-            .clip(RoundedCornerShape(19.dp))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.19f))
+            .heightIn(min = if (isClosestMatch) 224.dp else 180.dp)
+            .clip(cardShape)
+            .background(
+                if (isClosestMatch) accent.copy(alpha = 0.055f)
+                else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.19f),
+            )
             .border(
-                BorderStroke(1.dp, primary.copy(alpha = 0.075f)),
-                RoundedCornerShape(19.dp),
+                BorderStroke(
+                    if (isClosestMatch) 1.4.dp else 1.dp,
+                    if (isClosestMatch) accent.copy(alpha = 0.34f)
+                    else primary.copy(alpha = 0.075f),
+                ),
+                cardShape,
             )
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(10.dp)
+            .padding(if (isClosestMatch) 14.dp else 10.dp)
             .semantics(mergeDescendants = true) {},
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (isClosestMatch) 18.dp else 14.dp),
     ) {
         Box(
             modifier = Modifier
-                .size(width = 112.dp, height = 160.dp)
-                .clip(RoundedCornerShape(13.dp))
+                .size(
+                    width = if (isClosestMatch) 136.dp else 112.dp,
+                    height = if (isClosestMatch) 190.dp else 160.dp,
+                )
+                .clip(RoundedCornerShape(if (isClosestMatch) 16.dp else 13.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
         ) {
@@ -646,8 +694,20 @@ private fun VoiceSearchChoiceRow(
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(if (isClosestMatch) 12.dp else 10.dp),
         ) {
+            if (isClosestMatch) {
+                Text(
+                    text = stringResource(Res.string.voice_search_closest_match),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(9.dp))
+                        .background(accent.copy(alpha = 0.13f))
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                    color = accent,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
             // Poster requests start immediately. Official logo loading remains secondary so
             // the poster gets first opportunity to settle before the title artwork is fetched.
             PlayerTitleArtwork(
@@ -655,11 +715,14 @@ private fun VoiceSearchChoiceRow(
                 logoUrl = candidate.logoUrl,
                 showLogo = showOfficialTitleLogo &&
                     artworkState != VoiceSearchArtworkLoadState.Loading,
-                textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                textStyle = (
+                    if (isClosestMatch) MaterialTheme.typography.headlineSmall
+                    else MaterialTheme.typography.titleLarge
+                ).copy(fontWeight = FontWeight.SemiBold),
                 textColor = primary,
                 maxLines = 2,
-                maxLogoHeight = 48.dp,
-                maxLogoWidth = 280.dp,
+                maxLogoHeight = if (isClosestMatch) 58.dp else 48.dp,
+                maxLogoWidth = if (isClosestMatch) 320.dp else 280.dp,
                 darkLogoTint = primary,
                 lightLogoTint = primary,
                 modifier = Modifier.fillMaxWidth(),

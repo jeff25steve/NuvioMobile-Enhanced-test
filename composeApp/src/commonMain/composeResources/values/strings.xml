@@ -3372,6 +3372,8 @@
     <string name="settings_voice_search_connected_disclosure_allow">Allow connected search</string>
     <string name="settings_voice_search_connected_disclosure_cancel">Not now</string>
     <string name="voice_search_choose_title">Choose a title</string>
+    <string name="voice_search_closest_match">Closest match</string>
+    <string name="voice_search_more_matches">More matches</string>
     <string name="voice_search_cancel">Cancel</string>
     <string name="voice_search_filter_button">Filter results</string>
     <string name="voice_search_filter_all">All</string>

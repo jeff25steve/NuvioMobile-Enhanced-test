@@ -38,3 +38,13 @@ Make the voice-search chooser feel like a deliberate, native-quality media disco
 - Preserve poster-first loading, artwork fallback ordering, and the official title-logo preference.
 - Preserve incremental connected-source results and filter scroll reset.
 - No new dependencies or platform-specific code in commonMain.
+
+
+## Ranked result hierarchy
+
+- Keep the existing ranked result order and score calculation unchanged.
+- Give only the first result in the currently selected scope a full-line featured card, with a larger poster, stronger but restrained accent border, and a localized “Closest match” label.
+- Place the remaining choices under a localized “More matches” heading in the existing adaptive grid.
+- The closest-match label describes relative ordering from the existing descending matcher score. Never expose the raw score as a confidence percentage or imply calibrated probability.
+- Apply the emphasis after filtering so the first result in All, Movies, or TV is always the highest-ranked result in that visible scope.
+- Preserve stable candidate identity keys, poster-first loading, artwork fallback order, IMDb/year metadata, official-title-logo preference, hidden provider names, and the existing selection callback.

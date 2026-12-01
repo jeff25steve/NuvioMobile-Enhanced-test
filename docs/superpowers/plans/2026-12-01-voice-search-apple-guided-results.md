@@ -66,3 +66,18 @@
 - [x] Run focused standalone Kotlin compiler harnesses for the pure chooser and status-content resolvers.
 - [ ] Run the Compose Multiplatform common test task when a local checkout/build environment is available.
 - [ ] Verify Android and iOS presentation when device builds are authorised.
+
+
+### Task 5: Feature the highest-ranked result
+
+**Files:**
+- Modify: composeApp/src/commonMain/kotlin/com/nuvio/app/VoiceSearchChoiceDialog.kt
+- Modify: composeApp/src/commonMain/kotlin/com/nuvio/app/VoiceSearchChoicePresentation.kt
+- Modify: composeApp/src/commonMain/composeResources/values/strings.xml
+- Test: composeApp/src/commonTest/kotlin/com/nuvio/app/VoiceSearchChoicePresentationTest.kt
+
+- [x] Add a pure presentation resolver distinguishing the first ranked result from alternatives.
+- [x] Make the first filtered result span the full adaptive grid width.
+- [x] Give the first result a larger poster, stronger accent treatment, and localized “Closest match” label.
+- [x] Add a “More matches” heading before the remaining alternatives.
+- [x] Preserve stable keys and do not display uncalibrated matcher scores as percentages.
