@@ -18,9 +18,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
@@ -167,13 +168,13 @@ internal fun VoiceSearchChoiceDialog(
     val filteredChoices = remember(choices, filter) {
         filterVoiceSearchChoices(choices, filter)
     }
-    val listState = rememberLazyListState()
+    val gridState = rememberLazyGridState()
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
     )
     LaunchedEffect(filter) {
-        listState.scrollToItem(0)
+        gridState.scrollToItem(0)
     }
     val primary = MaterialTheme.colorScheme.onSurface
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
@@ -188,7 +189,7 @@ internal fun VoiceSearchChoiceDialog(
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 680.dp)
+                .widthIn(max = 920.dp)
                 .fillMaxWidth()
                 .fillMaxHeight()
                 .align(Alignment.CenterHorizontally)
@@ -309,13 +310,15 @@ internal fun VoiceSearchChoiceDialog(
 
             when {
                 filteredChoices.isNotEmpty() -> {
-                    LazyColumn(
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 360.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
-                        state = listState,
+                        state = gridState,
                         contentPadding = PaddingValues(vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(
                             items = filteredChoices,
@@ -343,12 +346,14 @@ internal fun VoiceSearchChoiceDialog(
                     }
                 }
                 isSearchingLocalCatalogue || isSearchingConnectedSources -> {
-                    LazyColumn(
+                    LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 360.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .weight(1f),
                         contentPadding = PaddingValues(vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
                         items(
                             items = listOf(0, 1, 2),
@@ -500,7 +505,7 @@ private fun VoiceSearchChoiceRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 150.dp)
+            .heightIn(min = 166.dp)
             .clip(RoundedCornerShape(21.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f))
             .border(
@@ -515,7 +520,7 @@ private fun VoiceSearchChoiceRow(
     ) {
         Box(
             modifier = Modifier
-                .size(width = 92.dp, height = 132.dp)
+                .size(width = 112.dp, height = 146.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(MaterialTheme.colorScheme.surfaceVariant),
             contentAlignment = Alignment.Center,
@@ -571,8 +576,8 @@ private fun VoiceSearchChoiceRow(
                 textStyle = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 textColor = primary,
                 maxLines = 2,
-                maxLogoHeight = 38.dp,
-                maxLogoWidth = 230.dp,
+                maxLogoHeight = 46.dp,
+                maxLogoWidth = 260.dp,
                 darkLogoTint = primary,
                 lightLogoTint = primary,
                 modifier = Modifier.fillMaxWidth(),
@@ -638,7 +643,7 @@ private fun VoiceSearchChoiceSkeletonRow() {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(min = 150.dp)
+            .heightIn(min = 166.dp)
             .clip(RoundedCornerShape(21.dp))
             .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.16f))
             .border(
@@ -651,7 +656,7 @@ private fun VoiceSearchChoiceSkeletonRow() {
     ) {
         Box(
             modifier = Modifier
-                .size(width = 92.dp, height = 132.dp)
+                .size(width = 112.dp, height = 146.dp)
                 .clip(RoundedCornerShape(14.dp))
                 .background(placeholder),
         )
