@@ -412,20 +412,14 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         self.cancelAnalyzer = {
             try? analyzer.cancelAndFinishNow()
         }
-        let handleAnalyzerInputOverflow = { [weak self] in
-            inputBuilder.finish()
-            Task { @MainActor [weak self] in
-                guard let self, self.sessionID == requestID, self.isListening else { return }
-                self.finishWithError(
-                    "Offline speech recognition couldn't keep up with microphone input. Try again."
-                )
-            }
-        }
         self.finishAnalyzerInput = { [weak self] in
             do {
                 for input in try converter.flush() {
                     if voiceSearchAudioInputWasDropped(inputBuilder.yield(input)) {
-                        handleAnalyzerInputOverflow()
+                        inputBuilder.finish()
+                        self?.finishWithError(
+                            "Offline speech recognition couldn't keep up with microphone input. Try again."
+                        )
                         return
                     }
                 }
@@ -534,7 +528,13 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
                 let converted = try converter.convert(buffer, at: nil)
                 for input in converted {
                     if voiceSearchAudioInputWasDropped(inputBuilder.yield(input)) {
-                        handleAnalyzerInputOverflow()
+                        inputBuilder.finish()
+                        Task { @MainActor [weak self] in
+                            guard let self, self.sessionID == requestID, self.isListening else { return }
+                            self.finishWithError(
+                                "Offline speech recognition couldn't keep up with microphone input. Try again."
+                            )
+                        }
                         return
                     }
                 }
