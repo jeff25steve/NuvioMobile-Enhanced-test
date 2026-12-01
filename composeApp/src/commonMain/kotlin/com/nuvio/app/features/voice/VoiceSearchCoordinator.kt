@@ -171,6 +171,9 @@ data class VoiceSearchCandidate(
         .filter(String::isNotBlank)
         .distinct()
         .toList()
+    /** Tokenize immutable display/alternate titles once instead of once per provider query. */
+    val normalizedTitleVariantWords: List<List<String>> =
+        normalizedTitleVariants.map(LocalTitleMatcher::orderedWords)
 }
 
 data class VoiceSearchUiState(

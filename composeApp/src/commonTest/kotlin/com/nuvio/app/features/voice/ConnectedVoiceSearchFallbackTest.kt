@@ -213,6 +213,25 @@ class ConnectedVoiceSearchFallbackTest {
     }
 
     @Test
+    fun connectedSearchUsesAlternateTitleAndReleaseYearWithPreparedQuery() {
+        val scored = scoreConnectedVoiceSearchCandidates(
+            spokenTitle = "Quiet Girl 2022",
+            transcriptConfidence = 0.9f,
+            candidates = listOf(
+                candidate("quiet-girl", "movie", "An Cailín Ciúin", "Cinemeta").copy(
+                    alternateTitles = listOf("The Quiet Girl"),
+                    releaseYear = 2022,
+                ),
+                candidate("other", "movie", "The Quiet Girl", "Another provider").copy(
+                    releaseYear = 2019,
+                ),
+            ),
+        )
+
+        assertEquals(listOf("quiet-girl"), scored.map { it.mediaId })
+    }
+
+    @Test
     fun connectedSearchMatchesTitlesWhenSpokenQueryOmitsLeadingArticle() {
         val scored = scoreConnectedVoiceSearchCandidates(
             "Hunger Games",

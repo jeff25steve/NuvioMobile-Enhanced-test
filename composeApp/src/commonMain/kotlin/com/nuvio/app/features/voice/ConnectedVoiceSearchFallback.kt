@@ -216,13 +216,14 @@ internal fun scoreConnectedVoiceSearchCandidates(
     candidates: List<VoiceSearchCandidate>,
 ): List<VoiceSearchCandidate> {
     val normalizedQuery = LocalTitleMatcher.normalizeForSearch(spokenTitle)
+    val preparedQuery = LocalTitleMatcher.prepareQuery(normalizedQuery, transcriptConfidence)
     return candidates.mapNotNull { candidate ->
-        val score = candidate.normalizedTitleVariants
-            .mapNotNull { title ->
-                LocalTitleMatcher.scoreNormalizedTitle(
-                    normalizedQuery = normalizedQuery,
-                    normalizedCandidateTitle = title,
-                    transcriptConfidence = transcriptConfidence,
+        val score = candidate.normalizedTitleVariants.indices
+            .mapNotNull { index ->
+                LocalTitleMatcher.scorePreparedTitle(
+                    query = preparedQuery,
+                    normalizedCandidateTitle = candidate.normalizedTitleVariants[index],
+                    candidateWords = candidate.normalizedTitleVariantWords[index],
                     allowPrefixSuggestions = true,
                     releaseYear = candidate.releaseYear,
                 )

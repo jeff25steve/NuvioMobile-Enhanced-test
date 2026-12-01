@@ -142,7 +142,7 @@ internal object LocalTitleMatcher {
     private val punctuationRegex = Regex("[^\\p{L}\\p{N}\\p{M}]+")
     private val whitespaceRegex = Regex("\\s+")
 
-    private data class PreparedQuery(
+    internal data class PreparedQuery(
         val normalized: String,
         val words: List<String>,
         val confidence: Float?,
@@ -151,7 +151,7 @@ internal object LocalTitleMatcher {
         val yearlessWords: List<String>,
     )
 
-    private fun prepareQuery(normalized: String, confidence: Float?): PreparedQuery {
+    internal fun prepareQuery(normalized: String, confidence: Float? = null): PreparedQuery {
         val words = orderedWords(normalized)
         val spokenYear = trailingVoiceSearchYear(normalized)
         val yearlessTitle = spokenYear?.let { normalized.substringBeforeLast(' ').trim() }
@@ -365,7 +365,7 @@ internal object LocalTitleMatcher {
         )
     }
 
-    private fun scorePreparedTitle(
+    internal fun scorePreparedTitle(
         query: PreparedQuery,
         normalizedCandidateTitle: String,
         candidateWords: List<String>,
