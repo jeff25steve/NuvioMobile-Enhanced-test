@@ -63,6 +63,17 @@ final class VoiceSearchLifecycleTests: XCTestCase {
         XCTAssertTrue(lifecycle.canPublishFinalResult(session))
     }
 
+    func testAudioConfigurationChangeCanRetireAnActiveCapture() {
+        var lifecycle = VoiceSearchLifecycle()
+        let session = lifecycle.begin()
+        XCTAssertTrue(lifecycle.markListening(session))
+
+        XCTAssertTrue(lifecycle.terminate(sessionID: session, as: .interrupted))
+        XCTAssertEqual(lifecycle.phase, .interrupted)
+        XCTAssertFalse(lifecycle.acceptsAudio(session))
+        XCTAssertFalse(lifecycle.canPublishFinalResult(session))
+    }
+
     func testInterruptionDuringFinalizationRejectsTheLateAnalyzerResult() {
         var lifecycle = VoiceSearchLifecycle()
         let session = lifecycle.begin()

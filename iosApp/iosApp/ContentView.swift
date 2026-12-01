@@ -134,6 +134,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     private var silenceTask: Task<Void, Never>?
     private var initialTimeoutTask: Task<Void, Never>?
     private var interruptionObserver: NSObjectProtocol?
+    private var engineConfigurationObserver: NSObjectProtocol?
     private var startupTask: Task<Void, Never>?
     private var startupTimeoutTask: Task<Void, Never>?
     private var coordinatorSessionID: Int64?
@@ -548,6 +549,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
                 self?.receiveAudioLevel(level, requestID: requestID)
             }
         }
+        installEngineConfigurationObserver(for: requestID, engine: audioEngine)
         audioEngine.prepare()
         try audioEngine.start()
         // The native lifecycle gate moves into Listening only after audio capture succeeds.
@@ -679,6 +681,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
     private func closeAudioCapture() {
         guard !captureClosed else { return }
         captureClosed = true
+        removeEngineConfigurationObserver()
         let activeEngine = engine
         activeEngine?.inputNode.removeTap(onBus: 0)
         activeEngine?.stop()
@@ -759,6 +762,35 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
             sessionId: coordinatorID,
             message: message
         )
+    }
+
+    /// AVAudioEngine stops and uninitializes its I/O unit when the active hardware
+    /// sample rate or channel count changes. Do not keep a session alive against a dead tap:
+    /// retire the utterance cleanly so the user can retry with the new route.
+    private func installEngineConfigurationObserver(for requestID: Int, engine: AVAudioEngine) {
+        removeEngineConfigurationObserver()
+        engineConfigurationObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: .main
+        ) { [weak self] _ in
+            // Defer teardown until after the notification callback returns; AVFoundation
+            // warns against synchronous engine deallocation/reconfiguration inside the handler.
+            Task { @MainActor [weak self] in
+                guard let self, self.sessionID == requestID, self.isListening,
+                      !self.captureClosed, self.engine === engine else { return }
+                self.finishWithError(
+                    "The microphone audio route changed. Press and hold Search to try again.",
+                    terminalPhase: .interrupted
+                )
+            }
+        }
+    }
+
+    private func removeEngineConfigurationObserver() {
+        guard let engineConfigurationObserver else { return }
+        NotificationCenter.default.removeObserver(engineConfigurationObserver)
+        self.engineConfigurationObserver = nil
     }
 
     private func installInterruptionObserver(for requestID: Int) {
