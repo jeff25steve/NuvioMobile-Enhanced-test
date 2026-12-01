@@ -28,6 +28,15 @@ enum VoiceSearchCapturePhase: Equatable {
 
 /// Main-actor-owned generation and phase gate shared by every native recognition callback.
 /// A terminal transition retires its generation, fencing late results from replaced sessions.
+/// Detects loss in a bounded real-time audio input stream. A dropped buffer invalidates
+/// the utterance; silently transcribing a gap could return a confidently wrong media title.
+func voiceSearchAudioInputWasDropped<Element>(
+    _ result: AsyncStream<Element>.Continuation.YieldResult
+) -> Bool {
+    if case .dropped = result { return true }
+    return false
+}
+
 struct VoiceSearchLifecycle {
     private(set) var generation = 0
     private(set) var phase: VoiceSearchCapturePhase = .idle
@@ -374,7 +383,13 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
 
         let audioFormat = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
         let converter = AnalyzerInputConverter(analyzerFormat: audioFormat)
-        let (inputSequence, inputBuilder) = AsyncStream.makeStream(of: AnalyzerInput.self)
+        // The default AsyncStream buffer is unbounded. Cap queued microphone audio to about
+        // 1.3 seconds (64 x 1,024-frame tap buffers at 48 kHz); if analysis falls behind,
+        // fail the utterance rather than retaining unbounded PCM or silently accepting a gap.
+        let (inputSequence, inputBuilder) = AsyncStream.makeStream(
+            of: AnalyzerInput.self,
+            bufferingPolicy: .bufferingOldest(64)
+        )
         let analyzer = SpeechAnalyzer(
             inputSequence: inputSequence,
             modules: [transcriber]
@@ -397,10 +412,22 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
         self.cancelAnalyzer = {
             try? analyzer.cancelAndFinishNow()
         }
+        let handleAnalyzerInputOverflow = { [weak self] in
+            inputBuilder.finish()
+            Task { @MainActor [weak self] in
+                guard let self, self.sessionID == requestID, self.isListening else { return }
+                self.finishWithError(
+                    "Offline speech recognition couldn't keep up with microphone input. Try again."
+                )
+            }
+        }
         self.finishAnalyzerInput = { [weak self] in
             do {
                 for input in try converter.flush() {
-                    inputBuilder.yield(input)
+                    if voiceSearchAudioInputWasDropped(inputBuilder.yield(input)) {
+                        handleAnalyzerInputOverflow()
+                        return
+                    }
                 }
             } catch {
                 // Any incomplete trailing buffer is discarded locally.
@@ -506,7 +533,10 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
             do {
                 let converted = try converter.convert(buffer, at: nil)
                 for input in converted {
-                    inputBuilder.yield(input)
+                    if voiceSearchAudioInputWasDropped(inputBuilder.yield(input)) {
+                        handleAnalyzerInputOverflow()
+                        return
+                    }
                 }
             } catch {
                 Task { @MainActor [weak self] in

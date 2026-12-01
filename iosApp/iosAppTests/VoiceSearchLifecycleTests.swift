@@ -89,6 +89,20 @@ final class VoiceSearchLifecycleTests: XCTestCase {
         XCTAssertTrue(lifecycle.markListening(replacement))
     }
 
+    func testBoundedAudioInputBufferDetectsDroppedBuffers() {
+        let (stream, continuation) = AsyncStream.makeStream(
+            of: Int.self,
+            bufferingPolicy: .bufferingOldest(1)
+        )
+        var iterator = stream.makeAsyncIterator()
+
+        XCTAssertFalse(voiceSearchAudioInputWasDropped(continuation.yield(1)))
+        XCTAssertTrue(voiceSearchAudioInputWasDropped(continuation.yield(2)))
+
+        continuation.finish()
+        _ = iterator
+    }
+
     func testLifecycleCannotSkipOrRepeatFinalizationTransitions() {
         var lifecycle = VoiceSearchLifecycle()
         let session = lifecycle.begin()
