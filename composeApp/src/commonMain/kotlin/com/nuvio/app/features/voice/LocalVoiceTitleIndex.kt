@@ -105,6 +105,20 @@ internal fun selectFairVoiceSearchCandidates(
 }
 
 /**
+ * Sort the matching view using a precomputed lowercase key. A 4,000-item catalogue needs
+ * tens of thousands of comparator calls; lowercasing both titles inside each comparison
+ * created avoidable temporary strings on every warm index rebuild.
+ */
+internal fun sortLocalVoiceTitleCandidates(
+    candidates: List<LocalTitleCandidate>,
+): List<LocalTitleCandidate> = candidates.sortedWith(
+    compareBy<LocalTitleCandidate> { it.lowercaseTitle }
+        .thenBy { it.type }
+        .thenBy { it.id }
+        .thenBy { it.preferredMetaProviderKey.orEmpty() },
+)
+
+/**
  * Reads only already-persisted, profile-scoped media metadata.
  *
  * This class deliberately avoids repository ensureLoaded/refresh methods: those can resume sync,
@@ -138,12 +152,7 @@ internal object LocalVoiceTitleIndex {
     fun readCandidates(): List<LocalTitleCandidate> {
         val snapshot = readSnapshot()
         return sortedCache.getOrBuild(snapshot.revision) {
-            snapshot.sourceOrderedCandidates.sortedWith(
-                compareBy<LocalTitleCandidate> { it.title.lowercase() }
-                    .thenBy { it.type }
-                    .thenBy { it.id }
-                    .thenBy { it.preferredMetaProviderKey.orEmpty() },
-            )
+            sortLocalVoiceTitleCandidates(snapshot.sourceOrderedCandidates)
         }
     }
 

@@ -17,6 +17,8 @@ internal data class LocalTitleCandidate(
     val artworkFallbackUrls: List<String> = emptyList(),
 ) {
     val normalizedMediaType: String = LocalTitleMatcher.normalizeMediaType(type)
+    /** Cached once per index revision; sorting must not lowercase on every comparison. */
+    val lowercaseTitle: String = title.lowercase()
     val normalizedTitle: String = LocalTitleMatcher.normalize(title)
     val normalizedWords: Set<String> = LocalTitleMatcher.words(normalizedTitle)
     val normalizedSearchTitle: String = LocalTitleMatcher.normalizeForSearch(title)

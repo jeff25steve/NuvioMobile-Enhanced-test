@@ -92,6 +92,24 @@ class LocalVoiceTitleIndexCacheTest {
     }
 
     @Test
+    fun candidateSortUsesCachedCaseInsensitiveKeysAndStableTieBreakers() {
+        val candidates = listOf(
+            LocalTitleCandidate("matrix", "movie", "The Matrix"),
+            LocalTitleCandidate("arrival-z", "movie", "arrival"),
+            LocalTitleCandidate("quiet", "movie", "A Quiet Place"),
+            LocalTitleCandidate("arrival-a", "movie", "Arrival"),
+        )
+
+        val sorted = sortLocalVoiceTitleCandidates(candidates)
+
+        assertEquals(
+            listOf("arrival-a", "arrival-z", "quiet", "matrix"),
+            sorted.map { it.id },
+        )
+        assertEquals("Arrival", sorted.first().title)
+    }
+
+    @Test
     fun switchingAccountsWithReusedProfileIndexNeverReturnsPreviousTitles() {
         val cache = LocalVoiceTitleIndexCache<String>()
         val first = cache.getOrBuild(LocalVoiceTitleIndexRevision(1, "user-a|profile-a|1", 1, 1, 1, 1)) {
