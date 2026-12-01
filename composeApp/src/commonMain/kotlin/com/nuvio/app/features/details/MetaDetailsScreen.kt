@@ -1218,8 +1218,12 @@ fun MetaDetailsScreen(
                             !isHeroCollapsed.value
                     }
                     var heroBackdropPainter by remember(backdropUrl) { mutableStateOf<Painter?>(null) }
+                    var heroContentArtworkResolved by remember(meta.id, initialArtworkUrl) {
+                        mutableStateOf(initialArtworkUrl.isNullOrBlank() || (meta.background ?: meta.poster).isNullOrBlank())
+                    }
                     val onBackdropLoaded: (Painter, ImageBitmap?) -> Unit = { painter, _ ->
                         heroBackdropPainter = painter
+                        heroContentArtworkResolved = true
                     }
                     val onHeroTrailerReady: () -> Unit = {
                         if (!heroTrailerFinished) {
@@ -1267,6 +1271,7 @@ fun MetaDetailsScreen(
                                             onBackdropLoaded = onBackdropLoaded,
                                             onHeroTrailerReady = onHeroTrailerReady,
                                             onHeroTrailerFinished = onHeroTrailerFinished,
+                                            onArtworkResolved = { heroContentArtworkResolved = true },
                                         )
                                     }
                                 } else when (backgroundMode) {
@@ -1307,6 +1312,7 @@ fun MetaDetailsScreen(
                                                 heroTrailerMuted = heroTrailerMuted,
                                                 onHeroTrailerMuteToggle = { HeroTrailerAudioState.toggleMuted(HeroTrailerSurface.Details) },
                                                 onHeightChanged = { heroHeightPx.intValue = it },
+                                                contentRevealed = heroContentArtworkResolved,
                                                 actions = if (isSectionEnabled(MetaScreenSectionKey.ACTIONS)) {
                                                     {
                                                         TabletDetailHeroActions(

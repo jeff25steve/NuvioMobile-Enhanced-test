@@ -56,6 +56,7 @@ import com.nuvio.app.core.ui.heroStretchHeight
 import com.nuvio.app.core.ui.heroStretchZoom
 import com.nuvio.app.core.ui.platformNativeBarButtonAnchor
 import com.nuvio.app.core.ui.platformPhysicalTopInset
+import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.detailInitialArtworkAlpha
 import com.nuvio.app.features.player.MiniPlayerController
@@ -113,6 +114,11 @@ fun DetailHero(
             mutableStateOf(false)
         }
         val logoUrl = meta.logo?.takeIf { it.isNotBlank() }
+        val imageUrl = meta.background ?: meta.poster
+        val reduceMotion = systemReduceMotionEnabled
+        var heroContentRevealed by remember(meta.id, initialArtworkUrl, imageUrl) {
+            mutableStateOf(initialArtworkUrl.isNullOrBlank() || imageUrl.isNullOrBlank())
+        }
 
         val heroBaseHeightPx = with(LocalDensity.current) { heroHeight.roundToPx() }
         LaunchedEffect(heroBaseHeightPx) { onHeightChanged(heroBaseHeightPx) }
@@ -134,7 +140,6 @@ fun DetailHero(
                     modifier = Modifier
                         .fillMaxSize()
                 ) {
-                    val imageUrl = meta.background ?: meta.poster
                     if (imageUrl != null) {
                         val backdropFocus = rememberBackdropFocusState(imageUrl)
                         val backdropRevealAlpha = backdropFocus.revealAlpha()
@@ -184,13 +189,17 @@ fun DetailHero(
                             contentScale = ContentScale.Crop,
                             onSuccess = { state ->
                                 destinationArtworkLoaded = true
+                                heroContentRevealed = true
                                 backdropFocus.onImageLoaded(state.result.image)
                                 onBackdropLoaded(
                                     state.painter,
                                     loadedBackdropImageBitmap(state.result),
                                 )
                             },
-                            onError = { backdropFocus.onImageFailed() },
+                            onError = {
+                                heroContentRevealed = true
+                                backdropFocus.onImageFailed()
+                            },
                         )
                     } else if (!initialArtworkUrl.isNullOrBlank()) {
                         AsyncImage(
@@ -299,36 +308,47 @@ fun DetailHero(
                         .padding(bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    if (logoUrl != null && !logoLoadError) {
-                        AsyncImage(
-                            model = logoUrl,
-                            contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
-                            modifier = Modifier
-                                .fillMaxWidth(if (isTablet) 0.56f else 0.6f)
-                                .widthIn(max = contentMaxWidth)
-                                .height(if (isTablet) 72.dp else 80.dp),
-                            alignment = Alignment.Center,
-                            contentScale = ContentScale.Fit,
-                            onError = { logoLoadError = true },
-                        )
-                    } else {
-                        Text(
-                            text = meta.name,
-                            style = if (isTablet) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            textAlign = TextAlign.Center,
-                        )
+                    DetailHeroContentReveal(
+                        visible = heroContentRevealed,
+                        reduceMotion = reduceMotion,
+                    ) {
+                        if (logoUrl != null && !logoLoadError) {
+                            AsyncImage(
+                                model = logoUrl,
+                                contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
+                                modifier = Modifier
+                                    .fillMaxWidth(if (isTablet) 0.56f else 0.6f)
+                                    .widthIn(max = contentMaxWidth)
+                                    .height(if (isTablet) 72.dp else 80.dp),
+                                alignment = Alignment.Center,
+                                contentScale = ContentScale.Fit,
+                                onError = { logoLoadError = true },
+                            )
+                        } else {
+                            Text(
+                                text = meta.name,
+                                style = if (isTablet) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayLarge,
+                                color = MaterialTheme.colorScheme.onBackground,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
                     }
 
                     if (meta.genres.isNotEmpty()) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = meta.genres.take(3).joinToString(" \u2022 "),
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                        )
-                    }
+                        DetailHeroContentReveal(
+                            visible = heroContentRevealed,
+                            reduceMotion = reduceMotion,
+                            delayMillis = 65,
+                        ) {
+                            Spacer(modifier = Modifier.height(8.dp))
+                            Text(
+                                text = meta.genres.take(3).joinToString(" • "),
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center,
+                            )
+                        }
+                    }                    }
                 }
             }
         }

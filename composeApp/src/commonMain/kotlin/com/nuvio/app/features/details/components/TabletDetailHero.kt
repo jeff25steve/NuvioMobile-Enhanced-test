@@ -65,6 +65,7 @@ import com.nuvio.app.core.format.extractReleaseYearForDisplay
 import com.nuvio.app.core.ui.ArtworkBackdrop
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.featherArtwork
+import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.detailInitialArtworkAlpha
 import com.nuvio.app.features.details.formatRuntimeForDisplay
@@ -95,6 +96,7 @@ fun TabletDetailBackdrop(
     onHeroTrailerReady: () -> Unit,
     onHeroTrailerFinished: () -> Unit,
     initialArtworkUrl: String? = null,
+    onArtworkResolved: () -> Unit = {},
 ) {
     val backgroundColor = heroGradientColor ?: MaterialTheme.colorScheme.background
     val scrollProgress = {
@@ -127,6 +129,7 @@ fun TabletDetailBackdrop(
             onHeroTrailerReady = onHeroTrailerReady,
             onHeroTrailerFinished = onHeroTrailerFinished,
             initialArtworkUrl = initialArtworkUrl,
+            onArtworkResolved = onArtworkResolved,
         )
         Box(
             modifier = Modifier
@@ -152,6 +155,7 @@ private fun BackdropArtwork(
     onHeroTrailerReady: () -> Unit = {},
     onHeroTrailerFinished: () -> Unit = {},
     initialArtworkUrl: String? = null,
+    onArtworkResolved: () -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val opacity = NuvioTokens.Opacity
@@ -213,8 +217,10 @@ private fun BackdropArtwork(
                 contentScale = ContentScale.Crop,
                 onSuccess = { state ->
                     backdropLoaded = true
+                    onArtworkResolved()
                     onBackdropLoaded(state.painter, loadedBackdropImageBitmap(state.result))
                 },
+                onError = { onArtworkResolved() },
             )
         } else if (initialArtworkUrl.isNullOrBlank()) {
             Box(
@@ -312,9 +318,11 @@ fun TabletDetailHero(
     onHeroTrailerMuteToggle: () -> Unit,
     onHeightChanged: (Int) -> Unit,
     actions: (@Composable () -> Unit)?,
+    contentRevealed: Boolean = true,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val space = NuvioTokens.Space
+    val reduceMotion = systemReduceMotionEnabled
     val trailerAlpha by animateFloatAsState(
         targetValue = if (heroTrailerReady) 1f else 0f,
         animationSpec = tween(durationMillis = NuvioTokens.Motion.sheetEnterMillis),
@@ -343,61 +351,78 @@ fun TabletDetailHero(
                     bottom = bottomInset + space.s24,
                 ),
         ) {
-            if (logoUrl != null && !logoLoadError) {
-                AsyncImage(
-                    model = logoUrl,
-                    contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
-                    modifier = Modifier
-                        .widthIn(max = 560.dp)
-                        .height(120.dp),
-                    alignment = Alignment.CenterStart,
-                    contentScale = ContentScale.Fit,
-                    onError = { logoLoadError = true },
-                )
-            } else {
-                Text(
-                    text = meta.name,
-                    style = MaterialTheme.typography.displayLarge.copy(
-                        fontSize = NuvioTokens.Type.displayMd,
-                        lineHeight = NuvioTokens.LineHeight.displayMd,
-                        fontWeight = FontWeight.ExtraBold,
-                        letterSpacing = NuvioTokens.LetterSpacing.none,
-                    ),
-                    color = colorScheme.onBackground,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            DetailHeroContentReveal(
+                visible = contentRevealed,
+                reduceMotion = reduceMotion,
+            ) {
+                if (logoUrl != null && !logoLoadError) {
+                    AsyncImage(
+                        model = logoUrl,
+                        contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
+                        modifier = Modifier
+                            .widthIn(max = 560.dp)
+                            .height(120.dp),
+                        alignment = Alignment.CenterStart,
+                        contentScale = ContentScale.Fit,
+                        onError = { logoLoadError = true },
+                    )
+                } else {
+                    Text(
+                        text = meta.name,
+                        style = MaterialTheme.typography.displayLarge.copy(
+                            fontSize = NuvioTokens.Type.displayMd,
+                            lineHeight = NuvioTokens.LineHeight.displayMd,
+                            fontWeight = FontWeight.ExtraBold,
+                            letterSpacing = NuvioTokens.LetterSpacing.none,
+                        ),
+                        color = colorScheme.onBackground,
+                        maxLines = 3,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (showOverview) {
-                Spacer(modifier = Modifier.height(space.s20))
-                TabletHeroMetaRow(meta = meta, showImdbRating = showOverallRatings && !isMdbListActive)
-                AnimatedVisibility(
-                    visible = isMdbListActive && meta.externalRatings.isNotEmpty(),
-                    enter = fadeIn() + expandVertically(),
-                    exit = fadeOut() + shrinkVertically(),
+                DetailHeroContentReveal(
+                    visible = contentRevealed,
+                    reduceMotion = reduceMotion,
+                    delayMillis = 55,
                 ) {
-                    Column {
-                        Spacer(modifier = Modifier.height(space.s12))
-                        DetailRatingsRow(
-                            ratings = meta.externalRatings,
-                            modifier = Modifier.widthIn(max = 520.dp),
-                        )
+                    Spacer(modifier = Modifier.height(space.s20))
+                    TabletHeroMetaRow(meta = meta, showImdbRating = showOverallRatings && !isMdbListActive)
+                    AnimatedVisibility(
+                        visible = isMdbListActive && meta.externalRatings.isNotEmpty(),
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically(),
+                    ) {
+                        Column {
+                            Spacer(modifier = Modifier.height(space.s12))
+                            DetailRatingsRow(
+                                ratings = meta.externalRatings,
+                                modifier = Modifier.widthIn(max = 520.dp),
+                            )
+                        }
                     }
                 }
             }
             if (meta.genres.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(space.s12))
-                Text(
-                    text = meta.genres.take(4).joinToString(" • "),
-                    style = MaterialTheme.typography.bodyMedium.copy(
-                        fontSize = NuvioTokens.Type.bodyMd,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = NuvioTokens.LetterSpacing.none,
-                    ),
-                    color = colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                DetailHeroContentReveal(
+                    visible = contentRevealed,
+                    reduceMotion = reduceMotion,
+                    delayMillis = 90,
+                ) {
+                    Spacer(modifier = Modifier.height(space.s12))
+                    Text(
+                        text = meta.genres.take(4).joinToString(" • "),
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = NuvioTokens.Type.bodyMd,
+                            fontWeight = FontWeight.SemiBold,
+                            letterSpacing = NuvioTokens.LetterSpacing.none,
+                        ),
+                        color = colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (showOverview) {
                 val credit = when {
@@ -406,27 +431,44 @@ fun TabletDetailHero(
                     else -> null
                 }
                 credit?.let { (label, names) ->
-                    Spacer(modifier = Modifier.height(space.s8))
-                    MetaLabelValueRow(label = label, value = names.joinToString(", "))
+                    DetailHeroContentReveal(
+                        visible = contentRevealed,
+                        reduceMotion = reduceMotion,
+                        delayMillis = 125,
+                    ) {
+                        Spacer(modifier = Modifier.height(space.s8))
+                        MetaLabelValueRow(label = label, value = names.joinToString(", "))
+                    }
                 }
             }
             meta.description?.takeIf { showOverview && it.isNotBlank() }?.let { synopsis ->
-                Spacer(modifier = Modifier.height(space.s16))
-                ExpandableDescription(
-                    text = synopsis,
-                    collapsedMaxLines = 4,
-                    style = MaterialTheme.typography.bodyLarge.copy(
-                        fontSize = NuvioTokens.Type.bodyLg,
-                        lineHeight = NuvioTokens.LineHeight.bodyLg,
-                        letterSpacing = NuvioTokens.LetterSpacing.none,
-                    ),
-                )
+                DetailHeroContentReveal(
+                    visible = contentRevealed,
+                    reduceMotion = reduceMotion,
+                    delayMillis = 155,
+                ) {
+                    Spacer(modifier = Modifier.height(space.s16))
+                    ExpandableDescription(
+                        text = synopsis,
+                        collapsedMaxLines = 4,
+                        style = MaterialTheme.typography.bodyLarge.copy(
+                            fontSize = NuvioTokens.Type.bodyLg,
+                            lineHeight = NuvioTokens.LineHeight.bodyLg,
+                            letterSpacing = NuvioTokens.LetterSpacing.none,
+                        ),
+                    )
+                }
             }
             if (actions != null) {
-                Spacer(modifier = Modifier.height(space.s24))
-                actions()
-            }
-        }
+                DetailHeroContentReveal(
+                    visible = contentRevealed,
+                    reduceMotion = reduceMotion,
+                    delayMillis = 195,
+                ) {
+                    Spacer(modifier = Modifier.height(space.s24))
+                    actions()
+                }
+            }        }
 
         if (heroTrailerSourceUrl != null) {
             val useNativeNavigation = LocalUseNativeNavigation.current
