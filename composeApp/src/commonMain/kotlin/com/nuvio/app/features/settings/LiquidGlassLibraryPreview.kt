@@ -652,7 +652,7 @@ internal fun LiquidGlassLibraryPreview(
         savedGenre,
         savedYear,
         savedWatchedFilter,
-        savedWatchedIds,
+        previewSavedWatchedIds,
         savedSortOption,
     ) {
         buildLibraryStudioSavedProjection(
