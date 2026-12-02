@@ -640,6 +640,7 @@
     <string name="library_downloaded_summary_title">Bibliothèque hors ligne</string>
     <string name="library_downloaded_summary_counts">%1$d disponibles hors ligne · %2$d avec des téléchargements non terminés</string>
     <string name="library_downloaded_summary_location">Cet appareil</string>
+    <string name="downloads_show_active_queued">Téléchargements actifs et en attente</string>
     <string name="settings_liquid_glass_preview_download_location">Aperçu de l’emplacement des téléchargements</string>
     <string name="settings_liquid_glass_preview_download_location_note">Le sélecteur de dossier est désactivé dans cet aperçu du Studio.</string>
     <string name="settings_liquid_glass_preview_server_failure">Simuler un serveur indisponible</string>
