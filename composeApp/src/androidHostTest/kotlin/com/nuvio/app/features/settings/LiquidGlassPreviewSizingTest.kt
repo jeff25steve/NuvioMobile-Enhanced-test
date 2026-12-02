@@ -186,15 +186,37 @@ class LiquidGlassPreviewSizingTest {
     }
 
     @Test
-    fun cloudFileSelectionHidesTargetsForTheHiddenToolbarAndResultGrid() {
+    fun cloudFileSelectionHidesToolbarTargetsButKeepsItsFilePickerGlassTarget() {
         val fileSelection = libraryStudioSelectableSurfaces(
             mode = LibraryViewMode.Cloud,
             calendarVisible = false,
             cloudToolbarVisible = false,
+            cloudCardsVisible = true,
+        )
+
+        assertEquals(
+            setOf(LiquidGlassSurface.LIBRARY, LiquidGlassSurface.LIBRARY_CLOUD_CARDS),
+            fileSelection,
+        )
+    }
+
+    @Test
+    fun cloudNoResultsHidesBothToolbarAndCardGlassTargets() {
+        val emptyResults = libraryStudioSelectableSurfaces(
+            mode = LibraryViewMode.Cloud,
+            calendarVisible = false,
+            cloudToolbarVisible = true,
             cloudCardsVisible = false,
         )
 
-        assertEquals(setOf(LiquidGlassSurface.LIBRARY), fileSelection)
+        assertEquals(
+            setOf(
+                LiquidGlassSurface.LIBRARY,
+                LiquidGlassSurface.LIBRARY_CLOUD_FILTERS,
+                LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
+            ),
+            emptyResults,
+        )
     }
 
     @Test
