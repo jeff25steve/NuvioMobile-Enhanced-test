@@ -94,6 +94,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -111,6 +112,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlin.math.roundToInt
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -512,11 +514,13 @@ fun LibraryScreen(
     val torboxConnected = cloudSettings.apiKeyFor(DebridProviders.TORBOX_ID).isNotBlank()
     var libraryGenre by rememberSaveable { mutableStateOf<String?>(null) }
     var libraryYear by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedAdvancedFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     var libraryWatchedFilterName by rememberSaveable { mutableStateOf(LibraryWatchedFilter.ALL.name) }
     val libraryWatchedFilter = remember(libraryWatchedFilterName) {
         runCatching { LibraryWatchedFilter.valueOf(libraryWatchedFilterName) }.getOrDefault(LibraryWatchedFilter.ALL)
     }
     val coroutineScope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val scrollStates = rememberLibraryModeScrollStates()
     ScreenActivityEffect(scrollStates) { screenActive ->
         if (!screenActive) scrollStates.all().forEach { state -> state.stopScroll() }
@@ -888,8 +892,11 @@ fun LibraryScreen(
             },
         )
     }
-    // Reserve room for the primary filters and the separate facet-disclosure row.
-    val savedControlsInset = 112.dp
+    // Reserve the actual height of the pinned controls, including expanded Saved facets.
+    val savedControlsInset = librarySavedControlsInset(
+        advancedFiltersExpanded = savedAdvancedFiltersExpanded,
+        layoutMode = displaySettings.layoutMode,
+    )
     val sourceSwitchNativeControlsEnabled = isNativeLiquidGlassControlsAvailable() &&
         isLiquidGlassSurfaceEffectivelyEnabled(
             surface = LiquidGlassSurface.LIBRARY,
@@ -1422,6 +1429,24 @@ fun LibraryScreen(
                                 onTypeSelected = LibraryDisplaySettingsRepository::setSelectedType,
                                 onSortSelected = LibraryDisplaySettingsRepository::setSortOption,
                                 watchedFilter = libraryWatchedFilter,
+                                advancedFiltersExpanded = savedAdvancedFiltersExpanded,
+                                onAdvancedFiltersExpandedChange = { expanded ->
+                                    val nextInset = librarySavedControlsInset(expanded, displaySettings.layoutMode)
+                                    val insetDeltaPx = ((nextInset - savedControlsInset).value * density.density).roundToInt()
+                                    val savedListState = scrollStates.saved
+                                    val anchorIndex = savedListState.firstVisibleItemIndex
+                                    val anchorOffset = savedListState.firstVisibleItemScrollOffset
+                                    savedAdvancedFiltersExpanded = expanded
+                                    if (insetDeltaPx != 0) {
+                                        coroutineScope.launch {
+                                            androidx.compose.runtime.withFrameNanos { }
+                                            savedListState.scrollToItem(
+                                                anchorIndex,
+                                                librarySavedControlsScrollOffset(anchorOffset, insetDeltaPx),
+                                            )
+                                        }
+                                    }
+                                },
                                 onGenreSelected = { libraryGenre = it },
                                 onYearSelected = { libraryYear = it },
                                 onWatchedFilterSelected = { libraryWatchedFilterName = it.name },

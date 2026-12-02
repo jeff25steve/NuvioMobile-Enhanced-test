@@ -79,6 +79,8 @@ internal fun LibrarySavedControls(
     sortOption: LibrarySortOption,
     verticalProjection: LibraryVerticalProjection,
     watchedFilter: LibraryWatchedFilter = LibraryWatchedFilter.ALL,
+    advancedFiltersExpanded: Boolean = false,
+    onAdvancedFiltersExpandedChange: (Boolean) -> Unit = {},
     onSectionSelected: (String) -> Unit,
     onTypeSelected: (String?) -> Unit,
     onGenreSelected: (String?) -> Unit = {},
@@ -95,7 +97,6 @@ internal fun LibrarySavedControls(
     onClearFilters: () -> Unit = {},
 ) {
     val sortOptions = availableLibrarySortOptions(sourceMode)
-    var advancedFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     val activeAdvancedFilterCount =
         (if (!verticalProjection.selectedGenre.isNullOrBlank()) 1 else 0) +
             (if (!verticalProjection.selectedYear.isNullOrBlank()) 1 else 0) +
@@ -249,7 +250,7 @@ internal fun LibrarySavedControls(
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 ) {
                     if (layoutMode == LibraryLayoutMode.VERTICAL) {
-                        TextButton(onClick = { advancedFiltersExpanded = !advancedFiltersExpanded }) {
+                        TextButton(onClick = { onAdvancedFiltersExpandedChange(!advancedFiltersExpanded) }) {
                             val moreLabel = if (activeAdvancedFilterCount > 0) {
                                 stringResource(Res.string.library_filter_more_active, activeAdvancedFilterCount)
                             } else {

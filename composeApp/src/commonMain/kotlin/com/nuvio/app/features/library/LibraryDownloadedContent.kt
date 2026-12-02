@@ -292,7 +292,7 @@ internal fun ActiveDownloadPosterCard(
                 dimAlpha = if (isPaused) 0.5f else 0.35f,
                 edgeColor = if (isPaused) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.fillMaxSize(),
-                placeholder = { PosterPlaceholder(isQueued = item.status == DownloadStatus.Queued) },
+                placeholder = { PosterPlaceholder(isQueued = item.status == DownloadStatus.Queued, title = item.title) },
             )
             Box(modifier = Modifier.fillMaxSize().padding(6.dp)) {
                 StatusBadge(item = item, progress = progress, modifier = Modifier.align(Alignment.TopStart))
@@ -313,19 +313,33 @@ internal fun ActiveDownloadPosterCard(
 }
 
 @Composable
-private fun BoxScope.PosterPlaceholder(isQueued: Boolean) {
+private fun BoxScope.PosterPlaceholder(isQueued: Boolean, title: String) {
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = if (isQueued) Icons.Rounded.Schedule else Icons.Rounded.ArrowDownward,
-            contentDescription = null,
-            modifier = Modifier.size(36.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
-        )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(8.dp),
+        ) {
+            Icon(
+                imageVector = if (isQueued) Icons.Rounded.Schedule else Icons.Rounded.ArrowDownward,
+                contentDescription = null,
+                modifier = Modifier.size(30.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 

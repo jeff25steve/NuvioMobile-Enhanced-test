@@ -1,5 +1,8 @@
 package com.nuvio.app.features.library
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+
 /**
  * The Saved selector belongs to its pinned chrome overlay. The other destinations keep it
  * beside their standard title header. A mode must never render both owners.
@@ -21,3 +24,19 @@ internal fun libraryBackdropCaptureAllowed(
     screenActive: Boolean,
     captureRequired: Boolean,
 ): Boolean = screenActive && captureRequired
+
+
+/** Height reserved for the pinned Saved controls, including the optional facet row. */
+internal fun librarySavedControlsInset(
+    advancedFiltersExpanded: Boolean,
+    layoutMode: LibraryLayoutMode,
+): Dp = if (advancedFiltersExpanded && layoutMode == LibraryLayoutMode.VERTICAL) 160.dp else 112.dp
+
+/**
+ * Keeps the same item at the same viewport position when the pinned controls grow or shrink.
+ * Positive inset deltas move the lazy-list offset forward by the same amount.
+ */
+internal fun librarySavedControlsScrollOffset(
+    currentScrollOffset: Int,
+    insetDeltaPx: Int,
+): Int = (currentScrollOffset + insetDeltaPx).coerceAtLeast(0)

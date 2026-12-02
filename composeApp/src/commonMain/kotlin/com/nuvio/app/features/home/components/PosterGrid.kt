@@ -24,6 +24,8 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -33,6 +35,7 @@ import com.nuvio.app.core.ui.NuvioPosterWatchedOverlay
 import com.nuvio.app.core.ui.SkeletonPoster
 import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.posterCardClickable
+import com.nuvio.app.core.ui.posterImageModel
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
@@ -158,20 +161,30 @@ private fun PosterGridTile(
                     zoomCornerRadius = cornerRadiusDp.dp,
                 ),
         ) {
-            if (item.poster != null) {
+            val posterUrl = item.poster?.takeIf { it.isNotBlank() }
+            // Keep a useful title fallback underneath the request. It remains visible if artwork
+            // is missing or both a custom poster and its original URL fail to load.
+            Text(
+                text = item.name,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp)
+                    .then(if (posterUrl == null) Modifier else Modifier.clearAndSetSemantics { }),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (posterUrl != null) {
                 val platformContext = coil3.compose.LocalPlatformContext.current
-                val hasFallback = !item.rawPosterUrl.isNullOrBlank() && item.rawPosterUrl != item.poster
-                val imageModel = remember(item.poster, item.rawPosterUrl, platformContext) {
-                    if (hasFallback) {
-                        coil3.request.ImageRequest.Builder(platformContext)
-                            .data(item.poster)
-                            .memoryCacheKeyExtras(
-                                mapOf(com.nuvio.app.core.poster.CustomPosterFallbackInterceptor.FALLBACK_URL_KEY to item.rawPosterUrl!!)
-                            )
-                            .build()
-                    } else {
-                        item.poster
-                    }
+                val fallbackUrl = item.rawPosterUrl?.takeIf { it.isNotBlank() && it != posterUrl }
+                val imageModel = remember(posterUrl, fallbackUrl, platformContext) {
+                    posterImageModel(
+                        platformContext = platformContext,
+                        imageUrl = posterUrl,
+                        fallbackImageUrl = fallbackUrl,
+                    )
                 }
                 AsyncImage(
                     model = imageModel,

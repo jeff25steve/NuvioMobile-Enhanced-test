@@ -3,6 +3,7 @@ package com.nuvio.app.features.library
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertDoesNotExist
@@ -18,6 +19,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -28,6 +30,7 @@ class LibrarySavedContentTest {
 
     @Test
     fun secondaryFiltersStayCollapsedUntilRequested() {
+        val expanded = mutableStateOf(false)
         compose.setContent {
             NuvioTheme {
                 Box(Modifier.width(360.dp)) {
@@ -36,6 +39,8 @@ class LibrarySavedContentTest {
                         sourceMode = LibrarySourceMode.TRAKT,
                         sortOption = LibrarySortOption.entries.first(),
                         verticalProjection = projection(),
+                        advancedFiltersExpanded = expanded.value,
+                        onAdvancedFiltersExpandedChange = { expanded.value = it },
                         onSectionSelected = {},
                         onTypeSelected = {},
                         onSortSelected = {},
@@ -53,6 +58,17 @@ class LibrarySavedContentTest {
         compose.onNodeWithText("Genre: All").assertExists()
         compose.onNodeWithText("Year: All").assertExists()
         compose.onNodeWithText("Watched: All").assertExists()
+        compose.onNodeWithText("Fewer filters").assertExists()
+    }
+
+    @Test
+    fun savedFilterInsetAndScrollCompensationFollowDisclosureState() {
+        assertEquals(112.dp, librarySavedControlsInset(false, LibraryLayoutMode.VERTICAL))
+        assertEquals(160.dp, librarySavedControlsInset(true, LibraryLayoutMode.VERTICAL))
+        assertEquals(112.dp, librarySavedControlsInset(true, LibraryLayoutMode.HORIZONTAL))
+        assertEquals(52, librarySavedControlsScrollOffset(12, 40))
+        assertEquals(12, librarySavedControlsScrollOffset(52, -40))
+        assertEquals(0, librarySavedControlsScrollOffset(8, -40))
     }
 
     @Test
