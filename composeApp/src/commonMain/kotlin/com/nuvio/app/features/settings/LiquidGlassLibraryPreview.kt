@@ -1090,6 +1090,10 @@ internal fun LiquidGlassLibraryPreview(
                         showServers = true,
                         onModeSelected = { viewModeName = it.name },
                         onPreviewModeSelected = { mode ->
+                            // Returning to a Library destination always restores its list/toolbar
+                            // state, including when Cloud is tapped again from its file picker.
+                            selectedCloudItemKey = null
+                            selectedCloudFileName = null
                             viewModeName = mode.name
                             onSelectSurface(libraryStudioPrimarySurface(mode))
                         },
