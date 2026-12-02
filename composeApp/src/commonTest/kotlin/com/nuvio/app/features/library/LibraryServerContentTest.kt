@@ -27,6 +27,22 @@ class LibraryServerContentTest {
     }
 
     @Test
+    fun keepsSuccessfulEmptyLibrariesAsVisibleShelves() = runTest {
+        installFakeServer(FakeServerProvider(movieCount = 0))
+
+        val shelves = loadServerShelves()
+
+        assertEquals(listOf("Box · Movies", "Box · Shows"), shelves.map { it.ref.title })
+        assertTrue(
+            shelves.all { shelf ->
+                shelf.failure == null &&
+                    shelf.section != null &&
+                    shelf.section.items.isEmpty()
+            },
+        )
+    }
+
+    @Test
     fun reportsAFailingLibraryWithoutHidingTheOthers() = runTest {
         installFakeServer(FakeServerProvider(movieCount = 5).apply { failingLibraries += "20" })
 
