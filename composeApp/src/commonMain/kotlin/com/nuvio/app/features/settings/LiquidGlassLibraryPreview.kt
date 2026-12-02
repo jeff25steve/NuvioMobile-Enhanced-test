@@ -168,7 +168,7 @@ import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.HomeCatalogRowSection
 import com.nuvio.app.features.home.components.PosterGridRow
-import com.nuvio.app.features.home.components.rememberPosterGridColumnCount
+import com.nuvio.app.features.home.components.posterGridColumnCountForWidth
 
 import com.nuvio.app.features.library.ActiveDownloadCard
 import com.nuvio.app.features.library.ActiveDownloadPosterCard
@@ -898,7 +898,7 @@ internal fun LiquidGlassLibraryPreview(
                     }
                 }
             } else if (viewMode == LibraryViewMode.Saved) {
-                val savedGridColumns = rememberPosterGridColumnCount(maxWidth)
+                val savedGridColumns = posterGridColumnCountForWidth(maxWidth)
                 val visibleSavedPreviewItems = remember(previewSavedProjection.entries) {
                     previewSavedProjection.entries.map { entry -> entry.item.toMetaPreview() }
                 }

@@ -155,6 +155,7 @@ class LiquidGlassPreviewSizingTest {
     @Test
     fun libraryStudioPosterDensityMatchesProductionAvailableWidthPolicy() {
         assertEquals(3, posterGridColumnCountForWidth(360.dp))
+        assertEquals(3, posterGridColumnCountForWidth(520.dp))
         assertEquals(4, posterGridColumnCountForWidth(840.dp))
         assertEquals(5, posterGridColumnCountForWidth(1000.dp))
         assertEquals(7, posterGridColumnCountForWidth(1400.dp))
