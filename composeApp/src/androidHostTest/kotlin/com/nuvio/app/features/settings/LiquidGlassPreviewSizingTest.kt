@@ -19,6 +19,24 @@ class LiquidGlassPreviewSizingTest {
     }
 
     @Test
+    fun libraryStudioAvailablePreviewHeightUsesMeasuredHeaderAndSingleGap() {
+        assertEquals(
+            368.dp,
+            liquidGlassLibraryStudioAvailablePreviewHeight(
+                viewportHeight = 456.dp,
+                stickyHeaderHeight = 76.dp,
+            ),
+        )
+        assertEquals(
+            0.dp,
+            liquidGlassLibraryStudioAvailablePreviewHeight(
+                viewportHeight = 80.dp,
+                stickyHeaderHeight = 76.dp,
+            ),
+        )
+    }
+
+    @Test
     fun libraryStudioPreviewUsesAReadablePhoneAndTabletViewport() {
         assertEquals(440.dp, liquidGlassLibraryStudioPreviewHeight(360.dp))
         assertEquals(520.dp, liquidGlassLibraryStudioPreviewHeight(800.dp))
