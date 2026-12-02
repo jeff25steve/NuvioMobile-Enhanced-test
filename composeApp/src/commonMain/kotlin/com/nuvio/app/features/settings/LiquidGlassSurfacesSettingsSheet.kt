@@ -618,13 +618,19 @@ internal fun LiquidGlassSurfacesSettingsSheet(
                 stickyHeader(key = "liquid-glass-layout-preview-${selectedPreviewLayout.name}") {
                     LiquidGlassSurfaceGroupEditorHeader(
                         group = selectedPreviewLayout,
+                        isTablet = isTablet,
+                        onHeightMeasured = { previewEditorHeaderHeightPx = it },
+                        onBack = returnToRootList,
+                    )
+                }
+                item(key = "liquid-glass-layout-preview-content-${selectedPreviewLayout.name}") {
+                    LiquidGlassSurfaceGroupPreview(
+                        group = selectedPreviewLayout,
                         settings = settings,
                         selectedSurface = selectedSurface,
                         isTablet = isTablet,
                         availableLibraryPreviewHeight = libraryStudioAvailableHeight,
-                        onHeightMeasured = { previewEditorHeaderHeightPx = it },
                         onSelectSurface = { selectedSurfaceName = it.name },
-                        onBack = returnToRootList,
                     )
                 }
                 item(key = "liquid-glass-layout-controls-${selectedPreviewLayout.name}-${selectedSurface.name}") {
@@ -899,7 +905,6 @@ private fun LiquidGlassSurfaceEditorHeader(
     val title = liquidGlassSurfaceTitle(surface)
     Column(
         modifier = Modifier
-            .onSizeChanged { onHeightMeasured(it.height) }
             .fillMaxWidth()
             .nuvioSheetSurface(
                 backdrop = LocalNuvioSheetBackdrop.current?.backdrop,
@@ -950,12 +955,8 @@ private fun LiquidGlassSurfaceEditorHeader(
 @Composable
 private fun LiquidGlassSurfaceGroupEditorHeader(
     group: LiquidGlassSurfaceGroup,
-    settings: LiquidGlassSurfacesSettings,
-    selectedSurface: LiquidGlassSurface,
     isTablet: Boolean,
-    availableLibraryPreviewHeight: Dp,
     onHeightMeasured: (Int) -> Unit,
-    onSelectSurface: (LiquidGlassSurface) -> Unit,
     onBack: () -> Unit,
 ) {
     val title = stringResource(
@@ -983,10 +984,10 @@ private fun LiquidGlassSurfaceGroupEditorHeader(
                 containerColor = MaterialTheme.nuvio.colors.surfaceSheet,
                 withHighlight = false,
             ),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
             modifier = Modifier
+                .onSizeChanged { onHeightMeasured(it.height) }
                 .fillMaxWidth()
                 .padding(horizontal = if (isTablet) 20.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1007,35 +1008,46 @@ private fun LiquidGlassSurfaceGroupEditorHeader(
                 Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+}
 
-        when (group) {
-            LiquidGlassSurfaceGroup.DETAIL_PAGE -> LiquidGlassDetailPagePreviewForStudio(
-                settings = settings,
-                selectedSurface = selectedSurface,
-                isTablet = isTablet,
-                onSelectSurface = onSelectSurface,
-                modifier = Modifier.padding(horizontal = if (isTablet) 24.dp else 16.dp),
-            )
-            LiquidGlassSurfaceGroup.STREAM_PICKER -> LiquidGlassStreamPickerPreview(
-                settings = settings,
-                selectedSurface = selectedSurface,
-                onSelectSurface = onSelectSurface,
-                modifier = Modifier.padding(horizontal = if (isTablet) 24.dp else 16.dp),
-            )
-            LiquidGlassSurfaceGroup.CATEGORY_HEADER -> LiquidGlassCatalogHeaderPreview(
-                settings = settings,
-                selectedSurface = selectedSurface,
-                onSelectSurface = onSelectSurface,
-                modifier = Modifier.padding(horizontal = if (isTablet) 24.dp else 16.dp),
-            )
-            LiquidGlassSurfaceGroup.LIBRARY -> LiquidGlassLibraryPreview(
-                settings = settings,
-                selectedSurface = selectedSurface,
-                onSelectSurface = onSelectSurface,
-                modifier = Modifier.padding(horizontal = if (isTablet) 24.dp else 16.dp),
-                availableHeight = availableLibraryPreviewHeight,
-            )
-        }
+@Composable
+private fun LiquidGlassSurfaceGroupPreview(
+    group: LiquidGlassSurfaceGroup,
+    settings: LiquidGlassSurfacesSettings,
+    selectedSurface: LiquidGlassSurface,
+    isTablet: Boolean,
+    availableLibraryPreviewHeight: Dp,
+    onSelectSurface: (LiquidGlassSurface) -> Unit,
+) {
+    val modifier = Modifier.padding(horizontal = if (isTablet) 24.dp else 16.dp)
+    when (group) {
+        LiquidGlassSurfaceGroup.DETAIL_PAGE -> LiquidGlassDetailPagePreviewForStudio(
+            settings = settings,
+            selectedSurface = selectedSurface,
+            isTablet = isTablet,
+            onSelectSurface = onSelectSurface,
+            modifier = modifier,
+        )
+        LiquidGlassSurfaceGroup.STREAM_PICKER -> LiquidGlassStreamPickerPreview(
+            settings = settings,
+            selectedSurface = selectedSurface,
+            onSelectSurface = onSelectSurface,
+            modifier = modifier,
+        )
+        LiquidGlassSurfaceGroup.CATEGORY_HEADER -> LiquidGlassCatalogHeaderPreview(
+            settings = settings,
+            selectedSurface = selectedSurface,
+            onSelectSurface = onSelectSurface,
+            modifier = modifier,
+        )
+        LiquidGlassSurfaceGroup.LIBRARY -> LiquidGlassLibraryPreview(
+            settings = settings,
+            selectedSurface = selectedSurface,
+            onSelectSurface = onSelectSurface,
+            modifier = modifier,
+            availableHeight = availableLibraryPreviewHeight,
+        )
     }
 }
 
