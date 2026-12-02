@@ -1982,8 +1982,8 @@
     <string name="library_filter_more">Plus de filtres</string>
     <string name="library_filter_more_active">Plus de filtres (%1$d)</string>
     <string name="library_filter_fewer">Moins de filtres</string>
-    <string name="library_filter_expanded">Filtres développés</string>
-    <string name="library_filter_collapsed">Filtres réduits</string>
+    <string name="library_filter_expanded">Les filtres supplémentaires sont développés</string>
+    <string name="library_filter_collapsed">Les filtres supplémentaires sont repliés</string>
     <string name="library_layout_show_horizontal">Afficher les rangées horizontales</string>
     <string name="library_layout_show_vertical">Afficher la grille verticale</string>
     <string name="library_load_failed">Impossible de charger la bibliothèque</string>
