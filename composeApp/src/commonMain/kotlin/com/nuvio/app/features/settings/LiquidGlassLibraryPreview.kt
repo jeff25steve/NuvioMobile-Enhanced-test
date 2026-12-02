@@ -90,6 +90,7 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -414,6 +415,7 @@ internal fun LiquidGlassLibraryPreview(
     selectedSurface: LiquidGlassSurface,
     onSelectSurface: (LiquidGlassSurface) -> Unit,
     modifier: Modifier = Modifier,
+    availableHeight: Dp = Dp.Infinity,
 ) {
     val backdrop = rememberNuvioBackdrop()
     val posterBackdropListState = rememberLazyListState()
@@ -706,7 +708,7 @@ internal fun LiquidGlassLibraryPreview(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(liquidGlassLibraryStudioPreviewHeight(maxWidth))
+                .height(liquidGlassLibraryStudioPreviewHeight(maxWidth, availableHeight))
                 .clip(RoundedCornerShape(14.dp)),
         ) {
         // Saved uses poster artwork; Cloud uses black unless its custom image is available.
