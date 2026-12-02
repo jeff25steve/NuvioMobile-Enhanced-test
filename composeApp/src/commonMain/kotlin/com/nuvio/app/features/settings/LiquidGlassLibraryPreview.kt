@@ -458,6 +458,7 @@ internal fun LiquidGlassLibraryPreview(
         mutableStateOf(selectedSurface == LiquidGlassSurface.LIBRARY_CALENDAR)
     }
     var previewDownloadPaused by rememberSaveable { mutableStateOf(false) }
+    var previewQueuedDownloadPaused by rememberSaveable { mutableStateOf(false) }
     var previewFolderLocationExpanded by rememberSaveable { mutableStateOf(false) }
     var previewActiveQueueVisible by rememberSaveable { mutableStateOf(true) }
     var previewServerFailureVisible by rememberSaveable { mutableStateOf(false) }
@@ -625,7 +626,7 @@ internal fun LiquidGlassLibraryPreview(
     val selectPreviewSurface: (LiquidGlassSurface) -> Unit = { surface ->
         if (surface in previewSelectableSurfaces) onSelectSurface(surface)
     }
-    val previewDownloadCards = remember(previewDownloadPaused) {
+    val previewDownloadCards = remember(previewDownloadPaused, previewQueuedDownloadPaused) {
         listOf(
             ActiveDownloadCard(
                 title = "Dune: Part Two",
@@ -642,7 +643,7 @@ internal fun LiquidGlassLibraryPreview(
                 poster = LibraryStudioArtwork.SEVERANCE,
                 isShow = true,
                 contentId = "studio-preview-queued-series",
-                status = DownloadStatus.Queued,
+                status = if (previewQueuedDownloadPaused) DownloadStatus.Paused else DownloadStatus.Queued,
                 progressFraction = 0f,
                 segmentProgresses = listOf(0f, 0f, 0f),
                 totalEpisodeCount = 3,
@@ -972,10 +973,14 @@ internal fun LiquidGlassLibraryPreview(
                                     item = card,
                                     posterPattern = "",
                                     onClick = {},
-                                    onTogglePause = {
-                                        if (card.contentId == "studio-preview-download") {
-                                            previewDownloadPaused = !previewDownloadPaused
+                                    onTogglePause = when (card.contentId) {
+                                        "studio-preview-download" -> {
+                                            { previewDownloadPaused = !previewDownloadPaused }
                                         }
+                                        "studio-preview-queued-series" -> {
+                                            { previewQueuedDownloadPaused = !previewQueuedDownloadPaused }
+                                        }
+                                        else -> null
                                     },
                                 )
                             }
