@@ -642,6 +642,8 @@
     <string name="library_downloaded_summary_location">Cet appareil</string>
     <string name="settings_liquid_glass_preview_download_location">Aperçu de l’emplacement des téléchargements</string>
     <string name="settings_liquid_glass_preview_download_location_note">Le sélecteur de dossier est désactivé dans cet aperçu du Studio.</string>
+    <string name="settings_liquid_glass_preview_server_failure">Simuler un serveur indisponible</string>
+    <string name="settings_liquid_glass_preview_server_restore">Restaurer les étagères des serveurs</string>
     <string name="downloads_section_movies">Films</string>
     <string name="downloads_section_shows">Séries</string>
     <string name="downloads_show_downloads">Afficher les téléchargements</string>

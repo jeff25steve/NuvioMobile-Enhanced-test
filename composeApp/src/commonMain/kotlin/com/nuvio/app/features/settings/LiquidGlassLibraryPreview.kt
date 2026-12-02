@@ -201,6 +201,7 @@ import com.nuvio.app.features.servers.ServerConnection
 import com.nuvio.app.features.servers.ServerLibrary
 import com.nuvio.app.features.servers.ServerLibraryRef
 import com.nuvio.app.features.servers.ServerMediaKind
+import com.nuvio.app.features.servers.ServerFailure
 import com.nuvio.app.features.streams.AddonStreamGroup
 import com.nuvio.app.features.streams.ProviderFilterRow
 import com.nuvio.app.features.streams.ResumeBanner
@@ -227,6 +228,8 @@ import nuvio.composeapp.generated.resources.downloads_section_downloaded
 import nuvio.composeapp.generated.resources.downloads_show_active_queued
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_download_location
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_download_location_note
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_server_failure
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_server_restore
 import nuvio.composeapp.generated.resources.library_title
 import nuvio.composeapp.generated.resources.media_series
 import nuvio.composeapp.generated.resources.profile_insights_stat_time
@@ -449,6 +452,7 @@ internal fun LiquidGlassLibraryPreview(
     var previewDownloadPaused by rememberSaveable { mutableStateOf(false) }
     var previewFolderLocationExpanded by rememberSaveable { mutableStateOf(false) }
     var previewActiveQueueVisible by rememberSaveable { mutableStateOf(true) }
+    var previewServerFailureVisible by rememberSaveable { mutableStateOf(false) }
 
 
     val previewSavedItems = remember {
@@ -532,6 +536,13 @@ internal fun LiquidGlassLibraryPreview(
                     ),
                 ),
             ),
+        )
+    }
+
+    val visibleServerPreviewShelves = remember(previewServerShelves, previewServerFailureVisible) {
+        libraryStudioServerPreviewShelves(
+            shelves = visibleServerPreviewShelves,
+            showUnavailableServer = previewServerFailureVisible,
         )
     }
 
@@ -978,7 +989,7 @@ internal fun LiquidGlassLibraryPreview(
                         onCatalogClick = {},
                         onPosterClick = {},
                         onPosterLongClick = {},
-                        onRetry = {},
+                        onRetry = { previewServerFailureVisible = false },
                     )
                 }
             }
@@ -1087,6 +1098,24 @@ internal fun LiquidGlassLibraryPreview(
                         }
                         TextButton(onClick = { previewActiveQueueVisible = !previewActiveQueueVisible }) {
                             Text(stringResource(Res.string.downloads_show_active_queued))
+                        }
+                    }
+                }
+                if (viewMode == LibraryViewMode.Servers) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        TextButton(onClick = { previewServerFailureVisible = !previewServerFailureVisible }) {
+                            Text(
+                                stringResource(
+                                    if (previewServerFailureVisible) {
+                                        Res.string.settings_liquid_glass_preview_server_restore
+                                    } else {
+                                        Res.string.settings_liquid_glass_preview_server_failure
+                                    },
+                                ),
+                            )
                         }
                     }
                 }

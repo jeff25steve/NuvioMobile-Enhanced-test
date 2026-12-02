@@ -718,6 +718,8 @@
     <string name="library_downloaded_summary_location">This device</string>
     <string name="settings_liquid_glass_preview_download_location">Preview download location</string>
     <string name="settings_liquid_glass_preview_download_location_note">The folder picker is disabled in this Studio preview.</string>
+    <string name="settings_liquid_glass_preview_server_failure">Simulate an unavailable server</string>
+    <string name="settings_liquid_glass_preview_server_restore">Restore server shelves</string>
     <string name="episodes_cd_watched">Watched</string>
     <string name="episodes_unavailable">Unavailable</string>
     <string name="episodes_season">Season %1$d</string>
