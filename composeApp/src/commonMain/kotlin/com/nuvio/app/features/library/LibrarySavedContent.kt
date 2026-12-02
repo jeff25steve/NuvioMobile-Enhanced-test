@@ -41,6 +41,8 @@ import nuvio.composeapp.generated.resources.library_filter_genre
 import nuvio.composeapp.generated.resources.library_filter_list
 import nuvio.composeapp.generated.resources.library_filter_more
 import nuvio.composeapp.generated.resources.library_filter_more_active
+import nuvio.composeapp.generated.resources.library_filter_collapsed
+import nuvio.composeapp.generated.resources.library_filter_expanded
 import nuvio.composeapp.generated.resources.library_filter_fewer
 import nuvio.composeapp.generated.resources.library_filter_sort
 import nuvio.composeapp.generated.resources.library_filter_type
