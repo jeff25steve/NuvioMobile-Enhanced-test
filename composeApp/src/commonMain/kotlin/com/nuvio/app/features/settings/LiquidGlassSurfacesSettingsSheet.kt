@@ -65,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -88,8 +89,11 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -183,6 +187,8 @@ import com.nuvio.app.core.ui.glass.liquidGlassStandaloneSurfaces
 import com.nuvio.app.core.ui.glass.nuvioBackdropSource
 import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collect
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_play
 import nuvio.composeapp.generated.resources.library_title
@@ -383,6 +389,22 @@ internal fun LiquidGlassSurfacesSettingsSheet(
     }
     val listState = rememberLazyListState()
     val editorListState = rememberLazyListState()
+    var editorViewportHeightPx by remember { mutableStateOf(0) }
+    var previewEditorHeaderHeightPx by remember { mutableStateOf(0) }
+    LaunchedEffect(editorListState) {
+        snapshotFlow { editorListState.layoutInfo.viewportSize.height }
+            .distinctUntilChanged()
+            .collect { editorViewportHeightPx = it }
+    }
+    val libraryStudioAvailableHeight = with(LocalDensity.current) {
+        if (editorViewportHeightPx <= 0) {
+            Dp.Infinity
+        } else {
+            (editorViewportHeightPx - previewEditorHeaderHeightPx - 76.dp.roundToPx())
+                .coerceAtLeast(0)
+                .toDp()
+        }
+    }
     var savedRootListIndex by rememberSaveable { mutableStateOf(0) }
     var savedRootListScrollOffset by rememberSaveable { mutableStateOf(0) }
     var resetRootListOnNextOpen by rememberSaveable { mutableStateOf(true) }
@@ -599,6 +621,8 @@ internal fun LiquidGlassSurfacesSettingsSheet(
                         settings = settings,
                         selectedSurface = selectedSurface,
                         isTablet = isTablet,
+                        availableLibraryPreviewHeight = libraryStudioAvailableHeight,
+                        onHeightMeasured = { previewEditorHeaderHeightPx = it },
                         onSelectSurface = { selectedSurfaceName = it.name },
                         onBack = returnToRootList,
                     )
@@ -875,6 +899,7 @@ private fun LiquidGlassSurfaceEditorHeader(
     val title = liquidGlassSurfaceTitle(surface)
     Column(
         modifier = Modifier
+            .onSizeChanged { onHeightMeasured(it.height) }
             .fillMaxWidth()
             .nuvioSheetSurface(
                 backdrop = LocalNuvioSheetBackdrop.current?.backdrop,
@@ -928,6 +953,8 @@ private fun LiquidGlassSurfaceGroupEditorHeader(
     settings: LiquidGlassSurfacesSettings,
     selectedSurface: LiquidGlassSurface,
     isTablet: Boolean,
+    availableLibraryPreviewHeight: Dp,
+    onHeightMeasured: (Int) -> Unit,
     onSelectSurface: (LiquidGlassSurface) -> Unit,
     onBack: () -> Unit,
 ) {
@@ -1006,6 +1033,7 @@ private fun LiquidGlassSurfaceGroupEditorHeader(
                 selectedSurface = selectedSurface,
                 onSelectSurface = onSelectSurface,
                 modifier = Modifier.padding(horizontal = if (isTablet) 24.dp else 16.dp),
+                availableHeight = availableLibraryPreviewHeight,
             )
         }
     }
