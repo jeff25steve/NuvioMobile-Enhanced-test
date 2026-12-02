@@ -616,6 +616,7 @@ internal fun LiquidGlassLibraryPreview(
     val previewSelectableSurfaces = libraryStudioSelectableSurfaces(
         mode = viewMode,
         calendarVisible = showCalendarPreview,
+        cloudToolbarVisible = selectedCloudPreviewItem == null,
         cloudCardsVisible = visibleCloudPreviewItems.isNotEmpty() && selectedCloudPreviewItem == null,
     )
     val selectPreviewSurface: (LiquidGlassSurface) -> Unit = { surface ->
