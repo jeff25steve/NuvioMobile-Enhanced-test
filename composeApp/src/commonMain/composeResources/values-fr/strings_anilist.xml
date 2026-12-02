@@ -1,0 +1,5 @@
+<resources>
+    <string name="library_anilist_load_failed">Impossible de charger votre bibliothèque AniList</string>
+    <string name="library_anilist_empty_title">Votre bibliothèque AniList est vide</string>
+    <string name="library_anilist_empty_message">Ajoutez des animes à vos listes AniList pour les afficher ici.</string>
+</resources>
