@@ -1093,11 +1093,25 @@ internal fun LiquidGlassLibraryPreview(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        TextButton(onClick = { previewFolderLocationExpanded = !previewFolderLocationExpanded }) {
-                            Text(stringResource(Res.string.settings_liquid_glass_preview_download_location))
+                        IconButton(
+                            onClick = { previewFolderLocationExpanded = !previewFolderLocationExpanded },
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Download,
+                                contentDescription = stringResource(Res.string.settings_liquid_glass_preview_download_location),
+                            )
                         }
-                        TextButton(onClick = { previewActiveQueueVisible = !previewActiveQueueVisible }) {
-                            Text(stringResource(Res.string.downloads_show_active_queued))
+                        IconButton(
+                            onClick = { previewActiveQueueVisible = !previewActiveQueueVisible },
+                            modifier = Modifier
+                                .size(40.dp)
+                                .semantics { selected = previewActiveQueueVisible },
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Schedule,
+                                contentDescription = stringResource(Res.string.downloads_show_active_queued),
+                            )
                         }
                     }
                 }
