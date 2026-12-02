@@ -17,6 +17,13 @@ internal const val LIQUID_GLASS_STREAM_SELECTION_PREVIEW_HEIGHT_DP = 152f
  */
 internal const val LIQUID_GLASS_LIBRARY_STUDIO_MIN_PREVIEW_HEIGHT_DP = 224f
 
+/** Remaining visible height after the sticky title row and the single inter-item gap. */
+internal fun liquidGlassLibraryStudioAvailablePreviewHeight(
+    viewportHeight: Dp,
+    stickyHeaderHeight: Dp,
+    spacingReserve: Dp = 12.dp,
+): Dp = (viewportHeight - stickyHeaderHeight - spacingReserve).coerceAtLeast(0.dp)
+
 internal fun liquidGlassLibraryStudioPreviewHeight(
     width: Dp,
     availableHeight: Dp = Dp.Infinity,
