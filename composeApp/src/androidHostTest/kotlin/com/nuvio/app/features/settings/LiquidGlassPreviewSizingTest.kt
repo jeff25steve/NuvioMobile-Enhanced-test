@@ -5,6 +5,7 @@ import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceOverrides
 import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceRecipe
 import com.nuvio.app.features.library.LibraryViewMode
+import com.nuvio.app.features.home.components.posterGridColumnCountForWidth
 import com.nuvio.app.core.ui.glass.liquidGlassSurfaceRecipe
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -150,5 +151,14 @@ class LiquidGlassPreviewSizingTest {
         assertEquals(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS, libraryStudioPrimarySurface(LibraryViewMode.Cloud))
         assertEquals(LiquidGlassSurface.LIBRARY, libraryStudioPrimarySurface(LibraryViewMode.Servers))
     }
+
+    @Test
+    fun libraryStudioPosterDensityMatchesProductionAvailableWidthPolicy() {
+        assertEquals(3, posterGridColumnCountForWidth(360.dp))
+        assertEquals(4, posterGridColumnCountForWidth(840.dp))
+        assertEquals(5, posterGridColumnCountForWidth(1000.dp))
+        assertEquals(7, posterGridColumnCountForWidth(1400.dp))
+    }
 }
+
 

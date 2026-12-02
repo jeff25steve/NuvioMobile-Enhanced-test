@@ -168,6 +168,18 @@ import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.HomeCatalogRowSection
 import com.nuvio.app.features.home.components.PosterGridRow
+import com.nuvio.app.features.home.components.rememberPosterGridColumnCount
+
+/** Fixed public artwork used only by the deterministic Library Studio fixture. */
+private object LibraryStudioArtwork {
+    const val ARRIVAL = "https://image.tmdb.org/t/p/w500/x2FJsf1ElAgr63Y3PNPtJrcmpoe.jpg"
+    const val DUNE_PART_TWO = "https://image.tmdb.org/t/p/w500/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg"
+    const val BLADE_RUNNER_2049 = "https://image.tmdb.org/t/p/w500/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg"
+    const val SEVERANCE = "https://image.tmdb.org/t/p/w500/Rb7sga832Cyqvafd7CqOzbwdK4.jpg"
+    const val SILO = "https://image.tmdb.org/t/p/w500/td3P9kooDN36POfxT3xqbWMCCxG.jpg"
+    const val FOUNDATION = "https://image.tmdb.org/t/p/w500/hAZCHP6l0xMrTM7KJCAQcTq5KXy.jpg"
+    const val THE_MATRIX = "https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg"
+}
 import com.nuvio.app.features.library.ActiveDownloadCard
 import com.nuvio.app.features.library.ActiveDownloadPosterCard
 import com.nuvio.app.features.library.CloudLibrarySearchField
@@ -436,12 +448,12 @@ internal fun LiquidGlassLibraryPreview(
 
     val previewSavedItems = remember {
         listOf(
-            MetaPreview("studio-saved-arrival", "movie", "Arrival"),
-            MetaPreview("studio-saved-dune", "movie", "Dune"),
-            MetaPreview("studio-saved-blade-runner", "movie", "Blade Runner 2049"),
-            MetaPreview("studio-saved-severance", "series", "Severance"),
-            MetaPreview("studio-saved-silo", "series", "Silo"),
-            MetaPreview("studio-saved-foundation", "series", "Foundation"),
+            MetaPreview("studio-saved-arrival", "movie", "Arrival", poster = LibraryStudioArtwork.ARRIVAL),
+            MetaPreview("studio-saved-dune", "movie", "Dune", poster = LibraryStudioArtwork.DUNE_PART_TWO),
+            MetaPreview("studio-saved-blade-runner", "movie", "Blade Runner 2049", poster = LibraryStudioArtwork.BLADE_RUNNER_2049),
+            MetaPreview("studio-saved-severance", "series", "Severance", poster = LibraryStudioArtwork.SEVERANCE),
+            MetaPreview("studio-saved-silo", "series", "Silo", poster = LibraryStudioArtwork.SILO),
+            MetaPreview("studio-saved-foundation", "series", "Foundation", poster = LibraryStudioArtwork.FOUNDATION),
         )
     }
     val previewDownloadedSection = remember {
@@ -452,9 +464,9 @@ internal fun LiquidGlassLibraryPreview(
             addonName = "Nuvio",
             target = CatalogTarget.Library(contentType = "movie", sectionType = "downloads"),
             items = listOf(
-                MetaPreview("studio-offline-dune", "movie", "Dune: Part Two"),
-                MetaPreview("studio-offline-arrival", "movie", "Arrival"),
-                MetaPreview("studio-offline-matrix", "movie", "The Matrix"),
+                MetaPreview("studio-offline-dune", "movie", "Dune: Part Two", poster = LibraryStudioArtwork.DUNE_PART_TWO),
+                MetaPreview("studio-offline-arrival", "movie", "Arrival", poster = LibraryStudioArtwork.ARRIVAL),
+                MetaPreview("studio-offline-matrix", "movie", "The Matrix", poster = LibraryStudioArtwork.THE_MATRIX),
             ),
         )
     }
@@ -491,9 +503,9 @@ internal fun LiquidGlassLibraryPreview(
                     addonName = "Jellyfin",
                     target = CatalogTarget.Server(livingRoomConnection.id, livingRoomLibrary.id, "movie"),
                     items = listOf(
-                        MetaPreview("studio-server-blade-runner", "movie", "Blade Runner 2049"),
-                        MetaPreview("studio-server-dune", "movie", "Dune"),
-                        MetaPreview("studio-server-arrival", "movie", "Arrival"),
+                        MetaPreview("studio-server-blade-runner", "movie", "Blade Runner 2049", poster = LibraryStudioArtwork.BLADE_RUNNER_2049),
+                        MetaPreview("studio-server-dune", "movie", "Dune", poster = LibraryStudioArtwork.DUNE_PART_TWO),
+                        MetaPreview("studio-server-arrival", "movie", "Arrival", poster = LibraryStudioArtwork.ARRIVAL),
                     ),
                 ),
             ),
@@ -506,9 +518,9 @@ internal fun LiquidGlassLibraryPreview(
                     addonName = "Jellyfin",
                     target = CatalogTarget.Server(bedroomConnection.id, bedroomLibrary.id, "series"),
                     items = listOf(
-                        MetaPreview("studio-server-severance", "series", "Severance"),
-                        MetaPreview("studio-server-silo", "series", "Silo"),
-                        MetaPreview("studio-server-foundation", "series", "Foundation"),
+                        MetaPreview("studio-server-severance", "series", "Severance", poster = LibraryStudioArtwork.SEVERANCE),
+                        MetaPreview("studio-server-silo", "series", "Silo", poster = LibraryStudioArtwork.SILO),
+                        MetaPreview("studio-server-foundation", "series", "Foundation", poster = LibraryStudioArtwork.FOUNDATION),
                     ),
                 ),
             ),
@@ -588,7 +600,7 @@ internal fun LiquidGlassLibraryPreview(
         listOf(
             ActiveDownloadCard(
                 title = "Dune: Part Two",
-                poster = null,
+                poster = LibraryStudioArtwork.DUNE_PART_TWO,
                 isShow = false,
                 contentId = "studio-preview-download",
                 status = if (previewDownloadPaused) DownloadStatus.Paused else DownloadStatus.Downloading,
@@ -598,7 +610,7 @@ internal fun LiquidGlassLibraryPreview(
             ),
             ActiveDownloadCard(
                 title = "Severance · Season 2",
-                poster = null,
+                poster = LibraryStudioArtwork.SEVERANCE,
                 isShow = true,
                 contentId = "studio-preview-queued-series",
                 status = DownloadStatus.Queued,
@@ -608,7 +620,7 @@ internal fun LiquidGlassLibraryPreview(
             ),
             ActiveDownloadCard(
                 title = "Arrival",
-                poster = null,
+                poster = LibraryStudioArtwork.THE_MATRIX,
                 isShow = false,
                 contentId = "studio-preview-failed-movie",
                 status = DownloadStatus.Failed,
@@ -846,18 +858,19 @@ internal fun LiquidGlassLibraryPreview(
                     }
                 }
             } else if (viewMode == LibraryViewMode.Saved) {
+                val savedGridColumns = rememberPosterGridColumnCount(maxWidth)
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(top = headerHeight + 8.dp),
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(
-                        items = previewSavedItems.chunked(3),
+                        items = previewSavedItems.chunked(savedGridColumns),
                         key = { row -> row.joinToString("|") { item -> item.id } },
                     ) { posterRow ->
                         PosterGridRow(
                             items = posterRow,
-                            columns = 3,
+                            columns = savedGridColumns,
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
                             onPosterClick = {},
                         )
