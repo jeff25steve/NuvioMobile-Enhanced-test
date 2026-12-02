@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -40,6 +41,8 @@ import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.poster.withCustomPosterUrl
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioPosterShape
+import com.nuvio.app.core.ui.ResolvedPosterImageUrls
+import com.nuvio.app.core.ui.resolvePosterImageUrls
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.aspectRatio
 import com.nuvio.app.core.ui.cardWidth
@@ -136,6 +139,23 @@ internal data class ActiveDownloadCard(
     val completedEpisodeCount: Int = 0,
     val totalEpisodeCount: Int = 0,
 )
+
+/**
+ * Resolve the active-download artwork through the same custom-poster overlay and original-art
+ * fallback contract used by the standard poster cards.
+ */
+internal fun activeDownloadPosterImageUrls(
+    item: ActiveDownloadCard,
+    pattern: String,
+): ResolvedPosterImageUrls {
+    val preview = MetaPreview(
+        id = item.contentId,
+        type = if (item.isShow) "series" else "movie",
+        name = item.title,
+        poster = item.poster,
+    ).withCustomPosterUrl(pattern)
+    return resolvePosterImageUrls(preview.poster, preview.rawPosterUrl)
+}
 
 internal val LibraryItem.isSeries: Boolean
     get() = type == "series" || type == "tv"
@@ -320,11 +340,8 @@ internal fun ActiveDownloadPosterCard(
     val posterCardStyle = rememberPosterCardStyleUiState()
     val cardShape = RoundedCornerShape(posterCardStyle.cornerRadiusDp.dp)
     val cardWidth = NuvioPosterShape.Poster.cardWidth(basePosterWidthDp = posterCardStyle.widthDp)
-    val posterUrl = if (posterPattern.isNotBlank() && item.poster != null) {
-        MetaPreview(id = item.contentId, type = if (item.isShow) "series" else "movie", name = item.title, poster = item.poster)
-            .withCustomPosterUrl(posterPattern).poster
-    } else {
-        item.poster
+    val posterImages = remember(item.contentId, item.poster, item.isShow, item.title, posterPattern) {
+        activeDownloadPosterImageUrls(item, posterPattern)
     }
     val progress = animatedDownloadProgress(item.progressFraction)
     val isPaused = item.status == DownloadStatus.Paused
@@ -343,7 +360,8 @@ internal fun ActiveDownloadPosterCard(
                 .clickable(onClick = onClick),
         ) {
             DownloadRevealImage(
-                imageUrl = posterUrl,
+                imageUrl = posterImages.primaryUrl,
+                fallbackImageUrl = posterImages.fallbackUrl,
                 contentDescription = item.title,
                 segmentProgresses = item.segmentProgresses,
                 dimAlpha = if (isPaused) 0.5f else 0.35f,
@@ -479,18 +497,18 @@ private fun PauseResumeButton(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier
-            .size(26.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
+        modifier = modifier.size(48.dp),
         shape = CircleShape,
         color = Color.Black.copy(alpha = 0.65f),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.fillMaxSize(),
+        ) {
             Icon(
                 imageVector = if (showsPause) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = stringResource(if (showsPause) Res.string.downloads_action_pause else Res.string.action_resume),
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(18.dp),
                 tint = Color.White,
             )
         }
