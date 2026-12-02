@@ -2203,11 +2203,14 @@ private fun LibraryChip(
 }
 
 @Composable
-private fun CloudLibraryRow(
+internal fun CloudLibraryRow(
     item: CloudLibraryItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     glassEnabled: Boolean = false,
+    previewGlass: Boolean = false,
+    selectedPreviewSurface: LiquidGlassSurface? = null,
+    onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
 ) {
     val playableCount = item.playableFiles.size
     val colorScheme = MaterialTheme.colorScheme
@@ -2215,10 +2218,12 @@ private fun CloudLibraryRow(
     val glassShape = liquidGlassShape(
         surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
         defaultShape = MaterialTheme.shapes.medium,
+        preview = previewGlass,
     )
     val renderGlass = glassEnabled && isLiquidGlassSurfaceEffectivelyEnabled(
         surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-        platformSupported = isLiquidGlassSupported(),
+        preview = previewGlass,
+        platformSupported = if (previewGlass) isLiquidGlassAvailable() else isLiquidGlassSupported(),
     )
     Surface(
         modifier = modifier
@@ -2235,10 +2240,19 @@ private fun CloudLibraryRow(
                         refractionHeight = 6.dp,
                         refractionAmount = 9.dp,
                         withShadow = true,
+                        preview = previewGlass,
                     )
                 } else Modifier,
             )
-            .clickable(enabled = playableCount > 0, onClick = onClick),
+            .then(
+                if (selectedPreviewSurface == LiquidGlassSurface.LIBRARY_CLOUD_CARDS) {
+                    Modifier.border(2.dp, colorScheme.primary, glassShape)
+                } else Modifier,
+            )
+            .clickable(enabled = playableCount > 0) {
+                onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
+                onClick()
+            },
         shape = glassShape,
         color = if (renderGlass) Color.Transparent else colorScheme.surfaceContainerLow,
     ) {
@@ -2281,7 +2295,10 @@ private fun CloudLibraryRow(
                     )
                 }
                 if (playableCount > 0) {
-                    IconButton(onClick = onClick) {
+                    IconButton(onClick = {
+                        onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
+                        onClick()
+                    }) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = stringResource(Res.string.action_play),
@@ -2302,22 +2319,27 @@ private fun CloudLibraryRow(
 }
 
 @Composable
-private fun CloudLibraryFilePicker(
+internal fun CloudLibraryFilePicker(
     item: CloudLibraryItem,
     onBack: () -> Unit,
     onFileSelected: (CloudLibraryFile) -> Unit,
     modifier: Modifier = Modifier,
     glassEnabled: Boolean = false,
+    previewGlass: Boolean = false,
+    selectedPreviewSurface: LiquidGlassSurface? = null,
+    onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val colorScheme = MaterialTheme.colorScheme
     val glassShape = liquidGlassShape(
         surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
         defaultShape = MaterialTheme.shapes.medium,
+        preview = previewGlass,
     )
     val renderGlass = glassEnabled && isLiquidGlassSurfaceEffectivelyEnabled(
         surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-        platformSupported = isLiquidGlassSupported(),
+        preview = previewGlass,
+        platformSupported = if (previewGlass) isLiquidGlassAvailable() else isLiquidGlassSupported(),
     )
     Surface(
         modifier = modifier
@@ -2334,7 +2356,13 @@ private fun CloudLibraryFilePicker(
                         refractionHeight = 6.dp,
                         refractionAmount = 9.dp,
                         withShadow = true,
+                        preview = previewGlass,
                     )
+                } else Modifier,
+            )
+            .then(
+                if (selectedPreviewSurface == LiquidGlassSurface.LIBRARY_CLOUD_CARDS) {
+                    Modifier.border(2.dp, colorScheme.primary, glassShape)
                 } else Modifier,
             ),
         shape = glassShape,
@@ -2396,6 +2424,8 @@ private fun CloudLibraryFilePicker(
                         file = file,
                         onClick = { onFileSelected(file) },
                         glassEnabled = glassEnabled,
+                        previewGlass = previewGlass,
+                        onPreviewSurfaceSelected = onPreviewSurfaceSelected,
                     )
                 }
             }
@@ -2409,16 +2439,20 @@ private fun CloudLibraryFileRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     glassEnabled: Boolean = false,
+    previewGlass: Boolean = false,
+    onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val colorScheme = MaterialTheme.colorScheme
     val glassShape = liquidGlassShape(
         surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
         defaultShape = RoundedCornerShape(8.dp),
+        preview = previewGlass,
     )
     val renderGlass = glassEnabled && isLiquidGlassSurfaceEffectivelyEnabled(
         surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-        platformSupported = isLiquidGlassSupported(),
+        preview = previewGlass,
+        platformSupported = if (previewGlass) isLiquidGlassAvailable() else isLiquidGlassSupported(),
     )
     Surface(
         modifier = modifier
@@ -2434,10 +2468,14 @@ private fun CloudLibraryFileRow(
                         refractionHeight = 6.dp,
                         refractionAmount = 9.dp,
                         withShadow = true,
+                        preview = previewGlass,
                     )
                 } else Modifier,
             )
-            .clickable(onClick = onClick),
+            .clickable {
+                onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
+                onClick()
+            },
         shape = glassShape,
         color = if (renderGlass) Color.Transparent else colorScheme.surfaceContainerHigh.copy(alpha = 0.58f),
     ) {

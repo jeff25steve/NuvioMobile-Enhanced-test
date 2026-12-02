@@ -140,6 +140,8 @@ import com.nuvio.app.features.catalog.CATEGORY_HEADER_PREVIEW_TITLE
 import com.nuvio.app.features.catalog.CatalogHeader
 import com.nuvio.app.features.catalog.CatalogHeaderPreviewGrid
 import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.cloud.CloudLibraryFile
+import com.nuvio.app.features.cloud.CloudLibraryItem
 import com.nuvio.app.features.cloud.CloudLibraryItemType
 import com.nuvio.app.features.cloud.CloudLibraryUiState
 import com.nuvio.app.features.details.MetaDetails
@@ -166,6 +168,8 @@ import com.nuvio.app.features.home.components.PosterGridRow
 import com.nuvio.app.features.library.ActiveDownloadCard
 import com.nuvio.app.features.library.ActiveDownloadPosterCard
 import com.nuvio.app.features.library.CloudLibrarySearchField
+import com.nuvio.app.features.library.CloudLibraryFilePicker
+import com.nuvio.app.features.library.CloudLibraryRow
 import com.nuvio.app.features.library.CloudLibraryToolbar
 import com.nuvio.app.features.library.LibraryCalendarGlassPreview
 import com.nuvio.app.features.library.LibraryLayoutMode
@@ -175,6 +179,10 @@ import com.nuvio.app.features.library.LibrarySortOption
 import com.nuvio.app.features.library.LibrarySourceMode
 import com.nuvio.app.features.library.LibrarySourceSwitch
 import com.nuvio.app.features.library.LibraryVerticalProjection
+import com.nuvio.app.features.library.LibraryFilterOption
+import com.nuvio.app.features.library.LibrarySection
+import com.nuvio.app.features.library.LibraryWatchedFilter
+import com.nuvio.app.features.library.libraryHasActiveSavedFilters
 import com.nuvio.app.features.library.LibraryViewMode
 import com.nuvio.app.features.library.libraryCloudHeaderScrimColorStops
 import com.nuvio.app.features.library.libraryCloudPreviewViewportTopInset
@@ -305,12 +313,6 @@ import nuvio.composeapp.generated.resources.settings_nav_bar_glass_tint_opacity
 import nuvio.composeapp.generated.resources.settings_nav_bar_glass_vibrancy
 import org.jetbrains.compose.resources.stringResource
 
-private data class LiquidGlassCloudPreviewItem(
-    val matchText: String,
-    val providerId: String,
-    val type: CloudLibraryItemType,
-)
-
 @Composable
 private fun LiquidGlassLibraryPosterBackdrop(
     state: androidx.compose.foundation.lazy.LazyListState,
@@ -400,9 +402,19 @@ internal fun LiquidGlassLibraryPreview(
     }
     var savedType by rememberSaveable { mutableStateOf<String?>(null) }
     var savedSort by rememberSaveable { mutableStateOf(LibrarySortOption.ADDED_DESC.name) }
+    var savedSectionKey by rememberSaveable { mutableStateOf("watchlist") }
+    var savedGenre by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedYear by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedWatchedFilterName by rememberSaveable { mutableStateOf(LibraryWatchedFilter.ALL.name) }
+    var savedAdvancedFiltersExpanded by rememberSaveable { mutableStateOf(false) }
+    val savedWatchedFilter = remember(savedWatchedFilterName) {
+        runCatching { LibraryWatchedFilter.valueOf(savedWatchedFilterName) }.getOrDefault(LibraryWatchedFilter.ALL)
+    }
     var cloudProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var cloudTypeName by rememberSaveable { mutableStateOf<String?>(null) }
     var cloudQuery by rememberSaveable { mutableStateOf("") }
+    var selectedCloudItemKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var selectedCloudFileName by rememberSaveable { mutableStateOf<String?>(null) }
     var showCalendarPreview by rememberSaveable(selectedSurface) {
         mutableStateOf(selectedSurface == LiquidGlassSurface.LIBRARY_CALENDAR)
     }
@@ -491,20 +503,65 @@ internal fun LiquidGlassLibraryPreview(
 
     val cloudPreviewItems = remember {
         listOf(
-            LiquidGlassCloudPreviewItem("Tenzing 2160p HDR release", "preview:torrentio", CloudLibraryItemType.Torrent),
-            LiquidGlassCloudPreviewItem("Nobody Wants This season 2", "preview:comet", CloudLibraryItemType.Usenet),
-            LiquidGlassCloudPreviewItem("Foundation episode 5", "preview:torrentio", CloudLibraryItemType.WebDownload),
-            LiquidGlassCloudPreviewItem("One Piece latest episode", "preview:comet", CloudLibraryItemType.File),
-            LiquidGlassCloudPreviewItem("Cloud download complete", "preview:torrentio", CloudLibraryItemType.Torrent),
+            CloudLibraryItem(
+                providerId = "preview:torrentio",
+                providerName = "Torrentio",
+                id = "studio-dune-part-two",
+                type = CloudLibraryItemType.Torrent,
+                name = "Dune: Part Two",
+                status = "ready",
+                sizeBytes = 18_400_000_000L,
+                progressFraction = 1f,
+                files = listOf(
+                    CloudLibraryFile("studio-dune-main", "Dune.Part.Two.2024.2160p.HDR.mkv", 18_100_000_000L, "video/x-matroska"),
+                    CloudLibraryFile("studio-dune-extra", "Dune.Part.Two.2024.1080p.mp4", 5_200_000_000L, "video/mp4"),
+                ),
+            ),
+            CloudLibraryItem(
+                providerId = "preview:comet",
+                providerName = "Comet",
+                id = "studio-severance-s2",
+                type = CloudLibraryItemType.Usenet,
+                name = "Severance · Season 2",
+                status = "ready",
+                sizeBytes = 8_100_000_000L,
+                progressFraction = 1f,
+                files = listOf(CloudLibraryFile("studio-severance-episode", "Severance.S02E01.1080p.mkv", 1_300_000_000L, "video/x-matroska")),
+            ),
+            CloudLibraryItem(
+                providerId = "preview:torrentio",
+                providerName = "Torrentio",
+                id = "studio-foundation",
+                type = CloudLibraryItemType.WebDownload,
+                name = "Foundation · Episode 5",
+                status = "ready",
+                sizeBytes = 2_400_000_000L,
+                progressFraction = 1f,
+                files = listOf(CloudLibraryFile("studio-foundation-episode", "Foundation.S03E05.1080p.mkv", 2_400_000_000L, "video/x-matroska")),
+            ),
+            CloudLibraryItem(
+                providerId = "preview:comet",
+                providerName = "Comet",
+                id = "studio-one-piece",
+                type = CloudLibraryItemType.File,
+                name = "One Piece · Latest episode",
+                status = "ready",
+                sizeBytes = 1_100_000_000L,
+                progressFraction = 1f,
+                files = listOf(CloudLibraryFile("studio-one-piece-episode", "One.Piece.Latest.Episode.1080p.mp4", 1_100_000_000L, "video/mp4")),
+            ),
         )
     }
     val visibleCloudPreviewItems = remember(cloudPreviewItems, cloudQuery, cloudProvider, cloudTypeName) {
         cloudPreviewItems.filter { item ->
-            (cloudQuery.isBlank() || item.matchText.contains(cloudQuery, ignoreCase = true)) &&
+            (cloudQuery.isBlank() ||
+                item.name.contains(cloudQuery, ignoreCase = true) ||
+                item.files.any { file -> file.name.contains(cloudQuery, ignoreCase = true) }) &&
                 (cloudProvider.isNullOrBlank() || item.providerId == cloudProvider) &&
                 (cloudTypeName.isNullOrBlank() || item.type.name == cloudTypeName)
         }
     }
+    val selectedCloudPreviewItem = visibleCloudPreviewItems.firstOrNull { it.stableKey == selectedCloudItemKey }
     val previewSelectableSurfaces = libraryStudioSelectableSurfaces(
         mode = viewMode,
         calendarVisible = showCalendarPreview,
@@ -556,21 +613,20 @@ internal fun LiquidGlassLibraryPreview(
             settings.forSurface(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH),
         )
     }
-    val cloudCardsRecipe = remember(settings) {
-        liquidGlassSurfaceRecipe(
-            LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-            settings.forSurface(LiquidGlassSurface.LIBRARY_CLOUD_CARDS),
-        )
-    }
     val savedSortOption = remember(savedSort) {
         runCatching { LibrarySortOption.valueOf(savedSort) }
             .getOrDefault(LibrarySortOption.ADDED_DESC)
     }
     val rendererAvailable = isLiquidGlassAvailable()
+    val cloudCardsGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
+        surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
+        preview = true,
+        platformSupported = rendererAvailable,
+    )
     val baseBackground = MaterialTheme.colorScheme.background
     val headerHeight = when (viewMode) {
         LibraryViewMode.Cloud -> 132.dp
-        LibraryViewMode.Saved -> 252.dp
+        LibraryViewMode.Saved -> if (savedAdvancedFiltersExpanded) 300.dp else 252.dp
         LibraryViewMode.Downloaded, LibraryViewMode.Servers -> 104.dp
     }
 
@@ -610,210 +666,149 @@ internal fun LiquidGlassLibraryPreview(
                     contentPadding = PaddingValues(bottom = 8.dp, start = 8.dp, end = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(MaterialTheme.nuvio.spacing.listGap),
                 ) {
-                    stickyHeader(key = "library-cloud-preview-controls") {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(libraryCloudToolbarBackgroundColor(artworkBackgroundActive = viewMode == LibraryViewMode.Cloud))
-                                .nuvioConsumePointerEvents(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            val allProvidersLabel = stringResource(Res.string.cloud_library_provider_all)
-                            val providerOptions = remember(allProvidersLabel) {
-                                listOf(
-                                    NuvioDropdownOption("", allProvidersLabel),
-                                    NuvioDropdownOption("preview:torrentio", "Torrentio"),
-                                    NuvioDropdownOption("preview:comet", "Comet"),
+                    if (selectedCloudPreviewItem == null) {
+                        stickyHeader(key = "library-cloud-preview-controls") {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(libraryCloudToolbarBackgroundColor(artworkBackgroundActive = viewMode == LibraryViewMode.Cloud))
+                                    .nuvioConsumePointerEvents(),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val allProvidersLabel = stringResource(Res.string.cloud_library_provider_all)
+                                val providerOptions = remember(allProvidersLabel) {
+                                    listOf(
+                                        NuvioDropdownOption("", allProvidersLabel),
+                                        NuvioDropdownOption("preview:torrentio", "Torrentio"),
+                                        NuvioDropdownOption("preview:comet", "Comet"),
+                                    )
+                                }
+                                CloudLibraryToolbar(
+                                    uiState = CloudLibraryUiState(isLoaded = true, isEnabled = true),
+                                    selectedProviderId = cloudProvider,
+                                    selectedType = cloudTypeName
+                                        ?.let { name -> CloudLibraryItemType.entries.firstOrNull { it.name == name } },
+                                    availableTypes = CloudLibraryItemType.entries,
+                                    onProviderSelected = {
+                                        cloudProvider = it
+                                        selectedCloudItemKey = null
+                                        selectedCloudFileName = null
+                                    },
+                                    onTypeSelected = {
+                                        cloudTypeName = it?.name
+                                        selectedCloudItemKey = null
+                                        selectedCloudFileName = null
+                                    },
+                                    onRefresh = {},
+                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    previewGlass = true,
+                                    selectedPreviewSurface = selectedSurface,
+                                    onPreviewSurfaceSelected = selectPreviewSurface,
+                                    previewProviderOptions = providerOptions,
+                                )
+    
+                                val cloudSearchShape = liquidGlassShape(
+                                    surface = LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
+                                    defaultShape = RoundedCornerShape(12.dp),
+                                    preview = true,
+                                )
+                                val cloudSearchGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
+                                    surface = LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
+                                    preview = true,
+                                    platformSupported = rendererAvailable,
+                                )
+                                val nativeCloudSearchEnabled = isNativeLiquidGlassControlsAvailable() &&
+                                    selectedSurface == LiquidGlassSurface.LIBRARY_CLOUD_SEARCH &&
+                                    isLiquidGlassSurfaceEffectivelyEnabled(
+                                        LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
+                                        preview = true,
+                                        platformSupported = true,
+                                    )
+                                CloudLibrarySearchField(
+                                    query = cloudQuery,
+                                    onQueryChange = {
+                                        cloudQuery = it
+                                        selectedCloudItemKey = null
+                                        selectedCloudFileName = null
+                                    },
+                                    nativeGlassEnabled = nativeCloudSearchEnabled,
+                                    modifier = Modifier
+                                        .padding(horizontal = 8.dp, vertical = 8.dp)
+                                        .then(
+                                            if (cloudSearchGlassEnabled && !nativeCloudSearchEnabled) {
+                                                Modifier.liquidGlassForSurface(
+                                                    surface = LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
+                                                    shape = cloudSearchShape,
+                                                    tint = MaterialTheme.colorScheme.surface.copy(alpha = cloudSearchRecipe.tintOpacity),
+                                                    fallback = MaterialTheme.nuvio.colors.surfaceCard,
+                                                    blurRadius = cloudSearchRecipe.blurRadiusDp.dp,
+                                                    refractionHeight = cloudSearchRecipe.refractionHeightDp.dp,
+                                                    refractionAmount = cloudSearchRecipe.refractionAmountDp.dp,
+                                                    preview = true,
+                                                )
+                                            } else {
+                                                Modifier
+                                            },
+                                        ),
+                                    transparentContainer = cloudSearchGlassEnabled,
+                                    shape = cloudSearchShape,
+                                    showOutline = shouldDrawNuvioInputFieldOutline(
+                                        glassSurfaceEnabled = cloudSearchGlassEnabled,
+                                        glassRimCanRender = cloudSearchGlassEnabled && isLiquidGlassBackdropReady(backdrop),
+                                    ),
+                                    onGlassSurfaceInteracted = {
+                                        selectPreviewSurface(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH)
+                                    },
                                 )
                             }
-                            CloudLibraryToolbar(
-                                uiState = CloudLibraryUiState(isLoaded = true, isEnabled = true),
-                                selectedProviderId = cloudProvider,
-                                selectedType = cloudTypeName
-                                    ?.let { name -> CloudLibraryItemType.entries.firstOrNull { it.name == name } },
-                                availableTypes = CloudLibraryItemType.entries,
-                                onProviderSelected = { cloudProvider = it },
-                                onTypeSelected = { cloudTypeName = it?.name },
-                                onRefresh = {},
-                                modifier = Modifier.padding(horizontal = 8.dp),
+                        }
+    
+                    }
+                    if (selectedCloudPreviewItem == null) {
+                        items(
+                            items = visibleCloudPreviewItems,
+                            key = { item -> item.stableKey },
+                        ) { item ->
+                            CloudLibraryRow(
+                                item = item,
+                                onClick = {
+                                    selectedCloudItemKey = item.stableKey
+                                    selectedCloudFileName = null
+                                },
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                                glassEnabled = cloudCardsGlassEnabled,
                                 previewGlass = true,
                                 selectedPreviewSurface = selectedSurface,
                                 onPreviewSurfaceSelected = selectPreviewSurface,
-                                previewProviderOptions = providerOptions,
-                            )
-
-                            val cloudSearchShape = liquidGlassShape(
-                                surface = LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
-                                defaultShape = RoundedCornerShape(12.dp),
-                                preview = true,
-                            )
-                            val cloudSearchGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
-                                surface = LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
-                                preview = true,
-                                platformSupported = rendererAvailable,
-                            )
-                            val nativeCloudSearchEnabled = isNativeLiquidGlassControlsAvailable() &&
-                                selectedSurface == LiquidGlassSurface.LIBRARY_CLOUD_SEARCH &&
-                                isLiquidGlassSurfaceEffectivelyEnabled(
-                                    LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
-                                    preview = true,
-                                    platformSupported = true,
-                                )
-                            CloudLibrarySearchField(
-                                query = cloudQuery,
-                                onQueryChange = { cloudQuery = it },
-                                nativeGlassEnabled = nativeCloudSearchEnabled,
-                                modifier = Modifier
-                                    .padding(horizontal = 8.dp, vertical = 8.dp)
-                                    .then(
-                                        if (cloudSearchGlassEnabled && !nativeCloudSearchEnabled) {
-                                            Modifier.liquidGlassForSurface(
-                                                surface = LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
-                                                shape = cloudSearchShape,
-                                                tint = MaterialTheme.colorScheme.surface.copy(alpha = cloudSearchRecipe.tintOpacity),
-                                                fallback = MaterialTheme.nuvio.colors.surfaceCard,
-                                                blurRadius = cloudSearchRecipe.blurRadiusDp.dp,
-                                                refractionHeight = cloudSearchRecipe.refractionHeightDp.dp,
-                                                refractionAmount = cloudSearchRecipe.refractionAmountDp.dp,
-                                                preview = true,
-                                            )
-                                        } else {
-                                            Modifier
-                                        },
-                                    ),
-                                transparentContainer = cloudSearchGlassEnabled,
-                                shape = cloudSearchShape,
-                                showOutline = shouldDrawNuvioInputFieldOutline(
-                                    glassSurfaceEnabled = cloudSearchGlassEnabled,
-                                    glassRimCanRender = cloudSearchGlassEnabled && isLiquidGlassBackdropReady(backdrop),
-                                ),
-                                onGlassSurfaceInteracted = {
-                                    selectPreviewSurface(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH)
-                                },
                             )
                         }
-                    }
-                    items(
-                        items = visibleCloudPreviewItems,
-                        key = { item -> item.matchText },
-                    ) { item ->
-                        val cardShape = liquidGlassShape(
-                            surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-                            defaultShape = MaterialTheme.shapes.medium,
-                            preview = true,
-                        )
-                        val cardGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
-                            surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-                            preview = true,
-                            platformSupported = rendererAvailable,
-                        )
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 4.dp, vertical = 6.dp)
-                                .then(
-                                    if (cardGlassEnabled) {
-                                        Modifier.liquidGlassForSurface(
-                                            surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-                                            shape = cardShape,
-                                            tint = MaterialTheme.colorScheme.surface.copy(alpha = cloudCardsRecipe.tintOpacity),
-                                            fallback = MaterialTheme.nuvio.colors.surfaceCard,
-                                            blurRadius = cloudCardsRecipe.blurRadiusDp.dp,
-                                            refractionHeight = cloudCardsRecipe.refractionHeightDp.dp,
-                                            refractionAmount = cloudCardsRecipe.refractionAmountDp.dp,
-                                            withShadow = true,
-                                            preview = true,
-                                        )
-                                    } else {
-                                        Modifier
-                                            .clip(cardShape)
-                                            .background(MaterialTheme.colorScheme.surfaceContainerLow, cardShape)
-                                    },
+                    } else {
+                        item(key = "studio-cloud-file-picker") {
+                            CloudLibraryFilePicker(
+                                item = selectedCloudPreviewItem,
+                                onBack = {
+                                    selectedCloudItemKey = null
+                                    selectedCloudFileName = null
+                                },
+                                onFileSelected = { file ->
+                                    selectedCloudFileName = file.name
+                                    selectPreviewSurface(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
+                                },
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                                glassEnabled = cloudCardsGlassEnabled,
+                                previewGlass = true,
+                                selectedPreviewSurface = selectedSurface,
+                                onPreviewSurfaceSelected = selectPreviewSurface,
+                            )
+                        }
+                        selectedCloudFileName?.let { fileName ->
+                            item(key = "studio-cloud-file-selected") {
+                                Text(
+                                    text = fileName,
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.nuvio.colors.textSecondary,
                                 )
-                                .then(
-                                    if (selectedSurface == LiquidGlassSurface.LIBRARY_CLOUD_CARDS) {
-                                        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, cardShape)
-                                    } else {
-                                        Modifier
-                                    },
-                                )
-                                .clickable { selectPreviewSurface(LiquidGlassSurface.LIBRARY_CLOUD_CARDS) },
-                            contentAlignment = Alignment.CenterStart,
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                verticalAlignment = Alignment.Top,
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
-                                    contentDescription = stringResource(
-                                        Res.string.settings_liquid_glass_surface_library_cloud_cards,
-                                    ),
-                                    modifier = Modifier.padding(top = 2.dp).size(22.dp),
-                                    tint = liquidGlassIconTint(
-                                        LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-                                        if (cardGlassEnabled) {
-                                            MaterialTheme.nuvio.colors.textSecondary
-                                        } else {
-                                            MaterialTheme.nuvio.colors.textMuted
-                                        },
-                                    ),
-                                )
-                                LiquidGlassTextContrastScope(enabled = cardGlassEnabled) {
-                                Column(
-                                    modifier = Modifier.weight(1f),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = item.matchText,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (cardGlassEnabled) {
-                                            MaterialTheme.nuvio.colors.textPrimary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurface
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${item.providerId.substringAfter(':')} • ${item.type.name}",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = if (cardGlassEnabled) {
-                                            MaterialTheme.nuvio.colors.textSecondary
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                    Text(
-                                        text = "${stringResource(Res.string.cloud_library_status_ready)} • ${stringResource(Res.string.cloud_library_playable_file_count, 3)}",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (cardGlassEnabled) {
-                                            MaterialTheme.nuvio.colors.textMuted
-                                        } else {
-                                            MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        maxLines = 1,
-                                    )
-                                }
-                                }
-                                if (item.type != CloudLibraryItemType.File) {
-                                    IconButton(
-                                        onClick = { selectPreviewSurface(LiquidGlassSurface.LIBRARY_CLOUD_CARDS) },
-                                        modifier = Modifier.size(32.dp),
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.PlayArrow,
-                                            contentDescription = stringResource(Res.string.action_play),
-                                            modifier = Modifier.size(20.dp),
-                                        )
-                                    }
-                                }
                             }
                         }
                     }
@@ -1000,13 +995,31 @@ internal fun LiquidGlassLibraryPreview(
                             )
                         }
                     }
-                    val projection = remember(savedType) {
+                    val savedSections = remember {
+                        listOf(
+                            LibrarySection("watchlist", "Watchlist", emptyList()),
+                            LibrarySection("favorites", "Favorites", emptyList()),
+                        )
+                    }
+                    val projection = remember(savedType, savedSectionKey, savedGenre, savedYear) {
                         LibraryVerticalProjection(
-                            availableSections = emptyList(),
-                            selectedSectionKey = null,
+                            availableSections = savedSections,
+                            selectedSectionKey = savedSectionKey,
                             availableTypes = listOf("movie", "series"),
                             selectedType = savedType,
                             entries = emptyList(),
+                            typeCounts = mapOf("movie" to 4, "series" to 2),
+                            allTypesCount = 6,
+                            availableGenres = listOf(
+                                LibraryFilterOption("Drama", 2),
+                                LibraryFilterOption("Science Fiction", 2),
+                            ),
+                            selectedGenre = savedGenre,
+                            availableYears = listOf(
+                                LibraryFilterOption("2024", 2),
+                                LibraryFilterOption("2025", 3),
+                            ),
+                            selectedYear = savedYear,
                         )
                     }
                     val savedTypeGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
@@ -1024,12 +1037,32 @@ internal fun LiquidGlassLibraryPreview(
                     ) {
                     LibrarySavedControls(
                         layoutMode = LibraryLayoutMode.VERTICAL,
-                        sourceMode = LibrarySourceMode.LOCAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
                         sortOption = savedSortOption,
                         verticalProjection = projection,
-                        onSectionSelected = {},
+                        watchedFilter = savedWatchedFilter,
+                        advancedFiltersExpanded = savedAdvancedFiltersExpanded,
+                        onAdvancedFiltersExpandedChange = { savedAdvancedFiltersExpanded = it },
+                        onSectionSelected = { savedSectionKey = it },
                         onTypeSelected = { savedType = it },
+                        onGenreSelected = { savedGenre = it },
+                        onYearSelected = { savedYear = it },
+                        onWatchedFilterSelected = { savedWatchedFilterName = it.name },
                         onSortSelected = { savedSort = it.name },
+                        showClearFilters = libraryHasActiveSavedFilters(
+                            selectedSectionKey = savedSectionKey,
+                            selectedType = savedType,
+                            selectedGenre = savedGenre,
+                            selectedYear = savedYear,
+                            watchedFilter = savedWatchedFilter,
+                        ),
+                        onClearFilters = {
+                            savedSectionKey = savedSections.firstOrNull()?.type.orEmpty()
+                            savedType = null
+                            savedGenre = null
+                            savedYear = null
+                            savedWatchedFilterName = LibraryWatchedFilter.ALL.name
+                        },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(horizontal = 8.dp)
