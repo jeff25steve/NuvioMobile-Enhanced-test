@@ -56,14 +56,14 @@ class LibrarySavedContentTest {
         compose.onNodeWithText("Watched: All").assertDoesNotExist()
 
         compose.onNodeWithText("More filters")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Expanded, false))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Collapsed"))
             .performClick()
 
         compose.onNodeWithText("Genre: All").assertExists()
         compose.onNodeWithText("Year: All").assertExists()
         compose.onNodeWithText("Watched: All").assertExists()
         compose.onNodeWithText("Fewer filters")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Expanded, true))
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Expanded"))
     }
 
     @Test
