@@ -363,7 +363,7 @@ internal fun LiquidGlassSurfacesSettingsSheet(
     val scope = rememberCoroutineScope()
     var selectedSurfaceName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPreviewLayoutName by rememberSaveable { mutableStateOf<String?>(null) }
-    var showStandaloneSurfaces by rememberSaveable { mutableStateOf(false) } }
+    var showStandaloneSurfaces by rememberSaveable { mutableStateOf(false) }
     val selectedSurface = selectedSurfaceName?.let { name ->
         LiquidGlassSurface.entries.firstOrNull { it.name == name }
     }

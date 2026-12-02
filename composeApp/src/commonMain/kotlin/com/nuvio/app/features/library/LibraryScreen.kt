@@ -888,7 +888,8 @@ fun LibraryScreen(
             },
         )
     }
-    val savedControlsInset = 72.dp
+    // The pinned control area now has a primary row plus a separate filter-disclosure row.
+    val savedControlsInset = 96.dp
     val sourceSwitchNativeControlsEnabled = isNativeLiquidGlassControlsAvailable() &&
         isLiquidGlassSurfaceEffectivelyEnabled(
             surface = LiquidGlassSurface.LIBRARY,

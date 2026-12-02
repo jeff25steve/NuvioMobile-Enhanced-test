@@ -218,7 +218,7 @@ internal fun LibrarySavedControls(
     }
 
     Column(
-        modifier = modifier,
+        modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         // Keep the high-frequency controls in one quiet, scrollable row.
