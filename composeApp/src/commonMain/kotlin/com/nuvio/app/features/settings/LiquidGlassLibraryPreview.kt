@@ -84,9 +84,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.expanded
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -1090,6 +1092,13 @@ internal fun LiquidGlassLibraryPreview(
                 }
 
                 if (viewMode == LibraryViewMode.Downloaded) {
+                    val activeQueueStateDescription = stringResource(
+                        if (previewActiveQueueVisible) {
+                            Res.string.settings_liquid_glass_preview_active_queued_visible
+                        } else {
+                            Res.string.settings_liquid_glass_preview_active_queued_hidden
+                        },
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.End,
@@ -1097,7 +1106,9 @@ internal fun LiquidGlassLibraryPreview(
                     ) {
                         IconButton(
                             onClick = { previewFolderLocationExpanded = !previewFolderLocationExpanded },
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier
+                                .size(40.dp)
+                                .semantics { expanded = previewFolderLocationExpanded },
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Download,
@@ -1108,7 +1119,10 @@ internal fun LiquidGlassLibraryPreview(
                             onClick = { previewActiveQueueVisible = !previewActiveQueueVisible },
                             modifier = Modifier
                                 .size(40.dp)
-                                .semantics { selected = previewActiveQueueVisible },
+                                .semantics {
+                                    selected = previewActiveQueueVisible
+                                    stateDescription = activeQueueStateDescription
+                                },
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Schedule,
@@ -1146,7 +1160,9 @@ internal fun LiquidGlassLibraryPreview(
                     ) {
                         IconButton(
                             onClick = { showCalendarPreview = true },
-                            modifier = Modifier.size(40.dp),
+                            modifier = Modifier
+                                .size(40.dp)
+                                .semantics { selected = showCalendarPreview },
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.CalendarMonth,
