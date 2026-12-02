@@ -45,6 +45,8 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -1964,7 +1966,8 @@ internal fun LibrarySourceSwitch(
         Row(
             modifier = modifier
                 .fillMaxWidth()
-                .heightIn(min = librarySourceSwitchMinimumHeight(nativeSegmentedControlEnabled)),
+                .heightIn(min = librarySourceSwitchMinimumHeight(nativeSegmentedControlEnabled))
+                .selectableGroup(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -2215,7 +2218,11 @@ private fun LibraryChip(
     Surface(
         modifier = modifier
             .clip(chipShape)
-            .clickable(onClick = onClick),
+            .selectable(
+                selected = selected,
+                role = Role.Tab,
+                onClick = onClick,
+            ),
         shape = chipShape,
         color = when {
             glassSelection && selected -> colorScheme.onSurface.copy(alpha = 0.15f)
