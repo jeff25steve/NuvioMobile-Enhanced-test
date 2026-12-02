@@ -446,8 +446,10 @@ internal fun LiquidGlassLibraryPreview(
     var cloudProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var cloudTypeName by rememberSaveable { mutableStateOf<String?>(null) }
     var cloudQuery by rememberSaveable { mutableStateOf("") }
-    var cloudRefreshGeneration by rememberSaveable { mutableStateOf(0) }
-    var cloudPreviewRefreshing by rememberSaveable { mutableStateOf(false) }
+    // Refresh is an in-preview animation, not a user selection. Do not persist its trigger
+    // or progress across recreation, or a completed refresh can replay when the editor restores.
+    var cloudRefreshGeneration by remember { mutableStateOf(0) }
+    var cloudPreviewRefreshing by remember { mutableStateOf(false) }
 
     // Local properties in a composable's function body are visible only after their declaration.
     // Keep both refresh states above this effect; the keyed coroutine is cancelled on generation
