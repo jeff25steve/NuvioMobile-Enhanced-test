@@ -2581,7 +2581,7 @@
     <string name="settings_liquid_glass_group_detail_page">Page de détails</string>
     <string name="settings_liquid_glass_group_detail_page_description">En-têtes, actions, cartes et bandes-annonces</string>
     <string name="settings_liquid_glass_group_library">Bibliothèque</string>
-    <string name="settings_liquid_glass_group_library_description">Commandes Enregistrés et Cloud, calendrier des sorties</string>
+    <string name="settings_liquid_glass_group_library_description">Enregistrés, téléchargés, Cloud et serveurs, avec des commandes adaptées à chaque destination</string>
     <string name="settings_liquid_glass_group_stream_picker">Sources</string>
     <string name="settings_liquid_glass_group_stream_picker_description">Filtres, recherche, bannière de reprise et résultats</string>
     <string name="settings_liquid_glass_lens_requires_active_refraction">Réglez les deux valeurs de réfraction au-dessus de zéro pour activer l’aberration chromatique et la profondeur.</string>
@@ -2598,8 +2598,10 @@
     <string name="settings_liquid_glass_preview_detail_page">Aperçu de la page de détails</string>
     <string name="settings_liquid_glass_preview_detail_page_description">Touchez un élément en verre pour le modifier ou faites défiler la page pour l’explorer.</string>
     <string name="settings_liquid_glass_preview_layout">Aperçu</string>
+    <string name="settings_liquid_glass_more_surfaces">Plus de surfaces</string>
+    <string name="settings_liquid_glass_fewer_surfaces">Moins de surfaces</string>
     <string name="settings_liquid_glass_preview_library">Aperçu de la bibliothèque</string>
-    <string name="settings_liquid_glass_preview_library_description">Passez d’Enregistrés à Cloud, ou ouvrez le calendrier pour modifier sa fenêtre contextuelle.</string>
+    <string name="settings_liquid_glass_preview_library_description">Passez entre les quatre destinations et touchez un contrôle en verre pour le modifier.</string>
     <string name="settings_liquid_glass_preview_stream_picker">Aperçu des flux</string>
     <string name="settings_liquid_glass_preview_stream_picker_description">Touchez un filtre, le champ de recherche, la bannière de reprise ou une carte de résultat pour le modifier.</string>
     <string name="settings_liquid_glass_reset">Réinitialiser cette zone</string>

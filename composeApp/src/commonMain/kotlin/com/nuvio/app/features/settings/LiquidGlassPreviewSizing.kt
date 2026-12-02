@@ -10,6 +10,10 @@ internal const val LIQUID_GLASS_PLAYER_PREVIEW_DESIGN_WIDTH_DP = 800f
 /** Enough vertical room for the stream search field and resume banner together. */
 internal const val LIQUID_GLASS_STREAM_SELECTION_PREVIEW_HEIGHT_DP = 152f
 
+/** Gives the Library Studio enough room to show its real destination controls and content. */
+internal fun liquidGlassLibraryStudioPreviewHeight(width: Dp): Dp =
+    if (width >= 600.dp) 520.dp else 440.dp
+
 /** Keeps the miniature player in the same 16:9 landscape proportion as the real player. */
 internal fun liquidGlassPlayerPreviewHeight(width: Dp): Dp =
     width.coerceAtMost(LIQUID_GLASS_PLAYER_PREVIEW_DESIGN_WIDTH_DP.dp) * 9f / 16f

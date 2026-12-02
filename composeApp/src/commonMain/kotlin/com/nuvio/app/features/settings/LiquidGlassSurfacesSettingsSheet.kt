@@ -214,6 +214,8 @@ import nuvio.composeapp.generated.resources.settings_liquid_glass_customize
 import nuvio.composeapp.generated.resources.settings_liquid_glass_customize_action
 import nuvio.composeapp.generated.resources.settings_liquid_glass_customize_description
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_layout
+import nuvio.composeapp.generated.resources.settings_liquid_glass_more_surfaces
+import nuvio.composeapp.generated.resources.settings_liquid_glass_fewer_surfaces
 import nuvio.composeapp.generated.resources.settings_liquid_glass_suggested
 import nuvio.composeapp.generated.resources.settings_liquid_glass_global_note
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_available_streams
@@ -361,6 +363,7 @@ internal fun LiquidGlassSurfacesSettingsSheet(
     val scope = rememberCoroutineScope()
     var selectedSurfaceName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPreviewLayoutName by rememberSaveable { mutableStateOf<String?>(null) }
+    var showStandaloneSurfaces by rememberSaveable { mutableStateOf(false) } }
     val selectedSurface = selectedSurfaceName?.let { name ->
         LiquidGlassSurface.entries.firstOrNull { it.name == name }
     }
@@ -545,23 +548,49 @@ internal fun LiquidGlassSurfacesSettingsSheet(
                     }
                 }
 
-                items(
-                    items = standaloneSurfaces,
-                    key = { surface -> "liquid-glass-surface-${surface.name}" },
-                ) { surface ->
-                    LiquidGlassSurfaceListItem(
-                        surface = surface,
-                        overrides = settings.forSurface(surface),
-                        isTablet = isTablet,
-                        onOpen = {
-                            captureRootListPosition()
-                            selectedPreviewLayoutName = null
-                            selectedSurfaceName = surface.name
-                        },
-                        onToggle = { enabled ->
-                            onSurfaceChanged(surface, settings.forSurface(surface).copy(enabled = enabled))
-                        },
-                    )
+                if (standaloneSurfaces.isNotEmpty()) {
+                    item(key = "liquid-glass-standalone-surfaces-toggle") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = if (isTablet) 24.dp else 16.dp),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(
+                                onClick = { showStandaloneSurfaces = !showStandaloneSurfaces },
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (showStandaloneSurfaces) {
+                                            Res.string.settings_liquid_glass_fewer_surfaces
+                                        } else {
+                                            Res.string.settings_liquid_glass_more_surfaces
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    if (showStandaloneSurfaces) {
+                        items(
+                            items = standaloneSurfaces,
+                            key = { surface -> "liquid-glass-surface-${surface.name}" },
+                        ) { surface ->
+                            LiquidGlassSurfaceListItem(
+                                surface = surface,
+                                overrides = settings.forSurface(surface),
+                                isTablet = isTablet,
+                                onOpen = {
+                                    captureRootListPosition()
+                                    selectedPreviewLayoutName = null
+                                    selectedSurfaceName = surface.name
+                                },
+                                onToggle = { enabled ->
+                                    onSurfaceChanged(surface, settings.forSurface(surface).copy(enabled = enabled))
+                                },
+                            )
+                        }
+                    }
                 }
             } else if (selectedSurface != null && selectedPreviewLayout != null) {
                 stickyHeader(key = "liquid-glass-layout-preview-${selectedPreviewLayout.name}") {

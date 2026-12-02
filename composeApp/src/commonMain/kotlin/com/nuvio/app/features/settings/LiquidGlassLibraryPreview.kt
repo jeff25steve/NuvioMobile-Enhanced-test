@@ -570,16 +570,17 @@ internal fun LiquidGlassLibraryPreview(
     val baseBackground = MaterialTheme.colorScheme.background
     val headerHeight = when (viewMode) {
         LibraryViewMode.Cloud -> 132.dp
-        LibraryViewMode.Saved -> 190.dp
+        LibraryViewMode.Saved -> 252.dp
         LibraryViewMode.Downloaded, LibraryViewMode.Servers -> 104.dp
     }
 
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(332.dp)
-            .clip(RoundedCornerShape(14.dp)),
-    ) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(liquidGlassLibraryStudioPreviewHeight(maxWidth))
+                .clip(RoundedCornerShape(14.dp)),
+        ) {
         // Saved uses poster artwork; Cloud uses black unless its custom image is available.
         Box(
             modifier = Modifier
@@ -976,54 +977,29 @@ internal fun LiquidGlassLibraryPreview(
                             viewModeName = mode.name
                             onSelectSurface(libraryStudioPrimarySurface(mode))
                         },
-                        trailingActions = {
-                            if (viewMode == LibraryViewMode.Saved) {
-                                IconButton(onClick = { selectPreviewSurface(LiquidGlassSurface.LIBRARY) }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Add,
-                                        contentDescription = null,
-                                        tint = liquidGlassIconTint(
-                                            LiquidGlassSurface.LIBRARY,
-                                            MaterialTheme.nuvio.colors.textMuted,
-                                        ),
-                                    )
-                                }
-                                IconButton(onClick = { selectPreviewSurface(LiquidGlassSurface.LIBRARY) }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.GridView,
-                                        contentDescription = null,
-                                        tint = liquidGlassIconTint(
-                                            LiquidGlassSurface.LIBRARY,
-                                            MaterialTheme.nuvio.colors.textMuted,
-                                        ),
-                                    )
-                                }
-                                IconButton(onClick = { showCalendarPreview = true }) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CalendarMonth,
-                                        contentDescription = null,
-                                        tint = liquidGlassIconTint(
-                                            LiquidGlassSurface.LIBRARY,
-                                            MaterialTheme.nuvio.colors.textMuted,
-                                        ),
-                                    )
-                                }
-                            }
-                            IconButton(onClick = { selectPreviewSurface(LiquidGlassSurface.LIBRARY) }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Download,
-                                    contentDescription = null,
-                                    tint = liquidGlassIconTint(
-                                        LiquidGlassSurface.LIBRARY,
-                                        MaterialTheme.nuvio.colors.textMuted,
-                                    ),
-                                )
-                            }
-                        },
                     )
                 }
 
                 if (viewMode == LibraryViewMode.Saved) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp)
+                            .height(40.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = { showCalendarPreview = true },
+                            modifier = Modifier.size(40.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CalendarMonth,
+                                contentDescription = stringResource(Res.string.settings_liquid_glass_surface_library_calendar),
+                                tint = MaterialTheme.nuvio.colors.textMuted,
+                            )
+                        }
+                    }
                     val projection = remember(savedType) {
                         LibraryVerticalProjection(
                             availableSections = emptyList(),
@@ -1086,6 +1062,7 @@ internal fun LiquidGlassLibraryPreview(
                     )
                 }
             }
+        }
         }
     }
 }

@@ -17,6 +17,12 @@ class LiquidGlassPreviewSizingTest {
     }
 
     @Test
+    fun libraryStudioPreviewUsesAReadablePhoneAndTabletViewport() {
+        assertEquals(440.dp, liquidGlassLibraryStudioPreviewHeight(360.dp))
+        assertEquals(520.dp, liquidGlassLibraryStudioPreviewHeight(800.dp))
+    }
+
+    @Test
     fun playerPreviewHeightPreservesLandscapeSixteenByNineRatio() {
         assertEquals(180.dp, liquidGlassPlayerPreviewHeight(320.dp))
         assertEquals(202.5.dp, liquidGlassPlayerPreviewHeight(360.dp))
