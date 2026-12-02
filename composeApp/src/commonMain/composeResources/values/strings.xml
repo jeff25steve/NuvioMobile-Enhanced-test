@@ -2352,8 +2352,8 @@
     <string name="library_filter_more">More filters</string>
     <string name="library_filter_more_active">More filters (%1$d)</string>
     <string name="library_filter_fewer">Fewer filters</string>
-    <string name="library_filter_expanded">Expanded</string>
-    <string name="library_filter_collapsed">Collapsed</string>
+    <string name="library_filter_expanded">Additional filters are expanded</string>
+    <string name="library_filter_collapsed">Additional filters are collapsed</string>
     <string name="library_filter_year">Year</string>
     <string name="library_type_all">All</string>
     <string name="library_watched_filter_all">All</string>
