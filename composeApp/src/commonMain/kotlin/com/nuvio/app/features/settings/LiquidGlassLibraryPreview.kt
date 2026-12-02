@@ -541,7 +541,7 @@ internal fun LiquidGlassLibraryPreview(
 
     val visibleServerPreviewShelves = remember(previewServerShelves, previewServerFailureVisible) {
         libraryStudioServerPreviewShelves(
-            shelves = visibleServerPreviewShelves,
+            shelves = previewServerShelves,
             showUnavailableServer = previewServerFailureVisible,
         )
     }
@@ -983,7 +983,7 @@ internal fun LiquidGlassLibraryPreview(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     serverLibraryContent(
-                        shelves = previewServerShelves,
+                        shelves = visibleServerPreviewShelves,
                         watchedKeys = emptySet(),
                         fullyWatchedSeriesKeys = emptySet(),
                         onCatalogClick = {},

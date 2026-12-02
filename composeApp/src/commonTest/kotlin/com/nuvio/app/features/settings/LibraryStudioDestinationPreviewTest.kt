@@ -25,11 +25,10 @@ class LibraryStudioDestinationPreviewTest {
     }
 
     @Test
-    fun serverFailureFixtureCanBeRestoredWithoutRebuildingTheOriginalList() {
+    fun disablingServerFailureReturnsTheOriginalPreviewShelves() {
         val shelves = listOf(shelf("living-room"), shelf("bedroom"))
-        val failed = libraryStudioServerPreviewShelves(shelves, showUnavailableServer = true)
 
-        assertEquals(shelves, libraryStudioServerPreviewShelves(failed, showUnavailableServer = false))
+        assertEquals(shelves, libraryStudioServerPreviewShelves(shelves, showUnavailableServer = false))
     }
 
     private fun shelf(id: String): LibraryServerShelf {
