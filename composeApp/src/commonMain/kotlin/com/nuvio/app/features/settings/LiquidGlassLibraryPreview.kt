@@ -769,37 +769,41 @@ internal fun LiquidGlassLibraryPreview(
                             items = visibleCloudPreviewItems,
                             key = { item -> item.stableKey },
                         ) { item ->
-                            CloudLibraryRow(
-                                item = item,
-                                onClick = {
-                                    selectedCloudItemKey = item.stableKey
-                                    selectedCloudFileName = null
-                                },
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                                glassEnabled = cloudCardsGlassEnabled,
-                                previewGlass = true,
-                                selectedPreviewSurface = selectedSurface,
-                                onPreviewSurfaceSelected = selectPreviewSurface,
-                            )
+                            LiquidGlassTextContrastScope(enabled = cloudCardsGlassEnabled) {
+                                CloudLibraryRow(
+                                    item = item,
+                                    onClick = {
+                                        selectedCloudItemKey = item.stableKey
+                                        selectedCloudFileName = null
+                                    },
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                    glassEnabled = cloudCardsGlassEnabled,
+                                    previewGlass = true,
+                                    selectedPreviewSurface = selectedSurface,
+                                    onPreviewSurfaceSelected = selectPreviewSurface,
+                                )
+                            }
                         }
                     } else {
                         item(key = "studio-cloud-file-picker") {
-                            CloudLibraryFilePicker(
-                                item = selectedCloudPreviewItem,
-                                onBack = {
-                                    selectedCloudItemKey = null
-                                    selectedCloudFileName = null
-                                },
-                                onFileSelected = { file ->
-                                    selectedCloudFileName = file.name
-                                    selectPreviewSurface(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
-                                },
-                                modifier = Modifier.padding(horizontal = 4.dp),
-                                glassEnabled = cloudCardsGlassEnabled,
-                                previewGlass = true,
-                                selectedPreviewSurface = selectedSurface,
-                                onPreviewSurfaceSelected = selectPreviewSurface,
-                            )
+                            LiquidGlassTextContrastScope(enabled = cloudCardsGlassEnabled) {
+                                CloudLibraryFilePicker(
+                                    item = selectedCloudPreviewItem,
+                                    onBack = {
+                                        selectedCloudItemKey = null
+                                        selectedCloudFileName = null
+                                    },
+                                    onFileSelected = { file ->
+                                        selectedCloudFileName = file.name
+                                        selectPreviewSurface(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
+                                    },
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                    glassEnabled = cloudCardsGlassEnabled,
+                                    previewGlass = true,
+                                    selectedPreviewSurface = selectedSurface,
+                                    onPreviewSurfaceSelected = selectPreviewSurface,
+                                )
+                            }
                         }
                         selectedCloudFileName?.let { fileName ->
                             item(key = "studio-cloud-file-selected") {
