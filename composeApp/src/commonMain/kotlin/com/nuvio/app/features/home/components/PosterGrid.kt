@@ -36,6 +36,7 @@ import com.nuvio.app.core.ui.SkeletonPoster
 import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.posterCardClickable
 import com.nuvio.app.core.ui.posterImageModel
+import com.nuvio.app.core.ui.resolvePosterImageUrls
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
@@ -140,6 +141,9 @@ private fun PosterGridTile(
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
+    val posterImageUrls = remember(item.poster, item.rawPosterUrl) {
+        resolvePosterImageUrls(item.poster, item.rawPosterUrl)
+    }
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -157,11 +161,11 @@ private fun PosterGridTile(
                 .posterCardClickable(
                     onClick = onClick,
                     onLongClick = onLongClick,
-                    zoomImageUrl = item.poster,
+                    zoomImageUrl = posterImageUrls.primaryUrl,
                     zoomCornerRadius = cornerRadiusDp.dp,
                 ),
         ) {
-            val posterUrl = item.poster?.takeIf { it.isNotBlank() }
+            val posterUrl = posterImageUrls.primaryUrl
             // Keep a useful title fallback underneath the request. It remains visible if artwork
             // is missing or both a custom poster and its original URL fail to load.
             Text(
@@ -178,7 +182,7 @@ private fun PosterGridTile(
             )
             if (posterUrl != null) {
                 val platformContext = coil3.compose.LocalPlatformContext.current
-                val fallbackUrl = item.rawPosterUrl?.takeIf { it.isNotBlank() && it != posterUrl }
+                val fallbackUrl = posterImageUrls.fallbackUrl
                 val imageModel = remember(posterUrl, fallbackUrl, platformContext) {
                     posterImageModel(
                         platformContext = platformContext,

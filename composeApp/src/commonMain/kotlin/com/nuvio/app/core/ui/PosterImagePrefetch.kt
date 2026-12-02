@@ -28,6 +28,27 @@ private const val ShelfImagePrefetchAheadCount = 6
 // The LazyRow cache window prepares nearby items; Coil prefetch starts beyond those immediate neighbours.
 private const val ShelfImagePrefetchSkipCount = 2
 
+internal data class ResolvedPosterImageUrls(
+    val primaryUrl: String?,
+    val fallbackUrl: String?,
+)
+
+/**
+ * Prefer the current artwork URL, but still try the original artwork when a custom URL is absent
+ * or blank. Never feed an empty URL into Coil.
+ */
+internal fun resolvePosterImageUrls(
+    imageUrl: String?,
+    fallbackImageUrl: String?,
+): ResolvedPosterImageUrls {
+    val fallback = fallbackImageUrl?.takeIf { it.isNotBlank() }
+    val primary = imageUrl?.takeIf { it.isNotBlank() } ?: fallback
+    return ResolvedPosterImageUrls(
+        primaryUrl = primary,
+        fallbackUrl = fallback?.takeIf { it != primary },
+    )
+}
+
 internal fun posterImageModel(
     platformContext: PlatformContext,
     imageUrl: String,
