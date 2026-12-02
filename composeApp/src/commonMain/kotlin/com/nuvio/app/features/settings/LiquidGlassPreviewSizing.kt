@@ -67,6 +67,7 @@ internal fun liquidGlassDetailActionPreviewSelectableSurfaces(
 internal fun libraryStudioSelectableSurfaces(
     mode: LibraryViewMode,
     calendarVisible: Boolean,
+    cloudToolbarVisible: Boolean = true,
     cloudCardsVisible: Boolean = true,
 ): Set<LiquidGlassSurface> = when (mode) {
     LibraryViewMode.Saved -> buildSet {
@@ -78,8 +79,10 @@ internal fun libraryStudioSelectableSurfaces(
     LibraryViewMode.Downloaded -> setOf(LiquidGlassSurface.LIBRARY)
     LibraryViewMode.Cloud -> buildSet {
         add(LiquidGlassSurface.LIBRARY)
-        add(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS)
-        add(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH)
+        if (cloudToolbarVisible) {
+            add(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS)
+            add(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH)
+        }
         if (cloudCardsVisible) add(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
     }
     LibraryViewMode.Servers -> setOf(LiquidGlassSurface.LIBRARY)
