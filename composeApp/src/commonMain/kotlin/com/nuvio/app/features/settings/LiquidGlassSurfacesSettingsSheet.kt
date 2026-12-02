@@ -397,7 +397,7 @@ internal fun LiquidGlassSurfacesSettingsSheet(
             .collect { editorViewportHeightPx = it }
     }
     val libraryStudioAvailableHeight = with(LocalDensity.current) {
-        if (editorViewportHeightPx <= 0) {
+        if (editorViewportHeightPx <= 0 || previewEditorHeaderHeightPx <= 0) {
             Dp.Infinity
         } else {
             liquidGlassLibraryStudioAvailablePreviewHeight(
