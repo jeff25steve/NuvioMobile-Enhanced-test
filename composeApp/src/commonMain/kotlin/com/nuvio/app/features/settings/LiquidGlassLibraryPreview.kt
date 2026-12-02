@@ -623,6 +623,14 @@ internal fun LiquidGlassLibraryPreview(
         // The file picker reuses the Cloud Cards surface even when the results grid is replaced.
         cloudCardsVisible = visibleCloudPreviewItems.isNotEmpty(),
     )
+    LaunchedEffect(viewMode, selectedSurface, previewSelectableSurfaces) {
+        val visibleSelection = libraryStudioResolvedPreviewSurface(
+            mode = viewMode,
+            selectedSurface = selectedSurface,
+            selectableSurfaces = previewSelectableSurfaces,
+        )
+        if (visibleSelection != selectedSurface) onSelectSurface(visibleSelection)
+    }
     val selectPreviewSurface: (LiquidGlassSurface) -> Unit = { surface ->
         if (surface in previewSelectableSurfaces) onSelectSurface(surface)
     }
