@@ -2340,6 +2340,9 @@
     <string name="library_filter_sort">Sort library</string>
     <string name="library_filter_type">Select type</string>
     <string name="library_filter_watched">Watched</string>
+    <string name="library_filter_more">More filters</string>
+    <string name="library_filter_more_active">More filters (%1$d)</string>
+    <string name="library_filter_fewer">Fewer filters</string>
     <string name="library_filter_year">Year</string>
     <string name="library_type_all">All</string>
     <string name="library_watched_filter_all">All</string>

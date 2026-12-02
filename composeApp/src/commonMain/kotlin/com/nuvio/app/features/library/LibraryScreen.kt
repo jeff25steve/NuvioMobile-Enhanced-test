@@ -895,7 +895,12 @@ fun LibraryScreen(
             platformSupported = true,
         )
     val sourceSwitchHeight = librarySourceSwitchMinimumHeight(sourceSwitchNativeControlsEnabled)
-    val savedSourceSwitchTopInset = 4.dp + sourceSwitchHeight
+    val sourceSwitchActionsHeight = 48.dp
+    val hasSourceSwitchActions = sourceMode == LibraryViewMode.Saved ||
+        sourceMode == LibraryViewMode.Cloud ||
+        onDownloadsClick != null
+    val savedSourceSwitchTopInset = 4.dp + sourceSwitchHeight +
+        if (hasSourceSwitchActions) 4.dp + sourceSwitchActionsHeight else 0.dp
     val savedControlsTopInset = savedSourceSwitchTopInset + 14.dp
     val sourceSwitchGlassModifier = Modifier
         .padding(horizontal = 16.dp)
@@ -1089,7 +1094,17 @@ fun LibraryScreen(
                             showServers = hasServers,
                             onModeSelected = LibraryDisplaySettingsRepository::setViewMode,
                             modifier = sourceSwitchGlassModifier,
-                            trailingActions = sourceSwitchTrailingActions,
+                        )
+                    }
+                    if (hasSourceSwitchActions) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp)
+                                .height(sourceSwitchActionsHeight),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically,
+                            content = sourceSwitchTrailingActions,
                         )
                     }
                     if (sourceMode == LibraryViewMode.Downloaded) {
@@ -1342,7 +1357,7 @@ fun LibraryScreen(
                         )
                     ) libraryContentBackdrop else libraryBackdrop,
                 ) {
-                    Box(
+                    Column(
                         modifier = Modifier
                             .align(Alignment.TopCenter)
                             .fillMaxWidth()
@@ -1353,12 +1368,19 @@ fun LibraryScreen(
                             selectedMode = sourceMode,
                             showServers = hasServers,
                             onModeSelected = LibraryDisplaySettingsRepository::setViewMode,
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .padding(top = 4.dp)
-                                .then(sourceSwitchGlassModifier),
-                            trailingActions = sourceSwitchTrailingActions,
+                            modifier = Modifier.padding(top = 4.dp).then(sourceSwitchGlassModifier),
                         )
+                        if (hasSourceSwitchActions) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp)
+                                    .height(sourceSwitchActionsHeight),
+                                horizontalArrangement = Arrangement.End,
+                                verticalAlignment = Alignment.CenterVertically,
+                                content = sourceSwitchTrailingActions,
+                            )
+                        }
                     }
                 }
             }
@@ -1845,7 +1867,6 @@ internal fun LibrarySourceSwitch(
     showServers: Boolean,
     onModeSelected: (LibraryViewMode) -> Unit,
     modifier: Modifier = Modifier,
-    trailingActions: @Composable RowScope.() -> Unit = {},
     onPreviewModeSelected: ((LibraryViewMode) -> Unit)? = null,
 ) {
     val isPreview = onPreviewModeSelected != null
@@ -1900,6 +1921,7 @@ internal fun LibrarySourceSwitch(
                     label = sourceLabels[0],
                     selected = selectedMode == LibraryViewMode.Saved,
                     glassSelection = sourceSwitchGlassEnabled,
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         onModeSelected(LibraryViewMode.Saved)
                         onPreviewModeSelected?.invoke(LibraryViewMode.Saved)
@@ -1909,6 +1931,7 @@ internal fun LibrarySourceSwitch(
                     label = sourceLabels[1],
                     selected = selectedMode == LibraryViewMode.Downloaded,
                     glassSelection = sourceSwitchGlassEnabled,
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         onModeSelected(LibraryViewMode.Downloaded)
                         onPreviewModeSelected?.invoke(LibraryViewMode.Downloaded)
@@ -1918,6 +1941,7 @@ internal fun LibrarySourceSwitch(
                     label = sourceLabels[2],
                     selected = selectedMode == LibraryViewMode.Cloud,
                     glassSelection = sourceSwitchGlassEnabled,
+                    modifier = Modifier.weight(1f),
                     onClick = {
                         onModeSelected(LibraryViewMode.Cloud)
                         onPreviewModeSelected?.invoke(LibraryViewMode.Cloud)
@@ -1928,19 +1952,14 @@ internal fun LibrarySourceSwitch(
                         label = sourceLabels[3],
                         selected = selectedMode == LibraryViewMode.Servers,
                         glassSelection = sourceSwitchGlassEnabled,
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             onModeSelected(LibraryViewMode.Servers)
                             onPreviewModeSelected?.invoke(LibraryViewMode.Servers)
                         },
                     )
                 }
-                Spacer(modifier = Modifier.weight(1f))
             }
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(0.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                content = trailingActions,
-            )
         }
     }
 }

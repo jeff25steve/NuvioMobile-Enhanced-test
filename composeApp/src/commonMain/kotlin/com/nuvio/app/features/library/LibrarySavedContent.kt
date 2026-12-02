@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -17,7 +16,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
@@ -35,6 +38,9 @@ import nuvio.composeapp.generated.resources.action_clear
 import nuvio.composeapp.generated.resources.library_filter_all_types
 import nuvio.composeapp.generated.resources.library_filter_genre
 import nuvio.composeapp.generated.resources.library_filter_list
+import nuvio.composeapp.generated.resources.library_filter_more
+import nuvio.composeapp.generated.resources.library_filter_more_active
+import nuvio.composeapp.generated.resources.library_filter_fewer
 import nuvio.composeapp.generated.resources.library_filter_sort
 import nuvio.composeapp.generated.resources.library_filter_type
 import nuvio.composeapp.generated.resources.library_filter_watched
@@ -88,6 +94,11 @@ internal fun LibrarySavedControls(
     onClearFilters: () -> Unit = {},
 ) {
     val sortOptions = availableLibrarySortOptions(sourceMode)
+    var advancedFiltersExpanded by rememberSaveable { mutableStateOf(false) }
+    val activeAdvancedFilterCount =
+        (if (!verticalProjection.selectedGenre.isNullOrBlank()) 1 else 0) +
+            (if (!verticalProjection.selectedYear.isNullOrBlank()) 1 else 0) +
+            (if (watchedFilter != LibraryWatchedFilter.ALL) 1 else 0)
     val allTypesLabel = stringResource(Res.string.library_filter_all_types)
     val allLabel = stringResource(Res.string.library_type_all)
     val facetChips: @Composable (Boolean) -> Unit = { fillWidth ->
@@ -206,50 +217,57 @@ internal fun LibrarySavedControls(
 
     }
 
-    val chipCount = (if (sourceMode.isRemoteTrackingSource) 1 else 0) + 2 +
-        (if (verticalProjection.availableGenres.isNotEmpty()) 1 else 0) +
-        (if (verticalProjection.availableYears.isNotEmpty()) 1 else 0) + 1
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        // Keep the high-frequency controls in one quiet, scrollable row.
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            leadingChips(false)
+        }
 
-    BoxWithConstraints(modifier = modifier) {
-        val available = minOf(maxWidth, CompactFilterRowMaxWidth)
-        val singleRow = layoutMode == LibraryLayoutMode.VERTICAL &&
-            CompactFilterMinChipWidth * chipCount + FilterChipSpacing * (chipCount - 1) <= available
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (singleRow) {
-                LibraryFilterRow(modifier = Modifier.widthIn(max = CompactFilterRowMaxWidth), shrinkToFit = true) {
-                    leadingChips(true)
-                    facetChips(true)
+        if (layoutMode == LibraryLayoutMode.VERTICAL || showClearFilters) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            ) {
+                if (layoutMode == LibraryLayoutMode.VERTICAL) {
+                    TextButton(onClick = { advancedFiltersExpanded = !advancedFiltersExpanded }) {
+                        val moreLabel = if (activeAdvancedFilterCount > 0) {
+                            stringResource(Res.string.library_filter_more_active, activeAdvancedFilterCount)
+                        } else {
+                            stringResource(Res.string.library_filter_more)
+                        }
+                        Text(
+                            if (advancedFiltersExpanded) {
+                                stringResource(Res.string.library_filter_fewer)
+                            } else {
+                                moreLabel
+                            },
+                        )
+                    }
                 }
-            } else {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    leadingChips(false)
-                }
-            }
-            if (layoutMode == LibraryLayoutMode.VERTICAL && !singleRow) {
-                LibraryFilterRow {
-                    facetChips(true)
-                }
-            }
-            if (showClearFilters) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
+                Box(modifier = Modifier.weight(1f))
+                if (showClearFilters) {
                     TextButton(onClick = onClearFilters) {
                         Text(stringResource(Res.string.action_clear))
                     }
                 }
             }
         }
+
+        if (layoutMode == LibraryLayoutMode.VERTICAL && advancedFiltersExpanded) {
+            LibraryFilterRow {
+                facetChips(true)
+            }
+        }
     }
 }
 
-private val CompactFilterRowMaxWidth = 960.dp
 private val CompactFilterMinChipWidth = 112.dp
-private val FilterChipSpacing = 8.dp
 
 @Composable
 private fun FacetSlot(fillWidth: Boolean, content: @Composable () -> Unit) {

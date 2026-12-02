@@ -5,6 +5,8 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
@@ -25,7 +27,7 @@ class LibrarySavedContentTest {
     val compose = createComposeRule()
 
     @Test
-    fun verticalLayoutRendersListTypeSortGenreYearAndWatchedControls() {
+    fun secondaryFiltersStayCollapsedUntilRequested() {
         compose.setContent {
             NuvioTheme {
                 Box(Modifier.width(360.dp)) {
@@ -42,8 +44,15 @@ class LibrarySavedContentTest {
             }
         }
 
-        // All six real dropdown controls must be emitted: List, Type, Sort, Genre, Year, Watched.
-        compose.onAllNodes(hasClickAction()).assertCountEquals(6)
+        compose.onNodeWithText("Genre: All").assertDoesNotExist()
+        compose.onNodeWithText("Year: All").assertDoesNotExist()
+        compose.onNodeWithText("Watched: All").assertDoesNotExist()
+
+        compose.onNodeWithText("More filters").assertExists().performClick()
+
+        compose.onNodeWithText("Genre: All").assertExists()
+        compose.onNodeWithText("Year: All").assertExists()
+        compose.onNodeWithText("Watched: All").assertExists()
     }
 
     @Test
