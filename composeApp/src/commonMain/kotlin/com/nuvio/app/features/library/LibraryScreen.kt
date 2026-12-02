@@ -90,6 +90,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -1458,13 +1459,16 @@ fun LibraryScreen(
                                         coroutineScope.launch {
                                             // Wait for the newly disclosed row to be measured, then
                                             // compensate by its real height instead of a guessed 48dp.
-                                            androidx.compose.runtime.withFrameNanos { }
-                                            val nextInsetPx = if (savedControlsMeasuredHeightPx > 0) {
-                                                savedControlsMeasuredHeightPx
-                                            } else {
-                                                with(density) {
-                                                    librarySavedControlsInset(expanded, displaySettings.layoutMode).roundToPx()
-                                                }
+                                            // Wait for the actual new measurement. A single frame can
+                                            // still observe the previous height when a disclosure row wraps.
+                                            val measuredNextInsetPx = withTimeoutOrNull(1_000) {
+                                                snapshotFlow { savedControlsMeasuredHeightPx }
+                                                    .first { measuredHeightPx ->
+                                                        measuredHeightPx > 0 && measuredHeightPx != previousInsetPx
+                                                    }
+                                            }
+                                            val nextInsetPx = measuredNextInsetPx ?: with(density) {
+                                                librarySavedControlsInset(expanded, displaySettings.layoutMode).roundToPx()
                                             }
                                             val insetDeltaPx = nextInsetPx - previousInsetPx
                                             if (insetDeltaPx != 0) {
