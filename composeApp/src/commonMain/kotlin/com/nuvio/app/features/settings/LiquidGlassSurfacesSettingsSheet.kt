@@ -400,9 +400,10 @@ internal fun LiquidGlassSurfacesSettingsSheet(
         if (editorViewportHeightPx <= 0) {
             Dp.Infinity
         } else {
-            (editorViewportHeightPx - previewEditorHeaderHeightPx - 76.dp.roundToPx())
-                .coerceAtLeast(0)
-                .toDp()
+            liquidGlassLibraryStudioAvailablePreviewHeight(
+                viewportHeight = editorViewportHeightPx.toDp(),
+                stickyHeaderHeight = previewEditorHeaderHeightPx.toDp(),
+            )
         }
     }
     var savedRootListIndex by rememberSaveable { mutableStateOf(0) }
