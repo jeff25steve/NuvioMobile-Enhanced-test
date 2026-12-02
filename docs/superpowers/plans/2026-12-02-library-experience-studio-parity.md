@@ -61,7 +61,7 @@
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibrarySavedContent.kt`
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryScreen.kt` only for wiring/placement
 - Test: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/library/LibrarySavedContentTest.kt`
-- Modify: `composeApp/src/main/res/values/strings.xml` and `composeApp/src/main/res/values-fr/strings.xml` if copy changes are required
+- Modify: `composeApp/src/commonMain/composeResources/values/strings.xml` and `composeApp/src/commonMain/composeResources/values-fr/strings.xml` if copy changes are required
 
 **Interfaces:**
 - Keep the existing `LibrarySavedControls` inputs and callbacks; do not move filter selection into a new data layer.
