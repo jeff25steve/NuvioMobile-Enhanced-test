@@ -92,6 +92,10 @@ internal fun libraryStudioPrimarySurface(mode: LibraryViewMode): LiquidGlassSurf
     if (mode == LibraryViewMode.Cloud) LiquidGlassSurface.LIBRARY_CLOUD_FILTERS
     else LiquidGlassSurface.LIBRARY
 
+/** Only Saved has poster-backed pinned glass in the production Library. */
+internal fun libraryStudioUsesPosterBackdrop(mode: LibraryViewMode): Boolean =
+    mode == LibraryViewMode.Saved
+
 /** Keeps the settings editor on a real, visible target as preview panels and results change. */
 internal fun libraryStudioResolvedPreviewSurface(
     mode: LibraryViewMode,

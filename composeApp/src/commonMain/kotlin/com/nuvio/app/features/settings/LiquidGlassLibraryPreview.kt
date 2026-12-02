@@ -746,12 +746,16 @@ internal fun LiquidGlassLibraryPreview(
                 .fillMaxSize()
                 .nuvioBackdropSource(backdrop),
         ) {
-            if (viewMode == LibraryViewMode.Cloud) {
-                LiquidGlassLibraryCloudBackdrop()
-            } else {
-                LiquidGlassLibraryPosterBackdrop(
+            when {
+                viewMode == LibraryViewMode.Cloud -> LiquidGlassLibraryCloudBackdrop()
+                libraryStudioUsesPosterBackdrop(viewMode) -> LiquidGlassLibraryPosterBackdrop(
                     state = posterBackdropListState,
                     baseBackground = baseBackground,
+                )
+                else -> Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(baseBackground),
                 )
             }
         }
