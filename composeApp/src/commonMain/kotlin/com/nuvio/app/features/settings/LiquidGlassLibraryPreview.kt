@@ -91,6 +91,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.delay
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
@@ -410,9 +411,19 @@ internal fun LiquidGlassLibraryPreview(
     val savedWatchedFilter = remember(savedWatchedFilterName) {
         runCatching { LibraryWatchedFilter.valueOf(savedWatchedFilterName) }.getOrDefault(LibraryWatchedFilter.ALL)
     }
+
+    LaunchedEffect(cloudRefreshGeneration) {
+        if (cloudRefreshGeneration > 0) {
+            cloudPreviewRefreshing = true
+            delay(420)
+            cloudPreviewRefreshing = false
+        }
+    }
     var cloudProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var cloudTypeName by rememberSaveable { mutableStateOf<String?>(null) }
     var cloudQuery by rememberSaveable { mutableStateOf("") }
+    var cloudRefreshGeneration by rememberSaveable { mutableStateOf(0) }
+    var cloudPreviewRefreshing by rememberSaveable { mutableStateOf(false) }
     var selectedCloudItemKey by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCloudFileName by rememberSaveable { mutableStateOf<String?>(null) }
     var showCalendarPreview by rememberSaveable(selectedSurface) {
@@ -684,7 +695,11 @@ internal fun LiquidGlassLibraryPreview(
                                     )
                                 }
                                 CloudLibraryToolbar(
-                                    uiState = CloudLibraryUiState(isLoaded = true, isEnabled = true),
+                                    uiState = CloudLibraryUiState(
+                                        isLoaded = true,
+                                        isEnabled = true,
+                                        isRefreshing = cloudPreviewRefreshing,
+                                    ),
                                     selectedProviderId = cloudProvider,
                                     selectedType = cloudTypeName
                                         ?.let { name -> CloudLibraryItemType.entries.firstOrNull { it.name == name } },
@@ -699,7 +714,11 @@ internal fun LiquidGlassLibraryPreview(
                                         selectedCloudItemKey = null
                                         selectedCloudFileName = null
                                     },
-                                    onRefresh = {},
+                                    onRefresh = {
+                                        selectedCloudItemKey = null
+                                        selectedCloudFileName = null
+                                        cloudRefreshGeneration++
+                                    },
                                     modifier = Modifier.padding(horizontal = 8.dp),
                                     previewGlass = true,
                                     selectedPreviewSurface = selectedSurface,
@@ -841,6 +860,13 @@ internal fun LiquidGlassLibraryPreview(
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
+                    item(key = "studio-download-summary") {
+                        LibraryDownloadedSummary(
+                            completedTitleCount = previewDownloadedSection.items.size,
+                            unfinishedTitleCount = previewDownloadCards.size,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
                     item(key = "studio-download-active-heading") {
                         Text(
                             text = stringResource(Res.string.downloads_section_active),

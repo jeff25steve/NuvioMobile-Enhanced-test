@@ -637,6 +637,9 @@
     <string name="downloads_open_directory">Ouvrir le dossier des téléchargements</string>
     <string name="downloads_open_directory_failed">Impossible d’ouvrir le dossier des téléchargements</string>
     <string name="downloads_section_active">Actifs</string>
+    <string name="library_downloaded_summary_title">Bibliothèque hors ligne</string>
+    <string name="library_downloaded_summary_counts">%1$d disponibles hors ligne · %2$d avec des téléchargements non terminés</string>
+    <string name="library_downloaded_summary_location">Cet appareil</string>
     <string name="downloads_section_movies">Films</string>
     <string name="downloads_section_shows">Séries</string>
     <string name="downloads_show_downloads">Afficher les téléchargements</string>

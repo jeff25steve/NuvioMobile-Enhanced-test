@@ -1222,6 +1222,18 @@ fun LibraryScreen(
                     onRetry = { serverShelvesRequest++ },
                 )
             } else {
+                if (
+                    sourceMode == LibraryViewMode.Downloaded &&
+                    (downloadedProjection.activeEntries.isNotEmpty() || displayedModeSections.isNotEmpty())
+                ) {
+                    item(key = "library-downloads-summary") {
+                        LibraryDownloadedSummary(
+                            completedTitleCount = displayedModeSections.sumOf { section -> section.items.size },
+                            unfinishedTitleCount = downloadedProjection.activeEntries.size,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
+                }
                 if (sourceMode == LibraryViewMode.Downloaded && downloadedProjection.activeEntries.isNotEmpty()) {
                     item(key = "library-downloads-active-heading") {
                         Text(
