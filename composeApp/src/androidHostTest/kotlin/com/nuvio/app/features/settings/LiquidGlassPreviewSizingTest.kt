@@ -37,6 +37,14 @@ class LiquidGlassPreviewSizingTest {
     }
 
     @Test
+    fun libraryStudioUsesSavedArtworkBackdropOnlyForSavedDestination() {
+        assertEquals(true, libraryStudioUsesPosterBackdrop(LibraryViewMode.Saved))
+        assertEquals(false, libraryStudioUsesPosterBackdrop(LibraryViewMode.Downloaded))
+        assertEquals(false, libraryStudioUsesPosterBackdrop(LibraryViewMode.Cloud))
+        assertEquals(false, libraryStudioUsesPosterBackdrop(LibraryViewMode.Servers))
+    }
+
+    @Test
     fun libraryStudioPreviewUsesAReadablePhoneAndTabletViewport() {
         assertEquals(440.dp, liquidGlassLibraryStudioPreviewHeight(360.dp))
         assertEquals(520.dp, liquidGlassLibraryStudioPreviewHeight(800.dp))
