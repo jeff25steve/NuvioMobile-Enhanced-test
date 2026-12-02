@@ -170,16 +170,6 @@ import com.nuvio.app.features.home.components.HomeCatalogRowSection
 import com.nuvio.app.features.home.components.PosterGridRow
 import com.nuvio.app.features.home.components.rememberPosterGridColumnCount
 
-/** Fixed public artwork used only by the deterministic Library Studio fixture. */
-private object LibraryStudioArtwork {
-    const val ARRIVAL = "https://image.tmdb.org/t/p/w500/x2FJsf1ElAgr63Y3PNPtJrcmpoe.jpg"
-    const val DUNE_PART_TWO = "https://image.tmdb.org/t/p/w500/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg"
-    const val BLADE_RUNNER_2049 = "https://image.tmdb.org/t/p/w500/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg"
-    const val SEVERANCE = "https://image.tmdb.org/t/p/w500/Rb7sga832Cyqvafd7CqOzbwdK4.jpg"
-    const val SILO = "https://image.tmdb.org/t/p/w500/td3P9kooDN36POfxT3xqbWMCCxG.jpg"
-    const val FOUNDATION = "https://image.tmdb.org/t/p/w500/hAZCHP6l0xMrTM7KJCAQcTq5KXy.jpg"
-    const val THE_MATRIX = "https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg"
-}
 import com.nuvio.app.features.library.ActiveDownloadCard
 import com.nuvio.app.features.library.ActiveDownloadPosterCard
 import com.nuvio.app.features.library.CloudLibrarySearchField
@@ -328,6 +318,17 @@ import nuvio.composeapp.generated.resources.settings_nav_bar_glass_shadow
 import nuvio.composeapp.generated.resources.settings_nav_bar_glass_tint_opacity
 import nuvio.composeapp.generated.resources.settings_nav_bar_glass_vibrancy
 import org.jetbrains.compose.resources.stringResource
+
+/** Fixed public artwork used only by the deterministic Library Studio fixture. */
+private object LibraryStudioArtwork {
+    const val ARRIVAL = "https://image.tmdb.org/t/p/w500/x2FJsf1ElAgr63Y3PNPtJrcmpoe.jpg"
+    const val DUNE_PART_TWO = "https://image.tmdb.org/t/p/w500/6izwz7rsy95ARzTR3poZ8H6c5pp.jpg"
+    const val BLADE_RUNNER_2049 = "https://image.tmdb.org/t/p/w500/gajva2L0rPYkEWjzgFlBXCAVBE5.jpg"
+    const val SEVERANCE = "https://image.tmdb.org/t/p/w500/Rb7sga832Cyqvafd7CqOzbwdK4.jpg"
+    const val SILO = "https://image.tmdb.org/t/p/w500/td3P9kooDN36POfxT3xqbWMCCxG.jpg"
+    const val FOUNDATION = "https://image.tmdb.org/t/p/w500/hAZCHP6l0xMrTM7KJCAQcTq5KXy.jpg"
+    const val THE_MATRIX = "https://image.tmdb.org/t/p/w500/f89U3ADr1oiB1s9GkdPOEpXUk5H.jpg"
+}
 
 @Composable
 private fun LiquidGlassLibraryPosterBackdrop(
