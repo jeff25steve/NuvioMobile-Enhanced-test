@@ -716,6 +716,8 @@
     <string name="library_downloaded_summary_title">Offline library</string>
     <string name="library_downloaded_summary_counts">%1$d ready offline · %2$d with unfinished downloads</string>
     <string name="library_downloaded_summary_location">This device</string>
+    <string name="settings_liquid_glass_preview_download_location">Preview download location</string>
+    <string name="settings_liquid_glass_preview_download_location_note">The folder picker is disabled in this Studio preview.</string>
     <string name="episodes_cd_watched">Watched</string>
     <string name="episodes_unavailable">Unavailable</string>
     <string name="episodes_season">Season %1$d</string>

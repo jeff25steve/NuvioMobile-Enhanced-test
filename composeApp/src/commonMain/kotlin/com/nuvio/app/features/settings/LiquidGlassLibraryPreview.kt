@@ -224,6 +224,9 @@ import nuvio.composeapp.generated.resources.compose_settings_page_appearance
 import nuvio.composeapp.generated.resources.compose_settings_root_appearance_description
 import nuvio.composeapp.generated.resources.downloads_section_active
 import nuvio.composeapp.generated.resources.downloads_section_downloaded
+import nuvio.composeapp.generated.resources.downloads_show_active_queued
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_download_location
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_download_location_note
 import nuvio.composeapp.generated.resources.library_title
 import nuvio.composeapp.generated.resources.media_series
 import nuvio.composeapp.generated.resources.profile_insights_stat_time
@@ -444,6 +447,9 @@ internal fun LiquidGlassLibraryPreview(
         mutableStateOf(selectedSurface == LiquidGlassSurface.LIBRARY_CALENDAR)
     }
     var previewDownloadPaused by rememberSaveable { mutableStateOf(false) }
+    var previewFolderLocationExpanded by rememberSaveable { mutableStateOf(false) }
+    var previewActiveQueueVisible by rememberSaveable { mutableStateOf(true) }
+
 
     val previewSavedItems = remember {
         listOf(
@@ -915,6 +921,17 @@ internal fun LiquidGlassLibraryPreview(
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         )
                     }
+                    if (previewFolderLocationExpanded) {
+                        item(key = "studio-download-location-preview") {
+                            Text(
+                                text = stringResource(Res.string.settings_liquid_glass_preview_download_location_note),
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
+                    if (previewActiveQueueVisible) {
                     item(key = "studio-download-active-heading") {
                         Text(
                             text = stringResource(Res.string.downloads_section_active),
@@ -942,6 +959,7 @@ internal fun LiquidGlassLibraryPreview(
                                 )
                             }
                         }
+                    }
                     }
                     item(key = "studio-download-completed-row") {
                         HomeCatalogRowSection(section = previewDownloadedSection, sectionPadding = 8.dp, onPosterClick = {})
@@ -1058,6 +1076,20 @@ internal fun LiquidGlassLibraryPreview(
                     )
                 }
 
+                if (viewMode == LibraryViewMode.Downloaded) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(onClick = { previewFolderLocationExpanded = !previewFolderLocationExpanded }) {
+                            Text(stringResource(Res.string.settings_liquid_glass_preview_download_location))
+                        }
+                        TextButton(onClick = { previewActiveQueueVisible = !previewActiveQueueVisible }) {
+                            Text(stringResource(Res.string.downloads_show_active_queued))
+                        }
+                    }
+                }
                 if (viewMode == LibraryViewMode.Saved) {
                     Row(
                         modifier = Modifier
