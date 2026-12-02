@@ -38,19 +38,25 @@ class LiquidGlassLibraryPreviewHostTest {
             }
         }
         compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.scheduler.runCurrent()
 
         compose.onNodeWithText("Cloud").performClick()
         compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.scheduler.runCurrent()
         compose.onNodeWithContentDescription("Refresh cloud library").performClick()
         compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.scheduler.runCurrent()
         compose.onNodeWithContentDescription("Refresh cloud library").assertIsNotEnabled()
 
-        compose.mainClock.advanceTimeBy(420)
+        compose.mainClock.advanceTimeBy(420 + 16)
+        compose.mainClock.scheduler.runCurrent()
         compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.scheduler.runCurrent()
         compose.onNodeWithContentDescription("Refresh cloud library").assertIsEnabled()
 
         restorationTester.emulateSavedInstanceStateRestore()
         compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.scheduler.runCurrent()
         compose.onNodeWithContentDescription("Refresh cloud library").assertIsEnabled()
     }
 }
