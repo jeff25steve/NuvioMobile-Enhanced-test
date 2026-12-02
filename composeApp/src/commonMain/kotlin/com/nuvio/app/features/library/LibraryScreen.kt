@@ -1902,7 +1902,7 @@ internal fun LibrarySourceSwitch(
             modifier = modifier
                 .fillMaxWidth()
                 .heightIn(min = librarySourceSwitchMinimumHeight(nativeSegmentedControlEnabled)),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (nativeSegmentedControlEnabled) {
@@ -1922,6 +1922,7 @@ internal fun LibrarySourceSwitch(
                     label = sourceLabels[0],
                     selected = selectedMode == LibraryViewMode.Saved,
                     glassSelection = sourceSwitchGlassEnabled,
+                    compact = true,
                     modifier = Modifier.weight(1f),
                     onClick = {
                         onModeSelected(LibraryViewMode.Saved)
@@ -1932,6 +1933,7 @@ internal fun LibrarySourceSwitch(
                     label = sourceLabels[1],
                     selected = selectedMode == LibraryViewMode.Downloaded,
                     glassSelection = sourceSwitchGlassEnabled,
+                    compact = true,
                     modifier = Modifier.weight(1f),
                     onClick = {
                         onModeSelected(LibraryViewMode.Downloaded)
@@ -1942,6 +1944,7 @@ internal fun LibrarySourceSwitch(
                     label = sourceLabels[2],
                     selected = selectedMode == LibraryViewMode.Cloud,
                     glassSelection = sourceSwitchGlassEnabled,
+                    compact = true,
                     modifier = Modifier.weight(1f),
                     onClick = {
                         onModeSelected(LibraryViewMode.Cloud)
@@ -1953,6 +1956,7 @@ internal fun LibrarySourceSwitch(
                         label = sourceLabels[3],
                         selected = selectedMode == LibraryViewMode.Servers,
                         glassSelection = sourceSwitchGlassEnabled,
+                    compact = true,
                         modifier = Modifier.weight(1f),
                         onClick = {
                             onModeSelected(LibraryViewMode.Servers)
@@ -2122,6 +2126,7 @@ private fun LibraryChip(
     modifier: Modifier = Modifier,
     expanded: Boolean = false,
     glassSelection: Boolean = false,
+    compact: Boolean = false,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val chipShape = if (glassSelection) RoundedCornerShape(50.dp) else RoundedCornerShape(18.dp)
@@ -2146,9 +2151,9 @@ private fun LibraryChip(
             modifier = if (expanded) {
                 Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 14.dp, vertical = 8.dp)
+                    .padding(horizontal = if (compact) 6.dp else 14.dp, vertical = 8.dp)
             } else {
-                Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                Modifier.padding(horizontal = if (compact) 6.dp else 14.dp, vertical = 8.dp)
             },
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = if (expanded) Arrangement.Center else Arrangement.spacedBy(6.dp),
@@ -2156,7 +2161,8 @@ private fun LibraryChip(
             Text(
                 text = label,
                 modifier = Modifier.shimmer(loading),
-                style = MaterialTheme.typography.labelMedium,
+                style = if (compact) MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp)
+                else MaterialTheme.typography.labelMedium,
                 color = when {
                     error -> colorScheme.error
                     selected && glassSelection -> colorScheme.onSurface

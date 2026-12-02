@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
@@ -217,57 +218,73 @@ internal fun LibrarySavedControls(
 
     }
 
-    Column(
-        modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        // Keep the high-frequency controls in one quiet, scrollable row.
-        Row(
-            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            leadingChips(false)
-        }
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val primaryChipCount =
+            (if (sourceMode.isRemoteTrackingSource) 1 else 0) + 2
+        val available = minOf(maxWidth, CompactFilterRowMaxWidth)
+        val primaryControlsFit = layoutMode == LibraryLayoutMode.VERTICAL &&
+            CompactFilterMinChipWidth * primaryChipCount +
+                FilterChipSpacing * (primaryChipCount - 1) <= available
 
-        if (layoutMode == LibraryLayoutMode.VERTICAL || showClearFilters) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-            ) {
-                if (layoutMode == LibraryLayoutMode.VERTICAL) {
-                    TextButton(onClick = { advancedFiltersExpanded = !advancedFiltersExpanded }) {
-                        val moreLabel = if (activeAdvancedFilterCount > 0) {
-                            stringResource(Res.string.library_filter_more_active, activeAdvancedFilterCount)
-                        } else {
-                            stringResource(Res.string.library_filter_more)
-                        }
-                        Text(
-                            if (advancedFiltersExpanded) {
-                                stringResource(Res.string.library_filter_fewer)
-                            } else {
-                                moreLabel
-                            },
-                        )
-                    }
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (primaryControlsFit) {
+                LibraryFilterRow(
+                    modifier = Modifier.widthIn(max = CompactFilterRowMaxWidth),
+                    shrinkToFit = true,
+                ) {
+                    leadingChips(true)
                 }
-                Box(modifier = Modifier.weight(1f))
-                if (showClearFilters) {
-                    TextButton(onClick = onClearFilters) {
-                        Text(stringResource(Res.string.action_clear))
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(FilterChipSpacing),
+                ) {
+                    leadingChips(false)
+                }
+            }
+
+            if (layoutMode == LibraryLayoutMode.VERTICAL || showClearFilters) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                ) {
+                    if (layoutMode == LibraryLayoutMode.VERTICAL) {
+                        TextButton(onClick = { advancedFiltersExpanded = !advancedFiltersExpanded }) {
+                            val moreLabel = if (activeAdvancedFilterCount > 0) {
+                                stringResource(Res.string.library_filter_more_active, activeAdvancedFilterCount)
+                            } else {
+                                stringResource(Res.string.library_filter_more)
+                            }
+                            Text(
+                                if (advancedFiltersExpanded) {
+                                    stringResource(Res.string.library_filter_fewer)
+                                } else {
+                                    moreLabel
+                                },
+                            )
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f))
+                    if (showClearFilters) {
+                        TextButton(onClick = onClearFilters) {
+                            Text(stringResource(Res.string.action_clear))
+                        }
                     }
                 }
             }
-        }
 
-        if (layoutMode == LibraryLayoutMode.VERTICAL && advancedFiltersExpanded) {
-            LibraryFilterRow {
-                facetChips(true)
+            if (layoutMode == LibraryLayoutMode.VERTICAL && advancedFiltersExpanded) {
+                LibraryFilterRow {
+                    facetChips(true)
+                }
             }
         }
     }
 }
 
+private val CompactFilterRowMaxWidth = 960.dp
 private val CompactFilterMinChipWidth = 112.dp
+private val FilterChipSpacing = 8.dp
 
 @Composable
 private fun FacetSlot(fillWidth: Boolean, content: @Composable () -> Unit) {
