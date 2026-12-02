@@ -616,7 +616,7 @@ internal fun LiquidGlassLibraryPreview(
     val previewSelectableSurfaces = libraryStudioSelectableSurfaces(
         mode = viewMode,
         calendarVisible = showCalendarPreview,
-        cloudCardsVisible = visibleCloudPreviewItems.isNotEmpty(),
+        cloudCardsVisible = visibleCloudPreviewItems.isNotEmpty() && selectedCloudPreviewItem == null,
     )
     val selectPreviewSurface: (LiquidGlassSurface) -> Unit = { surface ->
         if (surface in previewSelectableSurfaces) onSelectSurface(surface)
@@ -645,7 +645,7 @@ internal fun LiquidGlassLibraryPreview(
             ),
             ActiveDownloadCard(
                 title = "Arrival",
-                poster = LibraryStudioArtwork.THE_MATRIX,
+                poster = LibraryStudioArtwork.ARRIVAL,
                 isShow = false,
                 contentId = "studio-preview-failed-movie",
                 status = DownloadStatus.Failed,
