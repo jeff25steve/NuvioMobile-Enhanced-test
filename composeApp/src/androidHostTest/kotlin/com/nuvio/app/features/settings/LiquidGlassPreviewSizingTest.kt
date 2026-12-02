@@ -1,5 +1,6 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceOverrides
@@ -37,7 +38,12 @@ class LiquidGlassPreviewSizingTest {
 
     @Test
     fun libraryStudioPreviewKeepsPreferredHeightWhenSheetSpaceIsNotMeasuredYet() {
-        assertEquals(440.dp, liquidGlassLibraryStudioPreviewHeight(360.dp, 0.dp))
+        assertEquals(440.dp, liquidGlassLibraryStudioPreviewHeight(360.dp, Dp.Infinity))
+    }
+
+    @Test
+    fun libraryStudioPreviewDoesNotGrowWhenTheMeasuredViewportHasNoRemainingHeight() {
+        assertEquals(0.dp, liquidGlassLibraryStudioPreviewHeight(360.dp, 0.dp))
     }
 
     @Test
