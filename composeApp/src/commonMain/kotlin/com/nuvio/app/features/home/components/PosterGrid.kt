@@ -46,10 +46,10 @@ internal fun rememberPosterGridColumnCount(availableWidth: Dp): Int =
 
 internal fun posterGridColumnCountForWidth(availableWidth: Dp): Int =
     when {
-        screenWidth >= 1400.dp -> 7
-        screenWidth >= 1200.dp -> 6
-        screenWidth >= 1000.dp -> 5
-        screenWidth >= 840.dp -> 4
+        availableWidth >= 1400.dp -> 7
+        availableWidth >= 1200.dp -> 6
+        availableWidth >= 1000.dp -> 5
+        availableWidth >= 840.dp -> 4
         else -> 3
     }
 
