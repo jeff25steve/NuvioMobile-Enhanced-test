@@ -71,6 +71,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -188,6 +190,7 @@ import com.nuvio.app.features.library.LibraryViewMode
 import com.nuvio.app.features.library.libraryCloudHeaderScrimColorStops
 import com.nuvio.app.features.library.libraryCloudPreviewViewportTopInset
 import com.nuvio.app.features.library.libraryCloudToolbarBackgroundColor
+import com.nuvio.app.features.library.libraryMeasuredHeight
 import com.nuvio.app.features.library.serverLibraryContent
 import com.nuvio.app.features.player.PlayerChapter
 import com.nuvio.app.features.player.PlayerControlsShell
@@ -635,11 +638,17 @@ internal fun LiquidGlassLibraryPreview(
         platformSupported = rendererAvailable,
     )
     val baseBackground = MaterialTheme.colorScheme.background
-    val headerHeight = when (viewMode) {
-        LibraryViewMode.Cloud -> 132.dp
-        LibraryViewMode.Saved -> if (savedAdvancedFiltersExpanded) 300.dp else 252.dp
-        LibraryViewMode.Downloaded, LibraryViewMode.Servers -> 104.dp
-    }
+    var measuredHeaderHeightPx by remember(viewMode) { mutableStateOf(0) }
+    val density = LocalDensity.current
+    val headerHeight = libraryMeasuredHeight(
+        measuredHeightPx = measuredHeaderHeightPx,
+        density = density.density,
+        fallback = when (viewMode) {
+            LibraryViewMode.Cloud -> 132.dp
+            LibraryViewMode.Saved -> if (savedAdvancedFiltersExpanded) 300.dp else 252.dp
+            LibraryViewMode.Downloaded, LibraryViewMode.Servers -> 104.dp
+        },
+    )
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         Box(
@@ -942,6 +951,11 @@ internal fun LiquidGlassLibraryPreview(
 
             Column(
                 modifier = Modifier
+                    .onSizeChanged { size ->
+                        if (measuredHeaderHeightPx != size.height) {
+                            measuredHeaderHeightPx = size.height
+                        }
+                    }
                     .fillMaxWidth()
                     .align(Alignment.TopCenter)
                     .padding(horizontal = 8.dp, vertical = 6.dp),

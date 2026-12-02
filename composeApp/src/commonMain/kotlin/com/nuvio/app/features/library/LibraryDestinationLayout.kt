@@ -32,6 +32,17 @@ internal fun librarySavedControlsInset(
     layoutMode: LibraryLayoutMode,
 ): Dp = if (advancedFiltersExpanded && layoutMode == LibraryLayoutMode.VERTICAL) 160.dp else 112.dp
 
+/** Use measured Compose chrome height when available, retaining a safe first-frame fallback. */
+internal fun libraryMeasuredHeight(
+    measuredHeightPx: Int,
+    density: Float,
+    fallback: Dp,
+): Dp = if (measuredHeightPx > 0 && density > 0f) {
+    (measuredHeightPx / density).dp
+} else {
+    fallback
+}
+
 /**
  * Keeps the same item at the same viewport position when the pinned controls grow or shrink.
  * Positive inset deltas move the lazy-list offset forward by the same amount.

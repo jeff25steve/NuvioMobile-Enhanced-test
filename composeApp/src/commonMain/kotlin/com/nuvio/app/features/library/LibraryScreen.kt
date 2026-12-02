@@ -102,6 +102,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.zIndex
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -515,6 +516,7 @@ fun LibraryScreen(
     var libraryGenre by rememberSaveable { mutableStateOf<String?>(null) }
     var libraryYear by rememberSaveable { mutableStateOf<String?>(null) }
     var savedAdvancedFiltersExpanded by rememberSaveable { mutableStateOf(false) }
+    var savedControlsMeasuredHeightPx by remember { mutableStateOf(0) }
     var libraryWatchedFilterName by rememberSaveable { mutableStateOf(LibraryWatchedFilter.ALL.name) }
     val libraryWatchedFilter = remember(libraryWatchedFilterName) {
         runCatching { LibraryWatchedFilter.valueOf(libraryWatchedFilterName) }.getOrDefault(LibraryWatchedFilter.ALL)
@@ -892,10 +894,15 @@ fun LibraryScreen(
             },
         )
     }
-    // Reserve the actual height of the pinned controls, including expanded Saved facets.
-    val savedControlsInset = librarySavedControlsInset(
-        advancedFiltersExpanded = savedAdvancedFiltersExpanded,
-        layoutMode = displaySettings.layoutMode,
+    // Use the real measured height after the first layout so larger text, translations and
+    // narrow widths cannot clip the pinned filters or leave an oversized blank inset.
+    val savedControlsInset = libraryMeasuredHeight(
+        measuredHeightPx = savedControlsMeasuredHeightPx,
+        density = density.density,
+        fallback = librarySavedControlsInset(
+            advancedFiltersExpanded = savedAdvancedFiltersExpanded,
+            layoutMode = displaySettings.layoutMode,
+        ),
     )
     val sourceSwitchNativeControlsEnabled = isNativeLiquidGlassControlsAvailable() &&
         isLiquidGlassSurfaceEffectivelyEnabled(
@@ -1421,7 +1428,6 @@ fun LibraryScreen(
                                 .align(Alignment.TopCenter)
                                 .fillMaxWidth()
                                 .padding(top = savedControlsTopInset)
-                                .height(savedControlsInset)
                                 .zIndex(2f),
                         ) {
                             // Keep the overlay hit target without painting a full-width black bar.
@@ -1443,19 +1449,30 @@ fun LibraryScreen(
                                 watchedFilter = libraryWatchedFilter,
                                 advancedFiltersExpanded = savedAdvancedFiltersExpanded,
                                 onAdvancedFiltersExpandedChange = { expanded ->
-                                    val nextInset = librarySavedControlsInset(expanded, displaySettings.layoutMode)
-                                    val insetDeltaPx = ((nextInset - savedControlsInset).value * density.density).roundToInt()
-                                    val savedListState = scrollStates.saved
-                                    val anchorIndex = savedListState.firstVisibleItemIndex
-                                    val anchorOffset = savedListState.firstVisibleItemScrollOffset
-                                    savedAdvancedFiltersExpanded = expanded
-                                    if (insetDeltaPx != 0) {
+                                    if (expanded != savedAdvancedFiltersExpanded) {
+                                        val savedListState = scrollStates.saved
+                                        val anchorIndex = savedListState.firstVisibleItemIndex
+                                        val anchorOffset = savedListState.firstVisibleItemScrollOffset
+                                        val previousInsetPx = with(density) { savedControlsInset.roundToPx() }
+                                        savedAdvancedFiltersExpanded = expanded
                                         coroutineScope.launch {
+                                            // Wait for the newly disclosed row to be measured, then
+                                            // compensate by its real height instead of a guessed 48dp.
                                             androidx.compose.runtime.withFrameNanos { }
-                                            savedListState.scrollToItem(
-                                                anchorIndex,
-                                                librarySavedControlsScrollOffset(anchorOffset, insetDeltaPx),
-                                            )
+                                            val nextInsetPx = if (savedControlsMeasuredHeightPx > 0) {
+                                                savedControlsMeasuredHeightPx
+                                            } else {
+                                                with(density) {
+                                                    librarySavedControlsInset(expanded, displaySettings.layoutMode).roundToPx()
+                                                }
+                                            }
+                                            val insetDeltaPx = nextInsetPx - previousInsetPx
+                                            if (insetDeltaPx != 0) {
+                                                savedListState.scrollToItem(
+                                                    anchorIndex,
+                                                    librarySavedControlsScrollOffset(anchorOffset, insetDeltaPx),
+                                                )
+                                            }
                                         }
                                     }
                                 },
@@ -1478,6 +1495,11 @@ fun LibraryScreen(
                                 typeGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
                                 sortGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
                                 modifier = Modifier
+                                    .onSizeChanged { size ->
+                                        if (savedControlsMeasuredHeightPx != size.height) {
+                                            savedControlsMeasuredHeightPx = size.height
+                                        }
+                                    }
                                     .padding(horizontal = 16.dp)
                                     .padding(top = 8.dp, bottom = 14.dp),
                             )

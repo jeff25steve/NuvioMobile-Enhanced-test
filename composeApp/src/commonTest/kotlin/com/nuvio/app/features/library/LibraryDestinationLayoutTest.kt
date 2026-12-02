@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import androidx.compose.ui.unit.dp
 
 class LibraryDestinationLayoutTest {
     @Test
@@ -24,6 +25,13 @@ class LibraryDestinationLayoutTest {
             LibrarySourceSwitchSlot.STANDARD_HEADER,
             librarySourceSwitchSlot(LibraryViewMode.Servers),
         )
+    }
+
+    @Test
+    fun measuredChromeUsesActualHeightAndFallsBackBeforeFirstLayout() {
+        assertEquals(120.dp, libraryMeasuredHeight(measuredHeightPx = 300, density = 2f, fallback = 80.dp))
+        assertEquals(80.dp, libraryMeasuredHeight(measuredHeightPx = 0, density = 2f, fallback = 80.dp))
+        assertEquals(80.dp, libraryMeasuredHeight(measuredHeightPx = 300, density = 0f, fallback = 80.dp))
     }
 
     @Test
