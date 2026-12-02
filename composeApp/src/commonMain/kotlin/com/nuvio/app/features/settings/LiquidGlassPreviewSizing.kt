@@ -91,3 +91,11 @@ internal fun libraryStudioSelectableSurfaces(
 internal fun libraryStudioPrimarySurface(mode: LibraryViewMode): LiquidGlassSurface =
     if (mode == LibraryViewMode.Cloud) LiquidGlassSurface.LIBRARY_CLOUD_FILTERS
     else LiquidGlassSurface.LIBRARY
+
+/** Keeps the settings editor on a real, visible target as preview panels and results change. */
+internal fun libraryStudioResolvedPreviewSurface(
+    mode: LibraryViewMode,
+    selectedSurface: LiquidGlassSurface,
+    selectableSurfaces: Set<LiquidGlassSurface>,
+): LiquidGlassSurface =
+    selectedSurface.takeIf { it in selectableSurfaces } ?: libraryStudioPrimarySurface(mode)
