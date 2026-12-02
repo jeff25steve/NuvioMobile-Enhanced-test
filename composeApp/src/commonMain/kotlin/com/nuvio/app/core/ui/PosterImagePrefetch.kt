@@ -11,6 +11,7 @@ import androidx.compose.ui.unit.DpSize
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
+import coil3.request.Disposable
 import coil3.request.ImageRequest
 import coil3.size.Scale
 import coil3.size.Size
@@ -75,6 +76,25 @@ internal data class PosterPrefetchTarget(
     val scale: PosterPrefetchScale = PosterPrefetchScale.CROP,
 )
 
+/** Return the bounded ahead window beyond the lazy row's own nearby cache window. */
+internal fun posterPrefetchRange(lastVisibleIndex: Int, itemCount: Int): IntRange? {
+    if (lastVisibleIndex < 0 || itemCount <= 0) return null
+    val first = lastVisibleIndex + 1 + ShelfImagePrefetchSkipCount
+    val last = min(itemCount - 1, lastVisibleIndex + ShelfImagePrefetchSkipCount + ShelfImagePrefetchAheadCount)
+    return if (first <= last) first..last else null
+}
+
+/** Cancel prefetched requests as soon as their items leave the current ahead window. */
+internal fun <T> disposePosterPrefetchRequestsOutsideWindow(
+    activeRequests: MutableMap<Int, T>,
+    requiredIndexes: Set<Int>,
+    dispose: (T) -> Unit,
+) {
+    activeRequests.keys
+        .filterNot { index -> index in requiredIndexes }
+        .forEach { index -> activeRequests.remove(index)?.let(dispose) }
+}
+
 @Composable
 internal fun PosterRowImagePrefetchEffect(
     state: LazyListState,
@@ -87,35 +107,39 @@ internal fun PosterRowImagePrefetchEffect(
 
     LaunchedEffect(state, platformContext, density, basePosterWidthDp, targets) {
         val imageLoader = SingletonImageLoader.get(platformContext)
-        val enqueued = HashSet<Int>()
-        snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
-            .filter { it >= 0 }
-            .distinctUntilChanged()
-            .collect { lastVisible ->
-                val items = targets
-                val from = lastVisible + 1 + ShelfImagePrefetchSkipCount
-                val to = min(items.lastIndex, lastVisible + ShelfImagePrefetchSkipCount + ShelfImagePrefetchAheadCount)
-                for (index in from..to) {
-                    if (!enqueued.add(index)) continue
-                    val target = items[index] ?: continue
-                    val (widthPx, heightPx) = target.sizeDp?.let { sizeDp ->
-                        with(density) { sizeDp.width.toPx() to sizeDp.height.toPx() }
-                    } ?: run {
-                        val width = with(density) { target.shape.cardWidth(basePosterWidthDp).toPx() }
-                        width to (width / target.shape.aspectRatio)
-                    }
-                    if (widthPx <= 0f || heightPx <= 0f) continue
-                    val model = posterImageModel(
-                        platformContext = platformContext,
-                        imageUrl = target.imageUrl,
-                        fallbackImageUrl = target.fallbackImageUrl,
+        val activeRequests = mutableMapOf<Int, Disposable>()
+        try {
+            snapshotFlow { state.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1 }
+                .filter { it >= 0 }
+                .distinctUntilChanged()
+                .collect { lastVisible ->
+                    val items = targets
+                    val requestedIndexes = posterPrefetchRange(lastVisible, items.size)?.toSet().orEmpty()
+                    disposePosterPrefetchRequestsOutsideWindow(
+                        activeRequests = activeRequests,
+                        requiredIndexes = requestedIndexes,
+                        dispose = { request -> request.dispose() },
                     )
-                    val builder = when (model) {
-                        is ImageRequest -> model.newBuilder()
-                        else -> ImageRequest.Builder(platformContext).data(model)
-                    }
-                    imageLoader.enqueue(
-                        builder
+                    requestedIndexes.forEach { index ->
+                        if (activeRequests.containsKey(index)) return@forEach
+                        val target = items.getOrNull(index) ?: return@forEach
+                        val (widthPx, heightPx) = target.sizeDp?.let { sizeDp ->
+                            with(density) { sizeDp.width.toPx() to sizeDp.height.toPx() }
+                        } ?: run {
+                            val width = with(density) { target.shape.cardWidth(basePosterWidthDp).toPx() }
+                            width to (width / target.shape.aspectRatio)
+                        }
+                        if (widthPx <= 0f || heightPx <= 0f) return@forEach
+                        val model = posterImageModel(
+                            platformContext = platformContext,
+                            imageUrl = target.imageUrl,
+                            fallbackImageUrl = target.fallbackImageUrl,
+                        )
+                        val builder = when (model) {
+                            is ImageRequest -> model.newBuilder()
+                            else -> ImageRequest.Builder(platformContext).data(model)
+                        }
+                        val request = builder
                             .size(Size(widthPx.roundToInt(), heightPx.roundToInt()))
                             .scale(
                                 when (target.scale) {
@@ -123,9 +147,13 @@ internal fun PosterRowImagePrefetchEffect(
                                     PosterPrefetchScale.FIT -> Scale.FIT
                                 },
                             )
-                            .build(),
-                    )
+                            .build()
+                        activeRequests[index] = imageLoader.enqueue(request)
+                    }
                 }
-            }
+        } finally {
+            activeRequests.values.forEach { request -> request.dispose() }
+            activeRequests.clear()
+        }
     }
 }
