@@ -31,6 +31,24 @@ class LibrarySavedContentTest {
     val compose = createComposeRule()
 
     @Test
+    fun librarySourceSwitchExposesTheSelectedDestinationToAccessibility() {
+        compose.setContent {
+            NuvioTheme {
+                LibrarySourceSwitch(
+                    selectedMode = LibraryViewMode.Saved,
+                    showServers = false,
+                    onModeSelected = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Saved")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        compose.onNodeWithText("Cloud")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, false))
+    }
+
+    @Test
     fun secondaryFiltersStayCollapsedUntilRequested() {
         val expanded = mutableStateOf(false)
         compose.setContent {
