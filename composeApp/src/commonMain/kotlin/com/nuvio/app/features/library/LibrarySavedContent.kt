@@ -19,7 +19,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.expanded
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
@@ -95,6 +97,11 @@ internal fun LibrarySavedControls(
     onClearFilters: () -> Unit = {},
 ) {
     val sortOptions = availableLibrarySortOptions(sourceMode)
+    val filtersStateDescription = stringResource(
+        if (advancedFiltersExpanded) Res.string.library_filter_expanded else Res.string.library_filter_collapsed,
+    )
+    val moreFiltersActionLabel = stringResource(Res.string.library_filter_more)
+    val fewerFiltersActionLabel = stringResource(Res.string.library_filter_fewer)
     val activeAdvancedFilterCount =
         (if (!verticalProjection.selectedGenre.isNullOrBlank()) 1 else 0) +
             (if (!verticalProjection.selectedYear.isNullOrBlank()) 1 else 0) +
@@ -250,7 +257,20 @@ internal fun LibrarySavedControls(
                     if (layoutMode == LibraryLayoutMode.VERTICAL) {
                         TextButton(
                             onClick = { onAdvancedFiltersExpandedChange(!advancedFiltersExpanded) },
-                            modifier = Modifier.semantics { expanded = advancedFiltersExpanded },
+                            modifier = Modifier.semantics {
+                                stateDescription = filtersStateDescription
+                                if (advancedFiltersExpanded) {
+                                    collapse(label = fewerFiltersActionLabel) {
+                                        onAdvancedFiltersExpandedChange(false)
+                                        true
+                                    }
+                                } else {
+                                    expand(label = moreFiltersActionLabel) {
+                                        onAdvancedFiltersExpandedChange(true)
+                                        true
+                                    }
+                                }
+                            },
                         ) {
                             val moreLabel = if (activeAdvancedFilterCount > 0) {
                                 stringResource(Res.string.library_filter_more_active, activeAdvancedFilterCount)
