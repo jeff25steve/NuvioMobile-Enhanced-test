@@ -81,6 +81,14 @@ internal fun LazyListScope.serverLibraryContent(
                         onPosterLongClick = onPosterLongClick,
                     )
                 }
+            } else if (section != null) {
+                item(key = libraryServerShelfKey(shelf.ref, "empty")) {
+                    HomeEmptyStateCard(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        title = stringResource(Res.string.library_server_library_empty_title, shelf.ref.title),
+                        message = stringResource(Res.string.library_server_library_empty_message),
+                    )
+                }
             } else if (shelf.failure != null) {
                 item(key = libraryServerShelfKey(shelf.ref, "error")) {
                     HomeEmptyStateCard(

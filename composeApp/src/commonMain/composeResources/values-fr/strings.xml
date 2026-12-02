@@ -2662,4 +2662,9 @@
     <string name="player_error_stream_blocked">La source du flux est bloquée ou restreinte. Essayez une autre source.</string>
     <string name="player_error_source_invalid_content">Erreur de source&#160;: la source du flux a renvoyé un contenu invalide ou illisible. Le lien a peut-être expiré, ou le serveur a renvoyé une page d’erreur au lieu de la vidéo.\n\nEssayez une autre source. [%1$s]</string>
     <string name="player_error_unsupported_format">Ce flux utilise un format que votre appareil ne prend peut-être pas en charge. Essayez une autre source. [%1$s]</string>
+    <string name="library_servers_empty_title">Aucune bibliothèque de serveur disponible</string>
+    <string name="library_servers_empty_message">Activez un serveur connecté et sélectionnez au moins une bibliothèque pour afficher ses titres ici.</string>
+    <string name="library_server_load_failed">Impossible de charger %1$s</string>
+    <string name="library_server_library_empty_title">%1$s est vide</string>
+    <string name="library_server_library_empty_message">Cette bibliothèque connectée ne contient aucun média pour le moment.</string>
 </resources>

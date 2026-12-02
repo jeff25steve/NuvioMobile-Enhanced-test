@@ -443,18 +443,25 @@ internal fun LiquidGlassLibraryPreview(
         runCatching { LibraryWatchedFilter.valueOf(savedWatchedFilterName) }.getOrDefault(LibraryWatchedFilter.ALL)
     }
 
-    LaunchedEffect(cloudRefreshGeneration) {
-        if (cloudRefreshGeneration > 0) {
-            cloudPreviewRefreshing = true
-            delay(420)
-            cloudPreviewRefreshing = false
-        }
-    }
     var cloudProvider by rememberSaveable { mutableStateOf<String?>(null) }
     var cloudTypeName by rememberSaveable { mutableStateOf<String?>(null) }
     var cloudQuery by rememberSaveable { mutableStateOf("") }
     var cloudRefreshGeneration by rememberSaveable { mutableStateOf(0) }
     var cloudPreviewRefreshing by rememberSaveable { mutableStateOf(false) }
+
+    // Local properties in a composable's function body are visible only after their declaration.
+    // Keep both refresh states above this effect; the keyed coroutine is cancelled on generation
+    // changes and when the preview leaves composition.
+    LaunchedEffect(cloudRefreshGeneration) {
+        if (cloudRefreshGeneration > 0) {
+            cloudPreviewRefreshing = true
+            try {
+                delay(420)
+            } finally {
+                cloudPreviewRefreshing = false
+            }
+        }
+    }
     var selectedCloudItemKey by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCloudFileName by rememberSaveable { mutableStateOf<String?>(null) }
     var showCalendarPreview by rememberSaveable(selectedSurface) {

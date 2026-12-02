@@ -3432,4 +3432,9 @@
     <string name="voice_search_error_recognizer_busy">Offline speech recognition is busy. Try again in a moment.</string>
     <string name="voice_search_error_interrupted">Voice search was interrupted. Press and hold Search to try again.</string>
     <string name="voice_search_error_unknown">Offline speech recognition is unavailable. No online fallback was used.</string>
+    <string name="library_servers_empty_title">No server libraries available</string>
+    <string name="library_servers_empty_message">Enable a connected server and select at least one library to show its titles here.</string>
+    <string name="library_server_load_failed">Couldn\'t load %1$s</string>
+    <string name="library_server_library_empty_title">%1$s is empty</string>
+    <string name="library_server_library_empty_message">This connected library has no media available right now.</string>
 </resources>
