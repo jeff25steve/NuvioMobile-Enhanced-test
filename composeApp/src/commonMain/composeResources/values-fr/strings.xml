@@ -2667,4 +2667,12 @@
     <string name="library_server_load_failed">Impossible de charger %1$s</string>
     <string name="library_server_library_empty_title">%1$s est vide</string>
     <string name="library_server_library_empty_message">Cette bibliothèque connectée ne contient aucun média pour le moment.</string>
+    <string name="library_filter_genre">Genre</string>
+    <string name="library_filter_watched">Visionnage</string>
+    <string name="library_filter_year">Année</string>
+    <string name="library_type_all">Tous</string>
+    <string name="library_watched_filter_all">Tous</string>
+    <string name="library_watched_filter_unwatched">Non vus</string>
+    <string name="library_watched_filter_watched">Vus</string>
+    <string name="downloads_section_downloaded">Téléchargés</string>
 </resources>
