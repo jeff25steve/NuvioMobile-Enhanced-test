@@ -86,7 +86,8 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.expanded
+import androidx.compose.ui.semantics.collapse
+import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.selected
@@ -234,6 +235,8 @@ import nuvio.composeapp.generated.resources.downloads_show_active_queued
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_download_location
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_active_queued_hidden
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_active_queued_visible
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_download_location_hidden
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_download_location_visible
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_download_location_note
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_server_failure
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_server_restore
@@ -1127,11 +1130,32 @@ internal fun LiquidGlassLibraryPreview(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        val downloadLocationLabel = stringResource(Res.string.settings_liquid_glass_preview_download_location)
+                        val downloadLocationStateDescription = stringResource(
+                            if (previewFolderLocationExpanded) {
+                                Res.string.settings_liquid_glass_preview_download_location_visible
+                            } else {
+                                Res.string.settings_liquid_glass_preview_download_location_hidden
+                            },
+                        )
                         IconButton(
                             onClick = { previewFolderLocationExpanded = !previewFolderLocationExpanded },
                             modifier = Modifier
                                 .size(40.dp)
-                                .semantics { expanded = previewFolderLocationExpanded },
+                                .semantics {
+                                    stateDescription = downloadLocationStateDescription
+                                    if (previewFolderLocationExpanded) {
+                                        collapse(label = downloadLocationLabel) {
+                                            previewFolderLocationExpanded = false
+                                            true
+                                        }
+                                    } else {
+                                        expand(label = downloadLocationLabel) {
+                                            previewFolderLocationExpanded = true
+                                            true
+                                        }
+                                    }
+                                },
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Download,
