@@ -2113,6 +2113,7 @@ internal fun CloudLibraryToolbar(
                 preview = previewGlass,
             )
             IconButton(
+                enabled = uiState.isEnabled && !uiState.isRefreshing,
                 onClick = {
                     onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS)
                     onRefresh()
@@ -2143,11 +2144,29 @@ internal fun CloudLibraryToolbar(
                         },
                     ),
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.Refresh,
-                    contentDescription = stringResource(Res.string.cloud_library_refresh),
-                    tint = liquidGlassIconTint(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS, MaterialTheme.colorScheme.onSurfaceVariant),
-                )
+                if (uiState.isRefreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .size(18.dp)
+                            .semantics {
+                                contentDescription = stringResource(Res.string.cloud_library_refresh)
+                            },
+                        strokeWidth = 2.dp,
+                        color = liquidGlassIconTint(
+                            LiquidGlassSurface.LIBRARY_CLOUD_FILTERS,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = stringResource(Res.string.cloud_library_refresh),
+                        tint = liquidGlassIconTint(
+                            LiquidGlassSurface.LIBRARY_CLOUD_FILTERS,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    )
+                }
             }
         }
     }
