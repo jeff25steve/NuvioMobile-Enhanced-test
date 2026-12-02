@@ -183,10 +183,8 @@ import com.nuvio.app.features.library.LibraryServerShelf
 import com.nuvio.app.features.library.LibrarySortOption
 import com.nuvio.app.features.library.LibrarySourceMode
 import com.nuvio.app.features.library.LibrarySourceSwitch
-import com.nuvio.app.features.library.LibraryVerticalProjection
-import com.nuvio.app.features.library.LibraryFilterOption
-import com.nuvio.app.features.library.LibrarySection
 import com.nuvio.app.features.library.LibraryWatchedFilter
+import com.nuvio.app.features.library.toMetaPreview
 import com.nuvio.app.features.library.libraryHasActiveSavedFilters
 import com.nuvio.app.features.library.LibraryViewMode
 import com.nuvio.app.features.library.libraryCloudHeaderScrimColorStops
@@ -449,13 +447,16 @@ internal fun LiquidGlassLibraryPreview(
 
     val previewSavedItems = remember {
         listOf(
-            MetaPreview("studio-saved-arrival", "movie", "Arrival", poster = LibraryStudioArtwork.ARRIVAL),
-            MetaPreview("studio-saved-dune", "movie", "Dune", poster = LibraryStudioArtwork.DUNE_PART_TWO),
-            MetaPreview("studio-saved-blade-runner", "movie", "Blade Runner 2049", poster = LibraryStudioArtwork.BLADE_RUNNER_2049),
-            MetaPreview("studio-saved-severance", "series", "Severance", poster = LibraryStudioArtwork.SEVERANCE),
-            MetaPreview("studio-saved-silo", "series", "Silo", poster = LibraryStudioArtwork.SILO),
-            MetaPreview("studio-saved-foundation", "series", "Foundation", poster = LibraryStudioArtwork.FOUNDATION),
+            MetaPreview("studio-saved-arrival", "movie", "Arrival", poster = LibraryStudioArtwork.ARRIVAL, releaseInfo = "2016", genres = listOf("Drama", "Science Fiction")),
+            MetaPreview("studio-saved-dune", "movie", "Dune", poster = LibraryStudioArtwork.DUNE_PART_TWO, releaseInfo = "2024", genres = listOf("Science Fiction", "Adventure")),
+            MetaPreview("studio-saved-blade-runner", "movie", "Blade Runner 2049", poster = LibraryStudioArtwork.BLADE_RUNNER_2049, releaseInfo = "2017", genres = listOf("Science Fiction", "Drama")),
+            MetaPreview("studio-saved-severance", "series", "Severance", poster = LibraryStudioArtwork.SEVERANCE, releaseInfo = "2022", genres = listOf("Drama", "Science Fiction")),
+            MetaPreview("studio-saved-silo", "series", "Silo", poster = LibraryStudioArtwork.SILO, releaseInfo = "2023", genres = listOf("Drama", "Science Fiction")),
+            MetaPreview("studio-saved-foundation", "series", "Foundation", poster = LibraryStudioArtwork.FOUNDATION, releaseInfo = "2021", genres = listOf("Drama", "Science Fiction")),
         )
+    }
+    val previewSavedWatchedIds = remember {
+        setOf("studio-saved-arrival", "studio-saved-severance")
     }
     val previewDownloadedSection = remember {
         HomeCatalogSection(
@@ -643,6 +644,27 @@ internal fun LiquidGlassLibraryPreview(
     val savedSortOption = remember(savedSort) {
         runCatching { LibrarySortOption.valueOf(savedSort) }
             .getOrDefault(LibrarySortOption.ADDED_DESC)
+    }
+    val previewSavedProjection = remember(
+        previewSavedItems,
+        savedSectionKey,
+        savedType,
+        savedGenre,
+        savedYear,
+        savedWatchedFilter,
+        savedWatchedIds,
+        savedSortOption,
+    ) {
+        buildLibraryStudioSavedProjection(
+            items = previewSavedItems,
+            selectedSectionKey = savedSectionKey,
+            selectedType = savedType,
+            sortOption = savedSortOption,
+            selectedGenre = savedGenre,
+            selectedYear = savedYear,
+            watchedFilter = savedWatchedFilter,
+            watchedIds = previewSavedWatchedIds,
+        )
     }
     val rendererAvailable = isLiquidGlassAvailable()
     val cloudCardsGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
@@ -860,13 +882,16 @@ internal fun LiquidGlassLibraryPreview(
                 }
             } else if (viewMode == LibraryViewMode.Saved) {
                 val savedGridColumns = rememberPosterGridColumnCount(maxWidth)
+                val visibleSavedPreviewItems = remember(previewSavedProjection.entries) {
+                    previewSavedProjection.entries.map { entry -> entry.item.toMetaPreview() }
+                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(top = headerHeight + 8.dp),
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     items(
-                        items = previewSavedItems.chunked(savedGridColumns),
+                        items = visibleSavedPreviewItems.chunked(savedGridColumns),
                         key = { row -> row.joinToString("|") { item -> item.id } },
                     ) { posterRow ->
                         PosterGridRow(
@@ -1053,33 +1078,6 @@ internal fun LiquidGlassLibraryPreview(
                             )
                         }
                     }
-                    val savedSections = remember {
-                        listOf(
-                            LibrarySection("watchlist", "Watchlist", emptyList()),
-                            LibrarySection("favorites", "Favorites", emptyList()),
-                        )
-                    }
-                    val projection = remember(savedType, savedSectionKey, savedGenre, savedYear) {
-                        LibraryVerticalProjection(
-                            availableSections = savedSections,
-                            selectedSectionKey = savedSectionKey,
-                            availableTypes = listOf("movie", "series"),
-                            selectedType = savedType,
-                            entries = emptyList(),
-                            typeCounts = mapOf("movie" to 4, "series" to 2),
-                            allTypesCount = 6,
-                            availableGenres = listOf(
-                                LibraryFilterOption("Drama", 2),
-                                LibraryFilterOption("Science Fiction", 2),
-                            ),
-                            selectedGenre = savedGenre,
-                            availableYears = listOf(
-                                LibraryFilterOption("2024", 2),
-                                LibraryFilterOption("2025", 3),
-                            ),
-                            selectedYear = savedYear,
-                        )
-                    }
                     val savedTypeGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
                         surface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
                         preview = true,
@@ -1097,7 +1095,7 @@ internal fun LiquidGlassLibraryPreview(
                         layoutMode = LibraryLayoutMode.VERTICAL,
                         sourceMode = LibrarySourceMode.TRAKT,
                         sortOption = savedSortOption,
-                        verticalProjection = projection,
+                        verticalProjection = previewSavedProjection,
                         watchedFilter = savedWatchedFilter,
                         advancedFiltersExpanded = savedAdvancedFiltersExpanded,
                         onAdvancedFiltersExpandedChange = { savedAdvancedFiltersExpanded = it },
@@ -1115,7 +1113,7 @@ internal fun LiquidGlassLibraryPreview(
                             watchedFilter = savedWatchedFilter,
                         ),
                         onClearFilters = {
-                            savedSectionKey = savedSections.firstOrNull()?.type.orEmpty()
+                            savedSectionKey = "watchlist"
                             savedType = null
                             savedGenre = null
                             savedYear = null
