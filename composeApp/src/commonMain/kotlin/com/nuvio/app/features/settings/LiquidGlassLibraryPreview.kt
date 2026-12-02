@@ -54,6 +54,8 @@ import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -1118,18 +1120,22 @@ internal fun LiquidGlassLibraryPreview(
                                 contentDescription = stringResource(Res.string.settings_liquid_glass_preview_download_location),
                             )
                         }
-                        IconButton(
-                            onClick = { previewActiveQueueVisible = !previewActiveQueueVisible },
+                        IconToggleButton(
+                            checked = previewActiveQueueVisible,
+                            onCheckedChange = { previewActiveQueueVisible = it },
                             modifier = Modifier
                                 .size(40.dp)
-                                .semantics {
-                                    selected = previewActiveQueueVisible
-                                    stateDescription = activeQueueStateDescription
-                                },
+                                .semantics { stateDescription = activeQueueStateDescription },
+                            colors = IconButtonDefaults.iconToggleButtonColors(
+                                containerColor = Color.Transparent,
+                                checkedContainerColor = Color.Transparent,
+                                checkedContentColor = MaterialTheme.nuvio.colors.textMuted,
+                            ),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Schedule,
                                 contentDescription = stringResource(Res.string.downloads_show_active_queued),
+                                tint = MaterialTheme.nuvio.colors.textMuted,
                             )
                         }
                     }
