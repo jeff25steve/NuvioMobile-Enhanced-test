@@ -19,6 +19,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.expanded
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
@@ -246,7 +248,10 @@ internal fun LibrarySavedControls(
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 ) {
                     if (layoutMode == LibraryLayoutMode.VERTICAL) {
-                        TextButton(onClick = { onAdvancedFiltersExpandedChange(!advancedFiltersExpanded) }) {
+                        TextButton(
+                            onClick = { onAdvancedFiltersExpandedChange(!advancedFiltersExpanded) },
+                            modifier = Modifier.semantics { expanded = advancedFiltersExpanded },
+                        ) {
                             val moreLabel = if (activeAdvancedFilterCount > 0) {
                                 stringResource(Res.string.library_filter_more_active, activeAdvancedFilterCount)
                             } else {
