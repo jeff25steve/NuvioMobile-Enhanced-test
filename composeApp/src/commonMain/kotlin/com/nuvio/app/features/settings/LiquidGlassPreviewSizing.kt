@@ -12,8 +12,8 @@ internal const val LIQUID_GLASS_STREAM_SELECTION_PREVIEW_HEIGHT_DP = 152f
 
 /**
  * Preferred height for the Library Studio's inner viewport. The caller supplies the space
- * remaining in the sheet after its sticky editor header and footer; the preview must never
- * force that LazyColumn item beyond its measured viewport.
+ * remaining below the compact sticky title row and its inter-item gap; the preview must never
+ * force its LazyColumn item beyond the measured sheet viewport.
  */
 internal const val LIQUID_GLASS_LIBRARY_STUDIO_MIN_PREVIEW_HEIGHT_DP = 224f
 
