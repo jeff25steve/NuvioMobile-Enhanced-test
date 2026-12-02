@@ -24,6 +24,23 @@ class LiquidGlassPreviewSizingTest {
     }
 
     @Test
+    fun libraryStudioPreviewShrinksToShortLandscapeAndSplitWindowSpace() {
+        assertEquals(320.dp, liquidGlassLibraryStudioPreviewHeight(360.dp, 320.dp))
+        assertEquals(280.dp, liquidGlassLibraryStudioPreviewHeight(800.dp, 280.dp))
+    }
+
+    @Test
+    fun libraryStudioPreviewUsesAllSmallAvailableSpaceWithoutOverflowing() {
+        assertEquals(180.dp, liquidGlassLibraryStudioPreviewHeight(360.dp, 180.dp))
+        assertEquals(224.dp, liquidGlassLibraryStudioPreviewHeight(360.dp, 224.dp))
+    }
+
+    @Test
+    fun libraryStudioPreviewKeepsPreferredHeightWhenSheetSpaceIsNotMeasuredYet() {
+        assertEquals(440.dp, liquidGlassLibraryStudioPreviewHeight(360.dp, 0.dp))
+    }
+
+    @Test
     fun playerPreviewHeightPreservesLandscapeSixteenByNineRatio() {
         assertEquals(180.dp, liquidGlassPlayerPreviewHeight(320.dp))
         assertEquals(202.5.dp, liquidGlassPlayerPreviewHeight(360.dp))
