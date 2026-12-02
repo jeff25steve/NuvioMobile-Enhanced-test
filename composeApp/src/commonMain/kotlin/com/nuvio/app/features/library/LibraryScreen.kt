@@ -888,8 +888,8 @@ fun LibraryScreen(
             },
         )
     }
-    // The pinned control area now has a primary row plus a separate filter-disclosure row.
-    val savedControlsInset = 96.dp
+    // Reserve room for the primary filters and the separate facet-disclosure row.
+    val savedControlsInset = 112.dp
     val sourceSwitchNativeControlsEnabled = isNativeLiquidGlassControlsAvailable() &&
         isLiquidGlassSurfaceEffectivelyEnabled(
             surface = LiquidGlassSurface.LIBRARY,
@@ -1956,7 +1956,7 @@ internal fun LibrarySourceSwitch(
                         label = sourceLabels[3],
                         selected = selectedMode == LibraryViewMode.Servers,
                         glassSelection = sourceSwitchGlassEnabled,
-                    compact = true,
+                        compact = true,
                         modifier = Modifier.weight(1f),
                         onClick = {
                             onModeSelected(LibraryViewMode.Servers)
