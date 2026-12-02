@@ -718,6 +718,8 @@
     <string name="library_downloaded_summary_location">This device</string>
     <string name="settings_liquid_glass_preview_download_location">Preview download location</string>
     <string name="settings_liquid_glass_preview_download_location_note">The folder picker is disabled in this Studio preview.</string>
+    <string name="settings_liquid_glass_preview_download_location_visible">Download location details are visible</string>
+    <string name="settings_liquid_glass_preview_download_location_hidden">Download location details are hidden</string>
     <string name="settings_liquid_glass_preview_server_failure">Simulate an unavailable server</string>
     <string name="settings_liquid_glass_preview_server_restore">Restore server shelves</string>
     <string name="episodes_cd_watched">Watched</string>
@@ -2350,6 +2352,8 @@
     <string name="library_filter_more">More filters</string>
     <string name="library_filter_more_active">More filters (%1$d)</string>
     <string name="library_filter_fewer">Fewer filters</string>
+    <string name="library_filter_expanded">Expanded</string>
+    <string name="library_filter_collapsed">Collapsed</string>
     <string name="library_filter_year">Year</string>
     <string name="library_type_all">All</string>
     <string name="library_watched_filter_all">All</string>
