@@ -10,9 +10,25 @@ internal const val LIQUID_GLASS_PLAYER_PREVIEW_DESIGN_WIDTH_DP = 800f
 /** Enough vertical room for the stream search field and resume banner together. */
 internal const val LIQUID_GLASS_STREAM_SELECTION_PREVIEW_HEIGHT_DP = 152f
 
-/** Gives the Library Studio enough room to show its real destination controls and content. */
-internal fun liquidGlassLibraryStudioPreviewHeight(width: Dp): Dp =
-    if (width >= 600.dp) 520.dp else 440.dp
+/**
+ * Preferred height for the Library Studio's inner viewport. The caller supplies the space
+ * remaining in the sheet after its sticky editor header and footer; the preview must never
+ * force that LazyColumn item beyond its measured viewport.
+ */
+internal const val LIQUID_GLASS_LIBRARY_STUDIO_MIN_PREVIEW_HEIGHT_DP = 224f
+
+internal fun liquidGlassLibraryStudioPreviewHeight(
+    width: Dp,
+    availableHeight: Dp = Dp.Infinity,
+): Dp {
+    val preferredHeight = if (width >= 600.dp) 520.dp else 440.dp
+    val finiteAvailableHeight = availableHeight
+        .takeIf { it.value.isFinite() && it > 0.dp }
+        ?: preferredHeight
+
+    return minOf(preferredHeight, finiteAvailableHeight)
+        .coerceAtLeast(minOf(LIQUID_GLASS_LIBRARY_STUDIO_MIN_PREVIEW_HEIGHT_DP.dp, finiteAvailableHeight))
+}
 
 /** Keeps the miniature player in the same 16:9 landscape proportion as the real player. */
 internal fun liquidGlassPlayerPreviewHeight(width: Dp): Dp =
