@@ -619,7 +619,8 @@ internal fun LiquidGlassLibraryPreview(
         mode = viewMode,
         calendarVisible = showCalendarPreview,
         cloudToolbarVisible = selectedCloudPreviewItem == null,
-        cloudCardsVisible = visibleCloudPreviewItems.isNotEmpty() && selectedCloudPreviewItem == null,
+        // The file picker reuses the Cloud Cards surface even when the results grid is replaced.
+        cloudCardsVisible = visibleCloudPreviewItems.isNotEmpty(),
     )
     val selectPreviewSurface: (LiquidGlassSurface) -> Unit = { surface ->
         if (surface in previewSelectableSurfaces) onSelectSurface(surface)
