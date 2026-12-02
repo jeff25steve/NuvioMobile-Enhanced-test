@@ -123,6 +123,48 @@ class LiquidGlassPreviewSizingTest {
     }
 
     @Test
+    fun hiddenCalendarSelectionFallsBackToTheSavedLibrarySurface() {
+        val visible = libraryStudioSelectableSurfaces(
+            mode = LibraryViewMode.Saved,
+            calendarVisible = false,
+        )
+        assertEquals(
+            LiquidGlassSurface.LIBRARY,
+            libraryStudioResolvedPreviewSurface(
+                mode = LibraryViewMode.Saved,
+                selectedSurface = LiquidGlassSurface.LIBRARY_CALENDAR,
+                selectableSurfaces = visible,
+            ),
+        )
+    }
+
+    @Test
+    fun hiddenCloudToolbarSelectionFallsBackButVisibleFilePickerGlassIsPreserved() {
+        val filePickerSurfaces = libraryStudioSelectableSurfaces(
+            mode = LibraryViewMode.Cloud,
+            calendarVisible = false,
+            cloudToolbarVisible = false,
+            cloudCardsVisible = true,
+        )
+        assertEquals(
+            LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
+            libraryStudioResolvedPreviewSurface(
+                mode = LibraryViewMode.Cloud,
+                selectedSurface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
+                selectableSurfaces = filePickerSurfaces,
+            ),
+        )
+        assertEquals(
+            LiquidGlassSurface.LIBRARY_CLOUD_FILTERS,
+            libraryStudioResolvedPreviewSurface(
+                mode = LibraryViewMode.Cloud,
+                selectedSurface = LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
+                selectableSurfaces = filePickerSurfaces,
+            ),
+        )
+    }
+
+    @Test
     fun detailActionPreviewTargetsMatchTheConfiguredProductionActionLayout() {
         val detailsOnly = setOf(LiquidGlassSurface.DETAILS)
         val detailsAndDownload = setOf(
