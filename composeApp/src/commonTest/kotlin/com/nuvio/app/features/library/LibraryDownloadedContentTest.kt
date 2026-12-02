@@ -93,4 +93,43 @@ class LibraryDownloadedContentTest {
         sourceUrl = "https://example.invalid/$id", fileName = "$id.mp4", status = status,
         createdAtEpochMs = 1L, updatedAtEpochMs = 2L,
     )
+
+    @Test
+    fun activeDownloadCustomPosterRetainsTheOriginalAsItsErrorFallback() {
+        val download = ActiveDownloadCard(
+            title = "Fight Club",
+            poster = "https://images.example/original.jpg",
+            isShow = false,
+            contentId = "tt0137523",
+            status = DownloadStatus.Downloading,
+            progressFraction = 0.4f,
+            segmentProgresses = listOf(0.4f),
+        )
+
+        val artwork = activeDownloadPosterImageUrls(
+            item = download,
+            pattern = "https://images.example/custom/{imdb_id}.jpg",
+        )
+
+        assertEquals("https://images.example/custom/tt0137523.jpg", artwork.primaryUrl)
+        assertEquals("https://images.example/original.jpg", artwork.fallbackUrl)
+    }
+
+    @Test
+    fun activeDownloadWithoutAResolvedCustomPosterUsesOriginalArtworkDirectly() {
+        val download = ActiveDownloadCard(
+            title = "Arrival",
+            poster = "https://images.example/arrival.jpg",
+            isShow = false,
+            contentId = "tt2543164",
+            status = DownloadStatus.Queued,
+            progressFraction = 0f,
+            segmentProgresses = listOf(0f),
+        )
+
+        val artwork = activeDownloadPosterImageUrls(download, pattern = "")
+
+        assertEquals("https://images.example/arrival.jpg", artwork.primaryUrl)
+        assertEquals(null, artwork.fallbackUrl)
+    }
 }
