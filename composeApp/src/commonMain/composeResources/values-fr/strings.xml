@@ -645,6 +645,8 @@
     <string name="settings_liquid_glass_preview_active_queued_hidden">Les téléchargements actifs et en attente sont masqués</string>
     <string name="settings_liquid_glass_preview_download_location">Aperçu de l’emplacement des téléchargements</string>
     <string name="settings_liquid_glass_preview_download_location_note">Le sélecteur de dossier est désactivé dans cet aperçu du Studio.</string>
+    <string name="settings_liquid_glass_preview_download_location_visible">Les détails de l’emplacement de téléchargement sont visibles</string>
+    <string name="settings_liquid_glass_preview_download_location_hidden">Les détails de l’emplacement de téléchargement sont masqués</string>
     <string name="settings_liquid_glass_preview_server_failure">Simuler un serveur indisponible</string>
     <string name="settings_liquid_glass_preview_server_restore">Restaurer les étagères des serveurs</string>
     <string name="downloads_section_movies">Films</string>
@@ -1980,6 +1982,8 @@
     <string name="library_filter_more">Plus de filtres</string>
     <string name="library_filter_more_active">Plus de filtres (%1$d)</string>
     <string name="library_filter_fewer">Moins de filtres</string>
+    <string name="library_filter_expanded">Filtres développés</string>
+    <string name="library_filter_collapsed">Filtres réduits</string>
     <string name="library_layout_show_horizontal">Afficher les rangées horizontales</string>
     <string name="library_layout_show_vertical">Afficher la grille verticale</string>
     <string name="library_load_failed">Impossible de charger la bibliothèque</string>
