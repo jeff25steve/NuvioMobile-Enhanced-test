@@ -23,7 +23,7 @@ internal fun liquidGlassLibraryStudioPreviewHeight(
 ): Dp {
     val preferredHeight = if (width >= 600.dp) 520.dp else 440.dp
     val finiteAvailableHeight = availableHeight
-        .takeIf { it.value.isFinite() && it > 0.dp }
+        .takeIf { it.value.isFinite() && it >= 0.dp }
         ?: preferredHeight
 
     return minOf(preferredHeight, finiteAvailableHeight)
