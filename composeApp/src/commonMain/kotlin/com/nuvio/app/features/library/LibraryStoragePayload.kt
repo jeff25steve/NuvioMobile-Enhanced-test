@@ -91,10 +91,15 @@ internal object LibraryStoragePayloadCodec {
         encodeDefaults = true
     }
 
+    /**
+     * Decode persisted state without converting corruption into a valid empty Library.
+     *
+     * Callers must let serialization failures abort profile loading. Returning an empty payload
+     * here makes a damaged preference indistinguishable from a user with no saved items; the next
+     * successful mutation can then overwrite the only recoverable copy of the original data.
+     */
     fun decode(payload: String): StoredLibraryPayload =
-        runCatching {
-            json.decodeFromString<StoredLibraryPayload>(payload)
-        }.getOrDefault(StoredLibraryPayload())
+        json.decodeFromString<StoredLibraryPayload>(payload)
 
     /**
      * Read the small persisted revision without materializing LibraryItem objects.
