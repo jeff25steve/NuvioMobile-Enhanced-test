@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.nuvio.app.core.ui.NuvioTheme
@@ -130,6 +131,55 @@ class LibraryServerContentHostTest {
         compose.onNodeWithText("Retry").performClick()
         compose.runOnIdle { assertEquals(failedRef, retriedRef) }
         compose.onNodeWithText("Living room · Movies is empty").assertExists()
+    }
+
+
+    @Test
+    fun retryingShelfShowsLoadingInsteadOfAnotherRetryAction() {
+        val healthyRef = serverLibraryRef(
+            connectionId = "living-room",
+            connectionName = "Living room",
+            libraryId = "movies",
+            libraryName = "Movies",
+            kind = ServerMediaKind.MOVIE,
+        )
+        val retryingRef = serverLibraryRef(
+            connectionId = "bedroom",
+            connectionName = "Bedroom",
+            libraryId = "shows",
+            libraryName = "TV Shows",
+            kind = ServerMediaKind.SERIES,
+        )
+        val healthyShelf = LibraryServerShelf(
+            ref = healthyRef,
+            section = HomeCatalogSection(
+                key = "healthy-movies",
+                title = healthyRef.title,
+                subtitle = "Jellyfin",
+                addonName = "Jellyfin",
+                target = healthyRef.target,
+                items = emptyList(),
+            ),
+        )
+
+        compose.setContent {
+            NuvioTheme {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    serverLibraryContent(
+                        shelves = listOf(healthyShelf, LibraryServerShelf(ref = retryingRef, isLoading = true)),
+                        watchedKeys = emptySet(),
+                        fullyWatchedSeriesKeys = emptySet(),
+                        onCatalogClick = null,
+                        onPosterClick = null,
+                        onPosterLongClick = null,
+                        onRetry = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Living room · Movies is empty").assertExists()
+        compose.onNodeWithText("Retry").assertDoesNotExist()
     }
 
     private fun serverLibraryRef(
