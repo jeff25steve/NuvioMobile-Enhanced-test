@@ -107,7 +107,7 @@ class LibraryCloudContentTest {
             NuvioTheme {
                 LazyColumn(Modifier.fillMaxSize()) {
                     cloudLibraryFilePickerContent(
-                        item = CloudLibraryItem(
+                        cloudItem = CloudLibraryItem(
                             providerId = "torbox",
                             providerName = "Torbox",
                             id = "large-archive",
