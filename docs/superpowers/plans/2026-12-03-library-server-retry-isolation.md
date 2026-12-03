@@ -146,3 +146,32 @@ This would centralise request state, but it changes data-layer ownership, cancel
 - [ ] Runtime verification, host/common tests, accessibility and device layout checks — pending owner authorization.
 
 Final review: self-review (no subagent tool).
+
+
+## Final static review — 3 December 2026
+
+**Reviewed implementation range:** `9fa1f75373a832bd88f14122c2a1b1385c3ae4b4` → `77426d35d02f4e661378fd76e6a5c09a5980f929`
+
+**Changed scope:** `LibraryServerContent.kt`, `LibraryScreen.kt`, `LibraryServerContentTest.kt`, `LibraryServerContentHostTest.kt`, `FakeServerProvider.kt`, this plan, and a five-line update to the prior Library Studio plan.
+
+### Static checks performed
+
+- Confirmed the old global `serverShelvesRequest` counter is removed.
+- Confirmed the Library screen has one `serverLibraryContent` call site and the callback carries the exact `ServerLibraryRef`.
+- Confirmed initial load still fetches every selected library concurrently through the extracted `loadServerShelf` helper.
+- Confirmed per-shelf retry calls `loadServerShelf(retryRef)`, does not call `loadServerShelves()`, and merges only by connection ID + library ID.
+- Confirmed loading state is applied only to the matching shelf; successful sibling shelves and their order remain unchanged.
+- Confirmed one stable lazy key is used for the same shelf in loading, populated, empty and failed states.
+- Confirmed request jobs are registered before starting, duplicate same-shelf requests are guarded, different shelf keys are independent, and only the finishing job can remove its own map entry.
+- Confirmed disposal cancels and clears per-shelf jobs when the destination or server configuration revision changes. Results are applied only for the revision captured at request start.
+- Confirmed ordinary failures use the existing server failure mapper and cancellation is rethrown.
+- Re-read the updated common test, fake provider request history and host tests. Confirmed no ServerRepository/provider API, credential, playback or persistence contract changed.
+
+### Assessment and remaining verification
+
+- The source structure matches the plan and the inspected ServerCatalog single-library API; no critical static issue was found in the reviewed paths.
+- Regression sources cover targeted request identity, sibling preservation, shelf order, loading-state projection, targeted Retry callback and loading-state presentation.
+- **No tests were run.** There is no claim of compilation or runtime success. Gradle host/common tests, Android/iOS builds, accessibility checks and device behavior remain pending owner authorization.
+- Review was self-performed; no independent reviewer/subagent result is claimed.
+
+**Assessment:** source implementation committed on the existing work branch; not build-verified and not merged.
