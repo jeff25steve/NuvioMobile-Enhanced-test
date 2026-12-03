@@ -260,7 +260,7 @@ class LibrarySavedContentTest {
             }
         }
 
-        compose.onNodeWithText("Clear").assertExists().performClick()
+        compose.onNodeWithText("Clear filters").assertExists().performClick()
         compose.runOnIdle { assertTrue(cleared) }
     }
 

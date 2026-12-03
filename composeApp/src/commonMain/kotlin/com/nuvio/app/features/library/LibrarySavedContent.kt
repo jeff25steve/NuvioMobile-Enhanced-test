@@ -50,7 +50,6 @@ import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.PosterGridRow
 import com.nuvio.app.features.home.components.PosterGridSkeletonRow
 import nuvio.composeapp.generated.resources.Res
-import nuvio.composeapp.generated.resources.action_clear
 import nuvio.composeapp.generated.resources.library_filter_all_types
 import nuvio.composeapp.generated.resources.library_filter_genre
 import nuvio.composeapp.generated.resources.library_filter_list
@@ -65,6 +64,7 @@ import nuvio.composeapp.generated.resources.library_filter_watched
 import nuvio.composeapp.generated.resources.library_filter_year
 import nuvio.composeapp.generated.resources.library_search_saved
 import nuvio.composeapp.generated.resources.library_search_saved_clear
+import nuvio.composeapp.generated.resources.library_saved_clear_filters
 import nuvio.composeapp.generated.resources.library_type_all
 import nuvio.composeapp.generated.resources.library_watched_filter_all
 import nuvio.composeapp.generated.resources.library_watched_filter_unwatched
@@ -349,7 +349,7 @@ internal fun LibrarySavedControls(
                     Box(modifier = Modifier.weight(1f))
                     if (showClearFilters) {
                         TextButton(onClick = onClearFilters) {
-                            Text(stringResource(Res.string.action_clear))
+                            Text(stringResource(Res.string.library_saved_clear_filters))
                         }
                     }
                 }
