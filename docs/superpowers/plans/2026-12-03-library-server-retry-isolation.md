@@ -175,3 +175,18 @@ Final review: self-review (no subagent tool).
 - Review was self-performed; no independent reviewer/subagent result is claimed.
 
 **Assessment:** source implementation committed on the existing work branch; not build-verified and not merged.
+
+
+### Additional retry-state clarity
+
+- Extended `HomeSkeletonRow` additively with an optional `title` parameter; when supplied, it replaces the generic title shimmer with real text while retaining the existing poster shimmer row. All existing callers retain their old appearance through the default `null`.
+- The Server retry loading row now supplies `shelf.ref.title` and explicit Library horizontal padding, so the user can still identify the exact server/library during the retry.
+- Extended the host regression source to assert the target title remains visible, the healthy neighboring shelf remains visible, and the Retry action is absent while that shelf is loading.
+
+### Final static review update
+
+**Reviewed implementation range after loading-title improvement:** `9fa1f75373a832bd88f14122c2a1b1385c3ae4b4` → `9ed432df9de68e42913335774e27ee6a90d9a9e9`
+
+- Rechecked that the optional `HomeSkeletonRow(title = null)` default preserves all existing callers; only the targeted Server retry passes a real title.
+- Rechecked the final host regression source includes the retrying shelf's visible title assertion.
+- Review remains source-only: no compile, test or device execution.
