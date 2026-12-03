@@ -36,4 +36,17 @@ class PosterGridColumnCountTest {
         assertEquals(5, posterGridColumnCountForWidth(1000.dp, fontScale = 1.3f))
         assertEquals(5, posterGridColumnCountForWidth(1400.dp, fontScale = 1.6f))
     }
+
+    @Test
+    fun posterRatingBadgeOnlyAcceptsValidImdbScores() {
+        assertEquals("8.4", posterGridRatingLabel(" 8.4 "))
+        assertEquals("10", posterGridRatingLabel("10"))
+        assertEquals("0", posterGridRatingLabel("0"))
+        assertEquals(null, posterGridRatingLabel(null))
+        assertEquals(null, posterGridRatingLabel(""))
+        assertEquals(null, posterGridRatingLabel("N/A"))
+        assertEquals(null, posterGridRatingLabel("8.4/10"))
+        assertEquals(null, posterGridRatingLabel("-1"))
+        assertEquals(null, posterGridRatingLabel("10.1"))
+    }
 }

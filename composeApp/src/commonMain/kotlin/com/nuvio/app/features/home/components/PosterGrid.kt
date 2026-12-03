@@ -11,8 +11,11 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -80,6 +83,17 @@ internal fun posterGridColumnCountForWidth(
     val denseColumns = readableColumns + 1
     val denseCellWidth = availableWidth / denseColumns
     return if (denseCellWidth >= 112.dp) denseColumns else readableColumns
+}
+
+/**
+ * IMDb ratings are optional metadata. Ignore unavailable or malformed values rather than
+ * rendering misleading badges (for example "N/A", negative values or values above 10).
+ */
+internal fun posterGridRatingLabel(rawRating: String?): String? {
+    val rating = rawRating?.trim()?.takeIf(String::isNotEmpty) ?: return null
+    val numericRating = rating.toDoubleOrNull() ?: return null
+    if (!numericRating.isFinite() || numericRating !in 0.0..10.0) return null
+    return rating
 }
 
 @Composable
@@ -224,14 +238,38 @@ private fun PosterGridTile(
                 overflow = TextOverflow.Ellipsis,
             )
             val detail = item.releaseInfo?.let { formatReleaseDateForDisplay(it) }
-            if (detail != null) {
-                Text(
-                    text = detail,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+            val ratingLabel = posterGridRatingLabel(item.imdbRating)
+            if (detail != null || ratingLabel != null) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    if (detail != null) {
+                        Text(
+                            text = detail,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                    }
+                    if (ratingLabel != null) {
+                        Surface(
+                            shape = CircleShape,
+                            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        ) {
+                            Text(
+                                text = "IMDb $ratingLabel",
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                            )
+                        }
+                    }
+                }
             } else {
                 Spacer(modifier = Modifier.height(8.dp))
             }
