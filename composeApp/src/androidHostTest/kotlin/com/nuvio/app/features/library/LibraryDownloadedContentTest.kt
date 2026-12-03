@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -14,6 +15,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.features.downloads.DownloadStatus
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -43,6 +45,34 @@ class LibraryDownloadedContentTest {
         compose.onNodeWithText("Offline library").assertExists()
         compose.onNodeWithText("3 ready offline · 2 with unfinished downloads").assertExists()
         compose.onNodeWithText("This device").assertExists()
+    }
+
+    @Test
+    fun summaryReflectsAConfiguredCustomDownloadFolder() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.fillMaxWidth()) {
+                    LibraryDownloadedSummary(
+                        completedTitleCount = 3,
+                        unfinishedTitleCount = 2,
+                        customLocationSelected = true,
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Custom folder").assertExists()
+        compose.onNodeWithText("This device").assertDoesNotExist()
+    }
+
+    @Test
+    fun storageUsageCountsCompletedBytesAndPartialTransferBytes() {
+        val completed = movieDownload("done", "movie-done", DownloadStatus.Completed)
+            .copy(downloadedBytes = 700L, totalBytes = 1_200L)
+        val partial = movieDownload("partial", "movie-partial", DownloadStatus.Downloading)
+            .copy(downloadedBytes = 450L, totalBytes = 2_000L)
+
+        assertEquals(1_650L, downloadedLibraryStorageBytes(listOf(completed, partial)))
     }
 
     @Test
