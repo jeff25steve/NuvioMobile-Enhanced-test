@@ -45,6 +45,39 @@ class LibraryDownloadedContentTest {
     }
 
     @Test
+    fun failedActiveDownloadExposesAnAccessibleRetryAction() {
+        var retried = false
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.fillMaxWidth()) {
+                    ActiveDownloadPosterCard(
+                        item = ActiveDownloadCard(
+                            title = "Dune",
+                            poster = null,
+                            isShow = false,
+                            contentId = "tt15239678",
+                            status = com.nuvio.app.features.downloads.DownloadStatus.Failed,
+                            progressFraction = 0f,
+                            segmentProgresses = listOf(0f),
+                        ),
+                        posterPattern = "",
+                        onClick = {},
+                        onTogglePause = null,
+                        onRetry = { retried = true },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithContentDescription("Retry")
+            .assertHasClickAction()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        compose.runOnIdle { assertTrue(retried) }
+    }
+
+    @Test
     fun activeDownloadPauseActionHasAnAccessibleTouchTargetAndWorks() {
         var paused = false
         compose.setContent {
