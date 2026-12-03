@@ -1750,7 +1750,7 @@ private fun LazyListScope.cloudLibraryContent(
 
             if (selectedItem != null) {
                 cloudLibraryFilePickerContent(
-                    item = selectedItem,
+                    cloudItem = selectedItem,
                     keyPrefix = "cloud-library-picker-${selectedItem.stableKey}",
                     onBack = onBackToItems,
                     onFileSelected = { file -> onFileSelected(selectedItem, file) },
