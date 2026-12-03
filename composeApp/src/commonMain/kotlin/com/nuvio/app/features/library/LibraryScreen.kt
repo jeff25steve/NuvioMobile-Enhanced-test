@@ -1287,7 +1287,10 @@ fun LibraryScreen(
                 }
             },
             content = { chromeTopInset, viewportWidth ->
-                val gridColumns = rememberPosterGridColumnCount(viewportWidth)
+                val gridColumns = rememberPosterGridColumnCount(
+                    availableWidth = viewportWidth.coerceAtMost(LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH),
+                    fontScale = density.fontScale,
+                )
                 NuvioScreen(
                     modifier = Modifier
                         .fillMaxSize()

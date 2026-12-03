@@ -18,6 +18,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
@@ -25,6 +26,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.i18n.localizedMediaTypeLabel
 import com.nuvio.app.core.poster.withCustomPosterUrl
@@ -60,6 +62,8 @@ import nuvio.composeapp.generated.resources.library_sort_provider_order
 import nuvio.composeapp.generated.resources.library_sort_released_asc
 import nuvio.composeapp.generated.resources.library_sort_released_desc
 import org.jetbrains.compose.resources.stringResource
+
+internal val LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH = 1440.dp
 
 internal fun libraryHasActiveSavedFilters(
     selectedSectionKey: String?,
@@ -255,12 +259,15 @@ internal fun LibrarySavedControls(
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val fontScale = LocalDensity.current.fontScale
+        val scaledMinimumChipWidth = CompactFilterMinChipWidth * fontScale.coerceIn(1f, 1.6f)
+        val scaledChipSpacing = FilterChipSpacing * fontScale.coerceIn(1f, 1.35f)
         val primaryChipCount =
             (if (sourceMode.isRemoteTrackingSource) 1 else 0) + 2
         val available = minOf(maxWidth, CompactFilterRowMaxWidth)
         val primaryControlsFit = layoutMode == LibraryLayoutMode.VERTICAL &&
-            CompactFilterMinChipWidth * primaryChipCount +
-                FilterChipSpacing * (primaryChipCount - 1) <= available
+            scaledMinimumChipWidth * primaryChipCount +
+                scaledChipSpacing * (primaryChipCount - 1) <= available
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (primaryControlsFit) {
@@ -393,7 +400,11 @@ internal fun LazyListScope.libraryVerticalContent(
         PosterGridRow(
             items = resolvedItems,
             columns = columns,
-            modifier = libraryContentTransitionModifier().padding(horizontal = 16.dp),
+            modifier = libraryContentTransitionModifier()
+                .widthIn(max = LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .align(Alignment.CenterHorizontally),
             watchedKeys = watchedKeys,
             fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
             onPosterClick = onPosterClick?.let { callback ->
@@ -431,7 +442,10 @@ internal fun LazyListScope.libraryVerticalSkeletonItems(columns: Int) {
         PosterGridSkeletonRow(
             columns = columns,
             modifier = libraryContentTransitionModifier()
-                .padding(horizontal = 16.dp),
+                .widthIn(max = LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .align(Alignment.CenterHorizontally),
         )
     }
 }

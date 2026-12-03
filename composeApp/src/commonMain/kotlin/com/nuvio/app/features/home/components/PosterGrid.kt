@@ -41,17 +41,37 @@ import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.watching.application.WatchingState
 
 @Composable
-internal fun rememberPosterGridColumnCount(availableWidth: Dp): Int =
-    remember(availableWidth) { posterGridColumnCountForWidth(availableWidth) }
+internal fun rememberPosterGridColumnCount(
+    availableWidth: Dp,
+    fontScale: Float = 1f,
+): Int = remember(availableWidth, fontScale) {
+    posterGridColumnCountForWidth(availableWidth, fontScale)
+}
 
-internal fun posterGridColumnCountForWidth(availableWidth: Dp): Int =
-    when {
-        availableWidth >= 1400.dp -> 7
-        availableWidth >= 1200.dp -> 6
-        availableWidth >= 1000.dp -> 5
-        availableWidth >= 840.dp -> 4
+/**
+ * Keeps poster tiles readable as the available window grows and as people increase system text.
+ *
+ * These are content-width breakpoints, not device-type checks: split-screen, rotation and
+ * resizable windows naturally select the layout that fits the space actually available.
+ */
+internal fun posterGridColumnCountForWidth(
+    availableWidth: Dp,
+    fontScale: Float = 1f,
+): Int {
+    val widthBasedColumns = when {
+        availableWidth >= 1200.dp -> 7
+        availableWidth >= 1000.dp -> 6
+        availableWidth >= 840.dp -> 5
+        availableWidth >= 600.dp -> 4
         else -> 3
     }
+    val accessibilityReduction = when {
+        fontScale >= 1.6f -> 2
+        fontScale >= 1.3f -> 1
+        else -> 0
+    }
+    return (widthBasedColumns - accessibilityReduction).coerceIn(2, 7)
+}
 
 @Composable
 internal fun PosterGridRow(

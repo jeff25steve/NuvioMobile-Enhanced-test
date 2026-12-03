@@ -8,11 +8,20 @@ class PosterGridColumnCountTest {
     @Test
     fun posterColumnsFollowAvailableContentWidthAcrossWindowSizes() {
         assertEquals(3, posterGridColumnCountForWidth(360.dp))
-        assertEquals(3, posterGridColumnCountForWidth(600.dp))
-        assertEquals(3, posterGridColumnCountForWidth(839.dp))
-        assertEquals(4, posterGridColumnCountForWidth(840.dp))
-        assertEquals(5, posterGridColumnCountForWidth(1000.dp))
-        assertEquals(6, posterGridColumnCountForWidth(1200.dp))
+        assertEquals(4, posterGridColumnCountForWidth(600.dp))
+        assertEquals(4, posterGridColumnCountForWidth(839.dp))
+        assertEquals(5, posterGridColumnCountForWidth(840.dp))
+        assertEquals(6, posterGridColumnCountForWidth(1000.dp))
+        assertEquals(7, posterGridColumnCountForWidth(1200.dp))
         assertEquals(7, posterGridColumnCountForWidth(1400.dp))
+    }
+
+    @Test
+    fun posterColumnsRespectLargerSystemTextWithoutShrinkingThePosters() {
+        assertEquals(4, posterGridColumnCountForWidth(600.dp, fontScale = 1f))
+        assertEquals(3, posterGridColumnCountForWidth(600.dp, fontScale = 1.3f))
+        assertEquals(2, posterGridColumnCountForWidth(600.dp, fontScale = 1.6f))
+        assertEquals(5, posterGridColumnCountForWidth(1000.dp, fontScale = 1.3f))
+        assertEquals(5, posterGridColumnCountForWidth(1400.dp, fontScale = 1.6f))
     }
 }
