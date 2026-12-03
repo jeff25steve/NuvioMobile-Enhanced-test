@@ -221,7 +221,7 @@ A new editor architecture or navigation rewrite could be justified only by a pro
 
 ## Final review — self-review (no subagent tool), 3 December 2026
 
-**Review range:** `ad2fcab6a28c21f7311582af00c3224b432f0a55` → `5c5c818f4c12ef65fe6206d490cf0f00cdf963fd`
+**Review range:** `ad2fcab6a28c21f7311582af00c3224b432f0a55` → `3862c5cb8c19ea4837fffd2b7b00d386061c52be`
 
 **Changed-file scope:** nine files: Library poster presentation, Downloaded content presentation, Library screen Cloud file composition, Studio fixture presentation, focused Library/Studio host and common tests, and this implementation plan. No dependency/version catalog, provider repository, domain model, playback, download scheduler, profile, global navigation, or unrelated feature file changed.
 
@@ -229,7 +229,7 @@ A new editor architecture or navigation rewrite could be justified only by a pro
 
 - Confirmed the old eager `CloudLibraryFilePicker` call/import is absent from both production and Studio call sites; both use `cloudLibraryFilePickerContent`.
 - Confirmed Cloud file rows are emitted by the parent `LazyListScope.items` with stable keys and a content type. No nested vertical list was introduced.
-- Confirmed entry to a multi-file picker captures the results index/offset, moves the new picker to its header, and Back restores the previous results position.
+- Confirmed entry to a multi-file picker captures the results index/offset, moves the new picker to its header, and Back restores the previous results position. Changing provider/type/search discards any pending return anchor so a stale index is not applied to a different result set.
 - Confirmed the preview contains no `image.tmdb.org` or `LibraryStudioArtwork` references and the shared missing-art surface is locally drawn.
 - Confirmed the Downloaded summary remains a standard content surface; no Liquid Glass material was added to progress/content cards.
 - Confirmed the new/updated Studio host and poster palette test files are present in the final branch tree.
@@ -239,7 +239,7 @@ A new editor architecture or navigation rewrite could be justified only by a pro
 ### Deferred / unverified
 
 - **Build and tests:** no compilation, host tests, common tests, Android/iOS builds, benchmarks, CI, or device checks were executed, as requested. The regression sources are committed but unexecuted; no green status is claimed.
-- **Cloud scroll continuity:** source implementation was statically checked, but its production back-stack/scroll behavior still needs a device/host interaction check once verification is authorized.
+- **Cloud scroll continuity:** source implementation was statically checked, but there is no dedicated production Library host assertion for the captured-index/offset round-trip yet; its back-stack/scroll behavior still needs a device/host interaction check once verification is authorized.
 - **Server retry scope:** retry still reloads the combined server shelf collection. A scoped retry requires explicit per-shelf loading/cancellation ownership and is documented above as a separate follow-up rather than changing data request behavior in this UI pass.
 - **Visual validation:** narrow phone, large text, short landscape, tablet, TalkBack and VoiceOver checks remain pending.
 
