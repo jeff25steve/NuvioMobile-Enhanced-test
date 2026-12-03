@@ -714,6 +714,8 @@
         <item quantity="other">%1$d titles</item>
     </plurals>
     <string name="library_downloaded_summary_title">Offline library</string>
+    <string name="library_downloaded_summary_ready_label">Ready offline</string>
+    <string name="library_downloaded_summary_unfinished_label">Unfinished</string>
     <string name="library_downloaded_summary_counts">%1$d ready offline · %2$d with unfinished downloads</string>
     <string name="library_downloaded_summary_location">This device</string>
     <string name="library_downloaded_summary_custom_location">Custom folder</string>

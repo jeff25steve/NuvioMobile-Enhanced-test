@@ -45,7 +45,10 @@ class LibraryDownloadedContentTest {
         }
 
         compose.onNodeWithText("Offline library").assertExists()
-        compose.onNodeWithText("3 ready offline · 2 with unfinished downloads").assertExists()
+        compose.onNodeWithText("3").assertExists()
+        compose.onNodeWithText("Ready offline").assertExists()
+        compose.onNodeWithText("2").assertExists()
+        compose.onNodeWithText("Unfinished").assertExists()
         compose.onNodeWithText("This device").assertExists()
     }
 
