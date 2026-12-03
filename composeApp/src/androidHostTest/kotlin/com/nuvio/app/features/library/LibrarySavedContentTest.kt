@@ -10,6 +10,8 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithText
@@ -46,6 +48,25 @@ class LibrarySavedContentTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
         compose.onNodeWithText("Cloud")
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, false))
+    }
+
+    @Test
+    fun compactSourceSwitchExposesHorizontalScrollingInsteadOfClippingDestinationLabels() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(280.dp)) {
+                    LibrarySourceSwitch(
+                        selectedMode = LibraryViewMode.Servers,
+                        showServers = true,
+                        onModeSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("library_source_switch").assert(hasScrollAction())
+        compose.onNodeWithText("Servers")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
     }
 
     @Test

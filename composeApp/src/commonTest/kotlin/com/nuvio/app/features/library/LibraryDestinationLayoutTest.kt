@@ -35,6 +35,26 @@ class LibraryDestinationLayoutTest {
     }
 
     @Test
+    fun cloudSearchActionDescriptionMatchesWhetherSearchIsOpen() {
+        assertEquals(
+            "Search cloud library",
+            libraryCloudSearchActionLabel(
+                searchVisible = false,
+                searchLabel = "Search cloud library",
+                cancelLabel = "Cancel",
+            ),
+        )
+        assertEquals(
+            "Cancel",
+            libraryCloudSearchActionLabel(
+                searchVisible = true,
+                searchLabel = "Search cloud library",
+                cancelLabel = "Cancel",
+            ),
+        )
+    }
+
+    @Test
     fun inactiveLibraryDoesNotKeepBackdropCaptureAlive() {
         assertFalse(libraryBackdropCaptureAllowed(screenActive = false, captureRequired = true))
         assertFalse(libraryBackdropCaptureAllowed(screenActive = false, captureRequired = false))
