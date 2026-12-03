@@ -1,0 +1,177 @@
+# Library Studio Parity & Destination Polish — Implementation Plan
+
+> **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
+
+**Goal:** Finish the Library Studio as a trustworthy, fully interactive preview of the four production destinations, then deliver a focused visual-quality pass that makes Saved, Downloaded, Cloud and Servers feel purpose-built without duplicating existing functionality.
+
+**Architecture:** Keep the existing Library shell, destination state owners, repository projections and production composables. Improve the Studio by injecting deterministic local fixture data into the same components used in production, and prove its visible-surface selection and destination transitions with focused host tests. Refine only destination-specific presentation where source inspection shows a real gap; no new data or provider architecture is introduced.
+
+**Tech Stack:** Kotlin 2.4.21, Compose Multiplatform 1.13.0-rc01, Material 3 1.13.0-rc01, kotlinx.coroutines 1.10.2, existing Nuvio UI tokens, Coil 3 and existing Liquid Glass renderer. No dependency changes.
+
+**Spec:** `docs/superpowers/specs/2026-12-01-library-experience-redesign-design.md`  
+**Existing parity plan:** `docs/superpowers/plans/2026-12-02-library-experience-studio-parity.md`
+
+## Global Constraints
+
+- Work only on `work/library-studio-correction-20261202`; do not merge or push to `main-build-testing` without explicit authorization.
+- Preserve exactly four Library destinations: Saved, Downloaded, Cloud and Servers.
+- Preserve repositories, provider APIs, domain models, metadata/poster resolution, provider ordering, playback, download transfer semantics and persisted preferences.
+- Do not duplicate existing Saved search/facets, three browsing layouts, Cloud provider/type filters/search, result counts, file chooser, download retry/storage usage, or per-server loading/empty/error states.
+- Do not add dependencies or upgrade pinned versions.
+- Keep English and French parity for any new/changed visible strings; do not spend effort on additional languages.
+- Use deterministic Studio-only fixture state. Never connect to live accounts, call real providers, mutate preferences or trigger playback/downloads from the preview.
+- Keep Liquid Glass on functional navigation/control surfaces; use ordinary material for content and metadata.
+- No Gradle tests, builds, benchmarks, CI, APK/AAB or device runs until explicitly authorized.
+
+## Review Focus
+
+- Remote artwork unavailable or slow: Studio layout and selectable surfaces remain deterministic and do not depend on network images.
+- Cloud item with multiple files: file selection, Back and filter changes preserve a valid parent item and never retain a stale selected filename.
+- Server shelf partial failure: healthy shelves remain visible and retry state changes only the preview failure fixture.
+- Compact-height sheet or split window: preview does not overflow, collapse controls, or hide the selected surface behind the inspector.
+- Large text and long translated labels: destination selector and editor controls remain reachable without clipping or shrinking tap targets.
+
+---
+
+## Current branch facts and completed work to preserve
+
+The branch was rechecked at `38a3709fdb0ffcda592abf8c34e0441b80ea5192` (3 December 2026).
+
+Already present; do not recreate:
+- Saved search scoped to Saved, combined with existing facets, distinct search-clear versus all-filter-reset behavior.
+- Shelves, Grid and List layouts, responsive poster columns and independent destination scroll states.
+- Downloaded active/queued/paused/failed cards, retry actions, completed poster sections, storage usage and configured-location labelling.
+- Cloud provider/type/search controls, clear-filter recovery, result counts, provider/type identity, larger file rows, explicit Play versus Choose-file semantics, and a reversible multi-file picker.
+- Server shelf loading skeletons, per-library empty states, per-shelf failure/retry rendering.
+- Measured Library pinned chrome, selected-tab reveal, destination-specific backdrop capture, and Studio fixture refresh restoration.
+- Studio fixture sets for Saved, Downloaded, Cloud and Servers, including artwork URLs, Cloud file selection and server failure toggling; the source switch currently has `showServers = true`.
+- Preview sizing helpers and extensive `LiquidGlassPreviewSizingTest` coverage.
+
+Known gaps confirmed by source/tree inspection:
+- There is no `LiquidGlassLibraryPreviewTest` host test yet, despite the preview being a large stateful composition.
+- Studio poster artwork uses remote TMDB image URLs. Fixture records are deterministic, but the rendered baseline is network/cache-dependent.
+- Existing preview sizing tests cover helper calculations, not the actual four-mode preview composition, selection/back flow, or target-to-visible-surface contract.
+- The standalone Downloaded summary visual-hierarchy plan exists; its production component already renders a location header and separate Ready/Unfinished metrics. Do not blindly reimplement it—verify the live Studio and production composition first.
+- The existing parity plan's checkbox status is stale relative to its dated progress notes. This plan supersedes only the remaining work below; update the older plan's completion notes when the tasks are actually done.
+
+## Approaches considered
+
+### A. Keep polishing production screens and leave Studio untested
+
+Fastest immediate visual iteration, but users could customise a surface that is absent from the preview or rely on a preview that silently diverges from production.
+
+### B. Finish Studio fidelity and add targeted destination improvements (recommended)
+
+First make the Studio deterministic and regression-tested using production components; then make only verified destination-specific improvements in the same Library feature. This provides a trustworthy design tool and visible UX progress while preserving the existing architecture.
+
+### C. Replace the Studio and Library shell
+
+A new editor architecture or navigation rewrite could be justified only by a proven limitation. It would duplicate substantial working code, increase cross-platform risk and is not supported by the current audit.
+
+**Recommendation:** B. Keep the current shell and editor, fix fidelity and missing test coverage, and refine destination-specific content hierarchy where the current components demonstrate a real usability gap.
+
+---
+
+## Task 1: Make Studio fixtures deterministic and offline-safe
+
+**Files:**
+- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/LiquidGlassLibraryPreview.kt`
+- Review available assets under: `composeApp/src/commonMain/composeResources/`
+- Test: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/LiquidGlassLibraryPreviewTest.kt` (create)
+
+**Interfaces:**
+- Keep `LibraryStudioArtwork` private to the Studio preview.
+- Keep production models `MetaPreview`, `ActiveDownloadCard`, `CloudLibraryItem`, `CloudLibraryFile`, and `LibraryServerShelf`.
+- Keep fixture state local to the preview; no repositories, provider calls, real preferences or account data.
+
+- [ ] **Step 1: Inventory local image resources.** Identify existing bundled poster artwork usable for Arrival, Dune, Severance, Silo, Foundation, Blade Runner 2049 and The Matrix. If the repository has no suitable assets, choose a deterministic local fallback scene that uses the existing poster placeholder path; do not silently keep network-only dependencies.
+- [ ] **Step 2: Add a host regression for fixture independence.** Assert the Studio fixture builder exposes stable IDs, non-empty local artwork/fallback references and no provider/repository dependency. Keep the test at the pure fixture/projection boundary where possible.
+- [ ] **Step 3: Replace remote-only poster URLs.** Use bundled resources or deterministic in-app artwork fixtures; preserve aspect ratio and existing Coil/Compose image rendering contract.
+- [ ] **Step 4: Add a repeatability test.** Rebuilding the fixture twice produces identical item IDs, ordering, artwork references, server names and Cloud file IDs.
+- [ ] **Step 5: Static-review only and commit.** Confirm no live network calls, real user state, or production data paths were introduced.
+
+**Expected result:** Studio opens into the same representative four-destination scene without depending on image-network availability or a warmed image cache.
+
+## Task 2: Add real four-destination Studio interaction coverage
+
+**Files:**
+- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/LiquidGlassLibraryPreview.kt` only if a small testable state/projection extraction is needed.
+- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/LiquidGlassPreviewSizing.kt` only for pure visible-target state logic.
+- Test: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/LiquidGlassLibraryPreviewTest.kt` (create)
+- Existing tests: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/LiquidGlassPreviewSizingTest.kt`
+
+**Interfaces:**
+- Preserve `libraryStudioSelectableSurfaces`, `libraryStudioPrimarySurface`, `libraryStudioResolvedPreviewSurface` unless a failing test demonstrates a contract defect.
+- Preserve the existing `onSelectSurface` callback and production surface IDs.
+
+- [ ] **Step 1: Test destination visibility.** Assert Saved, Downloaded, Cloud and Servers can each be selected and that the preview content for the selected mode is the corresponding production composition.
+- [ ] **Step 2: Test Cloud's parent/child flow.** Select an item with multiple files, assert the file picker appears, select a file, return to results, and change a filter. Assert the selected filename is cleared when its parent is no longer visible and preserved only while the same valid item remains selected.
+- [ ] **Step 3: Test Server fixture isolation.** Toggle the preview failure fixture, assert the intended shelf becomes unavailable, healthy shelves remain present, and retry restores only preview state.
+- [ ] **Step 4: Test surface truth.** Every selectable surface must be visibly rendered in the selected destination; hidden surfaces are not selectable; switching destination resolves selection to a visible primary surface.
+- [ ] **Step 5: Test local action isolation.** Download pause/resume, folder-info disclosure and Cloud file selection change only preview state; they must not invoke production playback, downloads, provider refresh or persisted preference callbacks.
+- [ ] **Step 6: Implement only the smallest state extraction required by the tests.** Do not rewrite the 74 KB preview composable or create a parallel preview-only UI component library.
+- [ ] **Step 7: Static-review and commit.** Tests are committed but not described as executed until verification is authorized.
+
+**Expected result:** The Studio demonstrates actual destination-specific interactions and edits only surfaces that exist in the currently visible preview.
+
+## Task 3: Refine Downloaded as an offline manager, not a second Saved grid
+
+**Files:**
+- Review/modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryDownloadedContent.kt`
+- Modify wiring only if required: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryScreen.kt`
+- Modify matching Studio fixture only if the production presentation changes: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/LiquidGlassLibraryPreview.kt`
+- Test: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/library/LibraryDownloadedContentTest.kt`
+
+**Interfaces:**
+- Preserve `LibraryDownloadedSummary`, `ActiveDownloadCard`, existing download projections, `DeviceStorageBar`, and current pause/resume/retry/remove callbacks.
+- No changes to transfer scheduling, file verification, storage permissions or repository semantics.
+
+- [ ] **Step 1: Audit current production and Studio composition.** Verify the Ready/Unfinished metric meanings against the projection and inspect whether active work and completed offline media have a clear section hierarchy at first glance.
+- [ ] **Step 2: Add regression assertions for the current intended hierarchy.** Cover zero completed titles with active transfers, completed titles with no active transfers, both groups populated, custom-folder labelling and large text/narrow width.
+- [ ] **Step 3: If the audit confirms a presentation gap, refine the existing summary and section labels.** Make “Available offline” and “Transfers / Needs attention” visually distinct; do not count failed/incomplete transfers as playable offline content. Keep storage usage and folder action discoverable without making the summary dominate the poster viewport.
+- [ ] **Step 4: Reuse the same production summary and section components in Studio.** Keep preview counts clearly fixture-derived.
+- [ ] **Step 5: Static-review and commit.** If the existing presentation already satisfies the contract, record the evidence and do not make a cosmetic-only change.
+
+**Expected result:** Users can distinguish media ready to watch offline from work that is still downloading or needs attention, without changing download behavior.
+
+## Task 4: Make Cloud and Servers communicate source context more clearly
+
+**Files:**
+- Review/modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryScreen.kt`
+- Review/modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryServerContent.kt`
+- Review/modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/cloud/CloudLibraryModels.kt` only if presentation metadata already exists but is not projected.
+- Reuse: `CloudLibraryRow`, `CloudLibraryFilePicker`, `CloudLibraryToolbar`, `serverLibraryContent`, `HomeCatalogRowSection`.
+- Tests: existing Cloud and Server host/common tests; add focused cases only for changed behavior.
+
+**Interfaces:**
+- Keep provider IDs, server connection/library IDs, cloud file IDs and existing callback contracts intact.
+- Do not invent folder hierarchies, ratings, playable states, provider capabilities or server-management actions.
+
+- [ ] **Step 1: Audit Cloud item versus file hierarchy.** Confirm the row communicates provider identity, item name/type, file count/size/status and the action that opens the file picker. Confirm the picker communicates the exact filename and useful file metadata without truncation on compact widths.
+- [ ] **Step 2: Add targeted Cloud presentation tests.** Cover long provider names, long filenames, multiple files, zero playable files, and Back after selecting a file. Ensure provider/type/search filters remain separate from item/file identity.
+- [ ] **Step 3: Audit Server shelf identity.** Confirm each shelf title makes the owning server and library understandable when multiple connections have similarly named libraries. Do not display credentials, raw addresses or sensitive identifiers.
+- [ ] **Step 4: Add targeted Server presentation tests.** Cover duplicate library titles on two server connections, long server names, healthy plus failed shelves, and successful empty shelves.
+- [ ] **Step 5: Refine only the deficient shared production components.** Use clear typographic hierarchy and standard content surfaces; preserve independent shelf loading and existing retry semantics.
+- [ ] **Step 6: Reuse the refined components in Studio and commit.**
+
+**Expected result:** Cloud reads as a provider-backed file browser, and Servers reads as multiple identifiable remote libraries rather than an anonymous stack of poster rows.
+
+## Task 5: Final Studio viewport, accessibility and feature review
+
+**Files:**
+- Modify only if required: `LiquidGlassLibraryPreview.kt`, `LiquidGlassPreviewSizing.kt`, `LiquidGlassSurfacesSettingsSheet.kt`
+- Test: `LiquidGlassPreviewSizingTest.kt`, `LiquidGlassLibraryPreviewTest.kt`, and focused Library host tests.
+
+- [ ] **Step 1: Review compact, short-landscape and expanded sheet constraints.** Confirm the preview uses the measured available height, selected surface remains visible, and the inspector does not force the content viewport beyond the sheet.
+- [ ] **Step 2: Review semantic labels and focus.** Destination selector, surface selector, Cloud file rows, download controls and server retry state expose role, selected/expanded value and meaningful action labels.
+- [ ] **Step 3: Review visual fallbacks.** Check no Glass, reduced transparency, bright/dark artwork, large text and long labels. Content cards remain standard readable surfaces.
+- [ ] **Step 4: Re-read the complete diff against the design spec.** Verify no repository/provider/playback/download behavior, global navigation or unrelated Liquid Glass surfaces changed.
+- [ ] **Step 5: Update the older parity plan's progress notes and this plan's checkboxes using only source evidence.**
+- [ ] **Step 6: Commit the complete reviewable batch on the work branch.** Do not merge or push to `main-build-testing`.
+
+## Verification handoff
+
+- Static source/diff review only while owner authorization is withheld.
+- Host tests, Gradle compilation, Android/iOS builds, screenshots, TalkBack/VoiceOver, large-text, reduced-transparency and device checks remain pending.
+- A test file being authored or committed is not evidence that it passed.
+- If a task reveals a domain-model, persistence, offline manifest, download scheduler or identity migration requirement, stop and write a separate design proposal; do not fold backend work into this presentation plan.
