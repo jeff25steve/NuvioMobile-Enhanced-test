@@ -107,10 +107,10 @@
 
 **Interface:** Expose the failed-episode count on a series' active-download card. Keep the existing primary pause/resume action and show a second Retry control when failed episodes coexist with queued/downloading/paused episodes.
 
-- [ ] Add projection and host UI regression coverage for mixed-status series.
-- [ ] Show Retry as a secondary poster action without replacing Pause/Resume.
-- [ ] Retry only failed episodes for a series; do not silently resume unrelated paused episodes.
-- [ ] Commit regression coverage and implementation separately.
+- [x] Add projection and host UI regression coverage for mixed-status series.
+- [x] Show Retry as a secondary poster action without replacing Pause/Resume.
+- [x] Retry only failed episodes for a series; do not silently resume unrelated paused episodes.
+- [x] Commit regression coverage and implementation separately.
 
 **Expected result:** A failed episode remains recoverable from the series card even while other episodes continue downloading.
 
@@ -133,3 +133,15 @@ All four implementation tasks are committed on `work/library-studio-correction-2
 Regression coverage was added for selected Saved facets, Cloud Clear filters visibility/action, offline location and byte totals, and full source-tab visibility. Studio reuses the tested Cloud toolbar component and now mirrors the active-filter state.
 
 **Verification status:** static source review only. The new/updated tests have not been executed. Gradle host tests, iOS/Android builds, device screenshots, TalkBack/VoiceOver, RTL, dynamic-type and reduced-motion checks remain pending explicit owner authorization.
+
+
+## Implementation notes — mixed-status series recovery
+
+Task 5 is implemented in two commits after its regression coverage:
+
+- The series projection now exposes `failedEpisodeCount` independently of the card's headline status.
+- A series that is downloading/queued/paused and also has failed episodes keeps its existing Pause/Resume control and gains a separate 48 dp Retry action at the lower corner. Failed-only cards keep the existing upper-corner Retry action.
+- Series retry selection is isolated in `failedSeriesDownloadIds`, which returns only failed episodes belonging to the selected show. Paused/queued/completed episodes and failures from other shows are excluded.
+- Regression tests cover mixed-status card actions, failed-episode projection and precise retry-ID selection.
+
+These tests are committed but **not executed**. The build, host-test and device verification authorization gate remains in force.
