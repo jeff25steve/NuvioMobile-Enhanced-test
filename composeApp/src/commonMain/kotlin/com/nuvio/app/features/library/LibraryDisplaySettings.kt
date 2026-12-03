@@ -450,64 +450,6 @@ internal fun libraryTitleSortKey(item: LibraryItem): String =
         .trim()
         .replace(LeadingLibraryTitleArticle, "")
 
-internal data class LibraryLetterJump(
-    val letter: Char,
-    val entryIndex: Int,
-)
-
-internal fun libraryLetterForItem(item: LibraryItem): Char {
-    val first = libraryTitleSortKey(item).firstOrNull()?.uppercaseChar()
-    return first?.takeIf { it in 'A'..'Z' } ?: '#'
-}
-
-/** Returns one jump per visible initial without re-sorting the filtered projection. */
-internal fun libraryLetterJumps(entries: List<LibraryVerticalEntry>): List<LibraryLetterJump> {
-    val firstIndexByLetter = mutableMapOf<Char, Int>()
-    entries.forEachIndexed { index, entry ->
-        val letter = libraryLetterForItem(entry.item)
-        if (letter !in firstIndexByLetter) firstIndexByLetter[letter] = index
-    }
-    return buildList {
-        firstIndexByLetter['#']?.let { add(LibraryLetterJump('#', it)) }
-        ('A'..'Z').forEach { letter ->
-            firstIndexByLetter[letter]?.let { index -> add(LibraryLetterJump(letter, index)) }
-        }
-    }
-}
-
-internal fun shouldShowLibraryLetterRail(
-    entries: List<LibraryVerticalEntry>,
-    sortOption: LibrarySortOption,
-): Boolean {
-    if (
-        (sortOption != LibrarySortOption.TITLE_ASC && sortOption != LibrarySortOption.TITLE_DESC) ||
-        entries.size < 36
-    ) return false
-
-    val visibleInitials = mutableSetOf<Char>()
-    for (entry in entries) {
-        visibleInitials += libraryLetterForItem(entry.item)
-        if (visibleInitials.size >= 4) return true
-    }
-    return false
-}
-
-internal fun libraryJumpScrollIndex(
-    entryIndex: Int,
-    layoutMode: LibraryLayoutMode,
-    columns: Int,
-    leadingItemCount: Int,
-): Int {
-    val safeEntryIndex = entryIndex.coerceAtLeast(0)
-    val contentIndex = if (layoutMode == LibraryLayoutMode.VERTICAL) {
-        if (columns <= 0) return leadingItemCount.coerceAtLeast(0)
-        safeEntryIndex / columns
-    } else {
-        safeEntryIndex
-    }
-    return leadingItemCount.coerceAtLeast(0) + contentIndex
-}
-
 private val LibraryReleaseYear = Regex("""\d{4}""")
 
 private fun libraryReleaseYear(item: LibraryItem): Int? =

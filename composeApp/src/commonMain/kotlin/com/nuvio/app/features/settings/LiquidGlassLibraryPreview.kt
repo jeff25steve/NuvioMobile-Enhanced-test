@@ -453,7 +453,6 @@ internal fun LiquidGlassLibraryPreview(
     var savedSearchQuery by rememberSaveable { mutableStateOf("") }
     var savedSearchExpanded by rememberSaveable { mutableStateOf(false) }
     var savedWatchedFilterName by rememberSaveable { mutableStateOf(LibraryWatchedFilter.ALL.name) }
-    var savedAdvancedFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     val savedWatchedFilter = remember(savedWatchedFilterName) {
         runCatching { LibraryWatchedFilter.valueOf(savedWatchedFilterName) }.getOrDefault(LibraryWatchedFilter.ALL)
     }
@@ -745,7 +744,7 @@ internal fun LiquidGlassLibraryPreview(
         density = density.density,
         fallback = when (viewMode) {
             LibraryViewMode.Cloud -> 132.dp
-            LibraryViewMode.Saved -> if (savedAdvancedFiltersExpanded) 360.dp else 312.dp
+            LibraryViewMode.Saved -> 312.dp
             LibraryViewMode.Downloaded, LibraryViewMode.Servers -> 104.dp
         },
     )
@@ -1324,8 +1323,6 @@ internal fun LiquidGlassLibraryPreview(
                         onSearchQueryChange = { savedSearchQuery = it },
                         searchExpanded = savedSearchExpanded,
                         watchedFilter = savedWatchedFilter,
-                        advancedFiltersExpanded = savedAdvancedFiltersExpanded,
-                        onAdvancedFiltersExpandedChange = { savedAdvancedFiltersExpanded = it },
                         onSectionSelected = { savedSectionKey = it },
                         onTypeSelected = { savedType = it },
                         onGenreSelected = { savedGenre = it },

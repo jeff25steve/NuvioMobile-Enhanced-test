@@ -134,119 +134,6 @@ class LibrarySavedContentTest {
     }
 
     @Test
-    fun secondaryFiltersStayCollapsedUntilRequested() {
-        val expanded = mutableStateOf(false)
-        compose.setContent {
-            NuvioTheme {
-                Box(Modifier.width(360.dp)) {
-                    LibrarySavedControls(
-                        layoutMode = LibraryLayoutMode.VERTICAL,
-                        sourceMode = LibrarySourceMode.TRAKT,
-                        sortOption = LibrarySortOption.entries.first(),
-                        verticalProjection = projection(),
-                        advancedFiltersExpanded = expanded.value,
-                        onAdvancedFiltersExpandedChange = { expanded.value = it },
-                        onSectionSelected = {},
-                        onTypeSelected = {},
-                        onSortSelected = {},
-                    )
-                }
-            }
-        }
-
-        compose.onNodeWithText("Genre: All").assertDoesNotExist()
-        compose.onNodeWithText("Year: All").assertDoesNotExist()
-        compose.onNodeWithText("Watched: All").assertDoesNotExist()
-
-        compose.onNodeWithText("More filters")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Additional filters are collapsed"))
-            .performClick()
-
-        compose.onNodeWithTag("library_saved_expanded_facets_flow")
-            .assertExists()
-            .assert(!hasScrollAction())
-        compose.onNodeWithText("Genre: All").assertExists()
-        compose.onNodeWithText("Year: All").assertExists()
-        compose.onNodeWithText("Watched: All").assertExists()
-        compose.onNodeWithText("Fewer filters")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Additional filters are expanded"))
-    }
-
-    @Test
-    fun selectedSecondaryFacetsRemainVisibleWhileTheFilterPanelIsCollapsed() {
-        compose.setContent {
-            NuvioTheme {
-                Box(Modifier.width(360.dp)) {
-                    LibrarySavedControls(
-                        layoutMode = LibraryLayoutMode.VERTICAL,
-                        sourceMode = LibrarySourceMode.TRAKT,
-                        sortOption = LibrarySortOption.entries.first(),
-                        verticalProjection = projection().copy(
-                            selectedGenre = "Drama",
-                            selectedYear = "2025",
-                        ),
-                        watchedFilter = LibraryWatchedFilter.WATCHED,
-                        advancedFiltersExpanded = false,
-                        onSectionSelected = {},
-                        onTypeSelected = {},
-                        onGenreSelected = {},
-                        onYearSelected = {},
-                        onWatchedFilterSelected = {},
-                        onSortSelected = {},
-                    )
-                }
-            }
-        }
-
-        compose.onNodeWithText("Genre: Drama").assertExists()
-        compose.onNodeWithText("Year: 2025").assertExists()
-        compose.onNodeWithText("Watched: Watched").assertExists()
-        compose.onNodeWithText("Genre: All").assertDoesNotExist()
-        compose.onNodeWithText("Year: All").assertDoesNotExist()
-        compose.onNodeWithText("Watched: All").assertDoesNotExist()
-    }
-
-    @Test
-    fun selectedFacetsRemainClearableWhenOtherFiltersRemoveTheirOptions() {
-        val expanded = mutableStateOf(false)
-        compose.setContent {
-            NuvioTheme {
-                Box(Modifier.width(360.dp)) {
-                    LibrarySavedControls(
-                        layoutMode = LibraryLayoutMode.VERTICAL,
-                        sourceMode = LibrarySourceMode.TRAKT,
-                        sortOption = LibrarySortOption.entries.first(),
-                        verticalProjection = projection().copy(
-                            availableGenres = emptyList(),
-                            selectedGenre = "Drama",
-                            availableYears = emptyList(),
-                            selectedYear = "2025",
-                        ),
-                        watchedFilter = LibraryWatchedFilter.WATCHED,
-                        advancedFiltersExpanded = expanded.value,
-                        onAdvancedFiltersExpandedChange = { expanded.value = it },
-                        onSectionSelected = {},
-                        onTypeSelected = {},
-                        onGenreSelected = {},
-                        onYearSelected = {},
-                        onWatchedFilterSelected = {},
-                        onSortSelected = {},
-                    )
-                }
-            }
-        }
-
-        compose.onNodeWithText("Genre: Drama").assertExists()
-        compose.onNodeWithText("Year: 2025").assertExists()
-        compose.onNodeWithText("Watched: Watched").assertExists()
-
-        compose.onNodeWithText("More filters (3)").performClick()
-        compose.onNodeWithText("Genre: Drama").assertExists()
-        compose.onNodeWithText("Year: 2025").assertExists()
-        compose.onNodeWithText("Watched: Watched").assertExists()
-    }
-
-    @Test
     fun savedFilterInsetAndScrollCompensationFollowDisclosureState() {
         assertEquals(172.dp, librarySavedControlsInset(false, LibraryLayoutMode.VERTICAL))
         assertEquals(220.dp, librarySavedControlsInset(true, LibraryLayoutMode.VERTICAL))
@@ -289,7 +176,6 @@ class LibrarySavedContentTest {
                         sortOption = LibrarySortOption.entries.first(),
                         verticalProjection = projection().copy(selectedGenre = "Drama", selectedYear = "2025"),
                         watchedFilter = LibraryWatchedFilter.WATCHED,
-                        advancedFiltersExpanded = false,
                         onSectionSelected = {},
                         onTypeSelected = {},
                         onGenreSelected = {},

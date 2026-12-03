@@ -2739,7 +2739,8 @@
     <string name="library_density_compact">Compacte</string>
     <string name="library_density_readable">Lisible</string>
     <string name="library_density_dense">Dense</string>
-    <string name="library_jump_to_letter">Aller à %1$s</string>
-    <string name="library_jump_index_open">Ouvrir la navigation alphabétique</string>
     <string name="library_layout_display">Disposition</string>
+    <string name="library_filter_open">Filtres</string>
+    <string name="library_filter_title">Affiner votre bibliothèque</string>
+    <string name="action_apply">Appliquer</string>
 </resources>
