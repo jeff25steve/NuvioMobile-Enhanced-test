@@ -1,0 +1,5 @@
+<resources>
+    <string name="library_publicmetadb_load_failed">Impossible de charger votre bibliothèque PublicMetaDB</string>
+    <string name="library_publicmetadb_empty_title">Votre bibliothèque PublicMetaDB est vide</string>
+    <string name="library_publicmetadb_empty_message">Ajoutez des films et des séries à vos listes PublicMetaDB pour les afficher ici.</string>
+</resources>

@@ -3,4 +3,5 @@
     <string name="settings_liquid_glass_collapse_controls">Masquer les commandes</string>
     <string name="settings_liquid_glass_controls_in">Commandes : %1$s</string>
     <string name="settings_liquid_glass_default">Par défaut</string>
+    <string name="settings_liquid_glass_ios_native_description">Sur iOS, les commandes, menus et feuilles compatibles utilisent l’apparence Liquid Glass native d’Apple. Le flou, la teinte et la réfraction sont gérés par iOS et ne peuvent pas être réglés ici.</string>
 </resources>

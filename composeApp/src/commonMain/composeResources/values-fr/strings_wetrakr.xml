@@ -1,0 +1,5 @@
+<resources>
+    <string name="library_wetrakr_load_failed">Impossible de charger votre bibliothèque WeTrakr</string>
+    <string name="library_wetrakr_empty_title">Votre bibliothèque WeTrakr est vide</string>
+    <string name="library_wetrakr_empty_message">Ajoutez des films et des séries à vos listes WeTrakr pour les afficher ici.</string>
+</resources>
