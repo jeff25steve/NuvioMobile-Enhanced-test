@@ -330,6 +330,7 @@ internal fun LazyListScope.libraryVerticalContent(
     onPosterLongClick: ((LibraryItem, LibrarySection) -> Unit)?,
     activeDownloadItemFor: ((LibraryItem) -> ActiveDownloadCard?)? = null,
     onActiveDownloadTogglePause: ((ActiveDownloadCard) -> Unit)? = null,
+    onActiveDownloadRetry: ((ActiveDownloadCard) -> Unit)? = null,
 ) {
     items(
         count = projection.rowCount(columns),
@@ -369,6 +370,7 @@ internal fun LazyListScope.libraryVerticalContent(
                             posterPattern = posterPattern,
                             onClick = { onPosterClick?.invoke(rowEntries[index].item) },
                             onTogglePause = onActiveDownloadTogglePause?.let { callback -> { callback(download) } },
+                            onRetry = onActiveDownloadRetry?.let { callback -> { callback(download) } },
                             modifier = cellModifier,
                             fillMaxWidth = true,
                         )

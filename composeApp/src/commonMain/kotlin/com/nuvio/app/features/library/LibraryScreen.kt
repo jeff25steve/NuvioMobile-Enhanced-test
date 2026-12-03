@@ -662,6 +662,17 @@ fun LibraryScreen(
             DownloadsRepository.pauseDownloads(downloadIds)
         }
     }
+    val onActiveDownloadRetry: (ActiveDownloadCard) -> Unit = { activeCard ->
+        val downloadIds = activeCard.movieDownload?.let { listOf(it.id) }
+            ?: downloadsUiState.items
+                .filter { download ->
+                    download.isEpisode &&
+                        download.parentMetaId == activeCard.contentId &&
+                        download.isResumable
+                }
+                .map { it.id }
+        DownloadsRepository.resumeDownloads(downloadIds)
+    }
     val retryLibraryLoad: () -> Unit = {
         NetworkStatusRepository.requestRefresh(force = true)
         coroutineScope.launch {
@@ -1375,6 +1386,7 @@ fun LibraryScreen(
                                     posterPattern = effectivePosterPattern,
                                     onClick = { effectivePosterClick?.invoke(entry.libraryItem) },
                                     onTogglePause = { onActiveDownloadTogglePause(entry.activeCard) },
+                                    onRetry = { onActiveDownloadRetry(entry.activeCard) },
                                 )
                             }
                         }
@@ -1467,6 +1479,7 @@ fun LibraryScreen(
                                 onDisintegrated = disintegration::onExited,
                                 activeDownloadItemFor = activeDownloadItemFor,
                                 onActiveDownloadTogglePause = onActiveDownloadTogglePause,
+                                onActiveDownloadRetry = onActiveDownloadRetry,
                             )
                             LibraryLayoutMode.VERTICAL -> libraryVerticalContent(
                                 projection = verticalProjection,
@@ -1479,6 +1492,7 @@ fun LibraryScreen(
                                 onPosterLongClick = effectivePosterLongClick,
                                 activeDownloadItemFor = activeDownloadItemFor,
                                 onActiveDownloadTogglePause = onActiveDownloadTogglePause,
+                                onActiveDownloadRetry = onActiveDownloadRetry,
                             )
                         }
                     }
@@ -3344,6 +3358,7 @@ private fun LazyListScope.librarySections(
     onDisintegrated: (String) -> Unit,
     activeDownloadItemFor: ((LibraryItem) -> ActiveDownloadCard?)? = null,
     onActiveDownloadTogglePause: ((ActiveDownloadCard) -> Unit)? = null,
+    onActiveDownloadRetry: ((ActiveDownloadCard) -> Unit)? = null,
 ) {
     items(
         items = displaySections,
@@ -3375,6 +3390,7 @@ private fun LazyListScope.librarySections(
                         posterPattern = posterPattern,
                         onClick = { if (!entry.exiting) onPosterClick?.invoke(item) },
                         onTogglePause = onActiveDownloadTogglePause?.let { callback -> { callback(activeDownload) } },
+                        onRetry = onActiveDownloadRetry?.let { callback -> { callback(activeDownload) } },
                     )
                 } else {
                     val posterItem = remember(item, posterPattern, releaseInfoFor) {

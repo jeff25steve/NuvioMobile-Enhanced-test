@@ -21,6 +21,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
@@ -334,6 +335,7 @@ internal fun ActiveDownloadPosterCard(
     posterPattern: String,
     onClick: () -> Unit,
     onTogglePause: (() -> Unit)?,
+    onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     fillMaxWidth: Boolean = false,
 ) {
@@ -371,8 +373,12 @@ internal fun ActiveDownloadPosterCard(
             )
             Box(modifier = Modifier.fillMaxSize().padding(6.dp)) {
                 StatusBadge(item = item, progress = progress, modifier = Modifier.align(Alignment.TopStart))
-                if (onTogglePause != null && item.status != DownloadStatus.Failed) {
-                    PauseResumeButton(
+                when {
+                    item.status == DownloadStatus.Failed && onRetry != null -> RetryButton(
+                        onClick = onRetry,
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    )
+                    onTogglePause != null && item.status != DownloadStatus.Failed -> PauseResumeButton(
                         showsPause = item.status != DownloadStatus.Paused,
                         onClick = onTogglePause,
                         modifier = Modifier.align(Alignment.TopEnd),
@@ -488,6 +494,30 @@ private fun StatusBadge(
 @Composable
 private fun BadgeIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color) {
     Icon(imageVector = icon, contentDescription = null, modifier = Modifier.size(10.dp), tint = tint)
+}
+
+@Composable
+private fun RetryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.size(48.dp),
+        shape = CircleShape,
+        color = Color.Black.copy(alpha = 0.72f),
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = stringResource(Res.string.action_retry),
+                modifier = Modifier.size(18.dp),
+                tint = Color.White,
+            )
+        }
+    }
 }
 
 @Composable
