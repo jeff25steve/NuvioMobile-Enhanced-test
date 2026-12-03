@@ -435,20 +435,6 @@ class LibraryGlassLayoutTest {
     }
 
     @Test
-    fun savedFilterOverlayReservesInitialListSpaceWheneverControlsAreVisible() {
-        assertFalse(
-            librarySavedControlsNeedContentInset(
-                hasSavedControls = false,
-            ),
-        )
-        assertTrue(
-            librarySavedControlsNeedContentInset(
-                hasSavedControls = true,
-            ),
-        )
-    }
-
-    @Test
     fun librarySourceSwitchMatchesSearchControlHeightOnNativeAndComposePaths() {
         assertEquals(
             48.dp,
@@ -457,26 +443,6 @@ class LibraryGlassLayoutTest {
         assertEquals(
             OutlinedTextFieldDefaults.MinHeight,
             librarySourceSwitchMinimumHeight(nativeSegmentedControlEnabled = false),
-        )
-    }
-
-    @Test
-    fun savedScrollViewportReservesTheSourcePillAndPinnedFiltersBeforeTheFirstPoster() {
-        assertEquals(
-            138.dp,
-            libraryContentTopPadding(
-                hasSavedControls = true,
-                sourceSwitchInset = 52.dp,
-                savedControlsInset = 72.dp,
-            ),
-        )
-        assertEquals(
-            52.dp,
-            libraryContentTopPadding(
-                hasSavedControls = false,
-                sourceSwitchInset = 52.dp,
-                savedControlsInset = 72.dp,
-            ),
         )
     }
 

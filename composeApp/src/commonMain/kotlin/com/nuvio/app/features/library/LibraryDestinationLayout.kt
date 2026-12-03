@@ -25,22 +25,11 @@ internal fun libraryBackdropCaptureAllowed(
     captureRequired: Boolean,
 ): Boolean = screenActive && captureRequired
 
-
-/** Height reserved for the pinned Saved controls, including the optional facet row. */
+/** Timeout fallback only; the normal path uses the measured height in LibraryPinnedChromeViewport. */
 internal fun librarySavedControlsInset(
     advancedFiltersExpanded: Boolean,
     layoutMode: LibraryLayoutMode,
 ): Dp = if (advancedFiltersExpanded && layoutMode == LibraryLayoutMode.VERTICAL) 160.dp else 112.dp
-
-/** Use measured Compose chrome height when available, retaining a safe first-frame fallback. */
-internal fun libraryMeasuredHeight(
-    measuredHeightPx: Int,
-    density: Float,
-    fallback: Dp,
-): Dp = if (measuredHeightPx > 0 && density > 0f) {
-    (measuredHeightPx / density).dp
-} else {
-    fallback
 
 /** Keeps the Cloud search action name aligned with its icon and current action. */
 internal fun libraryCloudSearchActionLabel(
@@ -48,8 +37,6 @@ internal fun libraryCloudSearchActionLabel(
     searchLabel: String,
     cancelLabel: String,
 ): String = if (searchVisible) cancelLabel else searchLabel
-
-}
 
 /**
  * Keeps the same item at the same viewport position when the pinned controls grow or shrink.
