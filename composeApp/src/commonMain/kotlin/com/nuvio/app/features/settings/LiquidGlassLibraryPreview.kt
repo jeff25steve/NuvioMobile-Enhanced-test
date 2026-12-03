@@ -820,6 +820,16 @@ internal fun LiquidGlassLibraryPreview(
                                     selectedPreviewSurface = selectedSurface,
                                     onPreviewSurfaceSelected = selectPreviewSurface,
                                     previewProviderOptions = providerOptions,
+                                    showClearFilters = cloudProvider != null ||
+                                        cloudTypeName != null ||
+                                        cloudQuery.isNotBlank(),
+                                    onClearFilters = {
+                                        cloudProvider = null
+                                        cloudTypeName = null
+                                        cloudQuery = ""
+                                        selectedCloudItemKey = null
+                                        selectedCloudFileName = null
+                                    },
                                 )
     
                                 val cloudSearchShape = liquidGlassShape(
