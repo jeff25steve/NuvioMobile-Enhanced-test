@@ -109,6 +109,7 @@ object LibraryRepository {
     private val pushRetryLock = SynchronizedObject()
     private var pendingPushRetryJob: Job? = null
     private val lastPersistedRevisionByProfile = mutableMapOf<Int, Long>()
+    private var failedLoadProfileId: Int? = null
     internal var syncAdapter: LibrarySyncAdapter = SupabaseLibrarySyncAdapter
 
     init {
@@ -194,7 +195,7 @@ object LibraryRepository {
             val activeProfileId = ProfileRepository.activeProfileId
             val snapshot = localState.snapshot()
             if (snapshot.hasLoaded && snapshot.token.profileId == activeProfileId) break
-            loadFromDisk(activeProfileId)
+            if (failedLoadProfileId == activeProfileId || !loadFromDisk(activeProfileId)) break
         }
         TrackingProviderRegistry.connectedLibraryProviders().forEach(TrackingLibraryProvider::prepare)
         activeLibraryProvider()?.let(::refreshLibraryProviderAsync)
@@ -256,9 +257,18 @@ object LibraryRepository {
         pushPendingLocalChanges()
     }
 
+    fun retryLocalStorageLoad() {
+        val profileId = ProfileRepository.activeProfileId
+        if (failedLoadProfileId != profileId) return
+        failedLoadProfileId = null
+        _uiState.value = LibraryUiState()
+        loadFromDisk(profileId)
+    }
+
     fun clearLocalState() {
         cancelPendingPushRetry()
         val transition = synchronized(loadLock) { localState.reset() }
+        failedLoadProfileId = null
         transition.detachedPushJob?.cancel()
         TrackingProviderRegistry.libraryProviders().forEach(TrackingLibraryProvider::clearLocalState)
         _uiState.value = LibraryUiState()
@@ -268,6 +278,7 @@ object LibraryRepository {
         cancelPendingPushRetry()
         synchronized(loadLock) {
             val transition = localState.reset()
+            failedLoadProfileId = null
             transition.detachedPushJob?.cancel()
             synchronized(persistenceLock) {
                 try {
@@ -300,22 +311,44 @@ object LibraryRepository {
     }
 
     private fun completeLoadFromDisk(token: LibraryProfileToken): Boolean {
-        val payload = LibraryStorage.loadPayload(token.profileId).orEmpty().trim()
-        val storedPayload = if (payload.isNotEmpty()) {
-            LibraryStoragePayloadCodec.decode(payload)
-        } else {
-            StoredLibraryPayload()
+        val decoded = try {
+            val payload = LibraryStorage.loadPayload(token.profileId).orEmpty().trim()
+            LibraryStoragePayloadCodec.decodeResult(payload)
+        } catch (error: Exception) {
+            if (error is CancellationException) throw error
+            LibraryPayloadDecodeResult(payload = null, error = error)
+        }
+        val storedPayload = decoded.payload
+
+        if (!decoded.isValid) {
+            log.e(decoded.error) {
+                "Stored Library payload is corrupted; preserving the original data and refusing to replace it " +
+                    "profile=${token.profileId}"
+            }
+            // Keep the repository in a recoverable, not-loaded state. Publishing a synthetic empty
+            // Library here could make a later save overwrite the only copy of user data.
+            failedLoadProfileId = token.profileId
+            if (effectiveLibrarySourceMode() == LibrarySourceMode.LOCAL) {
+                _uiState.value = LibraryUiState(
+                    isLoaded = true,
+                    isLoading = false,
+                    storedDataCorrupted = true,
+                )
+            }
+            return false
         }
 
+        failedLoadProfileId = null
+        val validPayload = requireNotNull(storedPayload)
         return localState.completeProfileLoad(
             token = token,
             activeProfileId = ProfileRepository.activeProfileId,
-            items = storedPayload.items,
-            deltaCursorEventId = storedPayload.deltaCursorEventId,
-            deltaInitialized = storedPayload.deltaInitialized,
-            pendingUpsertKeys = storedPayload.pendingUpsertKeys,
-            pendingDeleteKeys = storedPayload.pendingDeleteKeys,
-            persistedContentRevision = storedPayload.contentRevision,
+            items = validPayload.items,
+            deltaCursorEventId = validPayload.deltaCursorEventId,
+            deltaInitialized = validPayload.deltaInitialized,
+            pendingUpsertKeys = validPayload.pendingUpsertKeys,
+            pendingDeleteKeys = validPayload.pendingDeleteKeys,
+            persistedContentRevision = validPayload.contentRevision,
         ) != null
     }
 
@@ -393,14 +426,27 @@ object LibraryRepository {
                     emptyList()
                 }
             },
-            applyPage = { events, _ ->
+            applyPage = { events, cursor ->
                 if (!isActiveOperation(token)) {
                     null
                 } else {
-                    localState.applyDeltaEvents(token, events)?.also { snapshot ->
+                    val snapshot = localState.applyDeltaEvents(token, events)
+                    val nextCursor = snapshot?.deltaCursorEventId
+                    if (snapshot == null || nextCursor == null || nextCursor <= cursor) {
+                        if (snapshot != null && nextCursor != null && nextCursor <= cursor) {
+                            log.w {
+                                "Stopping library delta page at cursor=$cursor because the page made no cursor progress"
+                            }
+                        }
+                        // An unsupported event deliberately leaves the cursor unchanged. Stop
+                        // this page loop so the same event can be retried after client support
+                        // is added, rather than tripping the paging progress assertion.
+                        null
+                    } else {
                         persist(snapshot)
                         publish()
-                    }?.deltaCursorEventId
+                        nextCursor
+                    }
                 }
             },
         )
@@ -451,12 +497,14 @@ object LibraryRepository {
 
     fun toggleLocalSaved(item: LibraryItem) {
         ensureLoaded()
+        if (!localState.snapshot().hasLoaded) return
         withAddonLibraryEvent(item.id, item.type) {
             toggleLocalSavedInternal(item)
         }
     }
 
     private fun toggleLocalSavedInternal(item: LibraryItem): TrackingMembershipApplyResult {
+        if (!localState.snapshot().hasLoaded) return TrackingMembershipApplyResult()
         val result = localState.toggle(
             item.copy(savedAtEpochMs = LibraryClock.nowEpochMs()),
         )
@@ -479,6 +527,7 @@ object LibraryRepository {
 
     fun save(item: LibraryItem) {
         ensureLoaded()
+        if (!localState.snapshot().hasLoaded) return
         val snapshot = localState.upsert(item.copy(savedAtEpochMs = LibraryClock.nowEpochMs()))
         log.i {
             "Saving local library item item=${item.id} type=${item.type} profile=${snapshot.token.profileId}"
@@ -490,6 +539,7 @@ object LibraryRepository {
 
     fun remove(id: String) {
         ensureLoaded()
+        if (!localState.snapshot().hasLoaded) return
         val removedType = if (AddonEventDispatcher.hasEnabledAddonFor(ADDON_LIBRARY_RESOURCE)) savedItem(id)?.type else null
         val result = localState.removeById(id)
         if (result.affectedCount > 0) {
@@ -508,6 +558,7 @@ object LibraryRepository {
 
     private fun remove(id: String, type: String) {
         ensureLoaded()
+        if (!localState.snapshot().hasLoaded) return
         val result = localState.remove(id, type)
         if (result.affectedCount > 0) {
             log.i {
@@ -833,6 +884,15 @@ object LibraryRepository {
             LibraryContentProjection(items = items, sections = sections)
         }
 
+        if (failedLoadProfileId == localSnapshot.token.profileId && !localSnapshot.hasLoaded) {
+            _uiState.value = LibraryUiState(
+                sourceMode = LibrarySourceMode.LOCAL,
+                isLoaded = true,
+                storedDataCorrupted = true,
+            )
+            return
+        }
+
         val newUiState = LibraryUiState(
             sourceMode = LibrarySourceMode.LOCAL,
             items = projection.items,
@@ -847,6 +907,7 @@ object LibraryRepository {
     }
 
     private fun persist(snapshot: LibraryLocalSnapshot) {
+        if (failedLoadProfileId == snapshot.token.profileId && !snapshot.hasLoaded) return
         val payload = LibraryStoragePayloadCodec.encode(snapshot)
         synchronized(persistenceLock) {
             val profileId = snapshot.token.profileId

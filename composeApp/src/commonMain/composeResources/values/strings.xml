@@ -2376,6 +2376,7 @@
     <string name="library_list_resume_download">Resume download</string>
     <string name="library_list_retry_download">Retry download</string>
     <string name="library_load_failed">Couldn't load library</string>
+    <string name="library_storage_corrupted_message">Your saved Library data could not be read. Tap Retry to try again. The original data has been preserved and will not be overwritten. Contact support if this continues.</string>
     <string name="library_other">Other</string>
     <string name="library_calendar_empty_message">Saved movies and series episodes with exact dates will appear here.</string>
     <string name="library_calendar_empty_title">No calendar dates found</string>

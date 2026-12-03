@@ -45,12 +45,15 @@ class LibraryListManagementController(
     fun edit(tab: TrackingLibraryTab?) {
         val context = currentContext() ?: return dismiss()
         val capabilities = manager(context).capabilities
+        val availablePrivacy = capabilities.privacyOptions
+        val selectedPrivacy = tab?.privacy
+            ?.takeIf { it in availablePrivacy }
+            ?: availablePrivacy.firstOrNull()
+            ?: LibraryListPrivacy.PRIVATE
         mutableState.value = LibraryListDialogState(
             context, ++sequence, LibraryListDialogMode.EDIT, tab?.key, tab?.title.orEmpty(),
             if (capabilities.supportsDescription) tab?.description.orEmpty() else "",
-            tab?.privacy?.takeIf { it in capabilities.privacyOptions }
-                ?: capabilities.privacyOptions.firstOrNull()
-                ?: LibraryListPrivacy.PRIVATE,
+            selectedPrivacy,
         )
     }
 
@@ -71,10 +74,24 @@ class LibraryListManagementController(
         mutableState.value = draft.copy(isPending = true, error = null)
         try {
             val target = manager(draft.context)
+            val availablePrivacy = target.capabilities.privacyOptions
+            val safePrivacy = draft.privacy
+                .takeIf { it in availablePrivacy }
+                ?: availablePrivacy.firstOrNull()
+                ?: LibraryListPrivacy.PRIVATE
             when {
                 draft.mode == LibraryListDialogMode.DELETE -> target.deleteList(requireNotNull(draft.key))
-                draft.key == null -> target.createList(draft.name, draft.description.takeIf(String::isNotBlank), draft.privacy)
-                else -> target.updateList(draft.key, draft.name, draft.description.takeIf(String::isNotBlank), draft.privacy)
+                draft.key == null -> target.createList(
+                    draft.name,
+                    draft.description.takeIf(String::isNotBlank),
+                    safePrivacy,
+                )
+                else -> target.updateList(
+                    draft.key,
+                    draft.name,
+                    draft.description.takeIf(String::isNotBlank),
+                    safePrivacy,
+                )
             }
             if (isCurrent(draft)) mutableState.value = LibraryListDialogState(draft.context, ++sequence)
         } catch (error: CancellationException) {

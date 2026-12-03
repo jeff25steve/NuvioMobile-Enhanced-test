@@ -14,6 +14,7 @@ internal data class LibraryDeltaReconciliation(
     val itemsByKey: MutableMap<String, LibraryItem>,
     val changed: Boolean,
     val cursorEventId: Long,
+    val hasUnsupportedOperation: Boolean = false,
 )
 
 internal fun reconcileLibrarySnapshot(
@@ -48,23 +49,34 @@ internal fun reconcileLibraryDelta(
     currentCursorEventId: Long,
 ): LibraryDeltaReconciliation {
     val items = currentItemsByKey.toMutableMap()
+    var lastAppliedEventId = currentCursorEventId
+    var unsupportedOperation = false
+    val orderedEvents = events.sortedBy(LibraryDeltaEvent::eventId)
 
-    events.sortedBy(LibraryDeltaEvent::eventId).forEach { event ->
-        val key = libraryItemKey(event.item.id, event.item.type)
-        if (key in pendingUpsertKeysByKey || key in pendingDeleteKeysByKey) return@forEach
-
-        when (event.operation.trim().lowercase()) {
-            "upsert" -> items[key] = event.item
-            "delete" -> items.remove(key)
+    for (event in orderedEvents) {
+        if (event.eventId <= currentCursorEventId) continue
+        val operation = event.operation.trim().lowercase()
+        if (operation != "upsert" && operation != "delete") {
+            unsupportedOperation = true
+            break
         }
+
+        val key = libraryItemKey(event.item.id, event.item.type)
+        if (key !in pendingUpsertKeysByKey && key !in pendingDeleteKeysByKey) {
+            when (operation) {
+                "upsert" -> items[key] = event.item
+                "delete" -> items.remove(key)
+            }
+        }
+        // A locally conflicted event is safely reconciled against the outbox and can be
+        // acknowledged. An unknown operation cannot be acknowledged without losing data.
+        lastAppliedEventId = event.eventId
     }
 
     return LibraryDeltaReconciliation(
         itemsByKey = items,
         changed = items != currentItemsByKey,
-        cursorEventId = maxOf(
-            currentCursorEventId,
-            events.maxOfOrNull(LibraryDeltaEvent::eventId) ?: currentCursorEventId,
-        ),
+        cursorEventId = lastAppliedEventId,
+        hasUnsupportedOperation = unsupportedOperation,
     )
 }

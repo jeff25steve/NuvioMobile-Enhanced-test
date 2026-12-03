@@ -1492,7 +1492,7 @@ internal object LibraryReleaseCalendarCache {
     private var warmGeneration = 0L
     private var warmJob: Job? = null
     private var warmJobKey: String? = null
-    private var monthJob: Job? = null
+    private val monthJobs = mutableMapOf<String, Job>()
     private var lastForcedRefreshAtEpochMs = 0L
     private var lastRetryAtEpochMs = 0L
     private val seriesRefetchedAtEpochMs = mutableMapOf<String, Long>()
@@ -1514,8 +1514,8 @@ internal object LibraryReleaseCalendarCache {
             warmJob?.cancelAndJoin()
             warmJob = null
             warmJobKey = null
-            monthJob?.cancelAndJoin()
-            monthJob = null
+            monthJobs.values.toList().forEach { it.cancelAndJoin() }
+            monthJobs.clear()
             resetRetry()
             _state.value = LibraryReleaseCalendarCacheState()
             return
@@ -1536,8 +1536,8 @@ internal object LibraryReleaseCalendarCache {
         val now = WatchedClock.nowEpochMs()
         if (now - lastForcedRefreshAtEpochMs < LIBRARY_CALENDAR_FORCE_REFRESH_COOLDOWN_MS) return
         lastForcedRefreshAtEpochMs = now
-        monthJob?.cancel()
-        monthJob = null
+        monthJobs.values.toList().forEach { it.cancel() }
+        monthJobs.clear()
         resetRetry()
         val cacheKey = cacheKeyFor(items)
         val generation = ++warmGeneration
@@ -1552,8 +1552,8 @@ internal object LibraryReleaseCalendarCache {
         warmJob?.cancelAndJoin()
         warmJob = null
         warmJobKey = null
-        monthJob?.cancelAndJoin()
-        monthJob = null
+        monthJobs.values.toList().forEach { it.cancelAndJoin() }
+        monthJobs.clear()
         resetRetry()
         seriesRefetchedAtEpochMs.clear()
         lastForcedRefreshAtEpochMs = 0L
@@ -1592,17 +1592,32 @@ internal object LibraryReleaseCalendarCache {
 
     suspend fun ensureMonth(items: List<LibraryItem>, monthKey: String) {
         val cacheKey = cacheKeyFor(items)
+        val initial = _state.value
+        if (initial.cacheKey != cacheKey) {
+            requestWarm(items)?.join()
+        } else {
+            warmJob?.takeIf { it.isActive && warmJobKey == cacheKey }?.join()
+        }
         val current = _state.value
-        if (current.cacheKey != cacheKey || monthKey in current.loadedMonthKeys) return
-        if (warmJob?.isActive == true || monthJob?.isActive == true) return
+        if (cacheKeyFor(items) != cacheKey || current.cacheKey != cacheKey || monthKey in current.loadedMonthKeys) return
+        monthJobs[monthKey]?.takeIf { it.isActive }?.let { return it.join() }
+        val requestedGeneration = warmGeneration
         val job = scope.launch {
             val initial = _state.value
-            if (initial.cacheKey != cacheKey) return@launch
+            if (
+                initial.cacheKey != cacheKey ||
+                warmGeneration != requestedGeneration ||
+                cacheKeyFor(items) != cacheKey
+            ) return@launch
             _state.value = initial.copy(isWarming = true)
             try {
                 val result = buildLibraryReleaseCalendarEvents(items, setOf(monthKey))
                 val latest = _state.value
-                if (latest.cacheKey == cacheKey) {
+                if (
+                    latest.cacheKey == cacheKey &&
+                    warmGeneration == requestedGeneration &&
+                    cacheKeyFor(items) == cacheKey
+                ) {
                     _state.value = latest.copy(
                         events = (latest.events + result.events).sortedLibraryCalendarEvents(),
                         loadedMonthKeys = if (result.failedSeriesKeys.isEmpty()) {
@@ -1613,7 +1628,9 @@ internal object LibraryReleaseCalendarCache {
                     )
                     val snapshot = _state.value
                     persist(snapshot) {
-                        _state.value == snapshot && cacheKeyFor(items) == cacheKey
+                        _state.value == snapshot &&
+                            warmGeneration == requestedGeneration &&
+                            cacheKeyFor(items) == cacheKey
                     }
                 }
             } finally {
@@ -1630,7 +1647,12 @@ internal object LibraryReleaseCalendarCache {
                 }
             }
         }
-        monthJob = job
+        monthJobs[monthKey] = job
+        job.invokeOnCompletion {
+            if (monthJobs[monthKey] === job) monthJobs.remove(monthKey)
+        }
+        // The cache owns this work. Cancelling a screen-level waiter must not remove the
+        // in-flight job from the deduplication map while it continues populating the cache.
         job.join()
     }
 
@@ -1646,8 +1668,8 @@ internal object LibraryReleaseCalendarCache {
         if (isFresh(_state.value, cacheKey, currentLibraryAddonSignature(AddonRepository.uiState.value))) return null
         warmJob?.takeIf { job -> job.isActive && warmJobKey == cacheKey }?.let { return it }
         warmJob?.cancel()
-        monthJob?.cancel()
-        monthJob = null
+        monthJobs.values.toList().forEach { it.cancel() }
+        monthJobs.clear()
         val generation = ++warmGeneration
         warmJobKey = cacheKey
         return scope.launch { runWarm(items, cacheKey, generation) }.also { warmJob = it }

@@ -621,6 +621,13 @@ fun LibraryScreen(
             uiState.sections
         }
     }
+    val downloadsByContentKey = remember(sourceMode, downloadsUiState.items) {
+        if (sourceMode == LibraryViewMode.Downloaded) {
+            emptyMap()
+        } else {
+            downloadsUiState.items.groupBy(::downloadedLibraryContentKey)
+        }
+    }
     val downloadedProjection = remember(sourceMode, currentModeSections, downloadsUiState.items) {
         if (sourceMode == LibraryViewMode.Downloaded) {
             projectDownloadedLibrary(currentModeSections, downloadsUiState.items)
@@ -731,7 +738,7 @@ fun LibraryScreen(
     val effectivePosterLongClick = onPosterLongClick
     val activeDownloadItemFor: (LibraryItem) -> ActiveDownloadCard? = { item ->
         if (sourceMode == LibraryViewMode.Downloaded) null
-        else activeDownloadShelfItem(item, downloadsUiState.items)
+        else activeDownloadShelfItem(item, downloadsByContentKey[downloadedLibraryContentKey(item)].orEmpty())
     }
     val onActiveDownloadTogglePause: (ActiveDownloadCard) -> Unit = { activeCard ->
         val downloadIds = activeCard.movieDownload?.let { listOf(it.id) }
@@ -760,12 +767,16 @@ fun LibraryScreen(
         DownloadsRepository.resumeDownloads(downloadIds)
     }
     val retryLibraryLoad: () -> Unit = {
-        NetworkStatusRepository.requestRefresh(force = true)
-        coroutineScope.launch {
-            LibraryRepository.pullFromServer(
-                profileId = ProfileRepository.activeProfileId,
-                refreshIntent = TrackingRefreshIntent.USER_INITIATED,
-            )
+        if (uiState.storedDataCorrupted) {
+            LibraryRepository.retryLocalStorageLoad()
+        } else {
+            NetworkStatusRepository.requestRefresh(force = true)
+            coroutineScope.launch {
+                LibraryRepository.pullFromServer(
+                    profileId = ProfileRepository.activeProfileId,
+                    refreshIntent = TrackingRefreshIntent.USER_INITIATED,
+                )
+            }
         }
     }
 
@@ -861,6 +872,7 @@ fun LibraryScreen(
                 projection = verticalProjection,
                 projectionEntryIndexes = verticalProjectionEntryIndexes,
                 horizontalVisibleItemKeys = visibleHorizontalItemKeys,
+                previewLimit = LIBRARY_SECTION_PREVIEW_LIMIT,
             )
             retainVisibleMetadataRequestKeys(requestedKeys, candidates)
             val missingItems = candidates.filter { item ->
@@ -1583,9 +1595,11 @@ fun LibraryScreen(
                             }
                         }
     
-                        sourceMode == LibraryViewMode.Saved && !uiState.errorMessage.isNullOrBlank() && uiState.sections.isEmpty() -> {
+                        sourceMode == LibraryViewMode.Saved &&
+                            (!uiState.errorMessage.isNullOrBlank() || uiState.storedDataCorrupted) &&
+                            uiState.sections.isEmpty() -> {
                             item {
-                                if (networkStatusUiState.isOfflineLike) {
+                                if (networkStatusUiState.isOfflineLike && !uiState.storedDataCorrupted) {
                                     NuvioNetworkOfflineCard(
                                         condition = networkStatusUiState.condition,
                                         modifier = Modifier.padding(horizontal = 16.dp),
@@ -1603,7 +1617,11 @@ fun LibraryScreen(
                                             LibrarySourceMode.WETRAKR -> stringResource(Res.string.library_wetrakr_load_failed)
                                             LibrarySourceMode.PUBLICMETADB -> stringResource(Res.string.library_publicmetadb_load_failed)
                                         },
-                                        message = uiState.errorMessage.orEmpty(),
+                                        message = if (uiState.storedDataCorrupted) {
+                                            stringResource(Res.string.library_storage_corrupted_message)
+                                        } else {
+                                            uiState.errorMessage.orEmpty()
+                                        },
                                         actionLabel = stringResource(Res.string.action_retry),
                                         onActionClick = retryLibraryLoad,
                                     )

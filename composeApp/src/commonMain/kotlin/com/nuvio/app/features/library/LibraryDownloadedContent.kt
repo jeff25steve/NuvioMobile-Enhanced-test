@@ -356,10 +356,10 @@ internal fun projectDownloadedLibrary(
     downloads: List<DownloadItem>,
 ): DownloadedLibraryProjection {
     val items = sections.flatMap { it.items }.distinctBy(::downloadedLibraryContentKey)
+    val downloadsByContentKey = downloads.groupBy(::downloadedLibraryContentKey)
     val activeEntries = items.mapNotNull { item ->
-        activeDownloadShelfItem(item, downloads)?.let { card ->
-            DownloadedLibraryEntry(libraryItem = item, activeCard = card)
-        }
+        activeDownloadShelfItem(item, downloadsByContentKey[downloadedLibraryContentKey(item)].orEmpty())
+            ?.let { card -> DownloadedLibraryEntry(libraryItem = item, activeCard = card) }
     }
     val activeKeys = activeEntries.mapTo(mutableSetOf()) { downloadedLibraryContentKey(it.libraryItem) }
     val completedSections = sections.mapNotNull { section ->
@@ -406,6 +406,8 @@ internal fun activeDownloadShelfItem(
         )
     }
 
+    // The Library screen and projection pass the pre-indexed group for this content key.
+    // Keep the defensive filter so other direct callers may still pass a wider collection safely.
     val episodes = allDownloads
         .filter { it.isEpisode && item.matchesDownloadedRecord(it) }
         .sortedForSeriesDownloads()

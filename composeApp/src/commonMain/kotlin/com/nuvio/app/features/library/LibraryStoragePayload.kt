@@ -85,16 +85,32 @@ internal object LibraryStorageRevisionCache {
     fun clear() = cache.clear()
 }
 
+internal data class LibraryPayloadDecodeResult(
+    val payload: StoredLibraryPayload?,
+    val error: Throwable? = null,
+) {
+    val isValid: Boolean get() = payload != null && error == null
+}
+
 internal object LibraryStoragePayloadCodec {
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
     }
 
+    fun decodeResult(payload: String): LibraryPayloadDecodeResult {
+        if (payload.isBlank()) return LibraryPayloadDecodeResult(StoredLibraryPayload())
+        return try {
+            LibraryPayloadDecodeResult(json.decodeFromString<StoredLibraryPayload>(payload))
+        } catch (error: Exception) {
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            LibraryPayloadDecodeResult(payload = null, error = error)
+        }
+    }
+
+    /** Legacy convenience for non-recovery consumers; new loading paths must inspect decodeResult. */
     fun decode(payload: String): StoredLibraryPayload =
-        runCatching {
-            json.decodeFromString<StoredLibraryPayload>(payload)
-        }.getOrDefault(StoredLibraryPayload())
+        decodeResult(payload).payload ?: StoredLibraryPayload()
 
     /**
      * Read the small persisted revision without materializing LibraryItem objects.

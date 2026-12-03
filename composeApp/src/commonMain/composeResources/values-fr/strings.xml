@@ -2001,6 +2001,7 @@
     <string name="library_list_resume_download">Reprendre le téléchargement</string>
     <string name="library_list_retry_download">Réessayer le téléchargement</string>
     <string name="library_load_failed">Impossible de charger la bibliothèque</string>
+    <string name="library_storage_corrupted_message">Les données enregistrées de votre bibliothèque sont illisibles. Appuyez sur Réessayer. Les données d’origine ont été préservées et ne seront pas écrasées. Contactez l’assistance si le problème persiste.</string>
     <string name="library_other">Autre</string>
     <string name="library_sort_added_asc">Plus anciens ajoutés</string>
     <string name="library_sort_added_desc">Ajoutés récemment</string>
