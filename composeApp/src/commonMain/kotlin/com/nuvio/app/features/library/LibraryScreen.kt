@@ -2208,6 +2208,7 @@ internal fun LibrarySourceSwitch(
                         glassSelection = sourceSwitchGlassEnabled,
                         compact = true,
                         modifier = Modifier.widthIn(min = 72.dp),
+                        minimumTouchTargetHeight = 48.dp,
                         onClick = {
                             onModeSelected(mode)
                             onPreviewModeSelected?.invoke(mode)
@@ -2408,11 +2409,13 @@ private fun LibraryChip(
     expanded: Boolean = false,
     glassSelection: Boolean = false,
     compact: Boolean = false,
+    minimumTouchTargetHeight: Dp = 0.dp,
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val chipShape = if (glassSelection) RoundedCornerShape(50.dp) else RoundedCornerShape(18.dp)
     Surface(
         modifier = modifier
+            .heightIn(min = minimumTouchTargetHeight)
             .clip(chipShape)
             .selectable(
                 selected = selected,

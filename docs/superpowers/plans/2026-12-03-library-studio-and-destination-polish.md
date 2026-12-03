@@ -251,3 +251,13 @@ Final review: self-review (no subagent tool).
 ### Follow-on update — 3 December 2026: Server retry isolation
 
 The earlier ruling to leave the combined Server retry behavior unchanged was a scope boundary for this Studio/destination polish batch, not a permanent product decision. The follow-on plan `docs/superpowers/plans/2026-12-03-library-server-retry-isolation.md` is now implemented on the same work branch: retry is keyed by connection/library, fetches through the existing single-library `ServerCatalog.librarySection` path, shows loading only on the failed shelf, preserves healthy shelf data/order, and cancels work when the destination or server configuration changes. No ServerRepository/provider API or persistence contract changed. Regression test sources are committed but unexecuted; owner verification remains disabled.
+
+
+### Task 5 — Studio destination accessibility audit (source correction committed; runtime verification pending)
+
+- The shared Library destination selector uses selectable tab semantics, but the Compose fallback chip only sized its clickable surface to the label plus 8 dp vertical padding. The parent row's minimum height did not enlarge the individual tab hit regions.
+- Added a 48 dp minimum height to each selectable Library destination tab. The same shared selector serves production Library and the Studio preview, so both now receive the corrected target size.
+- Increased the native iOS segmented-control host view to 48 dp so its interaction frame is not constrained to the former 32 dp height.
+- Added a host regression asserting the Downloaded destination tab is at least 48 dp high and exposes selected state after activation.
+- Review found the non-native destination tabs already expose Role.Tab and selected semantics; Cloud file controls, Downloaded expand/collapse, and server fixture toggles retain their existing labelled/state semantics. Full VoiceOver/TalkBack and large-text device review remains pending.
+- The test and iOS layout change are source-only. No Gradle test, build, simulator, device, screenshot or CI execution was performed; the host test remains unverified until authorized.
