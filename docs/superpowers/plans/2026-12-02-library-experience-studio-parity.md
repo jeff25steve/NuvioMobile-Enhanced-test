@@ -181,3 +181,20 @@ Use these as design constraints, not as instructions to copy SwiftUI APIs into C
 - The five most likely user-facing failure classes are listed in Review Focus and mapped to tests.
 - Apple materials/layout/accessibility recommendations are translated into cross-platform design constraints rather than native API instructions.
 - Verification remains owner-gated; no test/build/CI execution is implied by this plan.
+
+
+## Progress notes — 2026-12-03
+
+Implementation updates committed on `work/library-studio-correction-20261202`:
+
+- **Pinned chrome measurement:** Replaced the first-frame guessed Saved inset and `onSizeChanged` composition feedback with `LibraryPinnedChromeViewport`, which measures the pinned selector/filter chrome and the scrolling viewport in one coordinated layout pass. The measured height is now used directly by `NuvioScreen`; the remaining measured filter height is used only for scroll-anchor compensation.
+- **Destination selector:** Compose fallback tabs use natural label width in a single horizontally scrollable row and reveal the selected destination when needed. This avoids ellipsizing longer translations on compact phones without permanently increasing the header height.
+- **Cloud recovery:** The search toggle announces Search or Cancel according to its current action and clears focus on dismissal. A filtered-empty state now offers a localized Clear action that resets provider, type and query together.
+- **Downloaded recovery:** Failed movie/show cards expose a 48 dp Retry action that re-queues the matching resumable download items. Existing pause/resume behavior remains separate.
+- **Backdrop cost:** Library backdrop capture layers are allocated only while an active destination has a visible consumer. Studio Saved, Downloaded, Cloud and Servers backdrops now follow their production counterparts.
+- **Server/Studio correctness:** Successful empty server libraries render a per-library empty state; Cloud Studio refresh state is transient and does not replay after restoration.
+- **Localization:** Filled the audited French gaps for Saved filters, calendar, Downloaded, Cloud, Servers, AniList, WeTrakr, PublicMetaDB and Liquid Glass Studio.
+
+Regression coverage was added for measured first-frame chrome height, tab scrollability/selection, Cloud filter clearing, failed-download retry, successful empty server shelves, Studio refresh restoration and destination-specific preview backdrops.
+
+**Verification remains pending by owner instruction:** no Gradle tests, builds, benchmarks or CI workflows have been run. These changes must not be described as build- or test-verified until the focused verification tasks and phone/tablet visual checks are explicitly authorized and completed. In particular, check the pinned viewport on compact-height landscape and large text, verify the Cloud search focus/cancel path with TalkBack, and check failed series with mixed queued/failed episodes before handoff.
