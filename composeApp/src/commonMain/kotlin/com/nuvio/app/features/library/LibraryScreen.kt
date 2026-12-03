@@ -535,16 +535,16 @@ fun LibraryScreen(
     ScreenActivityEffect(scrollStates) { screenActive ->
         if (!screenActive) scrollStates.all().forEach { state -> state.stopScroll() }
     }
-    LaunchedEffect(sourceMode, effectiveSelectedCloudItemKey, restoreCloudResultsPosition) {
+    LaunchedEffect(sourceMode, effectiveSelectedCloudItemKey, restoreCloudResultsPosition, activeScrollState) {
         if (sourceMode == LibraryViewMode.Cloud) {
             when {
                 effectiveSelectedCloudItemKey != null -> activeScrollState.scrollToItem(0)
                 restoreCloudResultsPosition -> {
-                    restoreCloudResultsPosition = false
                     activeScrollState.scrollToItem(
                         index = cloudResultsReturnIndex,
                         scrollOffset = cloudResultsReturnOffset,
                     )
+                    restoreCloudResultsPosition = false
                 }
             }
         }
