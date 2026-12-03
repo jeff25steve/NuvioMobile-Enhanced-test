@@ -49,6 +49,22 @@ class LibraryDownloadedContentTest {
     }
 
     @Test
+    fun seriesRetryTargetsFailedEpisodesOnly() {
+        val downloads = listOf(
+            episode("failed", "show", 1, 1, DownloadStatus.Failed),
+            episode("paused", "show", 1, 2, DownloadStatus.Paused),
+            episode("queued", "show", 1, 3, DownloadStatus.Queued),
+            episode("completed", "show", 1, 4, DownloadStatus.Completed),
+            episode("other-show-failed", "other-show", 1, 1, DownloadStatus.Failed),
+        )
+
+        assertEquals(
+            listOf("failed"),
+            failedSeriesDownloadIds(seriesId = "show", downloads = downloads),
+        )
+    }
+
+    @Test
     fun metadataHydrationStillIncludesBothActiveAndCompletedDownloadedTitles() {
         val active = item("active")
         val completed = item("completed")
