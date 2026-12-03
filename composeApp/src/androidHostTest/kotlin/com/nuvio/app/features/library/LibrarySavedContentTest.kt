@@ -140,6 +140,46 @@ class LibrarySavedContentTest {
     }
 
     @Test
+    fun selectedFacetsRemainClearableWhenOtherFiltersRemoveTheirOptions() {
+        val expanded = mutableStateOf(false)
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(360.dp)) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.entries.first(),
+                        verticalProjection = projection().copy(
+                            availableGenres = emptyList(),
+                            selectedGenre = "Drama",
+                            availableYears = emptyList(),
+                            selectedYear = "2025",
+                        ),
+                        watchedFilter = LibraryWatchedFilter.WATCHED,
+                        advancedFiltersExpanded = expanded.value,
+                        onAdvancedFiltersExpandedChange = { expanded.value = it },
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onGenreSelected = {},
+                        onYearSelected = {},
+                        onWatchedFilterSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Genre: Drama").assertExists()
+        compose.onNodeWithText("Year: 2025").assertExists()
+        compose.onNodeWithText("Watched: Watched").assertExists()
+
+        compose.onNodeWithText("More filters (3)").performClick()
+        compose.onNodeWithText("Genre: Drama").assertExists()
+        compose.onNodeWithText("Year: 2025").assertExists()
+        compose.onNodeWithText("Watched: Watched").assertExists()
+    }
+
+    @Test
     fun savedFilterInsetAndScrollCompensationFollowDisclosureState() {
         assertEquals(112.dp, librarySavedControlsInset(false, LibraryLayoutMode.VERTICAL))
         assertEquals(160.dp, librarySavedControlsInset(true, LibraryLayoutMode.VERTICAL))
