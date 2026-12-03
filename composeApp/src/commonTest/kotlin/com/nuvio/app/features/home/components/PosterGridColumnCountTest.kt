@@ -17,6 +17,14 @@ class PosterGridColumnCountTest {
     }
 
     @Test
+    fun narrowPhoneWidthsUseTwoColumnsBeforePosterCellsBecomeTooNarrow() {
+        assertEquals(2, posterGridColumnCountForWidth(320.dp))
+        assertEquals(2, posterGridColumnCountForWidth(331.dp))
+        assertEquals(3, posterGridColumnCountForWidth(332.dp))
+        assertEquals(3, posterGridColumnCountForWidth(360.dp))
+    }
+
+    @Test
     fun densePosterGridAddsOnlyAReadableExtraColumn() {
         assertEquals(3, posterGridColumnCountForWidth(360.dp, dense = true))
         assertEquals(5, posterGridColumnCountForWidth(600.dp, dense = true))
