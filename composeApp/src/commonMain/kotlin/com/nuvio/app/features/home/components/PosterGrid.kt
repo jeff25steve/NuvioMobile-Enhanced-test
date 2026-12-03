@@ -75,7 +75,20 @@ internal fun posterGridColumnCountForWidth(
         fontScale >= 1.3f -> 1
         else -> 0
     }
-    val readableColumns = (widthBasedColumns - accessibilityReduction).coerceIn(2, 7)
+    val accessibilityAdjustedColumns =
+        (widthBasedColumns - accessibilityReduction).coerceIn(2, 7)
+
+    // The grid's common phone gutters and inter-card spacing must be accounted for before
+    // choosing three columns. At very narrow widths, two recognisable posters beat three
+    // thumbnails whose artwork and labels become difficult to scan.
+    val readableColumns = generateSequence(accessibilityAdjustedColumns) { columns ->
+        (columns - 1).takeIf { it >= 2 }
+    }.firstOrNull { columns ->
+        val horizontalGutters = 32.dp
+        val interCardSpacing = 12.dp * (columns - 1)
+        (availableWidth - horizontalGutters - interCardSpacing) / columns >= 92.dp
+    } ?: 2
+
     if (!dense || fontScale >= 1.3f || readableColumns >= 7) {
         return readableColumns
     }
