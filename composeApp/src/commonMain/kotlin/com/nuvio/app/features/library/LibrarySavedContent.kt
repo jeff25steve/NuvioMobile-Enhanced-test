@@ -189,7 +189,7 @@ internal fun LibrarySavedControls(
     }
 
     val leadingChips: @Composable (Boolean) -> Unit = { fillWidth ->
-        if (layoutMode == LibraryLayoutMode.VERTICAL && sourceMode.isRemoteTrackingSource) {
+        if (libraryLayoutUsesFacetedControls(layoutMode) && sourceMode.isRemoteTrackingSource) {
             val selectedSection = verticalProjection.availableSections
                 .firstOrNull { section -> section.type == verticalProjection.selectedSectionKey }
             FacetSlot(fillWidth) {
@@ -207,7 +207,7 @@ internal fun LibrarySavedControls(
             }
         }
 
-        if (layoutMode == LibraryLayoutMode.VERTICAL) {
+        if (libraryLayoutUsesFacetedControls(layoutMode)) {
             val typeOptions = buildList {
                 add(NuvioDropdownOption(key = "", label = "$allTypesLabel (${verticalProjection.allTypesCount})"))
                 addAll(
@@ -265,7 +265,7 @@ internal fun LibrarySavedControls(
         val primaryChipCount =
             (if (sourceMode.isRemoteTrackingSource) 1 else 0) + 2
         val available = minOf(maxWidth, CompactFilterRowMaxWidth)
-        val primaryControlsFit = layoutMode == LibraryLayoutMode.VERTICAL &&
+        val primaryControlsFit = libraryLayoutUsesFacetedControls(layoutMode) &&
             scaledMinimumChipWidth * primaryChipCount +
                 scaledChipSpacing * (primaryChipCount - 1) <= available
 
@@ -286,12 +286,12 @@ internal fun LibrarySavedControls(
                 }
             }
 
-            if (layoutMode == LibraryLayoutMode.VERTICAL || showClearFilters) {
+            if (libraryLayoutUsesFacetedControls(layoutMode) || showClearFilters) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 ) {
-                    if (layoutMode == LibraryLayoutMode.VERTICAL) {
+                    if (libraryLayoutUsesFacetedControls(layoutMode)) {
                         TextButton(
                             onClick = { onAdvancedFiltersExpandedChange(!advancedFiltersExpanded) },
                             modifier = Modifier.semantics {
@@ -333,7 +333,7 @@ internal fun LibrarySavedControls(
             }
 
             if (
-                layoutMode == LibraryLayoutMode.VERTICAL &&
+                libraryLayoutUsesFacetedControls(layoutMode) &&
                 !advancedFiltersExpanded &&
                 activeAdvancedFilterCount > 0
             ) {
@@ -345,7 +345,7 @@ internal fun LibrarySavedControls(
                 }
             }
 
-            if (layoutMode == LibraryLayoutMode.VERTICAL && advancedFiltersExpanded) {
+            if (libraryLayoutUsesFacetedControls(layoutMode) && advancedFiltersExpanded) {
                 LibraryFilterRow {
                     facetChips(true, false)
                 }
@@ -383,70 +383,65 @@ internal fun LazyListScope.libraryVerticalContent(
     items(
         count = projection.rowCount(columns),
         key = { rowIndex ->
-            val firstEntry = projection.rowAt(rowIndex, columns).first()
-            "library-vertical:${firstEntry.item.type}:${firstEntry.item.id}"
+            val first = projection.rowAt(rowIndex, columns).first()
+            "library-vertical:${first.item.type}:${first.item.id}"
         },
         contentType = { "library_poster_row" },
     ) { rowIndex ->
         val rowEntries = projection.rowAt(rowIndex, columns)
-        // Not remembered: whether a row has an active download changes as downloads progress,
-        // while the row's entries stay the same.
         val activeDownloads = rowEntries.map { activeDownloadItemFor?.invoke(it.item) }
-        val resolvedItems = remember(rowEntries, posterPattern, releaseInfoFor) {
-            rowEntries.map { entry ->
-                entry.item.toPosterPreview(releaseInfoFor, posterPattern)
-            }
+        val previews = remember(rowEntries, posterPattern, releaseInfoFor) {
+            rowEntries.map { it.item.toPosterPreview(releaseInfoFor, posterPattern) }
         }
-        PosterGridRow(
-            items = resolvedItems,
-            columns = columns,
-            modifier = libraryContentTransitionModifier()
-                .widthIn(max = LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH)
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .align(Alignment.CenterHorizontally),
-            watchedKeys = watchedKeys,
-            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-            onPosterClick = onPosterClick?.let { callback ->
-                { preview -> rowEntries.findEntry(preview)?.item?.let(callback) }
-            },
-            onPosterLongClick = onPosterLongClick?.let { callback ->
-                { preview -> rowEntries.findEntry(preview)?.let { entry -> callback(entry.item, entry.section) } }
-            },
-            cellOverride = { index, cellModifier ->
-                val activeDownload = activeDownloads[index]
-                activeDownload?.let { download ->
-                    @Composable {
-                        ActiveDownloadPosterCard(
-                            item = download,
-                            posterPattern = posterPattern,
-                            onClick = { onPosterClick?.invoke(rowEntries[index].item) },
-                            onTogglePause = onActiveDownloadTogglePause?.let { callback -> { callback(download) } },
-                            onRetry = onActiveDownloadRetry?.let { callback -> { callback(download) } },
-                            modifier = cellModifier,
-                            fillMaxWidth = true,
-                        )
+        Box(
+            modifier = libraryContentTransitionModifier().fillMaxWidth(),
+            contentAlignment = Alignment.CenterHorizontally,
+        ) {
+            PosterGridRow(
+                items = previews,
+                columns = columns,
+                modifier = Modifier.widthIn(max = LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH)
+                    .fillMaxWidth().padding(horizontal = 16.dp),
+                watchedKeys = watchedKeys,
+                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                onPosterClick = onPosterClick?.let { callback ->
+                    { preview -> rowEntries.findEntry(preview)?.item?.let(callback) }
+                },
+                onPosterLongClick = onPosterLongClick?.let { callback ->
+                    { preview -> rowEntries.findEntry(preview)?.let { callback(it.item, it.section) } }
+                },
+                cellOverride = { index, cellModifier ->
+                    activeDownloads[index]?.let { download ->
+                        @Composable {
+                            ActiveDownloadPosterCard(
+                                item = download,
+                                posterPattern = posterPattern,
+                                onClick = { onPosterClick?.invoke(rowEntries[index].item) },
+                                onTogglePause = onActiveDownloadTogglePause?.let { cb -> { cb(download) } },
+                                onRetry = onActiveDownloadRetry?.let { cb -> { cb(download) } },
+                                modifier = cellModifier,
+                                fillMaxWidth = true,
+                            )
+                        }
                     }
-                }
-            },
-        )
+                },
+            )
+        }
     }
 }
 
 internal fun LazyListScope.libraryVerticalSkeletonItems(columns: Int) {
-    items(
-        count = 2,
-        key = { index -> "library-vertical-skeleton:$index" },
-        contentType = { "library_skeleton_row" },
-    ) {
-        PosterGridSkeletonRow(
-            columns = columns,
-            modifier = libraryContentTransitionModifier()
-                .widthIn(max = LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH)
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp)
-                .align(Alignment.CenterHorizontally),
-        )
+    items(count = 2, key = { "library-vertical-skeleton:$it" }, contentType = { "library_skeleton_row" }) {
+        Box(
+            modifier = libraryContentTransitionModifier().fillMaxWidth(),
+            contentAlignment = Alignment.CenterHorizontally,
+        ) {
+            PosterGridSkeletonRow(
+                columns = columns,
+                modifier = Modifier.widthIn(max = LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH)
+                    .fillMaxWidth().padding(horizontal = 16.dp),
+            )
+        }
     }
 }
 

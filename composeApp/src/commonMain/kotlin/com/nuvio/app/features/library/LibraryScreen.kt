@@ -67,6 +67,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ViewAgenda
+import androidx.compose.material.icons.automirrored.rounded.ListAlt
 import com.nuvio.app.features.downloads.DownloadsQueueDialog
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadStatus
@@ -589,7 +590,7 @@ fun LibraryScreen(
         sourceMode,
         providerOrders,
     ) {
-        if (sourceMode.showsLibrarySections && displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
+        if (sourceMode.showsLibrarySections && libraryLayoutUsesFacetedControls(displaySettings.layoutMode)) {
             buildLibraryVerticalProjection(
                 sections = displayedModeSections,
                 sourceMode = uiState.sourceMode,
@@ -714,7 +715,7 @@ fun LibraryScreen(
     ScreenActivityEffect(sourceMode, scrollToTopRequests) { screenActive ->
         if (!screenActive) return@ScreenActivityEffect
         scrollToTopRequests.collect {
-            scrollStates.forMode(sourceMode).animateScrollToItem(0)
+            scrollStates.forMode(sourceMode, displaySettings.layoutMode).animateScrollToItem(0)
         }
     }
 
@@ -936,11 +937,7 @@ fun LibraryScreen(
     val sourceSwitchTrailingActions: @Composable RowScope.() -> Unit = {
         if (sourceMode == LibraryViewMode.Saved) {
             LibraryListManagementButton()
-            val targetLayout = if (displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) {
-                LibraryLayoutMode.VERTICAL
-            } else {
-                LibraryLayoutMode.HORIZONTAL
-            }
+            val targetLayout = nextLibraryLayoutMode(displaySettings.layoutMode)
             IconButton(
                 onClick = {
                     LibraryDisplaySettingsRepository.setLayoutMode(targetLayout)
@@ -952,16 +949,18 @@ fun LibraryScreen(
                     label = "libraryLayoutAction",
                 ) { animatedTargetLayout ->
                     Icon(
-                        imageVector = if (animatedTargetLayout == LibraryLayoutMode.VERTICAL) {
-                            Icons.Rounded.GridView
-                        } else {
-                            Icons.Rounded.ViewAgenda
+                        imageVector = when (animatedTargetLayout) {
+                            LibraryLayoutMode.HORIZONTAL -> Icons.Rounded.ViewAgenda
+                            LibraryLayoutMode.VERTICAL -> Icons.Rounded.GridView
+                            LibraryLayoutMode.LIST -> Icons.AutoMirrored.Rounded.ListAlt
                         },
-                        contentDescription = if (animatedTargetLayout == LibraryLayoutMode.VERTICAL) {
-                            stringResource(Res.string.library_layout_show_vertical)
-                        } else {
-                            stringResource(Res.string.library_layout_show_horizontal)
-                        },
+                        contentDescription = stringResource(
+                            when (animatedTargetLayout) {
+                                LibraryLayoutMode.HORIZONTAL -> Res.string.library_layout_show_horizontal
+                                LibraryLayoutMode.VERTICAL -> Res.string.library_layout_show_vertical
+                                LibraryLayoutMode.LIST -> Res.string.library_layout_show_list
+                            },
+                        ),
                         tint = liquidGlassIconTint(LiquidGlassSurface.LIBRARY, MaterialTheme.colorScheme.onSurfaceVariant),
                     )
                 }
@@ -1223,7 +1222,7 @@ fun LibraryScreen(
                                         advancedFiltersExpanded = savedAdvancedFiltersExpanded,
                                         onAdvancedFiltersExpandedChange = { expanded ->
                                             if (expanded != savedAdvancedFiltersExpanded) {
-                                                val savedListState = scrollStates.saved
+                                                val savedListState = scrollStates.forMode(sourceMode, displaySettings.layoutMode)
                                                 val anchorIndex = savedListState.firstVisibleItemIndex
                                                 val anchorOffset = savedListState.firstVisibleItemScrollOffset
                                                 val previousInsetPx = savedControlsMeasuredHeightPx.takeIf { it > 0 }
@@ -1301,7 +1300,7 @@ fun LibraryScreen(
                     // The pinned chrome is measured in the same layout pass as this viewport.
                     topPadding = if (sourceMode == LibraryViewMode.Saved) chromeTopInset else 0.dp,
                     transparentBackground = sourceMode == LibraryViewMode.Saved && anyLibraryGlassEnabled,
-                    listState = scrollStates.forMode(sourceMode),
+                    listState = scrollStates.forMode(sourceMode, displaySettings.layoutMode),
                     autoHidesNativeTabBar = true,
                 ) {
     
@@ -1416,13 +1415,13 @@ fun LibraryScreen(
                     }
                     when {
                         sourceMode == LibraryViewMode.Saved && (!uiState.isLoaded || (uiState.isLoading && uiState.sections.isEmpty())) -> {
-                            if (displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
-                                libraryVerticalSkeletonItems(gridColumns)
-                            } else {
-                                items(3) {
-                                    HomeSkeletonRow(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                    )
+                            when (displaySettings.layoutMode) {
+                                LibraryLayoutMode.VERTICAL -> libraryVerticalSkeletonItems(gridColumns)
+                                LibraryLayoutMode.LIST -> libraryListSkeletonItems()
+                                LibraryLayoutMode.HORIZONTAL -> {
+                                    items(3) {
+                                        HomeSkeletonRow(modifier = Modifier.padding(horizontal = 16.dp))
+                                    }
                                 }
                             }
                         }
@@ -1496,6 +1495,18 @@ fun LibraryScreen(
                                 LibraryLayoutMode.VERTICAL -> libraryVerticalContent(
                                     projection = verticalProjection,
                                     columns = gridColumns,
+                                    releaseInfoFor = releaseInfoFor,
+                                    watchedKeys = watchedUiState.watchedKeys,
+                                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                    posterPattern = effectivePosterPattern,
+                                    onPosterClick = effectivePosterClick,
+                                    onPosterLongClick = effectivePosterLongClick,
+                                    activeDownloadItemFor = activeDownloadItemFor,
+                                    onActiveDownloadTogglePause = onActiveDownloadTogglePause,
+                                    onActiveDownloadRetry = onActiveDownloadRetry,
+                                )
+                                LibraryLayoutMode.LIST -> libraryListContent(
+                                    projection = verticalProjection,
                                     releaseInfoFor = releaseInfoFor,
                                     watchedKeys = watchedUiState.watchedKeys,
                                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,

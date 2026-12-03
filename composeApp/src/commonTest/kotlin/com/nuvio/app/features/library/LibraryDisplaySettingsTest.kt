@@ -250,6 +250,19 @@ class LibraryDisplaySettingsTest {
     }
 
     @Test
+    fun everyLibraryLayoutModeRoundTripsWithoutChangingExistingPreferences() {
+        LibraryLayoutMode.entries.forEach { layoutMode ->
+            val state = LibraryDisplaySettingsUiState(
+                layoutMode = layoutMode,
+                sortOption = LibrarySortOption.TITLE_ASC,
+                selectedSectionKey = "watchlist",
+                selectedType = "movie",
+            )
+            assertEquals(state, decodeLibraryDisplaySettings(encodeLibraryDisplaySettings(state)))
+        }
+    }
+
+    @Test
     fun `display settings payload round trips and invalid values fall back safely`() {
         val state = LibraryDisplaySettingsUiState(
             layoutMode = LibraryLayoutMode.VERTICAL,

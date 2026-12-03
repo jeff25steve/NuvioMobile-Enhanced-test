@@ -212,6 +212,33 @@ class LibrarySavedContentTest {
     }
 
     @Test
+    fun listLayoutKeepsSelectedFacetsVisibleWhenCollapsed() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(360.dp)) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.LIST,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.entries.first(),
+                        verticalProjection = projection().copy(selectedGenre = "Drama", selectedYear = "2025"),
+                        watchedFilter = LibraryWatchedFilter.WATCHED,
+                        advancedFiltersExpanded = false,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onGenreSelected = {},
+                        onYearSelected = {},
+                        onWatchedFilterSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Genre: Drama").assertExists()
+        compose.onNodeWithText("Year: 2025").assertExists()
+        compose.onNodeWithText("Watched: Watched").assertExists()
+    }
+
+    @Test
     fun clearActionIsVisibleAndInvokesTheSuppliedCallback() {
         var cleared = false
         compose.setContent {

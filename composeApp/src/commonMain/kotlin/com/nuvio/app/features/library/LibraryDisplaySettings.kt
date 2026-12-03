@@ -12,6 +12,7 @@ import kotlinx.serialization.json.Json
 enum class LibraryLayoutMode {
     HORIZONTAL,
     VERTICAL,
+    LIST,
 }
 
 enum class LibrarySortOption {

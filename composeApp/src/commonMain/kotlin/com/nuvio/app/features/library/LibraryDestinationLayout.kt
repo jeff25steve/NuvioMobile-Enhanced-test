@@ -25,11 +25,21 @@ internal fun libraryBackdropCaptureAllowed(
     captureRequired: Boolean,
 ): Boolean = screenActive && captureRequired
 
+internal fun libraryLayoutUsesFacetedControls(layoutMode: LibraryLayoutMode): Boolean =
+    layoutMode != LibraryLayoutMode.HORIZONTAL
+
+internal fun nextLibraryLayoutMode(layoutMode: LibraryLayoutMode): LibraryLayoutMode =
+    when (layoutMode) {
+        LibraryLayoutMode.HORIZONTAL -> LibraryLayoutMode.VERTICAL
+        LibraryLayoutMode.VERTICAL -> LibraryLayoutMode.LIST
+        LibraryLayoutMode.LIST -> LibraryLayoutMode.HORIZONTAL
+    }
+
 /** Timeout fallback only; the normal path uses the measured height in LibraryPinnedChromeViewport. */
 internal fun librarySavedControlsInset(
     advancedFiltersExpanded: Boolean,
     layoutMode: LibraryLayoutMode,
-): Dp = if (advancedFiltersExpanded && layoutMode == LibraryLayoutMode.VERTICAL) 160.dp else 112.dp
+): Dp = if (advancedFiltersExpanded && libraryLayoutUsesFacetedControls(layoutMode)) 160.dp else 112.dp
 
 /** True only when the entire item bounds fit within the LazyRow's visible viewport. */
 internal fun librarySourceTabIsFullyVisible(

@@ -29,6 +29,31 @@ class LibraryModeScrollStatesTest {
     val compose = createComposeRule()
 
     @Test
+    fun gridAndTitleListKeepIndependentAnchorsWithinSavedAndDownloaded() {
+        lateinit var states: LibraryModeScrollStates
+        lateinit var scope: CoroutineScope
+        compose.setContent {
+            states = rememberLibraryModeScrollStates()
+            scope = rememberCoroutineScope()
+            Column {
+                LazyColumn(
+                    state = states.forMode(LibraryViewMode.Saved, LibraryLayoutMode.VERTICAL),
+                    modifier = Modifier.height(160.dp),
+                ) {
+                    items(30, key = { "saved-grid-$it" }) {
+                        Text("Grid $it", modifier = Modifier.height(40.dp))
+                    }
+                }
+            }
+        }
+        compose.runOnIdle { scope.launch { states.savedGrid.scrollToItem(8) } }
+        compose.waitUntil(5_000) { states.savedGrid.firstVisibleItemIndex == 8 }
+        compose.runOnIdle { assertEquals(0, states.savedList.firstVisibleItemIndex) }
+        compose.runOnIdle { assertEquals(0, states.downloadedGrid.firstVisibleItemIndex) }
+        compose.runOnIdle { assertEquals(0, states.downloadedList.firstVisibleItemIndex) }
+    }
+
+    @Test
     fun switchingDestinationsRestoresEachIndependentScrollPosition() {
         var mode by mutableStateOf(LibraryViewMode.Saved)
         lateinit var states: LibraryModeScrollStates
@@ -54,6 +79,6 @@ class LibraryModeScrollStatesTest {
         compose.runOnIdle { mode = LibraryViewMode.Downloaded }
         compose.waitForIdle()
         compose.runOnIdle { assertEquals(11, states.downloaded.firstVisibleItemIndex) }
-        compose.runOnIdle { assertEquals(4, states.all().distinct().size) }
+        compose.runOnIdle { assertEquals(8, states.all().distinct().size) }
     }
 }

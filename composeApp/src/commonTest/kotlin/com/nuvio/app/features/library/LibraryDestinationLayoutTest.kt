@@ -28,6 +28,16 @@ class LibraryDestinationLayoutTest {
     }
 
     @Test
+    fun listAndGridLayoutsShareFacetedFiltersAndToolbarCyclesAllThreeLayouts() {
+        assertFalse(libraryLayoutUsesFacetedControls(LibraryLayoutMode.HORIZONTAL))
+        assertTrue(libraryLayoutUsesFacetedControls(LibraryLayoutMode.VERTICAL))
+        assertTrue(libraryLayoutUsesFacetedControls(LibraryLayoutMode.LIST))
+        assertEquals(LibraryLayoutMode.VERTICAL, nextLibraryLayoutMode(LibraryLayoutMode.HORIZONTAL))
+        assertEquals(LibraryLayoutMode.LIST, nextLibraryLayoutMode(LibraryLayoutMode.VERTICAL))
+        assertEquals(LibraryLayoutMode.HORIZONTAL, nextLibraryLayoutMode(LibraryLayoutMode.LIST))
+    }
+
+    @Test
     fun selectedSourceTabMustBeEntirelyInsideTheVisibleViewport() {
         assertTrue(
             librarySourceTabIsFullyVisible(

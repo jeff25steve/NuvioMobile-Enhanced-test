@@ -1987,6 +1987,10 @@
     <string name="library_filter_collapsed">Les filtres supplémentaires sont repliés</string>
     <string name="library_layout_show_horizontal">Afficher les rangées horizontales</string>
     <string name="library_layout_show_vertical">Afficher la grille verticale</string>
+    <string name="library_layout_show_list">Afficher la liste des titres</string>
+    <string name="library_list_pause_download">Mettre le téléchargement en pause</string>
+    <string name="library_list_resume_download">Reprendre le téléchargement</string>
+    <string name="library_list_retry_download">Réessayer le téléchargement</string>
     <string name="library_load_failed">Impossible de charger la bibliothèque</string>
     <string name="library_other">Autre</string>
     <string name="library_sort_added_asc">Plus anciens ajoutés</string>
