@@ -217,3 +217,32 @@ A new editor architecture or navigation rewrite could be justified only by a pro
 
 - Recheck all new/modified call sites, lazy keys, semantics, preview surface selection, resource imports and the full changed-file set.
 - Record any deferred minor findings and ensure no Library data, provider, playback, download, navigation or Liquid Glass preference contract was changed.
+
+
+## Final review — self-review (no subagent tool), 3 December 2026
+
+**Review range:** `ad2fcab6a28c21f7311582af00c3224b432f0a55` → `5c5c818f4c12ef65fe6206d490cf0f00cdf963fd`
+
+**Changed-file scope:** nine files: Library poster presentation, Downloaded content presentation, Library screen Cloud file composition, Studio fixture presentation, focused Library/Studio host and common tests, and this implementation plan. No dependency/version catalog, provider repository, domain model, playback, download scheduler, profile, global navigation, or unrelated feature file changed.
+
+### Static checks performed
+
+- Confirmed the old eager `CloudLibraryFilePicker` call/import is absent from both production and Studio call sites; both use `cloudLibraryFilePickerContent`.
+- Confirmed Cloud file rows are emitted by the parent `LazyListScope.items` with stable keys and a content type. No nested vertical list was introduced.
+- Confirmed entry to a multi-file picker captures the results index/offset, moves the new picker to its header, and Back restores the previous results position.
+- Confirmed the preview contains no `image.tmdb.org` or `LibraryStudioArtwork` references and the shared missing-art surface is locally drawn.
+- Confirmed the Downloaded summary remains a standard content surface; no Liquid Glass material was added to progress/content cards.
+- Confirmed the new/updated Studio host and poster palette test files are present in the final branch tree.
+- Confirmed no new dependencies or resource strings were introduced.
+- Re-read the modified composition entry points and test sources after the final changes.
+
+### Deferred / unverified
+
+- **Build and tests:** no compilation, host tests, common tests, Android/iOS builds, benchmarks, CI, or device checks were executed, as requested. The regression sources are committed but unexecuted; no green status is claimed.
+- **Cloud scroll continuity:** source implementation was statically checked, but its production back-stack/scroll behavior still needs a device/host interaction check once verification is authorized.
+- **Server retry scope:** retry still reloads the combined server shelf collection. A scoped retry requires explicit per-shelf loading/cancellation ownership and is documented above as a separate follow-up rather than changing data request behavior in this UI pass.
+- **Visual validation:** narrow phone, large text, short landscape, tablet, TalkBack and VoiceOver checks remain pending.
+
+**Assessment:** source changes are internally consistent by static inspection and remain isolated to the approved Library scope. This is not a build-verified or merge-ready claim; verification and visual checks remain owner-gated.
+
+Final review: self-review (no subagent tool).
