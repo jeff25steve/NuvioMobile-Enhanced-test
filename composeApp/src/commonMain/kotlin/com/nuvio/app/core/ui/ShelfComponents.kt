@@ -54,6 +54,57 @@ enum class NuvioPosterShape {
     Landscape,
 }
 
+/**
+ * Locally drawn artwork for missing posters. It deliberately avoids image-network work and
+ * keeps a media-specific visual identity through a stable accent and title initial.
+ */
+@Composable
+internal fun NuvioPosterFallbackArtwork(title: String, modifier: Modifier = Modifier) {
+    val colorScheme = MaterialTheme.colorScheme
+    val fallbackAccents = listOf(
+        colorScheme.primaryContainer,
+        colorScheme.secondaryContainer,
+        colorScheme.tertiaryContainer,
+    )
+    val fallbackAccent = fallbackAccents[posterFallbackAccentIndex(title, fallbackAccents.size)]
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier.matchParentSize().background(
+                Brush.linearGradient(
+                    listOf(
+                        fallbackAccent.copy(alpha = 0.88f),
+                        colorScheme.surfaceContainer,
+                        colorScheme.surface,
+                    ),
+                ),
+            ),
+        )
+        Box(
+            modifier = Modifier.matchParentSize().background(
+                Brush.radialGradient(
+                    listOf(fallbackAccent.copy(alpha = 0.42f), Color.Transparent),
+                ),
+            ),
+        )
+        Text(
+            text = title.trim().firstOrNull()?.uppercaseChar()?.toString().orEmpty(),
+            modifier = Modifier.align(Alignment.Center),
+            style = MaterialTheme.typography.displayLarge,
+            color = colorScheme.onSurface.copy(alpha = 0.22f),
+            maxLines = 1,
+        )
+    }
+}
+
+/**
+ * Selects a stable accent for poster placeholders. The index is bounded even for empty
+ * palettes and avoids abs(Int.MIN_VALUE) overflow by shifting the signed hash.
+ */
+internal fun posterFallbackAccentIndex(title: String, paletteSize: Int): Int {
+    if (paletteSize <= 0) return 0
+    return title.trim().hashCode().ushr(1) % paletteSize
+}
+
 enum class NuvioViewAllPillSize {
     Default,
     Compact,
@@ -197,15 +248,28 @@ fun NuvioPosterCard(
                     contentScale = ContentScale.Crop,
                 )
             } else {
-                Text(
-                    text = title,
-                    modifier = Modifier.padding(horizontal = NuvioTokens.Space.s14),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = tokens.colors.textMuted,
-                    textAlign = TextAlign.Center,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                NuvioPosterFallbackArtwork(title = title, modifier = Modifier.matchParentSize())
+                if (!shouldShowTitleBelow) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    listOf(Color.Transparent, colorScheme.surface.copy(alpha = 0.92f)),
+                                ),
+                            )
+                            .padding(NuvioTokens.Space.s10),
+                    ) {
+                        Text(
+                            text = title,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
 
             if (!bottomLeftLogoUrl.isNullOrBlank() || !bottomLeftText.isNullOrBlank()) {

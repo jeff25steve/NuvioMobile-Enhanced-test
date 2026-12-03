@@ -265,7 +265,7 @@ object CloudLibraryRepository {
         connectedCloudCredentials().map { credential ->
             CloudConnectionKey(
                 providerId = credential.provider.id,
-                apiKeyHash = credential.apiKey.hashCode(),
+                apiKeyFingerprint = cloudCredentialFingerprint(credential.apiKey),
             )
         }.sortedBy { it.providerId }
 
@@ -415,11 +415,11 @@ object CloudLibraryRepository {
     }
 
     private fun List<CloudConnectionKey>.cacheSignature(): List<String> =
-        map { key -> "${key.providerId}:${key.apiKeyHash}" }
+        map { key -> "${key.providerId}:${key.apiKeyFingerprint}" }
 
     private data class CloudConnectionKey(
         val providerId: String,
-        val apiKeyHash: Int,
+        val apiKeyFingerprint: String,
     )
 }
 
@@ -510,3 +510,8 @@ internal fun CloudLibraryUiState.withResolvedPlaybackUrl(
         this
     }
 }
+
+
+private fun cloudCredentialFingerprint(apiKey: String): String =
+    // Reuse the already cross-platform SHA-256 implementation used for profile PIN material.
+    com.nuvio.app.features.profiles.ProfilePinCrypto.sha256Hex(apiKey)

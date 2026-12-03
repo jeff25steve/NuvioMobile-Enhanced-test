@@ -65,6 +65,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -88,8 +89,11 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -183,6 +187,8 @@ import com.nuvio.app.core.ui.glass.liquidGlassStandaloneSurfaces
 import com.nuvio.app.core.ui.glass.nuvioBackdropSource
 import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.collect
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_play
 import nuvio.composeapp.generated.resources.library_title
@@ -214,6 +220,8 @@ import nuvio.composeapp.generated.resources.settings_liquid_glass_customize
 import nuvio.composeapp.generated.resources.settings_liquid_glass_customize_action
 import nuvio.composeapp.generated.resources.settings_liquid_glass_customize_description
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_layout
+import nuvio.composeapp.generated.resources.settings_liquid_glass_more_surfaces
+import nuvio.composeapp.generated.resources.settings_liquid_glass_fewer_surfaces
 import nuvio.composeapp.generated.resources.settings_liquid_glass_suggested
 import nuvio.composeapp.generated.resources.settings_liquid_glass_global_note
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_available_streams
@@ -361,6 +369,7 @@ internal fun LiquidGlassSurfacesSettingsSheet(
     val scope = rememberCoroutineScope()
     var selectedSurfaceName by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedPreviewLayoutName by rememberSaveable { mutableStateOf<String?>(null) }
+    var showStandaloneSurfaces by rememberSaveable { mutableStateOf(false) }
     val selectedSurface = selectedSurfaceName?.let { name ->
         LiquidGlassSurface.entries.firstOrNull { it.name == name }
     }
@@ -380,6 +389,23 @@ internal fun LiquidGlassSurfacesSettingsSheet(
     }
     val listState = rememberLazyListState()
     val editorListState = rememberLazyListState()
+    var editorViewportHeightPx by remember { mutableStateOf(0) }
+    var previewEditorHeaderHeightPx by remember { mutableStateOf(0) }
+    LaunchedEffect(editorListState) {
+        snapshotFlow { editorListState.layoutInfo.viewportSize.height }
+            .distinctUntilChanged()
+            .collect { editorViewportHeightPx = it }
+    }
+    val libraryStudioAvailableHeight = with(LocalDensity.current) {
+        if (editorViewportHeightPx <= 0 || previewEditorHeaderHeightPx <= 0) {
+            Dp.Infinity
+        } else {
+            liquidGlassLibraryStudioAvailablePreviewHeight(
+                viewportHeight = editorViewportHeightPx.toDp(),
+                stickyHeaderHeight = previewEditorHeaderHeightPx.toDp(),
+            )
+        }
+    }
     var savedRootListIndex by rememberSaveable { mutableStateOf(0) }
     var savedRootListScrollOffset by rememberSaveable { mutableStateOf(0) }
     var resetRootListOnNextOpen by rememberSaveable { mutableStateOf(true) }
@@ -545,33 +571,67 @@ internal fun LiquidGlassSurfacesSettingsSheet(
                     }
                 }
 
-                items(
-                    items = standaloneSurfaces,
-                    key = { surface -> "liquid-glass-surface-${surface.name}" },
-                ) { surface ->
-                    LiquidGlassSurfaceListItem(
-                        surface = surface,
-                        overrides = settings.forSurface(surface),
-                        isTablet = isTablet,
-                        onOpen = {
-                            captureRootListPosition()
-                            selectedPreviewLayoutName = null
-                            selectedSurfaceName = surface.name
-                        },
-                        onToggle = { enabled ->
-                            onSurfaceChanged(surface, settings.forSurface(surface).copy(enabled = enabled))
-                        },
-                    )
+                if (standaloneSurfaces.isNotEmpty()) {
+                    item(key = "liquid-glass-standalone-surfaces-toggle") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = if (isTablet) 24.dp else 16.dp),
+                            horizontalArrangement = Arrangement.End,
+                        ) {
+                            TextButton(
+                                onClick = { showStandaloneSurfaces = !showStandaloneSurfaces },
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (showStandaloneSurfaces) {
+                                            Res.string.settings_liquid_glass_fewer_surfaces
+                                        } else {
+                                            Res.string.settings_liquid_glass_more_surfaces
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+                    }
+                    if (showStandaloneSurfaces) {
+                        items(
+                            items = standaloneSurfaces,
+                            key = { surface -> "liquid-glass-surface-${surface.name}" },
+                        ) { surface ->
+                            LiquidGlassSurfaceListItem(
+                                surface = surface,
+                                overrides = settings.forSurface(surface),
+                                isTablet = isTablet,
+                                onOpen = {
+                                    captureRootListPosition()
+                                    selectedPreviewLayoutName = null
+                                    selectedSurfaceName = surface.name
+                                },
+                                onToggle = { enabled ->
+                                    onSurfaceChanged(surface, settings.forSurface(surface).copy(enabled = enabled))
+                                },
+                            )
+                        }
+                    }
                 }
             } else if (selectedSurface != null && selectedPreviewLayout != null) {
                 stickyHeader(key = "liquid-glass-layout-preview-${selectedPreviewLayout.name}") {
                     LiquidGlassSurfaceGroupEditorHeader(
                         group = selectedPreviewLayout,
+                        isTablet = isTablet,
+                        onHeightMeasured = { previewEditorHeaderHeightPx = it },
+                        onBack = returnToRootList,
+                    )
+                }
+                item(key = "liquid-glass-layout-preview-content-${selectedPreviewLayout.name}") {
+                    LiquidGlassSurfaceGroupPreview(
+                        group = selectedPreviewLayout,
                         settings = settings,
                         selectedSurface = selectedSurface,
                         isTablet = isTablet,
+                        availableLibraryPreviewHeight = libraryStudioAvailableHeight,
                         onSelectSurface = { selectedSurfaceName = it.name },
-                        onBack = returnToRootList,
                     )
                 }
                 item(key = "liquid-glass-layout-controls-${selectedPreviewLayout.name}-${selectedSurface.name}") {
@@ -870,6 +930,7 @@ private fun LiquidGlassSurfaceEditorHeader(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                 Text(
                     text = title,
+                    modifier = Modifier.semantics { heading() },
                     style = MaterialTheme.typography.titleLarge,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -896,10 +957,8 @@ private fun LiquidGlassSurfaceEditorHeader(
 @Composable
 private fun LiquidGlassSurfaceGroupEditorHeader(
     group: LiquidGlassSurfaceGroup,
-    settings: LiquidGlassSurfacesSettings,
-    selectedSurface: LiquidGlassSurface,
     isTablet: Boolean,
-    onSelectSurface: (LiquidGlassSurface) -> Unit,
+    onHeightMeasured: (Int) -> Unit,
     onBack: () -> Unit,
 ) {
     val title = stringResource(
@@ -927,10 +986,10 @@ private fun LiquidGlassSurfaceGroupEditorHeader(
                 containerColor = MaterialTheme.nuvio.colors.surfaceSheet,
                 withHighlight = false,
             ),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Row(
             modifier = Modifier
+                .onSizeChanged { onHeightMeasured(it.height) }
                 .fillMaxWidth()
                 .padding(horizontal = if (isTablet) 20.dp else 12.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -947,38 +1006,55 @@ private fun LiquidGlassSurfaceGroupEditorHeader(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Text(title, style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurface)
+                Text(
+                    title,
+                    modifier = Modifier.semantics { heading() },
+                    style = MaterialTheme.typography.titleLarge,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
                 Text(description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+}
 
-        when (group) {
-            LiquidGlassSurfaceGroup.DETAIL_PAGE -> LiquidGlassDetailPagePreviewForStudio(
-                settings = settings,
-                selectedSurface = selectedSurface,
-                isTablet = isTablet,
-                onSelectSurface = onSelectSurface,
-                modifier = Modifier.padding(horizontal = if (isTablet) 24.dp else 16.dp),
-            )
-            LiquidGlassSurfaceGroup.STREAM_PICKER -> LiquidGlassStreamPickerPreview(
-                settings = settings,
-                selectedSurface = selectedSurface,
-                onSelectSurface = onSelectSurface,
-                modifier = Modifier.padding(horizontal = if (isTablet) 24.dp else 16.dp),
-            )
-            LiquidGlassSurfaceGroup.CATEGORY_HEADER -> LiquidGlassCatalogHeaderPreview(
-                settings = settings,
-                selectedSurface = selectedSurface,
-                onSelectSurface = onSelectSurface,
-                modifier = Modifier.padding(horizontal = if (isTablet) 24.dp else 16.dp),
-            )
-            LiquidGlassSurfaceGroup.LIBRARY -> LiquidGlassLibraryPreview(
-                settings = settings,
-                selectedSurface = selectedSurface,
-                onSelectSurface = onSelectSurface,
-                modifier = Modifier.padding(horizontal = if (isTablet) 24.dp else 16.dp),
-            )
-        }
+@Composable
+private fun LiquidGlassSurfaceGroupPreview(
+    group: LiquidGlassSurfaceGroup,
+    settings: LiquidGlassSurfacesSettings,
+    selectedSurface: LiquidGlassSurface,
+    isTablet: Boolean,
+    availableLibraryPreviewHeight: Dp,
+    onSelectSurface: (LiquidGlassSurface) -> Unit,
+) {
+    val modifier = Modifier.padding(horizontal = if (isTablet) 24.dp else 16.dp)
+    when (group) {
+        LiquidGlassSurfaceGroup.DETAIL_PAGE -> LiquidGlassDetailPagePreviewForStudio(
+            settings = settings,
+            selectedSurface = selectedSurface,
+            isTablet = isTablet,
+            onSelectSurface = onSelectSurface,
+            modifier = modifier,
+        )
+        LiquidGlassSurfaceGroup.STREAM_PICKER -> LiquidGlassStreamPickerPreview(
+            settings = settings,
+            selectedSurface = selectedSurface,
+            onSelectSurface = onSelectSurface,
+            modifier = modifier,
+        )
+        LiquidGlassSurfaceGroup.CATEGORY_HEADER -> LiquidGlassCatalogHeaderPreview(
+            settings = settings,
+            selectedSurface = selectedSurface,
+            onSelectSurface = onSelectSurface,
+            modifier = modifier,
+        )
+        LiquidGlassSurfaceGroup.LIBRARY -> LiquidGlassLibraryPreview(
+            settings = settings,
+            selectedSurface = selectedSurface,
+            onSelectSurface = onSelectSurface,
+            modifier = modifier,
+            availableHeight = availableLibraryPreviewHeight,
+        )
     }
 }
 
@@ -1672,19 +1748,19 @@ private fun LiquidGlassStreamPickerPreview(
 }
 
 @Composable
-private fun GlassPreviewHotspot(
+internal fun GlassPreviewHotspot(
     modifier: Modifier = Modifier,
     surface: LiquidGlassSurface,
     selectedSurface: LiquidGlassSurface,
     shape: Shape = RoundedCornerShape(8.dp),
     onClick: () -> Unit,
 ) {
-    val selected = selectedSurface == surface
+    val isSelectedSurface = selectedSurface == surface
     val surfaceTitle = liquidGlassSurfaceTitle(surface)
     Box(
         modifier = modifier
             .then(
-                if (selected) {
+                if (isSelectedSurface) {
                     Modifier.border(
                         width = 2.dp,
                         color = MaterialTheme.colorScheme.primary,
@@ -1696,6 +1772,7 @@ private fun GlassPreviewHotspot(
             )
             .semantics {
                 contentDescription = surfaceTitle
+                selected = isSelectedSurface
             }
             .clickable(
                 onClickLabel = surfaceTitle,

@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,10 +20,13 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -38,7 +42,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.poster.withCustomPosterUrl
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
+import com.nuvio.app.core.ui.NuvioPosterFallbackArtwork
 import com.nuvio.app.core.ui.NuvioPosterShape
+import com.nuvio.app.core.ui.ResolvedPosterImageUrls
+import com.nuvio.app.core.ui.resolvePosterImageUrls
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.aspectRatio
 import com.nuvio.app.core.ui.cardWidth
@@ -51,6 +58,7 @@ import com.nuvio.app.features.downloads.DownloadProgressSpinner
 import com.nuvio.app.features.downloads.DownloadRevealImage
 import com.nuvio.app.features.downloads.DownloadStatus
 import com.nuvio.app.features.downloads.StoredOfflineMeta
+import com.nuvio.app.features.downloads.sizeOnDiskBytes
 import com.nuvio.app.features.downloads.animatedDownloadProgress
 import com.nuvio.app.features.downloads.formatDownloadBadgeProgress
 import com.nuvio.app.features.downloads.formatDownloadPercent
@@ -61,6 +69,126 @@ import com.nuvio.app.features.home.PosterShape
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
+/**
+ * Compact, content-layer overview of the offline library. Counts are titles, not individual
+ * episode files; unfinished includes queued, downloading, paused and failed title work.
+ */
+@Composable
+internal fun LibraryDownloadedSummary(
+    completedTitleCount: Int,
+    unfinishedTitleCount: Int,
+    modifier: Modifier = Modifier,
+    customLocationSelected: Boolean = false,
+) {
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.42f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    modifier = Modifier.size(42.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.primaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            imageVector = Icons.Rounded.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(21.dp),
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.library_downloaded_summary_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = stringResource(
+                            if (customLocationSelected) {
+                                Res.string.library_downloaded_summary_custom_location
+                            } else {
+                                Res.string.library_downloaded_summary_location
+                            },
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                DownloadedSummaryMetric(
+                    count = completedTitleCount,
+                    label = stringResource(Res.string.library_downloaded_summary_ready_label),
+                    modifier = Modifier.weight(1f),
+                )
+                DownloadedSummaryMetric(
+                    count = unfinishedTitleCount,
+                    label = stringResource(Res.string.library_downloaded_summary_unfinished_label),
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadedSummaryMetric(
+    count: Int,
+    label: String,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.heightIn(min = 72.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.headlineSmall.copy(fontSize = 24.sp),
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Clip,
+            )
+        }
+    }
+}
+
+
+/** Actual bytes occupied by offline downloads, using the existing on-disk size rule. */
+internal fun downloadedLibraryStorageBytes(downloads: List<DownloadItem>): Long =
+    downloads.sumOf { it.sizeOnDiskBytes }
+
 /** A library title with downloads still in progress, shown as a filling poster. */
 internal data class ActiveDownloadCard(
     val title: String,
@@ -68,6 +196,8 @@ internal data class ActiveDownloadCard(
     val isShow: Boolean,
     /** The movie's id, or the show's id for a show. */
     val contentId: String,
+    /** Canonical media type, separate from content ID to prevent cross-type collisions. */
+    val contentType: String = if (isShow) "series" else "movie",
     /** The show's priority is downloading, queued, failed, then paused. */
     val status: DownloadStatus,
     /** Overall progress, counting finished episodes as complete. */
@@ -78,10 +208,51 @@ internal data class ActiveDownloadCard(
     val movieDownload: DownloadItem? = null,
     val completedEpisodeCount: Int = 0,
     val totalEpisodeCount: Int = 0,
+    val failedEpisodeCount: Int = 0,
 )
 
+/**
+ * Resolve the active-download artwork through the same custom-poster overlay and original-art
+ * fallback contract used by the standard poster cards.
+ */
+internal fun activeDownloadPosterImageUrls(
+    item: ActiveDownloadCard,
+    pattern: String,
+): ResolvedPosterImageUrls {
+    val preview = MetaPreview(
+        id = item.contentId,
+        type = if (item.isShow) "series" else "movie",
+        name = item.title,
+        poster = item.poster,
+    ).withCustomPosterUrl(pattern)
+    return resolvePosterImageUrls(preview.poster, preview.rawPosterUrl)
+}
+
 internal val LibraryItem.isSeries: Boolean
-    get() = type == "series" || type == "tv"
+    get() = type.trim().lowercase() in setOf("series", "tv", "show", "tvshow", "tv show")
+
+/** Stable Downloaded-tab identity; common TV aliases represent the same series entity. */
+internal fun downloadedLibraryContentKey(id: String, type: String): String =
+    "${normalizedDownloadedMediaType(type)}:${id.trim()}"
+
+internal fun downloadedLibraryContentKey(item: LibraryItem): String =
+    downloadedLibraryContentKey(item.id, item.type)
+
+internal fun downloadedLibraryContentKey(download: DownloadItem): String =
+    downloadedLibraryContentKey(
+        download.contentId,
+        download.parentMetaType.ifBlank { if (download.isEpisode) "series" else "movie" },
+    )
+
+private fun normalizedDownloadedMediaType(type: String): String =
+    when (val normalized = type.trim().lowercase()) {
+        "tv", "show", "tvshow", "tv show" -> "series"
+        "film" -> "movie"
+        else -> normalized
+    }
+
+private fun LibraryItem.matchesDownloadedRecord(download: DownloadItem): Boolean =
+    downloadedLibraryContentKey(this) == downloadedLibraryContentKey(download)
 
 /**
  * The Downloaded tab's sections: downloaded titles keep the sections they have in the Saved
@@ -92,45 +263,59 @@ internal fun buildDownloadedSections(
     savedItems: List<LibraryItem>,
     downloadItems: List<DownloadItem>,
     offlineMetadataFor: (showId: String) -> StoredOfflineMeta?,
+): List<LibrarySection> = buildDownloadedSectionsFromGroups(
+    savedSections = savedSections,
+    savedItems = savedItems,
+    downloadsByContentKey = downloadItems.groupBy(::downloadedLibraryContentKey),
+    offlineMetadataFor = offlineMetadataFor,
+)
+
+private fun buildDownloadedSectionsFromGroups(
+    savedSections: List<LibrarySection>,
+    savedItems: List<LibraryItem>,
+    downloadsByContentKey: Map<String, List<DownloadItem>>,
+    offlineMetadataFor: (showId: String) -> StoredOfflineMeta?,
 ): List<LibrarySection> {
-    if (downloadItems.isEmpty()) return emptyList()
-
-    val savedItemsById = savedItems.associateBy { it.id }
-    val downloadedTitles = downloadItems
-        .groupBy { it.contentId }
-        .map { (contentId, downloads) ->
-            val offlineMeta = offlineMetadataFor(contentId)
-            val saved = savedItemsById[contentId]
-            saved?.withReleaseInfoFallback(offlineMeta) ?: downloads.toLibraryItem(contentId, offlineMeta)
+    if (downloadsByContentKey.isEmpty()) return emptyList()
+    val savedItemsByKey = savedItems.associateBy(::downloadedLibraryContentKey)
+    val downloadedTitles = downloadsByContentKey.map { (contentKey, downloads) ->
+        val first = downloads.maxWith(
+            compareBy<DownloadItem> { it.createdAtEpochMs }.thenBy { it.id },
+        )
+        val contentId = first.contentId
+        val contentType = first.parentMetaType.ifBlank { if (first.isEpisode) "series" else "movie" }
+        val offlineMeta = offlineMetadataFor(contentId)?.takeIf { metadata ->
+            normalizedDownloadedMediaType(metadata.type) == normalizedDownloadedMediaType(contentType)
         }
-        .distinctBy { it.id }
-    val downloadedById = downloadedTitles.associateBy { it.id }
-
-    val placedIds = mutableSetOf<String>()
+        savedItemsByKey[contentKey]?.withReleaseInfoFallback(offlineMeta)
+            ?: downloads.toLibraryItem(contentId, contentType, offlineMeta)
+    }.distinctBy(::downloadedLibraryContentKey)
+        // Progress changes must not reorder a title. Download creation time is stable.
+        .sortedWith(
+            compareByDescending<LibraryItem> { it.savedAtEpochMs }
+                .thenBy { it.type }
+                .thenBy { it.id },
+        )
+    val downloadedByKey = downloadedTitles.associateBy(::downloadedLibraryContentKey)
+    val placedKeys = mutableSetOf<String>()
     val sections = savedSections.mapNotNull { section ->
-        val matching = section.items.mapNotNull { downloadedById[it.id] }
-        placedIds += matching.map { it.id }
+        val matching = section.items.mapNotNull { downloadedByKey[downloadedLibraryContentKey(it)] }
+        placedKeys += matching.map(::downloadedLibraryContentKey)
         matching.takeIf { it.isNotEmpty() }?.let { section.copy(items = it) }
     }.toMutableList()
-
     downloadedTitles
-        .filter { it.id !in placedIds }
+        .filter { downloadedLibraryContentKey(it) !in placedKeys }
         .groupBy { it.type }
         .forEach { (type, items) ->
             val index = sections.indexOfFirst { it.type == type }
             if (index >= 0) {
                 sections[index] = sections[index].copy(items = sections[index].items + items)
             } else {
-                sections += LibrarySection(
-                    type = type,
-                    displayTitle = type.toLibraryDisplayTitle(),
-                    items = items.sortedByDescending { it.savedAtEpochMs },
-                )
+                sections += LibrarySection(type, type.toLibraryDisplayTitle(), items)
             }
         }
     return sections
 }
-
 private fun LibraryItem.withReleaseInfoFallback(offlineMeta: StoredOfflineMeta?): LibraryItem {
     val fallback = offlineMeta?.releaseInfo?.takeIf { it.isNotBlank() }
     return if (releaseInfo.isNullOrBlank() && fallback != null) copy(releaseInfo = fallback) else this
@@ -139,13 +324,14 @@ private fun LibraryItem.withReleaseInfoFallback(offlineMeta: StoredOfflineMeta?)
 /** A library entry for a downloaded title that isn't saved, built from what the downloads know. */
 private fun List<DownloadItem>.toLibraryItem(
     contentId: String,
+    contentType: String,
     offlineMeta: StoredOfflineMeta?,
 ): LibraryItem {
-    val first = first()
+    val first = maxWith(compareBy<DownloadItem> { it.createdAtEpochMs }.thenBy { it.id })
     val defaultType = if (first.isEpisode) "series" else "movie"
     return LibraryItem(
         id = contentId,
-        type = offlineMeta?.type?.ifBlank { null } ?: first.parentMetaType.ifBlank { defaultType },
+        type = normalizedDownloadedMediaType(contentType.ifBlank { defaultType }),
         name = offlineMeta?.title?.ifBlank { null } ?: first.title,
         poster = offlineMeta?.poster ?: first.poster,
         banner = offlineMeta?.background ?: first.background,
@@ -156,7 +342,7 @@ private fun List<DownloadItem>.toLibraryItem(
         genres = offlineMeta?.genres.orEmpty(),
         posterShape = PosterShape.Poster,
         imdbId = contentId.takeIf { it.startsWith("tt") },
-        savedAtEpochMs = maxOf { it.updatedAtEpochMs },
+        savedAtEpochMs = maxOf { it.createdAtEpochMs },
     )
 }
 
@@ -168,6 +354,200 @@ internal data class DownloadedLibraryEntry(
 internal data class DownloadedLibraryProjection(
     val activeEntries: List<DownloadedLibraryEntry>,
     val completedSections: List<LibrarySection>,
+)
+
+/**
+ * Incremental download index and Downloaded-tab projection cache.
+ *
+ * Byte-count, status and updatedAt changes refresh active cards, but do not invalidate the
+ * downloaded title sections. Group membership is updated by download ID so a progress tick
+ * replaces one record instead of regrouping every download.
+ */
+internal class DownloadedLibraryProjectionCache {
+    private val downloadsById = linkedMapOf<String, DownloadItem>()
+    private val contentKeyById = linkedMapOf<String, String>()
+    private val idsByContentKey = linkedMapOf<String, LinkedHashSet<String>>()
+    private val groupedDownloads = linkedMapOf<String, List<DownloadItem>>()
+    private val sectionInputsById = linkedMapOf<String, DownloadedLibrarySectionInput>()
+    private var previousItems: List<DownloadItem> = emptyList()
+    private var sectionRevision = 0L
+
+    private var cachedSavedSections: List<LibrarySection>? = null
+    private var cachedSavedItems: List<LibraryItem>? = null
+    private var cachedSectionsRevision = Long.MIN_VALUE
+    private var cachedSections: List<LibrarySection> = emptyList()
+
+    private var cachedProjectionSections: List<LibrarySection>? = null
+    private var cachedItems: List<LibraryItem> = emptyList()
+    private var cachedCompletedSourceSections: List<LibrarySection>? = null
+    private var cachedActiveKeys: Set<String>? = null
+    private var cachedCompletedSections: List<LibrarySection> = emptyList()
+
+    /** Returns a revision that changes only when title-section inputs change. */
+    fun updateDownloads(items: List<DownloadItem>): Long {
+        updateDownloadIndex(items)
+        return sectionRevision
+    }
+
+    fun downloadsForContentKey(contentKey: String): List<DownloadItem> =
+        groupedDownloads[contentKey].orEmpty()
+
+    fun sectionsFor(
+        savedSections: List<LibrarySection>,
+        savedItems: List<LibraryItem>,
+        revision: Long,
+        offlineMetadataFor: (showId: String) -> StoredOfflineMeta?,
+    ): List<LibrarySection> {
+        if (
+            cachedSavedSections !== savedSections ||
+            cachedSavedItems !== savedItems ||
+            cachedSectionsRevision != revision
+        ) {
+            cachedSections = buildDownloadedSectionsFromGroups(
+                savedSections = savedSections,
+                savedItems = savedItems,
+                downloadsByContentKey = groupedDownloads,
+                offlineMetadataFor = offlineMetadataFor,
+            )
+            cachedSavedSections = savedSections
+            cachedSavedItems = savedItems
+            cachedSectionsRevision = revision
+            cachedProjectionSections = null
+            cachedItems = emptyList()
+            cachedCompletedSourceSections = null
+            cachedActiveKeys = null
+            cachedCompletedSections = emptyList()
+        }
+        return cachedSections
+    }
+
+    /** Rebuilds only live progress cards; completed sections are reused until membership changes. */
+    fun project(sections: List<LibrarySection>): DownloadedLibraryProjection {
+        if (cachedProjectionSections !== sections) {
+            cachedItems = sections
+                .asSequence()
+                .flatMap { it.items.asSequence() }
+                .distinctBy(::downloadedLibraryContentKey)
+                .toList()
+            cachedProjectionSections = sections
+            cachedCompletedSourceSections = null
+            cachedActiveKeys = null
+        }
+        val activeEntries = cachedItems.mapNotNull { item ->
+            activeDownloadShelfItem(
+                item = item,
+                allDownloads = downloadsForContentKey(downloadedLibraryContentKey(item)),
+                downloadsAreForItem = true,
+            )?.let { card -> DownloadedLibraryEntry(libraryItem = item, activeCard = card) }
+        }
+        val activeKeys = activeEntries.mapTo(linkedSetOf()) { entry ->
+            downloadedLibraryContentKey(entry.libraryItem)
+        }
+        if (cachedCompletedSourceSections !== sections || cachedActiveKeys != activeKeys) {
+            cachedCompletedSections = sections.mapNotNull { section ->
+                section.copy(
+                    items = section.items.filterNot { item ->
+                        downloadedLibraryContentKey(item) in activeKeys
+                    },
+                ).takeIf { it.items.isNotEmpty() }
+            }
+            cachedCompletedSourceSections = sections
+            cachedActiveKeys = activeKeys
+        }
+        return DownloadedLibraryProjection(
+            activeEntries = activeEntries,
+            completedSections = cachedCompletedSections,
+        )
+    }
+
+    private fun updateDownloadIndex(items: List<DownloadItem>) {
+        if (items === previousItems) return
+        var sameOrder = previousItems.size == items.size
+        if (sameOrder) {
+            for (index in items.indices) {
+                val previous = previousItems[index]
+                val updated = items[index]
+                if (previous.id != updated.id) {
+                    sameOrder = false
+                    break
+                }
+                if (previous !== updated) replaceIndexedDownload(previous, updated)
+            }
+        }
+        if (!sameOrder) rebuildDownloadIndex(items)
+        previousItems = items
+    }
+
+    private fun rebuildDownloadIndex(items: List<DownloadItem>) {
+        downloadsById.clear()
+        contentKeyById.clear()
+        idsByContentKey.clear()
+        groupedDownloads.clear()
+        val nextSectionInputs = linkedMapOf<String, DownloadedLibrarySectionInput>()
+        items.forEach { item ->
+            val contentKey = downloadedLibraryContentKey(item)
+            downloadsById[item.id] = item
+            contentKeyById[item.id] = contentKey
+            idsByContentKey.getOrPut(contentKey) { linkedSetOf() }.add(item.id)
+            nextSectionInputs[item.id] = item.toDownloadedLibrarySectionInput()
+        }
+        if (nextSectionInputs != sectionInputsById) {
+            sectionInputsById.clear()
+            sectionInputsById.putAll(nextSectionInputs)
+            sectionRevision += 1L
+        }
+        idsByContentKey.keys.toList().forEach(::refreshGroup)
+    }
+
+    private fun replaceIndexedDownload(previous: DownloadItem, updated: DownloadItem) {
+        val previousKey = contentKeyById[previous.id]
+        val nextKey = downloadedLibraryContentKey(updated)
+        val nextSectionInput = updated.toDownloadedLibrarySectionInput()
+        if (sectionInputsById[updated.id] != nextSectionInput) {
+            sectionInputsById[updated.id] = nextSectionInput
+            sectionRevision += 1L
+        }
+        if (previousKey != null && previousKey != nextKey) {
+            idsByContentKey[previousKey]?.remove(previous.id)
+            refreshGroup(previousKey)
+        }
+        downloadsById[updated.id] = updated
+        contentKeyById[updated.id] = nextKey
+        idsByContentKey.getOrPut(nextKey) { linkedSetOf() }.add(updated.id)
+        refreshGroup(nextKey)
+    }
+
+    private fun refreshGroup(contentKey: String) {
+        val ids = idsByContentKey[contentKey]
+        if (ids.isNullOrEmpty()) {
+            idsByContentKey.remove(contentKey)
+            groupedDownloads.remove(contentKey)
+            return
+        }
+        groupedDownloads[contentKey] = ids.mapNotNull(downloadsById::get)
+    }
+}
+
+private data class DownloadedLibrarySectionInput(
+    val downloadId: String,
+    val contentKey: String,
+    val isEpisode: Boolean,
+    val title: String,
+    val poster: String?,
+    val background: String?,
+    val logo: String?,
+    val createdAtEpochMs: Long,
+)
+
+private fun DownloadItem.toDownloadedLibrarySectionInput() = DownloadedLibrarySectionInput(
+    downloadId = id,
+    contentKey = downloadedLibraryContentKey(this),
+    isEpisode = isEpisode,
+    title = title,
+    poster = poster,
+    background = background,
+    logo = logo,
+    createdAtEpochMs = createdAtEpochMs,
 )
 
 internal fun libraryItemsForMetadataHydration(
@@ -185,33 +565,50 @@ internal fun projectDownloadedLibrary(
     sections: List<LibrarySection>,
     downloads: List<DownloadItem>,
 ): DownloadedLibraryProjection {
-    val items = sections.flatMap { it.items }.distinctBy { it.id }
+    val items = sections.flatMap { it.items }.distinctBy(::downloadedLibraryContentKey)
+    val downloadsByContentKey = downloads.groupBy(::downloadedLibraryContentKey)
     val activeEntries = items.mapNotNull { item ->
-        activeDownloadShelfItem(item, downloads)?.let { card ->
-            DownloadedLibraryEntry(libraryItem = item, activeCard = card)
-        }
+        activeDownloadShelfItem(item, downloadsByContentKey[downloadedLibraryContentKey(item)].orEmpty())
+            ?.let { card -> DownloadedLibraryEntry(libraryItem = item, activeCard = card) }
     }
-    val activeIds = activeEntries.mapTo(mutableSetOf()) { it.libraryItem.id }
+    val activeKeys = activeEntries.mapTo(mutableSetOf()) { downloadedLibraryContentKey(it.libraryItem) }
     val completedSections = sections.mapNotNull { section ->
-        section.copy(items = section.items.filterNot { it.id in activeIds })
+        section.copy(items = section.items.filterNot { downloadedLibraryContentKey(it) in activeKeys })
             .takeIf { it.items.isNotEmpty() }
     }
     return DownloadedLibraryProjection(activeEntries, completedSections)
 }
 
+/** IDs of failed episode downloads for a series; paused work is deliberately excluded. */
+internal fun failedSeriesDownloadIds(
+    seriesId: String,
+    downloads: List<DownloadItem>,
+    seriesType: String = "series",
+): List<String> = downloads
+    .asSequence()
+    .filter { download ->
+        download.isEpisode &&
+            downloadedLibraryContentKey(download) == downloadedLibraryContentKey(seriesId, seriesType) &&
+            download.status == DownloadStatus.Failed
+    }
+    .map { it.id }
+    .toList()
+
 /** The in-progress state of [item]'s downloads, or null when nothing is left to download. */
 internal fun activeDownloadShelfItem(
     item: LibraryItem,
     allDownloads: List<DownloadItem>,
+    downloadsAreForItem: Boolean = false,
 ): ActiveDownloadCard? {
     if (!item.isSeries) {
-        val movie = allDownloads.firstOrNull { !it.isEpisode && it.contentId == item.id }
+        val movie = allDownloads.firstOrNull { !it.isEpisode && (downloadsAreForItem || item.matchesDownloadedRecord(it)) }
         if (movie == null || movie.status == DownloadStatus.Completed) return null
         return ActiveDownloadCard(
             title = item.name.ifBlank { movie.title },
             poster = item.poster ?: movie.poster,
             isShow = false,
-            contentId = movie.parentMetaId,
+            contentId = item.id,
+            contentType = normalizedDownloadedMediaType(item.type),
             status = movie.status,
             progressFraction = movie.progressFraction,
             segmentProgresses = listOf(movie.progressFraction),
@@ -220,8 +617,10 @@ internal fun activeDownloadShelfItem(
         )
     }
 
+    // The Library screen and projection pass the pre-indexed group for this content key.
+    // Keep the defensive filter so other direct callers may still pass a wider collection safely.
     val episodes = allDownloads
-        .filter { it.isEpisode && it.parentMetaId == item.id }
+        .filter { it.isEpisode && (downloadsAreForItem || item.matchesDownloadedRecord(it)) }
         .sortedForSeriesDownloads()
     val counts = episodes.statusCounts()
     if (!counts.hasActive && counts.paused == 0 && counts.failed == 0) return null
@@ -238,6 +637,7 @@ internal fun activeDownloadShelfItem(
         poster = item.poster,
         isShow = true,
         contentId = item.id,
+        contentType = normalizedDownloadedMediaType(item.type),
         status = when {
             counts.downloading > 0 -> DownloadStatus.Downloading
             counts.queued > 0 -> DownloadStatus.Queued
@@ -248,6 +648,7 @@ internal fun activeDownloadShelfItem(
         segmentProgresses = segmentProgresses,
         completedEpisodeCount = episodes.count { it.status == DownloadStatus.Completed },
         totalEpisodeCount = episodes.size,
+        failedEpisodeCount = counts.failed,
     )
 }
 
@@ -257,17 +658,15 @@ internal fun ActiveDownloadPosterCard(
     posterPattern: String,
     onClick: () -> Unit,
     onTogglePause: (() -> Unit)?,
+    onRetry: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     fillMaxWidth: Boolean = false,
 ) {
     val posterCardStyle = rememberPosterCardStyleUiState()
     val cardShape = RoundedCornerShape(posterCardStyle.cornerRadiusDp.dp)
     val cardWidth = NuvioPosterShape.Poster.cardWidth(basePosterWidthDp = posterCardStyle.widthDp)
-    val posterUrl = if (posterPattern.isNotBlank() && item.poster != null) {
-        MetaPreview(id = item.contentId, type = if (item.isShow) "series" else "movie", name = item.title, poster = item.poster)
-            .withCustomPosterUrl(posterPattern).poster
-    } else {
-        item.poster
+    val posterImages = remember(item.contentId, item.poster, item.isShow, item.title, posterPattern) {
+        activeDownloadPosterImageUrls(item, posterPattern)
     }
     val progress = animatedDownloadProgress(item.progressFraction)
     val isPaused = item.status == DownloadStatus.Paused
@@ -286,16 +685,28 @@ internal fun ActiveDownloadPosterCard(
                 .clickable(onClick = onClick),
         ) {
             DownloadRevealImage(
-                imageUrl = posterUrl,
+                imageUrl = posterImages.primaryUrl,
+                fallbackImageUrl = posterImages.fallbackUrl,
                 contentDescription = item.title,
                 segmentProgresses = item.segmentProgresses,
                 dimAlpha = if (isPaused) 0.5f else 0.35f,
                 edgeColor = if (isPaused) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.primary,
                 modifier = Modifier.fillMaxSize(),
-                placeholder = { PosterPlaceholder(isQueued = item.status == DownloadStatus.Queued) },
+                placeholder = { PosterPlaceholder(isQueued = item.status == DownloadStatus.Queued, title = item.title) },
             )
             Box(modifier = Modifier.fillMaxSize().padding(6.dp)) {
                 StatusBadge(item = item, progress = progress, modifier = Modifier.align(Alignment.TopStart))
+                if (item.status == DownloadStatus.Failed && onRetry != null) {
+                    RetryButton(
+                        onClick = onRetry,
+                        modifier = Modifier.align(Alignment.TopEnd),
+                    )
+                } else if (item.isShow && item.failedEpisodeCount > 0 && onRetry != null) {
+                    RetryButton(
+                        onClick = onRetry,
+                        modifier = Modifier.align(Alignment.BottomEnd),
+                    )
+                }
                 if (onTogglePause != null && item.status != DownloadStatus.Failed) {
                     PauseResumeButton(
                         showsPause = item.status != DownloadStatus.Paused,
@@ -313,19 +724,41 @@ internal fun ActiveDownloadPosterCard(
 }
 
 @Composable
-private fun BoxScope.PosterPlaceholder(isQueued: Boolean) {
+private fun BoxScope.PosterPlaceholder(isQueued: Boolean, title: String) {
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
-        Icon(
-            imageVector = if (isQueued) Icons.Rounded.Schedule else Icons.Rounded.ArrowDownward,
-            contentDescription = null,
-            modifier = Modifier.size(36.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f),
+        NuvioPosterFallbackArtwork(title = title, modifier = Modifier.fillMaxSize())
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)),
+                    ),
+                ),
         )
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(8.dp),
+        ) {
+            Icon(
+                imageVector = if (isQueued) Icons.Rounded.Schedule else Icons.Rounded.ArrowDownward,
+                contentDescription = null,
+                modifier = Modifier.size(30.dp),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }
 
@@ -402,24 +835,48 @@ private fun BadgeIcon(icon: androidx.compose.ui.graphics.vector.ImageVector, tin
 }
 
 @Composable
+private fun RetryButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        modifier = modifier.size(48.dp),
+        shape = CircleShape,
+        color = Color.Black.copy(alpha = 0.72f),
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.fillMaxSize(),
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Refresh,
+                contentDescription = stringResource(Res.string.action_retry),
+                modifier = Modifier.size(18.dp),
+                tint = Color.White,
+            )
+        }
+    }
+}
+
+@Composable
 private fun PauseResumeButton(
     showsPause: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        modifier = modifier
-            .size(26.dp)
-            .clip(CircleShape)
-            .clickable(onClick = onClick),
+        modifier = modifier.size(48.dp),
         shape = CircleShape,
         color = Color.Black.copy(alpha = 0.65f),
     ) {
-        Box(contentAlignment = Alignment.Center) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.fillMaxSize(),
+        ) {
             Icon(
                 imageVector = if (showsPause) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                 contentDescription = stringResource(if (showsPause) Res.string.downloads_action_pause else Res.string.action_resume),
-                modifier = Modifier.size(14.dp),
+                modifier = Modifier.size(18.dp),
                 tint = Color.White,
             )
         }

@@ -27,6 +27,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -38,6 +39,9 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.compose.LocalPlatformContext
+import com.nuvio.app.core.ui.posterImageModel
+import com.nuvio.app.core.ui.resolvePosterImageUrls
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -164,20 +168,37 @@ internal fun DownloadRevealImage(
     contentDescription: String? = null,
     edgeColor: Color? = null,
     placeholder: @Composable BoxScope.() -> Unit = {},
+    fallbackImageUrl: String? = null,
 ) {
     val grayscale = remember { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(0f) }) }
     val fillColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.3f)
+    val resolvedArtwork = remember(imageUrl, fallbackImageUrl) {
+        resolvePosterImageUrls(imageUrl, fallbackImageUrl)
+    }
+    val platformContext = LocalPlatformContext.current
+    val imageModel = remember(resolvedArtwork.primaryUrl, resolvedArtwork.fallbackUrl, platformContext) {
+        resolvedArtwork.primaryUrl?.let { primaryUrl ->
+            posterImageModel(
+                platformContext = platformContext,
+                imageUrl = primaryUrl,
+                fallbackImageUrl = resolvedArtwork.fallbackUrl,
+            )
+        }
+    }
+    val imageFailed = remember(imageModel) { mutableStateOf(false) }
+    val hasArtwork = imageModel != null && !imageFailed.value
 
     BoxWithConstraints(modifier = modifier) {
         val fullWidth = maxWidth
         val fullHeight = maxHeight
-        if (imageUrl != null) {
+        if (hasArtwork) {
             AsyncImage(
-                model = imageUrl,
+                model = imageModel,
                 contentDescription = contentDescription,
                 contentScale = ContentScale.Crop,
                 colorFilter = grayscale,
                 modifier = Modifier.fillMaxSize(),
+                onError = { imageFailed.value = true },
             )
             Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = dimAlpha)))
         } else {
@@ -199,15 +220,16 @@ internal fun DownloadRevealImage(
                             .height(revealedHeight)
                             .clipToBounds(),
                     ) {
-                        if (imageUrl != null) {
+                        if (hasArtwork) {
                             AsyncImage(
-                                model = imageUrl,
+                                model = imageModel,
                                 contentDescription = null,
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier
                                     .width(fullWidth)
                                     .height(fullHeight)
                                     .offset(y = -segmentTop),
+                                onError = { imageFailed.value = true },
                             )
                         } else {
                             Box(modifier = Modifier.fillMaxSize().background(fillColor))

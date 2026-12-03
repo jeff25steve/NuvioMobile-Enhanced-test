@@ -18,6 +18,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.library_server_load_failed
@@ -29,21 +31,61 @@ internal data class LibraryServerShelf(
     val ref: ServerLibraryRef,
     val section: HomeCatalogSection? = null,
     val failure: ServerFailure? = null,
+    val isLoading: Boolean = false,
 )
 
-internal suspend fun loadServerShelves(): List<LibraryServerShelf> = coroutineScope {
-    ServerCatalog.libraries().map { ref ->
-        async {
-            try {
-                LibraryServerShelf(ref, section = ServerCatalog.librarySection(ref, SERVER_SHELF_LIMIT))
-            } catch (error: CancellationException) {
-                throw error
-            } catch (error: Throwable) {
-                LibraryServerShelf(ref, failure = error.serverFailure())
-            }
-        }
-    }.awaitAll()
+internal suspend fun loadServerShelf(ref: ServerLibraryRef): LibraryServerShelf = try {
+    LibraryServerShelf(ref, section = ServerCatalog.librarySection(ref, SERVER_SHELF_LIMIT))
+} catch (error: CancellationException) {
+    throw error
+} catch (error: Throwable) {
+    LibraryServerShelf(ref, failure = error.serverFailure())
 }
+
+internal suspend fun loadServerShelves(): List<LibraryServerShelf> =
+    mapLibraryServerShelves(ServerCatalog.libraries(), SERVER_SHELF_FETCH_CONCURRENCY, ::loadServerShelf)
+
+internal suspend fun <T, R> mapLibraryServerShelves(
+    refs: List<T>,
+    maxConcurrent: Int,
+    load: suspend (T) -> R,
+): List<R> {
+    require(maxConcurrent > 0) { "maxConcurrent must be greater than zero" }
+    return coroutineScope {
+        val semaphore = Semaphore(maxConcurrent)
+        refs.map { ref -> async { semaphore.withPermit { load(ref) } } }.awaitAll()
+    }
+}
+
+private const val SERVER_SHELF_FETCH_CONCURRENCY = 3
+
+/** Mark only the matching server/library pair as retrying; leave every sibling untouched. */
+internal fun markServerShelfLoading(
+    shelves: List<LibraryServerShelf>,
+    ref: ServerLibraryRef,
+): List<LibraryServerShelf> = shelves.map { shelf ->
+    if (shelf.ref.matchesLibrary(ref)) {
+        shelf.copy(failure = null, isLoading = true)
+    } else {
+        shelf
+    }
+}
+
+/** Replace one matching result in place so retries never reorder the server/library shelves. */
+internal fun replaceServerShelf(
+    shelves: List<LibraryServerShelf>,
+    updated: LibraryServerShelf,
+): List<LibraryServerShelf> {
+    val index = shelves.indexOfFirst { shelf -> shelf.ref.matchesLibrary(updated.ref) }
+    if (index < 0) return shelves
+
+    return shelves.toMutableList().apply {
+        this[index] = updated.copy(isLoading = false)
+    }
+}
+
+private fun ServerLibraryRef.matchesLibrary(other: ServerLibraryRef): Boolean =
+    connection.id == other.connection.id && library.id == other.library.id
 
 internal fun libraryServerShelfKey(ref: ServerLibraryRef, sectionKey: String): String =
     "server-shelf:${ref.connection.id.length}:${ref.connection.id}:${ref.library.id.length}:${ref.library.id}:$sectionKey"
@@ -55,10 +97,12 @@ internal fun LazyListScope.serverLibraryContent(
     onCatalogClick: ((HomeCatalogSection) -> Unit)?,
     onPosterClick: ((MetaPreview) -> Unit)?,
     onPosterLongClick: ((MetaPreview) -> Unit)?,
-    onRetry: () -> Unit,
+    onRetry: (ServerLibraryRef) -> Unit,
 ) {
     when {
-        shelves == null -> items(3) { HomeSkeletonRow(horizontalPadding = 16.dp) }
+        shelves == null -> items(3) {
+            HomeSkeletonRow(modifier = Modifier.padding(horizontal = 16.dp))
+        }
 
         shelves.isEmpty() -> item {
             HomeEmptyStateCard(
@@ -70,8 +114,18 @@ internal fun LazyListScope.serverLibraryContent(
 
         else -> shelves.forEach { shelf ->
             val section = shelf.section
-            if (section != null && section.items.isNotEmpty()) {
-                item(key = libraryServerShelfKey(shelf.ref, section.key)) {
+            // Keep one lazy identity for this connection/library pair while its presentation
+            // moves between loading, content, empty and failure.
+            val shelfKey = libraryServerShelfKey(shelf.ref, "content")
+            when {
+                shelf.isLoading -> item(key = shelfKey) {
+                    HomeSkeletonRow(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        title = shelf.ref.title,
+                    )
+                }
+
+                section != null && section.items.isNotEmpty() -> item(key = shelfKey) {
                     HomeCatalogRowSection(
                         section = section,
                         watchedKeys = watchedKeys,
@@ -81,14 +135,22 @@ internal fun LazyListScope.serverLibraryContent(
                         onPosterLongClick = onPosterLongClick,
                     )
                 }
-            } else if (shelf.failure != null) {
-                item(key = libraryServerShelfKey(shelf.ref, "error")) {
+
+                section != null -> item(key = shelfKey) {
+                    HomeEmptyStateCard(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        title = stringResource(Res.string.library_server_library_empty_title, shelf.ref.title),
+                        message = stringResource(Res.string.library_server_library_empty_message),
+                    )
+                }
+
+                shelf.failure != null -> item(key = shelfKey) {
                     HomeEmptyStateCard(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         title = stringResource(Res.string.library_server_load_failed, shelf.ref.title),
                         message = stringResource(shelf.failure.message()),
                         actionLabel = stringResource(Res.string.action_retry),
-                        onActionClick = onRetry,
+                        onActionClick = { onRetry(shelf.ref) },
                     )
                 }
             }

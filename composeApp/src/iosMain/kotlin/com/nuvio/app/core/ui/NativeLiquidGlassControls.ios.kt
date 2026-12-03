@@ -83,7 +83,8 @@ internal actual fun NuvioNativeLiquidGlassSegmentedControl(
                 setSelectedSegmentIndex(selectedIndex.toLong())
             }
         },
-        modifier = modifier.height(32.dp),
+        // Reserve a full, comfortable hit region while retaining the native segmented control.
+        modifier = modifier.height(48.dp),
         update = { nativeControl ->
             nativeControl.updateItems(items)
             nativeControl.selectionChangedListener = onSelectionChanged

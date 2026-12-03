@@ -1,26 +1,65 @@
 package com.nuvio.app.features.library
 
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.clip
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardActions
+import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.i18n.localizedMediaTypeLabel
 import com.nuvio.app.core.poster.withCustomPosterUrl
@@ -31,14 +70,26 @@ import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.PosterGridRow
 import com.nuvio.app.features.home.components.PosterGridSkeletonRow
 import nuvio.composeapp.generated.resources.Res
-import nuvio.composeapp.generated.resources.action_clear
+import nuvio.composeapp.generated.resources.library_density_list
+import nuvio.composeapp.generated.resources.library_density_grid
+import nuvio.composeapp.generated.resources.library_density_comfortable
+import nuvio.composeapp.generated.resources.library_density_compact
+import nuvio.composeapp.generated.resources.library_density_readable
+import nuvio.composeapp.generated.resources.library_density_dense
 import nuvio.composeapp.generated.resources.library_filter_all_types
 import nuvio.composeapp.generated.resources.library_filter_genre
 import nuvio.composeapp.generated.resources.library_filter_list
+import nuvio.composeapp.generated.resources.library_filter_more_active
+import nuvio.composeapp.generated.resources.library_filter_open
+import nuvio.composeapp.generated.resources.library_filter_title
+import nuvio.composeapp.generated.resources.action_apply
 import nuvio.composeapp.generated.resources.library_filter_sort
 import nuvio.composeapp.generated.resources.library_filter_type
 import nuvio.composeapp.generated.resources.library_filter_watched
 import nuvio.composeapp.generated.resources.library_filter_year
+import nuvio.composeapp.generated.resources.library_search_saved
+import nuvio.composeapp.generated.resources.library_search_saved_clear
+import nuvio.composeapp.generated.resources.library_saved_clear_filters
 import nuvio.composeapp.generated.resources.library_type_all
 import nuvio.composeapp.generated.resources.library_watched_filter_all
 import nuvio.composeapp.generated.resources.library_watched_filter_unwatched
@@ -52,25 +103,33 @@ import nuvio.composeapp.generated.resources.library_sort_released_asc
 import nuvio.composeapp.generated.resources.library_sort_released_desc
 import org.jetbrains.compose.resources.stringResource
 
+internal val LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH = 1440.dp
+
 internal fun libraryHasActiveSavedFilters(
     selectedSectionKey: String?,
     selectedType: String?,
     selectedGenre: String?,
     selectedYear: String?,
     watchedFilter: LibraryWatchedFilter,
+    searchQuery: String = "",
 ): Boolean =
     !selectedSectionKey.isNullOrBlank() ||
         !selectedType.isNullOrBlank() ||
         !selectedGenre.isNullOrBlank() ||
         !selectedYear.isNullOrBlank() ||
-        watchedFilter != LibraryWatchedFilter.ALL
+        watchedFilter != LibraryWatchedFilter.ALL ||
+        searchQuery.isNotBlank()
 
+@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibrarySavedControls(
     layoutMode: LibraryLayoutMode,
     sourceMode: LibrarySourceMode,
     sortOption: LibrarySortOption,
     verticalProjection: LibraryVerticalProjection,
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {},
+    searchExpanded: Boolean = true,
     watchedFilter: LibraryWatchedFilter = LibraryWatchedFilter.ALL,
     onSectionSelected: (String) -> Unit,
     onTypeSelected: (String?) -> Unit,
@@ -86,58 +145,98 @@ internal fun LibrarySavedControls(
     onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
     showClearFilters: Boolean = false,
     onClearFilters: () -> Unit = {},
+    listDensity: LibraryListDensity = LibraryListDensity.COMFORTABLE,
+    onListDensitySelected: (LibraryListDensity) -> Unit = {},
+    gridDensity: LibraryGridDensity = LibraryGridDensity.READABLE,
+    onGridDensitySelected: (LibraryGridDensity) -> Unit = {},
 ) {
     val sortOptions = availableLibrarySortOptions(sourceMode)
+    var showFilterSheet by remember { mutableStateOf(false) }
+    var draftGenre by remember { mutableStateOf<String?>(null) }
+    var draftYear by remember { mutableStateOf<String?>(null) }
+    var draftWatchedFilter by remember { mutableStateOf(watchedFilter) }
+    val activeAdvancedFilterCount =
+        (if (!verticalProjection.selectedGenre.isNullOrBlank()) 1 else 0) +
+            (if (!verticalProjection.selectedYear.isNullOrBlank()) 1 else 0) +
+            (if (watchedFilter != LibraryWatchedFilter.ALL) 1 else 0)
     val allTypesLabel = stringResource(Res.string.library_filter_all_types)
     val allLabel = stringResource(Res.string.library_type_all)
-    val facetChips: @Composable (Boolean) -> Unit = { fillWidth ->
-        if (verticalProjection.availableGenres.isNotEmpty()) {
-            val genreTitle = stringResource(Res.string.library_filter_genre)
+    val facetChips: @Composable (Boolean, Boolean, LibraryVerticalProjection, LibraryWatchedFilter, (String?) -> Unit, (String?) -> Unit, (LibraryWatchedFilter) -> Unit) -> Unit = { fillWidth, selectedOnly, projection, selectedWatchedFilter, genreSelected, yearSelected, watchedSelected ->
+        val selectedGenre = projection.selectedGenre?.takeIf { it.isNotBlank() }
+        val genreOptions = libraryFacetOptions(allLabel, projection.availableGenres).let { options ->
+            if (selectedGenre != null && options.none { it.key == selectedGenre }) {
+                options + NuvioDropdownOption(key = selectedGenre, label = selectedGenre)
+            } else {
+                options
+            }
+        }
+        if (
+            projection.availableGenres.isNotEmpty() || selectedGenre != null
+        ) {
+            if (!selectedOnly || selectedGenre != null) {
+                val genreTitle = stringResource(Res.string.library_filter_genre)
+                FacetSlot(fillWidth) {
+                    NuvioDropdownChip(
+                        title = genreTitle,
+                        label = "$genreTitle: ${selectedGenre ?: allLabel}",
+                        selectedKey = selectedGenre.orEmpty(),
+                        options = genreOptions,
+                        onSelected = { option -> genreSelected(option.key.ifBlank { null }) },
+                        fillWidth = fillWidth,
+                    )
+                }
+            }
+        }
+
+        val selectedYear = projection.selectedYear?.takeIf { it.isNotBlank() }
+        val yearOptions = libraryFacetOptions(allLabel, projection.availableYears).let { options ->
+            if (selectedYear != null && options.none { it.key == selectedYear }) {
+                options + NuvioDropdownOption(key = selectedYear, label = selectedYear)
+            } else {
+                options
+            }
+        }
+        if (
+            projection.availableYears.isNotEmpty() || selectedYear != null
+        ) {
+            if (!selectedOnly || selectedYear != null) {
+                val yearTitle = stringResource(Res.string.library_filter_year)
+                FacetSlot(fillWidth) {
+                    NuvioDropdownChip(
+                        title = yearTitle,
+                        label = "$yearTitle: ${selectedYear ?: allLabel}",
+                        selectedKey = selectedYear.orEmpty(),
+                        options = yearOptions,
+                        onSelected = { option -> yearSelected(option.key.ifBlank { null }) },
+                        fillWidth = fillWidth,
+                    )
+                }
+            }
+        }
+
+        if (!selectedOnly || selectedWatchedFilter != LibraryWatchedFilter.ALL) {
+            val watchedTitle = stringResource(Res.string.library_filter_watched)
             FacetSlot(fillWidth) {
                 NuvioDropdownChip(
-                    title = genreTitle,
-                    label = "$genreTitle: ${verticalProjection.selectedGenre ?: allLabel}",
-                    selectedKey = verticalProjection.selectedGenre.orEmpty(),
-                    options = libraryFacetOptions(allLabel, verticalProjection.availableGenres),
-                    onSelected = { option -> onGenreSelected(option.key.ifBlank { null }) },
+                    title = watchedTitle,
+                    label = "$watchedTitle: ${libraryWatchedFilterLabel(selectedWatchedFilter)}",
+                    selectedKey = selectedWatchedFilter.name,
+                    options = LibraryWatchedFilter.entries.map { filter ->
+                        NuvioDropdownOption(key = filter.name, label = libraryWatchedFilterLabel(filter))
+                    },
+                    onSelected = { option ->
+                        LibraryWatchedFilter.entries
+                            .firstOrNull { it.name == option.key }
+                            ?.let(watchedSelected)
+                    },
                     fillWidth = fillWidth,
                 )
             }
-        }
-        if (verticalProjection.availableYears.isNotEmpty()) {
-            val yearTitle = stringResource(Res.string.library_filter_year)
-            FacetSlot(fillWidth) {
-                NuvioDropdownChip(
-                    title = yearTitle,
-                    label = "$yearTitle: ${verticalProjection.selectedYear ?: allLabel}",
-                    selectedKey = verticalProjection.selectedYear.orEmpty(),
-                    options = libraryFacetOptions(allLabel, verticalProjection.availableYears),
-                    onSelected = { option -> onYearSelected(option.key.ifBlank { null }) },
-                    fillWidth = fillWidth,
-                )
-            }
-        }
-        val watchedTitle = stringResource(Res.string.library_filter_watched)
-        FacetSlot(fillWidth) {
-            NuvioDropdownChip(
-                title = watchedTitle,
-                label = "$watchedTitle: ${libraryWatchedFilterLabel(watchedFilter)}",
-                selectedKey = watchedFilter.name,
-                options = LibraryWatchedFilter.entries.map { filter ->
-                    NuvioDropdownOption(key = filter.name, label = libraryWatchedFilterLabel(filter))
-                },
-                onSelected = { option ->
-                    LibraryWatchedFilter.entries
-                        .firstOrNull { it.name == option.key }
-                        ?.let(onWatchedFilterSelected)
-                },
-                fillWidth = fillWidth,
-            )
         }
     }
 
     val leadingChips: @Composable (Boolean) -> Unit = { fillWidth ->
-        if (layoutMode == LibraryLayoutMode.VERTICAL && sourceMode.isRemoteTrackingSource) {
+        if (libraryLayoutUsesFacetedControls(layoutMode) && sourceMode.isRemoteTrackingSource) {
             val selectedSection = verticalProjection.availableSections
                 .firstOrNull { section -> section.type == verticalProjection.selectedSectionKey }
             FacetSlot(fillWidth) {
@@ -155,7 +254,7 @@ internal fun LibrarySavedControls(
             }
         }
 
-        if (layoutMode == LibraryLayoutMode.VERTICAL) {
+        if (libraryLayoutUsesFacetedControls(layoutMode)) {
             val typeOptions = buildList {
                 add(NuvioDropdownOption(key = "", label = "$allTypesLabel (${verticalProjection.allTypesCount})"))
                 addAll(
@@ -206,45 +305,274 @@ internal fun LibrarySavedControls(
 
     }
 
-    val chipCount = (if (sourceMode.isRemoteTrackingSource) 1 else 0) + 2 +
-        (if (verticalProjection.availableGenres.isNotEmpty()) 1 else 0) +
-        (if (verticalProjection.availableYears.isNotEmpty()) 1 else 0) + 1
-
-    BoxWithConstraints(modifier = modifier) {
+    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val fontScale = LocalDensity.current.fontScale
+        val scaledMinimumChipWidth = CompactFilterMinChipWidth * fontScale.coerceIn(1f, 1.6f)
+        val scaledChipSpacing = FilterChipSpacing * fontScale.coerceIn(1f, 1.35f)
+        val primaryChipCount =
+            (if (sourceMode.isRemoteTrackingSource) 1 else 0) + 2
         val available = minOf(maxWidth, CompactFilterRowMaxWidth)
-        val singleRow = layoutMode == LibraryLayoutMode.VERTICAL &&
-            CompactFilterMinChipWidth * chipCount + FilterChipSpacing * (chipCount - 1) <= available
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (singleRow) {
-                LibraryFilterRow(modifier = Modifier.widthIn(max = CompactFilterRowMaxWidth), shrinkToFit = true) {
+        val primaryControlsFit = libraryLayoutUsesFacetedControls(layoutMode) &&
+            scaledMinimumChipWidth * primaryChipCount +
+                scaledChipSpacing * (primaryChipCount - 1) <= available
+
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (librarySavedSearchFieldVisible(searchExpanded, searchQuery)) {
+                LibrarySavedSearchField(
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    autoFocus = searchExpanded,
+                )
+            }
+            if (primaryControlsFit) {
+                LibraryFilterRow(
+                    modifier = Modifier.widthIn(max = CompactFilterRowMaxWidth),
+                    shrinkToFit = true,
+                ) {
                     leadingChips(true)
-                    facetChips(true)
                 }
             } else {
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = CompactFilterRowMaxWidth)
+                        .testTag("library_saved_primary_filter_flow"),
+                    horizontalArrangement = Arrangement.spacedBy(FilterChipSpacing),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     leadingChips(false)
                 }
             }
-            if (layoutMode == LibraryLayoutMode.VERTICAL && !singleRow) {
-                LibraryFilterRow {
-                    facetChips(true)
-                }
-            }
-            if (showClearFilters) {
+
+            LibraryDensityControls(
+                layoutMode = layoutMode,
+                listDensity = listDensity,
+                onListDensitySelected = onListDensitySelected,
+                gridDensity = gridDensity,
+                onGridDensitySelected = onGridDensitySelected,
+            )
+
+            if (libraryLayoutUsesFacetedControls(layoutMode) || showClearFilters) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onClearFilters) {
-                        Text(stringResource(Res.string.action_clear))
+                    if (libraryLayoutUsesFacetedControls(layoutMode)) {
+                        TextButton(
+                            onClick = {
+                                draftGenre = verticalProjection.selectedGenre
+                                draftYear = verticalProjection.selectedYear
+                                draftWatchedFilter = watchedFilter
+                                showFilterSheet = true
+                            },
+                            modifier = Modifier.semantics {
+                                contentDescription = stringResource(Res.string.library_filter_open)
+                                stateDescription = stringResource(Res.string.library_filter_collapsed)
+                            },
+                        ) {
+                            Text(
+                                if (activeAdvancedFilterCount > 0) {
+                                    stringResource(Res.string.library_filter_more_active, activeAdvancedFilterCount)
+                                } else {
+                                    stringResource(Res.string.library_filter_open)
+                                },
+                            )
+                        }
+                    }
+                    Box(modifier = Modifier.weight(1f))
+                    if (showClearFilters) {
+                        TextButton(onClick = onClearFilters) {
+                            Text(stringResource(Res.string.library_saved_clear_filters))
+                        }
+                    }
+                }
+            }
+
+            if (
+                libraryLayoutUsesFacetedControls(layoutMode) &&
+                activeAdvancedFilterCount > 0
+            ) {
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = CompactFilterRowMaxWidth)
+                        .testTag("library_saved_active_facets_flow"),
+                    horizontalArrangement = Arrangement.spacedBy(FilterChipSpacing),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    LibraryActiveFilterChips(
+                        projection = verticalProjection,
+                        watchedFilter = watchedFilter,
+                        onGenreRemoved = { onGenreSelected(null) },
+                        onYearRemoved = { onYearSelected(null) },
+                        onWatchedRemoved = { onWatchedFilterSelected(LibraryWatchedFilter.ALL) },
+                    )
+                }
+            }
+
+            if (showFilterSheet) {
+                val draftProjection = verticalProjection.copy(selectedGenre = draftGenre, selectedYear = draftYear)
+                ModalBottomSheet(
+                    onDismissRequest = { showFilterSheet = false },
+                    sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+                    containerColor = MaterialTheme.colorScheme.surface,
+                ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp),
+                    ) {
+                        Text(stringResource(Res.string.library_filter_title), style = MaterialTheme.typography.titleLarge)
+                        facetChips(
+                            false,
+                            false,
+                            draftProjection,
+                            draftWatchedFilter,
+                            { draftGenre = it },
+                            { draftYear = it },
+                            { draftWatchedFilter = it },
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            TextButton(onClick = { showFilterSheet = false }, modifier = Modifier.weight(1f)) {
+                                Text(stringResource(Res.string.action_cancel))
+                            }
+                            androidx.compose.material3.Button(
+                                onClick = {
+                                    onGenreSelected(draftGenre)
+                                    onYearSelected(draftYear)
+                                    onWatchedFilterSelected(draftWatchedFilter)
+                                    showFilterSheet = false
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) { Text(stringResource(Res.string.action_apply)) }
+                        }
                     }
                 }
             }
         }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LibraryActiveFilterChips(
+    projection: LibraryVerticalProjection,
+    watchedFilter: LibraryWatchedFilter,
+    onGenreRemoved: () -> Unit,
+    onYearRemoved: () -> Unit,
+    onWatchedRemoved: () -> Unit,
+) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().widthIn(max = CompactFilterRowMaxWidth)
+            .testTag("library_saved_active_facets_flow"),
+        horizontalArrangement = Arrangement.spacedBy(FilterChipSpacing),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        projection.selectedGenre?.takeIf { it.isNotBlank() }?.let { genre ->
+            FilterChip(
+                selected = true,
+                onClick = onGenreRemoved,
+                label = { Text("${stringResource(Res.string.library_filter_genre)}: $genre") },
+                trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) },
+            )
+        }
+        projection.selectedYear?.takeIf { it.isNotBlank() }?.let { year ->
+            FilterChip(
+                selected = true,
+                onClick = onYearRemoved,
+                label = { Text("${stringResource(Res.string.library_filter_year)}: $year") },
+                trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) },
+            )
+        }
+        if (watchedFilter != LibraryWatchedFilter.ALL) {
+            FilterChip(
+                selected = true,
+                onClick = onWatchedRemoved,
+                label = { Text("${stringResource(Res.string.library_filter_watched)}: ${libraryWatchedFilterLabel(watchedFilter)}") },
+                trailingIcon = { Icon(Icons.Rounded.Close, contentDescription = null) },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun LibrarySavedSearchToggle(
+    isExpanded: Boolean,
+    query: String,
+    onExpandedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (query.isBlank()) {
+        val focusManager = LocalFocusManager.current
+        val actionLabel = stringResource(
+            if (isExpanded) Res.string.action_cancel else Res.string.library_search_saved,
+        )
+        IconButton(
+            onClick = {
+                val nextExpanded = !isExpanded
+                if (!nextExpanded) focusManager.clearFocus(force = true)
+                onExpandedChange(nextExpanded)
+            },
+            modifier = modifier
+                .size(40.dp)
+                .semantics {
+                    contentDescription = actionLabel
+                    selected = isExpanded
+                },
+        ) {
+            Icon(
+                imageVector = if (isExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+internal fun LibrarySavedSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    autoFocus: Boolean = false,
+) {
+    val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) runCatching { focusRequester.requestFocus() }
+    }
+    val clearSearchLabel = stringResource(Res.string.library_search_saved_clear)
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = modifier.fillMaxWidth().focusRequester(focusRequester),
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        textStyle = MaterialTheme.typography.bodyLarge,
+        placeholder = { Text(stringResource(Res.string.library_search_saved)) },
+        leadingIcon = {
+            Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = { onQueryChange("") },
+                    modifier = Modifier.semantics {
+                        contentDescription = clearSearchLabel
+                    },
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null)
+                }
+            }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            focusedBorderColor = MaterialTheme.colorScheme.outline,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+        ),
+    )
 }
 
 private val CompactFilterRowMaxWidth = 960.dp
@@ -271,66 +599,70 @@ internal fun LazyListScope.libraryVerticalContent(
     onPosterLongClick: ((LibraryItem, LibrarySection) -> Unit)?,
     activeDownloadItemFor: ((LibraryItem) -> ActiveDownloadCard?)? = null,
     onActiveDownloadTogglePause: ((ActiveDownloadCard) -> Unit)? = null,
+    onActiveDownloadRetry: ((ActiveDownloadCard) -> Unit)? = null,
 ) {
     items(
         count = projection.rowCount(columns),
         key = { rowIndex ->
-            val firstEntry = projection.rowAt(rowIndex, columns).first()
-            "library-vertical:${firstEntry.item.type}:${firstEntry.item.id}"
+            val first = projection.rowAt(rowIndex, columns).first()
+            "library-vertical:${first.item.type}:${first.item.id}"
         },
         contentType = { "library_poster_row" },
     ) { rowIndex ->
         val rowEntries = projection.rowAt(rowIndex, columns)
-        // Not remembered: whether a row has an active download changes as downloads progress,
-        // while the row's entries stay the same.
         val activeDownloads = rowEntries.map { activeDownloadItemFor?.invoke(it.item) }
-        val resolvedItems = remember(rowEntries, posterPattern, releaseInfoFor) {
-            rowEntries.map { entry ->
-                entry.item.toPosterPreview(releaseInfoFor, posterPattern)
-            }
+        val previews = remember(rowEntries, posterPattern, releaseInfoFor) {
+            rowEntries.map { it.item.toPosterPreview(releaseInfoFor, posterPattern) }
         }
-        PosterGridRow(
-            items = resolvedItems,
-            columns = columns,
-            modifier = libraryContentTransitionModifier().padding(horizontal = 16.dp),
-            watchedKeys = watchedKeys,
-            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-            onPosterClick = onPosterClick?.let { callback ->
-                { preview -> rowEntries.findEntry(preview)?.item?.let(callback) }
-            },
-            onPosterLongClick = onPosterLongClick?.let { callback ->
-                { preview -> rowEntries.findEntry(preview)?.let { entry -> callback(entry.item, entry.section) } }
-            },
-            cellOverride = { index, cellModifier ->
-                val activeDownload = activeDownloads[index]
-                activeDownload?.let { download ->
-                    @Composable {
-                        ActiveDownloadPosterCard(
-                            item = download,
-                            posterPattern = posterPattern,
-                            onClick = { onPosterClick?.invoke(rowEntries[index].item) },
-                            onTogglePause = onActiveDownloadTogglePause?.let { callback -> { callback(download) } },
-                            modifier = cellModifier,
-                            fillMaxWidth = true,
-                        )
+        Box(
+            modifier = libraryContentTransitionModifier().fillMaxWidth(),
+            contentAlignment = Alignment.CenterHorizontally,
+        ) {
+            PosterGridRow(
+                items = previews,
+                columns = columns,
+                modifier = Modifier.widthIn(max = LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH)
+                    .fillMaxWidth().padding(horizontal = 16.dp),
+                watchedKeys = watchedKeys,
+                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                onPosterClick = onPosterClick?.let { callback ->
+                    { preview -> rowEntries.findEntry(preview)?.item?.let(callback) }
+                },
+                onPosterLongClick = onPosterLongClick?.let { callback ->
+                    { preview -> rowEntries.findEntry(preview)?.let { callback(it.item, it.section) } }
+                },
+                cellOverride = { index, cellModifier ->
+                    activeDownloads[index]?.let { download ->
+                        @Composable {
+                            ActiveDownloadPosterCard(
+                                item = download,
+                                posterPattern = posterPattern,
+                                onClick = { onPosterClick?.invoke(rowEntries[index].item) },
+                                onTogglePause = onActiveDownloadTogglePause?.let { cb -> { cb(download) } },
+                                onRetry = onActiveDownloadRetry?.let { cb -> { cb(download) } },
+                                modifier = cellModifier,
+                                fillMaxWidth = true,
+                            )
+                        }
                     }
-                }
-            },
-        )
+                },
+            )
+        }
     }
 }
 
 internal fun LazyListScope.libraryVerticalSkeletonItems(columns: Int) {
-    items(
-        count = 2,
-        key = { index -> "library-vertical-skeleton:$index" },
-        contentType = { "library_skeleton_row" },
-    ) {
-        PosterGridSkeletonRow(
-            columns = columns,
-            modifier = libraryContentTransitionModifier()
-                .padding(horizontal = 16.dp),
-        )
+    items(count = 2, key = { "library-vertical-skeleton:$it" }, contentType = { "library_skeleton_row" }) {
+        Box(
+            modifier = libraryContentTransitionModifier().fillMaxWidth(),
+            contentAlignment = Alignment.CenterHorizontally,
+        ) {
+            PosterGridSkeletonRow(
+                columns = columns,
+                modifier = Modifier.widthIn(max = LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH)
+                    .fillMaxWidth().padding(horizontal = 16.dp),
+            )
+        }
     }
 }
 
@@ -444,3 +776,59 @@ internal fun LibraryItem.toPosterPreview(
 ): MetaPreview = toMetaPreview()
     .copy(releaseInfo = releaseInfoFor(this))
     .let { if (posterPattern.isNotBlank()) it.withCustomPosterUrl(posterPattern) else it }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun LibraryDensityControls(
+    layoutMode: LibraryLayoutMode,
+    listDensity: LibraryListDensity,
+    onListDensitySelected: (LibraryListDensity) -> Unit,
+    gridDensity: LibraryGridDensity,
+    onGridDensitySelected: (LibraryGridDensity) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (layoutMode != LibraryLayoutMode.LIST && layoutMode != LibraryLayoutMode.VERTICAL) return
+    FlowRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = CompactFilterRowMaxWidth)
+            .testTag("library_saved_density_controls"),
+        horizontalArrangement = Arrangement.spacedBy(FilterChipSpacing),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (layoutMode == LibraryLayoutMode.LIST) {
+            val densityTitle = stringResource(Res.string.library_density_list)
+            val comfortableLabel = stringResource(Res.string.library_density_comfortable)
+            val compactLabel = stringResource(Res.string.library_density_compact)
+            NuvioDropdownChip(
+                title = densityTitle,
+                label = "$densityTitle: ${if (listDensity == LibraryListDensity.COMPACT) compactLabel else comfortableLabel}",
+                selectedKey = listDensity.name,
+                options = listOf(
+                    NuvioDropdownOption(LibraryListDensity.COMFORTABLE.name, comfortableLabel),
+                    NuvioDropdownOption(LibraryListDensity.COMPACT.name, compactLabel),
+                ),
+                onSelected = { option ->
+                    LibraryListDensity.entries.firstOrNull { it.name == option.key }?.let(onListDensitySelected)
+                },
+            )
+        } else {
+            val densityTitle = stringResource(Res.string.library_density_grid)
+            val readableLabel = stringResource(Res.string.library_density_readable)
+            val denseLabel = stringResource(Res.string.library_density_dense)
+            NuvioDropdownChip(
+                title = densityTitle,
+                label = "$densityTitle: ${if (gridDensity == LibraryGridDensity.DENSE) denseLabel else readableLabel}",
+                selectedKey = gridDensity.name,
+                options = listOf(
+                    NuvioDropdownOption(LibraryGridDensity.READABLE.name, readableLabel),
+                    NuvioDropdownOption(LibraryGridDensity.DENSE.name, denseLabel),
+                ),
+                onSelected = { option ->
+                    LibraryGridDensity.entries.firstOrNull { it.name == option.key }?.let(onGridDensitySelected)
+                },
+            )
+        }
+    }
+}
+

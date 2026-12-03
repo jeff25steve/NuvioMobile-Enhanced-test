@@ -12,6 +12,7 @@ import kotlinx.serialization.json.Json
 enum class LibraryLayoutMode {
     HORIZONTAL,
     VERTICAL,
+    LIST,
 }
 
 enum class LibrarySortOption {
@@ -30,12 +31,24 @@ enum class LibraryWatchedFilter {
     UNWATCHED,
 }
 
+enum class LibraryListDensity {
+    COMFORTABLE,
+    COMPACT,
+}
+
+enum class LibraryGridDensity {
+    READABLE,
+    DENSE,
+}
+
 data class LibraryDisplaySettingsUiState(
     val layoutMode: LibraryLayoutMode = LibraryLayoutMode.HORIZONTAL,
     val sortOption: LibrarySortOption = LibrarySortOption.DEFAULT,
     val viewMode: LibraryViewMode = LibraryViewMode.Saved,
     val selectedSectionKey: String? = null,
     val selectedType: String? = null,
+    val listDensity: LibraryListDensity = LibraryListDensity.COMFORTABLE,
+    val gridDensity: LibraryGridDensity = LibraryGridDensity.READABLE,
 )
 
 /** Which collection the Library tab shows. */
@@ -110,6 +123,20 @@ object LibraryDisplaySettingsRepository {
         ensureLoaded()
         if (_uiState.value.selectedType == type) return
         _uiState.value = _uiState.value.copy(selectedType = type)
+        persist()
+    }
+
+    fun setListDensity(density: LibraryListDensity) {
+        ensureLoaded()
+        if (_uiState.value.listDensity == density) return
+        _uiState.value = _uiState.value.copy(listDensity = density)
+        persist()
+    }
+
+    fun setGridDensity(density: LibraryGridDensity) {
+        ensureLoaded()
+        if (_uiState.value.gridDensity == density) return
+        _uiState.value = _uiState.value.copy(gridDensity = density)
         persist()
     }
 
@@ -242,6 +269,20 @@ internal fun sortLibrarySections(
         section.copy(items = sortLibraryItems(section.items, selected, sourceMode, section.type, providerOrders[section.type]))
     }
 
+internal fun filterLibrarySectionsByQuery(
+    sections: List<LibrarySection>,
+    query: String,
+): List<LibrarySection> {
+    val normalizedQuery = query.trim()
+    if (normalizedQuery.isEmpty()) return sections
+    return sections.mapNotNull { section ->
+        val matchingItems = section.items.filter { item ->
+            item.name.contains(normalizedQuery, ignoreCase = true)
+        }
+        matchingItems.takeIf { it.isNotEmpty() }?.let { items -> section.copy(items = items) }
+    }
+}
+
 internal fun buildLibraryVerticalProjection(
     sections: List<LibrarySection>,
     sourceMode: LibrarySourceMode,
@@ -253,6 +294,7 @@ internal fun buildLibraryVerticalProjection(
     selectedYear: String? = null,
     watchedFilter: LibraryWatchedFilter = LibraryWatchedFilter.ALL,
     isWatched: (LibraryItem) -> Boolean = { false },
+    searchQuery: String = "",
 ): LibraryVerticalProjection {
     val availableSections = if (sourceMode.isRemoteTrackingSource) sections else emptyList()
     val selectedSection = if (sourceMode.isRemoteTrackingSource) {
@@ -314,8 +356,10 @@ internal fun buildLibraryVerticalProjection(
     val typeCounts = entriesForTypeCounts
         .groupingBy { entry -> (entry.item.mediaCategory ?: entry.item.type).normalizedLibraryType() }
         .eachCount()
+    val normalizedSearchQuery = searchQuery.trim()
     val filteredEntries = typeFilteredEntries.filter { entry ->
-        (effectiveGenre == null || entry.item.hasLibraryGenre(effectiveGenre)) &&
+        (normalizedSearchQuery.isEmpty() || entry.item.name.contains(normalizedSearchQuery, ignoreCase = true)) &&
+            (effectiveGenre == null || entry.item.hasLibraryGenre(effectiveGenre)) &&
             (effectiveYear == null || libraryReleaseYear(entry.item)?.toString() == effectiveYear) &&
             when (watchedFilter) {
                 LibraryWatchedFilter.ALL -> true
@@ -360,6 +404,8 @@ internal fun encodeLibraryDisplaySettings(state: LibraryDisplaySettingsUiState):
             viewMode = state.viewMode.name,
             selectedSectionKey = state.selectedSectionKey,
             selectedType = state.selectedType,
+            listDensity = state.listDensity.name,
+            gridDensity = state.gridDensity.name,
         ),
     )
 
@@ -383,6 +429,12 @@ internal fun decodeLibraryDisplaySettings(payload: String?): LibraryDisplaySetti
             ?: LibraryViewMode.Saved,
         selectedSectionKey = stored?.selectedSectionKey,
         selectedType = stored?.selectedType,
+        listDensity = stored?.listDensity
+            ?.let { value -> LibraryListDensity.entries.firstOrNull { it.name == value } }
+            ?: LibraryListDensity.COMFORTABLE,
+        gridDensity = stored?.gridDensity
+            ?.let { value -> LibraryGridDensity.entries.firstOrNull { it.name == value } }
+            ?: LibraryGridDensity.READABLE,
     )
 }
 
@@ -393,7 +445,7 @@ private val LibraryDisplaySettingsJson = Json {
 
 private val LeadingLibraryTitleArticle = Regex("^(the|an|a)\\s+", RegexOption.IGNORE_CASE)
 
-private fun libraryTitleSortKey(item: LibraryItem): String =
+internal fun libraryTitleSortKey(item: LibraryItem): String =
     libraryTitleTieBreakKey(item)
         .trim()
         .replace(LeadingLibraryTitleArticle, "")
@@ -423,6 +475,8 @@ private data class StoredLibraryDisplaySettings(
     @SerialName("view_mode") val viewMode: String? = null,
     @SerialName("selected_section_key") val selectedSectionKey: String? = null,
     @SerialName("selected_type") val selectedType: String? = null,
+    @SerialName("list_density") val listDensity: String? = null,
+    @SerialName("grid_density") val gridDensity: String? = null,
 )
 
 private fun libraryProviderOrderComparator(ranks: Map<String, Int>): Comparator<LibraryItem> =
