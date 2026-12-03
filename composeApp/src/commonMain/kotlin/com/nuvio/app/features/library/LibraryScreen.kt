@@ -670,13 +670,10 @@ fun LibraryScreen(
     }
     val onActiveDownloadRetry: (ActiveDownloadCard) -> Unit = { activeCard ->
         val downloadIds = activeCard.movieDownload?.let { listOf(it.id) }
-            ?: downloadsUiState.items
-                .filter { download ->
-                    download.isEpisode &&
-                        download.parentMetaId == activeCard.contentId &&
-                        download.status == DownloadStatus.Failed
-                }
-                .map { it.id }
+            ?: failedSeriesDownloadIds(
+                seriesId = activeCard.contentId,
+                downloads = downloadsUiState.items,
+            )
         DownloadsRepository.resumeDownloads(downloadIds)
     }
     val retryLibraryLoad: () -> Unit = {

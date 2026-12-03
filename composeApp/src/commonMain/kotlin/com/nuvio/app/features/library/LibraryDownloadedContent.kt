@@ -290,6 +290,20 @@ internal fun projectDownloadedLibrary(
     return DownloadedLibraryProjection(activeEntries, completedSections)
 }
 
+/** IDs of failed episode downloads for a series; paused work is deliberately excluded. */
+internal fun failedSeriesDownloadIds(
+    seriesId: String,
+    downloads: List<DownloadItem>,
+): List<String> = downloads
+    .asSequence()
+    .filter { download ->
+        download.isEpisode &&
+            download.parentMetaId == seriesId &&
+            download.status == DownloadStatus.Failed
+    }
+    .map { it.id }
+    .toList()
+
 /** The in-progress state of [item]'s downloads, or null when nothing is left to download. */
 internal fun activeDownloadShelfItem(
     item: LibraryItem,
