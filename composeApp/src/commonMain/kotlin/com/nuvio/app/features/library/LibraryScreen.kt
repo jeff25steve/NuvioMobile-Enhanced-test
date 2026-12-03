@@ -179,6 +179,7 @@ import com.nuvio.app.features.cloud.CloudLibraryItemType
 import com.nuvio.app.features.cloud.CloudLibraryRepository
 import com.nuvio.app.features.cloud.CloudLibraryUiState
 import com.nuvio.app.features.cloud.cloudLibraryHasActiveFilters
+import com.nuvio.app.features.cloud.clearCloudLibraryFilters
 import com.nuvio.app.features.cloud.effectiveCloudLibraryProviderId
 import com.nuvio.app.features.cloud.findCloudLibraryItemByKey
 import com.nuvio.app.features.cloud.projectCloudLibraryItems
@@ -1760,8 +1761,22 @@ private fun LazyListScope.cloudLibraryContent(
                                     Res.string.cloud_library_empty_message
                                 },
                             ),
-                            actionLabel = if (hasActiveFilter) null else stringResource(Res.string.action_retry),
-                            onActionClick = if (hasActiveFilter) null else onRefresh,
+                            actionLabel = if (hasActiveFilter) {
+                                stringResource(Res.string.action_clear)
+                            } else {
+                                stringResource(Res.string.action_retry)
+                            },
+                            onActionClick = if (hasActiveFilter) {
+                                {
+                                    clearCloudLibraryFilters(
+                                        onProviderSelected = onProviderSelected,
+                                        onTypeSelected = onTypeSelected,
+                                        onSearchQueryChange = onSearchQueryChange,
+                                    )
+                                }
+                            } else {
+                                onRefresh
+                            },
                         )
                     }
                 } else {
