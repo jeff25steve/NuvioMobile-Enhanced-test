@@ -75,8 +75,8 @@ import org.jetbrains.compose.resources.stringResource
 internal fun LibraryDownloadedSummary(
     completedTitleCount: Int,
     unfinishedTitleCount: Int,
-    customLocationSelected: Boolean = false,
     modifier: Modifier = Modifier,
+    customLocationSelected: Boolean = false,
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
