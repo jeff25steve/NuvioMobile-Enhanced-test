@@ -221,13 +221,13 @@ A new editor architecture or navigation rewrite could be justified only by a pro
 
 ## Final review — self-review (no subagent tool), 3 December 2026
 
-**Review range:** `ad2fcab6a28c21f7311582af00c3224b432f0a55` → `3862c5cb8c19ea4837fffd2b7b00d386061c52be`
+**Review range:** `ad2fcab6a28c21f7311582af00c3224b432f0a55` → `c36881a2d98e27c087e3fd666d4b056b9af78052`
 
 **Changed-file scope:** nine files: Library poster presentation, Downloaded content presentation, Library screen Cloud file composition, Studio fixture presentation, focused Library/Studio host and common tests, and this implementation plan. No dependency/version catalog, provider repository, domain model, playback, download scheduler, profile, global navigation, or unrelated feature file changed.
 
 ### Static checks performed
 
-- Confirmed the old eager `CloudLibraryFilePicker` call/import is absent from both production and Studio call sites; both use `cloudLibraryFilePickerContent` with the same `cloudItem` argument name as the helper.
+- Confirmed the old eager `CloudLibraryFilePicker` call/import is absent from production, Studio and host-test call sites; all use `cloudLibraryFilePickerContent` with the same `cloudItem` argument name as the helper.
 - Confirmed Cloud file rows are emitted by the parent `LazyListScope.items` with stable keys and a content type. No nested vertical list was introduced.
 - Confirmed entry to a multi-file picker captures the results index/offset, moves the new picker to its header, and Back restores the previous results position. Changing provider/type/search discards any pending return anchor so a stale index is not applied to a different result set.
 - Confirmed the preview contains no `image.tmdb.org` or `LibraryStudioArtwork` references and the shared missing-art surface is locally drawn.
