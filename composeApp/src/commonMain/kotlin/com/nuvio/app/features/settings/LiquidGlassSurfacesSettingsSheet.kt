@@ -1748,7 +1748,7 @@ private fun LiquidGlassStreamPickerPreview(
 }
 
 @Composable
-private fun GlassPreviewHotspot(
+internal fun GlassPreviewHotspot(
     modifier: Modifier = Modifier,
     surface: LiquidGlassSurface,
     selectedSurface: LiquidGlassSurface,
@@ -1772,6 +1772,7 @@ private fun GlassPreviewHotspot(
             )
             .semantics {
                 contentDescription = surfaceTitle
+                selected = selected
             }
             .clickable(
                 onClickLabel = surfaceTitle,
