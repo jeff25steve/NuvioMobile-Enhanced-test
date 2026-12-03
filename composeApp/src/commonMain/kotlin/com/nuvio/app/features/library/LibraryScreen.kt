@@ -2576,7 +2576,7 @@ private fun CloudLibraryMetadataPill(label: String) {
  * or eagerly composes every playable file.
  */
 internal fun LazyListScope.cloudLibraryFilePickerContent(
-    item: CloudLibraryItem,
+    cloudItem: CloudLibraryItem,
     keyPrefix: String,
     onBack: () -> Unit,
     onFileSelected: (CloudLibraryFile) -> Unit,
@@ -2589,7 +2589,7 @@ internal fun LazyListScope.cloudLibraryFilePickerContent(
     item(key = "$keyPrefix-header", contentType = "cloud_file_picker_header") {
         LiquidGlassTextContrastScope(enabled = glassEnabled) {
             CloudLibraryFilePickerHeader(
-                item = item,
+                item = cloudItem,
                 onBack = onBack,
                 modifier = modifier,
                 glassEnabled = glassEnabled,
@@ -2599,7 +2599,7 @@ internal fun LazyListScope.cloudLibraryFilePickerContent(
         }
     }
 
-    val files = item.playableFiles
+    val files = cloudItem.playableFiles
     if (files.isEmpty()) {
         item(key = "$keyPrefix-empty", contentType = "cloud_file_picker_empty") {
             Column(
