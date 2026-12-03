@@ -44,6 +44,18 @@ class LibraryMetadataHydrationTest {
     }
 
     @Test
+    fun projectionIndexesProvideStableKeysForBothGridAndListLayouts() {
+        val entries = listOf(movieA, movieB, movieC).map { item ->
+            LibraryVerticalEntry(item, LibrarySection("movies", "Movies", listOf(item)))
+        }
+        val indexes = libraryProjectionEntryIndexByLazyKey(projection(entries))
+
+        assertEquals(0, indexes["library-vertical:movie:a"])
+        assertEquals(1, indexes["library-vertical:movie:b"])
+        assertEquals(2, indexes["library-list:movie:c"])
+    }
+
+    @Test
     fun listHydrationIncludesOnlyVisibleRows() {
         val entries = listOf(movieA, movieB, movieC).map { item ->
             LibraryVerticalEntry(item, LibrarySection("movies", "Movies", listOf(item)))

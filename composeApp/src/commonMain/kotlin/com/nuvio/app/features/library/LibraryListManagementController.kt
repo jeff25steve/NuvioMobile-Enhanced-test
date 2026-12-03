@@ -48,7 +48,9 @@ class LibraryListManagementController(
         mutableState.value = LibraryListDialogState(
             context, ++sequence, LibraryListDialogMode.EDIT, tab?.key, tab?.title.orEmpty(),
             if (capabilities.supportsDescription) tab?.description.orEmpty() else "",
-            tab?.privacy?.takeIf { it in capabilities.privacyOptions } ?: capabilities.privacyOptions.first(),
+            tab?.privacy?.takeIf { it in capabilities.privacyOptions }
+                ?: capabilities.privacyOptions.firstOrNull()
+                ?: LibraryListPrivacy.PRIVATE,
         )
     }
 

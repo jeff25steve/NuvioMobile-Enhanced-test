@@ -2,6 +2,7 @@ package com.nuvio.app.features.library
 
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadStatus
+import com.nuvio.app.features.downloads.StoredOfflineMeta
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -34,6 +35,68 @@ class LibraryDownloadedContentTest {
 
         assertEquals(null, activeDownloadShelfItem(movie, listOf(episode("wrong-show", "shared-id", 1, 1, DownloadStatus.Failed))))
         assertEquals(null, activeDownloadShelfItem(show, listOf(movieDownload("wrong-movie", "shared-id", DownloadStatus.Downloading))))
+    }
+
+    @Test
+    fun offlineMetadataForASeriesCannotPopulateAMovieWithTheSameId() {
+        val downloads = listOf(
+            movieDownload("movie-download", "shared-id", DownloadStatus.Completed),
+            episode("show-download", "shared-id", 1, 1, DownloadStatus.Failed),
+        )
+
+        val sections = buildDownloadedSections(
+            savedSections = emptyList(),
+            savedItems = emptyList(),
+            downloadItems = downloads,
+            offlineMetadataFor = { id ->
+                StoredOfflineMeta(
+                    showId = id,
+                    title = "Series offline metadata",
+                    type = "series",
+                    poster = "https://images.example/series.jpg",
+                )
+            },
+        )
+
+        val movie = sections.single { it.type == "movie" }.items.single()
+        val show = sections.single { it.type == "series" }.items.single()
+        assertEquals("shared-id", movie.id)
+        assertEquals("shared-id", show.id)
+        assertEquals("shared-id", movie.name)
+        assertEquals("Series offline metadata", show.name)
+        assertEquals(null, movie.poster)
+        assertEquals("https://images.example/series.jpg", show.poster)
+    }
+
+    @Test
+    fun offlineMetadataForASeriesCannotPopulateAMovieWithTheSameId() {
+        val downloads = listOf(
+            movieDownload("movie-download", "shared-id", DownloadStatus.Completed),
+            episode("show-download", "shared-id", 1, 1, DownloadStatus.Failed),
+        )
+
+        val sections = buildDownloadedSections(
+            savedSections = emptyList(),
+            savedItems = emptyList(),
+            downloadItems = downloads,
+            offlineMetadataFor = { id ->
+                StoredOfflineMeta(
+                    showId = id,
+                    title = "Series offline metadata",
+                    type = "series",
+                    poster = "https://images.example/series.jpg",
+                )
+            },
+        )
+
+        val movie = sections.single { it.type == "movie" }.items.single()
+        val show = sections.single { it.type == "series" }.items.single()
+        assertEquals("shared-id", movie.id)
+        assertEquals("shared-id", show.id)
+        assertEquals("shared-id", movie.name)
+        assertEquals("Series offline metadata", show.name)
+        assertEquals(null, movie.poster)
+        assertEquals("https://images.example/series.jpg", show.poster)
     }
 
     @Test
@@ -89,6 +152,17 @@ class LibraryDownloadedContentTest {
         assertEquals(
             listOf("failed"),
             failedSeriesDownloadIds(seriesId = "show", downloads = downloads),
+        )
+    }
+
+    @Test
+    fun failedSeriesRetryIncludesLegacyEpisodeWithMissingParentType() {
+        val legacyEpisode = episode("legacy-failed", "show", 1, 1, DownloadStatus.Failed)
+            .copy(parentMetaType = "")
+
+        assertEquals(
+            listOf("legacy-failed"),
+            failedSeriesDownloadIds(seriesId = "show", downloads = listOf(legacyEpisode)),
         )
     }
 

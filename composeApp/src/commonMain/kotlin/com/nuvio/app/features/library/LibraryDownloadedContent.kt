@@ -196,6 +196,8 @@ internal data class ActiveDownloadCard(
     val isShow: Boolean,
     /** The movie's id, or the show's id for a show. */
     val contentId: String,
+    /** Canonical media type, separate from content ID to prevent cross-type collisions. */
+    val contentType: String = if (isShow) "series" else "movie",
     /** The show's priority is downloading, queued, failed, then paused. */
     val status: DownloadStatus,
     /** Overall progress, counting finished episodes as complete. */
@@ -227,7 +229,30 @@ internal fun activeDownloadPosterImageUrls(
 }
 
 internal val LibraryItem.isSeries: Boolean
-    get() = type == "series" || type == "tv"
+    get() = type.trim().lowercase() in setOf("series", "tv", "show", "tvshow", "tv show")
+
+/** Stable Downloaded-tab identity; common TV aliases represent the same series entity. */
+internal fun downloadedLibraryContentKey(id: String, type: String): String =
+    "${normalizedDownloadedMediaType(type)}:${id.trim()}"
+
+internal fun downloadedLibraryContentKey(item: LibraryItem): String =
+    downloadedLibraryContentKey(item.id, item.type)
+
+internal fun downloadedLibraryContentKey(download: DownloadItem): String =
+    downloadedLibraryContentKey(
+        download.contentId,
+        download.parentMetaType.ifBlank { if (download.isEpisode) "series" else "movie" },
+    )
+
+private fun normalizedDownloadedMediaType(type: String): String =
+    when (val normalized = type.trim().lowercase()) {
+        "tv", "show", "tvshow", "tv show" -> "series"
+        "film" -> "movie"
+        else -> normalized
+    }
+
+private fun LibraryItem.matchesDownloadedRecord(download: DownloadItem): Boolean =
+    downloadedLibraryContentKey(this) == downloadedLibraryContentKey(download)
 
 /**
  * The Downloaded tab's sections: downloaded titles keep the sections they have in the Saved
@@ -241,38 +266,36 @@ internal fun buildDownloadedSections(
 ): List<LibrarySection> {
     if (downloadItems.isEmpty()) return emptyList()
 
-    val savedItemsById = savedItems.associateBy { it.id }
+    val savedItemsByKey = savedItems.associateBy(::downloadedLibraryContentKey)
     val downloadedTitles = downloadItems
-        .groupBy { it.contentId }
-        .map { (contentId, downloads) ->
-            val offlineMeta = offlineMetadataFor(contentId)
-            val saved = savedItemsById[contentId]
-            saved?.withReleaseInfoFallback(offlineMeta) ?: downloads.toLibraryItem(contentId, offlineMeta)
+        .groupBy(::downloadedLibraryContentKey)
+        .map { (contentKey, downloads) ->
+            val first = downloads.first()
+            val contentId = first.contentId
+            val contentType = first.parentMetaType.ifBlank { if (first.isEpisode) "series" else "movie" }
+            val offlineMeta = offlineMetadataFor(contentId)?.takeIf { metadata ->
+                normalizedDownloadedMediaType(metadata.type) == normalizedDownloadedMediaType(contentType)
+            }
+            savedItemsByKey[contentKey]?.withReleaseInfoFallback(offlineMeta)
+                ?: downloads.toLibraryItem(contentId, contentType, offlineMeta)
         }
-        .distinctBy { it.id }
-    val downloadedById = downloadedTitles.associateBy { it.id }
+        .distinctBy(::downloadedLibraryContentKey)
+    val downloadedByKey = downloadedTitles.associateBy(::downloadedLibraryContentKey)
 
-    val placedIds = mutableSetOf<String>()
+    val placedKeys = mutableSetOf<String>()
     val sections = savedSections.mapNotNull { section ->
-        val matching = section.items.mapNotNull { downloadedById[it.id] }
-        placedIds += matching.map { it.id }
+        val matching = section.items.mapNotNull { downloadedByKey[downloadedLibraryContentKey(it)] }
+        placedKeys += matching.map(::downloadedLibraryContentKey)
         matching.takeIf { it.isNotEmpty() }?.let { section.copy(items = it) }
     }.toMutableList()
 
     downloadedTitles
-        .filter { it.id !in placedIds }
+        .filter { downloadedLibraryContentKey(it) !in placedKeys }
         .groupBy { it.type }
         .forEach { (type, items) ->
             val index = sections.indexOfFirst { it.type == type }
-            if (index >= 0) {
-                sections[index] = sections[index].copy(items = sections[index].items + items)
-            } else {
-                sections += LibrarySection(
-                    type = type,
-                    displayTitle = type.toLibraryDisplayTitle(),
-                    items = items.sortedByDescending { it.savedAtEpochMs },
-                )
-            }
+            if (index >= 0) sections[index] = sections[index].copy(items = sections[index].items + items)
+            else sections += LibrarySection(type, type.toLibraryDisplayTitle(), items.sortedByDescending { it.savedAtEpochMs })
         }
     return sections
 }
@@ -285,13 +308,14 @@ private fun LibraryItem.withReleaseInfoFallback(offlineMeta: StoredOfflineMeta?)
 /** A library entry for a downloaded title that isn't saved, built from what the downloads know. */
 private fun List<DownloadItem>.toLibraryItem(
     contentId: String,
+    contentType: String,
     offlineMeta: StoredOfflineMeta?,
 ): LibraryItem {
     val first = first()
     val defaultType = if (first.isEpisode) "series" else "movie"
     return LibraryItem(
         id = contentId,
-        type = offlineMeta?.type?.ifBlank { null } ?: first.parentMetaType.ifBlank { defaultType },
+        type = normalizedDownloadedMediaType(contentType.ifBlank { defaultType }),
         name = offlineMeta?.title?.ifBlank { null } ?: first.title,
         poster = offlineMeta?.poster ?: first.poster,
         banner = offlineMeta?.background ?: first.background,
@@ -331,15 +355,15 @@ internal fun projectDownloadedLibrary(
     sections: List<LibrarySection>,
     downloads: List<DownloadItem>,
 ): DownloadedLibraryProjection {
-    val items = sections.flatMap { it.items }.distinctBy { it.id }
+    val items = sections.flatMap { it.items }.distinctBy(::downloadedLibraryContentKey)
     val activeEntries = items.mapNotNull { item ->
         activeDownloadShelfItem(item, downloads)?.let { card ->
             DownloadedLibraryEntry(libraryItem = item, activeCard = card)
         }
     }
-    val activeIds = activeEntries.mapTo(mutableSetOf()) { it.libraryItem.id }
+    val activeKeys = activeEntries.mapTo(mutableSetOf()) { downloadedLibraryContentKey(it.libraryItem) }
     val completedSections = sections.mapNotNull { section ->
-        section.copy(items = section.items.filterNot { it.id in activeIds })
+        section.copy(items = section.items.filterNot { downloadedLibraryContentKey(it) in activeKeys })
             .takeIf { it.items.isNotEmpty() }
     }
     return DownloadedLibraryProjection(activeEntries, completedSections)
@@ -349,11 +373,12 @@ internal fun projectDownloadedLibrary(
 internal fun failedSeriesDownloadIds(
     seriesId: String,
     downloads: List<DownloadItem>,
+    seriesType: String = "series",
 ): List<String> = downloads
     .asSequence()
     .filter { download ->
         download.isEpisode &&
-            download.parentMetaId == seriesId &&
+            downloadedLibraryContentKey(download) == downloadedLibraryContentKey(seriesId, seriesType) &&
             download.status == DownloadStatus.Failed
     }
     .map { it.id }
@@ -365,13 +390,14 @@ internal fun activeDownloadShelfItem(
     allDownloads: List<DownloadItem>,
 ): ActiveDownloadCard? {
     if (!item.isSeries) {
-        val movie = allDownloads.firstOrNull { !it.isEpisode && it.contentId == item.id }
+        val movie = allDownloads.firstOrNull { !it.isEpisode && item.matchesDownloadedRecord(it) }
         if (movie == null || movie.status == DownloadStatus.Completed) return null
         return ActiveDownloadCard(
             title = item.name.ifBlank { movie.title },
             poster = item.poster ?: movie.poster,
             isShow = false,
-            contentId = movie.parentMetaId,
+            contentId = item.id,
+            contentType = normalizedDownloadedMediaType(item.type),
             status = movie.status,
             progressFraction = movie.progressFraction,
             segmentProgresses = listOf(movie.progressFraction),
@@ -381,7 +407,7 @@ internal fun activeDownloadShelfItem(
     }
 
     val episodes = allDownloads
-        .filter { it.isEpisode && it.parentMetaId == item.id }
+        .filter { it.isEpisode && item.matchesDownloadedRecord(it) }
         .sortedForSeriesDownloads()
     val counts = episodes.statusCounts()
     if (!counts.hasActive && counts.paused == 0 && counts.failed == 0) return null
@@ -398,6 +424,7 @@ internal fun activeDownloadShelfItem(
         poster = item.poster,
         isShow = true,
         contentId = item.id,
+        contentType = normalizedDownloadedMediaType(item.type),
         status = when {
             counts.downloading > 0 -> DownloadStatus.Downloading
             counts.queued > 0 -> DownloadStatus.Queued

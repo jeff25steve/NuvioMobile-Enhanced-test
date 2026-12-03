@@ -18,6 +18,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_retry
 import nuvio.composeapp.generated.resources.library_server_load_failed
@@ -40,11 +42,22 @@ internal suspend fun loadServerShelf(ref: ServerLibraryRef): LibraryServerShelf 
     LibraryServerShelf(ref, failure = error.serverFailure())
 }
 
-internal suspend fun loadServerShelves(): List<LibraryServerShelf> = coroutineScope {
-    ServerCatalog.libraries().map { ref ->
-        async { loadServerShelf(ref) }
-    }.awaitAll()
+internal suspend fun loadServerShelves(): List<LibraryServerShelf> =
+    mapLibraryServerShelves(ServerCatalog.libraries(), SERVER_SHELF_FETCH_CONCURRENCY, ::loadServerShelf)
+
+internal suspend fun <T, R> mapLibraryServerShelves(
+    refs: List<T>,
+    maxConcurrent: Int,
+    load: suspend (T) -> R,
+): List<R> {
+    require(maxConcurrent > 0) { "maxConcurrent must be greater than zero" }
+    return coroutineScope {
+        val semaphore = Semaphore(maxConcurrent)
+        refs.map { ref -> async { semaphore.withPermit { load(ref) } } }.awaitAll()
+    }
 }
+
+private const val SERVER_SHELF_FETCH_CONCURRENCY = 3
 
 /** Mark only the matching server/library pair as retrying; leave every sibling untouched. */
 internal fun markServerShelfLoading(

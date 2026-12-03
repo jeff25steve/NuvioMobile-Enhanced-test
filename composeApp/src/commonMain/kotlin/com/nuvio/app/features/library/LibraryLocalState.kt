@@ -76,6 +76,8 @@ internal class LibraryLocalState {
     private var pendingUpsertKeysByKey: MutableMap<String, LibrarySyncKey> = mutableMapOf()
     private var pendingDeleteKeysByKey: MutableMap<String, LibrarySyncKey> = mutableMapOf()
     private var pushJob: Job? = null
+    private var pushJobToken: LibraryProfileToken? = null
+    private var pushJobRevision: Long? = null
 
     fun snapshot(): LibraryLocalSnapshot = synchronized(lock) {
         snapshotLocked()
@@ -95,6 +97,14 @@ internal class LibraryLocalState {
 
     fun isCurrent(snapshot: LibraryLocalSnapshot): Boolean = synchronized(lock) {
         isCurrentLocked(snapshot)
+    }
+
+    /** Prevent repeated ensureLoaded()/read paths from cancelling an upload of this snapshot. */
+    fun hasActivePushJob(snapshot: LibraryLocalSnapshot): Boolean = synchronized(lock) {
+        isCurrentLocked(snapshot) &&
+            pushJob?.isActive == true &&
+            pushJobToken == snapshot.token &&
+            pushJobRevision == snapshot.revision
     }
 
     fun isContentCurrent(snapshot: LibraryLocalSnapshot): Boolean = synchronized(lock) {
@@ -131,6 +141,8 @@ internal class LibraryLocalState {
     fun beginProfileLoad(profileId: Int): LibraryStateTransition = synchronized(lock) {
         val detachedPushJob = pushJob
         pushJob = null
+        pushJobToken = null
+        pushJobRevision = null
         currentProfileId = profileId
         profileGeneration += 1L
         revision += 1L
@@ -181,6 +193,8 @@ internal class LibraryLocalState {
     fun reset(): LibraryStateTransition = synchronized(lock) {
         val detachedPushJob = pushJob
         pushJob = null
+        pushJobToken = null
+        pushJobRevision = null
         currentProfileId = 1
         profileGeneration += 1L
         revision += 1L
@@ -348,13 +362,19 @@ internal class LibraryLocalState {
         } else {
             val detachedPushJob = pushJob
             pushJob = job
+            pushJobToken = snapshot.token
+            pushJobRevision = snapshot.revision
             LibraryPushJobInstallResult(installed = true, detachedPushJob = detachedPushJob)
         }
     }
 
     fun clearPushJob(job: Job) {
         synchronized(lock) {
-            if (pushJob === job) pushJob = null
+            if (pushJob === job) {
+                pushJob = null
+                pushJobToken = null
+                pushJobRevision = null
+            }
         }
     }
 
