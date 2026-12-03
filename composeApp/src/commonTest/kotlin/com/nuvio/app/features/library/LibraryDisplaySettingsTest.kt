@@ -278,6 +278,76 @@ class LibraryDisplaySettingsTest {
         )
     }
 
+    @Test
+    fun browsingDensityPreferencesRoundTripAndLegacyPayloadsKeepComfortableDefaults() {
+        val state = LibraryDisplaySettingsUiState(
+            layoutMode = LibraryLayoutMode.LIST,
+            listDensity = LibraryListDensity.COMPACT,
+            gridDensity = LibraryGridDensity.DENSE,
+        )
+
+        assertEquals(state, decodeLibraryDisplaySettings(encodeLibraryDisplaySettings(state)))
+        assertEquals(
+            LibraryDisplaySettingsUiState(
+                layoutMode = LibraryLayoutMode.LIST,
+                sortOption = LibrarySortOption.TITLE_ASC,
+            ),
+            decodeLibraryDisplaySettings("""{"layout_mode":"LIST","sort_option":"TITLE_ASC"}"""),
+        )
+        assertEquals(
+            LibraryDisplaySettingsUiState(),
+            decodeLibraryDisplaySettings(
+                """{"layout_mode":"unknown","sort_option":"unknown","list_density":"unknown","grid_density":"unknown"}""",
+            ),
+        )
+    }
+
+    @Test
+    fun alphabeticalJumpsUseFirstMatchingVisibleEntryAndNormalizeLeadingArticles() {
+        val names = listOf("Zulu", "The Batman", "A Quiet Place", "Arrival", "12 Monkeys", "Été")
+        val section = LibrarySection("watchlist", "Watchlist", names.mapIndexed { index, name ->
+            item("item-$index", name = name)
+        })
+        val entries = section.items.map { LibraryVerticalEntry(it, section) }
+
+        assertEquals(
+            listOf('#', 'A', 'B', 'Q', 'Z'),
+            libraryLetterJumps(entries).map { it.letter },
+        )
+        assertEquals(
+            listOf(4, 3, 1, 2, 0),
+            libraryLetterJumps(entries).map { it.entryIndex },
+        )
+    }
+
+    @Test
+    fun alphabetJumpConvertsItemPositionsToListAndGridRowsWithLeadingItems() {
+        assertEquals(5, libraryJumpScrollIndex(11, LibraryLayoutMode.VERTICAL, columns = 3, leadingItemCount = 2))
+        assertEquals(13, libraryJumpScrollIndex(11, LibraryLayoutMode.LIST, columns = 3, leadingItemCount = 2))
+        assertEquals(2, libraryJumpScrollIndex(11, LibraryLayoutMode.VERTICAL, columns = 0, leadingItemCount = 2))
+    }
+
+    @Test
+    fun alphabeticalRailRequiresTitleSortAndEnoughVisibleEntriesAndGroups() {
+        fun entriesFor(groups: List<String>, perGroup: Int): List<LibraryVerticalEntry> {
+            val items = groups.flatMap { prefix ->
+                (1..perGroup).map { index -> item("$prefix-$index", name = "$prefix title $index") }
+            }
+            val section = LibrarySection("watchlist", "Watchlist", items)
+            return items.map { LibraryVerticalEntry(it, section) }
+        }
+
+        val fourGroups36 = entriesFor(listOf("Alpha", "Bravo", "Charlie", "Delta"), 9)
+        assertEquals(true, shouldShowLibraryLetterRail(fourGroups36, LibrarySortOption.TITLE_ASC))
+        assertEquals(false, shouldShowLibraryLetterRail(fourGroups36, LibrarySortOption.ADDED_DESC))
+        assertEquals(false, shouldShowLibraryLetterRail(fourGroups36.take(35), LibrarySortOption.TITLE_ASC))
+        assertEquals(
+            false,
+            shouldShowLibraryLetterRail(entriesFor(listOf("Alpha", "Bravo", "Charlie"), 12), LibrarySortOption.TITLE_ASC),
+        )
+        assertEquals(false, shouldShowLibraryLetterRail(emptyList(), LibrarySortOption.TITLE_ASC))
+    }
+
     private fun item(
         id: String,
         type: String = "movie",

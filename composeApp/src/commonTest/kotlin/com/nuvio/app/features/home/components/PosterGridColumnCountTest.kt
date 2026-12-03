@@ -17,6 +17,18 @@ class PosterGridColumnCountTest {
     }
 
     @Test
+    fun densePosterGridAddsOnlyAReadableExtraColumn() {
+        assertEquals(3, posterGridColumnCountForWidth(360.dp, dense = true))
+        assertEquals(5, posterGridColumnCountForWidth(600.dp, dense = true))
+        assertEquals(5, posterGridColumnCountForWidth(700.dp, dense = true))
+        assertEquals(6, posterGridColumnCountForWidth(840.dp, dense = true))
+        assertEquals(7, posterGridColumnCountForWidth(1000.dp, dense = true))
+        assertEquals(7, posterGridColumnCountForWidth(1200.dp, dense = true))
+        assertEquals(5, posterGridColumnCountForWidth(1000.dp, fontScale = 1.3f, dense = true))
+        assertEquals(5, posterGridColumnCountForWidth(1400.dp, fontScale = 1.6f, dense = true))
+    }
+
+    @Test
     fun posterColumnsRespectLargerSystemTextWithoutShrinkingThePosters() {
         assertEquals(4, posterGridColumnCountForWidth(600.dp, fontScale = 1f))
         assertEquals(3, posterGridColumnCountForWidth(600.dp, fontScale = 1.3f))
