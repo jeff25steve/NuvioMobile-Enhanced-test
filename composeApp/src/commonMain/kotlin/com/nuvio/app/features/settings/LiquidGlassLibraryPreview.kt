@@ -907,7 +907,7 @@ internal fun LiquidGlassLibraryPreview(
                         }
                     } else {
                         cloudLibraryFilePickerContent(
-                            item = selectedCloudPreviewItem,
+                            cloudItem = selectedCloudPreviewItem,
                             keyPrefix = "studio-cloud-picker-${selectedCloudPreviewItem.stableKey}",
                             onBack = {
                                 selectedCloudItemKey = null
