@@ -106,6 +106,40 @@ class LibrarySavedContentTest {
     }
 
     @Test
+    fun selectedSecondaryFacetsRemainVisibleWhileTheFilterPanelIsCollapsed() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(360.dp)) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.entries.first(),
+                        verticalProjection = projection().copy(
+                            selectedGenre = "Drama",
+                            selectedYear = "2025",
+                        ),
+                        watchedFilter = LibraryWatchedFilter.WATCHED,
+                        advancedFiltersExpanded = false,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onGenreSelected = {},
+                        onYearSelected = {},
+                        onWatchedFilterSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Genre: Drama").assertExists()
+        compose.onNodeWithText("Year: 2025").assertExists()
+        compose.onNodeWithText("Watched: Watched").assertExists()
+        compose.onNodeWithText("Genre: All").assertDoesNotExist()
+        compose.onNodeWithText("Year: All").assertDoesNotExist()
+        compose.onNodeWithText("Watched: All").assertDoesNotExist()
+    }
+
+    @Test
     fun savedFilterInsetAndScrollCompensationFollowDisclosureState() {
         assertEquals(112.dp, librarySavedControlsInset(false, LibraryLayoutMode.VERTICAL))
         assertEquals(160.dp, librarySavedControlsInset(true, LibraryLayoutMode.VERTICAL))
