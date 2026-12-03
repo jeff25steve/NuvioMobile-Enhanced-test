@@ -120,8 +120,7 @@ internal fun LibrarySavedControls(
             }
         }
         if (
-            verticalProjection.availableGenres.isNotEmpty() ||
-            (selectedOnly && selectedGenre != null)
+            verticalProjection.availableGenres.isNotEmpty() || selectedGenre != null
         ) {
             if (!selectedOnly || selectedGenre != null) {
                 val genreTitle = stringResource(Res.string.library_filter_genre)
@@ -147,8 +146,7 @@ internal fun LibrarySavedControls(
             }
         }
         if (
-            verticalProjection.availableYears.isNotEmpty() ||
-            (selectedOnly && selectedYear != null)
+            verticalProjection.availableYears.isNotEmpty() || selectedYear != null
         ) {
             if (!selectedOnly || selectedYear != null) {
                 val yearTitle = stringResource(Res.string.library_filter_year)
