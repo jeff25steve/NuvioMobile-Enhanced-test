@@ -89,6 +89,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.gestures.stopScroll
@@ -490,7 +491,13 @@ fun LibraryScreen(
             0
         }
     var serverShelves by remember { mutableStateOf<List<LibraryServerShelf>?>(null) }
-    var serverShelvesRequest by remember { mutableStateOf(0) }
+    val serverShelfRetryJobs = remember { mutableMapOf<String, Job>() }
+    DisposableEffect(sourceMode, serversUiState.revision) {
+        onDispose {
+            serverShelfRetryJobs.values.forEach(Job::cancel)
+            serverShelfRetryJobs.clear()
+        }
+    }
     var selectedProviderId by rememberSaveable { mutableStateOf<String?>(null) }
     LaunchedEffect(cloudUiState.isLoaded, cloudUiState.isRefreshing, cloudUiState.providers, selectedProviderId) {
         if (cloudUiState.isLoaded && !cloudUiState.isRefreshing) {
@@ -783,7 +790,7 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(sourceMode, serversUiState.revision, serverShelvesRequest) {
+    LaunchedEffect(sourceMode, serversUiState.revision) {
         if (sourceMode == LibraryViewMode.Servers) serverShelves = loadServerShelves()
     }
 
@@ -1404,7 +1411,34 @@ fun LibraryScreen(
                         onCatalogClick = onCatalogClick,
                         onPosterClick = onPreviewClick,
                         onPosterLongClick = onPreviewLongClick,
-                        onRetry = { serverShelvesRequest++ },
+                        onRetry = { retryRef ->
+                            val currentShelves = serverShelves.orEmpty()
+                            val targetShelf = currentShelves.firstOrNull { shelf ->
+                                shelf.ref.connection.id == retryRef.connection.id &&
+                                    shelf.ref.library.id == retryRef.library.id
+                            }
+                            val retryKey = libraryServerShelfKey(retryRef, "retry")
+                            if (
+                                targetShelf != null &&
+                                !targetShelf.isLoading &&
+                                serverShelfRetryJobs[retryKey]?.isActive != true
+                            ) {
+                                serverShelves = markServerShelfLoading(currentShelves, retryRef)
+                                val revisionAtStart = serversUiState.revision
+                                serverShelfRetryJobs[retryKey] = coroutineScope.launch {
+                                    try {
+                                        val updatedShelf = loadServerShelf(retryRef)
+                                        if (ServerRepository.uiState.value.revision == revisionAtStart) {
+                                            serverShelves = serverShelves?.let { shelves ->
+                                                replaceServerShelf(shelves, updatedShelf)
+                                            }
+                                        }
+                                    } finally {
+                                        serverShelfRetryJobs.remove(retryKey)
+                                    }
+                                }
+                            }
+                        },
                     )
                 } else {
                     if (
