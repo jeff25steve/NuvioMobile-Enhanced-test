@@ -175,3 +175,43 @@ A new editor architecture or navigation rewrite could be justified only by a pro
 - Host tests, Gradle compilation, Android/iOS builds, screenshots, TalkBack/VoiceOver, large-text, reduced-transparency and device checks remain pending.
 - A test file being authored or committed is not evidence that it passed.
 - If a task reveals a domain-model, persistence, offline manifest, download scheduler or identity migration requirement, stop and write a separate design proposal; do not fold backend work into this presentation plan.
+
+
+## Implementation progress — 3 December 2026
+
+### Task 1 — Studio fixtures (source implementation complete; not runtime-verified)
+
+- Removed the seven remote TMDB poster URLs from `LiquidGlassLibraryPreview.kt`. Studio Saved, Downloaded and Server fixture cards now deliberately use the app's local no-art renderer rather than requiring a network/cache hit.
+- Added the shared `NuvioPosterFallbackArtwork` presentation in `ShelfComponents.kt`. Missing artwork now receives a theme-aware, deterministic gradient and a title initial. The normal poster image path is unchanged.
+- Reused that fallback in active Downloaded poster placeholders, so failed/queued work and the rest of the Library share the same fallback language.
+- Added `PosterFallbackPaletteTest` for deterministic, bounded palette selection, including an empty palette.
+
+### Task 2 — Studio interaction coverage (test sources committed; not executed)
+
+- Extended the existing `LiquidGlassLibraryPreviewHostTest` rather than creating a duplicate class. Added destination navigation coverage for Saved, Downloaded, Cloud and Servers, plus Cloud item → file picker → Back.
+- Existing pure preview tests already covered local Saved projection and per-server failure fixture isolation; these were preserved.
+- The Studio still uses real production controls and fixture-only state. No live provider calls, playback, download actions, or actual library mutation were introduced.
+
+### Task 3 — Downloaded presentation (source implementation complete; not runtime-verified)
+
+- Existing production behavior already separates active/queued/paused/failed work from completed offline sections and exposes the configured location/storage usage. It was preserved.
+- Fixed one confirmed layout defect: the Ready offline and Unfinished metric labels were forced to one line. They now allow two lines and their metric surfaces have a 72 dp minimum height.
+- Added a host case for narrow width with 1.6 font scale. The host test has not been run.
+
+### Task 4 — Cloud and Servers (Cloud source implementation complete; Server presentation retained)
+
+- Converted Cloud file selection from `files.forEach` inside one parent-list item to `cloudLibraryFilePickerContent`, which emits a picker header followed by stable-keyed file rows directly into the existing Library `LazyColumn`. This preserves a single vertical scroll owner and avoids eager composition of large remote file lists.
+- Updated both the production Library and Liquid Glass Studio to use the same parent-list picker composition.
+- Added an 80-file host regression source asserting the first file is present and the distant final file is not composed initially. Existing tap-target coverage now runs through the same lazy-list contract. Tests have not been run.
+- Retained the current Server presentation. Existing code and tests already distinguish each server/library shelf, successful empty shelves, disabled servers, and a failed shelf without hiding healthy siblings. No speculative server management or duplicate loading UI was added.
+
+### Explicit rulings and constraints
+
+- **Ruling:** Use the shared theme-derived poster fallback rather than adding bundled movie artwork or a new image dependency — the inspected common Compose resources do not contain a suitable movie-poster pack, and a local drawable fallback makes Studio reliable offline while preserving the existing image path when artwork exists. Cost if wrong: the fallback is less cinematic than real artwork, but it does not pretend remote images are available.
+- **Ruling:** Keep Server retry behavior unchanged in this presentation pass — the existing shelf UI is per-library, but its production retry callback currently re-triggers the combined shelf load. True per-library retry would change request ownership/cancellation and needs its own focused state/load design rather than a superficial callback rename. Cost if wrong: retrying one failed library can still refresh successful siblings.
+- No Gradle host tests, common tests, compilation, Android/iOS builds, benchmarks, CI, or device runs were started, as explicitly requested by the owner. All newly added test code is therefore **unexecuted**; source review is not a pass claim.
+
+### Remaining Task 5 — static whole-feature review
+
+- Recheck all new/modified call sites, lazy keys, semantics, preview surface selection, resource imports and the full changed-file set.
+- Record any deferred minor findings and ensure no Library data, provider, playback, download, navigation or Liquid Glass preference contract was changed.
