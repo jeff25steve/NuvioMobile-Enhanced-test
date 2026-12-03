@@ -268,21 +268,35 @@ internal fun libraryReleaseCalendarCacheKey(
         }
         hash = (hash xor 255L) * 1099511628211L
     }
+    fun itemHash(item: LibraryItem): Long {
+        var value = -3750763034362895579L
+        fun add(part: String) {
+            part.forEach { character -> value = (value xor character.code.toLong()) * 1099511628211L }
+            value = (value xor 255L) * 1099511628211L
+        }
+        add(item.type.trim().lowercase())
+        add(item.id.trim())
+        add(item.releaseInfo.orEmpty())
+        add(item.name)
+        add(item.banner.orEmpty())
+        add(item.poster.orEmpty())
+        return value
+    }
     val sortedMonths = monthKeys.distinct().sorted()
     append(profileId.toString())
     append(sortedMonths.size.toString())
     sortedMonths.forEach(::append)
     append(items.size.toString())
-    items.sortedWith(compareBy<LibraryItem> { libraryDisplayItemKey(it) }.thenBy { it.releaseInfo.orEmpty() })
-        .forEach { item ->
-            append(item.type.trim().lowercase())
-            append(item.id.trim())
-            append(item.releaseInfo.orEmpty())
-            // Cached events retain these fields for titles, artwork and click-through item state.
-            append(item.name)
-            append(item.banner.orEmpty())
-            append(item.poster.orEmpty())
-        }
+    // Commutative aggregation preserves order independence without sorting the full library.
+    var itemHashSum = 0L
+    var itemHashXor = 0L
+    items.forEach { item ->
+        val fingerprint = itemHash(item)
+        itemHashSum += fingerprint
+        itemHashXor = itemHashXor xor fingerprint
+    }
+    append(itemHashSum.toString(16))
+    append(itemHashXor.toString(16))
     return "$profileId:${sortedMonths.joinToString(",")}:${items.size}:${hash.toString(16)}"
 }
 
