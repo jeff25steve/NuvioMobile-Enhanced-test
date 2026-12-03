@@ -425,10 +425,10 @@ fun LibraryScreen(
     onDownloadsClick: (() -> Unit)? = null,
     onOpenDownload: ((DownloadItem) -> Unit)? = null,
 ) {
-    val uiState by remember {
-        LibraryRepository.ensureLoaded()
-        LibraryRepository.uiState
-    }.collectAsStateWithLifecycle()
+    val uiState by LibraryRepository.uiState.collectAsStateWithLifecycle()
+    LaunchedEffect(Unit) {
+        LibraryRepository.ensureLoadedAsync()
+    }
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val libraryPosterPattern by remember {
         CustomPosterUrlRepository.ensureLoaded()
