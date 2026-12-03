@@ -6,6 +6,20 @@ import kotlin.test.assertTrue
 
 class LibraryCalendarCacheStateTest {
     @Test
+    fun `release cache fingerprint is stable and changes with item or month content`() {
+        val item = LibraryItem("tt1", "series", "Show", releaseInfo = "2026-12-03", savedAtEpochMs = 1L)
+
+        val first = libraryReleaseCalendarCacheKey(7, listOf("2026-12", "2027-01"), listOf(item))
+        val same = libraryReleaseCalendarCacheKey(7, listOf("2027-01", "2026-12"), listOf(item))
+        val changedItem = libraryReleaseCalendarCacheKey(7, listOf("2026-12", "2027-01"), listOf(item.copy(releaseInfo = "2027-01-03")))
+        val changedMonth = libraryReleaseCalendarCacheKey(7, listOf("2027-02"), listOf(item))
+
+        assertTrue(first == same)
+        assertFalse(first == changedItem)
+        assertFalse(first == changedMonth)
+    }
+
+    @Test
     fun `month warm completion only clears its own cache loading state`() {
         assertTrue(
             shouldClearLibraryCalendarWarmingState(

@@ -9,6 +9,34 @@ import kotlin.test.assertTrue
 
 class LibraryDownloadedContentTest {
     @Test
+    fun collidingMovieAndSeriesIdsRemainSeparateAcrossDownloadedSectionsAndActions() {
+        val movie = item("shared-id", "movie")
+        val show = item("shared-id", "series")
+        val downloads = listOf(
+            movieDownload("movie-download", "shared-id", DownloadStatus.Completed),
+            episode("show-download", "shared-id", 1, 1, DownloadStatus.Failed),
+        )
+
+        val sections = buildDownloadedSections(
+            savedSections = emptyList(),
+            savedItems = listOf(movie, show),
+            downloadItems = downloads,
+            offlineMetadataFor = { null },
+        )
+
+        assertEquals(setOf("movie", "series"), sections.map { it.type }.toSet())
+        assertEquals(setOf("movie", "series"), sections.flatMap { it.items }.map { it.type }.toSet())
+        assertEquals(2, sections.flatMap { it.items }.map { downloadedLibraryContentKey(it.id, it.type) }.distinct().size)
+
+        val projection = projectDownloadedLibrary(sections, downloads)
+        assertEquals(listOf("series"), projection.activeEntries.map { it.libraryItem.type })
+        assertEquals(listOf("movie"), projection.completedSections.flatMap { it.items }.map { it.type })
+
+        assertEquals(null, activeDownloadShelfItem(movie, listOf(episode("wrong-show", "shared-id", 1, 1, DownloadStatus.Failed))))
+        assertEquals(null, activeDownloadShelfItem(show, listOf(movieDownload("wrong-movie", "shared-id", DownloadStatus.Downloading))))
+    }
+
+    @Test
     fun failedOnlySeriesRemainsInTheActiveShelf() {
         val show = item("show", "series")
         val active = activeDownloadShelfItem(show, listOf(episode("failed", "show", 1, 1, DownloadStatus.Failed)))
