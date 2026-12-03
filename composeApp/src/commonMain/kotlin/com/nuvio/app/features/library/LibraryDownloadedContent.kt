@@ -151,6 +151,7 @@ internal data class ActiveDownloadCard(
     val movieDownload: DownloadItem? = null,
     val completedEpisodeCount: Int = 0,
     val totalEpisodeCount: Int = 0,
+    val failedEpisodeCount: Int = 0,
 )
 
 /**
@@ -338,6 +339,7 @@ internal fun activeDownloadShelfItem(
         segmentProgresses = segmentProgresses,
         completedEpisodeCount = episodes.count { it.status == DownloadStatus.Completed },
         totalEpisodeCount = episodes.size,
+        failedEpisodeCount = counts.failed,
     )
 }
 
@@ -385,12 +387,19 @@ internal fun ActiveDownloadPosterCard(
             )
             Box(modifier = Modifier.fillMaxSize().padding(6.dp)) {
                 StatusBadge(item = item, progress = progress, modifier = Modifier.align(Alignment.TopStart))
-                when {
-                    item.status == DownloadStatus.Failed && onRetry != null -> RetryButton(
+                if (item.status == DownloadStatus.Failed && onRetry != null) {
+                    RetryButton(
                         onClick = onRetry,
                         modifier = Modifier.align(Alignment.TopEnd),
                     )
-                    onTogglePause != null && item.status != DownloadStatus.Failed -> PauseResumeButton(
+                } else if (item.isShow && item.failedEpisodeCount > 0 && onRetry != null) {
+                    RetryButton(
+                        onClick = onRetry,
+                        modifier = Modifier.align(Alignment.BottomEnd),
+                    )
+                }
+                if (onTogglePause != null && item.status != DownloadStatus.Failed) {
+                    PauseResumeButton(
                         showsPause = item.status != DownloadStatus.Paused,
                         onClick = onTogglePause,
                         modifier = Modifier.align(Alignment.TopEnd),

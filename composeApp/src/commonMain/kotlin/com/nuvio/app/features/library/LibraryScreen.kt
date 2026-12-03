@@ -674,7 +674,7 @@ fun LibraryScreen(
                 .filter { download ->
                     download.isEpisode &&
                         download.parentMetaId == activeCard.contentId &&
-                        download.isResumable
+                        download.status == DownloadStatus.Failed
                 }
                 .map { it.id }
         DownloadsRepository.resumeDownloads(downloadIds)
