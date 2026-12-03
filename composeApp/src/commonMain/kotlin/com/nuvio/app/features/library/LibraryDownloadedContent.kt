@@ -51,12 +51,12 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.downloads.DownloadItem
-import com.nuvio.app.features.downloads.sizeOnDiskBytes
 import com.nuvio.app.features.downloads.DownloadProgressBar
 import com.nuvio.app.features.downloads.DownloadProgressSpinner
 import com.nuvio.app.features.downloads.DownloadRevealImage
 import com.nuvio.app.features.downloads.DownloadStatus
 import com.nuvio.app.features.downloads.StoredOfflineMeta
+import com.nuvio.app.features.downloads.sizeOnDiskBytes
 import com.nuvio.app.features.downloads.animatedDownloadProgress
 import com.nuvio.app.features.downloads.formatDownloadBadgeProgress
 import com.nuvio.app.features.downloads.formatDownloadPercent
@@ -130,11 +130,11 @@ internal fun LibraryDownloadedSummary(
 }
 
 
-/** A library title with downloads still in progress, shown as a filling poster. */
-/** Actual bytes occupied by offline downloads; completed and partial files use their real on-disk size. */
+/** Actual bytes occupied by offline downloads, using the existing on-disk size rule. */
 internal fun downloadedLibraryStorageBytes(downloads: List<DownloadItem>): Long =
     downloads.sumOf { it.sizeOnDiskBytes }
 
+/** A library title with downloads still in progress, shown as a filling poster. */
 internal data class ActiveDownloadCard(
     val title: String,
     val poster: String?,

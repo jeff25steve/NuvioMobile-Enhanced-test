@@ -15,12 +15,14 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.performClick
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadStatus
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -139,5 +141,21 @@ class LibraryDownloadedContentTest {
             .performClick()
         compose.runOnIdle { assertTrue(paused) }
     }
+
+    private fun movieDownload(id: String, movie: String, status: DownloadStatus) = DownloadItem(
+        id = id,
+        contentType = "video",
+        parentMetaId = movie,
+        parentMetaType = "movie",
+        videoId = movie,
+        title = movie,
+        streamTitle = "stream",
+        providerName = "provider",
+        sourceUrl = "https://example.invalid/$id",
+        fileName = "$id.mp4",
+        status = status,
+        createdAtEpochMs = 1L,
+        updatedAtEpochMs = 2L,
+    )
 }
 
