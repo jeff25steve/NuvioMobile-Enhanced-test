@@ -812,8 +812,6 @@ fun LibraryScreen(
                 .build()
         }
     }
-    val libraryBackdrop = rememberNuvioBackdrop()
-    val libraryContentBackdrop = rememberNuvioBackdrop()
     val libraryGlassEnabled = LiquidGlassSettings.enabled &&
         isLiquidGlassSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY)
     val savedTypeGlassEnabled = LiquidGlassSettings.enabled &&
@@ -861,6 +859,11 @@ fun LibraryScreen(
             isSurfacePreferenceEnabled = ::isLiquidGlassSurfacePreferenceEnabled,
         ),
     )
+
+    // Each backdrop owns a GraphicsLayer. Only allocate it while the active Library mode has a
+    // visible glass consumer; inactive screens and glass-disabled modes should hold no capture layer.
+    val libraryBackdrop = if (shouldCaptureLibraryBackdrop) rememberNuvioBackdrop() else null
+    val libraryContentBackdrop = if (shouldCaptureLibraryContentBackdrop) rememberNuvioBackdrop() else null
     val cloudBackgroundActive = libraryHeaderUsesArtworkBackdrop(
         sourceMode = sourceMode,
         artworkBackgroundActive = cloudBackgroundImageRequest != null,
@@ -1040,7 +1043,7 @@ fun LibraryScreen(
                         if (sourceMode == LibraryViewMode.Cloud) Color.Black
                         else MaterialTheme.colorScheme.background,
                     )
-                    .then(if (shouldCaptureLibraryBackdrop) Modifier.nuvioBackdropSource(libraryBackdrop) else Modifier),
+                    .then(libraryBackdrop?.let { Modifier.nuvioBackdropSource(it) } ?: Modifier),
             ) {
                 if (cloudBackgroundActive) {
                     cloudBackgroundImageRequest?.let { request ->
@@ -1172,11 +1175,7 @@ fun LibraryScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .then(
-                        if (shouldCaptureLibraryContentBackdrop) {
-                            Modifier.nuvioBackdropSource(libraryContentBackdrop)
-                        } else {
-                            Modifier
-                        },
+                        libraryContentBackdrop?.let { Modifier.nuvioBackdropSource(it) } ?: Modifier,
                     ),
                 horizontalPadding = 0.dp,
                 // Saved's source pill and filters are pinned above the scrolling content. Reserve
