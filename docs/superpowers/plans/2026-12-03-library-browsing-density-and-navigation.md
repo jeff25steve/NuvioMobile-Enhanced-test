@@ -43,6 +43,7 @@
 - Extend `StoredLibraryDisplaySettings` with optional/defaulted `list_density` and `grid_density`.
 
 - [ ] Write failing tests for each density round-trip, missing legacy keys, unknown values and unchanged defaults.
+- [ ] Verify profile changes reload both density values from the same existing profile-scoped payload.
 - [ ] Implement enum/state/repository/serialization additions with fallback COMFORTABLE / READABLE.
 - [ ] Review JSON compatibility and profile-scoped persistence call path.
 - [ ] Commit: `feat(library): persist browsing density preferences`.
@@ -113,8 +114,10 @@
 - Selecting a letter scrolls the active list/grid state.
 
 - [ ] Test semantics expose letter labels and selected state; no rail when eligibility fails.
+- [ ] Add host coverage for Saved and Downloaded projection content, including a Downloaded row with an active download action, to ensure the overlay does not intercept row actions.
 - [ ] Test List uses entry index and Grid converts to row index using current column count.
 - [ ] Place a non-layout-consuming, RTL-aware trailing overlay with minimum 40 dp touch targets and readable surface.
+- [ ] The overlay must not cover the download action column in list mode or the first/last poster hit region; keep an edge inset and inspect the Compose hit-test bounds statically.
 - [ ] Animate nearby jumps; use immediate scroll for far jumps, with threshold documented and tested.
 - [ ] Recompute when projection/sort/columns change; never use stale indexes.
 - [ ] Commit: `feat(library): add accessible alphabetical quick navigation`.
@@ -130,6 +133,7 @@
 - Studio preview state remains local; it must not write production display settings.
 
 - [ ] Add tests for both density selectors, including no mutation of `LibraryDisplaySettingsRepository`.
+- [ ] Ensure Studio explicitly supplies the presentation mode and local density value so it never writes through production repository setters.
 - [ ] Wire local state and same geometry/helpers as production.
 - [ ] Ensure no new Liquid Glass surface or backdrop capture is introduced.
 - [ ] Commit: `test(settings): cover library density studio parity`.
