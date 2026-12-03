@@ -1062,7 +1062,7 @@ internal fun LazyListScope.cloudLibraryFilePickerContent(
     } else {
         items(
             items = files,
-            key = { file -> "$keyPrefix-file-${file.id.length}-${file.id}" },
+            key = { file -> "$keyPrefix-file-${file.stableKey}" },
             contentType = { "cloud_library_file_row" },
         ) { file ->
             LiquidGlassTextContrastScope(enabled = glassEnabled) {
