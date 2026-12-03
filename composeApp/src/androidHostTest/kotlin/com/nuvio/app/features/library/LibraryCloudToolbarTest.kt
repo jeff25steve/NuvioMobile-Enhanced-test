@@ -6,8 +6,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.cloud.CloudLibraryUiState
 import org.junit.Rule
@@ -21,6 +24,57 @@ import kotlin.test.Test
 class LibraryCloudToolbarTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun clearFiltersActionAppearsOnlyWhenFiltersAreActiveAndInvokesReset() {
+        var cleared = false
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.fillMaxWidth()) {
+                    CloudLibraryToolbar(
+                        uiState = CloudLibraryUiState(isLoaded = true, isEnabled = true, isRefreshing = false),
+                        selectedProviderId = "torbox",
+                        selectedType = null,
+                        availableTypes = emptyList(),
+                        onProviderSelected = {},
+                        onTypeSelected = {},
+                        onRefresh = {},
+                        previewProviderOptions = listOf(
+                            NuvioDropdownOption(key = "", label = "All providers"),
+                            NuvioDropdownOption(key = "torbox", label = "Torbox"),
+                        ),
+                        showClearFilters = true,
+                        onClearFilters = { cleared = true },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Clear filters").assertExists().performClick()
+        compose.runOnIdle { kotlin.test.assertTrue(cleared) }
+    }
+
+    @Test
+    fun clearFiltersActionIsNotShownWhenNoFiltersAreActive() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.fillMaxWidth()) {
+                    CloudLibraryToolbar(
+                        uiState = CloudLibraryUiState(isLoaded = true, isEnabled = true, isRefreshing = false),
+                        selectedProviderId = null,
+                        selectedType = null,
+                        availableTypes = emptyList(),
+                        onProviderSelected = {},
+                        onTypeSelected = {},
+                        onRefresh = {},
+                        previewProviderOptions = listOf(NuvioDropdownOption(key = "", label = "All providers")),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Clear filters").assertDoesNotExist()
+    }
 
     @Test
     fun refreshActionIsDisabledWhileTheCloudLibraryIsRefreshing() {
