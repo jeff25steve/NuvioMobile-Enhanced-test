@@ -3,8 +3,11 @@ package com.nuvio.app.features.library
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertWidthIsAtLeast
@@ -89,6 +92,41 @@ class LibraryCloudContentTest {
         compose.runOnIdle { assertTrue(openedChooser) }
     }
 
+
+    @Test
+    fun largeCloudFilePickerComposesOnlyVisibleRows() {
+        val files = (1..80).map { index ->
+            CloudLibraryFile(
+                id = "episode-$index",
+                name = "Archive entry " + index.toString().padStart(3, '0') + ".mkv",
+                sizeBytes = 1_000_000_000L + index,
+            )
+        }
+
+        compose.setContent {
+            NuvioTheme {
+                LazyColumn(Modifier.fillMaxSize()) {
+                    cloudLibraryFilePickerContent(
+                        item = CloudLibraryItem(
+                            providerId = "torbox",
+                            providerName = "Torbox",
+                            id = "large-archive",
+                            type = CloudLibraryItemType.Torrent,
+                            name = "Large archive",
+                            files = files,
+                        ),
+                        keyPrefix = "large-picker",
+                        onBack = {},
+                        onFileSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Archive entry 001.mkv").assertExists()
+        compose.onNodeWithText("Archive entry 080.mkv").assertDoesNotExist()
+    }
+
     @Test
     fun singlePlayableFileExposesDirectPlayRatherThanAFileChooser() {
         var played = false
@@ -121,8 +159,8 @@ class LibraryCloudContentTest {
         var selectedFile: String? = null
         compose.setContent {
             NuvioTheme {
-                Box(Modifier.fillMaxWidth()) {
-                    CloudLibraryFilePicker(
+                LazyColumn(Modifier.fillMaxSize()) {
+                    cloudLibraryFilePickerContent(
                         item = CloudLibraryItem(
                             providerId = "torbox",
                             providerName = "Torbox",
@@ -137,6 +175,7 @@ class LibraryCloudContentTest {
                                 ),
                             ),
                         ),
+                        keyPrefix = "test-picker",
                         onBack = {},
                         onFileSelected = { selectedFile = it.id },
                     )
