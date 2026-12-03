@@ -116,7 +116,8 @@
 - [ ] Test semantics expose letter labels and selected state; no rail when eligibility fails.
 - [ ] Add host coverage for Saved and Downloaded projection content, including a Downloaded row with an active download action, to ensure the overlay does not intercept row actions.
 - [ ] Test List uses entry index and Grid converts to row index using current column count.
-- [ ] Place a non-layout-consuming, RTL-aware trailing overlay with minimum 40 dp touch targets and readable surface.
+- [ ] On viewports >=600 dp, place a persistent RTL-aware trailing rail in a 52 dp lane only when poster cells remain >=112 dp after gutters; below 600 dp, expose a 44 dp A–Z launcher that opens the temporary rail with a dismissible scrim.
+- [ ] Keep the rail's 44 dp touch targets, readable surface and selected-state semantics.
 - [ ] The overlay must not cover the download action column in list mode or the first/last poster hit region; keep an edge inset and inspect the Compose hit-test bounds statically.
 - [ ] Animate nearby jumps; use immediate scroll for far jumps, with threshold documented and tested.
 - [ ] Recompute when projection/sort/columns change; never use stale indexes.
@@ -148,3 +149,33 @@
 - [ ] Review English/French resources and RTL/dynamic-type behavior statically.
 - [ ] Record static-review findings and exact unrun verification commands. Do not mark tests passing.
 - [ ] Keep runtime verification pending explicit owner authorization.
+
+
+## Execution record — 3 December 2026
+
+Implementation has been committed to `work/library-studio-correction-20261202` in three grouped commits, preserving the test-first order:
+
+- `test(library): cover browsing density and alphabet navigation` — preference migration, projection grouping, list/grid mapping, compact-row, rail interaction and density selector coverage.
+- `feat(library): improve large-library density and navigation` — persisted settings, compact list rows, adaptive poster columns, Saved/Downloaded controls, filter-aware A–Z navigation and Studio parity.
+- `docs(library): document adaptive library browsing` — design evidence, implementation boundaries, execution rulings and verification status.
+
+### Rulings
+
+- Ruling: `PosterGrid` accepts a plain `dense: Boolean` rather than importing `LibraryGridDensity` — the shared Home poster component should not depend on Library feature state; the Library boundary maps its persisted enum to the generic presentation flag — cost if wrong: a future poster density mode may need another generic parameter.
+- Ruling: the alphabet rail is implemented with existing commonMain Compose controls rather than adding the early-stage third-party fast-scroll dependency — the approved plan prohibits dependencies and the feature is a title index, not a generic scrollbar — cost if wrong: users who expect drag-to-scrub scrolling will need a later dedicated interaction.
+- Ruling: verification remains pending — the project instruction explicitly owner-gates Gradle, tests, builds, CI, simulators and device runs, and the approval here authorized implementation only — cost if wrong: compilation or runtime regressions may remain undetected until verification is authorized.
+
+### Verification status
+
+- Tests were authored before the corresponding production changes, but the RED/GREEN runs were not executed.
+- Explicit Downloaded-row coverage for active-download pause/retry actions remains deferred; the Saved/Downloaded screens share the same list renderer, but this path should be included in the authorized regression run before merge.
+- Studio preview state is wired locally, but a dedicated host test proving it never mutates the production display-settings repository remains deferred.
+- No Gradle task, test, build, benchmark, CI run, simulator or device run was started.
+- Do not mark implementation tasks complete under the Superpowers verification contract until the owner authorizes the focused tests and they pass.
+- The branch was edited through the connected GitHub repository interface; no local checkout/worktree was available in this session.
+
+
+- Ruling: compact-width A–Z navigation uses a 44 dp A–Z launcher and temporary overlay below 600 dp, while wider layouts use a persistent rail with a poster-cell safety check — a permanently reserved 52 dp lane would make portrait phone posters too narrow and could lower the visible column count — cost if wrong: phone users need one extra tap to open the index, and the tablet rail occupies a narrow trailing lane.
+
+
+- Ruling: density selection is exposed in the Downloaded standard header as well as Saved controls — both destinations share the same persisted presentation and users should not need to switch back to Saved to change how their offline library is displayed — cost if wrong: an extra compact control row appears in Downloaded when grid/list mode is active.

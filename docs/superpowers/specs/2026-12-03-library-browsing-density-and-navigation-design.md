@@ -57,7 +57,7 @@ The evidence supports offering optional density and faster navigation. It does n
 ### Alphabetical quick navigation
 - Eligibility: active sort is TITLE_ASC or TITLE_DESC; at least 36 visible entries; at least 4 distinct normalized initial groups.
 - Normalize leading English articles with the same helper used by title sorting. A–Z maps to the first matching currently visible item; numeric/punctuation/non A–Z entries map to #.
-- Rail uses compact vertically scrollable buttons with >=40 dp interaction targets and selected-state semantics. It appears as a trailing overlay, does not permanently consume poster width, and uses an unobtrusive readable surface.
+- Rail uses compact vertically scrollable buttons with 44 dp interaction targets and selected-state semantics. On viewports >=600 dp it uses a reserved 52 dp trailing lane only when poster cells remain >=112 dp after gutters; on narrower phones a 44 dp A–Z launcher opens the rail as a temporary overlay with a dismissible scrim, preserving the normal poster-grid width.
 - Selecting a letter moves the existing layout LazyListState. List maps item index directly; Grid maps item index to row index with current column count.
 - Selection changes only scroll position; it does not alter filters/search/sort or persisted content.
 - Hide for provider-order/added-date/release-date sorts, short lists, empty results and insufficient initial groups.
@@ -65,6 +65,7 @@ The evidence supports offering optional density and faster navigation. It does n
 
 ### Responsive layout
 - Continue basing layout decisions on measured viewport width, not device names.
+- Keep phone poster grids full-width by using an A–Z launcher/temporary rail below 600 dp; use the persistent trailing rail only when the measured width and poster-cell floor permit it.
 - On wide viewports, center content within existing maximum widths and increase poster columns within current width/font-scale constraints.
 - Do not introduce a permanent sidebar or two-pane detail view.
 - Preserve phone, split-screen, landscape, tablet, long translations and dynamic type.
