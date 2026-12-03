@@ -505,6 +505,9 @@ fun LibraryScreen(
         selectedTypeName?.let { runCatching { CloudLibraryItemType.valueOf(it) }.getOrNull() }
     }
     var selectedCloudItemKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var cloudResultsReturnIndex by remember { mutableStateOf(0) }
+    var cloudResultsReturnOffset by remember { mutableStateOf(0) }
+    var restoreCloudResultsPosition by remember { mutableStateOf(false) }
     val effectiveSelectedCloudItemKey = reconcileCloudLibrarySelectedItemKey(
         selectedItemKey = selectedCloudItemKey,
         uiState = cloudUiState,
@@ -528,8 +531,23 @@ fun LibraryScreen(
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
     val scrollStates = rememberLibraryModeScrollStates()
+    val activeScrollState = scrollStates.forMode(sourceMode, displaySettings.layoutMode)
     ScreenActivityEffect(scrollStates) { screenActive ->
         if (!screenActive) scrollStates.all().forEach { state -> state.stopScroll() }
+    }
+    LaunchedEffect(sourceMode, effectiveSelectedCloudItemKey, restoreCloudResultsPosition) {
+        if (sourceMode == LibraryViewMode.Cloud) {
+            when {
+                effectiveSelectedCloudItemKey != null -> activeScrollState.scrollToItem(0)
+                restoreCloudResultsPosition -> {
+                    restoreCloudResultsPosition = false
+                    activeScrollState.scrollToItem(
+                        index = cloudResultsReturnIndex,
+                        scrollOffset = cloudResultsReturnOffset,
+                    )
+                }
+            }
+        }
     }
     val isRemoteSource = uiState.sourceMode != LibrarySourceMode.LOCAL
     val effectiveSortOption = effectiveLibrarySortOption(
@@ -1323,7 +1341,7 @@ fun LibraryScreen(
                     // The pinned chrome is measured in the same layout pass as this viewport.
                     topPadding = if (sourceMode == LibraryViewMode.Saved) chromeTopInset else 0.dp,
                     transparentBackground = sourceMode == LibraryViewMode.Saved && anyLibraryGlassEnabled,
-                    listState = scrollStates.forMode(sourceMode, displaySettings.layoutMode),
+                    listState = activeScrollState,
                     autoHidesNativeTabBar = true,
                 ) {
     
@@ -1356,11 +1374,19 @@ fun LibraryScreen(
                             val playableFiles = item.playableFiles
                             when {
                                 playableFiles.size == 1 -> onCloudFilePlay?.invoke(item, playableFiles.first())
-                                playableFiles.size > 1 -> selectedCloudItemKey = item.stableKey
+                                playableFiles.size > 1 -> {
+                                    cloudResultsReturnIndex = activeScrollState.firstVisibleItemIndex
+                                    cloudResultsReturnOffset = activeScrollState.firstVisibleItemScrollOffset
+                                    restoreCloudResultsPosition = false
+                                    selectedCloudItemKey = item.stableKey
+                                }
                             }
                         },
                         onFileSelected = { item, file -> onCloudFilePlay?.invoke(item, file) },
-                        onBackToItems = { selectedCloudItemKey = null },
+                        onBackToItems = {
+                            restoreCloudResultsPosition = true
+                            selectedCloudItemKey = null
+                        },
                         onRefresh = { CloudLibraryRepository.refresh() },
                         onConnectCloudClick = onConnectCloudClick,
                         onConnectTorboxApiKeyClick = if (torboxConnected) null else {
