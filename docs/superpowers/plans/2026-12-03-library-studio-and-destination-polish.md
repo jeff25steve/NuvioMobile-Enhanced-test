@@ -227,7 +227,7 @@ A new editor architecture or navigation rewrite could be justified only by a pro
 
 ### Static checks performed
 
-- Confirmed the old eager `CloudLibraryFilePicker` call/import is absent from both production and Studio call sites; both use `cloudLibraryFilePickerContent`.
+- Confirmed the old eager `CloudLibraryFilePicker` call/import is absent from both production and Studio call sites; both use `cloudLibraryFilePickerContent` with the same `cloudItem` argument name as the helper.
 - Confirmed Cloud file rows are emitted by the parent `LazyListScope.items` with stable keys and a content type. No nested vertical list was introduced.
 - Confirmed entry to a multi-file picker captures the results index/offset, moves the new picker to its header, and Back restores the previous results position. Changing provider/type/search discards any pending return anchor so a stale index is not applied to a different result set.
 - Confirmed the preview contains no `image.tmdb.org` or `LibraryStudioArtwork` references and the shared missing-art surface is locally drawn.
