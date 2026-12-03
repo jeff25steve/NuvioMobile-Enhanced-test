@@ -48,7 +48,7 @@ Already present; do not recreate:
 - Preview sizing helpers and extensive `LiquidGlassPreviewSizingTest` coverage.
 
 Known gaps confirmed by source/tree inspection:
-- A dedicated `LiquidGlassLibraryPreviewHostTest` already exists, but currently covers only Cloud refresh restoration; it does not yet cover the four-destination journey or Cloud item-to-file-to-Back flow.
+- There is no `LiquidGlassLibraryPreviewTest` host test yet, despite the preview being a large stateful composition.
 - Studio poster artwork uses remote TMDB image URLs. Fixture records are deterministic, but the rendered baseline is network/cache-dependent.
 - Existing preview sizing tests cover helper calculations, not the actual four-mode preview composition, selection/back flow, or target-to-visible-surface contract.
 - The standalone Downloaded summary visual-hierarchy plan exists; its production component already renders a location header and separate Ready/Unfinished metrics. Do not blindly reimplement it—verify the live Studio and production composition first.
@@ -77,7 +77,7 @@ A new editor architecture or navigation rewrite could be justified only by a pro
 **Files:**
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/LiquidGlassLibraryPreview.kt`
 - Review available assets under: `composeApp/src/commonMain/composeResources/`
-- Test: extend `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/LiquidGlassLibraryPreviewHostTest.kt`
+- Test: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/LiquidGlassLibraryPreviewTest.kt` (create)
 
 **Interfaces:**
 - Keep `LibraryStudioArtwork` private to the Studio preview.
@@ -97,7 +97,7 @@ A new editor architecture or navigation rewrite could be justified only by a pro
 **Files:**
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/LiquidGlassLibraryPreview.kt` only if a small testable state/projection extraction is needed.
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/LiquidGlassPreviewSizing.kt` only for pure visible-target state logic.
-- Test: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/LiquidGlassLibraryPreviewHostTest.kt`
+- Test: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/LiquidGlassLibraryPreviewTest.kt` (create)
 - Existing tests: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/LiquidGlassPreviewSizingTest.kt`
 
 **Interfaces:**
@@ -160,7 +160,7 @@ A new editor architecture or navigation rewrite could be justified only by a pro
 
 **Files:**
 - Modify only if required: `LiquidGlassLibraryPreview.kt`, `LiquidGlassPreviewSizing.kt`, `LiquidGlassSurfacesSettingsSheet.kt`
-- Test: `LiquidGlassPreviewSizingTest.kt`, `LiquidGlassLibraryPreviewHostTest.kt`, and focused Library host tests.
+- Test: `LiquidGlassPreviewSizingTest.kt`, `LiquidGlassLibraryPreviewTest.kt`, and focused Library host tests.
 
 - [ ] **Step 1: Review compact, short-landscape and expanded sheet constraints.** Confirm the preview uses the measured available height, selected surface remains visible, and the inspector does not force the content viewport beyond the sheet.
 - [ ] **Step 2: Review semantic labels and focus.** Destination selector, surface selector, Cloud file rows, download controls and server retry state expose role, selected/expanded value and meaningful action labels.

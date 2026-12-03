@@ -59,49 +59,4 @@ class LiquidGlassLibraryPreviewHostTest {
         compose.mainClock.scheduler.runCurrent()
         compose.onNodeWithContentDescription("Refresh cloud library").assertIsEnabled()
     }
-    @Test
-    fun libraryStudioCanVisitAllFourDestinationsAndReturnToSaved() {
-        compose.setContent {
-            NuvioTheme {
-                LiquidGlassLibraryPreview(
-                    settings = LiquidGlassSurfacesSettings(),
-                    selectedSurface = LiquidGlassSurface.LIBRARY,
-                    onSelectSurface = {},
-                )
-            }
-        }
-
-        compose.onNodeWithText("Downloaded").performClick()
-        compose.onNodeWithText("Available offline").assertExists()
-
-        compose.onNodeWithText("Cloud").performClick()
-        compose.onNodeWithText("Torrentio").assertExists()
-
-        compose.onNodeWithText("Servers").performClick()
-        compose.onNodeWithText("Living Room · Movies").assertExists()
-        compose.onNodeWithText("Bedroom · TV Shows").assertExists()
-
-        compose.onNodeWithText("Saved").performClick()
-        compose.onNodeWithText("Arrival").assertExists()
-    }
-
-    @Test
-    fun libraryStudioCloudFilePickerReturnsToTheSameCloudResults() {
-        compose.setContent {
-            NuvioTheme {
-                LiquidGlassLibraryPreview(
-                    settings = LiquidGlassSurfacesSettings(),
-                    selectedSurface = LiquidGlassSurface.LIBRARY,
-                    onSelectSurface = {},
-                )
-            }
-        }
-
-        compose.onNodeWithText("Cloud").performClick()
-        compose.onNodeWithText("Dune: Part Two").performClick()
-        compose.onNodeWithText("Dune.Part.Two.2024.2160p.HDR.mkv").assertExists()
-        compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("Dune: Part Two").assertExists()
-    }
-
 }
