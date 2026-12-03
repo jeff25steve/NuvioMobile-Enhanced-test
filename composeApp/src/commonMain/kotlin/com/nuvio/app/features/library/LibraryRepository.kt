@@ -32,6 +32,8 @@ import com.nuvio.app.features.tracking.providerId
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
@@ -106,6 +108,7 @@ object LibraryRepository {
     private val loadLock = SynchronizedObject()
     private val nuvioSyncMutex = Mutex()
     private val persistenceLock = SynchronizedObject()
+    private val persistenceQueue = Channel<LibraryLocalSnapshot>(Channel.UNLIMITED)
     private val pushRetryLock = SynchronizedObject()
     private var pendingPushRetryJob: Job? = null
     private val lastPersistedRevisionByProfile = mutableMapOf<Int, Long>()
@@ -113,6 +116,9 @@ object LibraryRepository {
     internal var syncAdapter: LibrarySyncAdapter = SupabaseLibrarySyncAdapter
 
     init {
+        syncScope.launch {
+            for (snapshot in persistenceQueue) persistSnapshotOnWorker(snapshot)
+        }
         ensureTrackingProvidersRegistered()
         syncScope.launch {
             TrackingProviderRegistry.connectedProviderIds.collectLatest {
@@ -906,17 +912,40 @@ object LibraryRepository {
         }
     }
 
+    /** Queue immutable snapshots so encoding and platform storage never block the UI caller. */
     private fun persist(snapshot: LibraryLocalSnapshot) {
         if (failedLoadProfileId == snapshot.token.profileId && !snapshot.hasLoaded) return
-        val payload = LibraryStoragePayloadCodec.encode(snapshot)
-        synchronized(persistenceLock) {
-            val profileId = snapshot.token.profileId
-            val lastPersistedRevision = lastPersistedRevisionByProfile[profileId] ?: Long.MIN_VALUE
-            if (snapshot.revision <= lastPersistedRevision) return@synchronized
-            localState.runIfCurrent(snapshot) {
-                LibraryStorage.savePayload(profileId, payload)
-                LibraryStorageRevisionCache.rememberRevision(profileId, snapshot.contentRevision)
-                lastPersistedRevisionByProfile[profileId] = snapshot.revision
+        persistenceQueue.trySend(snapshot).onFailure { error ->
+            log.e(error) { "Unable to enqueue Library persistence for profile=${snapshot.token.profileId}" }
+        }
+    }
+
+    private suspend fun persistSnapshotOnWorker(snapshot: LibraryLocalSnapshot) {
+        val latestByProfile = linkedMapOf<Int, LibraryLocalSnapshot>()
+        latestByProfile[snapshot.token.profileId] = snapshot
+        while (true) {
+            val next = persistenceQueue.tryReceive().getOrNull() ?: break
+            val profileId = next.token.profileId
+            val previous = latestByProfile[profileId]
+            if (previous == null || next.revision > previous.revision) latestByProfile[profileId] = next
+        }
+        for ((profileId, latest) in latestByProfile) {
+            if (failedLoadProfileId == profileId && !latest.hasLoaded) continue
+            try {
+                val payload = withContext(Dispatchers.Default) { LibraryStoragePayloadCodec.encode(latest) }
+                synchronized(persistenceLock) {
+                    val lastRevision = lastPersistedRevisionByProfile[profileId] ?: Long.MIN_VALUE
+                    if (latest.revision <= lastRevision) return@synchronized
+                    localState.runIfCurrent(latest) {
+                        LibraryStorage.savePayload(profileId, payload)
+                        LibraryStorageRevisionCache.rememberRevision(profileId, latest.contentRevision)
+                        lastPersistedRevisionByProfile[profileId] = latest.revision
+                    }
+                }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Throwable) {
+                log.e(error) { "Failed to persist Library snapshot for profile=$profileId revision=${latest.revision}" }
             }
         }
     }
