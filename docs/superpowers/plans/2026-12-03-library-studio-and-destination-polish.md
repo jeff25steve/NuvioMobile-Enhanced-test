@@ -246,3 +246,8 @@ A new editor architecture or navigation rewrite could be justified only by a pro
 **Assessment:** source changes are internally consistent by static inspection and remain isolated to the approved Library scope. This is not a build-verified or merge-ready claim; verification and visual checks remain owner-gated.
 
 Final review: self-review (no subagent tool).
+
+
+### Follow-on update — 3 December 2026: Server retry isolation
+
+The earlier ruling to leave the combined Server retry behavior unchanged was a scope boundary for this Studio/destination polish batch, not a permanent product decision. The follow-on plan `docs/superpowers/plans/2026-12-03-library-server-retry-isolation.md` is now implemented on the same work branch: retry is keyed by connection/library, fetches through the existing single-library `ServerCatalog.librarySection` path, shows loading only on the failed shelf, preserves healthy shelf data/order, and cancels work when the destination or server configuration changes. No ServerRepository/provider API or persistence contract changed. Regression test sources are committed but unexecuted; owner verification remains disabled.
