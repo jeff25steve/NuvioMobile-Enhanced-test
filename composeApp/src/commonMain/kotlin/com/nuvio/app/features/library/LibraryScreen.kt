@@ -1358,15 +1358,18 @@ fun LibraryScreen(
                         searchQuery = cloudSearchQuery,
                         searchVisible = cloudSearchVisible,
                         onSearchQueryChange = {
+                            restoreCloudResultsPosition = false
                             cloudSearchQuery = it
                             selectedCloudItemKey = null
                         },
                         onProviderSelected = {
+                            restoreCloudResultsPosition = false
                             selectedProviderId = it
                             selectedTypeName = null
                             selectedCloudItemKey = null
                         },
                         onTypeSelected = {
+                            restoreCloudResultsPosition = false
                             selectedTypeName = it?.name
                             selectedCloudItemKey = null
                         },
