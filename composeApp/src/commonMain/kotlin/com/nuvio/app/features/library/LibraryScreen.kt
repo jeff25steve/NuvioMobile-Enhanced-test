@@ -1224,18 +1224,17 @@ fun LibraryScreen(
                                                 val anchorIndex = savedListState.firstVisibleItemIndex
                                                 val anchorOffset = savedListState.firstVisibleItemScrollOffset
                                                 val previousInsetPx = savedControlsMeasuredHeightPx.takeIf { it > 0 }
-                                                            ?: with(density) {
-                                                                librarySavedControlsInset(
-                                                                    savedAdvancedFiltersExpanded,
-                                                                    displaySettings.layoutMode,
-                                                                ).roundToPx()
-                                                            }
+                                                    ?: with(density) {
+                                                        librarySavedControlsInset(
+                                                            savedAdvancedFiltersExpanded,
+                                                            displaySettings.layoutMode,
+                                                        ).roundToPx()
+                                                    }
                                                 savedAdvancedFiltersExpanded = expanded
                                                 coroutineScope.launch {
-                                                    // Wait for the newly disclosed row to be measured, then
-                                                    // compensate by its real height instead of a guessed 48dp.
-                                                    // Wait for the actual new measurement. A single frame can
-                                                    // still observe the previous height when a disclosure row wraps.
+                                                    // Wait for the newly disclosed row to be measured before
+                                                    // compensating the saved poster anchor; translated labels
+                                                    // can wrap to a different height.
                                                     val measuredNextInsetPx = withTimeoutOrNull(1_000) {
                                                         snapshotFlow { savedControlsMeasuredHeightPx }
                                                             .first { measuredHeightPx ->
@@ -1286,219 +1285,219 @@ fun LibraryScreen(
             },
             content = { chromeTopInset, viewportWidth ->
                 val gridColumns = rememberPosterGridColumnCount(viewportWidth)
-            NuvioScreen(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(
-                        libraryContentBackdrop?.let { Modifier.nuvioBackdropSource(it) } ?: Modifier,
-                    ),
-                horizontalPadding = 0.dp,
-                // The pinned chrome is measured in the same layout pass as this viewport.
-                topPadding = if (sourceMode == LibraryViewMode.Saved) chromeTopInset else 0.dp,
-                transparentBackground = sourceMode == LibraryViewMode.Saved && anyLibraryGlassEnabled,
-                listState = scrollStates.forMode(sourceMode),
-                autoHidesNativeTabBar = true,
-            ) {
-
-            if (sourceMode == LibraryViewMode.Cloud) {
-                cloudLibraryContent(
-                    uiState = cloudUiState,
-                    artworkBackgroundActive = cloudBackgroundActive,
-                    cloudFiltersGlassEnabled = cloudFiltersGlassEnabled,
-                    cloudSearchGlassEnabled = cloudSearchGlassEnabled,
-                    cloudCardsGlassEnabled = cloudCardsGlassEnabled,
-                    selectedProviderId = selectedProviderId,
-                    selectedType = selectedType,
-                    selectedCloudItemKey = effectiveSelectedCloudItemKey,
-                    searchQuery = cloudSearchQuery,
-                    searchVisible = cloudSearchVisible,
-                    onSearchQueryChange = {
-                        cloudSearchQuery = it
-                        selectedCloudItemKey = null
-                    },
-                    onProviderSelected = {
-                        selectedProviderId = it
-                        selectedTypeName = null
-                        selectedCloudItemKey = null
-                    },
-                    onTypeSelected = {
-                        selectedTypeName = it?.name
-                        selectedCloudItemKey = null
-                    },
-                    onItemSelected = { item ->
-                        val playableFiles = item.playableFiles
-                        when {
-                            playableFiles.size == 1 -> onCloudFilePlay?.invoke(item, playableFiles.first())
-                            playableFiles.size > 1 -> selectedCloudItemKey = item.stableKey
-                        }
-                    },
-                    onFileSelected = { item, file -> onCloudFilePlay?.invoke(item, file) },
-                    onBackToItems = { selectedCloudItemKey = null },
-                    onRefresh = { CloudLibraryRepository.refresh() },
-                    onConnectCloudClick = onConnectCloudClick,
-                    onConnectTorboxApiKeyClick = if (torboxConnected) null else {
-                        { showTorboxConnectDialog = true }
-                    },
-                )
-            } else if (sourceMode == LibraryViewMode.Servers) {
-                serverLibraryContent(
-                    shelves = serverShelves,
-                    watchedKeys = watchedUiState.watchedKeys,
-                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                    onCatalogClick = onCatalogClick,
-                    onPosterClick = onPreviewClick,
-                    onPosterLongClick = onPreviewLongClick,
-                    onRetry = { serverShelvesRequest++ },
-                )
-            } else {
-                if (
-                    sourceMode == LibraryViewMode.Downloaded &&
-                    (downloadedProjection.activeEntries.isNotEmpty() || displayedModeSections.isNotEmpty())
+                NuvioScreen(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .then(
+                            libraryContentBackdrop?.let { Modifier.nuvioBackdropSource(it) } ?: Modifier,
+                        ),
+                    horizontalPadding = 0.dp,
+                    // The pinned chrome is measured in the same layout pass as this viewport.
+                    topPadding = if (sourceMode == LibraryViewMode.Saved) chromeTopInset else 0.dp,
+                    transparentBackground = sourceMode == LibraryViewMode.Saved && anyLibraryGlassEnabled,
+                    listState = scrollStates.forMode(sourceMode),
+                    autoHidesNativeTabBar = true,
                 ) {
-                    item(key = "library-downloads-summary") {
-                        LibraryDownloadedSummary(
-                            completedTitleCount = displayedModeSections.sumOf { section -> section.items.size },
-                            unfinishedTitleCount = downloadedProjection.activeEntries.size,
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                        )
+    
+                if (sourceMode == LibraryViewMode.Cloud) {
+                    cloudLibraryContent(
+                        uiState = cloudUiState,
+                        artworkBackgroundActive = cloudBackgroundActive,
+                        cloudFiltersGlassEnabled = cloudFiltersGlassEnabled,
+                        cloudSearchGlassEnabled = cloudSearchGlassEnabled,
+                        cloudCardsGlassEnabled = cloudCardsGlassEnabled,
+                        selectedProviderId = selectedProviderId,
+                        selectedType = selectedType,
+                        selectedCloudItemKey = effectiveSelectedCloudItemKey,
+                        searchQuery = cloudSearchQuery,
+                        searchVisible = cloudSearchVisible,
+                        onSearchQueryChange = {
+                            cloudSearchQuery = it
+                            selectedCloudItemKey = null
+                        },
+                        onProviderSelected = {
+                            selectedProviderId = it
+                            selectedTypeName = null
+                            selectedCloudItemKey = null
+                        },
+                        onTypeSelected = {
+                            selectedTypeName = it?.name
+                            selectedCloudItemKey = null
+                        },
+                        onItemSelected = { item ->
+                            val playableFiles = item.playableFiles
+                            when {
+                                playableFiles.size == 1 -> onCloudFilePlay?.invoke(item, playableFiles.first())
+                                playableFiles.size > 1 -> selectedCloudItemKey = item.stableKey
+                            }
+                        },
+                        onFileSelected = { item, file -> onCloudFilePlay?.invoke(item, file) },
+                        onBackToItems = { selectedCloudItemKey = null },
+                        onRefresh = { CloudLibraryRepository.refresh() },
+                        onConnectCloudClick = onConnectCloudClick,
+                        onConnectTorboxApiKeyClick = if (torboxConnected) null else {
+                            { showTorboxConnectDialog = true }
+                        },
+                    )
+                } else if (sourceMode == LibraryViewMode.Servers) {
+                    serverLibraryContent(
+                        shelves = serverShelves,
+                        watchedKeys = watchedUiState.watchedKeys,
+                        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                        onCatalogClick = onCatalogClick,
+                        onPosterClick = onPreviewClick,
+                        onPosterLongClick = onPreviewLongClick,
+                        onRetry = { serverShelvesRequest++ },
+                    )
+                } else {
+                    if (
+                        sourceMode == LibraryViewMode.Downloaded &&
+                        (downloadedProjection.activeEntries.isNotEmpty() || displayedModeSections.isNotEmpty())
+                    ) {
+                        item(key = "library-downloads-summary") {
+                            LibraryDownloadedSummary(
+                                completedTitleCount = displayedModeSections.sumOf { section -> section.items.size },
+                                unfinishedTitleCount = downloadedProjection.activeEntries.size,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
                     }
-                }
-                if (sourceMode == LibraryViewMode.Downloaded && downloadedProjection.activeEntries.isNotEmpty()) {
-                    item(key = "library-downloads-active-heading") {
-                        Text(
-                            text = stringResource(Res.string.downloads_section_active),
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    item(key = "library-downloads-active-shelf") {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                                .padding(horizontal = 16.dp),
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            downloadedProjection.activeEntries.forEach { entry ->
-                                ActiveDownloadPosterCard(
-                                    item = entry.activeCard,
-                                    posterPattern = effectivePosterPattern,
-                                    onClick = { effectivePosterClick?.invoke(entry.libraryItem) },
-                                    onTogglePause = { onActiveDownloadTogglePause(entry.activeCard) },
-                                    onRetry = { onActiveDownloadRetry(entry.activeCard) },
-                                )
+                    if (sourceMode == LibraryViewMode.Downloaded && downloadedProjection.activeEntries.isNotEmpty()) {
+                        item(key = "library-downloads-active-heading") {
+                            Text(
+                                text = stringResource(Res.string.downloads_section_active),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                        }
+                        item(key = "library-downloads-active-shelf") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                downloadedProjection.activeEntries.forEach { entry ->
+                                    ActiveDownloadPosterCard(
+                                        item = entry.activeCard,
+                                        posterPattern = effectivePosterPattern,
+                                        onClick = { effectivePosterClick?.invoke(entry.libraryItem) },
+                                        onTogglePause = { onActiveDownloadTogglePause(entry.activeCard) },
+                                        onRetry = { onActiveDownloadRetry(entry.activeCard) },
+                                    )
+                                }
                             }
                         }
                     }
-                }
-                if (sourceMode == LibraryViewMode.Downloaded && displayedModeSections.isNotEmpty()) {
-                    item(key = "library-downloads-completed-heading") {
-                        Text(
-                            text = stringResource(Res.string.downloads_section_downloaded),
-                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-                when {
-                    sourceMode == LibraryViewMode.Saved && (!uiState.isLoaded || (uiState.isLoading && uiState.sections.isEmpty())) -> {
-                        if (displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
-                            libraryVerticalSkeletonItems(gridColumns)
-                        } else {
-                            items(3) {
-                                HomeSkeletonRow(
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                )
-                            }
+                    if (sourceMode == LibraryViewMode.Downloaded && displayedModeSections.isNotEmpty()) {
+                        item(key = "library-downloads-completed-heading") {
+                            Text(
+                                text = stringResource(Res.string.downloads_section_downloaded),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
                         }
                     }
-
-                    sourceMode == LibraryViewMode.Saved && !uiState.errorMessage.isNullOrBlank() && uiState.sections.isEmpty() -> {
-                        item {
-                            if (networkStatusUiState.isOfflineLike) {
-                                NuvioNetworkOfflineCard(
-                                    condition = networkStatusUiState.condition,
-                                    modifier = Modifier.padding(horizontal = 16.dp),
-                                    onRetry = retryLibraryLoad,
-                                )
+                    when {
+                        sourceMode == LibraryViewMode.Saved && (!uiState.isLoaded || (uiState.isLoading && uiState.sections.isEmpty())) -> {
+                            if (displaySettings.layoutMode == LibraryLayoutMode.VERTICAL) {
+                                libraryVerticalSkeletonItems(gridColumns)
                             } else {
+                                items(3) {
+                                    HomeSkeletonRow(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                    )
+                                }
+                            }
+                        }
+    
+                        sourceMode == LibraryViewMode.Saved && !uiState.errorMessage.isNullOrBlank() && uiState.sections.isEmpty() -> {
+                            item {
+                                if (networkStatusUiState.isOfflineLike) {
+                                    NuvioNetworkOfflineCard(
+                                        condition = networkStatusUiState.condition,
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        onRetry = retryLibraryLoad,
+                                    )
+                                } else {
+                                    HomeEmptyStateCard(
+                                        modifier = Modifier.padding(horizontal = 16.dp),
+                                        title = when (uiState.sourceMode) {
+                                            LibrarySourceMode.LOCAL -> stringResource(Res.string.library_load_failed)
+                                            LibrarySourceMode.TRAKT -> stringResource(Res.string.library_trakt_load_failed)
+                                            LibrarySourceMode.SIMKL -> stringResource(Res.string.library_simkl_load_failed)
+                                            LibrarySourceMode.MDBLIST -> stringResource(Res.string.library_mdblist_load_failed)
+                                            LibrarySourceMode.ANILIST -> stringResource(Res.string.library_anilist_load_failed)
+                                            LibrarySourceMode.WETRAKR -> stringResource(Res.string.library_wetrakr_load_failed)
+                                            LibrarySourceMode.PUBLICMETADB -> stringResource(Res.string.library_publicmetadb_load_failed)
+                                        },
+                                        message = uiState.errorMessage.orEmpty(),
+                                        actionLabel = stringResource(Res.string.action_retry),
+                                        onActionClick = retryLibraryLoad,
+                                    )
+                                }
+                            }
+                        }
+    
+                        sourceMode == LibraryViewMode.Downloaded && displayedModeSections.isEmpty() &&
+                            downloadedProjection.activeEntries.isNotEmpty() -> Unit
+    
+                        displayedModeSections.isEmpty() -> {
+                            item {
                                 HomeEmptyStateCard(
                                     modifier = Modifier.padding(horizontal = 16.dp),
-                                    title = when (uiState.sourceMode) {
-                                        LibrarySourceMode.LOCAL -> stringResource(Res.string.library_load_failed)
-                                        LibrarySourceMode.TRAKT -> stringResource(Res.string.library_trakt_load_failed)
-                                        LibrarySourceMode.SIMKL -> stringResource(Res.string.library_simkl_load_failed)
-                                        LibrarySourceMode.MDBLIST -> stringResource(Res.string.library_mdblist_load_failed)
-                                        LibrarySourceMode.ANILIST -> stringResource(Res.string.library_anilist_load_failed)
-                                        LibrarySourceMode.WETRAKR -> stringResource(Res.string.library_wetrakr_load_failed)
-                                        LibrarySourceMode.PUBLICMETADB -> stringResource(Res.string.library_publicmetadb_load_failed)
+                                    title = if (sourceMode == LibraryViewMode.Downloaded) {
+                                        stringResource(Res.string.downloads_empty_library_title)
+                                    } else {
+                                        libraryEmptyTitle(uiState.sourceMode)
                                     },
-                                    message = uiState.errorMessage.orEmpty(),
-                                    actionLabel = stringResource(Res.string.action_retry),
-                                    onActionClick = retryLibraryLoad,
+                                    message = if (sourceMode == LibraryViewMode.Downloaded) {
+                                        stringResource(Res.string.downloads_empty_library_message)
+                                    } else {
+                                        libraryEmptyMessage(uiState.sourceMode)
+                                    },
                                 )
                             }
                         }
-                    }
-
-                    sourceMode == LibraryViewMode.Downloaded && displayedModeSections.isEmpty() &&
-                        downloadedProjection.activeEntries.isNotEmpty() -> Unit
-
-                    displayedModeSections.isEmpty() -> {
-                        item {
-                            HomeEmptyStateCard(
-                                modifier = Modifier.padding(horizontal = 16.dp),
-                                title = if (sourceMode == LibraryViewMode.Downloaded) {
-                                    stringResource(Res.string.downloads_empty_library_title)
-                                } else {
-                                    libraryEmptyTitle(uiState.sourceMode)
-                                },
-                                message = if (sourceMode == LibraryViewMode.Downloaded) {
-                                    stringResource(Res.string.downloads_empty_library_message)
-                                } else {
-                                    libraryEmptyMessage(uiState.sourceMode)
-                                },
-                            )
-                        }
-                    }
-
-                    else -> {
-                        when (displaySettings.layoutMode) {
-                            LibraryLayoutMode.HORIZONTAL -> librarySections(
-                                displaySections = librarySectionsDisplay,
-                                releaseInfoFor = releaseInfoFor,
-                                watchedKeys = watchedUiState.watchedKeys,
-                                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                sortOption = effectiveSortOption,
-                                posterPattern = effectivePosterPattern,
-                                onPosterClick = effectivePosterClick,
-                                onSectionViewAllClick = if (sourceMode == LibraryViewMode.Downloaded) null else onSectionViewAllClick,
-                                onPosterLongClick = effectivePosterLongClick,
-                                onDisintegrated = disintegration::onExited,
-                                activeDownloadItemFor = activeDownloadItemFor,
-                                onActiveDownloadTogglePause = onActiveDownloadTogglePause,
-                                onActiveDownloadRetry = onActiveDownloadRetry,
-                            )
-                            LibraryLayoutMode.VERTICAL -> libraryVerticalContent(
-                                projection = verticalProjection,
-                                columns = gridColumns,
-                                releaseInfoFor = releaseInfoFor,
-                                watchedKeys = watchedUiState.watchedKeys,
-                                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                                posterPattern = effectivePosterPattern,
-                                onPosterClick = effectivePosterClick,
-                                onPosterLongClick = effectivePosterLongClick,
-                                activeDownloadItemFor = activeDownloadItemFor,
-                                onActiveDownloadTogglePause = onActiveDownloadTogglePause,
-                                onActiveDownloadRetry = onActiveDownloadRetry,
-                            )
+    
+                        else -> {
+                            when (displaySettings.layoutMode) {
+                                LibraryLayoutMode.HORIZONTAL -> librarySections(
+                                    displaySections = librarySectionsDisplay,
+                                    releaseInfoFor = releaseInfoFor,
+                                    watchedKeys = watchedUiState.watchedKeys,
+                                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                    sortOption = effectiveSortOption,
+                                    posterPattern = effectivePosterPattern,
+                                    onPosterClick = effectivePosterClick,
+                                    onSectionViewAllClick = if (sourceMode == LibraryViewMode.Downloaded) null else onSectionViewAllClick,
+                                    onPosterLongClick = effectivePosterLongClick,
+                                    onDisintegrated = disintegration::onExited,
+                                    activeDownloadItemFor = activeDownloadItemFor,
+                                    onActiveDownloadTogglePause = onActiveDownloadTogglePause,
+                                    onActiveDownloadRetry = onActiveDownloadRetry,
+                                )
+                                LibraryLayoutMode.VERTICAL -> libraryVerticalContent(
+                                    projection = verticalProjection,
+                                    columns = gridColumns,
+                                    releaseInfoFor = releaseInfoFor,
+                                    watchedKeys = watchedUiState.watchedKeys,
+                                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+                                    posterPattern = effectivePosterPattern,
+                                    onPosterClick = effectivePosterClick,
+                                    onPosterLongClick = effectivePosterLongClick,
+                                    activeDownloadItemFor = activeDownloadItemFor,
+                                    onActiveDownloadTogglePause = onActiveDownloadTogglePause,
+                                    onActiveDownloadRetry = onActiveDownloadRetry,
+                                )
+                            }
                         }
                     }
                 }
             }
-        }
             },
         )
     }
