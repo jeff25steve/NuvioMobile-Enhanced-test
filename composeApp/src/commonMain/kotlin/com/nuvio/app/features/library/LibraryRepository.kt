@@ -192,6 +192,25 @@ object LibraryRepository {
     internal fun voiceSearchContentRevision(profileId: Int): Long? =
         voiceSearchSnapshot(profileId)?.contentRevision
 
+    /** Load local Library storage off the caller thread before starting provider refreshes. */
+    suspend fun ensureLoadedAsync() {
+        ensureTrackingProvidersRegistered()
+        TrackingProviderRegistry.ensureLoaded()
+        TrackingSettingsRepository.ensureLoaded()
+        TrackingProviderRegistry.libraryProviders().forEach(TrackingLibraryProvider::ensureLoaded)
+        withContext(Dispatchers.Default) {
+            while (true) {
+                val profileId = ProfileRepository.activeProfileId
+                val snapshot = localState.snapshot()
+                if (snapshot.hasLoaded && snapshot.token.profileId == profileId) break
+                if (failedLoadProfileId == profileId || !loadFromDisk(profileId)) break
+            }
+        }
+        TrackingProviderRegistry.connectedLibraryProviders().forEach(TrackingLibraryProvider::prepare)
+        activeLibraryProvider()?.let(::refreshLibraryProviderAsync)
+        pushPendingLocalChanges()
+    }
+
     fun ensureLoaded() {
         ensureTrackingProvidersRegistered()
         TrackingProviderRegistry.ensureLoaded()
