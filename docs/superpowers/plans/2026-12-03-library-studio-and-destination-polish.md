@@ -258,6 +258,6 @@ The earlier ruling to leave the combined Server retry behavior unchanged was a s
 - The shared Library destination selector uses selectable tab semantics, but the Compose fallback chip only sized its clickable surface to the label plus 8 dp vertical padding. The parent row's minimum height did not enlarge the individual tab hit regions.
 - Added a 48 dp minimum height to each selectable Library destination tab. The same shared selector serves production Library and the Studio preview, so both now receive the corrected target size.
 - Increased the native iOS segmented-control host view to 48 dp so its interaction frame is not constrained to the former 32 dp height.
-- Added a host regression asserting the Downloaded destination tab is at least 48 dp high and exposes selected state after activation.
+- Added stable tags to the four destination tab containers so the host regression measures the clickable container itself (not just its text), then verifies selected state after activation.
 - Review found the non-native destination tabs already expose Role.Tab and selected semantics; Cloud file controls, Downloaded expand/collapse, and server fixture toggles retain their existing labelled/state semantics. Full VoiceOver/TalkBack and large-text device review remains pending.
 - The test and iOS layout change are source-only. No Gradle test, build, simulator, device, screenshot or CI execution was performed; the host test remains unverified until authorized.

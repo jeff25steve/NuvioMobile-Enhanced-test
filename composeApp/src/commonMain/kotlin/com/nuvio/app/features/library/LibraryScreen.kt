@@ -2207,7 +2207,9 @@ internal fun LibrarySourceSwitch(
                         selected = selectedMode == mode,
                         glassSelection = sourceSwitchGlassEnabled,
                         compact = true,
-                        modifier = Modifier.widthIn(min = 72.dp),
+                        modifier = Modifier
+                            .widthIn(min = 72.dp)
+                            .testTag("library_source_tab_${mode.name.lowercase()}"),
                         minimumTouchTargetHeight = 48.dp,
                         onClick = {
                             onModeSelected(mode)

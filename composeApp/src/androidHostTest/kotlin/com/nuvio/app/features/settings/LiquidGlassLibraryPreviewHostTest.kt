@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -75,8 +76,9 @@ class LiquidGlassLibraryPreviewHostTest {
             }
         }
 
+        compose.onNodeWithTag("library_source_tab_downloaded").assertHeightIsAtLeast(48.dp)
+
         val downloadedTab = compose.onNodeWithText("Downloaded")
-        downloadedTab.assertHeightIsAtLeast(48.dp)
         downloadedTab.performClick()
         downloadedTab.assertIsSelected()
     }
