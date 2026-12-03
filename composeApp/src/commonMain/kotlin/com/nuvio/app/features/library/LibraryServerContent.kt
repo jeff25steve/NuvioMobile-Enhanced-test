@@ -87,7 +87,9 @@ internal fun LazyListScope.serverLibraryContent(
     onRetry: (ServerLibraryRef) -> Unit,
 ) {
     when {
-        shelves == null -> items(3) { HomeSkeletonRow(horizontalPadding = 16.dp) }
+        shelves == null -> items(3) {
+            HomeSkeletonRow(modifier = Modifier.padding(horizontal = 16.dp))
+        }
 
         shelves.isEmpty() -> item {
             HomeEmptyStateCard(
