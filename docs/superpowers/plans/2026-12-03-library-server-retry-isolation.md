@@ -190,3 +190,14 @@ Final review: self-review (no subagent tool).
 - Rechecked that the optional `HomeSkeletonRow(title = null)` default preserves all existing callers; only the targeted Server retry passes a real title.
 - Rechecked the final host regression source includes the retrying shelf's visible title assertion.
 - Review remains source-only: no compile, test or device execution.
+
+
+### Initial-loading alignment correction
+
+- The initial `shelves == null` Server branch now uses `Modifier.padding(horizontal = 16.dp)` for its skeleton rows. The previous call passed `horizontalPadding = 16.dp` to `HomeSkeletonRow`, but that parameter is not consumed by the component. This aligns initial Server skeletons with the actual Server shelf cards without changing unrelated Home skeleton callers.
+
+### Reviewed code range update
+
+**Reviewed implementation range after title and initial-skeleton alignment:** `9fa1f75373a832bd88f14122c2a1b1385c3ae4b4` → `2d2925826fa1b51fa9759897a7550ba289f95b42`
+
+The reviewed source files now include the shared optional-title skeleton API (`HomeSkeletonLoading.kt`) and the Server initial-skeleton inset correction (`LibraryServerContent.kt`). Existing `HomeSkeletonRow` callers retain their old rendering because the new title parameter defaults to `null`.
