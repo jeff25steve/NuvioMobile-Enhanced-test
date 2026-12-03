@@ -28,6 +28,42 @@ class LibraryDestinationLayoutTest {
     }
 
     @Test
+    fun selectedSourceTabMustBeEntirelyInsideTheVisibleViewport() {
+        assertTrue(
+            librarySourceTabIsFullyVisible(
+                itemStartPx = 12,
+                itemEndPx = 88,
+                viewportStartPx = 0,
+                viewportEndPx = 100,
+            ),
+        )
+        assertFalse(
+            librarySourceTabIsFullyVisible(
+                itemStartPx = -8,
+                itemEndPx = 72,
+                viewportStartPx = 0,
+                viewportEndPx = 100,
+            ),
+        )
+        assertFalse(
+            librarySourceTabIsFullyVisible(
+                itemStartPx = 72,
+                itemEndPx = 108,
+                viewportStartPx = 0,
+                viewportEndPx = 100,
+            ),
+        )
+        assertFalse(
+            librarySourceTabIsFullyVisible(
+                itemStartPx = 16,
+                itemEndPx = 16,
+                viewportStartPx = 0,
+                viewportEndPx = 100,
+            ),
+        )
+    }
+
+    @Test
     fun cloudSearchActionDescriptionMatchesWhetherSearchIsOpen() {
         assertEquals(
             "Search cloud library",
