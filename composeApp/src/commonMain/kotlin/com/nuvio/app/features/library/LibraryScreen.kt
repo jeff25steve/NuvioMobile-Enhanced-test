@@ -712,7 +712,7 @@ fun LibraryScreen(
         }
     }
 
-    ScreenActivityEffect(sourceMode, scrollToTopRequests) { screenActive ->
+    ScreenActivityEffect(sourceMode, displaySettings.layoutMode, scrollToTopRequests) { screenActive ->
         if (!screenActive) return@ScreenActivityEffect
         scrollToTopRequests.collect {
             scrollStates.forMode(sourceMode, displaySettings.layoutMode).animateScrollToItem(0)
