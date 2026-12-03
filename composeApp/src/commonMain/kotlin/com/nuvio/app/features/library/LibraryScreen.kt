@@ -1720,16 +1720,13 @@ private fun LazyListScope.cloudLibraryContent(
             val selectedItem = findCloudLibraryItemByKey(filteredItems, selectedCloudItemKey)
 
             if (selectedItem != null) {
-                item {
-                    LiquidGlassTextContrastScope(enabled = cloudCardsGlassEnabled) {
-                        CloudLibraryFilePicker(
-                            item = selectedItem,
-                            onBack = onBackToItems,
-                            onFileSelected = { file -> onFileSelected(selectedItem, file) },
-                            glassEnabled = cloudCardsGlassEnabled,
-                        )
-                    }
-                }
+                cloudLibraryFilePickerContent(
+                    item = selectedItem,
+                    keyPrefix = "cloud-library-picker-${selectedItem.stableKey}",
+                    onBack = onBackToItems,
+                    onFileSelected = { file -> onFileSelected(selectedItem, file) },
+                    glassEnabled = cloudCardsGlassEnabled,
+                )
             } else {
                 stickyHeader(key = "cloud-library-search") {
                     Column(
@@ -2573,9 +2570,14 @@ private fun CloudLibraryMetadataPill(label: String) {
     }
 }
 
-@Composable
-internal fun CloudLibraryFilePicker(
+/**
+ * Emits a Cloud file picker into the Library's existing LazyColumn. The header and file rows
+ * are separate stable items, so a large remote archive never creates a nested vertical scroller
+ * or eagerly composes every playable file.
+ */
+internal fun LazyListScope.cloudLibraryFilePickerContent(
     item: CloudLibraryItem,
+    keyPrefix: String,
     onBack: () -> Unit,
     onFileSelected: (CloudLibraryFile) -> Unit,
     modifier: Modifier = Modifier,
@@ -2583,6 +2585,69 @@ internal fun CloudLibraryFilePicker(
     previewGlass: Boolean = false,
     selectedPreviewSurface: LiquidGlassSurface? = null,
     onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
+) {
+    item(key = "$keyPrefix-header", contentType = "cloud_file_picker_header") {
+        LiquidGlassTextContrastScope(enabled = glassEnabled) {
+            CloudLibraryFilePickerHeader(
+                item = item,
+                onBack = onBack,
+                modifier = modifier,
+                glassEnabled = glassEnabled,
+                previewGlass = previewGlass,
+                selectedPreviewSurface = selectedPreviewSurface,
+            )
+        }
+    }
+
+    val files = item.playableFiles
+    if (files.isEmpty()) {
+        item(key = "$keyPrefix-empty", contentType = "cloud_file_picker_empty") {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 24.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.cloud_library_no_files_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = stringResource(Res.string.cloud_library_no_files_message),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    } else {
+        items(
+            items = files,
+            key = { file -> "$keyPrefix-file-${file.id.length}-${file.id}" },
+            contentType = { "cloud_library_file_row" },
+        ) { file ->
+            LiquidGlassTextContrastScope(enabled = glassEnabled) {
+                CloudLibraryFileRow(
+                    file = file,
+                    onClick = { onFileSelected(file) },
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+                    glassEnabled = glassEnabled,
+                    previewGlass = previewGlass,
+                    onPreviewSurfaceSelected = onPreviewSurfaceSelected,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CloudLibraryFilePickerHeader(
+    item: CloudLibraryItem,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+    glassEnabled: Boolean = false,
+    previewGlass: Boolean = false,
+    selectedPreviewSurface: LiquidGlassSurface? = null,
 ) {
     val tokens = MaterialTheme.nuvio
     val colorScheme = MaterialTheme.colorScheme
@@ -2623,72 +2688,39 @@ internal fun CloudLibraryFilePicker(
         shape = glassShape,
         color = if (renderGlass) Color.Transparent else colorScheme.surfaceContainerLow,
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                IconButton(onClick = onBack) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                        contentDescription = stringResource(Res.string.action_back),
-                    )
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = item.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = stringResource(Res.string.cloud_library_file_picker_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CloudLibraryMetadataPill(label = item.providerName)
-                        CloudLibraryMetadataPill(label = cloudLibraryTypeLabel(item.type))
-                    }
-                }
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = stringResource(Res.string.action_back),
+                )
             }
-
-            val files = item.playableFiles
-            if (files.isEmpty()) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = item.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = stringResource(Res.string.cloud_library_file_picker_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = stringResource(Res.string.cloud_library_no_files_title),
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    Text(
-                        text = stringResource(Res.string.cloud_library_no_files_message),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                files.forEach { file ->
-                    CloudLibraryFileRow(
-                        file = file,
-                        onClick = { onFileSelected(file) },
-                        glassEnabled = glassEnabled,
-                        previewGlass = previewGlass,
-                        onPreviewSurfaceSelected = onPreviewSurfaceSelected,
-                    )
+                    CloudLibraryMetadataPill(label = item.providerName)
+                    CloudLibraryMetadataPill(label = cloudLibraryTypeLabel(item.type))
                 }
             }
         }
