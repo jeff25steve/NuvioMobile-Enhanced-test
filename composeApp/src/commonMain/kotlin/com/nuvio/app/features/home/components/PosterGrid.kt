@@ -2,6 +2,7 @@ package com.nuvio.app.features.home.components
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
@@ -143,6 +145,7 @@ internal fun PosterGridRow(
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                 ),
                 onClick = onPosterClick?.let { { it(item) } },
+                onTitleClick = onPosterClick?.let { { it(item) } },
                 onLongClick = onPosterLongClick?.let { { it(item) } },
             )
         }
@@ -182,6 +185,7 @@ private fun PosterGridTile(
     modifier: Modifier = Modifier,
     isWatched: Boolean = false,
     onClick: (() -> Unit)? = null,
+    onTitleClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
     val posterImageUrls = remember(item.poster, item.rawPosterUrl) {
@@ -216,7 +220,7 @@ private fun PosterGridTile(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(10.dp)
-                    .then(if (posterUrl == null) Modifier else Modifier.clearAndSetSemantics { }),
+                    .then(if (posterUrl == null && hideLabels) Modifier else Modifier.clearAndSetSemantics { }),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
@@ -247,6 +251,14 @@ private fun PosterGridTile(
                 text = item.name,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.fillMaxWidth().then(
+                    if (onTitleClick != null) {
+                        Modifier.clickable(role = Role.Button, onClick = onTitleClick)
+                    } else {
+                        Modifier
+                    },
+                ),
+                minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
