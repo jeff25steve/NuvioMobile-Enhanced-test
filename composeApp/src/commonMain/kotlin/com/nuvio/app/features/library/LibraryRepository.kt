@@ -955,7 +955,7 @@ object LibraryRepository {
                 synchronized(persistenceLock) {
                     val lastRevision = lastPersistedRevisionByProfile[profileId] ?: Long.MIN_VALUE
                     if (latest.revision <= lastRevision) return@synchronized
-                    localState.runIfCurrent(latest) {
+                    if (localState.snapshot() == latest) {
                         LibraryStorage.savePayload(profileId, payload)
                         LibraryStorageRevisionCache.rememberRevision(profileId, latest.contentRevision)
                         lastPersistedRevisionByProfile[profileId] = latest.revision
