@@ -51,6 +51,7 @@ import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.downloads.DownloadItem
+import com.nuvio.app.features.downloads.sizeOnDiskBytes
 import com.nuvio.app.features.downloads.DownloadProgressBar
 import com.nuvio.app.features.downloads.DownloadProgressSpinner
 import com.nuvio.app.features.downloads.DownloadRevealImage
@@ -74,6 +75,7 @@ import org.jetbrains.compose.resources.stringResource
 internal fun LibraryDownloadedSummary(
     completedTitleCount: Int,
     unfinishedTitleCount: Int,
+    customLocationSelected: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     Surface(
@@ -112,7 +114,13 @@ internal fun LibraryDownloadedSummary(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    text = stringResource(Res.string.library_downloaded_summary_location),
+                    text = stringResource(
+                        if (customLocationSelected) {
+                            Res.string.library_downloaded_summary_custom_location
+                        } else {
+                            Res.string.library_downloaded_summary_location
+                        },
+                    ),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -123,6 +131,10 @@ internal fun LibraryDownloadedSummary(
 
 
 /** A library title with downloads still in progress, shown as a filling poster. */
+/** Actual bytes occupied by offline downloads; completed and partial files use their real on-disk size. */
+internal fun downloadedLibraryStorageBytes(downloads: List<DownloadItem>): Long =
+    downloads.sumOf { it.sizeOnDiskBytes }
+
 internal data class ActiveDownloadCard(
     val title: String,
     val poster: String?,

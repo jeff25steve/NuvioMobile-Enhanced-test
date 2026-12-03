@@ -71,6 +71,8 @@ import com.nuvio.app.features.downloads.DownloadsQueueDialog
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadStatus
 import com.nuvio.app.features.downloads.DownloadsRepository
+import com.nuvio.app.features.downloads.DownloadsSettingsRepository
+import com.nuvio.app.features.downloads.DeviceStorageBar
 import com.nuvio.app.features.downloads.DownloadDeleteConfirmation
 import com.nuvio.app.features.downloads.OpenDownloadsFolderButton
 import com.nuvio.app.features.downloads.formatDownloadPercent
@@ -446,6 +448,10 @@ fun LibraryScreen(
     val downloadsUiState by remember {
         DownloadsRepository.ensureLoaded()
         DownloadsRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val downloadLocationUri by remember {
+        DownloadsSettingsRepository.ensureLoaded()
+        DownloadsSettingsRepository.downloadLocationUri
     }.collectAsStateWithLifecycle()
     var downloadPendingDeletionIds by remember { mutableStateOf<List<String>?>(null) }
     var showActiveQueuedDialog by rememberSaveable { mutableStateOf(false) }
@@ -1358,7 +1364,14 @@ fun LibraryScreen(
                             LibraryDownloadedSummary(
                                 completedTitleCount = displayedModeSections.sumOf { section -> section.items.size },
                                 unfinishedTitleCount = downloadedProjection.activeEntries.size,
+                                customLocationSelected = !downloadLocationUri.isNullOrBlank(),
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                            )
+                        }
+                        item(key = "library-downloads-storage-usage") {
+                            DeviceStorageBar(
+                                appDownloadsBytes = downloadedLibraryStorageBytes(downloadsUiState.items),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                             )
                         }
                     }

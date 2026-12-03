@@ -640,6 +640,7 @@
     <string name="library_downloaded_summary_title">Bibliothèque hors ligne</string>
     <string name="library_downloaded_summary_counts">%1$d disponibles hors ligne · %2$d avec des téléchargements non terminés</string>
     <string name="library_downloaded_summary_location">Cet appareil</string>
+    <string name="library_downloaded_summary_custom_location">Dossier personnalisé</string>
     <string name="downloads_show_active_queued">Téléchargements actifs et en attente</string>
     <string name="settings_liquid_glass_preview_active_queued_visible">Les téléchargements actifs et en attente sont visibles</string>
     <string name="settings_liquid_glass_preview_active_queued_hidden">Les téléchargements actifs et en attente sont masqués</string>
