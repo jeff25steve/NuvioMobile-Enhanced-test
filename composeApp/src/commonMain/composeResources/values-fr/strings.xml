@@ -2043,6 +2043,9 @@
     <string name="cloud_library_no_playable_files">Aucun fichier lisible</string>
     <string name="cloud_library_play_disabled">La bibliothèque cloud est désactivée.</string>
     <string name="cloud_library_play_failed">Impossible de lire ce fichier cloud.</string>
+    <string name="cloud_library_choose_file_for">Choisir un fichier pour %1$s</string>
+    <string name="cloud_library_play_item">Lire %1$s</string>
+    <string name="cloud_library_play_file_named">Lire le fichier %1$s</string>
     <string name="cloud_library_play_file">Lire le fichier</string>
     <string name="cloud_library_play_not_connected">Le service cloud n’est pas connecté.</string>
     <string name="cloud_library_play_provider_not_connected">%1$s n’est pas connecté.</string>

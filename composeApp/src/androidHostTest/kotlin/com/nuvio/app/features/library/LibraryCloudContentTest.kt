@@ -57,8 +57,8 @@ class LibraryCloudContentTest {
     }
 
     @Test
-    fun cloudCardShowsProviderTypeAndMakesPlaybackActionObvious() {
-        var played = false
+    fun cloudCardShowsProviderTypeAndMakesTheChooserActionObvious() {
+        var openedChooser = false
         compose.setContent {
             NuvioTheme {
                 Box(Modifier.fillMaxWidth()) {
@@ -74,7 +74,7 @@ class LibraryCloudContentTest {
                                 CloudLibraryFile(id = "sample-1", name = "sample.mkv"),
                             ),
                         ),
-                        onClick = { played = true },
+                        onClick = { openedChooser = true },
                     )
                 }
             }
@@ -83,10 +83,35 @@ class LibraryCloudContentTest {
         compose.onNodeWithText("Dune: Part Two").assertExists()
         compose.onNodeWithText("Torbox").assertExists()
         compose.onNodeWithText("2 playable files").assertExists()
-        compose.onNodeWithContentDescription("Play")
+        compose.onNodeWithContentDescription("Choose a file for Dune: Part Two")
             .assertHasClickAction()
-            .assertWidthIsAtLeast(48.dp)
-            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        compose.runOnIdle { assertTrue(openedChooser) }
+    }
+
+    @Test
+    fun singlePlayableFileExposesDirectPlayRatherThanAFileChooser() {
+        var played = false
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.fillMaxWidth()) {
+                    CloudLibraryRow(
+                        item = CloudLibraryItem(
+                            providerId = "torbox",
+                            providerName = "Torbox",
+                            id = "release-single",
+                            type = CloudLibraryItemType.Torrent,
+                            name = "Arrival",
+                            files = listOf(CloudLibraryFile(id = "movie-2", name = "Arrival.mkv")),
+                        ),
+                        onClick = { played = true },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithContentDescription("Play Arrival")
+            .assertHasClickAction()
             .performClick()
         compose.runOnIdle { assertTrue(played) }
     }
@@ -120,7 +145,7 @@ class LibraryCloudContentTest {
         }
 
         compose.onNodeWithText("Severance.S02E01.mkv").assertExists()
-        compose.onNodeWithContentDescription("Play file")
+        compose.onNodeWithContentDescription("Play file Severance.S02E01.mkv")
             .assertHasClickAction()
             .assertWidthIsAtLeast(48.dp)
             .assertHeightIsAtLeast(48.dp)

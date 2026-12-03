@@ -158,6 +158,24 @@
 **Expected result:** People can quickly find a title in a large Saved list without leaving the Library; a query combines predictably with existing facets, and a no-match state explains what happened and how to recover.
 
 
+
+### Task 8: Make Cloud card actions truthful and screen-reader clear
+
+**Files:**
+- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryScreen.kt`
+- Modify: English and French common resources
+- Modify: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/library/LibraryCloudContentTest.kt`
+
+**Interface:** Cloud item card and playable file row each expose one action label that includes the item/file title.
+
+- [x] Add regression coverage for one-playable-file direct playback, multi-file chooser navigation, and named file-row actions.
+- [x] Use “Play [title]” for single-file cards and “Choose a file for [title]” for multi-file cards.
+- [x] Keep the card as the one interactive action target; render its trailing icon as a non-interactive visual cue and use a forward chevron when the card opens a chooser.
+- [x] Give each file row a single named Play action, removing the duplicate decorative icon description.
+- [x] Localise the action descriptions in English and French without changing playback or file-selection callbacks.
+
+**Expected result:** The visual cue, accessible action name and resulting interaction agree. People do not hear “Play” when the next step is actually choosing a file, and nested controls no longer expose duplicate actions.
+
 ## Verification and handoff
 
 - Static source/diff review only during this task.
@@ -201,3 +219,8 @@ Task 6 updates shared production/Studio Cloud components. Result counts appear a
 Task 7 adds a query scoped to the Saved destination. Horizontal shelves filter by title while preserving their section structure; vertical poster grids and the dense list intersect title search with their existing type, genre, year and watched filters. The search field is part of the Saved controls, and the same production field is interactive in the isolated Liquid Glass Studio fixture. Query clearing leaves other filters intact; the Clear filters/no-results reset clears the full Saved filter state. The measured pinned chrome includes the new field, and the timeout fallback inset was increased to account for its height. English and French copy is included.
 
 Regression tests were added first for case-insensitive matching, blank queries, facet intersection, reset visibility and Studio fixture search. They remain unexecuted under the existing verification gate.
+
+
+## Implementation notes — truthful Cloud card actions
+
+Task 8 aligns the Cloud card's action semantics with its actual callback. A one-file card exposes a direct Play action; a multi-file card exposes a Choose file action and uses a forward cue. The outer card remains the sole interaction target, and each file row exposes one named Play action. English/French labels and host UI regression cases are included; they remain unexecuted under the owner verification gate.

@@ -2421,6 +2421,11 @@ internal fun CloudLibraryRow(
         onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
         onClick()
     }
+    val cloudActionDescription = if (playableCount > 1) {
+        stringResource(Res.string.cloud_library_choose_file_for, item.name)
+    } else {
+        stringResource(Res.string.cloud_library_play_item, item.name)
+    }
 
     Surface(
         modifier = modifier
@@ -2450,6 +2455,9 @@ internal fun CloudLibraryRow(
                     Modifier
                 },
             )
+            .semantics(mergeDescendants = true) {
+                if (playableCount > 0) contentDescription = cloudActionDescription
+            }
             .clickable(
                 enabled = playableCount > 0,
                 role = Role.Button,
@@ -2495,18 +2503,23 @@ internal fun CloudLibraryRow(
                     )
                 }
                 if (playableCount > 0) {
-                    IconButton(
-                        onClick = openItem,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(colorScheme.primaryContainer, CircleShape),
+                    Surface(
+                        modifier = Modifier.size(48.dp),
+                        shape = CircleShape,
+                        color = colorScheme.primaryContainer,
+                        contentColor = colorScheme.onPrimaryContainer,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = stringResource(Res.string.action_play),
-                            modifier = Modifier.size(24.dp),
-                            tint = colorScheme.onPrimaryContainer,
-                        )
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = if (playableCount > 1) {
+                                    Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                                } else {
+                                    Icons.Rounded.PlayArrow
+                                },
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -2702,6 +2715,7 @@ private fun CloudLibraryFileRow(
         preview = previewGlass,
         platformSupported = if (previewGlass) isLiquidGlassAvailable() else isLiquidGlassSupported(),
     )
+    val fileActionDescription = stringResource(Res.string.cloud_library_play_file_named, file.name)
     Surface(
         modifier = modifier
             .fillMaxWidth()
@@ -2723,6 +2737,9 @@ private fun CloudLibraryFileRow(
                     Modifier
                 },
             )
+            .semantics(mergeDescendants = true) {
+                contentDescription = fileActionDescription
+            }
             .clickable(
                 role = Role.Button,
                 onClick = {
@@ -2793,7 +2810,7 @@ private fun CloudLibraryFileRow(
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Rounded.PlayArrow,
-                        contentDescription = stringResource(Res.string.cloud_library_play_file),
+                        contentDescription = null,
                         modifier = Modifier.size(22.dp),
                     )
                 }
