@@ -104,7 +104,10 @@ internal fun LazyListScope.serverLibraryContent(
             val shelfKey = libraryServerShelfKey(shelf.ref, "content")
             when {
                 shelf.isLoading -> item(key = shelfKey) {
-                    HomeSkeletonRow(horizontalPadding = 16.dp)
+                    HomeSkeletonRow(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        title = shelf.ref.title,
+                    )
                 }
 
                 section != null && section.items.isNotEmpty() -> item(key = shelfKey) {
