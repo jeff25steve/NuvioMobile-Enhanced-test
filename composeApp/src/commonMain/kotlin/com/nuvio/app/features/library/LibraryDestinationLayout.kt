@@ -41,6 +41,14 @@ internal fun libraryMeasuredHeight(
     (measuredHeightPx / density).dp
 } else {
     fallback
+
+/** Keeps the Cloud search action name aligned with its icon and current action. */
+internal fun libraryCloudSearchActionLabel(
+    searchVisible: Boolean,
+    searchLabel: String,
+    cancelLabel: String,
+): String = if (searchVisible) cancelLabel else searchLabel
+
 }
 
 /**

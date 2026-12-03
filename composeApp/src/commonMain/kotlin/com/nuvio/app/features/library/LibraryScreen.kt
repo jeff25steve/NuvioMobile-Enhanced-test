@@ -48,6 +48,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
@@ -98,6 +100,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -994,14 +998,24 @@ fun LibraryScreen(
         }
         if (sourceMode == LibraryViewMode.Cloud) {
             val cloudSearchLabel = stringResource(Res.string.cloud_library_search_label)
+            val cancelSearchLabel = stringResource(Res.string.action_cancel)
+            val focusManager = LocalFocusManager.current
+            val searchActionLabel = libraryCloudSearchActionLabel(
+                searchVisible = cloudSearchVisible,
+                searchLabel = cloudSearchLabel,
+                cancelLabel = cancelSearchLabel,
+            )
             IconButton(
                 onClick = {
-                    if (cloudSearchVisible) cloudSearchQuery = ""
+                    if (cloudSearchVisible) {
+                        cloudSearchQuery = ""
+                        focusManager.clearFocus(force = true)
+                    }
                     cloudSearchVisible = !cloudSearchVisible
                 },
                 modifier = Modifier
                     .size(40.dp)
-                    .semantics { contentDescription = cloudSearchLabel },
+                    .semantics { contentDescription = searchActionLabel },
             ) {
                 Icon(
                     imageVector = if (cloudSearchVisible) Icons.Rounded.Close else Icons.Rounded.Search,
@@ -1961,17 +1975,17 @@ internal fun LibrarySourceSwitch(
             LibraryViewMode.Servers -> stringResource(Res.string.library_source_servers)
         }
     }
+    val sourceSwitchModifier = modifier
+        .fillMaxWidth()
+        .heightIn(min = librarySourceSwitchMinimumHeight(nativeSegmentedControlEnabled))
 
     LiquidGlassTextContrastScope(enabled = sourceSwitchGlassEnabled) {
-        Row(
-            modifier = modifier
-                .fillMaxWidth()
-                .heightIn(min = librarySourceSwitchMinimumHeight(nativeSegmentedControlEnabled))
-                .selectableGroup(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (nativeSegmentedControlEnabled) {
+        if (nativeSegmentedControlEnabled) {
+            Row(
+                modifier = sourceSwitchModifier.selectableGroup(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 NuvioNativeLiquidGlassSegmentedControl(
                     items = sourceLabels,
                     selectedIndex = sourceModes.indexOf(selectedMode).coerceAtLeast(0),
@@ -1983,50 +1997,44 @@ internal fun LibrarySourceSwitch(
                         }
                     },
                 )
-            } else {
-                LibraryChip(
-                    label = sourceLabels[0],
-                    selected = selectedMode == LibraryViewMode.Saved,
-                    glassSelection = sourceSwitchGlassEnabled,
-                    compact = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        onModeSelected(LibraryViewMode.Saved)
-                        onPreviewModeSelected?.invoke(LibraryViewMode.Saved)
-                    },
-                )
-                LibraryChip(
-                    label = sourceLabels[1],
-                    selected = selectedMode == LibraryViewMode.Downloaded,
-                    glassSelection = sourceSwitchGlassEnabled,
-                    compact = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        onModeSelected(LibraryViewMode.Downloaded)
-                        onPreviewModeSelected?.invoke(LibraryViewMode.Downloaded)
-                    },
-                )
-                LibraryChip(
-                    label = sourceLabels[2],
-                    selected = selectedMode == LibraryViewMode.Cloud,
-                    glassSelection = sourceSwitchGlassEnabled,
-                    compact = true,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        onModeSelected(LibraryViewMode.Cloud)
-                        onPreviewModeSelected?.invoke(LibraryViewMode.Cloud)
-                    },
-                )
-                if (showServers) {
+            }
+        } else {
+            // Fixed-weight chips truncate translated labels (notably "Téléchargements") and
+            // large text. Keep one row, let each tab take its natural width, and scroll only
+            // when the selected destination would otherwise be outside the viewport.
+            val sourceSwitchState = rememberLazyListState()
+            val selectedIndex = sourceModes.indexOf(selectedMode).coerceAtLeast(0)
+            LaunchedEffect(selectedMode, sourceModes.size) {
+                val visibleKeys = snapshotFlow {
+                    sourceSwitchState.layoutInfo.visibleItemsInfo.map { it.key }
+                }.first { keys -> keys.isNotEmpty() }
+                if (selectedMode.name !in visibleKeys) {
+                    sourceSwitchState.animateScrollToItem(selectedIndex)
+                }
+            }
+
+            LazyRow(
+                state = sourceSwitchState,
+                modifier = sourceSwitchModifier
+                    .selectableGroup()
+                    .testTag("library_source_switch"),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                items(
+                    count = sourceModes.size,
+                    key = { index -> sourceModes[index].name },
+                ) { index ->
+                    val mode = sourceModes[index]
                     LibraryChip(
-                        label = sourceLabels[3],
-                        selected = selectedMode == LibraryViewMode.Servers,
+                        label = sourceLabels[index],
+                        selected = selectedMode == mode,
                         glassSelection = sourceSwitchGlassEnabled,
                         compact = true,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.widthIn(min = 72.dp),
                         onClick = {
-                            onModeSelected(LibraryViewMode.Servers)
-                            onPreviewModeSelected?.invoke(LibraryViewMode.Servers)
+                            onModeSelected(mode)
+                            onPreviewModeSelected?.invoke(mode)
                         },
                     )
                 }
