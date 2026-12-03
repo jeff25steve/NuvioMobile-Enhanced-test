@@ -2012,10 +2012,20 @@ internal fun LibrarySourceSwitch(
             val sourceSwitchState = rememberLazyListState()
             val selectedIndex = sourceModes.indexOf(selectedMode).coerceAtLeast(0)
             LaunchedEffect(selectedMode, sourceModes.size) {
-                val visibleKeys = snapshotFlow {
-                    sourceSwitchState.layoutInfo.visibleItemsInfo.map { it.key }
-                }.first { keys -> keys.isNotEmpty() }
-                if (selectedMode.name !in visibleKeys) {
+                val layoutInfo = snapshotFlow { sourceSwitchState.layoutInfo }
+                    .first { info -> info.visibleItemsInfo.isNotEmpty() }
+                val selectedTab = layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                    item.key == selectedMode.name
+                }
+                val selectedTabIsFullyVisible = selectedTab?.let { item ->
+                    librarySourceTabIsFullyVisible(
+                        itemStartPx = item.offset,
+                        itemEndPx = item.offset + item.size,
+                        viewportStartPx = layoutInfo.viewportStartOffset,
+                        viewportEndPx = layoutInfo.viewportEndOffset,
+                    )
+                } == true
+                if (!selectedTabIsFullyVisible) {
                     sourceSwitchState.animateScrollToItem(selectedIndex)
                 }
             }

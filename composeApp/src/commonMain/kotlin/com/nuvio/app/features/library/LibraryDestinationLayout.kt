@@ -31,6 +31,16 @@ internal fun librarySavedControlsInset(
     layoutMode: LibraryLayoutMode,
 ): Dp = if (advancedFiltersExpanded && layoutMode == LibraryLayoutMode.VERTICAL) 160.dp else 112.dp
 
+/** True only when the entire item bounds fit within the LazyRow's visible viewport. */
+internal fun librarySourceTabIsFullyVisible(
+    itemStartPx: Int,
+    itemEndPx: Int,
+    viewportStartPx: Int,
+    viewportEndPx: Int,
+): Boolean = itemEndPx > itemStartPx &&
+    itemStartPx >= viewportStartPx &&
+    itemEndPx <= viewportEndPx
+
 /** Keeps the Cloud search action name aligned with its icon and current action. */
 internal fun libraryCloudSearchActionLabel(
     searchVisible: Boolean,
