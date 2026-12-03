@@ -44,6 +44,7 @@ class LibraryDownloadedContentTest {
         )
         assertEquals(DownloadStatus.Failed, active?.status)
         assertEquals(1, active?.completedEpisodeCount)
+        assertEquals(1, active?.failedEpisodeCount)
         assertEquals(listOf(1f, 0f, 0.25f), active?.segmentProgresses)
     }
 

@@ -111,6 +111,51 @@ class LibraryDownloadedContentTest {
     }
 
     @Test
+    fun mixedStatusSeriesKeepsPauseAndRetryActionsAvailableTogether() {
+        var paused = false
+        var retried = false
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.fillMaxWidth()) {
+                    ActiveDownloadPosterCard(
+                        item = ActiveDownloadCard(
+                            title = "Severance",
+                            poster = null,
+                            isShow = true,
+                            contentId = "show-1",
+                            status = DownloadStatus.Downloading,
+                            progressFraction = 0.5f,
+                            segmentProgresses = listOf(1f, 0.5f, 0f),
+                            failedEpisodeCount = 1,
+                            completedEpisodeCount = 1,
+                            totalEpisodeCount = 3,
+                        ),
+                        posterPattern = "",
+                        onClick = {},
+                        onTogglePause = { paused = true },
+                        onRetry = { retried = true },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithContentDescription("Pause")
+            .assertHasClickAction()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        compose.onNodeWithContentDescription("Retry")
+            .assertHasClickAction()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        compose.runOnIdle {
+            assertTrue(paused)
+            assertTrue(retried)
+        }
+    }
+
+    @Test
     fun activeDownloadPauseActionHasAnAccessibleTouchTargetAndWorks() {
         var paused = false
         compose.setContent {
