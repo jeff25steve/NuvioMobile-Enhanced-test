@@ -110,49 +110,79 @@ internal fun LibrarySavedControls(
             (if (watchedFilter != LibraryWatchedFilter.ALL) 1 else 0)
     val allTypesLabel = stringResource(Res.string.library_filter_all_types)
     val allLabel = stringResource(Res.string.library_type_all)
-    val facetChips: @Composable (Boolean) -> Unit = { fillWidth ->
-        if (verticalProjection.availableGenres.isNotEmpty()) {
-            val genreTitle = stringResource(Res.string.library_filter_genre)
+    val facetChips: @Composable (Boolean, Boolean) -> Unit = { fillWidth, selectedOnly ->
+        val selectedGenre = verticalProjection.selectedGenre?.takeIf { it.isNotBlank() }
+        val genreOptions = libraryFacetOptions(allLabel, verticalProjection.availableGenres).let { options ->
+            if (selectedGenre != null && options.none { it.key == selectedGenre }) {
+                options + NuvioDropdownOption(key = selectedGenre, label = selectedGenre)
+            } else {
+                options
+            }
+        }
+        if (
+            verticalProjection.availableGenres.isNotEmpty() ||
+            (selectedOnly && selectedGenre != null)
+        ) {
+            if (!selectedOnly || selectedGenre != null) {
+                val genreTitle = stringResource(Res.string.library_filter_genre)
+                FacetSlot(fillWidth) {
+                    NuvioDropdownChip(
+                        title = genreTitle,
+                        label = "$genreTitle: ${selectedGenre ?: allLabel}",
+                        selectedKey = selectedGenre.orEmpty(),
+                        options = genreOptions,
+                        onSelected = { option -> onGenreSelected(option.key.ifBlank { null }) },
+                        fillWidth = fillWidth,
+                    )
+                }
+            }
+        }
+
+        val selectedYear = verticalProjection.selectedYear?.takeIf { it.isNotBlank() }
+        val yearOptions = libraryFacetOptions(allLabel, verticalProjection.availableYears).let { options ->
+            if (selectedYear != null && options.none { it.key == selectedYear }) {
+                options + NuvioDropdownOption(key = selectedYear, label = selectedYear)
+            } else {
+                options
+            }
+        }
+        if (
+            verticalProjection.availableYears.isNotEmpty() ||
+            (selectedOnly && selectedYear != null)
+        ) {
+            if (!selectedOnly || selectedYear != null) {
+                val yearTitle = stringResource(Res.string.library_filter_year)
+                FacetSlot(fillWidth) {
+                    NuvioDropdownChip(
+                        title = yearTitle,
+                        label = "$yearTitle: ${selectedYear ?: allLabel}",
+                        selectedKey = selectedYear.orEmpty(),
+                        options = yearOptions,
+                        onSelected = { option -> onYearSelected(option.key.ifBlank { null }) },
+                        fillWidth = fillWidth,
+                    )
+                }
+            }
+        }
+
+        if (!selectedOnly || watchedFilter != LibraryWatchedFilter.ALL) {
+            val watchedTitle = stringResource(Res.string.library_filter_watched)
             FacetSlot(fillWidth) {
                 NuvioDropdownChip(
-                    title = genreTitle,
-                    label = "$genreTitle: ${verticalProjection.selectedGenre ?: allLabel}",
-                    selectedKey = verticalProjection.selectedGenre.orEmpty(),
-                    options = libraryFacetOptions(allLabel, verticalProjection.availableGenres),
-                    onSelected = { option -> onGenreSelected(option.key.ifBlank { null }) },
+                    title = watchedTitle,
+                    label = "$watchedTitle: ${libraryWatchedFilterLabel(watchedFilter)}",
+                    selectedKey = watchedFilter.name,
+                    options = LibraryWatchedFilter.entries.map { filter ->
+                        NuvioDropdownOption(key = filter.name, label = libraryWatchedFilterLabel(filter))
+                    },
+                    onSelected = { option ->
+                        LibraryWatchedFilter.entries
+                            .firstOrNull { it.name == option.key }
+                            ?.let(onWatchedFilterSelected)
+                    },
                     fillWidth = fillWidth,
                 )
             }
-        }
-        if (verticalProjection.availableYears.isNotEmpty()) {
-            val yearTitle = stringResource(Res.string.library_filter_year)
-            FacetSlot(fillWidth) {
-                NuvioDropdownChip(
-                    title = yearTitle,
-                    label = "$yearTitle: ${verticalProjection.selectedYear ?: allLabel}",
-                    selectedKey = verticalProjection.selectedYear.orEmpty(),
-                    options = libraryFacetOptions(allLabel, verticalProjection.availableYears),
-                    onSelected = { option -> onYearSelected(option.key.ifBlank { null }) },
-                    fillWidth = fillWidth,
-                )
-            }
-        }
-        val watchedTitle = stringResource(Res.string.library_filter_watched)
-        FacetSlot(fillWidth) {
-            NuvioDropdownChip(
-                title = watchedTitle,
-                label = "$watchedTitle: ${libraryWatchedFilterLabel(watchedFilter)}",
-                selectedKey = watchedFilter.name,
-                options = LibraryWatchedFilter.entries.map { filter ->
-                    NuvioDropdownOption(key = filter.name, label = libraryWatchedFilterLabel(filter))
-                },
-                onSelected = { option ->
-                    LibraryWatchedFilter.entries
-                        .firstOrNull { it.name == option.key }
-                        ?.let(onWatchedFilterSelected)
-                },
-                fillWidth = fillWidth,
-            )
         }
     }
 
@@ -297,9 +327,22 @@ internal fun LibrarySavedControls(
                 }
             }
 
+            if (
+                layoutMode == LibraryLayoutMode.VERTICAL &&
+                !advancedFiltersExpanded &&
+                activeAdvancedFilterCount > 0
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(FilterChipSpacing),
+                ) {
+                    facetChips(false, true)
+                }
+            }
+
             if (layoutMode == LibraryLayoutMode.VERTICAL && advancedFiltersExpanded) {
                 LibraryFilterRow {
-                    facetChips(true)
+                    facetChips(true, false)
                 }
             }
         }
