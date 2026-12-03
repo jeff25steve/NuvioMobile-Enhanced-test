@@ -68,6 +68,7 @@ internal fun LazyListScope.libraryListContent(
     activeDownloadItemFor: ((LibraryItem) -> ActiveDownloadCard?)? = null,
     onActiveDownloadTogglePause: ((ActiveDownloadCard) -> Unit)? = null,
     onActiveDownloadRetry: ((ActiveDownloadCard) -> Unit)? = null,
+    density: LibraryListDensity = LibraryListDensity.COMFORTABLE,
 ) {
     items(
         items = projection.entries,
@@ -99,13 +100,16 @@ internal fun LazyListScope.libraryListContent(
                 onLongClick = onPosterLongClick?.let { callback -> { callback(entry.item, entry.section) } },
                 onTogglePause = activeDownload?.let { card -> onActiveDownloadTogglePause?.let { cb -> { cb(card) } } },
                 onRetry = activeDownload?.let { card -> onActiveDownloadRetry?.let { cb -> { cb(card) } } },
+                density = density,
                 modifier = Modifier.widthIn(max = LIBRARY_POSTER_LIST_MAX_CONTENT_WIDTH).fillMaxWidth().padding(horizontal = 16.dp),
             )
         }
     }
 }
 
-internal fun LazyListScope.libraryListSkeletonItems() {
+internal fun LazyListScope.libraryListSkeletonItems(
+    density: LibraryListDensity = LibraryListDensity.COMFORTABLE,
+) {
     items(count = 6, key = { "library-list-skeleton:$it" }, contentType = { "library_list_skeleton" }) {
         Box(modifier = libraryContentTransitionModifier().fillMaxWidth(), contentAlignment = Alignment.CenterHorizontally) {
             Surface(
@@ -113,8 +117,12 @@ internal fun LazyListScope.libraryListSkeletonItems() {
                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                 shape = RoundedCornerShape(16.dp),
             ) {
-                Row(Modifier.padding(12.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(width = 64.dp, height = 94.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
+                val compact = density == LibraryListDensity.COMPACT
+                val posterWidth = if (compact) 48.dp else 64.dp
+                val posterHeight = if (compact) 72.dp else 94.dp
+                val rowPadding = if (compact) 8.dp else 12.dp
+                Row(Modifier.padding(rowPadding), horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(width = posterWidth, height = posterHeight).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         Box(Modifier.fillMaxWidth(0.7f).height(16.dp).clip(RoundedCornerShape(8.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
                         Box(Modifier.fillMaxWidth(0.42f).height(12.dp).clip(RoundedCornerShape(6.dp)).background(MaterialTheme.colorScheme.surfaceVariant))
@@ -135,6 +143,7 @@ private fun LibraryListItemRow(
     onLongClick: (() -> Unit)?,
     onTogglePause: (() -> Unit)?,
     onRetry: (() -> Unit)?,
+    density: LibraryListDensity = LibraryListDensity.COMFORTABLE,
     modifier: Modifier = Modifier,
 ) {
     val posterImages = remember(preview.poster, preview.rawPosterUrl) {
@@ -149,38 +158,43 @@ private fun LibraryListItemRow(
     val details = listOfNotNull(preview.releaseInfo?.takeIf(String::isNotBlank), localizedMediaTypeLabel(preview.type))
         .joinToString(" • ")
 
+    val compact = density == LibraryListDensity.COMPACT
+    val posterWidth = if (compact) 48.dp else 64.dp
+    val posterHeight = if (compact) 72.dp else 94.dp
+    val rowPadding = if (compact) 8.dp else 12.dp
+
     Surface(
         modifier = modifier.posterCardClickable(
             onClick = onClick,
             onLongClick = onLongClick,
             zoomImageUrl = posterUrl,
             zoomCornerRadius = 10.dp,
-        ).heightIn(min = 112.dp),
+        ).heightIn(min = if (compact) 88.dp else 112.dp),
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         contentColor = MaterialTheme.colorScheme.onSurface,
     ) {
         Row(
-            Modifier.fillMaxWidth().padding(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier.fillMaxWidth().padding(rowPadding),
+            horizontalArrangement = Arrangement.spacedBy(if (compact) 10.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                Modifier.width(64.dp).height(94.dp).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
+                Modifier.width(posterWidth).height(posterHeight).clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
                 contentAlignment = Alignment.Center,
             ) {
                 if (imageModel != null) {
-                    AsyncImage(model = imageModel, contentDescription = preview.name, modifier = Modifier.size(64.dp, 94.dp), contentScale = ContentScale.Crop)
+                    AsyncImage(model = imageModel, contentDescription = preview.name, modifier = Modifier.size(posterWidth, posterHeight), contentScale = ContentScale.Crop)
                 } else {
                     Text(preview.name.firstOrNull()?.uppercaseChar()?.toString().orEmpty(), style = MaterialTheme.typography.headlineSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
                 NuvioPosterWatchedOverlay(isWatched = isWatched)
             }
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 4.dp)) {
                 if (!sectionLabel.isNullOrBlank()) {
                     Text(sectionLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(preview.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                Text(preview.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface, maxLines = if (compact) 2 else 3, overflow = TextOverflow.Ellipsis)
                 if (details.isNotBlank()) Text(details, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 activeDownload?.let { active ->
                     val label = when (active.status) {

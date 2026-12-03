@@ -540,6 +540,9 @@ fun LibraryScreen(
     }
     val coroutineScope = rememberCoroutineScope()
     val density = LocalDensity.current
+    var mobileLetterRailExpanded by rememberSaveable(sourceMode, displaySettings.layoutMode) {
+        mutableStateOf(false)
+    }
     val scrollStates = rememberLibraryModeScrollStates()
     val activeScrollState = scrollStates.forMode(sourceMode, displaySettings.layoutMode)
     val preserveSavedControlsScrollAnchor: (Dp, Dp, () -> Unit) -> Unit = { previousFallback, nextFallback, update ->
@@ -1237,6 +1240,14 @@ fun LibraryScreen(
                                 )
                             }
                         }
+                        LibraryDensityControls(
+                            layoutMode = displaySettings.layoutMode,
+                            listDensity = displaySettings.listDensity,
+                            onListDensitySelected = LibraryDisplaySettingsRepository::setListDensity,
+                            gridDensity = displaySettings.gridDensity,
+                            onGridDensitySelected = LibraryDisplaySettingsRepository::setGridDensity,
+                            modifier = Modifier.padding(horizontal = 16.dp),
+                        )
                     }
                     Spacer(modifier = Modifier.height(14.dp))
                 }
@@ -1318,6 +1329,10 @@ fun LibraryScreen(
                                         },
                                         onTypeSelected = LibraryDisplaySettingsRepository::setSelectedType,
                                         onSortSelected = LibraryDisplaySettingsRepository::setSortOption,
+                                        listDensity = displaySettings.listDensity,
+                                        onListDensitySelected = LibraryDisplaySettingsRepository::setListDensity,
+                                        gridDensity = displaySettings.gridDensity,
+                                        onGridDensitySelected = LibraryDisplaySettingsRepository::setGridDensity,
                                         watchedFilter = libraryWatchedFilter,
                                         advancedFiltersExpanded = savedAdvancedFiltersExpanded,
                                         onAdvancedFiltersExpandedChange = { expanded ->
@@ -1359,13 +1374,42 @@ fun LibraryScreen(
                 }
             },
             content = { chromeTopInset, viewportWidth ->
-                val gridColumns = rememberPosterGridColumnCount(
+                val letterJumps = remember(verticalProjection.entries, visibleSortOption, displaySettings.layoutMode) {
+                    if (
+                        sourceMode.showsLibrarySections &&
+                        displaySettings.layoutMode != LibraryLayoutMode.HORIZONTAL &&
+                        shouldShowLibraryLetterRail(verticalProjection.entries, visibleSortOption)
+                    ) libraryLetterJumps(verticalProjection.entries) else emptyList()
+                }
+                val showLetterRail = letterJumps.isNotEmpty() && viewportWidth >= 600.dp
+                val showMobileLetterJumpButton = letterJumps.isNotEmpty() && viewportWidth < 600.dp
+                val showMobileLetterRail = showMobileLetterJumpButton && mobileLetterRailExpanded
+                LaunchedEffect(letterJumps.isNotEmpty(), viewportWidth) {
+                    if (letterJumps.isEmpty() || viewportWidth >= 600.dp) mobileLetterRailExpanded = false
+                }
+                val leadingLibraryItems = if (sourceMode == LibraryViewMode.Downloaded) {
+                    (if (downloadedProjection.activeEntries.isNotEmpty() || displayedModeSections.isNotEmpty()) 2 else 0) +
+                        (if (downloadedProjection.activeEntries.isNotEmpty()) 2 else 0) +
+                        (if (displayedModeSections.isNotEmpty()) 1 else 0)
+                } else 0
+                val contentViewportWidth = (viewportWidth - if (showLetterRail) 52.dp else 0.dp).coerceAtLeast(0.dp)
+                val requestedGridColumns = rememberPosterGridColumnCount(
                     availableWidth = viewportWidth.coerceAtMost(LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH),
                     fontScale = density.fontScale,
+                    dense = displaySettings.gridDensity == LibraryGridDensity.DENSE,
                 )
+                val gridColumns = if (showLetterRail) {
+                    val posterContentWidth = contentViewportWidth.coerceAtMost(LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH)
+                    val cellWidthWithRail = (posterContentWidth - 12.dp * (requestedGridColumns - 1)) / requestedGridColumns
+                    if (cellWidthWithRail >= 112.dp) requestedGridColumns else (requestedGridColumns - 1).coerceAtLeast(2)
+                } else {
+                    requestedGridColumns
+                }
+                Box(Modifier.fillMaxSize()) {
                 NuvioScreen(
                     modifier = Modifier
                         .fillMaxSize()
+                        .padding(end = if (showLetterRail) 52.dp else 0.dp)
                         .then(
                             libraryContentBackdrop?.let { Modifier.nuvioBackdropSource(it) } ?: Modifier,
                         ),
@@ -1533,7 +1577,7 @@ fun LibraryScreen(
                         sourceMode == LibraryViewMode.Saved && (!uiState.isLoaded || (uiState.isLoading && uiState.sections.isEmpty())) -> {
                             when (displaySettings.layoutMode) {
                                 LibraryLayoutMode.VERTICAL -> libraryVerticalSkeletonItems(gridColumns)
-                                LibraryLayoutMode.LIST -> libraryListSkeletonItems()
+                                LibraryLayoutMode.LIST -> libraryListSkeletonItems(displaySettings.listDensity)
                                 LibraryLayoutMode.HORIZONTAL -> {
                                     items(3) {
                                         HomeSkeletonRow(modifier = Modifier.padding(horizontal = 16.dp))
@@ -1655,12 +1699,78 @@ fun LibraryScreen(
                                     activeDownloadItemFor = activeDownloadItemFor,
                                     onActiveDownloadTogglePause = onActiveDownloadTogglePause,
                                     onActiveDownloadRetry = onActiveDownloadRetry,
+                                    density = displaySettings.listDensity,
                                 )
                             }
                         }
                     }
                 }
             }
+                if (showMobileLetterRail) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(Color.Black.copy(alpha = 0.16f))
+                            .clickable { mobileLetterRailExpanded = false },
+                    )
+                }
+                if (showLetterRail || showMobileLetterRail) {
+                    val firstVisibleIndex = activeScrollState.layoutInfo.visibleItemsInfo.firstOrNull()?.index
+                        ?: activeScrollState.firstVisibleItemIndex
+                    val visibleEntryIndex = when (displaySettings.layoutMode) {
+                        LibraryLayoutMode.VERTICAL -> (firstVisibleIndex - leadingLibraryItems).coerceAtLeast(0) * gridColumns
+                        LibraryLayoutMode.LIST -> (firstVisibleIndex - leadingLibraryItems).coerceAtLeast(0)
+                        LibraryLayoutMode.HORIZONTAL -> 0
+                    }.coerceIn(0, (verticalProjection.entries.size - 1).coerceAtLeast(0))
+                    val selectedLetter = letterJumps.minByOrNull { jump ->
+                        kotlin.math.abs(jump.entryIndex - visibleEntryIndex)
+                    }?.letter
+                    LibraryLetterRail(
+                        jumps = letterJumps,
+                        selectedLetter = selectedLetter,
+                        modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp),
+                        onLetterSelected = { letter ->
+                            mobileLetterRailExpanded = false
+                            val jump = letterJumps.firstOrNull { it.letter == letter } ?: return@LibraryLetterRail
+                            val targetIndex = libraryJumpScrollIndex(
+                                entryIndex = jump.entryIndex,
+                                layoutMode = displaySettings.layoutMode,
+                                columns = gridColumns,
+                                leadingItemCount = leadingLibraryItems,
+                            )
+                            coroutineScope.launch {
+                                if (kotlin.math.abs(targetIndex - activeScrollState.firstVisibleItemIndex) > 24) {
+                                    activeScrollState.scrollToItem(targetIndex)
+                                } else {
+                                    activeScrollState.animateScrollToItem(targetIndex)
+                                }
+                            }
+                        },
+                    )
+                } else if (showMobileLetterJumpButton) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .padding(end = 8.dp)
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+                            .clickable { mobileLetterRailExpanded = true }
+                            .semantics {
+                                contentDescription = stringResource(Res.string.library_jump_index_open)
+                                role = Role.Button
+                            },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            "A–Z",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+                }
             },
         )
     }

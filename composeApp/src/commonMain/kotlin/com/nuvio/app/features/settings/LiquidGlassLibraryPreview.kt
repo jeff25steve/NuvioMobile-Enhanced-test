@@ -107,6 +107,7 @@ import coil3.request.ImageRequest
 import com.nuvio.app.core.ui.LocalNuvioSheetBackdrop
 import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
 import com.nuvio.app.core.ui.NuvioBottomSheetDivider
+import com.nuvio.app.core.ui.NuvioDropdownChip
 import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.core.ui.NuvioInputField
 import com.nuvio.app.core.ui.NuvioModalBottomSheet
@@ -184,6 +185,9 @@ import com.nuvio.app.features.library.CloudLibraryRow
 import com.nuvio.app.features.library.CloudLibraryToolbar
 import com.nuvio.app.features.library.LibraryCalendarGlassPreview
 import com.nuvio.app.features.library.LibraryLayoutMode
+import com.nuvio.app.features.library.LibraryGridDensity
+import com.nuvio.app.features.library.LibraryListDensity
+import com.nuvio.app.features.library.libraryListContent
 import com.nuvio.app.features.library.LibrarySavedControls
 import com.nuvio.app.features.library.LibrarySavedSearchToggle
 import com.nuvio.app.features.library.LibraryServerShelf
@@ -220,6 +224,9 @@ import com.nuvio.app.features.streams.StreamSearchField
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.library_layout_display
+import nuvio.composeapp.generated.resources.library_layout_show_vertical
+import nuvio.composeapp.generated.resources.library_layout_show_list
 import nuvio.composeapp.generated.resources.action_back
 import nuvio.composeapp.generated.resources.action_play
 import nuvio.composeapp.generated.resources.cloud_library_playable_file_count
@@ -428,6 +435,18 @@ internal fun LiquidGlassLibraryPreview(
     }
     var savedType by rememberSaveable { mutableStateOf<String?>(null) }
     var savedSort by rememberSaveable { mutableStateOf(LibrarySortOption.ADDED_DESC.name) }
+    var savedLayoutModeName by rememberSaveable { mutableStateOf(LibraryLayoutMode.VERTICAL.name) }
+    val savedLayoutMode = remember(savedLayoutModeName) {
+        LibraryLayoutMode.entries.firstOrNull { it.name == savedLayoutModeName } ?: LibraryLayoutMode.VERTICAL
+    }
+    var savedGridDensityName by rememberSaveable { mutableStateOf(LibraryGridDensity.READABLE.name) }
+    var savedListDensityName by rememberSaveable { mutableStateOf(LibraryListDensity.COMFORTABLE.name) }
+    val savedGridDensity = remember(savedGridDensityName) {
+        LibraryGridDensity.entries.firstOrNull { it.name == savedGridDensityName } ?: LibraryGridDensity.READABLE
+    }
+    val savedListDensity = remember(savedListDensityName) {
+        LibraryListDensity.entries.firstOrNull { it.name == savedListDensityName } ?: LibraryListDensity.COMFORTABLE
+    }
     var savedSectionKey by rememberSaveable { mutableStateOf("watchlist") }
     var savedGenre by rememberSaveable { mutableStateOf<String?>(null) }
     var savedYear by rememberSaveable { mutableStateOf<String?>(null) }
@@ -938,25 +957,42 @@ internal fun LiquidGlassLibraryPreview(
                     }
                 }
             } else if (viewMode == LibraryViewMode.Saved) {
-                val savedGridColumns = posterGridColumnCountForWidth(maxWidth)
+                val savedGridColumns = posterGridColumnCountForWidth(
+                    maxWidth,
+                    fontScale = density.fontScale,
+                    dense = savedGridDensity == LibraryGridDensity.DENSE,
+                )
                 val visibleSavedPreviewItems = remember(previewSavedProjection.entries) {
                     previewSavedProjection.entries.map { entry -> entry.item.toMetaPreview() }
                 }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(top = headerHeight + 8.dp),
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (savedLayoutMode == LibraryLayoutMode.LIST) 8.dp else 12.dp),
                 ) {
-                    items(
-                        items = visibleSavedPreviewItems.chunked(savedGridColumns),
-                        key = { row -> row.joinToString("|") { item -> item.id } },
-                    ) { posterRow ->
-                        PosterGridRow(
-                            items = posterRow,
-                            columns = savedGridColumns,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                    if (savedLayoutMode == LibraryLayoutMode.LIST) {
+                        libraryListContent(
+                            projection = previewSavedProjection,
+                            releaseInfoFor = { it.releaseInfo.orEmpty() },
+                            watchedKeys = emptySet(),
+                            fullyWatchedSeriesKeys = emptySet(),
+                            posterPattern = "",
                             onPosterClick = {},
+                            onPosterLongClick = null,
+                            density = savedListDensity,
                         )
+                    } else {
+                        items(
+                            items = visibleSavedPreviewItems.chunked(savedGridColumns),
+                            key = { row -> row.joinToString("|") { item -> item.id } },
+                        ) { posterRow ->
+                            PosterGridRow(
+                                items = posterRow,
+                                columns = savedGridColumns,
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                onPosterClick = {},
+                            )
+                        }
                     }
                 }
             } else if (viewMode == LibraryViewMode.Downloaded) {
@@ -1258,8 +1294,29 @@ internal fun LiquidGlassLibraryPreview(
                     LiquidGlassTextContrastScope(
                         enabled = savedTypeGlassEnabled || savedSortGlassEnabled,
                     ) {
+                    NuvioDropdownChip(
+                        title = stringResource(Res.string.library_layout_display),
+                        label = stringResource(
+                            if (savedLayoutMode == LibraryLayoutMode.LIST) {
+                                Res.string.library_layout_show_list
+                            } else {
+                                Res.string.library_layout_show_vertical
+                            },
+                        ),
+                        selectedKey = savedLayoutMode.name,
+                        options = listOf(
+                            NuvioDropdownOption(LibraryLayoutMode.VERTICAL.name, stringResource(Res.string.library_layout_show_vertical)),
+                            NuvioDropdownOption(LibraryLayoutMode.LIST.name, stringResource(Res.string.library_layout_show_list)),
+                        ),
+                        onSelected = { option ->
+                            savedLayoutModeName = LibraryLayoutMode.entries
+                                .firstOrNull { it.name == option.key }
+                                ?.name ?: LibraryLayoutMode.VERTICAL.name
+                        },
+                        modifier = Modifier.padding(horizontal = 8.dp),
+                    )
                     LibrarySavedControls(
-                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        layoutMode = savedLayoutMode,
                         sourceMode = LibrarySourceMode.TRAKT,
                         sortOption = savedSortOption,
                         verticalProjection = previewSavedProjection,
@@ -1275,6 +1332,10 @@ internal fun LiquidGlassLibraryPreview(
                         onYearSelected = { savedYear = it },
                         onWatchedFilterSelected = { savedWatchedFilterName = it.name },
                         onSortSelected = { savedSort = it.name },
+                        gridDensity = savedGridDensity,
+                        onGridDensitySelected = { savedGridDensityName = it.name },
+                        listDensity = savedListDensity,
+                        onListDensitySelected = { savedListDensityName = it.name },
                         showClearFilters = libraryHasActiveSavedFilters(
                             selectedSectionKey = savedSectionKey,
                             selectedType = savedType,

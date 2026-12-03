@@ -1,6 +1,8 @@
 package com.nuvio.app.features.library
 
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -10,13 +12,19 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -31,6 +39,9 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
 import androidx.compose.ui.semantics.selected
@@ -57,6 +68,13 @@ import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.PosterGridRow
 import com.nuvio.app.features.home.components.PosterGridSkeletonRow
 import nuvio.composeapp.generated.resources.Res
+import nuvio.composeapp.generated.resources.library_density_list
+import nuvio.composeapp.generated.resources.library_density_grid
+import nuvio.composeapp.generated.resources.library_density_comfortable
+import nuvio.composeapp.generated.resources.library_density_compact
+import nuvio.composeapp.generated.resources.library_density_readable
+import nuvio.composeapp.generated.resources.library_density_dense
+import nuvio.composeapp.generated.resources.library_jump_to_letter
 import nuvio.composeapp.generated.resources.library_filter_all_types
 import nuvio.composeapp.generated.resources.library_filter_genre
 import nuvio.composeapp.generated.resources.library_filter_list
@@ -129,6 +147,10 @@ internal fun LibrarySavedControls(
     onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
     showClearFilters: Boolean = false,
     onClearFilters: () -> Unit = {},
+    listDensity: LibraryListDensity = LibraryListDensity.COMFORTABLE,
+    onListDensitySelected: (LibraryListDensity) -> Unit = {},
+    gridDensity: LibraryGridDensity = LibraryGridDensity.READABLE,
+    onGridDensitySelected: (LibraryGridDensity) -> Unit = {},
 ) {
     val sortOptions = availableLibrarySortOptions(sourceMode)
     val filtersStateDescription = stringResource(
@@ -324,6 +346,14 @@ internal fun LibrarySavedControls(
                     leadingChips(false)
                 }
             }
+
+            LibraryDensityControls(
+                layoutMode = layoutMode,
+                listDensity = listDensity,
+                onListDensitySelected = onListDensitySelected,
+                gridDensity = gridDensity,
+                onGridDensitySelected = onGridDensitySelected,
+            )
 
             if (libraryLayoutUsesFacetedControls(layoutMode) || showClearFilters) {
                 Row(
@@ -686,3 +716,106 @@ internal fun LibraryItem.toPosterPreview(
 ): MetaPreview = toMetaPreview()
     .copy(releaseInfo = releaseInfoFor(this))
     .let { if (posterPattern.isNotBlank()) it.withCustomPosterUrl(posterPattern) else it }
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun LibraryDensityControls(
+    layoutMode: LibraryLayoutMode,
+    listDensity: LibraryListDensity,
+    onListDensitySelected: (LibraryListDensity) -> Unit,
+    gridDensity: LibraryGridDensity,
+    onGridDensitySelected: (LibraryGridDensity) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (layoutMode != LibraryLayoutMode.LIST && layoutMode != LibraryLayoutMode.VERTICAL) return
+    FlowRow(
+        modifier = modifier
+            .fillMaxWidth()
+            .widthIn(max = CompactFilterRowMaxWidth)
+            .testTag("library_saved_density_controls"),
+        horizontalArrangement = Arrangement.spacedBy(FilterChipSpacing),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (layoutMode == LibraryLayoutMode.LIST) {
+            val densityTitle = stringResource(Res.string.library_density_list)
+            val comfortableLabel = stringResource(Res.string.library_density_comfortable)
+            val compactLabel = stringResource(Res.string.library_density_compact)
+            NuvioDropdownChip(
+                title = densityTitle,
+                label = "$densityTitle: ${if (listDensity == LibraryListDensity.COMPACT) compactLabel else comfortableLabel}",
+                selectedKey = listDensity.name,
+                options = listOf(
+                    NuvioDropdownOption(LibraryListDensity.COMFORTABLE.name, comfortableLabel),
+                    NuvioDropdownOption(LibraryListDensity.COMPACT.name, compactLabel),
+                ),
+                onSelected = { option ->
+                    LibraryListDensity.entries.firstOrNull { it.name == option.key }?.let(onListDensitySelected)
+                },
+            )
+        } else {
+            val densityTitle = stringResource(Res.string.library_density_grid)
+            val readableLabel = stringResource(Res.string.library_density_readable)
+            val denseLabel = stringResource(Res.string.library_density_dense)
+            NuvioDropdownChip(
+                title = densityTitle,
+                label = "$densityTitle: ${if (gridDensity == LibraryGridDensity.DENSE) denseLabel else readableLabel}",
+                selectedKey = gridDensity.name,
+                options = listOf(
+                    NuvioDropdownOption(LibraryGridDensity.READABLE.name, readableLabel),
+                    NuvioDropdownOption(LibraryGridDensity.DENSE.name, denseLabel),
+                ),
+                onSelected = { option ->
+                    LibraryGridDensity.entries.firstOrNull { it.name == option.key }?.let(onGridDensitySelected)
+                },
+            )
+        }
+    }
+}
+
+@Composable
+internal fun LibraryLetterRail(
+    jumps: List<LibraryLetterJump>,
+    selectedLetter: Char?,
+    onLetterSelected: (Char) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (jumps.isEmpty()) return
+    Column(
+        modifier = modifier
+            .width(44.dp)
+            .heightIn(max = 620.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.96f))
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        jumps.forEach { jump ->
+            val isSelected = jump.letter == selectedLetter
+            val label = stringResource(Res.string.library_jump_to_letter, jump.letter.toString())
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(
+                        if (isSelected) MaterialTheme.colorScheme.primaryContainer
+                        else MaterialTheme.colorScheme.surfaceContainerLow,
+                    )
+                    .clickable { onLetterSelected(jump.letter) }
+                    .semantics {
+                        contentDescription = label
+                        selected = isSelected
+                        role = Role.Button
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    jump.letter.toString(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = if (isSelected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}

@@ -44,8 +44,9 @@ import com.nuvio.app.features.watching.application.WatchingState
 internal fun rememberPosterGridColumnCount(
     availableWidth: Dp,
     fontScale: Float = 1f,
-): Int = remember(availableWidth, fontScale) {
-    posterGridColumnCountForWidth(availableWidth, fontScale)
+    dense: Boolean = false,
+): Int = remember(availableWidth, fontScale, dense) {
+    posterGridColumnCountForWidth(availableWidth, fontScale, dense)
 }
 
 /**
@@ -57,6 +58,7 @@ internal fun rememberPosterGridColumnCount(
 internal fun posterGridColumnCountForWidth(
     availableWidth: Dp,
     fontScale: Float = 1f,
+    dense: Boolean = false,
 ): Int {
     val widthBasedColumns = when {
         availableWidth >= 1200.dp -> 7
@@ -70,7 +72,14 @@ internal fun posterGridColumnCountForWidth(
         fontScale >= 1.3f -> 1
         else -> 0
     }
-    return (widthBasedColumns - accessibilityReduction).coerceIn(2, 7)
+    val readableColumns = (widthBasedColumns - accessibilityReduction).coerceIn(2, 7)
+    if (!dense || fontScale >= 1.3f || readableColumns >= 7) {
+        return readableColumns
+    }
+
+    val denseColumns = readableColumns + 1
+    val denseCellWidth = availableWidth / denseColumns
+    return if (denseCellWidth >= 112.dp) denseColumns else readableColumns
 }
 
 @Composable

@@ -3457,4 +3457,13 @@
     <string name="library_server_load_failed">Couldn\'t load %1$s</string>
     <string name="library_server_library_empty_title">%1$s is empty</string>
     <string name="library_server_library_empty_message">This connected library has no media available right now.</string>
+    <string name="library_density_list">List density</string>
+    <string name="library_density_grid">Poster density</string>
+    <string name="library_density_comfortable">Comfortable</string>
+    <string name="library_density_compact">Compact</string>
+    <string name="library_density_readable">Readable</string>
+    <string name="library_density_dense">Dense</string>
+    <string name="library_jump_to_letter">Jump to %1$s</string>
+    <string name="library_jump_index_open">Open alphabetical navigation</string>
+    <string name="library_layout_display">Layout</string>
 </resources>
