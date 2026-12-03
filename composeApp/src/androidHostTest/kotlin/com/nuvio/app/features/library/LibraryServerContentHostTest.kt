@@ -179,6 +179,7 @@ class LibraryServerContentHostTest {
         }
 
         compose.onNodeWithText("Living room · Movies is empty").assertExists()
+        compose.onNodeWithText("Bedroom · TV Shows").assertExists()
         compose.onNodeWithText("Retry").assertDoesNotExist()
     }
 
