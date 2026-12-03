@@ -52,6 +52,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -95,6 +96,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.gestures.stopScroll
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -542,6 +544,16 @@ fun LibraryScreen(
     val density = LocalDensity.current
     val scrollStates = rememberLibraryModeScrollStates()
     val activeScrollState = scrollStates.forMode(sourceMode, displaySettings.layoutMode)
+    val horizontalShelfStates = remember { mutableStateMapOf<String, LazyListState>() }
+    val onHorizontalShelfStateChanged: (String, LazyListState?) -> Unit = remember(horizontalShelfStates) {
+        { sectionType, state ->
+            if (state == null) {
+                horizontalShelfStates.remove(sectionType)
+            } else if (horizontalShelfStates[sectionType] !== state) {
+                horizontalShelfStates[sectionType] = state
+            }
+        }
+    }
     var libraryGridColumns by remember { mutableStateOf(1) }
     val preserveSavedControlsScrollAnchor: (Dp, Dp, () -> Unit) -> Unit = { previousFallback, nextFallback, update ->
         val savedListState = scrollStates.forMode(sourceMode, displaySettings.layoutMode)
@@ -827,10 +839,20 @@ fun LibraryScreen(
         if (!sourceMode.showsLibrarySections) return@LaunchedEffect
         val requestedKeys = mutableSetOf<String>()
         snapshotFlow {
-            activeScrollState.layoutInfo.visibleItemsInfo
+            val visibleSectionKeys = activeScrollState.layoutInfo.visibleItemsInfo
                 .mapNotNull { info -> info.key as? String }
                 .toSet()
-        }.collect { visibleKeys ->
+            val visibleHorizontalItemKeys = if (displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) {
+                horizontalShelfStates.mapValues { (_, shelfState) ->
+                    shelfState.layoutInfo.visibleItemsInfo
+                        .mapNotNull { info -> info.key as? String }
+                        .toSet()
+                }
+            } else {
+                emptyMap()
+            }
+            visibleSectionKeys to visibleHorizontalItemKeys
+        }.collect { (visibleKeys, visibleHorizontalItemKeys) ->
             val candidates = libraryVisibleMetadataItems(
                 layoutMode = displaySettings.layoutMode,
                 visibleItemKeys = visibleKeys,
@@ -838,6 +860,7 @@ fun LibraryScreen(
                 sections = horizontalSectionsForDisplay,
                 projection = verticalProjection,
                 projectionEntryIndexes = verticalProjectionEntryIndexes,
+                horizontalVisibleItemKeys = visibleHorizontalItemKeys,
             )
             retainVisibleMetadataRequestKeys(requestedKeys, candidates)
             val missingItems = candidates.filter { item ->
@@ -1648,6 +1671,7 @@ fun LibraryScreen(
                                     activeDownloadItemFor = activeDownloadItemFor,
                                     onActiveDownloadTogglePause = onActiveDownloadTogglePause,
                                     onActiveDownloadRetry = onActiveDownloadRetry,
+                                    onShelfStateChanged = onHorizontalShelfStateChanged,
                                 )
                                 LibraryLayoutMode.VERTICAL -> libraryVerticalContent(
                                     projection = verticalProjection,
@@ -1948,11 +1972,17 @@ private fun LazyListScope.librarySections(
     activeDownloadItemFor: ((LibraryItem) -> ActiveDownloadCard?)? = null,
     onActiveDownloadTogglePause: ((ActiveDownloadCard) -> Unit)? = null,
     onActiveDownloadRetry: ((ActiveDownloadCard) -> Unit)? = null,
+    onShelfStateChanged: (String, LazyListState?) -> Unit,
 ) {
     items(
         items = displaySections,
         key = { section -> "library-horizontal:${section.type}" },
     ) { section ->
+        val shelfState = rememberLazyListState()
+        DisposableEffect(section.type, shelfState) {
+            onShelfStateChanged(section.type, shelfState)
+            onDispose { onShelfStateChanged(section.type, null) }
+        }
         NuvioShelfSection(
             title = localizedLibrarySectionTitle(section.type, section.displayTitle),
             entries = section.previewEntries,
@@ -1965,6 +1995,7 @@ private fun LazyListScope.librarySections(
             viewAllPillSize = NuvioViewAllPillSize.Compact,
             key = { entry -> entry.globalKey },
             animatePlacement = true,
+            state = shelfState,
         ) { entry ->
             val item = entry.item
             val activeDownload = activeDownloadItemFor?.invoke(item)

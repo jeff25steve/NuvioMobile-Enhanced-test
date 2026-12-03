@@ -8,6 +8,7 @@ internal fun libraryVisibleMetadataItems(
     sections: List<LibrarySection>,
     projection: LibraryVerticalProjection,
     projectionEntryIndexes: Map<String, Int> = emptyMap(),
+    horizontalVisibleItemKeys: Map<String, Set<String>> = emptyMap(),
     previewLimit: Int = 18,
 ): List<LibraryItem> {
     val visible = linkedMapOf<String, LibraryItem>()
@@ -21,7 +22,10 @@ internal fun libraryVisibleMetadataItems(
     when (layoutMode) {
         LibraryLayoutMode.HORIZONTAL -> sections.forEach { section ->
             if ("library-horizontal:${section.type}" in visibleItemKeys) {
-                section.items.take(previewLimit.coerceAtLeast(0)).forEach(::add)
+                val visiblePosterKeys = horizontalVisibleItemKeys[section.type].orEmpty()
+                section.items.take(previewLimit.coerceAtLeast(0)).forEach { item ->
+                    if (librarySectionItemKey(section.type, item) in visiblePosterKeys) add(item)
+                }
             }
         }
         LibraryLayoutMode.VERTICAL -> if (columns > 0) visibleItemKeys.forEach { key ->

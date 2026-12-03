@@ -9,10 +9,20 @@ class LibraryMetadataHydrationTest {
     private val movieC = item("c")
 
     @Test
-    fun horizontalHydrationIncludesOnlyVisibleSectionsAndHonoursPreviewLimit() {
+    fun horizontalHydrationIncludesOnlyVisiblePostersWithinVisibleSections() {
+        val movieItems = (1..24).map { item("movie-$it") }
         val sections = listOf(
-            LibrarySection("movies", "Movies", (1..24).map { item("movie-$it") }),
+            LibrarySection("movies", "Movies", movieItems),
             LibrarySection("series", "Series", listOf(item("show-1", "series"))),
+        )
+        val visiblePosterKeys = mapOf(
+            "movies" to setOf(
+                librarySectionItemKey("movies", movieItems[1]),
+                librarySectionItemKey("movies", movieItems[4]),
+                // Outside the first 18 preview items; it must not be hydrated.
+                librarySectionItemKey("movies", movieItems[23]),
+            ),
+            "series" to setOf(librarySectionItemKey("series", item("show-1", "series"))),
         )
 
         val visible = libraryVisibleMetadataItems(
@@ -21,10 +31,11 @@ class LibraryMetadataHydrationTest {
             columns = 3,
             sections = sections,
             projection = projection(emptyList()),
+            horizontalVisibleItemKeys = visiblePosterKeys,
             previewLimit = 18,
         )
 
-        assertEquals((1..18).map { "movie-$it" }, visible.map { it.id })
+        assertEquals(listOf("movie-2", "movie-5"), visible.map { it.id })
     }
 
     @Test
