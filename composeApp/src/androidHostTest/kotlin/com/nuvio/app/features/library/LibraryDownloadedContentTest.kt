@@ -3,7 +3,11 @@ package com.nuvio.app.features.library
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertExists
 import androidx.compose.ui.test.assertDoesNotExist
@@ -68,6 +72,26 @@ class LibraryDownloadedContentTest {
 
         compose.onNodeWithText("Custom folder").assertExists()
         compose.onNodeWithText("This device").assertDoesNotExist()
+    }
+
+
+    @Test
+    fun summaryMetricLabelsWrapAtNarrowWidthsAndLargeText() {
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(1f, 1.6f)) {
+                NuvioTheme {
+                    Box(Modifier.width(200.dp)) {
+                        LibraryDownloadedSummary(
+                            completedTitleCount = 3,
+                            unfinishedTitleCount = 2,
+                        )
+                    }
+                }
+            }
+        }
+
+        compose.onNodeWithText("Ready offline").assertHeightIsAtLeast(28.dp)
+        compose.onNodeWithText("Unfinished").assertHeightIsAtLeast(28.dp)
     }
 
     @Test
