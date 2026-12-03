@@ -26,6 +26,16 @@ class LibraryCalendarCacheStateTest {
     }
 
     @Test
+    fun `calendar item fingerprint is independent of library ordering`() {
+        val first = LibraryItem("tt1", "series", "One", releaseInfo = "2026-12-03", savedAtEpochMs = 1L)
+        val second = LibraryItem("tt2", "movie", "Two", releaseInfo = "2027-01-03", savedAtEpochMs = 2L)
+        assertEquals(
+            libraryReleaseCalendarCacheKey(7, listOf("2026-12"), listOf(first, second)),
+            libraryReleaseCalendarCacheKey(7, listOf("2026-12"), listOf(second, first)),
+        )
+    }
+
+    @Test
     fun `month warm completion only clears its own cache loading state`() {
         assertTrue(
             shouldClearLibraryCalendarWarmingState(
