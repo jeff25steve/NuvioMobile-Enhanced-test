@@ -105,3 +105,44 @@ This would centralise request state, but it changes data-layer ownership, cancel
 - Compose guidance uses stable, unique lazy item keys so item identity is preserved across list updates. The current Server renderer uses different keys for error, empty and successful states; this plan makes the shelf's key independent of its presentation state.
 
 **Verification status:** static source review only. No test, build, CI, benchmark or device command is authorised or run.
+
+
+## Implementation progress — 3 December 2026
+
+### Task 1 — Targeted loader and regression sources
+
+- Added `FakeServerProvider.libraryRequests` so common tests can assert which remote library was requested.
+- Added common regression sources proving a retry calls only the failed library ID, preserves a healthy sibling shelf exactly, retains shelf ordering, marks only the target shelf loading, and ignores an unknown shelf identity.
+- Added a host source test proving the rendered Retry callback receives the failed `ServerLibraryRef` and does not remove a neighboring successful empty shelf.
+- Extracted `loadServerShelf(ref)`. It uses the existing `ServerCatalog.librarySection(ref, 18)`; ordinary failures are mapped with the existing `serverFailure()` and `CancellationException` is rethrown. Initial `loadServerShelves()` still fans out concurrently with the same ordering.
+- Added `isLoading` to `LibraryServerShelf`, plus `markServerShelfLoading` and `replaceServerShelf` helpers. Replacement uses connection ID + library ID and retains the original list position.
+
+### Task 2 — Per-shelf UI and lifecycle
+
+- Changed the retry callback to carry the exact `ServerLibraryRef`.
+- The Library screen owns one retry Job per shelf key. A repeat press while the same row is loading is ignored; different shelves can run concurrently.
+- A retry changes only the target shelf into a skeleton row and replaces only that shelf on completion. Healthy shelves, their rendered content and order are retained.
+- One stable lazy key is used for each server/library shelf across loading, populated, empty and failed presentations.
+- Retry jobs are cancelled when the Library leaves Servers or the server configuration revision changes. A completion is applied only if the captured ServerRepository revision is still current.
+- Retry registration uses lazy coroutine start, and a finishing job removes only its own map entry. This avoids an older completion clearing a newer retry job for the same shelf.
+
+### Verification status and constraints
+
+- Regression test sources were committed before the production loader/UI changes, but **no tests were executed**. The previously stated owner constraint against Gradle test/build/CI execution remains in force.
+- No Gradle compilation, Android/iOS builds, CI, benchmark, APK/AAB or device run was started.
+- Context7 confirmed the structured-concurrency and stable-key principles used here. The Context7 resolver returned unversioned library IDs rather than a version-specific ID for the repository's pinned kotlinx-coroutines 1.10.2 and Compose Multiplatform 1.13.0-rc01; the source APIs were checked against the project call patterns, but version-specific Context7 confirmation was not available.
+- Exa research was used to compare coroutine cancellation/supervision guidance and lazy-list identity guidance. The implementation uses the narrower existing one-shelf data boundary rather than adding a new repository/cache layer.
+
+### Static review checklist
+
+- [x] Initial all-shelf load remains concurrent and preserves server/catalog ordering.
+- [x] Single-shelf loader preserves cancellation and maps ordinary request errors through the existing failure mapper.
+- [x] A retry targets one connection/library pair; no other library request is issued by the retry helper.
+- [x] A sibling shelf's state is retained while another shelf retries.
+- [x] Stable lazy key is independent of loading/success/empty/error state.
+- [x] Duplicate same-shelf request guard and independent different-shelf request keys are present.
+- [x] Jobs are cancelled on destination/revision changes; stale revision results are not merged.
+- [x] Old job completion cannot remove a newer job's map entry.
+- [ ] Runtime verification, host/common tests, accessibility and device layout checks — pending owner authorization.
+
+Final review: self-review (no subagent tool).
