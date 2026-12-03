@@ -37,10 +37,10 @@
 
 **Interface:** Extend the internal facet renderer to support showing only selected Genre, Year and Watched facets in the collapsed state. Expanded state continues to show all available facets.
 
-- [ ] Add a host test with selected genre, year and watched state; assert the selected chips remain visible while collapsed, unselected “All” chips remain hidden, and the same controls remain available after expansion.
-- [ ] Render active facet chips in one horizontally scrollable row between the More/Fewer row and the poster viewport.
-- [ ] Preserve the current primary/secondary filter hierarchy and clear action.
-- [ ] Commit the regression and implementation separately.
+- [x] Add a host test with selected genre, year and watched state; assert the selected chips remain visible while collapsed, unselected “All” chips remain hidden, and the same controls remain available after expansion.
+- [x] Render active facet chips in one horizontally scrollable row between the More/Fewer row and the poster viewport.
+- [x] Preserve the current primary/secondary filter hierarchy and clear action.
+- [x] Commit the regression and implementation separately.
 
 **Expected result:** People can see and amend the filters that are shaping their collection without opening the secondary filter panel.
 
@@ -54,10 +54,10 @@
 
 **Interface:** Add an optional clear-filters action to `CloudLibraryToolbar`; default it off so existing Studio preview and other callers remain unchanged. Production supplies the active-filter state and `clearCloudLibraryFilters` callback.
 
-- [ ] Add a host test that the Clear filters action appears only when requested and invokes the supplied callback.
-- [ ] Show a compact, right-aligned localized action below the provider/type row when provider, type or query is active.
-- [ ] Reuse the single reset function that clears provider, type and query together; keep the zero-results Clear action intact.
-- [ ] Commit the regression and implementation separately.
+- [x] Add a host test that the Clear filters action appears only when requested and invokes the supplied callback.
+- [x] Show a compact, right-aligned localized action below the provider/type row when provider, type or query is active.
+- [x] Reuse the single reset function that clears provider, type and query together; keep the zero-results Clear action intact.
+- [x] Commit the regression and implementation separately.
 
 **Expected result:** Cloud filters can be reset in one tap regardless of whether the current filters happen to produce results.
 
@@ -72,12 +72,12 @@
 
 **Interface:** Add a location-kind parameter to `LibraryDownloadedSummary` and a small pure byte-total helper using the existing `DownloadItem.sizeOnDiskBytes` extension. Display the existing `DeviceStorageBar` below the summary.
 
-- [ ] Add tests for default-device versus custom-folder labels, plus actual byte totals for completed and partial downloads.
-- [ ] Observe the device-level `DownloadsSettingsRepository.downloadLocationUri` after ensuring it is loaded.
-- [ ] Add `DeviceStorageBar` to the Downloaded lazy content using the sum of on-disk bytes. Keep it alongside the summary only when downloaded/active content exists.
-- [ ] Display the configured location generically as “Custom folder”; never expose a persisted URI or claim the URI is valid.
-- [ ] Preserve platform safeguards: Android custom-folder stats return unavailable values, so the existing bar must show app-download usage without inventing filesystem free/total values.
-- [ ] Commit the regression and implementation separately.
+- [x] Add tests for default-device versus custom-folder labels, plus actual byte totals for completed and partial downloads.
+- [x] Observe the device-level `DownloadsSettingsRepository.downloadLocationUri` after ensuring it is loaded.
+- [x] Add `DeviceStorageBar` to the Downloaded lazy content using the sum of on-disk bytes. Keep it alongside the summary only when downloaded/active content exists.
+- [x] Display the configured location generically as “Custom folder”; never expose a persisted URI or claim the URI is valid.
+- [x] Preserve platform safeguards: Android custom-folder stats return unavailable values, so the existing bar must show app-download usage without inventing filesystem free/total values.
+- [x] Commit the regression and implementation separately.
 
 **Expected result:** Downloaded identifies the real configured location and shows how much space Nuvio's offline media occupies.
 
@@ -90,10 +90,10 @@
 
 **Interface:** Add a pure `librarySourceTabIsFullyVisible(itemStartPx, itemEndPx, viewportStartPx, viewportEndPx)` predicate and use it with the current `LazyListLayoutInfo`.
 
-- [ ] Add tests for fully visible, left-clipped, right-clipped and zero-width items.
-- [ ] In the fallback source selector, animate to the selected item whenever it is missing or not wholly inside the layout viewport.
-- [ ] Preserve the native segmented-control path and one-line scrollable layout.
-- [ ] Commit the regression and implementation separately.
+- [x] Add tests for fully visible, left-clipped, right-clipped and zero-width items.
+- [x] In the fallback source selector, animate to the selected item whenever it is missing or not wholly inside the layout viewport.
+- [x] Preserve the native segmented-control path and one-line scrollable layout.
+- [x] Commit the regression and implementation separately.
 
 **Expected result:** The selected destination label is fully readable after switching, including when a previous scroll position left it partly clipped at a viewport edge.
 
@@ -102,3 +102,17 @@
 - Static source/diff review only during this task.
 - Gradle host tests, iOS/Android builds, device screenshots and accessibility checks remain pending until explicitly authorized.
 - In the final report, distinguish committed test coverage from tests that have actually executed.
+
+
+## Implementation notes — 2026-12-03
+
+All four implementation tasks are committed on `work/library-studio-correction-20261202`:
+
+- **Task 1 — Saved facets:** collapsed filter UI now shows the selected Genre, Year and Watched values in a compact horizontal row. The menu preserves each selected value as a removable option even when it is absent from the current facet projection.
+- **Task 2 — Cloud filters:** a localized Clear filters action is shown whenever provider, type or query filters are active, even while matches remain. It reuses the shared reset for provider/type/query. The Liquid Glass Studio preview derives the same visibility from its preview provider/type/query state and clears any focused item/file selection with the reset.
+- **Task 3 — Downloaded storage:** the destination now uses the existing DeviceStorageBar with actual download bytes from `DownloadItem.sizeOnDiskBytes`. The summary reflects the device-level configured download-location setting with “This device” or “Custom folder”; no persisted URI is shown. Android's existing unavailable-stat behavior for custom SAF folders remains intact.
+- **Task 4 — Source-tab visibility:** the fallback LazyRow checks the selected item's full bounds against the layout viewport, not merely whether the key exists in visibleItemsInfo, and scrolls the tab into view when partially clipped.
+
+Regression coverage was added for selected Saved facets, Cloud Clear filters visibility/action, offline location and byte totals, and full source-tab visibility. Studio reuses the tested Cloud toolbar component and now mirrors the active-filter state.
+
+**Verification status:** static source review only. The new/updated tests have not been executed. Gradle host tests, iOS/Android builds, device screenshots, TalkBack/VoiceOver, RTL, dynamic-type and reduced-motion checks remain pending explicit owner authorization.
