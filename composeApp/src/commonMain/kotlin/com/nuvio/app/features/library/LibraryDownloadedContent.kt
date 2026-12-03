@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.poster.withCustomPosterUrl
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
+import com.nuvio.app.core.ui.NuvioPosterFallbackArtwork
 import com.nuvio.app.core.ui.NuvioPosterShape
 import com.nuvio.app.core.ui.ResolvedPosterImageUrls
 import com.nuvio.app.core.ui.resolvePosterImageUrls
@@ -484,11 +485,19 @@ internal fun ActiveDownloadPosterCard(
 @Composable
 private fun BoxScope.PosterPlaceholder(isQueued: Boolean, title: String) {
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxSize(),
         contentAlignment = Alignment.Center,
     ) {
+        NuvioPosterFallbackArtwork(title = title, modifier = Modifier.fillMaxSize())
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.Transparent, MaterialTheme.colorScheme.surface.copy(alpha = 0.86f)),
+                    ),
+                ),
+        )
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -498,12 +507,12 @@ private fun BoxScope.PosterPlaceholder(isQueued: Boolean, title: String) {
                 imageVector = if (isQueued) Icons.Rounded.Schedule else Icons.Rounded.ArrowDownward,
                 contentDescription = null,
                 modifier = Modifier.size(30.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
                 text = title,
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = MaterialTheme.colorScheme.onSurface,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
