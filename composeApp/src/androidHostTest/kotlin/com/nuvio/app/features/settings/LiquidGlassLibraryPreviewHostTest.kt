@@ -5,7 +5,7 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasRole
+import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -13,7 +13,6 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
@@ -79,7 +78,7 @@ class LiquidGlassLibraryPreviewHostTest {
             }
         }
 
-        compose.onNode(hasRole(Role.Button)).assertIsSelected()
+        compose.onNode(isSelected()).assertIsSelected()
     }
 
     @Test

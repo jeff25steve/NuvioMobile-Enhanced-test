@@ -1755,12 +1755,12 @@ internal fun GlassPreviewHotspot(
     shape: Shape = RoundedCornerShape(8.dp),
     onClick: () -> Unit,
 ) {
-    val selected = selectedSurface == surface
+    val isSelectedSurface = selectedSurface == surface
     val surfaceTitle = liquidGlassSurfaceTitle(surface)
     Box(
         modifier = modifier
             .then(
-                if (selected) {
+                if (isSelectedSurface) {
                     Modifier.border(
                         width = 2.dp,
                         color = MaterialTheme.colorScheme.primary,
@@ -1772,7 +1772,7 @@ internal fun GlassPreviewHotspot(
             )
             .semantics {
                 contentDescription = surfaceTitle
-                selected = selected
+                selected = isSelectedSurface
             }
             .clickable(
                 onClickLabel = surfaceTitle,
