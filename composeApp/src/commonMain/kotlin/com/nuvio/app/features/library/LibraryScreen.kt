@@ -579,10 +579,11 @@ fun LibraryScreen(
             emptyList()
         }
     }
+    val activeSavedSearchQuery = savedSearchQuery.takeIf { sourceMode == LibraryViewMode.Saved }.orEmpty()
     val verticalProjection = remember(
         displayedModeSections,
         uiState.sourceMode,
-        savedSearchQuery,
+        activeSavedSearchQuery,
         libraryGenre,
         libraryYear,
         libraryWatchedFilter,
@@ -603,7 +604,7 @@ fun LibraryScreen(
                 selectedGenre = libraryGenre,
                 selectedYear = libraryYear,
                 watchedFilter = libraryWatchedFilter,
-                searchQuery = savedSearchQuery,
+                searchQuery = activeSavedSearchQuery,
                 isWatched = { item ->
                     WatchingState.isPosterWatched(
                         watchedKeys = watchedUiState.watchedKeys,
