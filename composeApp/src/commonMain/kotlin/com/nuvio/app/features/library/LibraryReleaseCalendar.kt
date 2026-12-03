@@ -1455,7 +1455,11 @@ internal fun shouldClearLibraryCalendarWarmingState(
     requestedCacheKey: String,
     isWarming: Boolean,
     fullWarmInProgress: Boolean,
-): Boolean = currentCacheKey == requestedCacheKey && isWarming && !fullWarmInProgress
+    otherMonthJobsInProgress: Boolean = false,
+): Boolean = currentCacheKey == requestedCacheKey &&
+    isWarming &&
+    !fullWarmInProgress &&
+    !otherMonthJobsInProgress
 
 internal fun shouldUseLibraryReleaseCalendarSnapshot(
     requestedCacheKey: String,
@@ -1641,6 +1645,9 @@ internal object LibraryReleaseCalendarCache {
                         requestedCacheKey = cacheKey,
                         isWarming = latest.isWarming,
                         fullWarmInProgress = warmJob?.isActive == true,
+                        otherMonthJobsInProgress = monthJobs.any { (activeMonthKey, activeJob) ->
+                            activeMonthKey != monthKey && activeJob.isActive
+                        },
                     )
                 ) {
                     _state.value = latest.copy(isWarming = false)
