@@ -62,6 +62,28 @@ class LibraryCalendarCacheStateTest {
     }
 
     @Test
+    fun `month completion waits while sibling month jobs are still active`() {
+        assertFalse(
+            shouldClearLibraryCalendarWarmingState(
+                currentCacheKey = "profile-a:months:items",
+                requestedCacheKey = "profile-a:months:items",
+                isWarming = true,
+                fullWarmInProgress = false,
+                otherMonthJobsInProgress = true,
+            ),
+        )
+        assertTrue(
+            shouldClearLibraryCalendarWarmingState(
+                currentCacheKey = "profile-a:months:items",
+                requestedCacheKey = "profile-a:months:items",
+                isWarming = true,
+                fullWarmInProgress = false,
+                otherMonthJobsInProgress = false,
+            ),
+        )
+    }
+
+    @Test
     fun `persisted calendar snapshots are only reused for the matching profile cache key`() {
         assertTrue(
             shouldUseLibraryReleaseCalendarSnapshot(
