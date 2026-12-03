@@ -1,0 +1,85 @@
+package com.nuvio.app.core.ui
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+
+class PosterImagePrefetchTest {
+    @Test
+    fun customPosterKeepsOriginalAsFallback() {
+        assertEquals(
+            ResolvedPosterImageUrls(
+                primaryUrl = "https://images.example/custom.jpg",
+                fallbackUrl = "https://images.example/original.jpg",
+            ),
+            resolvePosterImageUrls(
+                imageUrl = "https://images.example/custom.jpg",
+                fallbackImageUrl = "https://images.example/original.jpg",
+            ),
+        )
+    }
+
+    @Test
+    fun blankCustomPosterUsesOriginalArtworkAsPrimary() {
+        assertEquals(
+            ResolvedPosterImageUrls(
+                primaryUrl = "https://images.example/original.jpg",
+                fallbackUrl = null,
+            ),
+            resolvePosterImageUrls(
+                imageUrl = " ",
+                fallbackImageUrl = "https://images.example/original.jpg",
+            ),
+        )
+    }
+
+    @Test
+    fun matchingPrimaryAndFallbackAreNotRequestedTwice() {
+        assertEquals(
+            ResolvedPosterImageUrls(
+                primaryUrl = "https://images.example/poster.jpg",
+                fallbackUrl = null,
+            ),
+            resolvePosterImageUrls(
+                imageUrl = "https://images.example/poster.jpg",
+                fallbackImageUrl = "https://images.example/poster.jpg",
+            ),
+        )
+    }
+
+    @Test
+    fun missingArtworkReturnsNoImageUrl() {
+        assertEquals(
+            ResolvedPosterImageUrls(primaryUrl = null, fallbackUrl = null),
+            resolvePosterImageUrls(imageUrl = null, fallbackImageUrl = " "),
+        )
+    }
+
+    @Test
+    fun prefetchWindowStartsAfterLazyRowCacheNeighboursAndIsBounded() {
+        assertEquals(3..8, posterPrefetchRange(lastVisibleIndex = 0, itemCount = 20))
+        assertEquals(12..17, posterPrefetchRange(lastVisibleIndex = 9, itemCount = 20))
+    }
+
+    @Test
+    fun prefetchWindowClampsAtTheEndAndRejectsEmptyOrUnmeasuredLists() {
+        assertEquals(18..19, posterPrefetchRange(lastVisibleIndex = 15, itemCount = 20))
+        assertEquals(null, posterPrefetchRange(lastVisibleIndex = 18, itemCount = 20))
+        assertEquals(null, posterPrefetchRange(lastVisibleIndex = -1, itemCount = 20))
+        assertEquals(null, posterPrefetchRange(lastVisibleIndex = 0, itemCount = 0))
+    }
+
+    @Test
+    fun movingThePrefetchWindowDisposesRequestsThatAreNoLongerUseful() {
+        val active = mutableMapOf(3 to "three", 4 to "four", 5 to "five")
+        val disposed = mutableListOf<String>()
+
+        disposePosterPrefetchRequestsOutsideWindow(
+            activeRequests = active,
+            requiredIndexes = setOf(5, 6, 7),
+            dispose = disposed::add,
+        )
+
+        assertEquals(setOf("three", "four"), disposed.toSet())
+        assertEquals(mapOf(5 to "five"), active)
+    }
+}

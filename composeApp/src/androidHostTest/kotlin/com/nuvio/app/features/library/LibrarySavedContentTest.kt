@@ -2,11 +2,21 @@ package com.nuvio.app.features.library
 
 import android.app.Application
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -16,6 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -25,15 +36,53 @@ class LibrarySavedContentTest {
     val compose = createComposeRule()
 
     @Test
-    fun verticalLayoutRendersListTypeSortGenreYearAndWatchedControls() {
+    fun librarySourceSwitchExposesTheSelectedDestinationToAccessibility() {
         compose.setContent {
             NuvioTheme {
-                Box(Modifier.width(360.dp)) {
+                LibrarySourceSwitch(
+                    selectedMode = LibraryViewMode.Saved,
+                    showServers = false,
+                    onModeSelected = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Saved")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+        compose.onNodeWithText("Cloud")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, false))
+    }
+
+    @Test
+    fun compactSourceSwitchExposesHorizontalScrollingInsteadOfClippingDestinationLabels() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(280.dp)) {
+                    LibrarySourceSwitch(
+                        selectedMode = LibraryViewMode.Servers,
+                        showServers = true,
+                        onModeSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("library_source_switch").assert(hasScrollAction())
+        compose.onNodeWithText("Servers")
+            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+    }
+
+    @Test
+    fun primarySavedControlsWrapOnCompactViewportInsteadOfScrollingHorizontally() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(280.dp)) {
                     LibrarySavedControls(
                         layoutMode = LibraryLayoutMode.VERTICAL,
                         sourceMode = LibrarySourceMode.TRAKT,
-                        sortOption = LibrarySortOption.entries.first(),
+                        sortOption = LibrarySortOption.ADDED_DESC,
                         verticalProjection = projection(),
+                        searchExpanded = false,
                         onSectionSelected = {},
                         onTypeSelected = {},
                         onSortSelected = {},
@@ -42,8 +91,56 @@ class LibrarySavedContentTest {
             }
         }
 
-        // All six real dropdown controls must be emitted: List, Type, Sort, Genre, Year, Watched.
-        compose.onAllNodes(hasClickAction()).assertCountEquals(6)
+        compose.onNodeWithTag("library_saved_primary_filter_flow")
+            .assertExists()
+            .assert(!hasScrollAction())
+        compose.onNodeWithText("Watchlist").assertIsDisplayed()
+        compose.onNodeWithText("All types").assertIsDisplayed()
+        compose.onNodeWithText("Recently added").assertIsDisplayed()
+    }
+
+    @Test
+    fun selectedFacetsWrapOnCompactViewportInsteadOfHidingBeyondTheEdge() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(280.dp)) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.ADDED_DESC,
+                        verticalProjection = projection().copy(
+                            selectedGenre = "Drama",
+                            selectedYear = "2025",
+                        ),
+                        watchedFilter = LibraryWatchedFilter.WATCHED,
+                        searchExpanded = false,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onGenreSelected = {},
+                        onYearSelected = {},
+                        onWatchedFilterSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("library_saved_active_facets_flow")
+            .assertExists()
+            .assert(!hasScrollAction())
+        compose.onNodeWithText("Genre: Drama").assertIsDisplayed()
+        compose.onNodeWithText("Year: 2025").assertIsDisplayed()
+        compose.onNodeWithText("Watched: Watched").assertIsDisplayed()
+    }
+
+    @Test
+    fun savedFilterInsetAndScrollCompensationFollowDisclosureState() {
+        assertEquals(172.dp, librarySavedControlsInset(false, LibraryLayoutMode.VERTICAL))
+        assertEquals(220.dp, librarySavedControlsInset(true, LibraryLayoutMode.VERTICAL))
+        assertEquals(172.dp, librarySavedControlsInset(true, LibraryLayoutMode.HORIZONTAL))
+        assertEquals(52, librarySavedControlsScrollOffset(12, 40))
+        assertEquals(12, librarySavedControlsScrollOffset(52, -40))
+        assertEquals(0, librarySavedControlsScrollOffset(8, -40))
     }
 
     @Test
@@ -69,6 +166,32 @@ class LibrarySavedContentTest {
     }
 
     @Test
+    fun listLayoutKeepsSelectedFacetsVisibleWhenCollapsed() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(360.dp)) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.LIST,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.entries.first(),
+                        verticalProjection = projection().copy(selectedGenre = "Drama", selectedYear = "2025"),
+                        watchedFilter = LibraryWatchedFilter.WATCHED,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onGenreSelected = {},
+                        onYearSelected = {},
+                        onWatchedFilterSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Genre: Drama").assertExists()
+        compose.onNodeWithText("Year: 2025").assertExists()
+        compose.onNodeWithText("Watched: Watched").assertExists()
+    }
+
+    @Test
     fun clearActionIsVisibleAndInvokesTheSuppliedCallback() {
         var cleared = false
         compose.setContent {
@@ -89,8 +212,97 @@ class LibrarySavedContentTest {
             }
         }
 
-        compose.onNodeWithText("Clear").assertExists().performClick()
+        compose.onNodeWithText("Clear filters").assertExists().performClick()
         compose.runOnIdle { assertTrue(cleared) }
+    }
+
+
+    @Test
+    fun savedSearchExpandsFromTheToolbarAndCollapsesWithoutAQuery() {
+        val expanded = mutableStateOf(false)
+        compose.setContent {
+            NuvioTheme {
+                Column(Modifier.width(360.dp)) {
+                    LibrarySavedSearchToggle(
+                        isExpanded = expanded.value,
+                        query = "",
+                        onExpandedChange = { expanded.value = it },
+                    )
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.entries.first(),
+                        verticalProjection = projection(),
+                        searchQuery = "",
+                        searchExpanded = expanded.value,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithContentDescription("Search saved library").performClick()
+        compose.onNodeWithText("Search saved library").assertExists()
+        compose.onNodeWithContentDescription("Cancel").performClick()
+        compose.onNodeWithText("Search saved library").assertDoesNotExist()
+    }
+
+    @Test
+    fun activeSavedQueryRemainsVisibleAndCannotBeHiddenByTheToolbarToggle() {
+        compose.setContent {
+            NuvioTheme {
+                Column(Modifier.width(360.dp)) {
+                    LibrarySavedSearchToggle(
+                        isExpanded = false,
+                        query = "Dune",
+                        onExpandedChange = {},
+                    )
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.entries.first(),
+                        verticalProjection = projection(),
+                        searchQuery = "Dune",
+                        searchExpanded = false,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Dune").assertExists()
+        compose.onNodeWithContentDescription("Search saved library").assertDoesNotExist()
+    }
+
+    @Test
+    fun savedSearchIsVisibleAndItsClearActionRemovesOnlyTheQuery() {
+        var query = "Dune"
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(360.dp)) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.entries.first(),
+                        verticalProjection = projection(),
+                        searchQuery = query,
+                        onSearchQueryChange = { query = it },
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Search saved library").assertExists()
+        compose.onNodeWithText("Dune").assertExists()
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.runOnIdle { assertEquals("", query) }
     }
 
     private fun projection() = LibraryVerticalProjection(

@@ -6,6 +6,7 @@ import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tracking.TrackingLibraryTab
 import com.nuvio.app.features.tracking.TrackingLibraryTabKind
 import com.nuvio.app.features.tracking.TrackingProviderId
+import kotlinx.coroutines.Job
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -346,6 +347,37 @@ class LibraryRepositoryTest {
 
         assertFalse(result.preservedLocalItems)
         assertEquals(listOf("remote-new"), result.snapshot.items.map { it.id })
+    }
+
+    @Test
+    fun `same snapshot upload is recognized and old completion cannot clear a newer job`() {
+        val state = LibraryLocalState()
+        val token = state.beginProfileLoad(profileId = 1).snapshot.token
+        state.completeProfileLoad(token, 1, emptyList())
+        val firstSnapshot = state.upsert(libraryItem("first", 1L))
+        val firstJob = Job()
+
+        assertFalse(state.hasActivePushJob(firstSnapshot))
+        assertTrue(state.installPushJob(firstSnapshot, firstJob).installed)
+        assertTrue(state.hasActivePushJob(firstSnapshot))
+
+        val secondSnapshot = state.upsert(libraryItem("second", 2L))
+        assertFalse(state.hasActivePushJob(firstSnapshot))
+        assertFalse(state.hasActivePushJob(secondSnapshot))
+
+        val secondJob = Job()
+        val install = state.installPushJob(secondSnapshot, secondJob)
+        assertTrue(install.installed)
+        assertSame(firstJob, install.detachedPushJob)
+        assertTrue(state.hasActivePushJob(secondSnapshot))
+
+        firstJob.cancel()
+        state.clearPushJob(firstJob)
+        assertTrue(state.hasActivePushJob(secondSnapshot))
+
+        secondJob.cancel()
+        state.clearPushJob(secondJob)
+        assertFalse(state.hasActivePushJob(secondSnapshot))
     }
 
     @Test

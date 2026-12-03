@@ -2,12 +2,73 @@ package com.nuvio.app.features.library
 
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadStatus
+import com.nuvio.app.features.downloads.StoredOfflineMeta
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.assertSame
 
 class LibraryDownloadedContentTest {
+    @Test
+    fun collidingMovieAndSeriesIdsRemainSeparateAcrossDownloadedSectionsAndActions() {
+        val movie = item("shared-id", "movie")
+        val show = item("shared-id", "series")
+        val downloads = listOf(
+            movieDownload("movie-download", "shared-id", DownloadStatus.Completed),
+            episode("show-download", "shared-id", 1, 1, DownloadStatus.Failed),
+        )
+
+        val sections = buildDownloadedSections(
+            savedSections = emptyList(),
+            savedItems = listOf(movie, show),
+            downloadItems = downloads,
+            offlineMetadataFor = { null },
+        )
+
+        assertEquals(setOf("movie", "series"), sections.map { it.type }.toSet())
+        assertEquals(setOf("movie", "series"), sections.flatMap { it.items }.map { it.type }.toSet())
+        assertEquals(2, sections.flatMap { it.items }.map { downloadedLibraryContentKey(it.id, it.type) }.distinct().size)
+
+        val projection = projectDownloadedLibrary(sections, downloads)
+        assertEquals(listOf("series"), projection.activeEntries.map { it.libraryItem.type })
+        assertEquals(listOf("movie"), projection.completedSections.flatMap { it.items }.map { it.type })
+
+        assertEquals(null, activeDownloadShelfItem(movie, listOf(episode("wrong-show", "shared-id", 1, 1, DownloadStatus.Failed))))
+        assertEquals(null, activeDownloadShelfItem(show, listOf(movieDownload("wrong-movie", "shared-id", DownloadStatus.Downloading))))
+    }
+
+    @Test
+    fun offlineMetadataForASeriesCannotPopulateAMovieWithTheSameId() {
+        val downloads = listOf(
+            movieDownload("movie-download", "shared-id", DownloadStatus.Completed),
+            episode("show-download", "shared-id", 1, 1, DownloadStatus.Failed),
+        )
+
+        val sections = buildDownloadedSections(
+            savedSections = emptyList(),
+            savedItems = emptyList(),
+            downloadItems = downloads,
+            offlineMetadataFor = { id ->
+                StoredOfflineMeta(
+                    showId = id,
+                    title = "Series offline metadata",
+                    type = "series",
+                    poster = "https://images.example/series.jpg",
+                )
+            },
+        )
+
+        val movie = sections.single { it.type == "movie" }.items.single()
+        val show = sections.single { it.type == "series" }.items.single()
+        assertEquals("shared-id", movie.id)
+        assertEquals("shared-id", show.id)
+        assertEquals("shared-id", movie.name)
+        assertEquals("Series offline metadata", show.name)
+        assertEquals(null, movie.poster)
+        assertEquals("https://images.example/series.jpg", show.poster)
+    }
+
     @Test
     fun failedOnlySeriesRemainsInTheActiveShelf() {
         val show = item("show", "series")
@@ -44,7 +105,35 @@ class LibraryDownloadedContentTest {
         )
         assertEquals(DownloadStatus.Failed, active?.status)
         assertEquals(1, active?.completedEpisodeCount)
+        assertEquals(1, active?.failedEpisodeCount)
         assertEquals(listOf(1f, 0f, 0.25f), active?.segmentProgresses)
+    }
+
+    @Test
+    fun seriesRetryTargetsFailedEpisodesOnly() {
+        val downloads = listOf(
+            episode("failed", "show", 1, 1, DownloadStatus.Failed),
+            episode("paused", "show", 1, 2, DownloadStatus.Paused),
+            episode("queued", "show", 1, 3, DownloadStatus.Queued),
+            episode("completed", "show", 1, 4, DownloadStatus.Completed),
+            episode("other-show-failed", "other-show", 1, 1, DownloadStatus.Failed),
+        )
+
+        assertEquals(
+            listOf("failed"),
+            failedSeriesDownloadIds(seriesId = "show", downloads = downloads),
+        )
+    }
+
+    @Test
+    fun failedSeriesRetryIncludesLegacyEpisodeWithMissingParentType() {
+        val legacyEpisode = episode("legacy-failed", "show", 1, 1, DownloadStatus.Failed)
+            .copy(parentMetaType = "")
+
+        assertEquals(
+            listOf("legacy-failed"),
+            failedSeriesDownloadIds(seriesId = "show", downloads = listOf(legacyEpisode)),
+        )
     }
 
     @Test
@@ -73,6 +162,91 @@ class LibraryDownloadedContentTest {
         assertEquals(listOf("movie"), projection.completedSections.single().items.map { it.id })
     }
 
+    @Test
+    fun progressOnlyUpdatesReuseDownloadedSectionsAndCompletedProjection() {
+        val cache = DownloadedLibraryProjectionCache()
+        val show = item("show", "series")
+        val savedSections = emptyList<LibrarySection>()
+        val savedItems = listOf(show)
+        val firstDownload = episode(
+            id = "episode-one",
+            show = "show",
+            season = 1,
+            number = 1,
+            status = DownloadStatus.Downloading,
+            bytes = 20,
+            total = 100,
+        )
+
+        val firstRevision = cache.updateDownloads(listOf(firstDownload))
+        val firstSections = cache.sectionsFor(savedSections, savedItems, firstRevision) { null }
+        val firstProjection = cache.project(firstSections)
+        assertEquals(0.2f, firstProjection.activeEntries.single().activeCard.progressFraction)
+
+        val progressUpdate = firstDownload.copy(downloadedBytes = 65, updatedAtEpochMs = 3L)
+        val nextRevision = cache.updateDownloads(listOf(progressUpdate))
+        assertEquals(firstRevision, nextRevision)
+
+        val nextSections = cache.sectionsFor(savedSections, savedItems, nextRevision) { null }
+        assertSame(firstSections, nextSections)
+        val nextProjection = cache.project(nextSections)
+        assertSame(firstProjection.completedSections, nextProjection.completedSections)
+        assertEquals(0.65f, nextProjection.activeEntries.single().activeCard.progressFraction)
+    }
+
+    @Test
+    fun completionChangesActiveMembershipWithoutRebuildingTitleSections() {
+        val cache = DownloadedLibraryProjectionCache()
+        val show = item("show", "series")
+        val savedSections = emptyList<LibrarySection>()
+        val savedItems = listOf(show)
+        val activeDownload = episode(
+            id = "episode-one",
+            show = "show",
+            season = 1,
+            number = 1,
+            status = DownloadStatus.Downloading,
+            bytes = 95,
+            total = 100,
+        )
+
+        val revision = cache.updateDownloads(listOf(activeDownload))
+        val sections = cache.sectionsFor(savedSections, savedItems, revision) { null }
+        assertEquals(listOf("show"), cache.project(sections).activeEntries.map { it.libraryItem.id })
+
+        val completedDownload = activeDownload.copy(
+            status = DownloadStatus.Completed,
+            downloadedBytes = 100,
+            updatedAtEpochMs = 4L,
+        )
+        val completedRevision = cache.updateDownloads(listOf(completedDownload))
+        assertEquals(revision, completedRevision)
+        val completedSections = cache.sectionsFor(savedSections, savedItems, completedRevision) { null }
+        assertSame(sections, completedSections)
+
+        val projection = cache.project(completedSections)
+        assertTrue(projection.activeEntries.isEmpty())
+        assertEquals(listOf("show"), projection.completedSections.flatMap { it.items }.map { it.id })
+    }
+
+    @Test
+    fun downloadedTitleMetadataChangesInvalidateTheSectionProjection() {
+        val cache = DownloadedLibraryProjectionCache()
+        val savedSections = emptyList<LibrarySection>()
+        val savedItems = emptyList<LibraryItem>()
+        val original = movieDownload("movie-one", "movie", DownloadStatus.Completed)
+        val firstRevision = cache.updateDownloads(listOf(original))
+        val first = cache.sectionsFor(savedSections, savedItems, firstRevision) { null }
+
+        val renamed = original.copy(title = "Updated movie title")
+        val nextRevision = cache.updateDownloads(listOf(renamed))
+        assertTrue(nextRevision > firstRevision)
+        val next = cache.sectionsFor(savedSections, savedItems, nextRevision) { null }
+        assertFalse(first === next)
+        assertEquals("Updated movie title", next.single().items.single().name)
+    }
+
+
     private fun item(id: String, type: String = "movie") =
         LibraryItem(id = id, type = type, name = id, savedAtEpochMs = 1L)
 
@@ -93,4 +267,43 @@ class LibraryDownloadedContentTest {
         sourceUrl = "https://example.invalid/$id", fileName = "$id.mp4", status = status,
         createdAtEpochMs = 1L, updatedAtEpochMs = 2L,
     )
+
+    @Test
+    fun activeDownloadCustomPosterRetainsTheOriginalAsItsErrorFallback() {
+        val download = ActiveDownloadCard(
+            title = "Fight Club",
+            poster = "https://images.example/original.jpg",
+            isShow = false,
+            contentId = "tt0137523",
+            status = DownloadStatus.Downloading,
+            progressFraction = 0.4f,
+            segmentProgresses = listOf(0.4f),
+        )
+
+        val artwork = activeDownloadPosterImageUrls(
+            item = download,
+            pattern = "https://images.example/custom/{imdb_id}.jpg",
+        )
+
+        assertEquals("https://images.example/custom/tt0137523.jpg", artwork.primaryUrl)
+        assertEquals("https://images.example/original.jpg", artwork.fallbackUrl)
+    }
+
+    @Test
+    fun activeDownloadWithoutAResolvedCustomPosterUsesOriginalArtworkDirectly() {
+        val download = ActiveDownloadCard(
+            title = "Arrival",
+            poster = "https://images.example/arrival.jpg",
+            isShow = false,
+            contentId = "tt2543164",
+            status = DownloadStatus.Queued,
+            progressFraction = 0f,
+            segmentProgresses = listOf(0f),
+        )
+
+        val artwork = activeDownloadPosterImageUrls(download, pattern = "")
+
+        assertEquals("https://images.example/arrival.jpg", artwork.primaryUrl)
+        assertEquals(null, artwork.fallbackUrl)
+    }
 }

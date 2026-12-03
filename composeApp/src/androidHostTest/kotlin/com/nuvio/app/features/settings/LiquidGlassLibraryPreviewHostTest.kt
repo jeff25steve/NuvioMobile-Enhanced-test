@@ -1,0 +1,147 @@
+package com.nuvio.app.features.settings
+
+import android.app.Application
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.isSelected
+import androidx.compose.ui.test.onNode
+import androidx.compose.ui.test.junit4.StateRestorationTester
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.core.ui.glass.LiquidGlassSurface
+import com.nuvio.app.core.ui.glass.LiquidGlassSurfacesSettings
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.Test
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class LiquidGlassLibraryPreviewHostTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun completedCloudPreviewRefreshDoesNotReplayAfterStateRestoration() {
+        compose.mainClock.autoAdvance = false
+        val restorationTester = StateRestorationTester(compose)
+
+        restorationTester.setContent {
+            NuvioTheme {
+                LiquidGlassLibraryPreview(
+                    settings = LiquidGlassSurfacesSettings(),
+                    selectedSurface = LiquidGlassSurface.LIBRARY,
+                    onSelectSurface = {},
+                )
+            }
+        }
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.scheduler.runCurrent()
+
+        compose.onNodeWithText("Cloud").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.scheduler.runCurrent()
+        compose.onNodeWithContentDescription("Refresh cloud library").performClick()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.scheduler.runCurrent()
+        compose.onNodeWithContentDescription("Refresh cloud library").assertIsNotEnabled()
+
+        compose.mainClock.advanceTimeBy(420 + 16)
+        compose.mainClock.scheduler.runCurrent()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.scheduler.runCurrent()
+        compose.onNodeWithContentDescription("Refresh cloud library").assertIsEnabled()
+
+        restorationTester.emulateSavedInstanceStateRestore()
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.scheduler.runCurrent()
+        compose.onNodeWithContentDescription("Refresh cloud library").assertIsEnabled()
+    }
+
+    @Test
+    fun glassPreviewHotspotAnnouncesWhichSurfaceIsSelected() {
+        compose.setContent {
+            NuvioTheme {
+                GlassPreviewHotspot(
+                    surface = LiquidGlassSurface.DETAILS,
+                    selectedSurface = LiquidGlassSurface.DETAILS,
+                    onClick = {},
+                )
+            }
+        }
+
+        compose.onNode(isSelected()).assertIsSelected()
+    }
+
+    @Test
+    fun libraryStudioDestinationTabsHaveAccessibleTouchTargetsAndSelectionSemantics() {
+        compose.setContent {
+            NuvioTheme {
+                LiquidGlassLibraryPreview(
+                    settings = LiquidGlassSurfacesSettings(),
+                    selectedSurface = LiquidGlassSurface.LIBRARY,
+                    onSelectSurface = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("library_source_tab_downloaded").assertHeightIsAtLeast(48.dp)
+
+        val downloadedTab = compose.onNodeWithText("Downloaded")
+        downloadedTab.performClick()
+        downloadedTab.assertIsSelected()
+    }
+
+    @Test
+    fun libraryStudioCanVisitAllFourDestinationsAndReturnToSaved() {
+        compose.setContent {
+            NuvioTheme {
+                LiquidGlassLibraryPreview(
+                    settings = LiquidGlassSurfacesSettings(),
+                    selectedSurface = LiquidGlassSurface.LIBRARY,
+                    onSelectSurface = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Downloaded").performClick()
+        compose.onNodeWithText("Offline library").assertExists()
+
+        compose.onNodeWithText("Cloud").performClick()
+        compose.onNodeWithText("Torrentio").assertExists()
+
+        compose.onNodeWithText("Servers").performClick()
+        compose.onNodeWithText("Living Room · Movies").assertExists()
+
+        compose.onNodeWithText("Saved").performClick()
+        compose.onNodeWithText("Arrival").assertExists()
+    }
+
+    @Test
+    fun libraryStudioCloudFilePickerReturnsToTheSameCloudResults() {
+        compose.setContent {
+            NuvioTheme {
+                LiquidGlassLibraryPreview(
+                    settings = LiquidGlassSurfacesSettings(),
+                    selectedSurface = LiquidGlassSurface.LIBRARY,
+                    onSelectSurface = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Cloud").performClick()
+        compose.onNodeWithText("Dune: Part Two").performClick()
+        compose.onNodeWithText("Dune.Part.Two.2024.2160p.HDR.mkv").assertExists()
+        compose.onNodeWithContentDescription("Back").performClick()
+        compose.onNodeWithText("Dune: Part Two").assertExists()
+    }
+
+}

@@ -250,6 +250,19 @@ class LibraryDisplaySettingsTest {
     }
 
     @Test
+    fun everyLibraryLayoutModeRoundTripsWithoutChangingExistingPreferences() {
+        LibraryLayoutMode.entries.forEach { layoutMode ->
+            val state = LibraryDisplaySettingsUiState(
+                layoutMode = layoutMode,
+                sortOption = LibrarySortOption.TITLE_ASC,
+                selectedSectionKey = "watchlist",
+                selectedType = "movie",
+            )
+            assertEquals(state, decodeLibraryDisplaySettings(encodeLibraryDisplaySettings(state)))
+        }
+    }
+
+    @Test
     fun `display settings payload round trips and invalid values fall back safely`() {
         val state = LibraryDisplaySettingsUiState(
             layoutMode = LibraryLayoutMode.VERTICAL,
@@ -262,6 +275,30 @@ class LibraryDisplaySettingsTest {
         assertEquals(
             LibraryDisplaySettingsUiState(),
             decodeLibraryDisplaySettings("""{"layout_mode":"unknown","sort_option":"unknown"}"""),
+        )
+    }
+
+    @Test
+    fun browsingDensityPreferencesRoundTripAndLegacyPayloadsKeepComfortableDefaults() {
+        val state = LibraryDisplaySettingsUiState(
+            layoutMode = LibraryLayoutMode.LIST,
+            listDensity = LibraryListDensity.COMPACT,
+            gridDensity = LibraryGridDensity.DENSE,
+        )
+
+        assertEquals(state, decodeLibraryDisplaySettings(encodeLibraryDisplaySettings(state)))
+        assertEquals(
+            LibraryDisplaySettingsUiState(
+                layoutMode = LibraryLayoutMode.LIST,
+                sortOption = LibrarySortOption.TITLE_ASC,
+            ),
+            decodeLibraryDisplaySettings("""{"layout_mode":"LIST","sort_option":"TITLE_ASC"}"""),
+        )
+        assertEquals(
+            LibraryDisplaySettingsUiState(),
+            decodeLibraryDisplaySettings(
+                """{"layout_mode":"unknown","sort_option":"unknown","list_density":"unknown","grid_density":"unknown"}""",
+            ),
         )
     }
 

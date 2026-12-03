@@ -2,8 +2,25 @@ package com.nuvio.app.features.library
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LibraryPayloadFingerprintCacheTest {
+
+    @Test
+    fun corruptPayloadIsNotConfusedWithAValidEmptyLibrary() {
+        val validEmpty = LibraryStoragePayloadCodec.decodeResult("""{"items":[]}""")
+        val corrupt = LibraryStoragePayloadCodec.decodeResult("""{"items":[broken]}""")
+
+        assertTrue(validEmpty.isValid)
+        assertEquals(emptyList(), validEmpty.payload?.items)
+        assertFalse(corrupt.isValid)
+        assertNull(corrupt.payload)
+        assertNotNull(corrupt.error)
+    }
+
     @Test
     fun unchangedProfileReusesTheCachedRevisionWithoutRehashingThePayload() {
         var fingerprintCount = 0

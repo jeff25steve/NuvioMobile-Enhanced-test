@@ -27,6 +27,22 @@ class LibraryServerContentTest {
     }
 
     @Test
+    fun keepsSuccessfulEmptyLibrariesAsVisibleShelves() = runTest {
+        installFakeServer(FakeServerProvider(movieCount = 0))
+
+        val shelves = loadServerShelves()
+
+        assertEquals(listOf("Box · Movies", "Box · Shows"), shelves.map { it.ref.title })
+        assertTrue(
+            shelves.all { shelf ->
+                shelf.failure == null &&
+                    shelf.section != null &&
+                    shelf.section.items.isEmpty()
+            },
+        )
+    }
+
+    @Test
     fun reportsAFailingLibraryWithoutHidingTheOthers() = runTest {
         installFakeServer(FakeServerProvider(movieCount = 5).apply { failingLibraries += "20" })
 
@@ -35,6 +51,60 @@ class LibraryServerContentTest {
         assertEquals(5, movies.section?.items?.size)
         assertNull(shows.section)
         assertEquals(ServerFailure.UNREACHABLE, shows.failure)
+    }
+
+    @Test
+    fun retryingOneFailedLibraryOnlyFetchesThatShelfAndPreservesHealthyShelf() = runTest {
+        val provider = FakeServerProvider(movieCount = 5).apply {
+            failingLibraries += FakeServerProvider.SERIES_LIBRARY.id
+        }
+        installFakeServer(provider)
+
+        val initial = loadServerShelves()
+        val healthy = initial.single { it.ref.library.id == FakeServerProvider.MOVIE_LIBRARY.id }
+        val failed = initial.single { it.ref.library.id == FakeServerProvider.SERIES_LIBRARY.id }
+        assertEquals(ServerFailure.UNREACHABLE, failed.failure)
+
+        provider.libraryRequests.clear()
+        provider.failingLibraries.remove(FakeServerProvider.SERIES_LIBRARY.id)
+
+        val loading = markServerShelfLoading(initial, failed.ref)
+
+        assertTrue(loading.single { it.ref.library.id == FakeServerProvider.SERIES_LIBRARY.id }.isLoading)
+        assertEquals(healthy, loading.single { it.ref.library.id == FakeServerProvider.MOVIE_LIBRARY.id })
+
+        val refreshed = loadServerShelf(failed.ref)
+
+        assertEquals(listOf(FakeServerProvider.SERIES_LIBRARY.id), provider.libraryRequests)
+        assertNull(refreshed.failure)
+        assertEquals(5, refreshed.section?.items?.size)
+
+        val merged = replaceServerShelf(loading, refreshed)
+
+        assertEquals(healthy, merged.single { it.ref.library.id == FakeServerProvider.MOVIE_LIBRARY.id })
+        assertEquals(5, merged.single { it.ref.library.id == FakeServerProvider.SERIES_LIBRARY.id }.section?.items?.size)
+        assertEquals(initial.map { it.ref.connection.id to it.ref.library.id }, merged.map { it.ref.connection.id to it.ref.library.id })
+    }
+
+    @Test
+    fun retryingOneShelfAndReplacingItDoesNotChangeTheOtherFailures() = runTest {
+        val provider = FakeServerProvider(movieCount = 5).apply {
+            failingLibraries += FakeServerProvider.SERIES_LIBRARY.id
+        }
+        installFakeServer(provider)
+
+        val initial = loadServerShelves()
+        val failed = initial.single { it.ref.library.id == FakeServerProvider.SERIES_LIBRARY.id }
+        val missing = failed.ref.copy(library = failed.ref.library.copy(id = "missing"))
+        val unchanged = markServerShelfLoading(initial, missing)
+
+        assertEquals(initial, unchanged)
+
+        val refreshed = loadServerShelf(failed.ref)
+        val merged = replaceServerShelf(initial, refreshed)
+
+        assertEquals(ServerFailure.UNREACHABLE, merged.single { it.ref.library.id == FakeServerProvider.SERIES_LIBRARY.id }.failure)
+        assertEquals(initial.first(), merged.first())
     }
 
     @Test

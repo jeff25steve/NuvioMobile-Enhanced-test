@@ -54,6 +54,33 @@ class LibraryListManagementControllerTest {
     }
 
     @Test
+    fun emptyPrivacyCapabilitiesUseSafeDefaultInsteadOfCrashing() {
+        val context = LibraryManagementContext(1, LibrarySourceMode.MDBLIST, 1)
+        val manager = TestListManager(privacyOptions = emptyList())
+        val controller = LibraryListManagementController({ context }, { manager })
+
+        controller.create()
+
+        assertEquals(LibraryListPrivacy.PRIVATE, controller.state.value?.privacy)
+        assertEquals(LibraryListDialogMode.EDIT, controller.state.value?.mode)
+    }
+
+
+    @Test
+    fun unsupportedPrivacyDraftIsNormalizedBeforeSubmission() = runTest {
+        val context = LibraryManagementContext(1, LibrarySourceMode.MDBLIST, 1)
+        val manager = TestListManager(privacyOptions = listOf(LibraryListPrivacy.PRIVATE))
+        val controller = LibraryListManagementController({ context }, { manager })
+
+        controller.create()
+        controller.setName("Movies")
+        controller.setPrivacy(LibraryListPrivacy.PUBLIC)
+        controller.submit()
+
+        assertEquals(listOf("create:Movies:PRIVATE"), manager.calls)
+    }
+
+    @Test
     fun failedSaveKeepsDraftAndCanBeRetried() = runTest {
         val context = LibraryManagementContext(1, LibrarySourceMode.MDBLIST, 1)
         val manager = TestListManager().apply { action = { error("Unavailable") } }
@@ -70,8 +97,10 @@ class LibraryListManagementControllerTest {
         assertEquals(listOf("create:Movies:PUBLIC", "create:Movies:PUBLIC"), manager.calls)
     }
 
-    private class TestListManager : TrackingListManager {
-        override val capabilities = TrackingListManagementCapabilities(listOf(LibraryListPrivacy.PRIVATE, LibraryListPrivacy.PUBLIC))
+    private class TestListManager(
+        privacyOptions: List<LibraryListPrivacy> = listOf(LibraryListPrivacy.PRIVATE, LibraryListPrivacy.PUBLIC),
+    ) : TrackingListManager {
+        override val capabilities = TrackingListManagementCapabilities(privacyOptions)
         val calls = mutableListOf<String>()
         var action: suspend () -> Unit = {}
         override suspend fun createList(name: String, description: String?, privacy: LibraryListPrivacy) { calls += "create:$name:$privacy"; action() }

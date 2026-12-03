@@ -120,6 +120,23 @@ class CloudLibraryFilterTest {
     }
 
     @Test
+    fun `clearing Cloud filters resets provider type and query together`() {
+        var selectedProviderId: String? = DebridProviders.TORBOX_ID
+        var selectedType: CloudLibraryItemType? = CloudLibraryItemType.Torrent
+        var searchQuery = "Dune"
+
+        clearCloudLibraryFilters(
+            onProviderSelected = { selectedProviderId = it },
+            onTypeSelected = { selectedType = it },
+            onSearchQueryChange = { searchQuery = it },
+        )
+
+        assertNull(selectedProviderId)
+        assertNull(selectedType)
+        assertEquals("", searchQuery)
+    }
+
+    @Test
     fun `selected item reconciliation searches provider lists and preserves keys while refreshing`() {
         val state = CloudLibraryUiState(
             isLoaded = true,
