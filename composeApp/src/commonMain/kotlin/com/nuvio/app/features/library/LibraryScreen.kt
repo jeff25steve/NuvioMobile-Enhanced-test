@@ -216,6 +216,8 @@ import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.addons.hasPendingEnabledManifests
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -494,7 +496,7 @@ fun LibraryScreen(
     val serverShelfRetryJobs = remember { mutableMapOf<String, Job>() }
     DisposableEffect(sourceMode, serversUiState.revision) {
         onDispose {
-            serverShelfRetryJobs.values.forEach(Job::cancel)
+            serverShelfRetryJobs.values.toList().forEach { it.cancel() }
             serverShelfRetryJobs.clear()
         }
     }
@@ -1425,7 +1427,7 @@ fun LibraryScreen(
                             ) {
                                 serverShelves = markServerShelfLoading(currentShelves, retryRef)
                                 val revisionAtStart = serversUiState.revision
-                                serverShelfRetryJobs[retryKey] = coroutineScope.launch {
+                                val retryJob = coroutineScope.launch(start = CoroutineStart.LAZY) {
                                     try {
                                         val updatedShelf = loadServerShelf(retryRef)
                                         if (ServerRepository.uiState.value.revision == revisionAtStart) {
@@ -1434,9 +1436,14 @@ fun LibraryScreen(
                                             }
                                         }
                                     } finally {
-                                        serverShelfRetryJobs.remove(retryKey)
+                                        val completedJob = currentCoroutineContext()[Job]
+                                        if (serverShelfRetryJobs[retryKey] === completedJob) {
+                                            serverShelfRetryJobs.remove(retryKey)
+                                        }
                                     }
                                 }
+                                serverShelfRetryJobs[retryKey] = retryJob
+                                retryJob.start()
                             }
                         },
                     )
