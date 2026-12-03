@@ -97,6 +97,23 @@
 
 **Expected result:** The selected destination label is fully readable after switching, including when a previous scroll position left it partly clipped at a viewport edge.
 
+### Task 5: Preserve retry access for mixed-status series
+
+**Files:**
+- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryDownloadedContent.kt`
+- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryScreen.kt`
+- Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/features/library/LibraryDownloadedContentTest.kt`
+- Test: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/library/LibraryDownloadedContentTest.kt`
+
+**Interface:** Expose the failed-episode count on a series' active-download card. Keep the existing primary pause/resume action and show a second Retry control when failed episodes coexist with queued/downloading/paused episodes.
+
+- [ ] Add projection and host UI regression coverage for mixed-status series.
+- [ ] Show Retry as a secondary poster action without replacing Pause/Resume.
+- [ ] Retry only failed episodes for a series; do not silently resume unrelated paused episodes.
+- [ ] Commit regression coverage and implementation separately.
+
+**Expected result:** A failed episode remains recoverable from the series card even while other episodes continue downloading.
+
 ## Verification and handoff
 
 - Static source/diff review only during this task.
