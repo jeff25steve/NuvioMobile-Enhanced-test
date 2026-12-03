@@ -2,69 +2,31 @@ package com.nuvio.app.features.library
 
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.animation.Crossfade
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.togetherWith
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
-import androidx.compose.material.icons.rounded.PlayArrow
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.ViewAgenda
@@ -77,24 +39,17 @@ import com.nuvio.app.features.downloads.DownloadsSettingsRepository
 import com.nuvio.app.features.downloads.DeviceStorageBar
 import com.nuvio.app.features.downloads.DownloadDeleteConfirmation
 import com.nuvio.app.features.downloads.OpenDownloadsFolderButton
-import com.nuvio.app.features.downloads.formatDownloadPercent
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
-import androidx.compose.material3.Surface
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.foundation.gestures.stopScroll
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -102,152 +57,87 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
-import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.zIndex
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import kotlin.math.roundToInt
 import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
-import com.nuvio.app.core.i18n.localizedMonthName
-import com.nuvio.app.core.i18n.localizedShortMonthName
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.LocalScreenActive
-import com.nuvio.app.core.ui.shouldDrawNuvioInputFieldOutline
 import com.nuvio.app.core.ui.glass.LiquidGlassSettings
-import com.nuvio.app.core.ui.glass.isLiquidGlassBackdropReady
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
-import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceGroup
 import com.nuvio.app.core.ui.glass.LiquidGlassTextContrastScope
 import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
 import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
-import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
-import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
 import com.nuvio.app.core.ui.glass.isLiquidGlassSurfacePreferenceEnabled
 import com.nuvio.app.core.ui.glass.liquidGlassForSurface
 import com.nuvio.app.core.ui.glass.liquidGlassShape
 import com.nuvio.app.core.ui.glass.liquidGlassIconTint
 import com.nuvio.app.core.ui.glass.nuvioBackdropSource
 import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
-import com.nuvio.app.core.i18n.localizedByteUnit
 import com.nuvio.app.core.format.resolveReleaseInfoForDisplay
 import com.nuvio.app.core.network.NetworkCondition
 import com.nuvio.app.core.network.NetworkStatusRepository
-import com.nuvio.app.core.ui.DisintegratingContainer
 import com.nuvio.app.core.ui.DisintegrationRequest
-import com.nuvio.app.core.ui.NuvioDropdownChip
-import com.nuvio.app.core.ui.NuvioDropdownOption
-import com.nuvio.app.core.ui.NuvioNativeLiquidGlassSegmentedControl
-import com.nuvio.app.core.ui.NuvioNativeLiquidGlassSearchField
-import com.nuvio.app.core.ui.isNativeLiquidGlassControlsAvailable
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioNetworkOfflineCard
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.NuvioTokens
-import com.nuvio.app.core.ui.LocalNuvioThemeTokens
 import com.nuvio.app.core.ui.LocalDynamicArtworkBackgroundActive
-import com.nuvio.app.core.ui.shimmer
 import com.nuvio.app.core.ui.NuvioScreenHeader
-import com.nuvio.app.core.ui.NuvioShelfSection
-import com.nuvio.app.core.ui.NuvioViewAllPillSize
-import com.nuvio.app.core.ui.ScopedDisintegrationTracker
 import com.nuvio.app.core.ui.nuvioConsumePointerEvents
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
-import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.features.cloud.CloudLibraryFile
 import com.nuvio.app.features.cloud.CloudLibraryItem
 import com.nuvio.app.features.cloud.CloudLibraryItemType
 import com.nuvio.app.features.cloud.CloudLibraryRepository
-import com.nuvio.app.features.cloud.CloudLibraryUiState
-import com.nuvio.app.features.cloud.cloudLibraryHasActiveFilters
-import com.nuvio.app.features.cloud.clearCloudLibraryFilters
 import com.nuvio.app.features.cloud.effectiveCloudLibraryProviderId
-import com.nuvio.app.features.cloud.findCloudLibraryItemByKey
-import com.nuvio.app.features.cloud.projectCloudLibraryItems
 import com.nuvio.app.features.cloud.reconcileCloudLibrarySelectedItemKey
 import com.nuvio.app.features.cloud.TorboxCloudConnectDialog
-import com.nuvio.app.core.ui.DialogButton
-import com.nuvio.app.core.ui.DialogButtonStyle
 import com.nuvio.app.features.debrid.DebridProviders
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.settings.isLocalBackgroundImageUri
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.details.MetaDetailsRepository
-import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import com.nuvio.app.features.servers.ServerRepository
-import com.nuvio.app.features.home.components.HomePosterCard
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.features.home.components.rememberPosterGridColumnCount
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.tracking.TrackingRefreshIntent
-import com.nuvio.app.features.watched.WatchedClock
 import com.nuvio.app.features.watched.WatchedRepository
-import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.features.watching.application.WatchingState
-import com.nuvio.app.features.addons.AddonRepository
-import com.nuvio.app.features.addons.AddonsUiState
-import com.nuvio.app.features.addons.enabledAddons
-import com.nuvio.app.features.addons.hasPendingEnabledManifests
 import kotlin.coroutines.cancellation.CancellationException
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.cancelAndJoin
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.map
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import com.nuvio.app.core.poster.CustomPosterScreen
 import com.nuvio.app.core.poster.CustomPosterUrlRepository
-import com.nuvio.app.core.poster.withCustomPosterUrl
-import com.nuvio.app.core.ui.rememberScreenActiveInfiniteFloat
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
@@ -609,28 +499,31 @@ fun LibraryScreen(
         selected = displaySettings.sortOption,
         sourceMode = uiState.sourceMode,
     )
-    val currentModeSections = remember(sourceMode, uiState.sections, uiState.items, downloadsUiState.items) {
+    val downloadedProjectionCache = remember { DownloadedLibraryProjectionCache() }
+    val downloadedSectionRevision = remember(downloadsUiState.items) {
+        downloadedProjectionCache.updateDownloads(downloadsUiState.items)
+    }
+    val currentModeSections = remember(
+        sourceMode,
+        uiState.sections,
+        uiState.items,
+        downloadedSectionRevision.takeIf { sourceMode == LibraryViewMode.Downloaded },
+    ) {
         if (sourceMode == LibraryViewMode.Downloaded) {
-            buildDownloadedSections(
+            downloadedProjectionCache.sectionsFor(
                 savedSections = uiState.sections,
                 savedItems = uiState.items,
-                downloadItems = downloadsUiState.items,
+                revision = downloadedSectionRevision,
                 offlineMetadataFor = DownloadsRepository::getOfflineMetadata,
             )
         } else {
             uiState.sections
         }
     }
-    val downloadsByContentKey = remember(sourceMode, downloadsUiState.items) {
+    val downloadsForProjection = downloadsUiState.items.takeIf { sourceMode == LibraryViewMode.Downloaded }
+    val downloadedProjection = remember(sourceMode, currentModeSections, downloadsForProjection) {
         if (sourceMode == LibraryViewMode.Downloaded) {
-            emptyMap()
-        } else {
-            downloadsUiState.items.groupBy(::downloadedLibraryContentKey)
-        }
-    }
-    val downloadedProjection = remember(sourceMode, currentModeSections, downloadsUiState.items) {
-        if (sourceMode == LibraryViewMode.Downloaded) {
-            projectDownloadedLibrary(currentModeSections, downloadsUiState.items)
+            downloadedProjectionCache.project(currentModeSections)
         } else {
             DownloadedLibraryProjection(emptyList(), currentModeSections)
         }
@@ -738,7 +631,11 @@ fun LibraryScreen(
     val effectivePosterLongClick = onPosterLongClick
     val activeDownloadItemFor: (LibraryItem) -> ActiveDownloadCard? = { item ->
         if (sourceMode == LibraryViewMode.Downloaded) null
-        else activeDownloadShelfItem(item, downloadsByContentKey[downloadedLibraryContentKey(item)].orEmpty())
+        else activeDownloadShelfItem(
+            item = item,
+            allDownloads = downloadedProjectionCache.downloadsForContentKey(downloadedLibraryContentKey(item)),
+            downloadsAreForItem = true,
+        )
     }
     val onActiveDownloadTogglePause: (ActiveDownloadCard) -> Unit = { activeCard ->
         val downloadIds = activeCard.movieDownload?.let { listOf(it.id) }
@@ -1797,375 +1694,3 @@ fun LibraryScreen(
 }
 
 @Composable
-internal fun LibrarySourceSwitch(
-    selectedMode: LibraryViewMode,
-    showServers: Boolean,
-    onModeSelected: (LibraryViewMode) -> Unit,
-    modifier: Modifier = Modifier,
-    onPreviewModeSelected: ((LibraryViewMode) -> Unit)? = null,
-) {
-    val isPreview = onPreviewModeSelected != null
-    val sourceSwitchGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
-        surface = LiquidGlassSurface.LIBRARY,
-        preview = isPreview,
-        platformSupported = if (isPreview) isLiquidGlassAvailable() else isLiquidGlassSupported(),
-    )
-    val nativeSegmentedControlEnabled = isNativeLiquidGlassControlsAvailable() &&
-        isLiquidGlassSurfaceEffectivelyEnabled(
-            surface = LiquidGlassSurface.LIBRARY,
-            preview = isPreview,
-            platformSupported = true,
-        )
-    val sourceModes = buildList {
-        add(LibraryViewMode.Saved)
-        add(LibraryViewMode.Downloaded)
-        add(LibraryViewMode.Cloud)
-        if (showServers) add(LibraryViewMode.Servers)
-    }
-    val sourceLabels = sourceModes.map { mode ->
-        when (mode) {
-            LibraryViewMode.Saved -> stringResource(Res.string.library_source_saved)
-            LibraryViewMode.Downloaded -> stringResource(Res.string.library_source_downloaded)
-            LibraryViewMode.Cloud -> stringResource(Res.string.library_source_cloud)
-            LibraryViewMode.Servers -> stringResource(Res.string.library_source_servers)
-        }
-    }
-    val sourceSwitchModifier = modifier
-        .fillMaxWidth()
-        .heightIn(min = librarySourceSwitchMinimumHeight(nativeSegmentedControlEnabled))
-
-    LiquidGlassTextContrastScope(enabled = sourceSwitchGlassEnabled) {
-        if (nativeSegmentedControlEnabled) {
-            Row(
-                modifier = sourceSwitchModifier.selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NuvioNativeLiquidGlassSegmentedControl(
-                    items = sourceLabels,
-                    selectedIndex = sourceModes.indexOf(selectedMode).coerceAtLeast(0),
-                    modifier = Modifier.weight(1f),
-                    onSelectionChanged = { index ->
-                        sourceModes.getOrNull(index)?.let { mode ->
-                            onModeSelected(mode)
-                            onPreviewModeSelected?.invoke(mode)
-                        }
-                    },
-                )
-            }
-        } else {
-            // Fixed-weight chips truncate translated labels (notably "Téléchargements") and
-            // large text. Keep one row, let each tab take its natural width, and scroll only
-            // when the selected destination would otherwise be outside the viewport.
-            val sourceSwitchState = rememberLazyListState()
-            val selectedIndex = sourceModes.indexOf(selectedMode).coerceAtLeast(0)
-            LaunchedEffect(selectedMode, sourceModes.size) {
-                val layoutInfo = snapshotFlow { sourceSwitchState.layoutInfo }
-                    .first { info -> info.visibleItemsInfo.isNotEmpty() }
-                val selectedTab = layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                    item.key == selectedMode.name
-                }
-                val selectedTabIsFullyVisible = selectedTab?.let { item ->
-                    librarySourceTabIsFullyVisible(
-                        itemStartPx = item.offset,
-                        itemEndPx = item.offset + item.size,
-                        viewportStartPx = layoutInfo.viewportStartOffset,
-                        viewportEndPx = layoutInfo.viewportEndOffset,
-                    )
-                } == true
-                if (!selectedTabIsFullyVisible) {
-                    sourceSwitchState.animateScrollToItem(selectedIndex)
-                }
-            }
-
-            LazyRow(
-                state = sourceSwitchState,
-                modifier = sourceSwitchModifier
-                    .selectableGroup()
-                    .testTag("library_source_switch"),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items(
-                    count = sourceModes.size,
-                    key = { index -> sourceModes[index].name },
-                ) { index ->
-                    val mode = sourceModes[index]
-                    LibraryChip(
-                        label = sourceLabels[index],
-                        selected = selectedMode == mode,
-                        glassSelection = sourceSwitchGlassEnabled,
-                        compact = true,
-                        modifier = Modifier
-                            .widthIn(min = 72.dp)
-                            .testTag("library_source_tab_${mode.name.lowercase()}"),
-                        minimumTouchTargetHeight = 48.dp,
-                        onClick = {
-                            onModeSelected(mode)
-                            onPreviewModeSelected?.invoke(mode)
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-internal fun LibraryChip(
-    label: String,
-    selected: Boolean,
-    loading: Boolean = false,
-    error: Boolean = false,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    expanded: Boolean = false,
-    glassSelection: Boolean = false,
-    compact: Boolean = false,
-    minimumTouchTargetHeight: Dp = 0.dp,
-) {
-    val colorScheme = MaterialTheme.colorScheme
-    val chipShape = if (glassSelection) RoundedCornerShape(50.dp) else RoundedCornerShape(18.dp)
-    Surface(
-        modifier = modifier
-            .heightIn(min = minimumTouchTargetHeight)
-            .clip(chipShape)
-            .selectable(
-                selected = selected,
-                role = Role.Tab,
-                onClick = onClick,
-            ),
-        shape = chipShape,
-        color = when {
-            glassSelection && selected -> colorScheme.onSurface.copy(alpha = 0.15f)
-            glassSelection -> Color.Transparent
-            selected -> colorScheme.primaryContainer
-            else -> colorScheme.surfaceContainerLow
-        },
-        border = when {
-            glassSelection && selected -> BorderStroke(1.dp, colorScheme.onSurface.copy(alpha = 0.22f))
-            selected && !glassSelection -> BorderStroke(1.dp, colorScheme.primary.copy(alpha = 0.45f))
-            else -> null
-        },
-    ) {
-        Row(
-            modifier = if (expanded) {
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (compact) 6.dp else 14.dp, vertical = 8.dp)
-            } else {
-                Modifier.padding(horizontal = if (compact) 6.dp else 14.dp, vertical = 8.dp)
-            },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (expanded) Arrangement.Center else Arrangement.spacedBy(6.dp),
-        ) {
-            Text(
-                text = label,
-                modifier = Modifier.shimmer(loading),
-                style = if (compact) MaterialTheme.typography.labelMedium.copy(fontSize = 12.sp)
-                else MaterialTheme.typography.labelMedium,
-                color = when {
-                    error -> colorScheme.error
-                    selected && glassSelection -> colorScheme.onSurface
-                    selected -> colorScheme.onPrimaryContainer
-                    else -> colorScheme.onSurfaceVariant
-                },
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-private fun LazyListScope.librarySections(
-    displaySections: List<LibraryDisplaySection>,
-    releaseInfoFor: (LibraryItem) -> String,
-    watchedKeys: Set<String>,
-    fullyWatchedSeriesKeys: Set<String>,
-    sortOption: LibrarySortOption,
-    posterPattern: String,
-    onPosterClick: ((LibraryItem) -> Unit)?,
-    onSectionViewAllClick: ((LibrarySection, LibrarySortOption) -> Unit)?,
-    onPosterLongClick: ((LibraryItem, LibrarySection) -> Unit)?,
-    onDisintegrated: (String) -> Unit,
-    activeDownloadItemFor: ((LibraryItem) -> ActiveDownloadCard?)? = null,
-    onActiveDownloadTogglePause: ((ActiveDownloadCard) -> Unit)? = null,
-    onActiveDownloadRetry: ((ActiveDownloadCard) -> Unit)? = null,
-    onShelfStateChanged: (String, LazyListState?) -> Unit,
-) {
-    items(
-        items = displaySections,
-        key = { section -> "library-horizontal:${section.type}" },
-    ) { section ->
-        val shelfState = rememberLazyListState()
-        DisposableEffect(section.type, shelfState) {
-            onShelfStateChanged(section.type, shelfState)
-            onDispose { onShelfStateChanged(section.type, null) }
-        }
-        NuvioShelfSection(
-            title = localizedLibrarySectionTitle(section.type, section.displayTitle),
-            entries = section.previewEntries,
-            modifier = libraryContentTransitionModifier(),
-            headerHorizontalPadding = 16.dp,
-            rowContentPadding = PaddingValues(horizontal = 16.dp),
-            onViewAllClick = section.source
-                ?.takeIf { it.items.size > LIBRARY_SECTION_PREVIEW_LIMIT }
-                ?.let { source -> onSectionViewAllClick?.let { { it(source, sortOption) } } },
-            viewAllPillSize = NuvioViewAllPillSize.Compact,
-            key = { entry -> entry.globalKey },
-            animatePlacement = true,
-            state = shelfState,
-        ) { entry ->
-            val item = entry.item
-            val activeDownload = activeDownloadItemFor?.invoke(item)
-            val entrySource = entry.section
-            DisintegratingContainer(
-                disintegrating = entry.exiting,
-                onDisintegrated = { onDisintegrated(entry.globalKey) },
-            ) {
-                if (activeDownload != null) {
-                    ActiveDownloadPosterCard(
-                        item = activeDownload,
-                        posterPattern = posterPattern,
-                        onClick = { if (!entry.exiting) onPosterClick?.invoke(item) },
-                        onTogglePause = onActiveDownloadTogglePause?.let { callback -> { callback(activeDownload) } },
-                        onRetry = onActiveDownloadRetry?.let { callback -> { callback(activeDownload) } },
-                    )
-                } else {
-                    val posterItem = remember(item, posterPattern, releaseInfoFor) {
-                        item.toPosterPreview(releaseInfoFor, posterPattern)
-                    }
-                    HomePosterCard(
-                        item = posterItem,
-                        isWatched = WatchingState.isPosterWatched(
-                            watchedKeys = watchedKeys,
-                            item = posterItem,
-                            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                        ),
-                        onClick = if (entry.exiting) null else onPosterClick?.let { { it(item) } },
-                        onLongClick = if (entry.exiting || entrySource == null) {
-                            null
-                        } else {
-                            onPosterLongClick?.let { { it(item, entrySource) } }
-                        },
-                    )
-                }
-            }
-        }
-    }
-}
-
-private const val LIBRARY_SECTION_PREVIEW_LIMIT = 18
-
-private data class LibraryDisplayEntry(
-    val globalKey: String,
-    val item: LibraryItem,
-    val section: LibrarySection?,
-    val exiting: Boolean,
-)
-
-private data class LibraryDisplaySection(
-    val source: LibrarySection?,
-    val type: String,
-    val displayTitle: String,
-    val previewEntries: List<LibraryDisplayEntry>,
-)
-
-private class LibraryExitingEntry(
-    val item: LibraryItem,
-    val sectionType: String,
-    val sectionTitle: String,
-    val index: Int,
-)
-
-private class LibraryDisintegrationHolder {
-    private val tracker = ScopedDisintegrationTracker<LibrarySourceMode, String, LibraryExitingEntry> { entry ->
-        librarySectionItemKey(entry.sectionType, entry.item)
-    }
-
-    fun onExited(globalKey: String) {
-        tracker.onDisintegrated(globalKey)
-    }
-
-    fun reset() {
-        tracker.reset()
-    }
-
-    fun sync(
-        sourceMode: LibrarySourceMode,
-        sections: List<LibrarySection>,
-        previewLimit: Int,
-        request: DisintegrationRequest<String>?,
-    ): List<LibraryDisplaySection> {
-        val current = ArrayList<LibraryExitingEntry>()
-        sections.forEach { section ->
-            section.items.take(previewLimit).forEachIndexed { index, item ->
-                current += LibraryExitingEntry(item, section.type, section.displayTitle, index)
-            }
-        }
-        val exitingBySection = tracker.sync(sourceMode, current, request)
-            .asSequence()
-            .filter { entry -> entry.exiting }
-            .map { entry -> entry.item }
-            .groupBy { entry -> entry.sectionType }
-        val seenTypes = HashSet<String>(sections.size)
-        val result = ArrayList<LibraryDisplaySection>(sections.size + 1)
-
-        for (section in sections) {
-            seenTypes += section.type
-            val entries = ArrayList<LibraryDisplayEntry>(previewLimit + 1)
-            section.items.take(previewLimit).forEach { item ->
-                entries += LibraryDisplayEntry(
-                    globalKey = librarySectionItemKey(section.type, item),
-                    item = item,
-                    section = section,
-                    exiting = false,
-                )
-            }
-            exitingBySection[section.type]?.sortedBy { it.index }?.forEach { ex ->
-                val key = librarySectionItemKey(section.type, ex.item)
-                if (entries.none { it.globalKey == key }) {
-                    entries.add(
-                        ex.index.coerceIn(0, entries.size),
-                        LibraryDisplayEntry(key, ex.item, section, exiting = true),
-                    )
-                }
-            }
-            result += LibraryDisplaySection(section, section.type, section.displayTitle, entries)
-        }
-
-        for ((type, list) in exitingBySection) {
-            if (type in seenTypes) continue
-            val sorted = list.sortedBy { it.index }
-            val entries = sorted.map { ex ->
-                LibraryDisplayEntry(librarySectionItemKey(type, ex.item), ex.item, section = null, exiting = true)
-            }
-            result += LibraryDisplaySection(null, type, sorted.first().sectionTitle, entries)
-        }
-
-        return result
-    }
-}
-
-@Composable
-private fun libraryEmptyTitle(sourceMode: LibrarySourceMode): String = when (sourceMode) {
-    LibrarySourceMode.LOCAL -> stringResource(Res.string.library_empty_title)
-    LibrarySourceMode.TRAKT -> stringResource(Res.string.library_trakt_empty_title)
-    LibrarySourceMode.SIMKL -> stringResource(Res.string.library_simkl_empty_title)
-    LibrarySourceMode.MDBLIST -> stringResource(Res.string.library_mdblist_empty_title)
-    LibrarySourceMode.ANILIST -> stringResource(Res.string.library_anilist_empty_title)
-    LibrarySourceMode.WETRAKR -> stringResource(Res.string.library_wetrakr_empty_title)
-    LibrarySourceMode.PUBLICMETADB -> stringResource(Res.string.library_publicmetadb_empty_title)
-}
-
-@Composable
-private fun libraryEmptyMessage(sourceMode: LibrarySourceMode): String = when (sourceMode) {
-    LibrarySourceMode.LOCAL -> stringResource(Res.string.library_empty_message)
-    LibrarySourceMode.TRAKT -> stringResource(Res.string.library_trakt_empty_message)
-    LibrarySourceMode.SIMKL -> stringResource(Res.string.library_simkl_empty_message)
-    LibrarySourceMode.MDBLIST -> stringResource(Res.string.library_mdblist_empty_message)
-    LibrarySourceMode.ANILIST -> stringResource(Res.string.library_anilist_empty_message)
-    LibrarySourceMode.WETRAKR -> stringResource(Res.string.library_wetrakr_empty_message)
-    LibrarySourceMode.PUBLICMETADB -> stringResource(Res.string.library_publicmetadb_empty_message)
-}

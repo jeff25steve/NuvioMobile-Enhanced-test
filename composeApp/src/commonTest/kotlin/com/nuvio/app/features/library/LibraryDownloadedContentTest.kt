@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.assertSame
 
 class LibraryDownloadedContentTest {
     @Test
@@ -160,6 +161,91 @@ class LibraryDownloadedContentTest {
         assertTrue(projection.activeEntries.isEmpty())
         assertEquals(listOf("movie"), projection.completedSections.single().items.map { it.id })
     }
+
+    @Test
+    fun progressOnlyUpdatesReuseDownloadedSectionsAndCompletedProjection() {
+        val cache = DownloadedLibraryProjectionCache()
+        val show = item("show", "series")
+        val savedSections = emptyList<LibrarySection>()
+        val savedItems = listOf(show)
+        val firstDownload = episode(
+            id = "episode-one",
+            show = "show",
+            season = 1,
+            number = 1,
+            status = DownloadStatus.Downloading,
+            bytes = 20,
+            total = 100,
+        )
+
+        val firstRevision = cache.updateDownloads(listOf(firstDownload))
+        val firstSections = cache.sectionsFor(savedSections, savedItems, firstRevision) { null }
+        val firstProjection = cache.project(firstSections)
+        assertEquals(0.2f, firstProjection.activeEntries.single().activeCard.progressFraction)
+
+        val progressUpdate = firstDownload.copy(downloadedBytes = 65, updatedAtEpochMs = 3L)
+        val nextRevision = cache.updateDownloads(listOf(progressUpdate))
+        assertEquals(firstRevision, nextRevision)
+
+        val nextSections = cache.sectionsFor(savedSections, savedItems, nextRevision) { null }
+        assertSame(firstSections, nextSections)
+        val nextProjection = cache.project(nextSections)
+        assertSame(firstProjection.completedSections, nextProjection.completedSections)
+        assertEquals(0.65f, nextProjection.activeEntries.single().activeCard.progressFraction)
+    }
+
+    @Test
+    fun completionChangesActiveMembershipWithoutRebuildingTitleSections() {
+        val cache = DownloadedLibraryProjectionCache()
+        val show = item("show", "series")
+        val savedSections = emptyList<LibrarySection>()
+        val savedItems = listOf(show)
+        val activeDownload = episode(
+            id = "episode-one",
+            show = "show",
+            season = 1,
+            number = 1,
+            status = DownloadStatus.Downloading,
+            bytes = 95,
+            total = 100,
+        )
+
+        val revision = cache.updateDownloads(listOf(activeDownload))
+        val sections = cache.sectionsFor(savedSections, savedItems, revision) { null }
+        assertEquals(listOf("show"), cache.project(sections).activeEntries.map { it.libraryItem.id })
+
+        val completedDownload = activeDownload.copy(
+            status = DownloadStatus.Completed,
+            downloadedBytes = 100,
+            updatedAtEpochMs = 4L,
+        )
+        val completedRevision = cache.updateDownloads(listOf(completedDownload))
+        assertEquals(revision, completedRevision)
+        val completedSections = cache.sectionsFor(savedSections, savedItems, completedRevision) { null }
+        assertSame(sections, completedSections)
+
+        val projection = cache.project(completedSections)
+        assertTrue(projection.activeEntries.isEmpty())
+        assertEquals(listOf("show"), projection.completedSections.flatMap { it.items }.map { it.id })
+    }
+
+    @Test
+    fun downloadedTitleMetadataChangesInvalidateTheSectionProjection() {
+        val cache = DownloadedLibraryProjectionCache()
+        val savedSections = emptyList<LibrarySection>()
+        val savedItems = emptyList<LibraryItem>()
+        val original = movieDownload("movie-one", "movie", DownloadStatus.Completed)
+        val firstRevision = cache.updateDownloads(listOf(original))
+        val first = cache.sectionsFor(savedSections, savedItems, firstRevision) { null }
+
+        val renamed = original.copy(title = "Updated movie title")
+        val nextRevision = cache.updateDownloads(listOf(renamed))
+        assertTrue(nextRevision > firstRevision)
+        val next = cache.sectionsFor(savedSections, savedItems, nextRevision) { null }
+        assertFalse(first === next)
+        assertEquals("Updated movie title", next.single().items.single().name)
+    }
+
 
     private fun item(id: String, type: String = "movie") =
         LibraryItem(id = id, type = type, name = id, savedAtEpochMs = 1L)

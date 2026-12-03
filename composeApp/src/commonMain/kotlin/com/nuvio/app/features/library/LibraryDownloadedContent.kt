@@ -263,43 +263,59 @@ internal fun buildDownloadedSections(
     savedItems: List<LibraryItem>,
     downloadItems: List<DownloadItem>,
     offlineMetadataFor: (showId: String) -> StoredOfflineMeta?,
+): List<LibrarySection> = buildDownloadedSectionsFromGroups(
+    savedSections = savedSections,
+    savedItems = savedItems,
+    downloadsByContentKey = downloadItems.groupBy(::downloadedLibraryContentKey),
+    offlineMetadataFor = offlineMetadataFor,
+)
+
+private fun buildDownloadedSectionsFromGroups(
+    savedSections: List<LibrarySection>,
+    savedItems: List<LibraryItem>,
+    downloadsByContentKey: Map<String, List<DownloadItem>>,
+    offlineMetadataFor: (showId: String) -> StoredOfflineMeta?,
 ): List<LibrarySection> {
-    if (downloadItems.isEmpty()) return emptyList()
-
+    if (downloadsByContentKey.isEmpty()) return emptyList()
     val savedItemsByKey = savedItems.associateBy(::downloadedLibraryContentKey)
-    val downloadedTitles = downloadItems
-        .groupBy(::downloadedLibraryContentKey)
-        .map { (contentKey, downloads) ->
-            val first = downloads.first()
-            val contentId = first.contentId
-            val contentType = first.parentMetaType.ifBlank { if (first.isEpisode) "series" else "movie" }
-            val offlineMeta = offlineMetadataFor(contentId)?.takeIf { metadata ->
-                normalizedDownloadedMediaType(metadata.type) == normalizedDownloadedMediaType(contentType)
-            }
-            savedItemsByKey[contentKey]?.withReleaseInfoFallback(offlineMeta)
-                ?: downloads.toLibraryItem(contentId, contentType, offlineMeta)
+    val downloadedTitles = downloadsByContentKey.map { (contentKey, downloads) ->
+        val first = downloads.maxWith(
+            compareBy<DownloadItem> { it.createdAtEpochMs }.thenBy { it.id },
+        )
+        val contentId = first.contentId
+        val contentType = first.parentMetaType.ifBlank { if (first.isEpisode) "series" else "movie" }
+        val offlineMeta = offlineMetadataFor(contentId)?.takeIf { metadata ->
+            normalizedDownloadedMediaType(metadata.type) == normalizedDownloadedMediaType(contentType)
         }
-        .distinctBy(::downloadedLibraryContentKey)
+        savedItemsByKey[contentKey]?.withReleaseInfoFallback(offlineMeta)
+            ?: downloads.toLibraryItem(contentId, contentType, offlineMeta)
+    }.distinctBy(::downloadedLibraryContentKey)
+        // Progress changes must not reorder a title. Download creation time is stable.
+        .sortedWith(
+            compareByDescending<LibraryItem> { it.savedAtEpochMs }
+                .thenBy { it.type }
+                .thenBy { it.id },
+        )
     val downloadedByKey = downloadedTitles.associateBy(::downloadedLibraryContentKey)
-
     val placedKeys = mutableSetOf<String>()
     val sections = savedSections.mapNotNull { section ->
         val matching = section.items.mapNotNull { downloadedByKey[downloadedLibraryContentKey(it)] }
         placedKeys += matching.map(::downloadedLibraryContentKey)
         matching.takeIf { it.isNotEmpty() }?.let { section.copy(items = it) }
     }.toMutableList()
-
     downloadedTitles
         .filter { downloadedLibraryContentKey(it) !in placedKeys }
         .groupBy { it.type }
         .forEach { (type, items) ->
             val index = sections.indexOfFirst { it.type == type }
-            if (index >= 0) sections[index] = sections[index].copy(items = sections[index].items + items)
-            else sections += LibrarySection(type, type.toLibraryDisplayTitle(), items.sortedByDescending { it.savedAtEpochMs })
+            if (index >= 0) {
+                sections[index] = sections[index].copy(items = sections[index].items + items)
+            } else {
+                sections += LibrarySection(type, type.toLibraryDisplayTitle(), items)
+            }
         }
     return sections
 }
-
 private fun LibraryItem.withReleaseInfoFallback(offlineMeta: StoredOfflineMeta?): LibraryItem {
     val fallback = offlineMeta?.releaseInfo?.takeIf { it.isNotBlank() }
     return if (releaseInfo.isNullOrBlank() && fallback != null) copy(releaseInfo = fallback) else this
@@ -311,7 +327,7 @@ private fun List<DownloadItem>.toLibraryItem(
     contentType: String,
     offlineMeta: StoredOfflineMeta?,
 ): LibraryItem {
-    val first = first()
+    val first = maxWith(compareBy<DownloadItem> { it.createdAtEpochMs }.thenBy { it.id })
     val defaultType = if (first.isEpisode) "series" else "movie"
     return LibraryItem(
         id = contentId,
@@ -326,7 +342,7 @@ private fun List<DownloadItem>.toLibraryItem(
         genres = offlineMeta?.genres.orEmpty(),
         posterShape = PosterShape.Poster,
         imdbId = contentId.takeIf { it.startsWith("tt") },
-        savedAtEpochMs = maxOf { it.updatedAtEpochMs },
+        savedAtEpochMs = maxOf { it.createdAtEpochMs },
     )
 }
 
@@ -338,6 +354,200 @@ internal data class DownloadedLibraryEntry(
 internal data class DownloadedLibraryProjection(
     val activeEntries: List<DownloadedLibraryEntry>,
     val completedSections: List<LibrarySection>,
+)
+
+/**
+ * Incremental download index and Downloaded-tab projection cache.
+ *
+ * Byte-count, status and updatedAt changes refresh active cards, but do not invalidate the
+ * downloaded title sections. Group membership is updated by download ID so a progress tick
+ * replaces one record instead of regrouping every download.
+ */
+internal class DownloadedLibraryProjectionCache {
+    private val downloadsById = linkedMapOf<String, DownloadItem>()
+    private val contentKeyById = linkedMapOf<String, String>()
+    private val idsByContentKey = linkedMapOf<String, LinkedHashSet<String>>()
+    private val groupedDownloads = linkedMapOf<String, List<DownloadItem>>()
+    private val sectionInputsById = linkedMapOf<String, DownloadedLibrarySectionInput>()
+    private var previousItems: List<DownloadItem> = emptyList()
+    private var sectionRevision = 0L
+
+    private var cachedSavedSections: List<LibrarySection>? = null
+    private var cachedSavedItems: List<LibraryItem>? = null
+    private var cachedSectionsRevision = Long.MIN_VALUE
+    private var cachedSections: List<LibrarySection> = emptyList()
+
+    private var cachedProjectionSections: List<LibrarySection>? = null
+    private var cachedItems: List<LibraryItem> = emptyList()
+    private var cachedCompletedSourceSections: List<LibrarySection>? = null
+    private var cachedActiveKeys: Set<String>? = null
+    private var cachedCompletedSections: List<LibrarySection> = emptyList()
+
+    /** Returns a revision that changes only when title-section inputs change. */
+    fun updateDownloads(items: List<DownloadItem>): Long {
+        updateDownloadIndex(items)
+        return sectionRevision
+    }
+
+    fun downloadsForContentKey(contentKey: String): List<DownloadItem> =
+        groupedDownloads[contentKey].orEmpty()
+
+    fun sectionsFor(
+        savedSections: List<LibrarySection>,
+        savedItems: List<LibraryItem>,
+        revision: Long,
+        offlineMetadataFor: (showId: String) -> StoredOfflineMeta?,
+    ): List<LibrarySection> {
+        if (
+            cachedSavedSections !== savedSections ||
+            cachedSavedItems !== savedItems ||
+            cachedSectionsRevision != revision
+        ) {
+            cachedSections = buildDownloadedSectionsFromGroups(
+                savedSections = savedSections,
+                savedItems = savedItems,
+                downloadsByContentKey = groupedDownloads,
+                offlineMetadataFor = offlineMetadataFor,
+            )
+            cachedSavedSections = savedSections
+            cachedSavedItems = savedItems
+            cachedSectionsRevision = revision
+            cachedProjectionSections = null
+            cachedItems = emptyList()
+            cachedCompletedSourceSections = null
+            cachedActiveKeys = null
+            cachedCompletedSections = emptyList()
+        }
+        return cachedSections
+    }
+
+    /** Rebuilds only live progress cards; completed sections are reused until membership changes. */
+    fun project(sections: List<LibrarySection>): DownloadedLibraryProjection {
+        if (cachedProjectionSections !== sections) {
+            cachedItems = sections
+                .asSequence()
+                .flatMap { it.items.asSequence() }
+                .distinctBy(::downloadedLibraryContentKey)
+                .toList()
+            cachedProjectionSections = sections
+            cachedCompletedSourceSections = null
+            cachedActiveKeys = null
+        }
+        val activeEntries = cachedItems.mapNotNull { item ->
+            activeDownloadShelfItem(
+                item = item,
+                allDownloads = downloadsForContentKey(downloadedLibraryContentKey(item)),
+                downloadsAreForItem = true,
+            )?.let { card -> DownloadedLibraryEntry(libraryItem = item, activeCard = card) }
+        }
+        val activeKeys = activeEntries.mapTo(linkedSetOf()) { entry ->
+            downloadedLibraryContentKey(entry.libraryItem)
+        }
+        if (cachedCompletedSourceSections !== sections || cachedActiveKeys != activeKeys) {
+            cachedCompletedSections = sections.mapNotNull { section ->
+                section.copy(
+                    items = section.items.filterNot { item ->
+                        downloadedLibraryContentKey(item) in activeKeys
+                    },
+                ).takeIf { it.items.isNotEmpty() }
+            }
+            cachedCompletedSourceSections = sections
+            cachedActiveKeys = activeKeys
+        }
+        return DownloadedLibraryProjection(
+            activeEntries = activeEntries,
+            completedSections = cachedCompletedSections,
+        )
+    }
+
+    private fun updateDownloadIndex(items: List<DownloadItem>) {
+        if (items === previousItems) return
+        var sameOrder = previousItems.size == items.size
+        if (sameOrder) {
+            for (index in items.indices) {
+                val previous = previousItems[index]
+                val updated = items[index]
+                if (previous.id != updated.id) {
+                    sameOrder = false
+                    break
+                }
+                if (previous !== updated) replaceIndexedDownload(previous, updated)
+            }
+        }
+        if (!sameOrder) rebuildDownloadIndex(items)
+        previousItems = items
+    }
+
+    private fun rebuildDownloadIndex(items: List<DownloadItem>) {
+        downloadsById.clear()
+        contentKeyById.clear()
+        idsByContentKey.clear()
+        groupedDownloads.clear()
+        val nextSectionInputs = linkedMapOf<String, DownloadedLibrarySectionInput>()
+        items.forEach { item ->
+            val contentKey = downloadedLibraryContentKey(item)
+            downloadsById[item.id] = item
+            contentKeyById[item.id] = contentKey
+            idsByContentKey.getOrPut(contentKey) { linkedSetOf() }.add(item.id)
+            nextSectionInputs[item.id] = item.toDownloadedLibrarySectionInput()
+        }
+        if (nextSectionInputs != sectionInputsById) {
+            sectionInputsById.clear()
+            sectionInputsById.putAll(nextSectionInputs)
+            sectionRevision += 1L
+        }
+        idsByContentKey.keys.toList().forEach(::refreshGroup)
+    }
+
+    private fun replaceIndexedDownload(previous: DownloadItem, updated: DownloadItem) {
+        val previousKey = contentKeyById[previous.id]
+        val nextKey = downloadedLibraryContentKey(updated)
+        val nextSectionInput = updated.toDownloadedLibrarySectionInput()
+        if (sectionInputsById[updated.id] != nextSectionInput) {
+            sectionInputsById[updated.id] = nextSectionInput
+            sectionRevision += 1L
+        }
+        if (previousKey != null && previousKey != nextKey) {
+            idsByContentKey[previousKey]?.remove(previous.id)
+            refreshGroup(previousKey)
+        }
+        downloadsById[updated.id] = updated
+        contentKeyById[updated.id] = nextKey
+        idsByContentKey.getOrPut(nextKey) { linkedSetOf() }.add(updated.id)
+        refreshGroup(nextKey)
+    }
+
+    private fun refreshGroup(contentKey: String) {
+        val ids = idsByContentKey[contentKey]
+        if (ids.isNullOrEmpty()) {
+            idsByContentKey.remove(contentKey)
+            groupedDownloads.remove(contentKey)
+            return
+        }
+        groupedDownloads[contentKey] = ids.mapNotNull(downloadsById::get)
+    }
+}
+
+private data class DownloadedLibrarySectionInput(
+    val downloadId: String,
+    val contentKey: String,
+    val isEpisode: Boolean,
+    val title: String,
+    val poster: String?,
+    val background: String?,
+    val logo: String?,
+    val createdAtEpochMs: Long,
+)
+
+private fun DownloadItem.toDownloadedLibrarySectionInput() = DownloadedLibrarySectionInput(
+    downloadId = id,
+    contentKey = downloadedLibraryContentKey(this),
+    isEpisode = isEpisode,
+    title = title,
+    poster = poster,
+    background = background,
+    logo = logo,
+    createdAtEpochMs = createdAtEpochMs,
 )
 
 internal fun libraryItemsForMetadataHydration(
@@ -388,9 +598,10 @@ internal fun failedSeriesDownloadIds(
 internal fun activeDownloadShelfItem(
     item: LibraryItem,
     allDownloads: List<DownloadItem>,
+    downloadsAreForItem: Boolean = false,
 ): ActiveDownloadCard? {
     if (!item.isSeries) {
-        val movie = allDownloads.firstOrNull { !it.isEpisode && item.matchesDownloadedRecord(it) }
+        val movie = allDownloads.firstOrNull { !it.isEpisode && (downloadsAreForItem || item.matchesDownloadedRecord(it)) }
         if (movie == null || movie.status == DownloadStatus.Completed) return null
         return ActiveDownloadCard(
             title = item.name.ifBlank { movie.title },
@@ -409,7 +620,7 @@ internal fun activeDownloadShelfItem(
     // The Library screen and projection pass the pre-indexed group for this content key.
     // Keep the defensive filter so other direct callers may still pass a wider collection safely.
     val episodes = allDownloads
-        .filter { it.isEpisode && item.matchesDownloadedRecord(it) }
+        .filter { it.isEpisode && (downloadsAreForItem || item.matchesDownloadedRecord(it)) }
         .sortedForSeriesDownloads()
     val counts = episodes.statusCounts()
     if (!counts.hasActive && counts.paused == 0 && counts.failed == 0) return null
