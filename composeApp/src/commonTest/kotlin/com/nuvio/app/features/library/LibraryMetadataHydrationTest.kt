@@ -19,7 +19,7 @@ class LibraryMetadataHydrationTest {
             "movies" to setOf(
                 librarySectionItemKey("movies", movieItems[1]),
                 librarySectionItemKey("movies", movieItems[4]),
-                // Outside the first 18 preview items; it must not be hydrated.
+                // Outside the first 18 rendered preview items; it must not be hydrated.
                 librarySectionItemKey("movies", movieItems[23]),
             ),
             "series" to setOf(librarySectionItemKey("series", item("show-1", "series"))),

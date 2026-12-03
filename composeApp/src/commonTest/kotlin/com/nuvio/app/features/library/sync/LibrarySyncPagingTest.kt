@@ -6,6 +6,40 @@ import kotlin.test.assertEquals
 
 class LibrarySyncPagingTest {
 
+
+    @Test
+    fun `delta paging stops cleanly when unsupported event blocks cursor progress`() = runBlocking {
+        val requestedCursors = mutableListOf<Long>()
+        val cursor = consumeCursorPages(
+            initialCursor = 10L,
+            pageSize = libraryDeltaPageSize,
+            fetchPage = { currentCursor, _ ->
+                requestedCursors += currentCursor
+                listOf(11L)
+            },
+            applyPage = { _, _ -> null },
+        )
+
+        assertEquals(10L, cursor)
+        assertEquals(listOf(10L), requestedCursors)
+    }
+
+    @Test
+    fun `delta paging keeps valid progress before stopping at unsupported event`() = runBlocking {
+        val requestedCursors = mutableListOf<Long>()
+        val cursor = consumeCursorPages(
+            initialCursor = 10L,
+            pageSize = libraryDeltaPageSize,
+            fetchPage = { currentCursor, _ ->
+                requestedCursors += currentCursor
+                if (currentCursor == 10L) (11L..510L).toList() else listOf(511L)
+            },
+            applyPage = { page, _ -> if (page.first() == 511L) null else page.last() },
+        )
+
+        assertEquals(510L, cursor)
+        assertEquals(listOf(10L, 510L), requestedCursors)
+    }
     @Test
     fun `snapshot paging collects more than two full pages`() = runBlocking {
         val source = (1..1_201).toList()

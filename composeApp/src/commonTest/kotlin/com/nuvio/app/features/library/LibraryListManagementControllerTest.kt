@@ -65,6 +65,21 @@ class LibraryListManagementControllerTest {
         assertEquals(LibraryListDialogMode.EDIT, controller.state.value?.mode)
     }
 
+
+    @Test
+    fun unsupportedPrivacyDraftIsNormalizedBeforeSubmission() = runTest {
+        val context = LibraryManagementContext(1, LibrarySourceMode.MDBLIST, 1)
+        val manager = TestListManager(privacyOptions = listOf(LibraryListPrivacy.PRIVATE))
+        val controller = LibraryListManagementController({ context }, { manager })
+
+        controller.create()
+        controller.setName("Movies")
+        controller.setPrivacy(LibraryListPrivacy.PUBLIC)
+        controller.submit()
+
+        assertEquals(listOf("create:Movies:PRIVATE"), manager.calls)
+    }
+
     @Test
     fun failedSaveKeepsDraftAndCanBeRetried() = runTest {
         val context = LibraryManagementContext(1, LibrarySourceMode.MDBLIST, 1)

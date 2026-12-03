@@ -9,6 +9,48 @@ import kotlin.test.assertTrue
 
 class LibrarySyncReconcilerTest {
 
+
+    @Test
+    fun `unknown delta operation stops cursor before unsupported event`() {
+        val existing = libraryItem(id = "existing", savedAtEpochMs = 1L)
+        val added = libraryItem(id = "added", savedAtEpochMs = 2L)
+        val unsupported = libraryItem(id = "unsupported", savedAtEpochMs = 3L)
+
+        val result = reconcileLibraryDelta(
+            events = listOf(
+                LibraryDeltaEvent(eventId = 6L, operation = "upsert", item = added),
+                LibraryDeltaEvent(eventId = 7L, operation = "future-operation", item = unsupported),
+                LibraryDeltaEvent(eventId = 8L, operation = "delete", item = existing),
+            ),
+            currentItemsByKey = mapOf(libraryItemKey(existing.id, existing.type) to existing),
+            pendingUpsertKeysByKey = emptyMap(),
+            pendingDeleteKeysByKey = emptyMap(),
+            currentCursorEventId = 5L,
+        )
+
+        assertEquals(6L, result.cursorEventId)
+        assertTrue(result.hasUnsupportedOperation)
+        assertEquals(setOf("existing", "added"), result.itemsByKey.values.map { it.id }.toSet())
+    }
+
+    @Test
+    fun `unsupported first delta event does not advance cursor`() {
+        val unsupported = libraryItem(id = "unsupported", savedAtEpochMs = 3L)
+
+        val result = reconcileLibraryDelta(
+            events = listOf(
+                LibraryDeltaEvent(eventId = 7L, operation = "unknown", item = unsupported),
+            ),
+            currentItemsByKey = emptyMap(),
+            pendingUpsertKeysByKey = emptyMap(),
+            pendingDeleteKeysByKey = emptyMap(),
+            currentCursorEventId = 5L,
+        )
+
+        assertEquals(5L, result.cursorEventId)
+        assertTrue(result.hasUnsupportedOperation)
+        assertTrue(result.itemsByKey.isEmpty())
+    }
     @Test
     fun `empty snapshot removes cached items without queuing an upload`() {
         val localItem = libraryItem(id = "local", savedAtEpochMs = 1L)
