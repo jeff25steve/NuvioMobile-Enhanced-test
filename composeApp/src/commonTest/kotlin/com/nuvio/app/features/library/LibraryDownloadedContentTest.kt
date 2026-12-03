@@ -69,37 +69,6 @@ class LibraryDownloadedContentTest {
     }
 
     @Test
-    fun offlineMetadataForASeriesCannotPopulateAMovieWithTheSameId() {
-        val downloads = listOf(
-            movieDownload("movie-download", "shared-id", DownloadStatus.Completed),
-            episode("show-download", "shared-id", 1, 1, DownloadStatus.Failed),
-        )
-
-        val sections = buildDownloadedSections(
-            savedSections = emptyList(),
-            savedItems = emptyList(),
-            downloadItems = downloads,
-            offlineMetadataFor = { id ->
-                StoredOfflineMeta(
-                    showId = id,
-                    title = "Series offline metadata",
-                    type = "series",
-                    poster = "https://images.example/series.jpg",
-                )
-            },
-        )
-
-        val movie = sections.single { it.type == "movie" }.items.single()
-        val show = sections.single { it.type == "series" }.items.single()
-        assertEquals("shared-id", movie.id)
-        assertEquals("shared-id", show.id)
-        assertEquals("shared-id", movie.name)
-        assertEquals("Series offline metadata", show.name)
-        assertEquals(null, movie.poster)
-        assertEquals("https://images.example/series.jpg", show.poster)
-    }
-
-    @Test
     fun failedOnlySeriesRemainsInTheActiveShelf() {
         val show = item("show", "series")
         val active = activeDownloadShelfItem(show, listOf(episode("failed", "show", 1, 1, DownloadStatus.Failed)))

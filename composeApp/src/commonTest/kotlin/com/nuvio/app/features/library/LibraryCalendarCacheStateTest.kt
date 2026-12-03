@@ -13,10 +13,16 @@ class LibraryCalendarCacheStateTest {
         val same = libraryReleaseCalendarCacheKey(7, listOf("2027-01", "2026-12"), listOf(item))
         val changedItem = libraryReleaseCalendarCacheKey(7, listOf("2026-12", "2027-01"), listOf(item.copy(releaseInfo = "2027-01-03")))
         val changedMonth = libraryReleaseCalendarCacheKey(7, listOf("2027-02"), listOf(item))
+        val renamedItem = libraryReleaseCalendarCacheKey(7, listOf("2026-12", "2027-01"), listOf(item.copy(name = "Renamed show")))
+        val changedPoster = libraryReleaseCalendarCacheKey(7, listOf("2026-12", "2027-01"), listOf(item.copy(poster = "poster-v2")))
+        val changedBanner = libraryReleaseCalendarCacheKey(7, listOf("2026-12", "2027-01"), listOf(item.copy(banner = "banner-v2")))
 
         assertTrue(first == same)
         assertFalse(first == changedItem)
         assertFalse(first == changedMonth)
+        assertFalse(first == renamedItem)
+        assertFalse(first == changedPoster)
+        assertFalse(first == changedBanner)
     }
 
     @Test

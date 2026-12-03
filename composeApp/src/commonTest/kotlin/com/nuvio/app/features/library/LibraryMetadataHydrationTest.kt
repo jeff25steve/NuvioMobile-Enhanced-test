@@ -56,6 +56,22 @@ class LibraryMetadataHydrationTest {
     }
 
     @Test
+    fun failedMetadataRequestsCanBeRetriedAfterTheirItemsLeaveAndReenterTheViewport() {
+        val requestedKeys = mutableSetOf(
+            movieA.libraryReleaseInfoKey(),
+            movieB.libraryReleaseInfoKey(),
+        )
+
+        retainVisibleMetadataRequestKeys(requestedKeys, listOf(movieB))
+
+        assertEquals(setOf(movieB.libraryReleaseInfoKey()), requestedKeys)
+
+        retainVisibleMetadataRequestKeys(requestedKeys, emptyList())
+
+        assertEquals(emptySet(), requestedKeys)
+    }
+
+    @Test
     fun listHydrationIncludesOnlyVisibleRows() {
         val entries = listOf(movieA, movieB, movieC).map { item ->
             LibraryVerticalEntry(item, LibrarySection("movies", "Movies", listOf(item)))

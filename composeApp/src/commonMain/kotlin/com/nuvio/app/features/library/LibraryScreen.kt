@@ -822,6 +822,7 @@ fun LibraryScreen(
         verticalProjection,
         verticalProjectionEntryIndexes,
         libraryGridColumns,
+        networkStatusUiState.condition,
     ) {
         if (!sourceMode.showsLibrarySections) return@LaunchedEffect
         val requestedKeys = mutableSetOf<String>()
@@ -838,6 +839,7 @@ fun LibraryScreen(
                 projection = verticalProjection,
                 projectionEntryIndexes = verticalProjectionEntryIndexes,
             )
+            retainVisibleMetadataRequestKeys(requestedKeys, candidates)
             val missingItems = candidates.filter { item ->
                 val key = item.libraryReleaseInfoKey()
                 item.releaseInfo.isNullOrBlank() && key !in hydratedReleaseInfo && requestedKeys.add(key)

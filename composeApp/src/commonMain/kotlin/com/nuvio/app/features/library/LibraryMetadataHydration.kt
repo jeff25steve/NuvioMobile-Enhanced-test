@@ -45,3 +45,13 @@ internal fun libraryProjectionEntryIndexByLazyKey(
         put("library-list:${libraryDisplayItemKey(entry.item)}", index)
     }
 }
+
+
+/** Forget unsuccessful lookups once their items leave the viewport so they can be retried on re-entry. */
+internal fun retainVisibleMetadataRequestKeys(
+    requestedKeys: MutableSet<String>,
+    visibleItems: List<LibraryItem>,
+) {
+    val visibleKeys = visibleItems.mapTo(mutableSetOf(), LibraryItem::libraryReleaseInfoKey)
+    requestedKeys.retainAll(visibleKeys)
+}

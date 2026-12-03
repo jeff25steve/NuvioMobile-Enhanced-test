@@ -278,6 +278,10 @@ internal fun libraryReleaseCalendarCacheKey(
             append(item.type.trim().lowercase())
             append(item.id.trim())
             append(item.releaseInfo.orEmpty())
+            // Cached events retain these fields for titles, artwork and click-through item state.
+            append(item.name)
+            append(item.banner.orEmpty())
+            append(item.poster.orEmpty())
         }
     return "$profileId:${sortedMonths.joinToString(",")}:${items.size}:${hash.toString(16)}"
 }
