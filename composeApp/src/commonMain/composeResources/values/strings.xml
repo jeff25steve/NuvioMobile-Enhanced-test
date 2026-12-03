@@ -2458,6 +2458,8 @@
     <string name="cloud_library_play_provider_not_connected">%1$s is not connected.</string>
     <string name="cloud_library_playable_file_count">%1$d playable files</string>
     <string name="cloud_library_provider_all">All</string>
+    <string name="cloud_library_results_singular">%1$d result</string>
+    <string name="cloud_library_results_plural">%1$d results</string>
     <string name="cloud_library_refresh">Refresh cloud library</string>
     <string name="cloud_library_search_label">Search cloud library</string>
     <string name="cloud_library_select_provider">Select provider</string>

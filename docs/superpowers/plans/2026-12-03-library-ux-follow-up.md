@@ -114,6 +114,28 @@
 
 **Expected result:** A failed episode remains recoverable from the series card even while other episodes continue downloading.
 
+
+### Task 6: Make Cloud browsing easier to scan and act on
+
+**Files:**
+- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryScreen.kt`
+- Modify: `composeApp/src/commonMain/composeResources/values/strings.xml`
+- Modify: `composeApp/src/commonMain/composeResources/values-fr/strings.xml`
+- Test: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/library/LibraryCloudContentTest.kt`
+
+**Interface:** Add `CloudLibraryResultsHeader(resultCount: Int)`; retain the existing Cloud projection and callbacks.
+
+- [x] Add UI coverage for singular/plural result counts, provider/type identity, prominent card playback, and file-row selection.
+- [x] Separate provider/type identity from file-summary and status lines in Cloud cards.
+- [x] Make the primary card Play action a distinct 48 dp target while retaining whole-card activation.
+- [x] Give playable file rows an 80 dp minimum row height, a contained file icon and a visible trailing Play affordance.
+- [x] Show the filtered match count above non-empty results.
+- [x] Localise new result-count copy in English and French.
+- [x] Keep production and Studio preview on the same shared Cloud row components.
+
+**Expected result:** People can identify where each item came from, what kind of item it is, how many files are playable, and which area starts playback without reading a dense, truncated metadata line.
+
+
 ## Verification and handoff
 
 - Static source/diff review only during this task.
@@ -145,3 +167,8 @@ Task 5 is implemented in two commits after its regression coverage:
 - Regression tests cover mixed-status card actions, failed-episode projection and precise retry-ID selection.
 
 These tests are committed but **not executed**. The build, host-test and device verification authorization gate remains in force.
+
+
+## Implementation notes — Cloud browsing hierarchy
+
+Task 6 updates shared production/Studio Cloud components. Result counts appear above non-empty filtered results; cards separate provider/type from playable-file and status information; the primary play affordance is larger and distinct; file-choice rows have a clearer icon/name/size/action hierarchy and larger tap area. English and French result-count labels are included. UI regression cases are committed but remain unexecuted under the owner’s verification gate.

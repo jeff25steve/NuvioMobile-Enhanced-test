@@ -1786,6 +1786,12 @@ private fun LazyListScope.cloudLibraryContent(
                     }
                 }
 
+                if (filteredItems.isNotEmpty()) {
+                    item(key = "cloud-library-results-count") {
+                        CloudLibraryResultsHeader(resultCount = filteredItems.size)
+                    }
+                }
+
                 if (uiState.isRefreshing && filteredItems.isEmpty()) {
                     cloudLibrarySkeletonItems()
                 } else if (filteredItems.isEmpty() && failedProviderStates.isEmpty()) {
@@ -1840,6 +1846,35 @@ private fun LazyListScope.cloudLibraryContent(
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun CloudLibraryResultsHeader(
+    resultCount: Int,
+    modifier: Modifier = Modifier,
+) {
+    if (resultCount <= 0) return
+
+    val resultLabel = stringResource(
+        if (resultCount == 1) Res.string.cloud_library_results_singular
+        else Res.string.cloud_library_results_plural,
+        resultCount,
+    )
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 10.dp)
+            .testTag("cloud-library-result-count"),
+        horizontalArrangement = Arrangement.Start,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = resultLabel,
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
@@ -2329,7 +2364,7 @@ internal fun CloudLibraryRow(
     val tokens = MaterialTheme.nuvio
     val glassShape = liquidGlassShape(
         surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-        defaultShape = MaterialTheme.shapes.medium,
+        defaultShape = RoundedCornerShape(20.dp),
         preview = previewGlass,
     )
     val renderGlass = glassEnabled && isLiquidGlassSurfaceEffectivelyEnabled(
@@ -2337,10 +2372,15 @@ internal fun CloudLibraryRow(
         preview = previewGlass,
         platformSupported = if (previewGlass) isLiquidGlassAvailable() else isLiquidGlassSupported(),
     )
+    val openItem = {
+        onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
+        onClick()
+    }
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
+            .padding(horizontal = 16.dp, vertical = 6.dp)
             .then(
                 if (renderGlass) {
                     Modifier.liquidGlassForSurface(
@@ -2354,79 +2394,123 @@ internal fun CloudLibraryRow(
                         withShadow = true,
                         preview = previewGlass,
                     )
-                } else Modifier,
+                } else {
+                    Modifier
+                },
             )
             .then(
                 if (selectedPreviewSurface == LiquidGlassSurface.LIBRARY_CLOUD_CARDS) {
                     Modifier.border(2.dp, colorScheme.primary, glassShape)
-                } else Modifier,
+                } else {
+                    Modifier
+                },
             )
-            .clickable(enabled = playableCount > 0) {
-                onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
-                onClick()
-            },
+            .clickable(
+                enabled = playableCount > 0,
+                role = Role.Button,
+                onClick = openItem,
+            ),
         shape = glassShape,
         color = if (renderGlass) Color.Transparent else colorScheme.surfaceContainerLow,
+        contentColor = if (renderGlass) tokens.colors.textPrimary else colorScheme.onSurface,
+        border = if (renderGlass) null else BorderStroke(
+            1.dp,
+            colorScheme.outlineVariant.copy(alpha = 0.38f),
+        ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(
                     modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
                     Text(
                         text = item.name,
-                        style = MaterialTheme.typography.titleSmall,
+                        style = MaterialTheme.typography.titleMedium,
                         color = if (renderGlass) tokens.colors.textPrimary else colorScheme.onSurface,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
                         text = cloudLibrarySubtitle(item),
                         style = MaterialTheme.typography.bodySmall,
                         color = if (renderGlass) tokens.colors.textSecondary else colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        text = cloudLibraryStatusLine(item),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (renderGlass) tokens.colors.textMuted else colorScheme.onSurfaceVariant,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (playableCount > 0) {
-                    IconButton(onClick = {
-                        onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
-                        onClick()
-                    }) {
+                    IconButton(
+                        onClick = openItem,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .background(colorScheme.primaryContainer, CircleShape),
+                    ) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
                             contentDescription = stringResource(Res.string.action_play),
+                            modifier = Modifier.size(24.dp),
+                            tint = colorScheme.onPrimaryContainer,
                         )
                     }
                 }
             }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                CloudLibraryMetadataPill(label = item.providerName)
+                CloudLibraryMetadataPill(label = cloudLibraryTypeLabel(item.type))
+            }
+
+            Text(
+                text = cloudLibraryStatusLine(item),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (renderGlass) tokens.colors.textMuted else colorScheme.onSurfaceVariant,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+
             item.progressFraction?.takeIf { it in 0f..0.999f }?.let { progress ->
                 LinearProgressIndicator(
                     progress = { progress },
                     modifier = Modifier.fillMaxWidth(),
-                    color = MaterialTheme.colorScheme.primary,
-                    trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                    color = colorScheme.primary,
+                    trackColor = colorScheme.surfaceVariant,
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun CloudLibraryMetadataPill(label: String) {
+    Surface(
+        shape = CircleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            style = MaterialTheme.typography.labelMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
     }
 }
 
@@ -2508,9 +2592,16 @@ internal fun CloudLibraryFilePicker(
                     )
                     Text(
                         text = stringResource(Res.string.cloud_library_file_picker_title),
-                        style = MaterialTheme.typography.bodySmall,
+                        style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        CloudLibraryMetadataPill(label = item.providerName)
+                        CloudLibraryMetadataPill(label = cloudLibraryTypeLabel(item.type))
+                    }
                 }
             }
 
@@ -2558,7 +2649,7 @@ private fun CloudLibraryFileRow(
     val colorScheme = MaterialTheme.colorScheme
     val glassShape = liquidGlassShape(
         surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-        defaultShape = RoundedCornerShape(8.dp),
+        defaultShape = RoundedCornerShape(16.dp),
         preview = previewGlass,
     )
     val renderGlass = glassEnabled && isLiquidGlassSurfaceEffectivelyEnabled(
@@ -2569,6 +2660,7 @@ private fun CloudLibraryFileRow(
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .heightIn(min = 80.dp)
             .then(
                 if (renderGlass) {
                     Modifier.liquidGlassForSurface(
@@ -2582,59 +2674,84 @@ private fun CloudLibraryFileRow(
                         withShadow = true,
                         preview = previewGlass,
                     )
-                } else Modifier,
+                } else {
+                    Modifier
+                },
             )
-            .clickable {
-                onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
-                onClick()
-            },
+            .clickable(
+                role = Role.Button,
+                onClick = {
+                    onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
+                    onClick()
+                },
+            ),
         shape = glassShape,
-        color = if (renderGlass) Color.Transparent else colorScheme.surfaceContainerHigh.copy(alpha = 0.58f),
+        color = if (renderGlass) Color.Transparent else colorScheme.surfaceContainerLow,
+        border = if (renderGlass) null else BorderStroke(
+            1.dp,
+            colorScheme.outlineVariant.copy(alpha = 0.32f),
+        ),
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            Surface(
+                modifier = Modifier.size(48.dp),
+                shape = RoundedCornerShape(14.dp),
+                color = colorScheme.secondaryContainer,
+                contentColor = colorScheme.onSecondaryContainer,
             ) {
-                Icon(
-                    modifier = Modifier
-                        .padding(top = 2.dp)
-                        .size(18.dp),
-                    imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                )
-                Text(
-                    modifier = Modifier.weight(1f),
-                    text = file.name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.InsertDriveFile,
+                        contentDescription = null,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = file.sizeBytes?.let { size -> formatCloudBytes(size) }.orEmpty(),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
+                    text = file.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = if (renderGlass) tokens.colors.textPrimary else colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Icon(
-                    imageVector = Icons.Rounded.PlayArrow,
-                    contentDescription = stringResource(Res.string.cloud_library_play_file),
-                    tint = MaterialTheme.colorScheme.primary,
-                )
+                val fileDetail = file.sizeBytes?.let(::formatCloudBytes)
+                    ?: file.mimeType?.takeIf(String::isNotBlank)
+                if (!fileDetail.isNullOrBlank()) {
+                    Text(
+                        text = fileDetail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (renderGlass) tokens.colors.textSecondary else colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+
+            Surface(
+                modifier = Modifier.size(48.dp),
+                shape = CircleShape,
+                color = colorScheme.primaryContainer,
+                contentColor = colorScheme.onPrimaryContainer,
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Rounded.PlayArrow,
+                        contentDescription = stringResource(Res.string.cloud_library_play_file),
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
             }
         }
     }
@@ -2647,7 +2764,7 @@ private fun cloudLibrarySubtitle(item: CloudLibraryItem): String {
         1 -> item.playableFiles.first().name
         else -> stringResource(Res.string.cloud_library_playable_file_count, playableCount)
     }
-    return listOf(item.providerName, cloudLibraryTypeLabel(item.type), fileLine).joinToString(" • ")
+    return fileLine
 }
 
 @Composable

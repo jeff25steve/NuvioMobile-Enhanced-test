@@ -1,0 +1,130 @@
+package com.nuvio.app.features.library
+
+import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.features.cloud.CloudLibraryFile
+import com.nuvio.app.features.cloud.CloudLibraryItem
+import com.nuvio.app.features.cloud.CloudLibraryItemType
+import org.junit.Rule
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import kotlin.test.Test
+import kotlin.test.assertTrue
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34], application = Application::class)
+class LibraryCloudContentTest {
+    @get:Rule
+    val compose = createComposeRule()
+
+    @Test
+    fun resultHeaderShowsTheVisibleMatchCount() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.fillMaxWidth()) {
+                    CloudLibraryResultsHeader(resultCount = 2)
+                }
+            }
+        }
+
+        compose.onNodeWithText("2 results").assertExists()
+    }
+
+    @Test
+    fun resultHeaderUsesSingularCopyForOneMatch() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.fillMaxWidth()) {
+                    CloudLibraryResultsHeader(resultCount = 1)
+                }
+            }
+        }
+
+        compose.onNodeWithText("1 result").assertExists()
+    }
+
+    @Test
+    fun cloudCardShowsProviderTypeAndMakesPlaybackActionObvious() {
+        var played = false
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.fillMaxWidth()) {
+                    CloudLibraryRow(
+                        item = CloudLibraryItem(
+                            providerId = "torbox",
+                            providerName = "Torbox",
+                            id = "release-1",
+                            type = CloudLibraryItemType.Torrent,
+                            name = "Dune: Part Two",
+                            files = listOf(
+                                CloudLibraryFile(id = "movie-1", name = "Dune.Part.Two.mkv"),
+                                CloudLibraryFile(id = "sample-1", name = "sample.mkv"),
+                            ),
+                        ),
+                        onClick = { played = true },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Dune: Part Two").assertExists()
+        compose.onNodeWithText("Torbox").assertExists()
+        compose.onNodeWithText("2 playable files").assertExists()
+        compose.onNodeWithContentDescription("Play")
+            .assertHasClickAction()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        compose.runOnIdle { assertTrue(played) }
+    }
+
+    @Test
+    fun filePickerKeepsEachFileChoiceEasyToTap() {
+        var selectedFile: String? = null
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.fillMaxWidth()) {
+                    CloudLibraryFilePicker(
+                        item = CloudLibraryItem(
+                            providerId = "torbox",
+                            providerName = "Torbox",
+                            id = "release-2",
+                            type = CloudLibraryItemType.Torrent,
+                            name = "Severance",
+                            files = listOf(
+                                CloudLibraryFile(
+                                    id = "episode-1",
+                                    name = "Severance.S02E01.mkv",
+                                    sizeBytes = 1_500_000_000L,
+                                ),
+                            ),
+                        ),
+                        onBack = {},
+                        onFileSelected = { selectedFile = it.id },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Severance.S02E01.mkv").assertExists()
+        compose.onNodeWithContentDescription("Play file")
+            .assertHasClickAction()
+            .assertWidthIsAtLeast(48.dp)
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        compose.runOnIdle { kotlin.test.assertEquals("episode-1", selectedFile) }
+    }
+}

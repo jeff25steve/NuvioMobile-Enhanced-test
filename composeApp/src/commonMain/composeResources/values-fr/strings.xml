@@ -2041,6 +2041,8 @@
     <string name="cloud_library_play_provider_not_connected">%1$s n’est pas connecté.</string>
     <string name="cloud_library_playable_file_count">%1$d fichiers lisibles</string>
     <string name="cloud_library_provider_all">Tous</string>
+    <string name="cloud_library_results_singular">%1$d résultat</string>
+    <string name="cloud_library_results_plural">%1$d résultats</string>
     <string name="cloud_library_refresh">Actualiser la bibliothèque cloud</string>
     <string name="cloud_library_search_label">Rechercher dans la bibliothèque cloud</string>
     <string name="cloud_library_select_provider">Sélectionner un fournisseur</string>
