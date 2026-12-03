@@ -2,6 +2,8 @@ package com.nuvio.app.features.library
 
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -40,6 +42,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardActions
 import androidx.compose.ui.text.input.KeyboardOptions
@@ -99,6 +102,7 @@ internal fun libraryHasActiveSavedFilters(
         watchedFilter != LibraryWatchedFilter.ALL ||
         searchQuery.isNotBlank()
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun LibrarySavedControls(
     layoutMode: LibraryLayoutMode,
@@ -309,9 +313,13 @@ internal fun LibrarySavedControls(
                     leadingChips(true)
                 }
             } else {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = CompactFilterRowMaxWidth)
+                        .testTag("library_saved_primary_filter_flow"),
                     horizontalArrangement = Arrangement.spacedBy(FilterChipSpacing),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     leadingChips(false)
                 }
@@ -368,17 +376,28 @@ internal fun LibrarySavedControls(
                 !advancedFiltersExpanded &&
                 activeAdvancedFilterCount > 0
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = CompactFilterRowMaxWidth)
+                        .testTag("library_saved_active_facets_flow"),
                     horizontalArrangement = Arrangement.spacedBy(FilterChipSpacing),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     facetChips(false, true)
                 }
             }
 
             if (libraryLayoutUsesFacetedControls(layoutMode) && advancedFiltersExpanded) {
-                LibraryFilterRow {
-                    facetChips(true, false)
+                FlowRow(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .widthIn(max = CompactFilterRowMaxWidth)
+                        .testTag("library_saved_expanded_facets_flow"),
+                    horizontalArrangement = Arrangement.spacedBy(FilterChipSpacing),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    facetChips(false, false)
                 }
             }
         }

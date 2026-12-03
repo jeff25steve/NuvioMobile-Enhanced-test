@@ -232,7 +232,7 @@ Task 8 aligns the Cloud card's action semantics with its actual callback. A one-
 
 - Apple's [Search Fields guidance](https://developer.apple.com/design/human-interface-guidelines/search-fields) (updated 8 June 2026) describes a toolbar search button that expands into a field when activated, adapting between button and field according to available space.
 - Apple's [Layout guidance](https://developer.apple.com/design/human-interface-guidelines/layout) (updated 9 September 2026) recommends progressive disclosure when controls begin to crowd content and keeping related actions consistently grouped.
-- Plex users discussing the 2026 interface repeatedly criticised extra steps to reach their libraries and control-heavy layouts: [Plex navigation feedback](https://www.reddit.com/r/PleX/comments/1mqn4ko/hallelujah_the_return_of_the_left_side_navigation/), [complaints about more clicks and bloat](https://www.reddit.com/r/PleX/comments/1m8tq4b/new_plex_interface_is_annoying/), and [the broader redesign discussion](https://www.reddit.com/r/PleX/comments/1m8p6qm/plex_new_ui_feedback/). These posts are qualitative signals, not a representative survey.
+- Plex users discussing the 2026 interface repeatedly criticised extra steps to reach their libraries and control-heavy layouts: [Plex navigation feedback](https://www.reddit.com/r/PleX/comments/1vqwk5v/navigation_updates_coming_to_preview_users/), [complaints about more clicks and bloat](https://www.reddit.com/r/PleX/comments/1unp07h/new_plex_interface_is_annoying/), and [the broader redesign discussion](https://forums.plex.tv/t/feedback-on-the-new-ui-for-android-tv/941827). These posts are qualitative signals, not a representative survey.
 - Nuvio already has Grid, List and Shelves, saved-title search, visible active facets, and Clear filters. The concrete gap is that an unused search field permanently occupies a full row in the pinned Saved chrome.
 
 ### Product decision
@@ -248,3 +248,22 @@ Keep search one tap away in the existing Saved toolbar. Collapse the empty field
 - No resource strings, dependencies, repository behavior, search matching or filter semantics changed.
 
 **Verification:** source-only review. New and existing tests remain unexecuted; no Gradle task, build, CI, simulator, or device run was performed.
+
+
+## Follow-on — responsive Saved filter controls (3 December 2026)
+
+### Evidence and product interpretation
+
+- The Plex redesign feedback shows both sides of navigation density: users praised fast, persistent access to their own libraries, while others complained about long horizontal menus, hidden controls and extra directional actions. See the [August 2026 navigation thread](https://www.reddit.com/r/PleX/comments/1vqwk5v/navigation_updates_coming_to_preview_users/) and [September 2026 Roku feedback](https://forums.plex.tv/t/plex-experience-roku-feedback/942753). This is a TV/remote example, so the specific sidebar solution is not transferred to phones; the underlying lesson is to keep important choices discoverable.
+- Android's official [Flow layouts guidance](https://developer.android.com/develop/ui/compose/layouts/flow) specifically presents FlowRow as a responsive layout for chip/filter controls that moves items onto another row when the available width runs out.
+- In Nuvio, the Saved controls used horizontalScroll when three primary filters did not fit, and repeated the same pattern for active and expanded facets. That required a gesture to reach controls which are core to browsing.
+
+### Product decision and implementation
+
+- Keep the compact one-row treatment when all primary controls fit.
+- When width or font scaling prevents the full row from fitting, wrap primary filters to additional rows instead of placing them in a horizontally scrolling strip.
+- Wrap selected active facets and expanded More filters as well; don't let the user activate a hidden row and then discover its controls still need another horizontal gesture.
+- The collapsed Saved search row recovers enough pinned-header height to offset the additional row only when filters need to wrap. No filter order, labels, selection semantics, sort behavior or data projection changed.
+- Added host regression sources for a 280 dp viewport, verifying the primary controls, selected facets and expanded facets are rendered in a non-scrollable wrapping container.
+
+**Verification:** source-only self-review. Host/common test sources remain unexecuted; no Gradle task, build, CI, simulator, or device run was performed.

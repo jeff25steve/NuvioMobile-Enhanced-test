@@ -10,6 +10,7 @@ import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onNodeWithTag
@@ -72,6 +73,67 @@ class LibrarySavedContentTest {
     }
 
     @Test
+    fun primarySavedControlsWrapOnCompactViewportInsteadOfScrollingHorizontally() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(280.dp)) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.ADDED_DESC,
+                        verticalProjection = projection(),
+                        searchExpanded = false,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("library_saved_primary_filter_flow")
+            .assertExists()
+            .assert(!hasScrollAction())
+        compose.onNodeWithText("Watchlist").assertIsDisplayed()
+        compose.onNodeWithText("All types").assertIsDisplayed()
+        compose.onNodeWithText("Recently added").assertIsDisplayed()
+    }
+
+    @Test
+    fun selectedFacetsWrapOnCompactViewportInsteadOfHidingBeyondTheEdge() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(280.dp)) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.ADDED_DESC,
+                        verticalProjection = projection().copy(
+                            selectedGenre = "Drama",
+                            selectedYear = "2025",
+                        ),
+                        watchedFilter = LibraryWatchedFilter.WATCHED,
+                        searchExpanded = false,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onGenreSelected = {},
+                        onYearSelected = {},
+                        onWatchedFilterSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("library_saved_active_facets_flow")
+            .assertExists()
+            .assert(!hasScrollAction())
+        compose.onNodeWithText("Genre: Drama").assertIsDisplayed()
+        compose.onNodeWithText("Year: 2025").assertIsDisplayed()
+        compose.onNodeWithText("Watched: Watched").assertIsDisplayed()
+    }
+
+    @Test
     fun secondaryFiltersStayCollapsedUntilRequested() {
         val expanded = mutableStateOf(false)
         compose.setContent {
@@ -100,6 +162,9 @@ class LibrarySavedContentTest {
             .assert(SemanticsMatcher.expectValue(SemanticsProperties.StateDescription, "Additional filters are collapsed"))
             .performClick()
 
+        compose.onNodeWithTag("library_saved_expanded_facets_flow")
+            .assertExists()
+            .assert(!hasScrollAction())
         compose.onNodeWithText("Genre: All").assertExists()
         compose.onNodeWithText("Year: All").assertExists()
         compose.onNodeWithText("Watched: All").assertExists()
