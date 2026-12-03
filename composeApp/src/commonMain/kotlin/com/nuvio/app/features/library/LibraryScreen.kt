@@ -823,8 +823,8 @@ fun LibraryScreen(
         }
     }
 
-    LaunchedEffect(uiState.items, profileState) {
-        LibraryReleaseCalendarCache.warm(uiState.items)
+    ScreenActivityEffect(uiState.items, profileState) { screenActive ->
+        if (screenActive) LibraryReleaseCalendarCache.warm(uiState.items)
     }
 
     val horizontalSectionsForDisplay = remember(sortedSections, savedSearchQuery, sourceMode) {
@@ -836,7 +836,9 @@ fun LibraryScreen(
         hydratedReleaseInfo = emptyMap()
     }
 
+    val isLibraryScreenActive = LocalScreenActive.current
     LaunchedEffect(
+        isLibraryScreenActive,
         sourceMode,
         displaySettings.layoutMode,
         activeScrollState,
@@ -847,7 +849,7 @@ fun LibraryScreen(
         libraryGridColumns,
         networkStatusUiState.condition,
     ) {
-        if (!sourceMode.showsLibrarySections) return@LaunchedEffect
+        if (!isLibraryScreenActive || !sourceMode.showsLibrarySections) return@LaunchedEffect
         val requestedKeys = mutableSetOf<String>()
         snapshotFlow {
             val visibleSectionKeys = activeScrollState.layoutInfo.visibleItemsInfo
