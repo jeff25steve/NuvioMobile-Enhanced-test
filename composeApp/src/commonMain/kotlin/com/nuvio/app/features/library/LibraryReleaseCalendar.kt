@@ -1533,10 +1533,9 @@ internal object LibraryReleaseCalendarCache {
         if (items.isEmpty()) return
         lastItems = items
         ensureAddonWatcher()
-        warmJob?.takeIf { it.isActive }?.let { running ->
-            running.join()
-            return
-        }
+        // A refresh requested during an ordinary warm must run after that warm completes;
+        // returning here silently discarded the user's explicit refresh request.
+        warmJob?.takeIf { it.isActive }?.join()
         val now = WatchedClock.nowEpochMs()
         if (now - lastForcedRefreshAtEpochMs < LIBRARY_CALENDAR_FORCE_REFRESH_COOLDOWN_MS) return
         lastForcedRefreshAtEpochMs = now
