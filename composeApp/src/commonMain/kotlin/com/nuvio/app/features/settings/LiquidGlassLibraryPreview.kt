@@ -179,7 +179,7 @@ import com.nuvio.app.features.home.components.posterGridColumnCountForWidth
 import com.nuvio.app.features.library.ActiveDownloadCard
 import com.nuvio.app.features.library.ActiveDownloadPosterCard
 import com.nuvio.app.features.library.CloudLibrarySearchField
-import com.nuvio.app.features.library.CloudLibraryFilePicker
+import com.nuvio.app.features.library.cloudLibraryFilePickerContent
 import com.nuvio.app.features.library.CloudLibraryRow
 import com.nuvio.app.features.library.CloudLibraryToolbar
 import com.nuvio.app.features.library.LibraryCalendarGlassPreview
