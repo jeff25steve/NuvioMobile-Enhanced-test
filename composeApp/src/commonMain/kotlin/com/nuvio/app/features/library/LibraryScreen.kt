@@ -1677,6 +1677,14 @@ private fun LazyListScope.cloudLibraryContent(
                             onTypeSelected = onTypeSelected,
                             onRefresh = onRefresh,
                             modifier = Modifier.padding(horizontal = 16.dp),
+                            showClearFilters = hasActiveFilter,
+                            onClearFilters = {
+                                clearCloudLibraryFilters(
+                                    onProviderSelected = onProviderSelected,
+                                    onTypeSelected = onTypeSelected,
+                                    onSearchQueryChange = onSearchQueryChange,
+                                )
+                            },
                         )
                         AnimatedVisibility(
                             visible = searchVisible,
@@ -2043,6 +2051,8 @@ internal fun CloudLibraryToolbar(
     selectedPreviewSurface: LiquidGlassSurface? = null,
     onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
     previewProviderOptions: List<NuvioDropdownOption>? = null,
+    showClearFilters: Boolean = false,
+    onClearFilters: () -> Unit = {},
 ) {
     val providerOptions = previewProviderOptions ?: buildList {
         add(NuvioDropdownOption(key = "", label = stringResource(Res.string.cloud_library_provider_all)))
@@ -2189,6 +2199,16 @@ internal fun CloudLibraryToolbar(
                             MaterialTheme.colorScheme.onSurfaceVariant,
                         ),
                     )
+                }
+            }
+        }
+        if (showClearFilters) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                TextButton(onClick = onClearFilters) {
+                    Text(stringResource(Res.string.cloud_library_clear_filters))
                 }
             }
         }

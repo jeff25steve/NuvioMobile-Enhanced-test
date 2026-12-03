@@ -2712,5 +2712,6 @@
     <string name="downloads_action_pause">Mettre en pause</string>
     <string name="downloads_episodes_out_of_downloaded">Épisode %1$d sur %2$d téléchargé</string>
     <string name="cloud_library_connect_torbox_api_key">Connecter Torbox avec une clé API</string>
+    <string name="cloud_library_clear_filters">Effacer les filtres</string>
     <string name="library_source_downloaded">Téléchargements</string>
 </resources>

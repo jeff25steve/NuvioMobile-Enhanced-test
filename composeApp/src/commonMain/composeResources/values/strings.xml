@@ -2430,6 +2430,7 @@
     <string name="cloud_library_connect_message">Connect an account in Connected Services settings to browse playable files from your cloud library.</string>
     <string name="cloud_library_connect_title">No cloud account connected</string>
     <string name="cloud_library_connect_torbox_api_key">Connect Torbox with API key</string>
+    <string name="cloud_library_clear_filters">Clear filters</string>
     <string name="cloud_library_torbox_api_key_hint">Find your API key at torbox.app/settings</string>
     <string name="cloud_library_disabled_action">Open Connected Services</string>
     <string name="cloud_library_disabled_message">Turn on Cloud library in Connected Services settings to browse files from connected accounts.</string>
