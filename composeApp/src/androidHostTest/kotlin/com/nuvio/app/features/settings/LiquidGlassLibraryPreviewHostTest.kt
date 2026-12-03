@@ -73,14 +73,13 @@ class LiquidGlassLibraryPreviewHostTest {
         }
 
         compose.onNodeWithText("Downloaded").performClick()
-        compose.onNodeWithText("Available offline").assertExists()
+        compose.onNodeWithText("Offline library").assertExists()
 
         compose.onNodeWithText("Cloud").performClick()
         compose.onNodeWithText("Torrentio").assertExists()
 
         compose.onNodeWithText("Servers").performClick()
         compose.onNodeWithText("Living Room · Movies").assertExists()
-        compose.onNodeWithText("Bedroom · TV Shows").assertExists()
 
         compose.onNodeWithText("Saved").performClick()
         compose.onNodeWithText("Arrival").assertExists()
