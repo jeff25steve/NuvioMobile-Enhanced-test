@@ -136,6 +136,28 @@
 **Expected result:** People can identify where each item came from, what kind of item it is, how many files are playable, and which area starts playback without reading a dense, truncated metadata line.
 
 
+
+### Task 7: Add a genuinely local Saved-library search
+
+**Files:**
+- Modify: `LibraryDisplaySettings.kt`, `LibrarySavedContent.kt`, `LibraryScreen.kt`
+- Modify: `LibraryStudioSavedPreview.kt`, `LiquidGlassLibraryPreview.kt`
+- Modify: English and French common resources
+- Test: `LibrarySavedFiltersTest.kt`, `LibrarySavedContentTest.kt`, `LibraryStudioSavedPreviewTest.kt`
+
+**Interface:** Add `filterLibrarySectionsByQuery(sections, query)`; add optional `searchQuery: String = ""` to `buildLibraryVerticalProjection` and the Studio fixture projection; add query and change callback to `LibrarySavedControls`.
+
+- [x] Add test-first coverage for case-insensitive title matching, section preservation, blank-query identity, search combined with genre filtering, the active-filter reset condition and the Studio fixture projection.
+- [x] Add a full-width, standard-surface Search field to Saved controls with a leading Search icon, explicit Saved scope, IME Search action and a trailing clear action only while text is present; include the field in the timeout inset fallback used for scroll-anchor compensation.
+- [x] Filter horizontal poster shelves and vertical/list entries using the same trimmed, case-insensitive title match; intersect search with existing type, genre, year and watched filters.
+- [x] Keep search state scoped to Saved, preserve it while switching destinations, and leave Cloud search, global search, source data, sorting and release-calendar data untouched.
+- [x] Make Clear filters reset Saved query and existing Saved facets together; clearing the search field alone preserves the other facets.
+- [x] Replace a blank zero-result screen with a localized no-match state that includes the query and offers the appropriate reset action.
+- [x] Update the Liquid Glass Studio fixture state and shared production controls so the preview search is interactive and does not touch live account data.
+
+**Expected result:** People can quickly find a title in a large Saved list without leaving the Library; a query combines predictably with existing facets, and a no-match state explains what happened and how to recover.
+
+
 ## Verification and handoff
 
 - Static source/diff review only during this task.
@@ -172,3 +194,10 @@ These tests are committed but **not executed**. The build, host-test and device 
 ## Implementation notes — Cloud browsing hierarchy
 
 Task 6 updates shared production/Studio Cloud components. Result counts appear above non-empty filtered results; cards separate provider/type from playable-file and status information; the primary play affordance is larger and distinct; file-choice rows have a clearer icon/name/size/action hierarchy and larger tap area. English and French result-count labels are included. UI regression cases are committed but remain unexecuted under the owner’s verification gate.
+
+
+## Implementation notes — Saved title search
+
+Task 7 adds a query scoped to the Saved destination. Horizontal shelves filter by title while preserving their section structure; vertical poster grids and the dense list intersect title search with their existing type, genre, year and watched filters. The search field is part of the Saved controls, and the same production field is interactive in the isolated Liquid Glass Studio fixture. Query clearing leaves other filters intact; the Clear filters/no-results reset clears the full Saved filter state. The measured pinned chrome includes the new field, and the timeout fallback inset was increased to account for its height. English and French copy is included.
+
+Regression tests were added first for case-insensitive matching, blank queries, facet intersection, reset visibility and Studio fixture search. They remain unexecuted under the existing verification gate.

@@ -14,6 +14,7 @@ import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.SemanticsMatcher
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -181,9 +182,9 @@ class LibrarySavedContentTest {
 
     @Test
     fun savedFilterInsetAndScrollCompensationFollowDisclosureState() {
-        assertEquals(112.dp, librarySavedControlsInset(false, LibraryLayoutMode.VERTICAL))
-        assertEquals(160.dp, librarySavedControlsInset(true, LibraryLayoutMode.VERTICAL))
-        assertEquals(112.dp, librarySavedControlsInset(true, LibraryLayoutMode.HORIZONTAL))
+        assertEquals(172.dp, librarySavedControlsInset(false, LibraryLayoutMode.VERTICAL))
+        assertEquals(220.dp, librarySavedControlsInset(true, LibraryLayoutMode.VERTICAL))
+        assertEquals(172.dp, librarySavedControlsInset(true, LibraryLayoutMode.HORIZONTAL))
         assertEquals(52, librarySavedControlsScrollOffset(12, 40))
         assertEquals(12, librarySavedControlsScrollOffset(52, -40))
         assertEquals(0, librarySavedControlsScrollOffset(8, -40))
@@ -261,6 +262,34 @@ class LibrarySavedContentTest {
 
         compose.onNodeWithText("Clear").assertExists().performClick()
         compose.runOnIdle { assertTrue(cleared) }
+    }
+
+
+    @Test
+    fun savedSearchIsVisibleAndItsClearActionRemovesOnlyTheQuery() {
+        var query = "Dune"
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(360.dp)) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.entries.first(),
+                        verticalProjection = projection(),
+                        searchQuery = query,
+                        onSearchQueryChange = { query = it },
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Search saved library").assertExists()
+        compose.onNodeWithText("Dune").assertExists()
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        compose.runOnIdle { assertEquals("", query) }
     }
 
     private fun projection() = LibraryVerticalProjection(

@@ -67,6 +67,24 @@ class LibraryStudioSavedPreviewTest {
         assertEquals(listOf("studio-saved-dune"), unwatched.entries.map { it.item.id })
     }
 
+
+    @Test
+    fun savedPreviewSearchFiltersOnlyItsLocalFixtureProjection() {
+        val projection = buildLibraryStudioSavedProjection(
+            items = fixtureItems(),
+            selectedSectionKey = "watchlist",
+            selectedType = null,
+            sortOption = LibrarySortOption.TITLE_ASC,
+            selectedGenre = null,
+            selectedYear = null,
+            watchedFilter = LibraryWatchedFilter.ALL,
+            watchedIds = emptySet(),
+            searchQuery = "dUne",
+        )
+
+        assertEquals(listOf("studio-saved-dune"), projection.entries.map { it.item.id })
+    }
+
     private fun fixtureItems() = listOf(
         MetaPreview("studio-saved-arrival", "movie", "Arrival", releaseInfo = "2016", genres = listOf("Drama", "Science Fiction")),
         MetaPreview("studio-saved-dune", "movie", "Dune", releaseInfo = "2024", genres = listOf("Science Fiction", "Adventure")),

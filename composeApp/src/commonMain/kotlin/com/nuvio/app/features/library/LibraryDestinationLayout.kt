@@ -39,7 +39,7 @@ internal fun nextLibraryLayoutMode(layoutMode: LibraryLayoutMode): LibraryLayout
 internal fun librarySavedControlsInset(
     advancedFiltersExpanded: Boolean,
     layoutMode: LibraryLayoutMode,
-): Dp = if (advancedFiltersExpanded && libraryLayoutUsesFacetedControls(layoutMode)) 160.dp else 112.dp
+): Dp = if (advancedFiltersExpanded && libraryLayoutUsesFacetedControls(layoutMode)) 220.dp else 172.dp
 
 /** True only when the entire item bounds fit within the LazyRow's visible viewport. */
 internal fun librarySourceTabIsFullyVisible(

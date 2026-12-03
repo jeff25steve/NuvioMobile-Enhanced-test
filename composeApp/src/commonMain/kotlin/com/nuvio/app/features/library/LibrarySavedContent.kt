@@ -15,6 +15,14 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
@@ -27,6 +35,11 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardActions
+import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.i18n.localizedMediaTypeLabel
 import com.nuvio.app.core.poster.withCustomPosterUrl
@@ -50,6 +63,8 @@ import nuvio.composeapp.generated.resources.library_filter_sort
 import nuvio.composeapp.generated.resources.library_filter_type
 import nuvio.composeapp.generated.resources.library_filter_watched
 import nuvio.composeapp.generated.resources.library_filter_year
+import nuvio.composeapp.generated.resources.library_search_saved
+import nuvio.composeapp.generated.resources.library_search_saved_clear
 import nuvio.composeapp.generated.resources.library_type_all
 import nuvio.composeapp.generated.resources.library_watched_filter_all
 import nuvio.composeapp.generated.resources.library_watched_filter_unwatched
@@ -71,12 +86,14 @@ internal fun libraryHasActiveSavedFilters(
     selectedGenre: String?,
     selectedYear: String?,
     watchedFilter: LibraryWatchedFilter,
+    searchQuery: String = "",
 ): Boolean =
     !selectedSectionKey.isNullOrBlank() ||
         !selectedType.isNullOrBlank() ||
         !selectedGenre.isNullOrBlank() ||
         !selectedYear.isNullOrBlank() ||
-        watchedFilter != LibraryWatchedFilter.ALL
+        watchedFilter != LibraryWatchedFilter.ALL ||
+        searchQuery.isNotBlank()
 
 @Composable
 internal fun LibrarySavedControls(
@@ -84,6 +101,8 @@ internal fun LibrarySavedControls(
     sourceMode: LibrarySourceMode,
     sortOption: LibrarySortOption,
     verticalProjection: LibraryVerticalProjection,
+    searchQuery: String = "",
+    onSearchQueryChange: (String) -> Unit = {},
     watchedFilter: LibraryWatchedFilter = LibraryWatchedFilter.ALL,
     advancedFiltersExpanded: Boolean = false,
     onAdvancedFiltersExpandedChange: (Boolean) -> Unit = {},
@@ -270,6 +289,10 @@ internal fun LibrarySavedControls(
                 scaledChipSpacing * (primaryChipCount - 1) <= available
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            LibrarySavedSearchField(
+                query = searchQuery,
+                onQueryChange = onSearchQueryChange,
+            )
             if (primaryControlsFit) {
                 LibraryFilterRow(
                     modifier = Modifier.widthIn(max = CompactFilterRowMaxWidth),
@@ -352,6 +375,48 @@ internal fun LibrarySavedControls(
             }
         }
     }
+}
+
+@Composable
+internal fun LibrarySavedSearchField(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val focusManager = LocalFocusManager.current
+    val clearSearchLabel = stringResource(Res.string.library_search_saved_clear)
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQueryChange,
+        modifier = modifier.fillMaxWidth(),
+        singleLine = true,
+        shape = RoundedCornerShape(16.dp),
+        textStyle = MaterialTheme.typography.bodyLarge,
+        placeholder = { Text(stringResource(Res.string.library_search_saved)) },
+        leadingIcon = {
+            Icon(Icons.Rounded.Search, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(
+                    onClick = { onQueryChange("") },
+                    modifier = Modifier.semantics {
+                        contentDescription = clearSearchLabel
+                    },
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = null)
+                }
+            }
+        },
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            focusedBorderColor = MaterialTheme.colorScheme.outline,
+            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+        ),
+    )
 }
 
 private val CompactFilterRowMaxWidth = 960.dp

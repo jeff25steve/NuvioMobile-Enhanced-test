@@ -518,6 +518,7 @@ fun LibraryScreen(
     val torboxConnected = cloudSettings.apiKeyFor(DebridProviders.TORBOX_ID).isNotBlank()
     var libraryGenre by rememberSaveable { mutableStateOf<String?>(null) }
     var libraryYear by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedSearchQuery by rememberSaveable { mutableStateOf("") }
     var savedAdvancedFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     var savedControlsMeasuredHeightPx by remember { mutableStateOf(0) }
     var libraryWatchedFilterName by rememberSaveable { mutableStateOf(LibraryWatchedFilter.ALL.name) }
@@ -581,6 +582,7 @@ fun LibraryScreen(
     val verticalProjection = remember(
         displayedModeSections,
         uiState.sourceMode,
+        savedSearchQuery,
         libraryGenre,
         libraryYear,
         libraryWatchedFilter,
@@ -601,6 +603,7 @@ fun LibraryScreen(
                 selectedGenre = libraryGenre,
                 selectedYear = libraryYear,
                 watchedFilter = libraryWatchedFilter,
+                searchQuery = savedSearchQuery,
                 isWatched = { item ->
                     WatchingState.isPosterWatched(
                         watchedKeys = watchedUiState.watchedKeys,
@@ -776,16 +779,44 @@ fun LibraryScreen(
         LibraryReleaseCalendarCache.warm(uiState.items)
     }
 
+    val horizontalSectionsForDisplay = remember(sortedSections, savedSearchQuery, sourceMode) {
+        if (sourceMode == LibraryViewMode.Saved) filterLibrarySectionsByQuery(sortedSections, savedSearchQuery)
+        else sortedSections
+    }
+    val savedHasOtherActiveFilters =
+        libraryLayoutUsesFacetedControls(displaySettings.layoutMode) &&
+            libraryHasActiveSavedFilters(
+                selectedSectionKey = displaySettings.selectedSectionKey,
+                selectedType = displaySettings.selectedType,
+                selectedGenre = libraryGenre,
+                selectedYear = libraryYear,
+                watchedFilter = libraryWatchedFilter,
+            )
+    val savedHasNoMatchingResults = when {
+        sourceMode != LibraryViewMode.Saved || !uiState.isLoaded || uiState.sections.isEmpty() -> false
+        displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL ->
+            savedSearchQuery.isNotBlank() && horizontalSectionsForDisplay.isEmpty()
+        else -> (savedHasOtherActiveFilters || savedSearchQuery.isNotBlank()) && verticalProjection.entries.isEmpty()
+    }
+    val clearSavedFilters: () -> Unit = {
+        LibraryDisplaySettingsRepository.clearFilters()
+        libraryGenre = null
+        libraryYear = null
+        libraryWatchedFilterName = LibraryWatchedFilter.ALL.name
+        savedSearchQuery = ""
+    }
+    val clearSavedSearchOnly = savedSearchQuery.isNotBlank() && !savedHasOtherActiveFilters
+
     val disintegration = remember { LibraryDisintegrationHolder() }
     val librarySectionsDisplay = if (
         sourceMode.showsLibrarySections &&
         displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL &&
         (uiState.isLoaded || sourceMode == LibraryViewMode.Downloaded) &&
-        sortedSections.isNotEmpty()
+        horizontalSectionsForDisplay.isNotEmpty()
     ) {
         disintegration.sync(
             sourceMode = uiState.sourceMode,
-            sections = sortedSections,
+            sections = horizontalSectionsForDisplay,
             previewLimit = LIBRARY_SECTION_PREVIEW_LIMIT,
             request = disintegrationRequest,
         )
@@ -1213,6 +1244,8 @@ fun LibraryScreen(
                                         sourceMode = uiState.sourceMode,
                                         sortOption = effectiveSortOption,
                                         verticalProjection = verticalProjection,
+                                        searchQuery = savedSearchQuery,
+                                        onSearchQueryChange = { savedSearchQuery = it },
                                         onSectionSelected = { sectionKey ->
                                             LibraryDisplaySettingsRepository.setSelectedSection(sectionKey)
                                         },
@@ -1259,19 +1292,8 @@ fun LibraryScreen(
                                         onGenreSelected = { libraryGenre = it },
                                         onYearSelected = { libraryYear = it },
                                         onWatchedFilterSelected = { libraryWatchedFilterName = it.name },
-                                        showClearFilters = libraryHasActiveSavedFilters(
-                                            selectedSectionKey = displaySettings.selectedSectionKey,
-                                            selectedType = displaySettings.selectedType,
-                                            selectedGenre = libraryGenre,
-                                            selectedYear = libraryYear,
-                                            watchedFilter = libraryWatchedFilter,
-                                        ),
-                                        onClearFilters = {
-                                            LibraryDisplaySettingsRepository.clearFilters()
-                                            libraryGenre = null
-                                            libraryYear = null
-                                            libraryWatchedFilterName = LibraryWatchedFilter.ALL.name
-                                        },
+                                        showClearFilters = savedHasOtherActiveFilters || savedSearchQuery.isNotBlank(),
+                                        onClearFilters = clearSavedFilters,
                                         typeGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
                                         sortGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
                                         modifier = Modifier
@@ -1457,6 +1479,29 @@ fun LibraryScreen(
                         sourceMode == LibraryViewMode.Downloaded && displayedModeSections.isEmpty() &&
                             downloadedProjection.activeEntries.isNotEmpty() -> Unit
     
+                        sourceMode == LibraryViewMode.Saved && savedHasNoMatchingResults -> {
+                            item(key = "library-saved-no-matches") {
+                                HomeEmptyStateCard(
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                    title = stringResource(Res.string.library_saved_no_results_title),
+                                    message = if (savedSearchQuery.isNotBlank()) {
+                                        stringResource(Res.string.library_saved_no_results_search_message, savedSearchQuery.trim())
+                                    } else {
+                                        stringResource(Res.string.library_saved_no_results_filters_message)
+                                    },
+                                    actionLabel = stringResource(
+                                        if (clearSavedSearchOnly) Res.string.library_saved_clear_search
+                                        else Res.string.library_saved_clear_filters,
+                                    ),
+                                    onActionClick = if (clearSavedSearchOnly) {
+                                        { savedSearchQuery = "" }
+                                    } else {
+                                        clearSavedFilters
+                                    },
+                                )
+                            }
+                        }
+
                         displayedModeSections.isEmpty() -> {
                             item {
                                 HomeEmptyStateCard(

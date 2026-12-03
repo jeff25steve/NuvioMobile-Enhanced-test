@@ -2346,6 +2346,13 @@
     <string name="home_catalog_default_title">%1$s - %2$s</string>
     <string name="library_empty_message">Saved titles will appear here after you tap Save on a details screen.</string>
     <string name="library_empty_title">Your library is empty</string>
+    <string name="library_search_saved">Search saved library</string>
+    <string name="library_search_saved_clear">Clear search</string>
+    <string name="library_saved_no_results_title">No matching titles</string>
+    <string name="library_saved_no_results_search_message">No titles match “%1$s” with the current filters. Try another title or clear your filters.</string>
+    <string name="library_saved_no_results_filters_message">No titles match these filters. Clear filters to browse your library.</string>
+    <string name="library_saved_clear_search">Clear search</string>
+    <string name="library_saved_clear_filters">Clear filters</string>
     <string name="library_filter_all_types">All types</string>
     <string name="library_filter_genre">Genre</string>
     <string name="library_filter_list">Select list</string>

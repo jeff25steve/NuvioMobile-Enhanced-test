@@ -243,6 +243,20 @@ internal fun sortLibrarySections(
         section.copy(items = sortLibraryItems(section.items, selected, sourceMode, section.type, providerOrders[section.type]))
     }
 
+internal fun filterLibrarySectionsByQuery(
+    sections: List<LibrarySection>,
+    query: String,
+): List<LibrarySection> {
+    val normalizedQuery = query.trim()
+    if (normalizedQuery.isEmpty()) return sections
+    return sections.mapNotNull { section ->
+        val matchingItems = section.items.filter { item ->
+            item.name.contains(normalizedQuery, ignoreCase = true)
+        }
+        matchingItems.takeIf { it.isNotEmpty() }?.let { items -> section.copy(items = items) }
+    }
+}
+
 internal fun buildLibraryVerticalProjection(
     sections: List<LibrarySection>,
     sourceMode: LibrarySourceMode,
@@ -254,6 +268,7 @@ internal fun buildLibraryVerticalProjection(
     selectedYear: String? = null,
     watchedFilter: LibraryWatchedFilter = LibraryWatchedFilter.ALL,
     isWatched: (LibraryItem) -> Boolean = { false },
+    searchQuery: String = "",
 ): LibraryVerticalProjection {
     val availableSections = if (sourceMode.isRemoteTrackingSource) sections else emptyList()
     val selectedSection = if (sourceMode.isRemoteTrackingSource) {
@@ -315,8 +330,10 @@ internal fun buildLibraryVerticalProjection(
     val typeCounts = entriesForTypeCounts
         .groupingBy { entry -> (entry.item.mediaCategory ?: entry.item.type).normalizedLibraryType() }
         .eachCount()
+    val normalizedSearchQuery = searchQuery.trim()
     val filteredEntries = typeFilteredEntries.filter { entry ->
-        (effectiveGenre == null || entry.item.hasLibraryGenre(effectiveGenre)) &&
+        (normalizedSearchQuery.isEmpty() || entry.item.name.contains(normalizedSearchQuery, ignoreCase = true)) &&
+            (effectiveGenre == null || entry.item.hasLibraryGenre(effectiveGenre)) &&
             (effectiveYear == null || libraryReleaseYear(entry.item)?.toString() == effectiveYear) &&
             when (watchedFilter) {
                 LibraryWatchedFilter.ALL -> true

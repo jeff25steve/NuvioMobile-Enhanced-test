@@ -1978,6 +1978,13 @@
     <string name="home_catalog_default_title">%1$s - %2$s</string>
     <string name="library_empty_message">Les titres enregistrés apparaîtront ici après avoir appuyé sur Enregistrer sur un écran de détail.</string>
     <string name="library_empty_title">Votre bibliothèque est vide</string>
+    <string name="library_search_saved">Rechercher dans la bibliothèque</string>
+    <string name="library_search_saved_clear">Effacer la recherche</string>
+    <string name="library_saved_no_results_title">Aucun titre correspondant</string>
+    <string name="library_saved_no_results_search_message">Aucun titre ne correspond à « %1$s » avec les filtres actuels. Essayez un autre titre ou effacez vos filtres.</string>
+    <string name="library_saved_no_results_filters_message">Aucun titre ne correspond à ces filtres. Effacez les filtres pour parcourir votre bibliothèque.</string>
+    <string name="library_saved_clear_search">Effacer la recherche</string>
+    <string name="library_saved_clear_filters">Effacer les filtres</string>
     <string name="library_filter_all_types">Tous les types</string>
     <string name="library_filter_list">Sélectionner une liste</string>
     <string name="library_filter_sort">Trier la bibliothèque</string>

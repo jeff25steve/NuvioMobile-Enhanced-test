@@ -437,6 +437,7 @@ internal fun LiquidGlassLibraryPreview(
     var savedSectionKey by rememberSaveable { mutableStateOf("watchlist") }
     var savedGenre by rememberSaveable { mutableStateOf<String?>(null) }
     var savedYear by rememberSaveable { mutableStateOf<String?>(null) }
+    var savedSearchQuery by rememberSaveable { mutableStateOf("") }
     var savedWatchedFilterName by rememberSaveable { mutableStateOf(LibraryWatchedFilter.ALL.name) }
     var savedAdvancedFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     val savedWatchedFilter = remember(savedWatchedFilterName) {
@@ -699,6 +700,7 @@ internal fun LiquidGlassLibraryPreview(
         savedType,
         savedGenre,
         savedYear,
+        savedSearchQuery,
         savedWatchedFilter,
         previewSavedWatchedIds,
         savedSortOption,
@@ -712,6 +714,7 @@ internal fun LiquidGlassLibraryPreview(
             selectedYear = savedYear,
             watchedFilter = savedWatchedFilter,
             watchedIds = previewSavedWatchedIds,
+            searchQuery = savedSearchQuery,
         )
     }
     val rendererAvailable = isLiquidGlassAvailable()
@@ -728,7 +731,7 @@ internal fun LiquidGlassLibraryPreview(
         density = density.density,
         fallback = when (viewMode) {
             LibraryViewMode.Cloud -> 132.dp
-            LibraryViewMode.Saved -> if (savedAdvancedFiltersExpanded) 300.dp else 252.dp
+            LibraryViewMode.Saved -> if (savedAdvancedFiltersExpanded) 360.dp else 312.dp
             LibraryViewMode.Downloaded, LibraryViewMode.Servers -> 104.dp
         },
     )
@@ -1263,6 +1266,8 @@ internal fun LiquidGlassLibraryPreview(
                         sourceMode = LibrarySourceMode.TRAKT,
                         sortOption = savedSortOption,
                         verticalProjection = previewSavedProjection,
+                        searchQuery = savedSearchQuery,
+                        onSearchQueryChange = { savedSearchQuery = it },
                         watchedFilter = savedWatchedFilter,
                         advancedFiltersExpanded = savedAdvancedFiltersExpanded,
                         onAdvancedFiltersExpandedChange = { savedAdvancedFiltersExpanded = it },
@@ -1278,6 +1283,7 @@ internal fun LiquidGlassLibraryPreview(
                             selectedGenre = savedGenre,
                             selectedYear = savedYear,
                             watchedFilter = savedWatchedFilter,
+                            searchQuery = savedSearchQuery,
                         ),
                         onClearFilters = {
                             savedSectionKey = "watchlist"
@@ -1285,6 +1291,7 @@ internal fun LiquidGlassLibraryPreview(
                             savedGenre = null
                             savedYear = null
                             savedWatchedFilterName = LibraryWatchedFilter.ALL.name
+                            savedSearchQuery = ""
                         },
                         modifier = Modifier
                             .fillMaxWidth()

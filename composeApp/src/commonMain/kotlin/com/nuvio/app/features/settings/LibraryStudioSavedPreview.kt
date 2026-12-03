@@ -22,6 +22,7 @@ internal fun buildLibraryStudioSavedProjection(
     selectedYear: String?,
     watchedFilter: LibraryWatchedFilter,
     watchedIds: Set<String>,
+    searchQuery: String = "",
 ): LibraryVerticalProjection {
     val libraryItems = items.mapIndexed { index, item ->
         item.toLibraryItem(savedAtEpochMs = (items.size - index).toLong())
@@ -53,5 +54,6 @@ internal fun buildLibraryStudioSavedProjection(
         selectedYear = selectedYear,
         watchedFilter = watchedFilter,
         isWatched = { item -> item.id in watchedIds },
+        searchQuery = searchQuery,
     )
 }
