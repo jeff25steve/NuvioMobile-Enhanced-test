@@ -906,26 +906,23 @@ internal fun LiquidGlassLibraryPreview(
                             }
                         }
                     } else {
-                        item(key = "studio-cloud-file-picker") {
-                            LiquidGlassTextContrastScope(enabled = cloudCardsGlassEnabled) {
-                                CloudLibraryFilePicker(
-                                    item = selectedCloudPreviewItem,
-                                    onBack = {
-                                        selectedCloudItemKey = null
-                                        selectedCloudFileName = null
-                                    },
-                                    onFileSelected = { file ->
-                                        selectedCloudFileName = file.name
-                                        selectPreviewSurface(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
-                                    },
-                                    modifier = Modifier.padding(horizontal = 4.dp),
-                                    glassEnabled = cloudCardsGlassEnabled,
-                                    previewGlass = true,
-                                    selectedPreviewSurface = selectedSurface,
-                                    onPreviewSurfaceSelected = selectPreviewSurface,
-                                )
-                            }
-                        }
+                        cloudLibraryFilePickerContent(
+                            item = selectedCloudPreviewItem,
+                            keyPrefix = "studio-cloud-picker-${selectedCloudPreviewItem.stableKey}",
+                            onBack = {
+                                selectedCloudItemKey = null
+                                selectedCloudFileName = null
+                            },
+                            onFileSelected = { file ->
+                                selectedCloudFileName = file.name
+                                selectPreviewSurface(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
+                            },
+                            modifier = Modifier.padding(horizontal = 4.dp),
+                            glassEnabled = cloudCardsGlassEnabled,
+                            previewGlass = true,
+                            selectedPreviewSurface = selectedSurface,
+                            onPreviewSurfaceSelected = selectPreviewSurface,
+                        )
                         selectedCloudFileName?.let { fileName ->
                             item(key = "studio-cloud-file-selected") {
                                 Text(
