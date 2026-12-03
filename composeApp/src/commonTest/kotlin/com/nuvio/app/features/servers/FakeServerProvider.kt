@@ -34,6 +34,7 @@ internal class FakeServerProvider(
     val userStates = mutableMapOf<String, List<ServerUserState>>()
     val failingPlayed = mutableSetOf<String>()
     val failingLibraries = mutableSetOf<String>()
+    val libraryRequests = mutableListOf<String>()
     private val lock = SynchronizedObject()
 
     override suspend fun libraries(session: ServerSession): List<ServerLibrary> = listOf(movies, shows)
@@ -44,6 +45,7 @@ internal class FakeServerProvider(
         start: Int,
         limit: Int,
     ): ServerPage<ServerTitle> {
+        synchronized(lock) { libraryRequests += library.id }
         if (library.id in failingLibraries) throw ServerException(ServerFailure.UNREACHABLE)
         val ids = (start until minOf(start + limit, movieCount)).map { it.toString() }
         return ServerPage(ids.map { title(session, it) }, movieCount)
