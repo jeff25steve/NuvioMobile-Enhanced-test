@@ -185,6 +185,7 @@ import com.nuvio.app.features.library.CloudLibraryToolbar
 import com.nuvio.app.features.library.LibraryCalendarGlassPreview
 import com.nuvio.app.features.library.LibraryLayoutMode
 import com.nuvio.app.features.library.LibrarySavedControls
+import com.nuvio.app.features.library.LibrarySavedSearchToggle
 import com.nuvio.app.features.library.LibraryServerShelf
 import com.nuvio.app.features.library.LibrarySortOption
 import com.nuvio.app.features.library.LibrarySourceMode
@@ -431,6 +432,7 @@ internal fun LiquidGlassLibraryPreview(
     var savedGenre by rememberSaveable { mutableStateOf<String?>(null) }
     var savedYear by rememberSaveable { mutableStateOf<String?>(null) }
     var savedSearchQuery by rememberSaveable { mutableStateOf("") }
+    var savedSearchExpanded by rememberSaveable { mutableStateOf(false) }
     var savedWatchedFilterName by rememberSaveable { mutableStateOf(LibraryWatchedFilter.ALL.name) }
     var savedAdvancedFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     val savedWatchedFilter = remember(savedWatchedFilterName) {
@@ -1225,6 +1227,11 @@ internal fun LiquidGlassLibraryPreview(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        LibrarySavedSearchToggle(
+                            isExpanded = savedSearchExpanded,
+                            query = savedSearchQuery,
+                            onExpandedChange = { savedSearchExpanded = it },
+                        )
                         IconButton(
                             onClick = { showCalendarPreview = true },
                             modifier = Modifier
@@ -1258,6 +1265,7 @@ internal fun LiquidGlassLibraryPreview(
                         verticalProjection = previewSavedProjection,
                         searchQuery = savedSearchQuery,
                         onSearchQueryChange = { savedSearchQuery = it },
+                        searchExpanded = savedSearchExpanded,
                         watchedFilter = savedWatchedFilter,
                         advancedFiltersExpanded = savedAdvancedFiltersExpanded,
                         onAdvancedFiltersExpandedChange = { savedAdvancedFiltersExpanded = it },

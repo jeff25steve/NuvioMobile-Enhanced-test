@@ -35,11 +35,26 @@ internal fun nextLibraryLayoutMode(layoutMode: LibraryLayoutMode): LibraryLayout
         LibraryLayoutMode.LIST -> LibraryLayoutMode.HORIZONTAL
     }
 
+/** An active Saved query stays visible even when the field was not explicitly expanded. */
+internal fun librarySavedSearchFieldVisible(
+    searchExpanded: Boolean,
+    query: String,
+): Boolean = searchExpanded || query.isNotBlank()
+
 /** Timeout fallback only; the normal path uses the measured height in LibraryPinnedChromeViewport. */
 internal fun librarySavedControlsInset(
     advancedFiltersExpanded: Boolean,
     layoutMode: LibraryLayoutMode,
-): Dp = if (advancedFiltersExpanded && libraryLayoutUsesFacetedControls(layoutMode)) 220.dp else 172.dp
+    searchFieldVisible: Boolean = true,
+): Dp {
+    val controlsInset = if (advancedFiltersExpanded && libraryLayoutUsesFacetedControls(layoutMode)) {
+        220.dp
+    } else {
+        172.dp
+    }
+    // The row consumes 56 dp plus the 4 dp vertical gap in Saved controls.
+    return if (searchFieldVisible) controlsInset else (controlsInset - 60.dp).coerceAtLeast(0.dp)
+}
 
 /** True only when the entire item bounds fit within the LazyRow's visible viewport. */
 internal fun librarySourceTabIsFullyVisible(

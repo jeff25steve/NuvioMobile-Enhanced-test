@@ -531,6 +531,7 @@ fun LibraryScreen(
     var libraryGenre by rememberSaveable { mutableStateOf<String?>(null) }
     var libraryYear by rememberSaveable { mutableStateOf<String?>(null) }
     var savedSearchQuery by rememberSaveable { mutableStateOf("") }
+    var savedSearchExpanded by rememberSaveable { mutableStateOf(false) }
     var savedAdvancedFiltersExpanded by rememberSaveable { mutableStateOf(false) }
     var savedControlsMeasuredHeightPx by remember { mutableStateOf(0) }
     var libraryWatchedFilterName by rememberSaveable { mutableStateOf(LibraryWatchedFilter.ALL.name) }
@@ -541,6 +542,38 @@ fun LibraryScreen(
     val density = LocalDensity.current
     val scrollStates = rememberLibraryModeScrollStates()
     val activeScrollState = scrollStates.forMode(sourceMode, displaySettings.layoutMode)
+    val preserveSavedControlsScrollAnchor: (Dp, Dp, () -> Unit) -> Unit = { previousFallback, nextFallback, update ->
+        val savedListState = scrollStates.forMode(sourceMode, displaySettings.layoutMode)
+        val anchorIndex = savedListState.firstVisibleItemIndex
+        val anchorOffset = savedListState.firstVisibleItemScrollOffset
+        val previousInsetPx = savedControlsMeasuredHeightPx.takeIf { it > 0 }
+            ?: with(density) { previousFallback.roundToPx() }
+        update()
+        coroutineScope.launch {
+            val measuredNextInsetPx = withTimeoutOrNull(1_000) {
+                snapshotFlow { savedControlsMeasuredHeightPx }
+                    .first { measuredHeightPx -> measuredHeightPx > 0 && measuredHeightPx != previousInsetPx }
+            }
+            val nextInsetPx = measuredNextInsetPx ?: with(density) { nextFallback.roundToPx() }
+            val insetDeltaPx = nextInsetPx - previousInsetPx
+            if (insetDeltaPx != 0) {
+                savedListState.scrollToItem(
+                    anchorIndex,
+                    librarySavedControlsScrollOffset(anchorOffset, insetDeltaPx),
+                )
+            }
+        }
+    }
+    val updateSavedSearchExpanded: (Boolean) -> Unit = { expanded ->
+        if (expanded != savedSearchExpanded) {
+            val wasVisible = librarySavedSearchFieldVisible(savedSearchExpanded, savedSearchQuery)
+            val willBeVisible = librarySavedSearchFieldVisible(expanded, savedSearchQuery)
+            preserveSavedControlsScrollAnchor(
+                librarySavedControlsInset(savedAdvancedFiltersExpanded, displaySettings.layoutMode, wasVisible),
+                librarySavedControlsInset(savedAdvancedFiltersExpanded, displaySettings.layoutMode, willBeVisible),
+            ) { savedSearchExpanded = expanded }
+        }
+    }
     ScreenActivityEffect(scrollStates) { screenActive ->
         if (!screenActive) scrollStates.all().forEach { state -> state.stopScroll() }
     }
@@ -995,6 +1028,11 @@ fun LibraryScreen(
         )
     val sourceSwitchTrailingActions: @Composable RowScope.() -> Unit = {
         if (sourceMode == LibraryViewMode.Saved) {
+            LibrarySavedSearchToggle(
+                isExpanded = savedSearchExpanded,
+                query = savedSearchQuery,
+                onExpandedChange = updateSavedSearchExpanded,
+            )
             LibraryListManagementButton()
             val targetLayout = nextLibraryLayoutMode(displaySettings.layoutMode)
             IconButton(
@@ -1274,6 +1312,7 @@ fun LibraryScreen(
                                         verticalProjection = verticalProjection,
                                         searchQuery = savedSearchQuery,
                                         onSearchQueryChange = { savedSearchQuery = it },
+                                        searchExpanded = savedSearchExpanded,
                                         onSectionSelected = { sectionKey ->
                                             LibraryDisplaySettingsRepository.setSelectedSection(sectionKey)
                                         },
@@ -1283,38 +1322,22 @@ fun LibraryScreen(
                                         advancedFiltersExpanded = savedAdvancedFiltersExpanded,
                                         onAdvancedFiltersExpandedChange = { expanded ->
                                             if (expanded != savedAdvancedFiltersExpanded) {
-                                                val savedListState = scrollStates.forMode(sourceMode, displaySettings.layoutMode)
-                                                val anchorIndex = savedListState.firstVisibleItemIndex
-                                                val anchorOffset = savedListState.firstVisibleItemScrollOffset
-                                                val previousInsetPx = savedControlsMeasuredHeightPx.takeIf { it > 0 }
-                                                    ?: with(density) {
-                                                        librarySavedControlsInset(
-                                                            savedAdvancedFiltersExpanded,
-                                                            displaySettings.layoutMode,
-                                                        ).roundToPx()
-                                                    }
-                                                savedAdvancedFiltersExpanded = expanded
-                                                coroutineScope.launch {
-                                                    // Wait for the newly disclosed row to be measured before
-                                                    // compensating the saved poster anchor; translated labels
-                                                    // can wrap to a different height.
-                                                    val measuredNextInsetPx = withTimeoutOrNull(1_000) {
-                                                        snapshotFlow { savedControlsMeasuredHeightPx }
-                                                            .first { measuredHeightPx ->
-                                                                measuredHeightPx > 0 && measuredHeightPx != previousInsetPx
-                                                            }
-                                                    }
-                                                    val nextInsetPx = measuredNextInsetPx ?: with(density) {
-                                                        librarySavedControlsInset(expanded, displaySettings.layoutMode).roundToPx()
-                                                    }
-                                                    val insetDeltaPx = nextInsetPx - previousInsetPx
-                                                    if (insetDeltaPx != 0) {
-                                                        savedListState.scrollToItem(
-                                                            anchorIndex,
-                                                            librarySavedControlsScrollOffset(anchorOffset, insetDeltaPx),
-                                                        )
-                                                    }
-                                                }
+                                                val searchFieldVisible = librarySavedSearchFieldVisible(
+                                                    savedSearchExpanded,
+                                                    savedSearchQuery,
+                                                )
+                                                preserveSavedControlsScrollAnchor(
+                                                    librarySavedControlsInset(
+                                                        savedAdvancedFiltersExpanded,
+                                                        displaySettings.layoutMode,
+                                                        searchFieldVisible,
+                                                    ),
+                                                    librarySavedControlsInset(
+                                                        expanded,
+                                                        displaySettings.layoutMode,
+                                                        searchFieldVisible,
+                                                    ),
+                                                ) { savedAdvancedFiltersExpanded = expanded }
                                             }
                                         },
                                         onGenreSelected = { libraryGenre = it },

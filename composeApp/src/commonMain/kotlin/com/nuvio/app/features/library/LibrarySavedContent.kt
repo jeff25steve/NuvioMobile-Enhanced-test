@@ -15,6 +15,7 @@ import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Search
@@ -30,10 +31,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.collapse
 import androidx.compose.ui.semantics.expand
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.input.ImeAction
@@ -103,6 +107,7 @@ internal fun LibrarySavedControls(
     verticalProjection: LibraryVerticalProjection,
     searchQuery: String = "",
     onSearchQueryChange: (String) -> Unit = {},
+    searchExpanded: Boolean = true,
     watchedFilter: LibraryWatchedFilter = LibraryWatchedFilter.ALL,
     advancedFiltersExpanded: Boolean = false,
     onAdvancedFiltersExpandedChange: (Boolean) -> Unit = {},
@@ -289,10 +294,13 @@ internal fun LibrarySavedControls(
                 scaledChipSpacing * (primaryChipCount - 1) <= available
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            LibrarySavedSearchField(
-                query = searchQuery,
-                onQueryChange = onSearchQueryChange,
-            )
+            if (librarySavedSearchFieldVisible(searchExpanded, searchQuery)) {
+                LibrarySavedSearchField(
+                    query = searchQuery,
+                    onQueryChange = onSearchQueryChange,
+                    autoFocus = searchExpanded,
+                )
+            }
             if (primaryControlsFit) {
                 LibraryFilterRow(
                     modifier = Modifier.widthIn(max = CompactFilterRowMaxWidth),
@@ -378,17 +386,56 @@ internal fun LibrarySavedControls(
 }
 
 @Composable
+internal fun LibrarySavedSearchToggle(
+    isExpanded: Boolean,
+    query: String,
+    onExpandedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    if (query.isBlank()) {
+        val focusManager = LocalFocusManager.current
+        val actionLabel = stringResource(
+            if (isExpanded) Res.string.action_cancel else Res.string.library_search_saved,
+        )
+        IconButton(
+            onClick = {
+                val nextExpanded = !isExpanded
+                if (!nextExpanded) focusManager.clearFocus(force = true)
+                onExpandedChange(nextExpanded)
+            },
+            modifier = modifier
+                .size(40.dp)
+                .semantics {
+                    contentDescription = actionLabel
+                    selected = isExpanded
+                },
+        ) {
+            Icon(
+                imageVector = if (isExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
 internal fun LibrarySavedSearchField(
     query: String,
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
+    autoFocus: Boolean = false,
 ) {
     val focusManager = LocalFocusManager.current
+    val focusRequester = remember { FocusRequester() }
+    LaunchedEffect(autoFocus) {
+        if (autoFocus) runCatching { focusRequester.requestFocus() }
+    }
     val clearSearchLabel = stringResource(Res.string.library_search_saved_clear)
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth().focusRequester(focusRequester),
         singleLine = true,
         shape = RoundedCornerShape(16.dp),
         textStyle = MaterialTheme.typography.bodyLarge,

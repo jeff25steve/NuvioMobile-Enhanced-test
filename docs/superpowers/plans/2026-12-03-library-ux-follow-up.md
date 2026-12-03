@@ -224,3 +224,27 @@ Regression tests were added first for case-insensitive matching, blank queries, 
 ## Implementation notes — truthful Cloud card actions
 
 Task 8 aligns the Cloud card's action semantics with its actual callback. A one-file card exposes a direct Play action; a multi-file card exposes a Choose file action and uses a forward cue. The outer card remains the sole interaction target, and each file row exposes one named Play action. English/French labels and host UI regression cases are included; they remain unexecuted under the owner verification gate.
+
+
+## Follow-on — progressive disclosure for Saved search (3 December 2026)
+
+### Evidence
+
+- Apple's [Search Fields guidance](https://developer.apple.com/design/human-interface-guidelines/search-fields) (updated 8 June 2026) describes a toolbar search button that expands into a field when activated, adapting between button and field according to available space.
+- Apple's [Layout guidance](https://developer.apple.com/design/human-interface-guidelines/layout) (updated 9 September 2026) recommends progressive disclosure when controls begin to crowd content and keeping related actions consistently grouped.
+- Plex users discussing the 2026 interface repeatedly criticised extra steps to reach their libraries and control-heavy layouts: [Plex navigation feedback](https://www.reddit.com/r/PleX/comments/1mqn4ko/hallelujah_the_return_of_the_left_side_navigation/), [complaints about more clicks and bloat](https://www.reddit.com/r/PleX/comments/1m8tq4b/new_plex_interface_is_annoying/), and [the broader redesign discussion](https://www.reddit.com/r/PleX/comments/1m8p6qm/plex_new_ui_feedback/). These posts are qualitative signals, not a representative survey.
+- Nuvio already has Grid, List and Shelves, saved-title search, visible active facets, and Clear filters. The concrete gap is that an unused search field permanently occupies a full row in the pinned Saved chrome.
+
+### Product decision
+
+Keep search one tap away in the existing Saved toolbar. Collapse the empty field into a labelled Search action; expand the existing full-width field on activation and request keyboard focus. Keep the field visible whenever a query is active, including after destination changes or saved-state restoration. The field's clear action removes only the query; the toolbar's Cancel action collapses the field only when the query is empty. Do not remove or move existing filter controls, layout actions, calendar, or active-filter chips.
+
+### Implementation
+
+- Added a shared LibrarySavedSearchToggle and a pure visibility rule; production Library and the Liquid Glass Studio preview use the same control.
+- Added focus-on-open with common Compose focus APIs; closing clears focus so the keyboard can dismiss.
+- Reused the pinned chrome's measured-height and scroll-anchor compensation for both search disclosure and More/Fewer filters. Updated the timeout fallback inset for the optional 60 dp search row.
+- Added common and host regression sources for field visibility, active-query safety, toolbar expansion/collapse, and fallback inset calculations.
+- No resource strings, dependencies, repository behavior, search matching or filter semantics changed.
+
+**Verification:** source-only review. New and existing tests remain unexecuted; no Gradle task, build, CI, simulator, or device run was performed.

@@ -2,6 +2,7 @@ package com.nuvio.app.features.library
 
 import android.app.Application
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
@@ -264,6 +265,67 @@ class LibrarySavedContentTest {
         compose.runOnIdle { assertTrue(cleared) }
     }
 
+
+    @Test
+    fun savedSearchExpandsFromTheToolbarAndCollapsesWithoutAQuery() {
+        val expanded = mutableStateOf(false)
+        compose.setContent {
+            NuvioTheme {
+                Column(Modifier.width(360.dp)) {
+                    LibrarySavedSearchToggle(
+                        isExpanded = expanded.value,
+                        query = "",
+                        onExpandedChange = { expanded.value = it },
+                    )
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.entries.first(),
+                        verticalProjection = projection(),
+                        searchQuery = "",
+                        searchExpanded = expanded.value,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithContentDescription("Search saved library").performClick()
+        compose.onNodeWithText("Search saved library").assertExists()
+        compose.onNodeWithContentDescription("Cancel").performClick()
+        compose.onNodeWithText("Search saved library").assertDoesNotExist()
+    }
+
+    @Test
+    fun activeSavedQueryRemainsVisibleAndCannotBeHiddenByTheToolbarToggle() {
+        compose.setContent {
+            NuvioTheme {
+                Column(Modifier.width(360.dp)) {
+                    LibrarySavedSearchToggle(
+                        isExpanded = false,
+                        query = "Dune",
+                        onExpandedChange = {},
+                    )
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.entries.first(),
+                        verticalProjection = projection(),
+                        searchQuery = "Dune",
+                        searchExpanded = false,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithText("Dune").assertExists()
+        compose.onNodeWithContentDescription("Search saved library").assertDoesNotExist()
+    }
 
     @Test
     fun savedSearchIsVisibleAndItsClearActionRemovesOnlyTheQuery() {

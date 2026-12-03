@@ -8,6 +8,33 @@ import androidx.compose.ui.unit.dp
 
 class LibraryDestinationLayoutTest {
     @Test
+    fun savedSearchFieldStaysVisibleForAnActiveQueryEvenWhenCollapsed() {
+        assertFalse(librarySavedSearchFieldVisible(searchExpanded = false, query = ""))
+        assertTrue(librarySavedSearchFieldVisible(searchExpanded = false, query = "Dune"))
+        assertTrue(librarySavedSearchFieldVisible(searchExpanded = true, query = ""))
+    }
+
+    @Test
+    fun savedControlsFallbackInsetAccountsForTheOptionalSearchField() {
+        assertEquals(
+            112.dp,
+            librarySavedControlsInset(
+                advancedFiltersExpanded = false,
+                layoutMode = LibraryLayoutMode.VERTICAL,
+                searchFieldVisible = false,
+            ),
+        )
+        assertEquals(
+            160.dp,
+            librarySavedControlsInset(
+                advancedFiltersExpanded = true,
+                layoutMode = LibraryLayoutMode.VERTICAL,
+                searchFieldVisible = false,
+            ),
+        )
+    }
+
+    @Test
     fun onlySavedUsesThePinnedDestinationSelectorOwner() {
         assertEquals(
             LibrarySourceSwitchSlot.SAVED_PINNED_OVERLAY,
