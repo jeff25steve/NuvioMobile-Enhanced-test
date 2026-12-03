@@ -27,6 +27,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.PaddingValues
@@ -241,18 +242,6 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
-
-internal fun librarySavedControlsNeedContentInset(
-    hasSavedControls: Boolean,
-): Boolean = hasSavedControls
-
-internal fun libraryContentTopPadding(
-    hasSavedControls: Boolean,
-    sourceSwitchInset: Dp,
-    savedControlsInset: Dp,
-    savedControlsSpacing: Dp = 14.dp,
-): Dp = sourceSwitchInset +
-    if (hasSavedControls) savedControlsSpacing + savedControlsInset else 0.dp
 
 /** Only the Saved title header needs an opaque backing beneath its fading scrim. */
 internal fun libraryTitleHeaderNeedsOpaqueBackground(sourceMode: LibraryViewMode): Boolean =
@@ -1148,139 +1137,139 @@ fun LibraryScreen(
             chrome = {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     if (librarySourceSwitchSlot(sourceMode) == LibrarySourceSwitchSlot.SAVED_PINNED_OVERLAY) {
-                CompositionLocalProvider(
-                    LocalLiquidGlassBackdrop provides if (
-                        libraryPinnedChromeUsesContentBackdrop(
-                            sourceMode = sourceMode,
-                            glassEnabled = libraryGlassEnabled,
-                        )
-                    ) libraryContentBackdrop else libraryBackdrop,
-                ) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .zIndex(1f),
-                    ) {
-                        LibrarySourceSwitch(
-                            selectedMode = sourceMode,
-                            showServers = hasServers,
-                            onModeSelected = LibraryDisplaySettingsRepository::setViewMode,
-                            modifier = Modifier.padding(top = 4.dp).then(sourceSwitchGlassModifier),
-                        )
-                        if (hasSourceSwitchActions) {
-                            Row(
+                        CompositionLocalProvider(
+                            LocalLiquidGlassBackdrop provides if (
+                                libraryPinnedChromeUsesContentBackdrop(
+                                    sourceMode = sourceMode,
+                                    glassEnabled = libraryGlassEnabled,
+                                )
+                            ) libraryContentBackdrop else libraryBackdrop,
+                        ) {
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 16.dp)
-                                    .height(sourceSwitchActionsHeight),
-                                horizontalArrangement = Arrangement.End,
-                                verticalAlignment = Alignment.CenterVertically,
-                                content = sourceSwitchTrailingActions,
-                            )
-                            Spacer(modifier = Modifier.height(4.dp))
+                                    .zIndex(1f),
+                            ) {
+                                LibrarySourceSwitch(
+                                    selectedMode = sourceMode,
+                                    showServers = hasServers,
+                                    onModeSelected = LibraryDisplaySettingsRepository::setViewMode,
+                                    modifier = Modifier.padding(top = 4.dp).then(sourceSwitchGlassModifier),
+                                )
+                                if (hasSourceSwitchActions) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 16.dp)
+                                            .height(sourceSwitchActionsHeight),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        content = sourceSwitchTrailingActions,
+                                    )
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                }
+                            }
                         }
                     }
-                }
-            }
                     if (hasSavedControls) {
                         Spacer(modifier = Modifier.height(14.dp))
-                val savedControlsGlassTextEnabled = savedTypeGlassEnabled || savedSortGlassEnabled
-                CompositionLocalProvider(
-                    LocalLiquidGlassBackdrop provides if (
-                        libraryPinnedChromeUsesContentBackdrop(
-                            sourceMode = sourceMode,
-                            glassEnabled = savedTypeGlassEnabled || savedSortGlassEnabled,
-                        )
-                    ) libraryContentBackdrop else libraryBackdrop,
-                ) {
-                    LiquidGlassTextContrastScope(enabled = savedControlsGlassTextEnabled) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .zIndex(2f),
+                        val savedControlsGlassTextEnabled = savedTypeGlassEnabled || savedSortGlassEnabled
+                        CompositionLocalProvider(
+                            LocalLiquidGlassBackdrop provides if (
+                                libraryPinnedChromeUsesContentBackdrop(
+                                    sourceMode = sourceMode,
+                                    glassEnabled = savedTypeGlassEnabled || savedSortGlassEnabled,
+                                )
+                            ) libraryContentBackdrop else libraryBackdrop,
                         ) {
-                            // Keep the overlay hit target without painting a full-width black bar.
-                            Box(
-                                modifier = Modifier
-                                    .matchParentSize()
-                                    .nuvioConsumePointerEvents(),
-                            )
-                            LibrarySavedControls(
-                                layoutMode = displaySettings.layoutMode,
-                                sourceMode = uiState.sourceMode,
-                                sortOption = effectiveSortOption,
-                                verticalProjection = verticalProjection,
-                                onSectionSelected = { sectionKey ->
-                                    LibraryDisplaySettingsRepository.setSelectedSection(sectionKey)
-                                },
-                                onTypeSelected = LibraryDisplaySettingsRepository::setSelectedType,
-                                onSortSelected = LibraryDisplaySettingsRepository::setSortOption,
-                                watchedFilter = libraryWatchedFilter,
-                                advancedFiltersExpanded = savedAdvancedFiltersExpanded,
-                                onAdvancedFiltersExpandedChange = { expanded ->
-                                    if (expanded != savedAdvancedFiltersExpanded) {
-                                        val savedListState = scrollStates.saved
-                                        val anchorIndex = savedListState.firstVisibleItemIndex
-                                        val anchorOffset = savedListState.firstVisibleItemScrollOffset
-                                        val previousInsetPx = savedControlsMeasuredHeightPx.takeIf { it > 0 }
-                                                    ?: with(density) {
-                                                        librarySavedControlsInset(
-                                                            savedAdvancedFiltersExpanded,
-                                                            displaySettings.layoutMode,
-                                                        ).roundToPx()
+                            LiquidGlassTextContrastScope(enabled = savedControlsGlassTextEnabled) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .zIndex(2f),
+                                ) {
+                                    // Keep the overlay hit target without painting a full-width black bar.
+                                    Box(
+                                        modifier = Modifier
+                                            .matchParentSize()
+                                            .nuvioConsumePointerEvents(),
+                                    )
+                                    LibrarySavedControls(
+                                        layoutMode = displaySettings.layoutMode,
+                                        sourceMode = uiState.sourceMode,
+                                        sortOption = effectiveSortOption,
+                                        verticalProjection = verticalProjection,
+                                        onSectionSelected = { sectionKey ->
+                                            LibraryDisplaySettingsRepository.setSelectedSection(sectionKey)
+                                        },
+                                        onTypeSelected = LibraryDisplaySettingsRepository::setSelectedType,
+                                        onSortSelected = LibraryDisplaySettingsRepository::setSortOption,
+                                        watchedFilter = libraryWatchedFilter,
+                                        advancedFiltersExpanded = savedAdvancedFiltersExpanded,
+                                        onAdvancedFiltersExpandedChange = { expanded ->
+                                            if (expanded != savedAdvancedFiltersExpanded) {
+                                                val savedListState = scrollStates.saved
+                                                val anchorIndex = savedListState.firstVisibleItemIndex
+                                                val anchorOffset = savedListState.firstVisibleItemScrollOffset
+                                                val previousInsetPx = savedControlsMeasuredHeightPx.takeIf { it > 0 }
+                                                            ?: with(density) {
+                                                                librarySavedControlsInset(
+                                                                    savedAdvancedFiltersExpanded,
+                                                                    displaySettings.layoutMode,
+                                                                ).roundToPx()
+                                                            }
+                                                savedAdvancedFiltersExpanded = expanded
+                                                coroutineScope.launch {
+                                                    // Wait for the newly disclosed row to be measured, then
+                                                    // compensate by its real height instead of a guessed 48dp.
+                                                    // Wait for the actual new measurement. A single frame can
+                                                    // still observe the previous height when a disclosure row wraps.
+                                                    val measuredNextInsetPx = withTimeoutOrNull(1_000) {
+                                                        snapshotFlow { savedControlsMeasuredHeightPx }
+                                                            .first { measuredHeightPx ->
+                                                                measuredHeightPx > 0 && measuredHeightPx != previousInsetPx
+                                                            }
                                                     }
-                                        savedAdvancedFiltersExpanded = expanded
-                                        coroutineScope.launch {
-                                            // Wait for the newly disclosed row to be measured, then
-                                            // compensate by its real height instead of a guessed 48dp.
-                                            // Wait for the actual new measurement. A single frame can
-                                            // still observe the previous height when a disclosure row wraps.
-                                            val measuredNextInsetPx = withTimeoutOrNull(1_000) {
-                                                snapshotFlow { savedControlsMeasuredHeightPx }
-                                                    .first { measuredHeightPx ->
-                                                        measuredHeightPx > 0 && measuredHeightPx != previousInsetPx
+                                                    val nextInsetPx = measuredNextInsetPx ?: with(density) {
+                                                        librarySavedControlsInset(expanded, displaySettings.layoutMode).roundToPx()
                                                     }
+                                                    val insetDeltaPx = nextInsetPx - previousInsetPx
+                                                    if (insetDeltaPx != 0) {
+                                                        savedListState.scrollToItem(
+                                                            anchorIndex,
+                                                            librarySavedControlsScrollOffset(anchorOffset, insetDeltaPx),
+                                                        )
+                                                    }
+                                                }
                                             }
-                                            val nextInsetPx = measuredNextInsetPx ?: with(density) {
-                                                librarySavedControlsInset(expanded, displaySettings.layoutMode).roundToPx()
-                                            }
-                                            val insetDeltaPx = nextInsetPx - previousInsetPx
-                                            if (insetDeltaPx != 0) {
-                                                savedListState.scrollToItem(
-                                                    anchorIndex,
-                                                    librarySavedControlsScrollOffset(anchorOffset, insetDeltaPx),
-                                                )
-                                            }
-                                        }
-                                    }
-                                },
-                                onGenreSelected = { libraryGenre = it },
-                                onYearSelected = { libraryYear = it },
-                                onWatchedFilterSelected = { libraryWatchedFilterName = it.name },
-                                showClearFilters = libraryHasActiveSavedFilters(
-                                    selectedSectionKey = displaySettings.selectedSectionKey,
-                                    selectedType = displaySettings.selectedType,
-                                    selectedGenre = libraryGenre,
-                                    selectedYear = libraryYear,
-                                    watchedFilter = libraryWatchedFilter,
-                                ),
-                                onClearFilters = {
-                                    LibraryDisplaySettingsRepository.clearFilters()
-                                    libraryGenre = null
-                                    libraryYear = null
-                                    libraryWatchedFilterName = LibraryWatchedFilter.ALL.name
-                                },
-                                typeGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
-                                sortGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
-                                modifier = Modifier
-                                    .onSizeChanged { size -> savedControlsMeasuredHeightPx = size.height }
-                                    .padding(horizontal = 16.dp)
-                                    .padding(top = 8.dp, bottom = 14.dp),
-                            )
+                                        },
+                                        onGenreSelected = { libraryGenre = it },
+                                        onYearSelected = { libraryYear = it },
+                                        onWatchedFilterSelected = { libraryWatchedFilterName = it.name },
+                                        showClearFilters = libraryHasActiveSavedFilters(
+                                            selectedSectionKey = displaySettings.selectedSectionKey,
+                                            selectedType = displaySettings.selectedType,
+                                            selectedGenre = libraryGenre,
+                                            selectedYear = libraryYear,
+                                            watchedFilter = libraryWatchedFilter,
+                                        ),
+                                        onClearFilters = {
+                                            LibraryDisplaySettingsRepository.clearFilters()
+                                            libraryGenre = null
+                                            libraryYear = null
+                                            libraryWatchedFilterName = LibraryWatchedFilter.ALL.name
+                                        },
+                                        typeGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
+                                        sortGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
+                                        modifier = Modifier
+                                            .onSizeChanged { size -> savedControlsMeasuredHeightPx = size.height }
+                                            .padding(horizontal = 16.dp)
+                                            .padding(top = 8.dp, bottom = 14.dp),
+                                    )
+                                }
+                            }
                         }
                     }
-                }
-            }
                 }
             },
             content = { chromeTopInset, viewportWidth ->
