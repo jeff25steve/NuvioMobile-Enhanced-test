@@ -418,6 +418,44 @@ class VoiceSearchWaveformTest {
     }
 
     @Test
+    fun cachedRibbonDepthSamplesMatchGridAndMidpointGeometry() {
+        val phase = 0.83f
+        val strand = 2
+        val unusedSentinel = -9f
+        val sampleDepths = FloatArray(97) { unusedSentinel }
+        val midpointDepths = FloatArray(96) { unusedSentinel }
+
+        fillVoiceSearchRibbonDepthSamples(
+            strand = strand,
+            phase = phase,
+            sampleDepths = sampleDepths,
+            midpointDepths = midpointDepths,
+            sampleCount = 32,
+        )
+
+        for (sample in 0..32) {
+            assertEquals(
+                voiceSearchRibbonDepth(sample.toFloat() / 32f, strand, phase),
+                sampleDepths[sample],
+                0.0001f,
+            )
+        }
+        for (sample in 0 until 32) {
+            assertEquals(
+                voiceSearchRibbonDepth((sample + 0.5f) / 32f, strand, phase),
+                midpointDepths[sample],
+                0.0001f,
+            )
+        }
+        for (sample in 33 until sampleDepths.size) {
+            assertEquals(unusedSentinel, sampleDepths[sample], 0.0001f)
+        }
+        for (sample in 32 until midpointDepths.size) {
+            assertEquals(unusedSentinel, midpointDepths[sample], 0.0001f)
+        }
+    }
+
+    @Test
     fun ribbonEnvelopeSamplesMatchTheSinglePositionEnvelope() {
         val phase = 1.17f
         val samples = FloatArray(53)
