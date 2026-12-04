@@ -1,7 +1,7 @@
 diff --git a/gradle/libs.versions.toml b/gradle/libs.versions.toml
 --- a/gradle/libs.versions.toml
 +++ b/gradle/libs.versions.toml
-@@ -12,7 +12,7 @@
+@@ -12,5 +12,5 @@
  # Gradle Plugins
 -androidGradlePlugin = "9.0.1"
 +androidGradlePlugin = "9.1.1"
