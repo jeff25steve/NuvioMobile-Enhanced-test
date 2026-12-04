@@ -10,6 +10,8 @@ ZLIB_CLASS="$REPO_DIR/tools/media3/patches/1.11.1/MatroskaZlibSampleDecompressor
 ZLIB_TEST="$REPO_DIR/tools/media3/patches/1.11.1/MatroskaZlibSampleDecompressorTest.java"
 TAIL_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0004-matroska-truncated-tail-recovery.patch"
 TAIL_TEST="$REPO_DIR/tools/media3/patches/1.11.1/MatroskaTruncatedTailTest.java"
+NESTED_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0005-matroska-nested-seekhead.patch"
+NESTED_TEST="$REPO_DIR/tools/media3/patches/1.11.1/MatroskaNestedSeekHeadTest.java"
 TEST="$REPO_DIR/tools/media3/patches/1.11.1/Mp4MuxLayoutTest.java"
 APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
 
@@ -25,6 +27,8 @@ fail() {
 [ -s "$ZLIB_TEST" ] || fail "Matroska zlib decompressor tests are missing."
 [ -s "$TAIL_PATCH" ] || fail "Matroska truncated-tail patch is missing."
 [ -s "$TAIL_TEST" ] || fail "Matroska truncated-tail tests are missing."
+[ -s "$NESTED_PATCH" ] || fail "Matroska nested SeekHead patch is missing."
+[ -s "$NESTED_TEST" ] || fail "Matroska nested SeekHead tests are missing."
 [ -s "$TEST" ] || fail "MP4 layout regression test is missing."
 [ -s "$APPLIER" ] || fail "Pinned-source patch applier is missing."
 
@@ -41,14 +45,13 @@ grep -Fq 'minIt35TimestampUs <= minVideoTimestampUs' "$PATCH" \
 if grep -Fq 'else if (parserState == STATE_READING_SAMPLE)' "$PATCH"; then
     fail "Patch contains an invalid seek-state condition."
 fi
-grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$MP4_PATCH"' "$APPLIER" \
-    || fail "Patch applier must validate MP4 applicability before applying."
-grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$EBML_PATCH"' "$APPLIER" \
-    || fail "Patch applier must validate EBML applicability before applying."
-grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$ZLIB_PATCH"' "$APPLIER" \
-    || fail "Patch applier must validate Matroska zlib applicability before applying."
-grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$TAIL_PATCH"' "$APPLIER" \
-    || fail "Patch applier must validate Matroska truncated-tail applicability before applying."
+grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$patch_file"' "$APPLIER" \
+    || fail "Patch applier must validate each source patch before applying."
+for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH; do
+    grep -Fq "$patch_name=" "$APPLIER" || fail "Patch applier is missing $patch_name."
+done
+grep -Fq 'nuvio-media3-1.11.1-patches-applied' "$APPLIER" \
+    || fail "Patch applier must record a verified patch-set completion marker."
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" \
     || fail "Patch applier must pin the exact custom Media3 source commit."
 grep -Fq 'elementContentSize = 0;' "$EBML_PATCH" \
@@ -89,7 +92,36 @@ if grep -Eq 'acceptHeic|compressedMoov_endsWithoutASeekMap' "$TEST"; then
     fail "Test source still references post-1.11.1 APIs or behavior."
 fi
 
-printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib and conservative truncated-tail patches, pinned-source applier and regression tests are present.\n'
+grep -Fq 'MAX_SEEK_HEAD_FOLLOWS = 4' "$NESTED_PATCH" \
+    || fail "Nested SeekHead hop limit is missing."
+grep -Fq 'shouldFollowNestedSeekHead' "$NESTED_PATCH" \
+    || fail "Nested SeekHead decision helper is missing."
+grep -Fq 'nextNestedSeekHeadPosition' "$NESTED_PATCH" \
+    || fail "Nested SeekHead cycle/backward-position guard is missing."
+grep -Fq 'extractor_nestedSeekHeadToTrailingCues_buildsSeekableSeekMap' "$NESTED_TEST" \
+    || fail "Nested SeekHead integration regression test is missing."
+grep -Fq 'ebmlUint(0xF7, 1)' "$NESTED_TEST" \
+    || fail "Nested SeekHead cue test must include the 1.11.1 per-track CueTrack element."
+[ "$(grep -c '^[[:space:]]*@Test
+ "$ZLIB_TEST")" -eq 10 ] \
+    || fail "Expected exactly 10 Matroska zlib decompressor and extractor regression tests."
+grep -Fq 'clusteredTx3gAtEndOfFile_isPrefetchedAndDoesNotReloadDuringPlayback' "$TEST" \
+    || fail "Core clustered tx3g regression test is missing."
+grep -Fq 'thirtyThreeOutOfBandTextRuns_areNotPrefetchedButStillPlayed' "$TEST" \
+    || fail "Prefetch run-count boundary test is missing."
+grep -Fq 'scatteredEmptyTx3g_doesNotPrefetchOrReloadAndKeepsRealCues' "$TEST" \
+    || fail "Empty tx3g cue regression test is missing."
+[ "$(grep -c '^[[:space:]]*@Test$' "$TEST")" -eq 20 ] \
+    || fail "Expected exactly 20 Media3 1.11.1-compatible MP4 layout regression tests."
+if grep -Eq 'acceptHeic|compressedMoov_endsWithoutASeekMap' "$TEST"; then
+    fail "Test source still references post-1.11.1 APIs or behavior."
+fi
+
+printf 'PASS: MP4 prefetch and EBML state-reset patches, pinned-source applier and regression tests are present.\n'
+ "$NESTED_TEST")" -eq 6 ] \
+    || fail "Expected exactly six nested SeekHead regression tests."
+
+printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery and nested SeekHead patches with regression tests are present.\n'
  "$ZLIB_TEST")" -eq 10 ] \
     || fail "Expected exactly 10 Matroska zlib decompressor and extractor regression tests."
 grep -Fq 'clusteredTx3gAtEndOfFile_isPrefetchedAndDoesNotReloadDuringPlayback' "$TEST" \
