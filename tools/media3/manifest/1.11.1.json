@@ -35,7 +35,7 @@
     "ninja": "1.11.1",
     "nasm": "2.16.03",
     "python": "3.12.8",
-    "note": "Gradle/AGP/Kotlin are the isolated Media3 source-build toolchain. Do not change the Nuvio app wrapper or unrelated project dependencies."
+    "note": "Gradle/AGP/Kotlin, NDK, CMake and native build tools are pinned for the isolated Media3 AAR source build. Do not change the Nuvio app wrapper or unrelated project dependencies."
   },
   "native_dependencies": {
     "dav1d": {
@@ -57,10 +57,11 @@
     "ffmpeg": {
       "repository": "https://github.com/FFmpeg/FFmpeg.git",
       "ref": "release/6.0",
-      "commit": "110e2cd229d5acfdd950f5d09381afc41c263523",
-      "version": "6.0",
+      "commit": "573f2b81ebd97da81def2ba762e81b0328547004",
+      "version": "6.0.2",
       "status": "explicit_candidate_pin",
-      "note": "The original Nuvio FFmpeg AAR source commit was not recorded. This is a deliberate reproducible candidate pin, not recovered binary provenance."
+      "resolved_as_of": "2026-12-04",
+      "note": "This is the pinned release/6.0 branch snapshot at the time of this migration. The old manifest pin 110e2cd229d5acfdd950f5d09381afc41c263523 was from 2023 and is superseded. The original Nuvio FFmpeg AAR source commit was not recorded, so this is a deliberate reproducible build choice, not recovered binary provenance."
     }
   },
   "ffmpeg": {
@@ -71,7 +72,8 @@
       "setAudioOutputChannels(layoutName, channelCount)",
       "setDownmixNormalizationEnabled(enabled)",
       "setCenterMixLevelDb(db)",
-      "isCenterMixActive()"
+      "isCenterMixActive()",
+      "isAudioPathActive()"
     ],
     "enabled_decoders": [
       "vorbis",
@@ -95,7 +97,60 @@
       "avutil",
       "swresample"
     ],
-    "license_notice": "Preserve AndroidX Media3 Apache-2.0 and Kodi GPL-2.0-or-later downmix attribution."
+    "license_notice": "Preserve AndroidX Media3 Apache-2.0 notices, Kodi GPL-2.0-or-later downmix attribution, project GPL-3.0-only notice, and FFmpeg 6.0.2 LGPL-2.1-or-later license text in the resulting AAR assets.",
+    "native_build": {
+      "source_commit": "573f2b81ebd97da81def2ba762e81b0328547004",
+      "source_release_file": "6.0.2",
+      "ndk_version": "29.0.14206865",
+      "cmake_version": "3.31.6",
+      "min_sdk": 24,
+      "abis": [
+        "armeabi-v7a",
+        "arm64-v8a",
+        "x86",
+        "x86_64"
+      ],
+      "static_libraries": [
+        "avcodec",
+        "avutil",
+        "swresample"
+      ],
+      "enabled_decoders": [
+        "vorbis",
+        "opus",
+        "flac",
+        "alac",
+        "pcm_mulaw",
+        "pcm_alaw",
+        "mp3",
+        "amrnb",
+        "amrwb",
+        "aac",
+        "ac3",
+        "eac3",
+        "dca",
+        "mlp",
+        "truehd"
+      ],
+      "jni_elf_max_page_size": 16384,
+      "build_script": "tools/media3/build-ffmpeg-6.0.sh",
+      "output_manifest": "build/reports/media3-ffmpeg-native-build.txt",
+      "status": "authored_not_executed"
+    },
+    "source_files": [
+      "FfmpegAudioDecoder.java",
+      "FfmpegAudioRenderer.java",
+      "ffmpeg_jni.cc",
+      "downmix_math.h",
+      "FfmpegDownmixApiContractTest.java"
+    ],
+    "source_patch_file": "0012-ffmpeg-16k-page-alignment.patch",
+    "host_math_test": {
+      "source": "tools/media3/tests/downmix_math_test.cc",
+      "runner": "tools/media3/tests/test-downmix-math.sh",
+      "cases": 7,
+      "status": "authored_not_executed"
+    }
   },
   "nuvio_common_extractor": {
     "source_repository": "https://github.com/halibiram/media.git",
@@ -133,7 +188,8 @@
       "0008-matroska-tracks-after-clusters.patch",
       "0009-dts-uhd-detection-bounded-header-peek.patch",
       "0010-hdmv-pgs-truehd-streams.patch",
-      "0011-bdav-m2ts-192-byte-packet-stride.patch"
+      "0011-bdav-m2ts-192-byte-packet-stride.patch",
+      "0012-ffmpeg-16k-page-alignment.patch"
     ],
     "hdmv_pgs_truehd": {
       "source_commit": "1e456af938adf27917881328afccda68349aa6db",
@@ -171,6 +227,19 @@
       "file_type_tests": 1,
       "verification_status": "authored_not_executed",
       "porting_note": "Rebased onto the pinned Media3 1.11.1 TsDurationReader and TsBinarySearchSeeker APIs. No-sniff extraction buffers five 192-byte packet slots before determining packet cadence, so partial network reads cannot cause the first M2TS timestamp header to be parsed as a TS header."
+    },
+    "ffmpeg_downmix": {
+      "source_commit": "2da07543d93e8f2f27c72c5c980bd1613d41b6ca",
+      "source_path": "ffmpeg-decoder-downmix",
+      "required_api_contract": [
+        "setAudioOutputChannels(layoutName, channelCount)",
+        "setDownmixNormalizationEnabled(enabled)",
+        "setCenterMixLevelDb(db)",
+        "isCenterMixActive()",
+        "isAudioPathActive()"
+      ],
+      "native_buffer_limit_bytes": 67108864,
+      "source_verification_status": "authored_not_executed"
     }
   },
   "artifact_policy": {
