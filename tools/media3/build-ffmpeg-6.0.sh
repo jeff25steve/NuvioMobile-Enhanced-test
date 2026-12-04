@@ -99,7 +99,16 @@ done
 
 mkdir -p "$MODULE_PATH/assets"
 [ -s "$FFMPEG_DIR/COPYING.LGPLv2.1" ] || fail "FFmpeg LGPL license text is missing from the pinned source."
-cp "$FFMPEG_DIR/COPYING.LGPLv2.1" "$MODULE_PATH/assets/LICENSE-LGPL-2.1.txt"
+LICENSE_ASSET="$MODULE_PATH/assets/LICENSE-LGPL-2.1.txt"
+if [ -L "$LICENSE_ASSET" ]; then
+    fail "Refusing to overwrite a symlink at the FFmpeg LGPL license asset path: $LICENSE_ASSET"
+elif [ -e "$LICENSE_ASSET" ]; then
+    [ -f "$LICENSE_ASSET" ] || fail "FFmpeg LGPL license asset path is not a regular file: $LICENSE_ASSET"
+    cmp -s "$FFMPEG_DIR/COPYING.LGPLv2.1" "$LICENSE_ASSET" \
+        || fail "Existing FFmpeg LGPL license asset differs from its pinned source: $LICENSE_ASSET"
+else
+    cp "$FFMPEG_DIR/COPYING.LGPLv2.1" "$LICENSE_ASSET"
+fi
 
 REPORT_DIR="$MEDIA3_ROOT/build/reports"
 mkdir -p "$REPORT_DIR"
