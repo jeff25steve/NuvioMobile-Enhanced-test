@@ -257,7 +257,7 @@ grep -Fq 'GetDirectBufferCapacity(outputData)' "$FFMPEG_JNI" || fail "FFmpeg JNI
 grep -Fq 'AV_FRAME_DATA_DOWNMIX_INFO' "$FFMPEG_JNI" || fail "FFmpeg downmix metadata is not consumed."
 check_count "$FFMPEG_API_TEST" 2
 grep -Fq '573f2b81ebd97da81def2ba762e81b0328547004' "$BUILD_FFMPEG" || fail "FFmpeg source commit is not pinned."
-grep -Fq '27.0.12077973' "$BUILD_FFMPEG" || fail "FFmpeg NDK revision is not pinned."
+grep -Fq '29.0.14206865' "$BUILD_FFMPEG" || fail "FFmpeg NDK revision is not pinned."
 grep -Fq 'MIN_SDK=24' "$BUILD_FFMPEG" || fail "FFmpeg build does not preserve the app minimum SDK."
 grep -Fq 'truehd' "$BUILD_FFMPEG" || fail "FFmpeg TrueHD decoder is missing from the enabled decoder set."
 grep -Fq 'LICENSE-LGPL-2.1.txt' "$BUILD_FFMPEG" || fail "FFmpeg LGPL license is not packaged."
