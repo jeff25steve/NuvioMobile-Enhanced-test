@@ -12,6 +12,7 @@ struct NuvioVoiceSearchWaveUniforms {
     float2 resolution;
     float time;
     float audioLevel;
+    float displayScale;
     float4 tint;
 };
 
@@ -116,22 +117,55 @@ fragment half4 nuvioVoiceSearchFragment(
     color += float3(0.16, 0.58, 1.0) * packetBloom;
     color += float3(0.20, 0.68, 1.0) * filament * (0.18 + activity * 0.18);
 
-    // Low-density suspended flecks add scale without drawing the thin horizontal streaks
-    // that made the earlier path-only visual look like a conventional audio equalizer.
-    float2 particleCell = floor(float2(x * 92.0, (y + 0.5) * 18.0));
-    float particleSeed = nuvioVoiceSearchHash(particleCell);
-    float particleMask = smoothstep(0.972, 0.999, particleSeed);
-    float particleWave = sin(time * 1.4 + particleSeed * 31.0);
-    float particle = particleMask * max(0.0, particleWave) * taper * (0.06 + activity * 0.12);
-    float3 particleColor = mix(
-        float3(0.40, 0.76, 1.0),
-        float3(1.00, 0.76, 0.42),
-        step(0.995, particleSeed)
+    // One deterministic point per x slot gives the shader the same 137-point, seven-row
+    // veil as the Compose and Core Graphics renderers without a per-fragment particle loop.
+    float particleIndex = min(136.0, floor(x * 137.0));
+    float particleSeed = nuvioVoiceSearchHash(float2(particleIndex, 31.7));
+    float particleX = (particleIndex + 0.15 + fract(particleSeed * 27.3) * 0.70) / 137.0;
+    float particleStrand = fmod(particleIndex, 4.0);
+    float particleRow = fmod(particleIndex, 7.0) - 3.0;
+
+    float particleCarrier = sin(
+        particleX * M_PI_F * (2.65 + particleStrand * 0.16) +
+            phase + particleStrand * 1.12
     );
+    float particleDetail = sin(
+        particleX * M_PI_F * 5.1 + phase * 2.0 + particleStrand * 0.93
+    ) * 0.22;
+    float particleFold = 0.62 + 0.38 * sin(
+        particleX * M_PI_F * 2.4 + phase + particleStrand * 0.72
+    );
+    float particleCenter = 0.5 +
+        (particleCarrier + particleDetail) * verticalAmplitude * ribbonEnvelope * particleFold +
+        (particleStrand - 1.5) * 0.032 * activity * ribbonEnvelope;
+    float particleRipple = sin(time * 2.0 + particleIndex * 2.31);
+    float particleY = particleCenter +
+        particleRow * (0.008 + activity * 0.022) * ribbonEnvelope +
+        particleRipple * (0.003 + activity * 0.009) * ribbonEnvelope;
+
+    float particleRadiusDp = 0.58 + fmod(particleIndex, 4.0) * 0.16;
+    float particleRadiusPx = particleRadiusDp * max(1.0, uniforms.displayScale);
+    float2 particleDeltaPx = float2(
+        (x - particleX) * uniforms.resolution.x,
+        (y - (particleY - 0.5)) * uniforms.resolution.y
+    );
+    float particleDistancePx = length(particleDeltaPx);
+    float particleMask = 1.0 - smoothstep(
+        particleRadiusPx * 0.62,
+        particleRadiusPx,
+        particleDistancePx
+    );
+    float particleShimmer = 0.46 + 0.54 * max(0.0, particleRipple);
+    float particle = particleMask * ribbonEnvelope * particleShimmer *
+        (0.045 + activity * 0.42);
+    int particleColorIndex = int(fmod(particleIndex, 4.0));
+    float3 particleColor = nuvioVoiceSearchLayerColor(particleColorIndex, uniforms.tint.rgb);
+    float warmGlint = 1.0 - step(0.5, fmod(particleIndex, 17.0));
+    particleColor = mix(particleColor, float3(1.00, 0.76, 0.42), warmGlint);
     color += particleColor * particle;
 
     float alpha = clamp(totalDensity * 0.25 + packetBloom * 0.42 +
-        filament * 0.12 + particle * 0.40, 0.0, 0.92);
+        filament * 0.18 + particle * 0.40, 0.0, 0.92);
     color = clamp(color, 0.0, 1.0);
     return half4(half3(color * alpha), half(alpha));
 }
