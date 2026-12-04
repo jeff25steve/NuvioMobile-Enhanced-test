@@ -1,7 +1,7 @@
 diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/DefaultEbmlReader.java b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/DefaultEbmlReader.java
 --- a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/DefaultEbmlReader.java
 +++ b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/DefaultEbmlReader.java
-@@ -148,6 +148,8 @@
+@@ -148,7 +148,9 @@
          case EbmlProcessor.ELEMENT_TYPE_UNKNOWN:
            input.skipFully((int) elementContentSize);
            elementState = ELEMENT_STATE_READ_ID;
