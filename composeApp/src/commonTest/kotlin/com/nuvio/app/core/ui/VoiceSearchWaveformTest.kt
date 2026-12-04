@@ -30,12 +30,13 @@ class VoiceSearchWaveformTest {
     fun travellingPacketsRiseAboveTheContinuousFilament() {
         val phase = 0f
         val packetPeak = voiceSearchRibbonEnvelope(
-            progress = voiceSearchPacketCenter(0, phase),
+            progress = voiceSearchPacketCenter(1, phase),
             phase = phase,
         )
-        val packetGap = voiceSearchRibbonEnvelope(progress = 1f / 6f, phase = phase)
+        val packetGap = voiceSearchRibbonEnvelope(progress = 0.5f, phase = phase)
         assertTrue(packetPeak > packetGap)
         assertTrue(packetGap > 0f)
+        assertTrue(packetGap < packetPeak * 0.5f)
     }
 
     @Test
@@ -267,8 +268,8 @@ class VoiceSearchWaveformTest {
     @Test
     fun audioSmoothingUsesResponsiveAttackAndPauseResistantReleaseTimeConstants() {
         val frameDeltaSeconds = 1f / 30f
-        val expectedAttack = (1f - exp(-frameDeltaSeconds / 0.060f))
-        val expectedRelease = exp(-frameDeltaSeconds / 0.320f)
+        val expectedAttack = (1f - exp(-frameDeltaSeconds / 0.050f))
+        val expectedRelease = exp(-frameDeltaSeconds / 0.185f)
 
         assertEquals(
             expectedAttack,
