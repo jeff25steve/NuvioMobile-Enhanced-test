@@ -222,9 +222,13 @@ check_count "$HDMV_TRUEHD_TEST" 3
 
 # BDAV M2TS: 192-byte cadence, PCR seeking and no-sniff partial-read buffering.
 grep -Fq 'TS_BDAV_PACKET_SIZE = 192' "$BDAV_PATCH" || fail "BDAV packet-size constant is missing."
+grep -Fq 'EXTENSION_M2TS' "$BDAV_PATCH" || fail "M2TS URI inference is missing."
+grep -Fq 'EXTENSION_MTS' "$BDAV_PATCH" || fail "MTS URI inference is missing."
+grep -Fq 'TS_STREAM_TYPE_HDMV_DTS_HD_MA' "$BDAV_PATCH" || fail "HDMV DTS-HD MA stream mapping is missing."
 grep -Fq 'requiredBytes' "$BDAV_PATCH" || fail "No-sniff partial-read buffering is missing."
-grep -Fq 'setSimulatePartialReads(true)' "$BDAV_TEST" || fail "BDAV partial-read regression is missing."
+grep -Fq '.setSimulatePartialReads(simulatePartialReads)' "$BDAV_TEST" || fail "BDAV partial-read input configuration is missing."
 grep -Fq 'read_withoutSniff_withPartialReads_detectsPacketStrideBeforeParsing' "$BDAV_TEST" || fail "BDAV partial-read integration test is missing."
+grep -Fq 'simulatePartialReads= */ true' "$BDAV_TEST" || fail "BDAV partial-read test does not enable partial reads."
 check_count "$BDAV_TEST" 5
 
 # The source applier must validate and apply the exact pinned 1.11.1 source in a clean checkout.
