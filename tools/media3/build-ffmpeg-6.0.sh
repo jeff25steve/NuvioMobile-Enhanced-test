@@ -16,6 +16,16 @@ fail() {
     exit 1
 }
 
+sha256() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum "$1" | awk '{ print $1 }'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | awk '{ print $1 }'
+    else
+        fail "sha256sum or shasum is required to fingerprint FFmpeg libraries."
+    fi
+}
+
 NDK_PATH="\${ANDROID_NDK_HOME:-\${ANDROID_NDK_ROOT:-}}"
 [ -n "$NDK_PATH" ] || fail "Set ANDROID_NDK_HOME to the pinned Android NDK installation."
 [ -f "$NDK_PATH/source.properties" ] || fail "Android NDK source.properties not found: $NDK_PATH/source.properties"
@@ -87,7 +97,7 @@ REPORT="$REPORT_DIR/media3-ffmpeg-native-build.txt"
     for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
         for LIB in avutil swresample avcodec; do
             OUTPUT="$FFMPEG_DIR/android-libs/$ABI/lib$LIB.a"
-            printf '%s\t%s\t%s\n' "$ABI" "$LIB" "$(sha256sum "$OUTPUT" | awk '{ print $1 }')"
+            printf '%s\t%s\t%s\n' "$ABI" "$LIB" "$(sha256 "$OUTPUT")"
         done
     done
 } > "$REPORT"
