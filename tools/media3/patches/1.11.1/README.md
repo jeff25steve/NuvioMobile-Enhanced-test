@@ -58,3 +58,13 @@ The reusable inflater is copied from `MatroskaZlibSampleDecompressor.java`, with
 Ten tests cover zlib payload restoration, inflater reuse/growth, malformed data, empty output, output-size limits, truncated streams, trailing bytes, invalid ranges, explicit zlib algorithm selection and the Matroska default algorithm.
 
 The patch is applied by `tools/media3/apply-patches.sh`; the decompressor and test source are copied only when absent or byte-identical. No Gradle task is invoked by the patch applier.
+
+## 0004 — Conservative Matroska truncated-tail recovery
+
+Source origin: Nuvio fork commit `183a7716fab13ff549534ef8a029c17a845a6284`.
+
+This patch adds EOF-aware EBML resynchronization, resets `VarintReader` state after invalid input, and flushes pending Matroska sample metadata when a stream ends after its seek map. It preserves parser failures before the seek map and only classifies the two known tail-related errors (zero-byte invalid varint and EBML lacing size out of range) as recoverable.
+
+The upstream fork's broad 8 MiB / 2% file-tail heuristic was tightened: recovery now requires the remaining tail to be no more than 64 KiB and all remaining bytes to be zero padding or EOF. The invalid-varint diagnostic includes the offending byte (`0x00`) so unrelated malformed values are not swallowed. EOF during the bounded peek scan is handled without advancing the extractor's read position.
+
+Six regression tests cover zero-byte varints with and without end-of-input permission, zero-padding resynchronization, truncated cluster tails, and zero-padded tails after the seek map.
