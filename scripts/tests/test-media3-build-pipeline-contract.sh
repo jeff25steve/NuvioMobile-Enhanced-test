@@ -97,7 +97,7 @@ if "INVENTORY_SCRIPT" not in builder or "BASELINE_INVENTORY" not in builder:
 # actually contain the decoder implementations for every ABI.
 for marker in (
     'LLVM_NM="$NDK_PATH/toolchains/llvm/prebuilt/$HOST_PLATFORM/bin/llvm-nm"',
-    '"$LLVM_NM" --defined-only "$OUTPUT"',
+    '"$LLVM_NM" --defined-only "$AV_CODEC_ARCHIVE"',
     'ff_${decoder}_decoder',
     'FFmpeg decoder symbol is missing for',
 ):
