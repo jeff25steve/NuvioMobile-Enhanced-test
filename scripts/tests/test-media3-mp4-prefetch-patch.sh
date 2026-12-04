@@ -144,7 +144,8 @@ if grep -Fq 'packetFinished(boolean' "$HDMV_PGS_SOURCE" "$HDMV_TRUEHD_SOURCE"; t
     fail "HDMV readers use the obsolete pre-1.11.1 packetFinished signature."
 fi
 grep -Fq 'reader.endOfInputReached()' "$HDMV_TRUEHD_TEST" || fail "TrueHD EOF flush test is missing."
-check_count "$HDMV_PGS_TEST" 2
+grep -Fq 'endOfInputReached_discardsIncompleteDisplaySetAndSegment' "$HDMV_PGS_TEST" || fail "PGS EOF cleanup test is missing."
+check_count "$HDMV_PGS_TEST" 3
 check_count "$HDMV_TRUEHD_TEST" 3
 
 # The source applier must validate and apply the exact pinned 1.11.1 source in a clean checkout.
