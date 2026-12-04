@@ -81,3 +81,11 @@ The 1.11.1 extractor already has its newer per-track cue map and direct Cues/Tra
 - fall back to an unseekable map if no valid Cues index can be found
 
 The integration fixture was adapted for 1.11.1's per-track cue model by including the required `CueTrack` entry (track 1) alongside `CueClusterPosition`. Six tests cover direct-Cues preference, missing pointers, hop limits, backward-pointer handling and a complete nested-SeekHead-to-Cues playback/seek-map path.
+
+## 0006 — Ignore stale Matroska Dolby Vision metadata on SDR tracks
+
+Source origin: Nuvio fork commit `361b06852b0adfa95423fbf5e06c3fb8c40d88fe`.
+
+Some Matroska tracks carry Dolby Vision codec private data even though their container color metadata explicitly identifies SDR. The extractor now ignores that stale Dolby Vision configuration only when color metadata is present and its transfer characteristic is SDR. It retains Dolby Vision identification when color metadata is absent, PQ/ST 2084 or HLG, preserving valid HDR/DV tracks.
+
+Four tests cover the guard predicate, stale SDR configuration retaining HEVC MIME, valid PQ Dolby Vision configuration, and Dolby Vision configuration without container color metadata.
