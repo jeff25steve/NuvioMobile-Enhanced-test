@@ -128,6 +128,7 @@ set -- \
     :lib-ui:test \
     :lib-decoder-av1:test \
     :lib-decoder-ffmpeg:test \
+    :lib-decoder-ffmpeg:compileDebugAndroidTestJavaWithJavac \
     :lib-decoder-mpegh:test
 (
     cd "$SOURCE_ROOT"
