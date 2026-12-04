@@ -85,6 +85,7 @@ for marker in (
     '"$LLVM_READELF" -h -lW "$native_file"',
     '"armeabi-v7a": "ARM"',
     '"arm64-v8a": "AArch64"',
+    '"arm64-v8a": "AArch64 (ILP32)"',
     '"x86": "Intel 80386"',
     '"x86_64": "Advanced Micro Devices X86-64"',
     'Expected at least one native library for each decoder ABI',
