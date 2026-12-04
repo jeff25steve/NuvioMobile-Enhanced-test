@@ -15,9 +15,10 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 EXPECTED_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
-STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v11-applied"
-LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v10-applied"
-OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v9-applied"
+STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v12-applied"
+LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v11-applied"
+OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v10-applied"
+OLDER_V9_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v9-applied"
 OLDEST_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-applied"
 ACTUAL_COMMIT="$(git -C "$SOURCE_ROOT" rev-parse HEAD)"
 
@@ -67,6 +68,15 @@ HDMV_TRUEHD_SOURCE_TARGET="$SOURCE_ROOT/libraries/extractor/src/main/java/androi
 HDMV_PGS_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/ts/HdmvPgsReaderTest.java"
 HDMV_TRUEHD_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/ts/HdmvTrueHdReaderTest.java"
 BDAV_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/ts/BdavM2tsExtractorTest.java"
+FFMPEG_DECODER_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioDecoder.java"
+FFMPEG_RENDERER_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioRenderer.java"
+FFMPEG_JNI_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/jni/ffmpeg_jni.cc"
+FFMPEG_DOWNMIX_HEADER_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/jni/downmix_math.h"
+FFMPEG_API_TEST_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/androidTest/java/androidx/media3/decoder/ffmpeg/FfmpegDownmixApiContractTest.java"
+FFMPEG_NOTICE_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/NOTICE.md"
+FFMPEG_NOTICE_ASSET_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/assets/NOTICE.md"
+FFMPEG_LICENSE_ASSET_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/assets/LICENSE-GPL-3.0.txt"
+FFMPEG_CMAKE_SOURCE="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/jni/CMakeLists.txt"
 TS_DURATION_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsDurationReader.java"
 TS_BINARY_SEARCH_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsBinarySearchSeeker.java"
 TS_UTIL_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsUtil.java"
@@ -207,9 +217,36 @@ verify_patched_tree() {
         || fail "BDAV M2TS integration tests are missing or divergent."
     grep -Fq 'read_withoutSniff_withPartialReads_detectsPacketStrideBeforeParsing' "$BDAV_TEST_TARGET" \
         || fail "BDAV partial-read regression test is missing."
+
+    cmp -s "$PATCH_DIR/FfmpegAudioDecoder.java" "$FFMPEG_DECODER_TARGET" \
+        || fail "FFmpeg downmix decoder source is missing or divergent."
+    cmp -s "$PATCH_DIR/FfmpegAudioRenderer.java" "$FFMPEG_RENDERER_TARGET" \
+        || fail "FFmpeg downmix renderer source is missing or divergent."
+    cmp -s "$PATCH_DIR/ffmpeg_jni.cc" "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg downmix JNI source is missing or divergent."
+    cmp -s "$PATCH_DIR/downmix_math.h" "$FFMPEG_DOWNMIX_HEADER_TARGET" \
+        || fail "FFmpeg center-mix math header is missing or divergent."
+    cmp -s "$PATCH_DIR/FfmpegDownmixApiContractTest.java" "$FFMPEG_API_TEST_TARGET" \
+        || fail "FFmpeg downmix API contract test is missing or divergent."
+    cmp -s "$PATCH_DIR/NOTICE.md" "$FFMPEG_NOTICE_TARGET" \
+        || fail "FFmpeg downmix NOTICE is missing or divergent."
+    cmp -s "$PATCH_DIR/NOTICE.md" "$FFMPEG_NOTICE_ASSET_TARGET" \
+        || fail "FFmpeg downmix NOTICE asset is missing or divergent."
+    cmp -s "$PATCH_DIR/LICENSE-GPL-3.0.txt" "$FFMPEG_LICENSE_ASSET_TARGET" \
+        || fail "GPL-3.0 license asset is missing or divergent."
+    grep -Fq 'target_link_options(ffmpegJNI PRIVATE "-Wl,-z,max-page-size=16384")' "$FFMPEG_CMAKE_SOURCE" \
+        || fail "FFmpeg JNI 16 KiB ELF page alignment is missing."
+    grep -Fq 'nuvio_media3::applyCenterMixDbOffset' "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg JNI does not use the tested center-mix math helper."
+    grep -Fq 'MAX_OUTPUT_BUFFER_SIZE = 64 * 1024 * 1024' "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg native output buffer limit is missing."
+    grep -Fq 'GetDirectBufferCapacity(outputData)' "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg JNI direct-buffer capacity validation is missing."
+    grep -Fq 'shouldOutputFloat(format)' "$FFMPEG_RENDERER_TARGET" \
+        || fail "FFmpeg renderer no longer preserves the upstream non-downmix float path."
 }
 
-if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDEST_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
+if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
     fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v11."
 fi
 
@@ -235,8 +272,9 @@ TRACKS_AFTER_CLUSTERS_PATCH="$PATCH_DIR/0008-matroska-tracks-after-clusters.patc
 DTS_PATCH="$PATCH_DIR/0009-dts-uhd-detection-bounded-header-peek.patch"
 HDMV_PATCH="$PATCH_DIR/0010-hdmv-pgs-truehd-streams.patch"
 BDAV_PATCH="$PATCH_DIR/0011-bdav-m2ts-192-byte-packet-stride.patch"
+FFMPEG_PATCH="$PATCH_DIR/0012-ffmpeg-16k-page-alignment.patch"
 
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
     git -C "$SOURCE_ROOT" apply --check "$patch_file" \
         || fail "Patch does not apply cleanly to the pinned 1.11.1 source: $(basename -- "$patch_file")"
@@ -258,10 +296,18 @@ copy_or_compare "$PATCH_DIR/HdmvTrueHdReader.java" "$HDMV_TRUEHD_SOURCE_TARGET"
 copy_or_compare "$PATCH_DIR/HdmvPgsReaderTest.java" "$HDMV_PGS_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/HdmvTrueHdReaderTest.java" "$HDMV_TRUEHD_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/BdavM2tsExtractorTest.java" "$BDAV_TEST_TARGET"
+copy_or_compare "$PATCH_DIR/FfmpegAudioDecoder.java" "$FFMPEG_DECODER_TARGET"
+copy_or_compare "$PATCH_DIR/FfmpegAudioRenderer.java" "$FFMPEG_RENDERER_TARGET"
+copy_or_compare "$PATCH_DIR/ffmpeg_jni.cc" "$FFMPEG_JNI_TARGET"
+copy_or_compare "$PATCH_DIR/downmix_math.h" "$FFMPEG_DOWNMIX_HEADER_TARGET"
+copy_or_compare "$PATCH_DIR/FfmpegDownmixApiContractTest.java" "$FFMPEG_API_TEST_TARGET"
+copy_or_compare "$PATCH_DIR/NOTICE.md" "$FFMPEG_NOTICE_TARGET"
+copy_or_compare "$PATCH_DIR/NOTICE.md" "$FFMPEG_NOTICE_ASSET_TARGET"
+copy_or_compare "$PATCH_DIR/LICENSE-GPL-3.0.txt" "$FFMPEG_LICENSE_ASSET_TARGET"
 
 git -C "$SOURCE_ROOT" diff --check \
     || fail "Whitespace validation failed after applying the Media3 source patches."
 verify_patched_tree
 printf 'Nuvio Media3 1.11.1 source patches applied.\n' > "$STATE_FILE"
 
-printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead, Tracks-after-Clusters, stale Dolby Vision, HEVC HLG SEI, DTS-UHD, HDMV PGS/TrueHD and BDAV M2TS patches installed on pinned Media3 1.11.1 source. No Gradle task was run.\n'
+printf 'PASS: 12 Media3 1.11.1 source patches, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'
