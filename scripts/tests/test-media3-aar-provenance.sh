@@ -106,6 +106,7 @@ required = (
     ":lib-decoder-ffmpeg:test",
     ":lib-decoder-mpegh:test",
     "test-downmix-math.sh",
+    "test-media3-aar-inventory.sh",
     "build/media3-1.11.1-aars",
     "build-result.json",
     "javap",
