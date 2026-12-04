@@ -56,6 +56,7 @@ NESTED_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/medi
 DV_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaStaleDolbyVisionTest.java"
 HEVC_HELPER_TARGET="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/HevcAlternativeTransferSei.java"
 HEVC_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/HevcAlternativeTransferSeiTest.java"
+TRACKS_AFTER_CLUSTERS_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaTracksAfterClustersTest.java"
 
 verify_patched_tree() {
     grep -Fq 'private void prepareOutOfBandTextPrefetch()' "$MP4_SOURCE" \
@@ -124,6 +125,15 @@ verify_patched_tree() {
         || fail "HEVC alternative-transfer SEI payload type is not recognized."
     cmp -s "$PATCH_DIR/HevcAlternativeTransferSeiTest.java" "$HEVC_TEST_TARGET" \
         || fail "HEVC alternative-transfer regression test is missing or divergent."
+
+    grep -Fq 'shouldSeekForTracksBeforeCluster' "$MATROSKA_SOURCE" \
+        || fail "Tracks-after-Clusters detour decision is missing."
+    grep -Fq 'seekedForTracks' "$MATROSKA_SOURCE" \
+        || fail "Tracks-after-Clusters detour is not limited to one attempt."
+    grep -Fq 'returnFromTracks' "$MATROSKA_SOURCE" \
+        || fail "Invalid Tracks SeekHead pointers cannot return to the original cluster."
+    cmp -s "$PATCH_DIR/MatroskaTracksAfterClustersTest.java" "$TRACKS_AFTER_CLUSTERS_TEST_TARGET" \
+        || fail "Tracks-after-Clusters regression test is missing or divergent."
 }
 
 if [ -f "$STATE_FILE" ]; then
@@ -144,8 +154,9 @@ TAIL_PATCH="$PATCH_DIR/0004-matroska-truncated-tail-recovery.patch"
 NESTED_PATCH="$PATCH_DIR/0005-matroska-nested-seekhead.patch"
 DV_PATCH="$PATCH_DIR/0006-matroska-stale-dolby-vision-config.patch"
 HEVC_PATCH="$PATCH_DIR/0007-matroska-hevc-hlg-sei-detection.patch"
+TRACKS_AFTER_CLUSTERS_PATCH="$PATCH_DIR/0008-matroska-tracks-after-clusters.patch"
 
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
     git -C "$SOURCE_ROOT" apply --check "$patch_file" \
         || fail "Patch does not apply cleanly to the pinned 1.11.1 source: $(basename -- "$patch_file")"
@@ -160,10 +171,11 @@ copy_or_compare "$PATCH_DIR/MatroskaNestedSeekHeadTest.java" "$NESTED_TEST_TARGE
 copy_or_compare "$PATCH_DIR/MatroskaStaleDolbyVisionTest.java" "$DV_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/HevcAlternativeTransferSei.java" "$HEVC_HELPER_TARGET"
 copy_or_compare "$PATCH_DIR/HevcAlternativeTransferSeiTest.java" "$HEVC_TEST_TARGET"
+copy_or_compare "$PATCH_DIR/MatroskaTracksAfterClustersTest.java" "$TRACKS_AFTER_CLUSTERS_TEST_TARGET"
 
 git -C "$SOURCE_ROOT" diff --check \
     || fail "Whitespace validation failed after applying the Media3 source patches."
 verify_patched_tree
 printf 'Nuvio Media3 1.11.1 source patches applied.\n' > "$STATE_FILE"
 
-printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead, stale Dolby Vision and HEVC HLG SEI patches installed on pinned Media3 1.11.1 source. No Gradle task was run.\n'
+printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead, Tracks-after-Clusters, stale Dolby Vision and HEVC HLG SEI patches installed on pinned Media3 1.11.1 source. No Gradle task was run.\n'
