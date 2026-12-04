@@ -11,13 +11,14 @@ BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
 SOURCE_TEST_WORKFLOW="$REPO_DIR/.github/workflows/test-media3-source-patches.yml"
 PATCH_APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
+PROVENANCE_TEST="$REPO_DIR/scripts/tests/test-media3-aar-provenance.sh"
 
 fail() {
     printf 'FAIL: %s\n' "$1" >&2
     exit 1
 }
 
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER"; do
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -27,13 +28,13 @@ sh -n "$PREPARE" || fail "Native dependency preparation script has invalid POSIX
 sh -n "$FFMPEG_BUILDER" || fail "FFmpeg native build script has invalid POSIX shell syntax."
 sh -n "$BUILDER" || fail "AAR family build script has invalid POSIX shell syntax."
 
-python3 - "$MANIFEST" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" <<'PY'
+python3 - "$MANIFEST" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST" <<'PY'
 import json
 import pathlib
 import re
 import sys
 
-manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path, patch_applier_path = map(pathlib.Path, sys.argv[1:])
+manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path, patch_applier_path, provenance_test_path = map(pathlib.Path, sys.argv[1:])
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 prepare = prepare_path.read_text(encoding="utf-8")
 ffmpeg_builder = ffmpeg_builder_path.read_text(encoding="utf-8")
@@ -41,6 +42,7 @@ builder = builder_path.read_text(encoding="utf-8")
 workflow = workflow_path.read_text(encoding="utf-8")
 source_test_workflow = source_test_workflow_path.read_text(encoding="utf-8")
 patch_applier = patch_applier_path.read_text(encoding="utf-8")
+provenance_test = provenance_test_path.read_text(encoding="utf-8")
 
 # Static and negative-fixture contracts must run before either workflow can start
 # a native build or patch/host-test stage.
@@ -59,6 +61,11 @@ for test_name in (
 source_commit = manifest["source"]["commit"]
 if source_commit not in builder:
     raise SystemExit("FAIL: AAR builder does not pin the reviewed Media3 source commit.")
+
+if "trap cleanup EXIT" not in provenance_test or "trap 'exit 1' HUP INT TERM" not in provenance_test:
+    raise SystemExit("FAIL: provenance test cleanup must run on EXIT and terminate on HUP/INT/TERM.")
+if "trap 'rm -rf \"$TEMP_DIR\"' EXIT HUP INT TERM" in provenance_test:
+    raise SystemExit("FAIL: provenance test must not continue after a handled termination signal.")
 
 # Every patch in the fail-closed manifest must be preflighted and applied.
 if len(manifest["source_patch_files"]) != 15:
