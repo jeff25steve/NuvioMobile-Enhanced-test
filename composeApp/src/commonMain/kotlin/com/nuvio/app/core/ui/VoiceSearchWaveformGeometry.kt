@@ -9,7 +9,12 @@ import kotlin.math.pow
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
+internal const val VOICE_SEARCH_WAVEFORM_RIBBON_COUNT = 4
 internal const val VOICE_SEARCH_WAVEFORM_MIN_SAMPLE_COUNT = 32
+internal const val VOICE_SEARCH_WAVEFORM_ATTACK_SECONDS = 0.050f
+internal const val VOICE_SEARCH_WAVEFORM_RELEASE_SECONDS = 0.185f
+internal const val VOICE_SEARCH_WAVEFORM_PACKET_SIGMA = 0.15f
+internal const val VOICE_SEARCH_WAVEFORM_PACKET_BASELINE = 0.12f
 internal const val VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT = 96
 internal const val VOICE_SEARCH_WAVEFORM_COMPACT_FRAME_INTERVAL_NANOS = 33_333_333L
 internal const val VOICE_SEARCH_WAVEFORM_EXPANDED_FRAME_INTERVAL_NANOS = 16_666_667L
@@ -58,7 +63,20 @@ internal fun voiceSearchWaveformPresentation(
     )
 }
 
-/** Shared exponential audio follower: responsive attack and a longer release to bridge short pauses. */
+/** Balanced depth lanes shared by Android, the iOS fallback, and the Metal shader. */
+internal fun voiceSearchRibbonLayerOffset(strand: Int): Float =
+    (strand.coerceIn(0, VOICE_SEARCH_WAVEFORM_RIBBON_COUNT - 1) - 1.5f) * 0.032f
+
+/** Density-independent radius cycle for the deterministic particle veil. */
+internal fun voiceSearchParticleRadiusDp(particleIndex: Int): Float =
+    when (((particleIndex % 4) + 4) % 4) {
+        0 -> 0.58f
+        1 -> 0.74f
+        2 -> 0.90f
+        else -> 1.06f
+    }
+
+/** Shared exponential audio follower: spec-matched attack and release bridge natural pauses. */
 internal fun smoothVoiceSearchAudioLevel(
     currentLevel: Float,
     targetLevel: Float,
@@ -66,7 +84,11 @@ internal fun smoothVoiceSearchAudioLevel(
 ): Float {
     val current = currentLevel.coerceIn(0f, 1f)
     val target = targetLevel.coerceIn(0f, 1f)
-    val timeConstant = if (target > current) 0.060f else 0.320f
+    val timeConstant = if (target > current) {
+        VOICE_SEARCH_WAVEFORM_ATTACK_SECONDS
+    } else {
+        VOICE_SEARCH_WAVEFORM_RELEASE_SECONDS
+    }
     // Do not impose a minimum frame delta: displays above 120 Hz must not accelerate the follower.
     val delta = if (deltaSeconds.isFinite()) deltaSeconds.coerceIn(0f, 1f / 15f) else 0f
     val blend = 1f - exp(-delta / timeConstant)
@@ -117,9 +139,9 @@ internal fun voiceSearchRibbonEnvelope(progress: Float, phase: Float): Float {
     val secondCenter = voiceSearchPacketCenter(1, phase)
     val thirdCenter = voiceSearchPacketCenter(2, phase)
 
-    val firstDistance = (position - firstCenter) / 0.19f
-    val secondDistance = (position - secondCenter) / 0.19f
-    val thirdDistance = (position - thirdCenter) / 0.19f
+    val firstDistance = (position - firstCenter) / VOICE_SEARCH_WAVEFORM_PACKET_SIGMA
+    val secondDistance = (position - secondCenter) / VOICE_SEARCH_WAVEFORM_PACKET_SIGMA
+    val thirdDistance = (position - thirdCenter) / VOICE_SEARCH_WAVEFORM_PACKET_SIGMA
     val packetEnvelope = max(
         exp(-(firstDistance * firstDistance)),
         max(
@@ -128,10 +150,13 @@ internal fun voiceSearchRibbonEnvelope(progress: Float, phase: Float): Float {
         ),
     )
     val edgeTaper = sin(PI.toFloat() * position).coerceAtLeast(0f)
-    return (0.42f + packetEnvelope * 0.58f) * edgeTaper
+    return (
+        VOICE_SEARCH_WAVEFORM_PACKET_BASELINE +
+            packetEnvelope * (1f - VOICE_SEARCH_WAVEFORM_PACKET_BASELINE)
+        ) * edgeTaper
 }
 
-/** Precomputes the phase-dependent packet envelope once per frame. All six ribbons share it. */
+/** Precomputes the phase-dependent packet envelope once per frame. All four ribbons share it. */
 internal fun fillVoiceSearchRibbonEnvelopeSamples(
     phase: Float,
     envelopeSamples: FloatArray,
@@ -168,7 +193,7 @@ internal fun voiceSearchRibbonSpecular(slope: Float, depth: Float, strand: Int):
     val safeDepth = if (depth.isFinite()) depth.coerceIn(-1f, 1f) else 0f
     val normalFacing = 1f / kotlin.math.sqrt(1f + safeSlope * safeSlope)
     val frontFacing = ((safeDepth + 1f) * 0.5f).coerceIn(0f, 1f)
-    val strandLightBias = 0.90f + (strand.coerceIn(0, 5) * 0.02f)
+    val strandLightBias = 0.90f + (strand.coerceIn(0, VOICE_SEARCH_WAVEFORM_RIBBON_COUNT - 1) * 0.02f)
     val highlight = (normalFacing * frontFacing * strandLightBias).coerceIn(0f, 1f)
     return highlight * highlight * highlight * highlight
 }
@@ -236,7 +261,7 @@ private fun ribbonCenterY(
             phase + strand * 0.72f,
     )
     val amplitude = 0.052f + strength * 0.245f
-    val layerOffset = (strand - 1.5f) * 0.032f * strength
+    val layerOffset = voiceSearchRibbonLayerOffset(strand.toInt()) * strength
     return 0.5f +
         (carrier + detail) * amplitude * envelope * fold +
         layerOffset * envelope
