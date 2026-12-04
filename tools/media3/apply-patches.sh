@@ -15,13 +15,14 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 EXPECTED_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
-STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v15-applied"
-LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v14-applied"
-OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v13-applied"
-OLDER_V11_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v12-applied"
-OLDER_V10_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v11-applied"
-OLDER_V9_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v10-applied"
-OLDEST_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v9-applied"
+STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v16-applied"
+LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v15-applied"
+OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v14-applied"
+OLDER_V13_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v13-applied"
+OLDER_V12_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v12-applied"
+OLDER_V11_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v11-applied"
+OLDER_V10_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v10-applied"
+OLDER_V9_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v9-applied"
 OLDEST_V1_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-applied"
 ACTUAL_COMMIT="$(git -C "$SOURCE_ROOT" rev-parse HEAD)"
 
@@ -85,10 +86,27 @@ TS_DURATION_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/medi
 TS_BINARY_SEARCH_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsBinarySearchSeeker.java"
 TS_UTIL_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsUtil.java"
 FILE_TYPES_SOURCE="$SOURCE_ROOT/libraries/common/src/main/java/androidx/media3/common/FileTypes.java"
+BUFFER_SEGMENT_SOURCE="$SOURCE_ROOT/libraries/common/src/main/java/androidx/media3/common/C.java"
+MIME_TYPES_SOURCE="$SOURCE_ROOT/libraries/common/src/main/java/androidx/media3/common/MimeTypes.java"
+BUFFER_SEGMENT_TEST_TARGET="$SOURCE_ROOT/libraries/common/src/test/java/androidx/media3/common/BufferSegmentSizeTest.java"
+TRUEHD_CODEC_TEST_TARGET="$SOURCE_ROOT/libraries/common/src/test/java/androidx/media3/common/TrueHdCodecMimeTypeTest.java"
 TS_EXTRACTOR_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsExtractor.java"
 TS_PAYLOAD_FACTORY_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java"
 
 verify_patched_tree() {
+    grep -Fq 'DEFAULT_BUFFER_SEGMENT_SIZE = 64 * 1024 - 16' "$BUFFER_SEGMENT_SOURCE" \
+        || fail "ART page-efficient common buffer segment size is missing."
+    grep -Fq "byte[] plus ART's 12-byte array header" "$BUFFER_SEGMENT_SOURCE" \
+        || fail "ART buffer-segment alignment rationale is missing."
+    cmp -s "$PATCH_DIR/BufferSegmentSizeTest.java" "$BUFFER_SEGMENT_TEST_TARGET" \
+        || fail "ART buffer-segment alignment regression test is missing or divergent."
+    grep -Fq 'codec.startsWith("mlpa")' "$MIME_TYPES_SOURCE" \
+        || fail "MP4/HLS TrueHD mlpa codec-string mapping is missing."
+    grep -Fq 'return MimeTypes.AUDIO_TRUEHD;' "$MIME_TYPES_SOURCE" \
+        || fail "TrueHD codec-string mapping does not return the TrueHD MIME type."
+    cmp -s "$PATCH_DIR/TrueHdCodecMimeTypeTest.java" "$TRUEHD_CODEC_TEST_TARGET" \
+        || fail "TrueHD mlpa codec-string regression test is missing or divergent."
+
     grep -Fq 'private void prepareOutOfBandTextPrefetch()' "$MP4_SOURCE" \
         || fail "MP4 out-of-band text prefetch is missing."
     grep -Fq 'MAX_PREFETCHED_TEXT_SAMPLES = 4096' "$MP4_SOURCE" \
@@ -254,7 +272,7 @@ verify_patched_tree() {
         || fail "FFmpeg renderer no longer preserves the upstream non-downmix float path."
 }
 
-if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
+if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
     fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v15."
 fi
 
@@ -282,8 +300,10 @@ HDMV_PATCH="$PATCH_DIR/0010-hdmv-pgs-truehd-streams.patch"
 BDAV_PATCH="$PATCH_DIR/0011-bdav-m2ts-192-byte-packet-stride.patch"
 FFMPEG_PATCH="$PATCH_DIR/0012-ffmpeg-16k-page-alignment.patch"
 AV1_PATCH="$PATCH_DIR/0013-av1-16k-page-alignment.patch"
+BUFFER_SEGMENT_PATCH="$PATCH_DIR/0014-art-large-object-buffer-segment.patch"
+TRUEHD_CODEC_PATCH="$PATCH_DIR/0015-truehd-mlpa-codec-string.patch"
 
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
     git -C "$SOURCE_ROOT" apply --check "$patch_file" \
         || fail "Patch does not apply cleanly to the pinned 1.11.1 source: $(basename -- "$patch_file")"
@@ -313,10 +333,12 @@ copy_or_compare "$PATCH_DIR/FfmpegDownmixApiContractTest.java" "$FFMPEG_API_TEST
 copy_or_compare "$PATCH_DIR/NOTICE.md" "$FFMPEG_NOTICE_TARGET"
 copy_or_compare "$PATCH_DIR/NOTICE.md" "$FFMPEG_NOTICE_ASSET_TARGET"
 copy_or_compare "$PATCH_DIR/LICENSE-GPL-3.0.txt" "$FFMPEG_LICENSE_ASSET_TARGET"
+copy_or_compare "$PATCH_DIR/BufferSegmentSizeTest.java" "$BUFFER_SEGMENT_TEST_TARGET"
+copy_or_compare "$PATCH_DIR/TrueHdCodecMimeTypeTest.java" "$TRUEHD_CODEC_TEST_TARGET"
 
 git -C "$SOURCE_ROOT" diff --check \
     || fail "Whitespace validation failed after applying the Media3 source patches."
 verify_patched_tree
 printf 'Nuvio Media3 1.11.1 source patches applied.\n' > "$STATE_FILE"
 
-printf 'PASS: 13 Media3 1.11.1 source patches, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'
+printf 'PASS: 15 Media3 1.11.1 source patches, common buffer/TrueHD codec backports, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'
