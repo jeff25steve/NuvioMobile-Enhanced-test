@@ -134,7 +134,7 @@ def validate(path: Path) -> None:
             "FFmpeg dependency pin and native build source commit must match")
     ffmpeg_version = native_ffmpeg.get("version")
     require(isinstance(ffmpeg_version, str)
-            and re.fullmatch(r"6\\.0(?:\\.\\d+)?", ffmpeg_version) is not None,
+            and re.fullmatch(r"6\.0(?:\.\d+)?", ffmpeg_version) is not None,
             "FFmpeg candidate must be a pinned 6.0.x release")
     require(ffmpeg_native_build.get("source_release_file") == ffmpeg_version,
             "FFmpeg release file and dependency version must match")
