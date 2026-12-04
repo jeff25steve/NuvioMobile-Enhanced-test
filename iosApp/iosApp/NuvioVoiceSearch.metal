@@ -125,7 +125,9 @@ fragment half4 nuvioVoiceSearchFragment(
     // Invert the shared source-table x permutation (17^-1 mod 137 = 129).
     // This lets the shader select the same sparse active subset as Compose/Core Graphics.
     float sourceParticleIndex = fmod(particleSlot * 129.0, 137.0);
-    float particleIndex = floor(sourceParticleIndex * particleCount / 137.0);
+    // ceil(source * count / 137), expressed with integer-valued float arithmetic so
+    // it inverts floor(slot * 137 / count) for every supported compact particle count.
+    float particleIndex = floor((sourceParticleIndex * particleCount + 136.0) / 137.0);
     float selectedSourceIndex = floor(particleIndex * 137.0 / particleCount);
     float particleIsActive = 1.0 - step(0.5, abs(selectedSourceIndex - sourceParticleIndex));
     float particleX = (particleSlot + 0.5) / 137.0;
