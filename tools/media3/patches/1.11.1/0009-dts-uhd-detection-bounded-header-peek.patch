@@ -1,6 +1,11 @@
 diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil.java b/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil.java
 --- a/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil.java
 +++ b/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil.java
+@@ -30,6 +30,7 @@
+-import java.io.IOException;
++import java.io.EOFException;
++import java.io.IOException;
+
 @@ -153,6 +153,8 @@
    /** Maximum rate for a DTS-HD audio stream, in bytes per second. */
    public static final int DTS_HD_MAX_RATE_BYTES_PER_SECOND = 18000 * 1000 / 8;
@@ -127,6 +132,10 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil
 +      }
 +      return input.peekFully(
 +          target, /* offset= */ 0, target.length, /* allowEndOfInput= */ true);
++    } catch (EOFException e) {
++      // A partially available header is not enough to refine the MIME type. Keep the
++      // provisional DTS format and let normal sample parsing report any actual data error.
++      return false;
 +    } finally {
 +      input.resetPeekPosition();
 +    }
