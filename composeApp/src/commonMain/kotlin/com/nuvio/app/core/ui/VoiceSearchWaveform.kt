@@ -133,8 +133,8 @@ internal fun VoiceSearchWaveform(
         strandColors.map { tint ->
             Brush.radialGradient(
                 colorStops = arrayOf(
-                    0f to Color.White.copy(alpha = 0.10f),
-                    0.24f to tint.copy(alpha = 0.20f),
+                    0f to Color(0xFFD8F5FF).copy(alpha = 0.055f),
+                    0.24f to tint.copy(alpha = 0.22f),
                     0.62f to tint.copy(alpha = 0.065f),
                     1f to Color.Transparent,
                 ),
@@ -145,12 +145,12 @@ internal fun VoiceSearchWaveform(
         strandColors.map { tint ->
             Brush.verticalGradient(
                 colorStops = arrayOf(
-                    0f to Color.White.copy(alpha = 0.62f),
-                    0.16f to tint.copy(alpha = 0.82f),
-                    0.34f to Color.White.copy(alpha = 0.28f),
-                    0.54f to tint.copy(alpha = 0.48f),
-                    0.82f to Color(0xFF07152F).copy(alpha = 0.88f),
-                    1f to Color(0xFF020612).copy(alpha = 0.98f),
+                    0f to Color(0xFFE7F8FF).copy(alpha = 0.42f),
+                    0.15f to tint.copy(alpha = 0.90f),
+                    0.36f to Color(0xFFC9ECFF).copy(alpha = 0.22f),
+                    0.56f to tint.copy(alpha = 0.54f),
+                    0.82f to Color(0xFF07152F).copy(alpha = 0.80f),
+                    1f to Color(0xFF020612).copy(alpha = 0.95f),
                 ),
             )
         }
@@ -425,13 +425,13 @@ internal fun VoiceSearchWaveform(
                     // rounded edge instead of the flat neon outline of a stroked path.
                     drawPath(
                         path = upper,
-                        color = tint.copy(alpha = 0.42f + strength * 0.30f),
+                        color = tint.copy(alpha = 0.20f + strength * 0.36f),
                         style = upperBloomStroke,
                         blendMode = BlendMode.Screen,
                     )
                     drawPath(
                         path = upper,
-                        color = Color.White.copy(alpha = 0.52f + strength * 0.36f),
+                        color = Color(0xFFD9F6FF).copy(alpha = 0.13f + strength * 0.34f),
                         style = specularStroke,
                         blendMode = BlendMode.Screen,
                     )
@@ -458,7 +458,7 @@ internal fun VoiceSearchWaveform(
             // through packet crossings and during quiet pauses.
             // A fine, continuous cool-blue filament remains visible between the moving packets.
             drawLine(
-                color = Color(0xFF3B9EFF).copy(alpha = 0.48f + strength * 0.14f),
+                color = Color(0xFF3B9EFF).copy(alpha = 0.28f + strength * 0.25f),
                 start = Offset(0f, centerY),
                 end = Offset(size.width, centerY),
                 strokeWidth = 0.72f * density,
