@@ -337,7 +337,8 @@
     "0019-adts-midframe-synchronization.patch",
     "0020-matroska-legacy-muxingapp-id.patch",
     "0021-media3-build-toolchain-sync.patch",
-    "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch"
+    "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
+    "0023-exoplayer-ad-seek-ack-fix.patch"
   ],
   "source_backports": {
     "source_line": "Post-1.11.1 AndroidX Media3 fixes selectively adapted to the pinned custom Media3 1.11.1 source tree",
@@ -424,7 +425,7 @@
         "rationale": "A period can continue reporting loading after playback has ended. Without the guard ExoPlayer can expose isLoading=true with STATE_ENDED/STATE_IDLE, violating SimpleBasePlayer.State invariants and crashing forwarding wrappers."
       },
       {
-        "patch": "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
+        "patch": "0023-exoplayer-ad-seek-ack-fix.patch",
         "upstream_issue": "https://github.com/androidx/media/issues/3512",
         "upstream_release": "1.12.0-rc01",
         "upstream_change": "Return immediately when a seek is ignored because an ad is playing, before notifying analytics, incrementing pending operation acknowledgements, or publishing a synthetic PlaybackInfoUpdate.",
@@ -450,5 +451,6 @@
     "android_gradle_plugin": "9.1.1",
     "kotlin": "2.2.0",
     "rationale": "Use the exact isolated source-build versions selected by the current AndroidX Media3 source tree while retaining Media3 1.11.1 artifacts and Kotlin compatibility."
-  }
+  },
+  "source_backport_summary": "Nine targeted post-1.11.1 source fixes are applied as source patches to the pinned 1.11.1 custom fork; the AAR and Maven dependency version remains 1.11.1. The source build wrapper/plugin versions are aligned separately with the official 1.12.0-rc01 source build."
 }
