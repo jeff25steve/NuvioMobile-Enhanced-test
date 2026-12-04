@@ -87,9 +87,9 @@ jobs:
 
           gradle_output="$(./gradlew --version)"
           printf '%s\n' "$gradle_output"
-          grep -Fxq 'Gradle 9.9.2' <<< "$gradle_output"
+          grep -Fxq 'Gradle 9.9.3' <<< "$gradle_output"
           grep -Eq '^Launcher JVM:[[:space:]]+17([.]|[[:space:]])' <<< "$gradle_output"
-          echo 'Temurin 17 and Gradle 9.9.2 verified.'
+          echo 'Temurin 17 and Gradle 9.9.3 verified.'
 
       - name: Cache Kotlin Native
         uses: actions/cache@v6
