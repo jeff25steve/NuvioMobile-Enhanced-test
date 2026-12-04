@@ -169,7 +169,7 @@ verify_patched_tree() {
         || fail "HDMV PGS reader does not discard incomplete display sets at EOF."
     grep -Fq 'public void endOfInputReached()' "$HDMV_TRUEHD_SOURCE_TARGET" \
         || fail "HDMV TrueHD reader does not flush its partial rechunk at EOF."
-    if grep -Fq 'packetFinished\(boolean' "$HDMV_PGS_SOURCE_TARGET" "$HDMV_TRUEHD_SOURCE_TARGET"; then
+    if grep -Fq 'packetFinished(boolean' "$HDMV_PGS_SOURCE_TARGET" "$HDMV_TRUEHD_SOURCE_TARGET"; then
         fail "HDMV readers use the obsolete pre-1.11.1 packetFinished signature."
     fi
     cmp -s "$PATCH_DIR/HdmvPgsReader.java" "$HDMV_PGS_SOURCE_TARGET" \
