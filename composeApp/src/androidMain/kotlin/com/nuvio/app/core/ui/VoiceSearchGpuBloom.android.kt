@@ -23,20 +23,17 @@ private const val VOICE_SEARCH_BLOOM_SHADER = """
         half4 south = content.eval(position + float2(0.0, 2.0) * texel);
         half4 east = content.eval(position + float2(2.0, 0.0) * texel);
         half4 west = content.eval(position + float2(-2.0, 0.0) * texel);
-        half4 northEast = content.eval(position + float2(1.5, -1.5) * texel);
-        half4 northWest = content.eval(position + float2(-1.5, -1.5) * texel);
-        half4 southEast = content.eval(position + float2(1.5, 1.5) * texel);
-        half4 southWest = content.eval(position + float2(-1.5, 1.5) * texel);
 
-        half3 bloom = (north.rgb + south.rgb + east.rgb + west.rgb) * 0.12;
-        bloom += (northEast.rgb + northWest.rgb + southEast.rgb + southWest.rgb) * 0.075;
+        // The ribbons already draw their own soft contours. Keep this final bloom pass to
+        // four cardinal taps instead of eight neighbours, halving texture reads per pixel.
+        half3 bloom = (north.rgb + south.rgb + east.rgb + west.rgb) * 0.14;
 
         float luminance = dot(float3(base.rgb), float3(0.2126, 0.7152, 0.0722));
-        float hotCore = smoothstep(0.46, 0.94, luminance);
-        half3 fused = base.rgb * 1.04 + bloom * (0.32 + hotCore * 0.22);
-        fused += half3(hotCore * 0.12);
+        float hotCore = smoothstep(0.50, 0.96, luminance);
+        half3 fused = base.rgb * 1.02 + bloom * (0.24 + hotCore * 0.12);
+        fused += half3(hotCore * 0.07);
 
-        float haloAlpha = max(max(bloom.r, bloom.g), bloom.b) * 0.52;
+        float haloAlpha = max(max(bloom.r, bloom.g), bloom.b) * 0.40;
         return half4(min(fused, half3(1.0)), max(base.a, haloAlpha));
     }
 """
