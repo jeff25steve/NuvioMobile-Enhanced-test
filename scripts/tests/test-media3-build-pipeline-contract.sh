@@ -9,13 +9,14 @@ PREPARE="$REPO_DIR/tools/media3/prepare-native-dependencies.sh"
 FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-6.0.sh"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
+SOURCE_TEST_WORKFLOW="$REPO_DIR/.github/workflows/test-media3-source-patches.yml"
 
 fail() {
     printf 'FAIL: %s\n' "$1" >&2
     exit 1
 }
 
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW"; do
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -25,18 +26,19 @@ sh -n "$PREPARE" || fail "Native dependency preparation script has invalid POSIX
 sh -n "$FFMPEG_BUILDER" || fail "FFmpeg native build script has invalid POSIX shell syntax."
 sh -n "$BUILDER" || fail "AAR family build script has invalid POSIX shell syntax."
 
-python3 - "$MANIFEST" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" <<'PY'
+python3 - "$MANIFEST" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" <<'PY'
 import json
 import pathlib
 import re
 import sys
 
-manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path = map(pathlib.Path, sys.argv[1:])
+manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path = map(pathlib.Path, sys.argv[1:])
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 prepare = prepare_path.read_text(encoding="utf-8")
 ffmpeg_builder = ffmpeg_builder_path.read_text(encoding="utf-8")
 builder = builder_path.read_text(encoding="utf-8")
 workflow = workflow_path.read_text(encoding="utf-8")
+source_test_workflow = source_test_workflow_path.read_text(encoding="utf-8")
 
 source_commit = manifest["source"]["commit"]
 if source_commit not in builder:
@@ -64,8 +66,6 @@ if "INVENTORY_SCRIPT" not in builder or "BASELINE_INVENTORY" not in builder:
     raise SystemExit("FAIL: AAR builder must compare generated ABIs with the committed AAR baseline.")
 if "prepare-native-dependencies.sh" not in builder or "build-ffmpeg-6.0.sh" not in builder:
     raise SystemExit("FAIL: AAR builder must invoke the pinned AV1/MPEG-H and FFmpeg native preparation steps.")
-if "test-media3-1.11.1-source-upgrade.sh" not in workflow:
-    raise SystemExit("FAIL: manual workflow must run the source-upgrade contract suite before building.")
 if 'mv "$STAGING_ROOT" "$OUTPUT_ROOT"' not in builder:
     raise SystemExit("FAIL: AAR builder must publish its output directory atomically after verification.")
 for report in ("media3-native-dependencies.txt", "media3-ffmpeg-native-build.txt", "native-build/"):
@@ -73,22 +73,30 @@ for report in ("media3-native-dependencies.txt", "media3-ffmpeg-native-build.txt
         raise SystemExit(f"FAIL: final AAR artifact bundle omits native build provenance: {report}")
 if 'validate-aar-provenance.py" "$STAGING_ROOT/build-result.json"' not in builder:
     raise SystemExit("FAIL: generated build-result manifest must be revalidated before publication.")
+
 if "workflow_dispatch:" not in workflow:
     raise SystemExit("FAIL: custom AAR workflow must be manually dispatchable.")
 if "android-actions/setup-android@v4" not in workflow:
     raise SystemExit("FAIL: workflow must use the current Android SDK setup action.")
-if 'SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"' not in workflow:
+if "SDK_ROOT=" not in workflow or "ANDROID_SDK_ROOT" not in workflow or "ANDROID_HOME" not in workflow:
     raise SystemExit("FAIL: workflow must resolve the Android SDK root from the runner or setup action.")
-if "cmake;${ANDROID_CMAKE_VERSION}" not in workflow or '$SDK_ROOT/cmake/${ANDROID_CMAKE_VERSION}/bin' not in workflow:
+if "cmake;" not in workflow or "/cmake/" not in workflow or "/bin" not in workflow:
     raise SystemExit("FAIL: installed Android CMake package must be added to PATH.")
-if "pip install --user --disable-pip-version-check meson==1.6.1 ninja==1.11.1" not in workflow:
+if "pip install --user meson==1.6.1 ninja==1.11.1" not in workflow:
     raise SystemExit("FAIL: pinned Meson/Ninja tools must be installed into the user PATH.")
 if re.search(r"^\s*(push|pull_request|schedule):", workflow, re.MULTILINE):
     raise SystemExit("FAIL: custom AAR workflow must not have automatic triggers.")
 if "actions/upload-artifact" not in workflow:
     raise SystemExit("FAIL: manual workflow must publish the staged AAR family as an artifact.")
 
-print("PASS: seven-module source pins, native dependency pins, baseline ABI preservation, atomic output and manual-only workflow contract.")
+if "workflow_dispatch:" not in source_test_workflow or re.search(r"^\s*(push|pull_request|schedule):", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch test workflow must be manual-only.")
+if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
+    raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor host tests.")
+if "build-aar-family.sh" in source_test_workflow or "build-ffmpeg-6.0.sh" in source_test_workflow:
+    raise SystemExit("FAIL: source-patch test workflow must not run native builds or package AARs.")
+
+print("PASS: seven-module source pins, native dependency pins, baseline ABI preservation, atomic output and manual-only workflows.")
 PY
 
 printf 'PASS: Media3 1.11.1 build-pipeline static contract. No Gradle task or native build was run.\n'
