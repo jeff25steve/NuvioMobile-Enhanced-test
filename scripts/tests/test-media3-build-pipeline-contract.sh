@@ -81,6 +81,16 @@ if "INVENTORY_SCRIPT" not in builder or "BASELINE_INVENTORY" not in builder:
     raise SystemExit("FAIL: AAR builder must compare generated ABIs with the committed AAR baseline.")
 if "llvm-readelf" not in builder or "--file-header" not in builder:
     raise SystemExit("FAIL: AAR builder must inspect the ELF machine type of every packaged native library.")
+for marker in (
+    '"$LLVM_READELF" -h -lW "$native_file"',
+    '"armeabi-v7a": "ARM"',
+    '"arm64-v8a": "AArch64"',
+    '"x86": "Intel 80386"',
+    '"x86_64": "Advanced Micro Devices X86-64"',
+    'Expected at least one native library for each decoder ABI',
+):
+    if marker not in builder:
+        raise SystemExit(f"FAIL: AAR native ABI verification is missing: {marker}")
 if "Expected at least one native library for each decoder ABI" not in builder:
     raise SystemExit("FAIL: AAR builder must reject decoder AARs with empty ABI directories.")
 if "prepare-native-dependencies.sh" not in builder or "build-ffmpeg-6.0.sh" not in builder:
