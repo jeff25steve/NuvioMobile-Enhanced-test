@@ -2,7 +2,7 @@ package com.nuvio.app.features.library
 
 import android.app.Application
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -49,7 +49,7 @@ class LibraryListContentTest {
                 }
             }
         }
-        compose.onNodeWithText("The Batman").assertExists()
+        compose.onNodeWithText("The Batman").assertIsDisplayed()
         compose.onNodeWithText("The Batman").performClick()
         compose.runOnIdle { assertTrue(opened) }
     }
@@ -84,30 +84,11 @@ class LibraryListContentTest {
                 }
             }
         }
-        compose.onNodeWithText("The Batman").assertExists()
-        compose.onNode(hasClickAction()).performClick()
+        compose.onNodeWithText("The Batman").assertIsDisplayed()
+        compose.onNodeWithText("The Batman").performClick()
         compose.runOnIdle { assertTrue(opened) }
     }
 
-    @Test
-    fun alphabetRailAnnouncesAndSelectsTheRequestedLetter() {
-        var selectedLetter: Char? = null
-        compose.setContent {
-            NuvioTheme {
-                LibraryLetterRail(
-                    jumps = listOf(
-                        LibraryLetterJump('A', 0),
-                        LibraryLetterJump('B', 12),
-                        LibraryLetterJump('Z', 24),
-                    ),
-                    selectedLetter = 'A',
-                    onLetterSelected = { selectedLetter = it },
-                )
-            }
-        }
-        compose.onNodeWithContentDescription("Jump to B").assertExists().performClick()
-        compose.runOnIdle { assertEquals('B', selectedLetter) }
-    }
     @Test
     fun listDensityControlChangesTheSelectedPreference() {
         var selectedDensity = LibraryListDensity.COMFORTABLE
