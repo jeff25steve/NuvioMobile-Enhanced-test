@@ -12,6 +12,7 @@ data class VoiceSearchSettingsState(
     val tvShowsEnabled: Boolean = true,
     val connectedSourcesEnabled: Boolean = false,
     val connectedSourcesDisclosureAcknowledged: Boolean = false,
+    val artworkAndTitleEnabled: Boolean = true,
 ) {
     val canUseConnectedSources: Boolean
         get() = connectedSourcesEnabled && connectedSourcesDisclosureAcknowledged
@@ -38,6 +39,7 @@ object VoiceSearchSettingsRepository {
             connectedSourcesEnabled = ThemeSettingsStorage.loadVoiceSearchConnectedSourcesEnabled() ?: false,
             connectedSourcesDisclosureAcknowledged =
                 ThemeSettingsStorage.loadVoiceSearchConnectedSourcesDisclosureAcknowledged() ?: false,
+            artworkAndTitleEnabled = ThemeSettingsStorage.loadVoiceSearchArtworkAndTitleEnabled() ?: true,
         )
     }
 
@@ -53,6 +55,13 @@ object VoiceSearchSettingsRepository {
         _state.value = _state.value.copy(enabled = enabled)
         ThemeSettingsStorage.saveVoiceSearchEnabled(enabled)
         if (!enabled) VoiceSearchCoordinator.cancel()
+    }
+
+    fun setArtworkAndTitleEnabled(enabled: Boolean) {
+        ensureLoaded()
+        if (_state.value.artworkAndTitleEnabled == enabled) return
+        _state.value = _state.value.copy(artworkAndTitleEnabled = enabled)
+        ThemeSettingsStorage.saveVoiceSearchArtworkAndTitleEnabled(enabled)
     }
 
     fun setMoviesEnabled(enabled: Boolean) {
