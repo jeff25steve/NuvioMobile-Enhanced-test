@@ -14,7 +14,8 @@ VALIDATOR="$REPO_ROOT/scripts/media3/validate-aar-provenance.py"
 
 MEDIA3_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
 DAV1D_URL="https://github.com/videolan/dav1d.git"
-DAV1D_COMMIT="a34e0685b9111b9eb1d7835ea7bea5b425dced73"
+DAV1D_COMMIT="6c7bee685677fd997a431302be4fea8ea4017606"
+DAV1D_VERSION="1.5.5"
 CPU_FEATURES_URL="https://github.com/google/cpu_features.git"
 CPU_FEATURES_COMMIT="81d13c49649f0714dd41fb56bb246398b6584085"
 MPEGH_URL="https://github.com/Fraunhofer-IIS/mpeghdec.git"
@@ -216,5 +217,5 @@ REPORT="$REPORT_DIR/media3-native-dependencies.txt"
 } > "$REPORT"
 
 printf 'PASS: AV1 and MPEG-H source inputs are pinned and AV1 native libraries exist for four ABIs.\n'
-printf 'FFmpeg native build is a separate step: sh tools/media3/build-ffmpeg-6.0.sh %s\n' "$SOURCE_ROOT"
+printf 'FFmpeg native build is a separate step: sh tools/media3/build-ffmpeg-6.1.sh %s\n' "$SOURCE_ROOT"
 printf 'Report: %s\n' "$REPORT"
