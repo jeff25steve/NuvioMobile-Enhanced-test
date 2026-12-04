@@ -135,10 +135,20 @@ internal data class VoiceSearchRibbonPoint(
 /** Smooth energy packets that fade at both physical ends of the beam. */
 internal fun voiceSearchRibbonEnvelope(progress: Float, phase: Float): Float {
     val position = progress.coerceIn(0f, 1f)
-    val firstCenter = voiceSearchPacketCenter(0, phase)
-    val secondCenter = voiceSearchPacketCenter(1, phase)
-    val thirdCenter = voiceSearchPacketCenter(2, phase)
+    return voiceSearchRibbonEnvelopeAt(
+        position = position,
+        firstCenter = voiceSearchPacketCenter(0, phase),
+        secondCenter = voiceSearchPacketCenter(1, phase),
+        thirdCenter = voiceSearchPacketCenter(2, phase),
+    )
+}
 
+private fun voiceSearchRibbonEnvelopeAt(
+    position: Float,
+    firstCenter: Float,
+    secondCenter: Float,
+    thirdCenter: Float,
+): Float {
     val firstDistance = (position - firstCenter) / VOICE_SEARCH_WAVEFORM_PACKET_SIGMA
     val secondDistance = (position - secondCenter) / VOICE_SEARCH_WAVEFORM_PACKET_SIGMA
     val thirdDistance = (position - thirdCenter) / VOICE_SEARCH_WAVEFORM_PACKET_SIGMA
@@ -169,10 +179,17 @@ internal fun fillVoiceSearchRibbonEnvelopeSamples(
         return
     }
     val activeSegments = sampleCount.coerceIn(1, maximumSegments)
+    // Packet centres are constant for the complete frame; don't recompute their wrapping
+    // and floor operations for every horizontal sample.
+    val firstCenter = voiceSearchPacketCenter(0, phase)
+    val secondCenter = voiceSearchPacketCenter(1, phase)
+    val thirdCenter = voiceSearchPacketCenter(2, phase)
     for (sample in 0..activeSegments) {
-        envelopeSamples[sample] = voiceSearchRibbonEnvelope(
-            progress = sample.toFloat() / activeSegments,
-            phase = phase,
+        envelopeSamples[sample] = voiceSearchRibbonEnvelopeAt(
+            position = sample.toFloat() / activeSegments,
+            firstCenter = firstCenter,
+            secondCenter = secondCenter,
+            thirdCenter = thirdCenter,
         )
     }
 }
