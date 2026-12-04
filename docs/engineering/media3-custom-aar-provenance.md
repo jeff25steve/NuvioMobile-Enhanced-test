@@ -129,6 +129,9 @@ A fourth port is authored at `tools/media3/patches/1.11.1/0004-matroska-truncate
 
 A fifth port is authored at `tools/media3/patches/1.11.1/0005-matroska-nested-seekhead.patch`, from Nuvio commit `17048fca9713bb7d70a85c76b0550cad7bc4b337`. It extends the 1.11.1 per-track cue implementation with bounded nested SeekHead traversal (four hops), direct-Cues preference and backward/self-pointer guards. The integration fixture now includes the `CueTrack` element required by the 1.11.1 per-track cue parser. Six regression tests cover pointer choice, hop limits and nested index playback. These source patches remain uncompiled and unexecuted.
 
+
+A sixth source port is authored at `tools/media3/patches/1.11.1/0006-matroska-stale-dolby-vision-config.patch`, from Nuvio commit `361b06852b0adfa95423fbf5e06c3fb8c40d88fe`. It ignores Dolby Vision private data only when Matroska color metadata is present and explicitly SDR; absent color metadata, PQ and HLG continue to identify valid Dolby Vision tracks. Four regression tests cover the stale-SDR case and the valid PQ/no-color cases. This port is source-reviewed but not yet compiled or run.
+
 `tools/media3/apply-patches.sh` verifies the exact custom source commit, checks the patch before applying it, installs the regression source without overwriting divergent files, and runs `git diff --check`. A JavaScript text-level hunk application against the exact pinned `Mp4Extractor.java` source succeeded and static contract checks passed. This is not a real `git apply --check`, Gradle compile, host-test run or playback validation. Those remain pending and no build was started.
 
 ## Remaining reproducibility work
