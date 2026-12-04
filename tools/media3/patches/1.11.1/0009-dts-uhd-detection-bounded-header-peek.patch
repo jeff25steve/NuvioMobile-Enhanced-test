@@ -1,7 +1,7 @@
 diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil.java b/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil.java
 --- a/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil.java
 +++ b/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil.java
-@@ -30,6 +30,7 @@
+@@ -34,1 +34,2 @@
 -import java.io.IOException;
 +import java.io.EOFException;
 +import java.io.IOException;
