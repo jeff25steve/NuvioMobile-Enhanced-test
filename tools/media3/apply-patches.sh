@@ -30,39 +30,63 @@ grep -Eq '^releaseVersion = "1\.11\.1"$' "$SOURCE_ROOT/gradle/libs.versions.toml
 grep -Eq '^compileSdkVersion = "36"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
     || fail "Pinned Media3 source checkout compileSdk changed; review the toolchain before proceeding."
 
-PATCH_FILE="$PATCH_DIR/0001-mp4-out-of-band-text-prefetch.patch"
-TEST_SOURCE="$PATCH_DIR/Mp4MuxLayoutTest.java"
-TARGET_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4Extractor.java"
-TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mp4/Mp4MuxLayoutTest.java"
+MP4_PATCH="$PATCH_DIR/0001-mp4-out-of-band-text-prefetch.patch"
+EBML_PATCH="$PATCH_DIR/0002-ebml-reader-unknown-element-reset.patch"
+MP4_TEST="$PATCH_DIR/Mp4MuxLayoutTest.java"
+MP4_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4Extractor.java"
+EBML_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/DefaultEbmlReader.java"
+MP4_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mp4/Mp4MuxLayoutTest.java"
+EBML_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/DefaultEbmlReaderTest.java"
 
-[ -s "$PATCH_FILE" ] || fail "MP4 prefetch patch is missing."
-[ -s "$TEST_SOURCE" ] || fail "MP4 layout regression test source is missing."
-[ -s "$TARGET_SOURCE" ] || fail "Pinned Mp4Extractor.java is missing."
+[ -s "$MP4_PATCH" ] || fail "MP4 prefetch patch is missing."
+[ -s "$EBML_PATCH" ] || fail "EBML state-reset patch is missing."
+[ -s "$MP4_TEST" ] || fail "MP4 layout regression test source is missing."
+[ -s "$MP4_SOURCE" ] || fail "Pinned Mp4Extractor.java is missing."
+[ -s "$EBML_SOURCE" ] || fail "Pinned DefaultEbmlReader.java is missing."
 
-if grep -Fq 'private void prepareOutOfBandTextPrefetch()' "$TARGET_SOURCE"; then
+if grep -Fq 'private void prepareOutOfBandTextPrefetch()' "$MP4_SOURCE"; then
     printf 'INFO: MP4 prefetch source patch is already applied.\n'
 else
-    git -C "$SOURCE_ROOT" diff --quiet -- "$TARGET_SOURCE" \
+    git -C "$SOURCE_ROOT" diff --quiet -- "$MP4_SOURCE" \
         || fail "Mp4Extractor.java has local modifications; refusing to overwrite them."
-    git -C "$SOURCE_ROOT" apply --check "$PATCH_FILE" \
+    git -C "$SOURCE_ROOT" apply --check "$MP4_PATCH" \
         || fail "MP4 prefetch patch does not apply cleanly to the pinned 1.11.1 source."
-    git -C "$SOURCE_ROOT" apply "$PATCH_FILE"
+    git -C "$SOURCE_ROOT" apply "$MP4_PATCH"
 fi
 
-mkdir -p "$(dirname -- "$TEST_TARGET")"
-if [ -e "$TEST_TARGET" ]; then
-    cmp -s "$TEST_SOURCE" "$TEST_TARGET" \
+mkdir -p "$(dirname -- "$MP4_TEST_TARGET")"
+if [ -e "$MP4_TEST_TARGET" ]; then
+    cmp -s "$MP4_TEST" "$MP4_TEST_TARGET" \
         || fail "Existing Mp4MuxLayoutTest.java differs; refusing to overwrite it."
 else
-    cp "$TEST_SOURCE" "$TEST_TARGET"
+    cp "$MP4_TEST" "$MP4_TEST_TARGET"
+fi
+
+if grep -Fq 'elementContentSize = 0;' "$EBML_SOURCE" \
+    && grep -Fq 'elementId = 0;' "$EBML_SOURCE"; then
+    if ! grep -Fq 'unknownElementSkippedAndResetsStateBeforeNextElement' "$EBML_TEST_TARGET" \
+        || ! grep -Fq 'unknownElementInsideMasterFollowedByValidElement' "$EBML_TEST_TARGET"; then
+        fail "EBML source reset is present but its regression tests are missing; use a clean source checkout."
+    fi
+    printf 'INFO: EBML unknown-element state-reset patch is already applied.\n'
+else
+    git -C "$SOURCE_ROOT" diff --quiet -- "$EBML_SOURCE" "$EBML_TEST_TARGET" \
+        || fail "EBML reader or test source has local modifications; refusing to overwrite them."
+    git -C "$SOURCE_ROOT" apply --check "$EBML_PATCH" \
+        || fail "EBML state-reset patch does not apply cleanly to the pinned 1.11.1 source."
+    git -C "$SOURCE_ROOT" apply "$EBML_PATCH"
 fi
 
 git -C "$SOURCE_ROOT" diff --check \
-    || fail "Whitespace validation failed after applying the MP4 prefetch patch."
+    || fail "Whitespace validation failed after applying the Media3 source patches."
 
-grep -Fq 'else if (!textPrefetchComplete)' "$TARGET_SOURCE" \
+grep -Fq 'else if (!textPrefetchComplete)' "$MP4_SOURCE" \
     || fail "MP4 seek interruption handling is missing."
-grep -Fq 'minIt35TimestampUs <= minVideoTimestampUs' "$TARGET_SOURCE" \
+grep -Fq 'minIt35TimestampUs <= minVideoTimestampUs' "$MP4_SOURCE" \
     || fail "Upstream ITUT-T35-before-video priority was not preserved."
+grep -Fq 'elementContentSize = 0;' "$EBML_SOURCE" \
+    || fail "Unknown EBML elements do not reset content size."
+grep -Fq 'elementId = 0;' "$EBML_SOURCE" \
+    || fail "Unknown EBML elements do not reset element ID."
 
-printf 'PASS: Nuvio MP4 prefetch patch and 20 layout regression tests installed on pinned Media3 1.11.1 source.\n'
+printf 'PASS: MP4 prefetch and EBML state-reset patches with regression tests installed on pinned Media3 1.11.1 source.\n'
