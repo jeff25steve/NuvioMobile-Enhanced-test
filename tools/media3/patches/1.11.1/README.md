@@ -32,7 +32,15 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, checks the patch before applying it, installs the regression test without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle or start a build.
+The script verifies the exact source commit and Media3 version, preflights all 12 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+
+After the source patches are installed, the separately authorized native dependency build is:
+
+```sh
+sh tools/media3/build-ffmpeg-6.0.sh /path/to/patched/moneytoo-media-checkout
+```
+
+That script pins FFmpeg commit `573f2b81ebd97da81def2ba762e81b0328547004`, NDK `27.0.12077973`, minSdk 24, and the four Android ABIs. It builds only the FFmpeg static libraries; it does not assemble the Media3 AARs or run Gradle.
 
 ## 0002 — EBML unknown-element state reset
 
@@ -135,3 +143,22 @@ The patch carries 192-byte packet stride (4-byte arrival timestamp plus the 188-
 The no-sniff path now buffers up to five 192-byte slots before deciding packet stride. This is important for partial network reads: without that buffer threshold, a short first read could leave the extractor using the 188-byte default and mistake a `0x47` byte in the four-byte arrival-timestamp header for the TS sync byte. The regression fixture enables `FakeExtractorInput.setSimulatePartialReads(true)` and verifies full track extraction without calling `sniff()`.
 
 Five integration tests cover 188/192-byte sniffing, false sync bytes in arrival headers, no-sniff extraction, partial reads, PCR duration/seek-map calculation and seeking. The common FileTypes test also covers both extensions. Source patch and tests are authored but not compiled or run.
+
+
+## 0012 — Port Nuvio FFmpeg downmix to Media3 1.11.1
+
+Source origin: NuvioTV commit `2da07543d93e8f2f27c72c5c980bd1613d41b6ca`, module `ffmpeg-decoder-downmix`.
+
+This port restores the existing app-facing FFmpeg renderer controls while retaining the Media3 1.11.1 renderer constructors and its upstream float-output selection for ordinary (non-downmix) playback. The renderer exposes:
+
+- `setAudioOutputChannels(layoutName, channelCount)`
+- `setDownmixNormalizationEnabled(enabled)`
+- `setCenterMixLevelDb(db)`
+- `isCenterMixActive()`
+- `isAudioPathActive()`
+
+The decoder passes the requested channel layout and live center-mix/normalization settings to JNI. TrueHD reset recreates the native decoder context while preserving the requested output layout. The native port retains FFmpeg's `AVDownmixInfo` metadata and uses its linear center-mix scale with the user's dB offset. The pure center-mix math is factored into `downmix_math.h` and covered by a host C++ test; native decoding also rejects invalid direct buffers, checks capacity, bounds output allocations to 64 MiB, checks resampler errors and bounds user offsets.
+
+The CMake patch aligns `ffmpegJNI` for 16 KiB ELF pages. The separate `build-ffmpeg-6.0.sh` script pins FFmpeg release/6.0 snapshot commit `573f2b81ebd97da81def2ba762e81b0328547004`, NDK `27.0.12077973`, minSdk 24, and the decoder set `vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd` across `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`. It also packages the FFmpeg LGPL notice; the AAR source fixtures carry the GPL-3.0 downmix notice and license text.
+
+Two Android API-contract tests guard the methods consumed by Nuvio. The separate host C++ test verifies the center-mix linear-scale/dB-offset math. Source files and tests are authored; no Android compile, native build or playback test has run.
