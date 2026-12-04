@@ -387,6 +387,8 @@ verify_patched_tree() {
         || fail "Isolated Media3 source build must use the reviewed AGP 9.1.1 pin."
     grep -Fq 'gradle-9.6.1-all.zip' "$GRADLE_WRAPPER_PROPERTIES" \
         || fail "Isolated Media3 source build must use the reviewed Gradle 9.6.1 wrapper."
+    grep -Fq 'distributionSha256Sum=61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83' "$GRADLE_WRAPPER_PROPERTIES" \
+        || fail "Isolated Gradle 9.6.1 all-distribution checksum is missing or incorrect."
 
     grep -Fq 'state == Player.STATE_IDLE || state == Player.STATE_ENDED' "$EXOPLAYER_INTERNAL_SOURCE" \
         || fail "ExoPlayer terminal states must clear continued loading."
