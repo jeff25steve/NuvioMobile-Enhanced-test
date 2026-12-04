@@ -139,3 +139,29 @@
 **Current verification boundary:** the depth-buffer regression test is committed but not executed. The environment still cannot obtain a local checkout because it cannot resolve `github.com`; no build, test command, emulator/device run, benchmark or CI workflow was started. The call-count and shader-tap reductions above are source-level estimates only.
 
 **Platform guidance consulted:** [Compose graphics overview](https://developer.android.com/develop/ui/compose/graphics/draw/overview) confirms Canvas drawing is pixel-based and recommends density conversion; [Compose graphics modifiers](https://developer.android.com/develop/ui/compose/graphics/draw/modifiers) documents draw-object caching; [Android AGSL guide](https://developer.android.com/develop/ui/views/graphics/agsl/using-agsl) confirms the runtime shader executes for drawn pixels. Context7 returned the current Compose Multiplatform graphics documentation but did not have an indexed `1.13.0-rc01` snapshot, so no new API or dependency was introduced.
+
+## Android visual-polish refinement — 4 December 2026
+
+**Implemented on `main-build-testing` (source changes only):**
+
+The supplied `1000023864.mp4` was rechecked against the current Android source. The main weakness was not a lack of effects: the same narrow packet envelope controlled both ribbon displacement and surface thickness, so the four ribbons flattened together in the gaps. Meanwhile, a high, mostly fixed white specular edge stayed visible even when the microphone was quiet. The result looked like a thin, over-bright line rather than a layered light surface.
+
+The Android renderer now separates *shape motion* from *packet light*:
+
+- A bounded quadratic motion envelope, `e * (2 - e)`, now controls centreline movement and lane separation. It increases the inter-packet shape without changing the original packet envelope used for ribbon thickness and local bloom. It remains zero at both physical ends, so the spindle taper is preserved.
+- The four balanced lane offsets are wider and keep a restrained minimum separation at low input. The centerline receives a slightly fuller base amplitude, and the ribbon faces have modestly more body. The brighter packet regions remain the thickest; the whole beam does not become an equaliser.
+- The surface gradient is more hue-led (Nuvio accent, cyan, blue-violet and soft magenta) with less white in the filled face. The upper reflection is now an ice-blue tint whose alpha follows the smoothed microphone strength. The anchor filament remains cool blue but no longer competes with the live ribbons.
+- Android's existing AGSL bloom keeps its five texture reads per output pixel, but the bright-crossing response is gentler and more hue-preserving. There is no white-core injection.
+- Added a geometry regression test for the widened balanced lane offsets, the stronger inter-packet motion envelope, finite/invalid input handling and edge preservation.
+
+**Research applied (not copied wholesale):**
+
+- The user-provided [iOS Siri animation source](https://github.com/neeldedkawala/ios-siri-animation) demonstrates spindle taper and phase-staggered harmonics. Those ideas informed the shape treatment; its optional hot-core fusion was deliberately not copied because the observed Android issue was excessive white concentration.
+- [VoiceOrbs](https://github.com/amunozdev/voiceorbs) documents a compact Siri Wave Line built from overlapping sine waves that flattens at rest and surges with live amplitude. This supports a visible but restrained idle contour with stronger audio-driven deformation, not a continuous fake equaliser.
+- [HypnoticCanvas](https://github.com/mikepenz/HypnoticCanvas) demonstrates layered spectral aurora ribbons and gradient palette binding in Compose shaders. It informed the colour/depth hierarchy, but its texture-shader rendering stack was not introduced; the existing native Canvas/path renderer remains the better fit for this narrow pill and its established 30/60 Hz and compatibility constraints.
+- [Stream's voice visualization guidance](https://getstream.io/chat/docs/sdk/ios/ai-components/voice-visualizations/) distinguishes the quicker glow response from the smoother waveform response and recommends feeding the visual from a live 0–1 audio level. Nuvio keeps its existing recognizer amplitude stream and 50 ms attack / 185 ms release follower.
+- Context7 returned Compose Multiplatform Canvas/DrawScope examples for filled paths with radial/vertical gradient brushes. No new API or dependency was needed.
+
+**Unchanged:** microphone permissions and capture, PCM and recognizer-RMS paths, transcript/search behavior, pill size and placement, cancel/touch semantics, navigation transitions, reduced-motion handling, frame cadence, and iOS-native renderer.
+
+**Verification boundary:** the visual geometry regression was committed before the production geometry change, but no test was executed. No build, test command, emulator/device run, benchmark or CI workflow was started. Static GitHub source checks were performed after the commits; they are not compilation or screenshot/device evidence.
