@@ -10,7 +10,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil
    /** Maximum bit-rate for a DTS Express audio stream, in bits per second. */
    public static final int DTS_EXPRESS_MAX_RATE_BITS_PER_SECOND = 768000;
  
-@@ -898,53 +900,97 @@
+@@ -898,53 +900,102 @@
     */
    public static Format updateFormatWithDtsHdInfo(
        ExtractorInput input, int sampleSize, Format format) throws IOException {
@@ -74,7 +74,12 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil
 +    // The extension-substream sync word is sufficient to identify DTS-HD. Parse its bounded
 +    // header only to refine the MIME type when the static fields are present.
 +    String mimeType = MimeTypes.AUDIO_DTS_HD;
-+    int headerSize = parseDtsHdHeaderSize(extensionHeaderPrefix);
++    int headerSize;
++    try {
++      headerSize = parseDtsHdHeaderSize(extensionHeaderPrefix);
++    } catch (RuntimeException e) {
++      return updateSampleMimeType(format, mimeType);
++    }
 +    if (headerSize >= 7
 +        && headerSize <= MAX_DTS_HD_HEADER_SIZE
 +        && headerSize <= sampleSize - extensionSubstreamOffset) {
@@ -85,7 +90,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil
 +          if (dtsHeader.mimeType != null) {
 +            mimeType = dtsHeader.mimeType;
 +          }
-+        } catch (ParserException e) {
++        } catch (ParserException | RuntimeException e) {
 +          // A malformed optional extension header must not prevent the core DTS sample playing.
 +        }
 +      }
