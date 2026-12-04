@@ -15,7 +15,11 @@ BUFFER_SEGMENT_TEST="$REPO_DIR/tools/media3/patches/1.11.1/BufferSegmentSizeTest
 TRUEHD_CODEC_TEST="$REPO_DIR/tools/media3/patches/1.11.1/TrueHdCodecMimeTypeTest.java"
 NATIVE_DEPENDENCY_PREP="$REPO_DIR/tools/media3/prepare-native-dependencies.sh"
 TEMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TEMP_DIR"' EXIT HUP INT TERM
+cleanup() {
+    rm -rf "$TEMP_DIR"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
 fail() {
     printf 'FAIL: %s\n' "$1" >&2
