@@ -1696,5 +1696,3 @@ fun LibraryScreen(
 }
 
 }
-
-@Composable
