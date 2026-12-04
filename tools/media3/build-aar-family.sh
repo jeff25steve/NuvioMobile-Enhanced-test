@@ -280,13 +280,13 @@ PY
         esac
     done < "$TEMP_DIR/archive-entries.txt"
 
+    case "$artifact" in
         lib-decoder-ffmpeg-release.aar)
             for license_asset in assets/NOTICE.md assets/LICENSE-GPL-3.0.txt assets/LICENSE-LGPL-2.1.txt; do
                 grep -Fxq "$license_asset" "$TEMP_DIR/archive-entries.txt" \
                     || fail "FFmpeg AAR is missing required license asset: $license_asset"
             done
             ;;
-    case "$artifact" in
         lib-exoplayer-release.aar)
             verify_api "$destination" "androidx.media3.exoplayer.DefaultRenderersFactory" "setMapDV7ToHevc"
             ;;
