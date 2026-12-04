@@ -341,6 +341,7 @@ spec["build_result"] = {
 }
 result_path.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
 PY
+python3 "$REPO_ROOT/scripts/media3/validate-aar-provenance.py" "$STAGING_ROOT/build-result.json" >/dev/null
 (
     cd "$STAGING_ROOT"
     sha256sum ./*.aar > SHA256SUMS
