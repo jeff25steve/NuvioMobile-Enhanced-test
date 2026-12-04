@@ -9,6 +9,7 @@ FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-6.0.sh"
 AAR_BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 PATCH_APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
 AV1_ALIGNMENT_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0013-av1-16k-page-alignment.patch"
+NATIVE_DEPENDENCY_PREP="$REPO_DIR/tools/media3/prepare-native-dependencies.sh"
 TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT HUP INT TERM
 
@@ -24,8 +25,10 @@ command -v python3 >/dev/null 2>&1 || fail "python3 is required."
 [ -s "$AAR_BUILDER" ] || fail "Pinned seven-AAR build orchestrator is missing."
 [ -s "$PATCH_APPLIER" ] || fail "Pinned Media3 patch applier is missing."
 [ -s "$AV1_ALIGNMENT_PATCH" ] || fail "AV1 16 KiB ELF alignment patch is missing."
+[ -s "$NATIVE_DEPENDENCY_PREP" ] || fail "Pinned native dependency preparation script is missing."
 sh -n "$AAR_BUILDER" || fail "Seven-AAR build orchestrator has invalid shell syntax."
 sh -n "$PATCH_APPLIER" || fail "Media3 source patch applier has invalid shell syntax."
+sh -n "$NATIVE_DEPENDENCY_PREP" || fail "Native dependency preparation script has invalid shell syntax."
 grep -Fq 'target_link_options(dav1dJNI PRIVATE "-Wl,-z,max-page-size=16384")' "$AV1_ALIGNMENT_PATCH" \
     || fail "AV1 16 KiB ELF alignment patch does not add the required linker flag."
 grep -Fq 'target_link_options(dav1dJNI PRIVATE "-Wl,-z,max-page-size=16384")' "$PATCH_APPLIER" \
@@ -49,6 +52,25 @@ for required in (
     if required not in source:
         raise SystemExit(f"FAIL: FFmpeg build script is missing an active expansion: {required}")
 print("PASS: FFmpeg native build script has active POSIX shell parameter expansions.")
+PY
+
+python3 - "$NATIVE_DEPENDENCY_PREP" <<'PY'
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+required = (
+    "DAV1D_PATH/COPYING",
+    "CPU_FEATURES_PATH/LICENSE",
+    "MPEGH_PATH/LICENSE.txt",
+    "LICENSE-DAV1D.txt",
+    "LICENSE-CPU_FEATURES.txt",
+    "LICENSE-FRAUNHOFER-MPEGH.txt",
+)
+missing = [token for token in required if token not in source]
+if missing:
+    raise SystemExit("FAIL: native dependency preparation does not preserve licenses: " + ", ".join(missing))
+print("PASS: AV1 and MPEG-H dependency license assets are sourced from pinned checkouts.")
 PY
 
 python3 - "$AAR_BUILDER" <<'PY'
