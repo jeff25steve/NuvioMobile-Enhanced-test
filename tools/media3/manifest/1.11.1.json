@@ -474,7 +474,7 @@
     "reason": "The pinned Media3 source checkout does not contain gradle/verification-metadata.xml. Generate and review SHA-256 verification metadata only after resolving the exact trusted dependency/plugin set; do not bootstrap trust from an unreviewed build."
   },
   "release_gates": [
-    "Apply the complete 23-patch series to a disposable clean checkout and record the resulting tree hash.",
+    "Apply the complete 23-patch series to a disposable clean checkout and archive the patch hashes, tracked diff hash, and copied overlay hashes.",
     "Run host regression tests, including the FFmpeg output-buffer growth test; status authored_not_executed.",
     "Build and inspect all four native ABIs; record FFmpeg configure inputs, static archive hashes, and linker/toolchain provenance.",
     "Complete codec EOS drain design and tests before release approval; currently not implemented.",
