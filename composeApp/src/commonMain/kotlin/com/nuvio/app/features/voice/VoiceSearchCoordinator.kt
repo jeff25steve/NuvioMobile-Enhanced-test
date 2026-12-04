@@ -578,7 +578,10 @@ object VoiceSearchCoordinator {
                         }
                         _uiState.value = VoiceSearchUiState(
                             phase = VoiceSearchPhase.ShowingChoices,
-                            choices = rankVoiceSearchCandidates(listOf(localChoices)),
+                            choices = rankVoiceSearchCandidates(
+                                sources = listOf(localChoices),
+                                preserveReleaseVariants = voiceSearchQueryIncludesYear(transcript),
+                            ),
                             transcript = transcript,
                             isSearchingConnectedSources = settings.canUseConnectedSources,
                         )
@@ -593,7 +596,10 @@ object VoiceSearchCoordinator {
                             val current = _uiState.value
                             if (current.phase == VoiceSearchPhase.ShowingChoices) {
                                 _uiState.value = current.copy(
-                                    choices = rankVoiceSearchCandidates(listOf(current.choices, connectedChoices)),
+                                    choices = rankVoiceSearchCandidates(
+                                        sources = listOf(current.choices, connectedChoices),
+                                        preserveReleaseVariants = voiceSearchQueryIncludesYear(current.transcript),
+                                    ),
                                     isSearchingConnectedSources = false,
                                 )
                             }
@@ -631,7 +637,10 @@ object VoiceSearchCoordinator {
                         val current = _uiState.value
                         if (current.choices.isNotEmpty()) {
                             _uiState.value = current.copy(
-                                choices = rankVoiceSearchCandidates(listOf(current.choices, connectedChoices)),
+                                choices = rankVoiceSearchCandidates(
+                                        sources = listOf(current.choices, connectedChoices),
+                                        preserveReleaseVariants = voiceSearchQueryIncludesYear(current.transcript),
+                                    ),
                                 isSearchingConnectedSources = false,
                             )
                         } else {
@@ -664,7 +673,10 @@ object VoiceSearchCoordinator {
         val current = _uiState.value
         if (current.phase != VoiceSearchPhase.ShowingChoices) return
         _uiState.value = current.copy(
-            choices = rankVoiceSearchCandidates(listOf(current.choices, candidates)),
+            choices = rankVoiceSearchCandidates(
+                sources = listOf(current.choices, candidates),
+                preserveReleaseVariants = voiceSearchQueryIncludesYear(current.transcript),
+            ),
         )
     }
 
