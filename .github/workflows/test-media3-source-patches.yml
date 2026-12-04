@@ -1,0 +1,101 @@
+name: Test Media3 1.11.1 Common and Extractor Patches
+
+# Manual-only test workflow. It does not build native decoders or package AARs.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: media3-1.11.1-source-tests-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  test-source-patches:
+    name: Apply source patches and run common/extractor host tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+
+    env:
+      MEDIA3_SOURCE_COMMIT: 7286492527b8db7116f56abe836cba62002e3029
+      ANDROID_NDK_VERSION: 29.0.14206865
+      ANDROID_CMAKE_VERSION: 3.31.6
+
+    steps:
+      - name: Checkout Nuvio migration branch
+        uses: actions/checkout@v6
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python 3.12.8
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12.8'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK and NDK compile platforms
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="\${ANDROID_SDK_ROOT:-\${ANDROID_HOME:-$HOME/.android/sdk}}"
+          export ANDROID_SDK_ROOT="$SDK_ROOT"
+          export ANDROID_HOME="$SDK_ROOT"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;\${ANDROID_NDK_VERSION}" \
+            "cmake;\${ANDROID_CMAKE_VERSION}"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/\${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$SDK_ROOT/ndk/\${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmake/\${ANDROID_CMAKE_VERSION}/bin" >> "$GITHUB_PATH"
+
+      - name: Validate migration source contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
+
+      - name: Checkout pinned custom Media3 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/moneytoo/media.git media3-source
+          git -C media3-source fetch --depth 1 origin "$MEDIA3_SOURCE_COMMIT"
+          git -C media3-source checkout --detach "$MEDIA3_SOURCE_COMMIT"
+          test "$(git -C media3-source rev-parse HEAD)" = "$MEDIA3_SOURCE_COMMIT"
+
+      - name: Apply reviewed Nuvio source patches
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh tools/media3/apply-patches.sh "$GITHUB_WORKSPACE/media3-source"
+
+      - name: Run common and extractor host tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd media3-source
+          ./gradlew --no-daemon --stacktrace --max-workers=2 \
+            :lib-common:test \
+            :lib-extractor:test
+
+      - name: Upload host test reports
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: media3-1.11.1-source-test-reports
+          path: |
+            media3-source/libraries/common/build/reports/tests/test/
+            media3-source/libraries/extractor/build/reports/tests/test/
+          if-no-files-found: warn
+          retention-days: 14
