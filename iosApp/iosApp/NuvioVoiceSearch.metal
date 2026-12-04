@@ -13,6 +13,7 @@ struct NuvioVoiceSearchWaveUniforms {
     float time;
     float audioLevel;
     float displayScale;
+    float visualScale;
     float4 tint;
 };
 
@@ -119,9 +120,9 @@ fragment half4 nuvioVoiceSearchFragment(
 
     // One deterministic point per x slot gives the shader the same 137-point, seven-row
     // veil as the Compose and Core Graphics renderers without a per-fragment particle loop.
-    float particleIndex = min(136.0, floor(x * 137.0));
-    float particleSeed = nuvioVoiceSearchHash(float2(particleIndex, 31.7));
-    float particleX = (particleIndex + 0.15 + fract(particleSeed * 27.3) * 0.70) / 137.0;
+    float particleCount = clamp(round(137.0 * uniforms.visualScale), 36.0, 137.0);
+    float particleIndex = min(particleCount - 1.0, floor(x * particleCount));
+    float particleX = (particleIndex + 0.5) / particleCount;
     float particleStrand = fmod(particleIndex, 4.0);
     float particleRow = fmod(particleIndex, 7.0) - 3.0;
 
