@@ -210,7 +210,7 @@ for name, dependency in manifest["native_dependencies"].items():
     if dependency["commit"] not in source_text:
         raise SystemExit(f"FAIL: native dependency {name} is not pinned in its build script.")
 
-for required in ("build_dav1d.sh", "build-ffmpeg-6.0.sh", "libmpegh", "git checkout --detach"):
+for required in ("build_dav1d.sh", "build-ffmpeg-6.1.sh", "libmpegh", "git checkout --detach"):
     if required not in prepare and required not in builder and required not in ffmpeg_builder:
         raise SystemExit(f"FAIL: native build pipeline is missing required step: {required}")
 
@@ -241,7 +241,7 @@ for marker in (
 ):
     if marker not in builder:
         raise SystemExit(f"FAIL: AAR native ABI verification is missing: {marker}")
-if "prepare-native-dependencies.sh" not in builder or "build-ffmpeg-6.0.sh" not in builder:
+if "prepare-native-dependencies.sh" not in builder or "build-ffmpeg-6.1.sh" not in builder:
     raise SystemExit("FAIL: AAR builder must invoke the pinned AV1/MPEG-H and FFmpeg native preparation steps.")
 if 'mv "$STAGING_ROOT" "$OUTPUT_ROOT"' not in builder:
     raise SystemExit("FAIL: AAR builder must publish its output directory atomically after verification.")
@@ -274,7 +274,7 @@ if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not i
     raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor host tests.")
 if "cmake;" not in source_test_workflow or "cmake/" not in source_test_workflow:
     raise SystemExit("FAIL: source-test workflow must expose the installed Android CMake toolchain.")
-if "build-aar-family.sh" in source_test_workflow or "build-ffmpeg-6.0.sh" in source_test_workflow:
+if "build-aar-family.sh" in source_test_workflow or "build-ffmpeg-6.1.sh" in source_test_workflow:
     raise SystemExit("FAIL: source-patch test workflow must not run native builds or package AARs.")
 
 
