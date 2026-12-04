@@ -194,15 +194,16 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/Var
  import androidx.media3.extractor.ExtractorInput;
  import java.io.EOFException;
  import java.io.IOException;
-@@ -86,7 +87,13 @@
+@@ -86,7 +87,14 @@
        int firstByte = scratch[0] & 0xFF;
        length = parseUnsignedVarintLength(firstByte);
        if (length == C.LENGTH_UNSET) {
 +        state = STATE_BEGIN_READING;
-+        if (allowEndOfInput && firstByte == 0) {
++        if (allowEndOfInput) {
 +          return C.RESULT_MAX_LENGTH_EXCEEDED;
 +        }
-+        String firstByteHex = firstByte < 0x10 ? "0" + Integer.toHexString(firstByte) : Integer.toHexString(firstByte);
++        String firstByteHex =
++            firstByte < 0x10 ? "0" + Integer.toHexString(firstByte) : Integer.toHexString(firstByte);
 +        throw ParserException.createForMalformedContainer(
 +            "No valid varint length mask found: 0x" + firstByteHex, /* cause= */ null);
 -        throw new IllegalStateException("No valid varint length mask found");
