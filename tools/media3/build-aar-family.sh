@@ -347,6 +347,8 @@ python3 "$REPO_ROOT/scripts/media3/validate-aar-provenance.py" "$STAGING_ROOT/bu
     sha256sum ./*.aar > SHA256SUMS
 )
 
+[ ! -e "$OUTPUT_ROOT" ] && [ ! -L "$OUTPUT_ROOT" ] \
+    || fail "Output path appeared while the build was running; refusing to overwrite: $OUTPUT_ROOT"
 mv "$STAGING_ROOT" "$OUTPUT_ROOT"
 STAGING_ROOT=""
 ARTIFACT_REPORT="$OUTPUT_ROOT/manifest.tsv"
