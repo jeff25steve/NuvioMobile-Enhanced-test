@@ -9,7 +9,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
  import androidx.media3.common.C;
  import androidx.media3.common.Format;
  import androidx.media3.common.Label;
-@@ -237,6 +238,54 @@
+@@ -237,6 +238,57 @@
     */
    private static final long MAXIMUM_READ_AHEAD_BYTES_STREAM = 10 * 1024 * 1024;
  
@@ -42,6 +42,9 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
 +  private static final int MAX_PREFETCHED_TEXT_SAMPLE_BYTES = 1024 * 1024;
 +
 +  private static final int MAX_PREFETCHED_TEXT_BYTES = 4 * 1024 * 1024;
++
++  /** Maximum number of text sample slots considered for upfront prefetch. */
++  private static final int MAX_PREFETCHED_TEXT_SAMPLES = 4096;
 +
 +  /**
 +   * Largest number of range requests used to read out-of-band text before the first playback
@@ -187,7 +190,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
        long skipAmount = sampleOffset - inputPosition;
        boolean requiresReload = skipAmount < 0 || skipAmount >= RELOAD_MINIMUM_SEEK_DISTANCE;
        if ((!requiresReload && preferredRequiresReload)
-@@ -1218,21 +1297,363 @@
+@@ -1218,21 +1297,366 @@
          minAccumulatedBytesTrackIndex = trackIndex;
        }
      }
@@ -351,6 +354,9 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
 +        continue;
 +      }
 +      TrackSampleTable sampleTable = track.sampleTable;
++      if (sampleTable.sampleCount > MAX_PREFETCHED_TEXT_SAMPLES) {
++        return;
++      }
 +      for (int sampleIndex = 0; sampleIndex < sampleTable.sampleCount; sampleIndex++) {
 +        int sampleSize = sampleTable.sizes[sampleIndex];
 +        if (sampleSize < 0 || sampleSize > MAX_PREFETCHED_TEXT_SAMPLE_BYTES) {
