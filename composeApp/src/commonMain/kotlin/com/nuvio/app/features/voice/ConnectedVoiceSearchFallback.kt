@@ -140,6 +140,7 @@ internal object ConnectedVoiceSearchFallback {
         return rankVoiceSearchCandidates(
             sources = listOf(completed),
             maximumResults = CONNECTED_SEARCH_MAX_TOTAL_RESULTS,
+            preserveReleaseVariants = queries.any { voiceSearchQueryIncludesYear(it.text) },
         )
     }
 
@@ -242,19 +243,86 @@ internal fun scoreConnectedVoiceSearchCandidates(
 internal fun rankVoiceSearchCandidates(
     sources: List<List<VoiceSearchCandidate>>,
     maximumResults: Int = CONNECTED_SEARCH_MAX_TOTAL_RESULTS,
+    preserveReleaseVariants: Boolean = false,
 ): List<VoiceSearchCandidate> {
     if (maximumResults <= 0) return emptyList()
     val ranked = sources.asSequence()
         .flatten()
         .sortedWith(
             compareByDescending<VoiceSearchCandidate> { it.score }
-                .thenBy { it.title.lowercase() }
+                .thenByDescending { voiceSearchMetadataCompleteness(it) }
+                .thenByDescending { it.releaseYear ?: Int.MIN_VALUE }
+                .thenByDescending {
+                    formatVoiceSearchImdbRating(it.imdbRating)?.toDoubleOrNull() ?: -1.0
+                }
+                .thenBy { LocalTitleMatcher.normalizeForSearch(it.title) }
                 .thenBy { it.identity }
                 .thenBy { it.sourceLabel.lowercase() },
         )
         .toList()
-    return mergeVoiceSearchCandidates(listOf(ranked), maximumResults)
+
+    // Keep provider-scoped identities for playback/detail routing, then collapse duplicates
+    // only in the chooser by canonical display title and media type.
+    val providerMerged = mergeVoiceSearchCandidates(
+        sources = listOf(ranked),
+        maximumResults = Int.MAX_VALUE,
+    )
+    val uniqueTitles = linkedMapOf<String, VoiceSearchCandidate>()
+    for (candidate in providerMerged) {
+        val titleKey = buildString {
+            append(candidate.mediaType)
+            append(':')
+            append(LocalTitleMatcher.normalizeForSearch(candidate.title))
+            if (preserveReleaseVariants) {
+                append(':')
+                append(candidate.releaseYear ?: "unknown")
+            }
+        }
+        val existing = uniqueTitles[titleKey]
+        uniqueTitles[titleKey] = if (existing == null) {
+            candidate
+        } else {
+            mergeVoiceSearchTitleDuplicate(existing, candidate)
+        }
+    }
+    return uniqueTitles.values.take(maximumResults)
 }
+
+private fun voiceSearchMetadataCompleteness(candidate: VoiceSearchCandidate): Int = listOf(
+    formatVoiceSearchImdbRating(candidate.imdbRating) != null,
+    candidate.releaseYear != null,
+    !candidate.logoUrl.isNullOrBlank(),
+    !candidate.artworkUrl.isNullOrBlank() || candidate.artworkFallbackUrls.isNotEmpty(),
+).count { it }
+
+private fun mergeVoiceSearchTitleDuplicate(
+    preferred: VoiceSearchCandidate,
+    duplicate: VoiceSearchCandidate,
+): VoiceSearchCandidate {
+    val artworkUrls = (
+        listOfNotNull(preferred.artworkUrl, duplicate.artworkUrl) +
+            preferred.artworkFallbackUrls + duplicate.artworkFallbackUrls
+        ).map(String::trim).filter(String::isNotBlank).distinct().take(5)
+    val aliases = (preferred.alternateTitles + duplicate.alternateTitles)
+        .distinctBy(LocalTitleMatcher::normalize)
+        .take(8)
+    return preferred.copy(
+        artworkUrl = artworkUrls.firstOrNull(),
+        artworkFallbackUrls = artworkUrls.drop(1),
+        alternateTitles = aliases,
+        releaseYear = preferred.releaseYear ?: duplicate.releaseYear,
+        imdbRating = preferred.imdbRating
+            ?.takeIf { formatVoiceSearchImdbRating(it) != null }
+            ?: duplicate.imdbRating?.takeIf { formatVoiceSearchImdbRating(it) != null },
+        logoUrl = preferred.logoUrl?.takeIf(String::isNotBlank)
+            ?: duplicate.logoUrl?.takeIf(String::isNotBlank),
+    )
+}
+
+internal fun voiceSearchQueryIncludesYear(spokenTitle: String): Boolean =
+    LocalTitleMatcher.trailingVoiceSearchYear(
+        LocalTitleMatcher.normalizeForSearch(spokenTitle),
+    ) != null
 
 internal fun mergeVoiceSearchCandidates(
     sources: List<List<VoiceSearchCandidate>>,
@@ -346,7 +414,7 @@ internal fun MetaPreview.toVoiceSearchCandidate(
         sourceIdentity = sourceIdentity,
         preferredMetaProviderKey = preferredMetaProviderKey,
         releaseYear = voiceSearchReleaseYear(),
-        imdbRating = imdbRating,
+        imdbRating = voiceSearchImdbRating(),
         logoUrl = logo,
     )
 }
