@@ -190,6 +190,12 @@ internal fun VoiceSearchWaveform(
     val depthGlintIntensities = remember { FloatArray(depthPathCount) }
     val centers = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
     val halfWidths = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
+    val ribbonDepthSamples = remember {
+        Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) }
+    }
+    val ribbonDepthMidpointSamples = remember {
+        Array(WAVEFORM_STRAND_COUNT) { FloatArray(VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT) }
+    }
     val upperXs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
     val upperYs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
     val lowerXs = remember { Array(WAVEFORM_STRAND_COUNT) { FloatArray(WAVEFORM_SAMPLE_BUFFER_SIZE) } }
@@ -299,6 +305,15 @@ internal fun VoiceSearchWaveform(
                     halfWidthSamples = halfWidths[strand],
                     sampleCount = sampleCount,
                 )
+                val strandDepths = ribbonDepthSamples[strand]
+                val strandMidpointDepths = ribbonDepthMidpointSamples[strand]
+                fillVoiceSearchRibbonDepthSamples(
+                    strand = strand,
+                    phase = phaseValue,
+                    sampleDepths = strandDepths,
+                    midpointDepths = strandMidpointDepths,
+                    sampleCount = sampleCount,
+                )
 
                 val centerSamples = centers[strand]
                 val thicknessSamples = halfWidths[strand]
@@ -310,10 +325,8 @@ internal fun VoiceSearchWaveform(
                 for (sample in 0..sampleCount) {
                     val previous = (sample - 1).coerceAtLeast(0)
                     val next = (sample + 1).coerceAtMost(sampleCount)
-                    val previousProgress = previous.toFloat() / sampleCount
-                    val nextProgress = next.toFloat() / sampleCount
-                    val previousDepth = voiceSearchRibbonDepth(previousProgress, strand, phaseValue)
-                    val nextDepth = voiceSearchRibbonDepth(nextProgress, strand, phaseValue)
+                    val previousDepth = strandDepths[previous]
+                    val nextDepth = strandDepths[next]
                     val previousY = centerSamples[previous] + previousDepth * 0.012f
                     val nextY = centerSamples[next] + nextDepth * 0.012f
                     val span = (next - previous).coerceAtLeast(1) * sampleStep
@@ -321,8 +334,7 @@ internal fun VoiceSearchWaveform(
                     // not the pre-projection curve, so bevels remain perpendicular to the mesh.
                     val slope = (nextY - previousY) * size.height / span
                     val inverseLength = 1f / sqrt(1f + slope * slope)
-                    val sampleProgress = sample.toFloat() / sampleCount
-                    val sampleDepth = voiceSearchRibbonDepth(sampleProgress, strand, phaseValue)
+                    val sampleDepth = strandDepths[sample]
                     val perspective = voiceSearchRibbonPerspective(sampleDepth)
                     val halfWidthPx = thicknessSamples[sample] * size.height * perspective
                     val x = sample * sampleStep
@@ -334,8 +346,7 @@ internal fun VoiceSearchWaveform(
                 }
 
                 for (sample in 0 until sampleCount) {
-                    val progress = (sample + 0.5f) / sampleCount
-                    val depth = voiceSearchRibbonDepth(progress, strand, phaseValue)
+                    val depth = strandMidpointDepths[sample]
                     val depthBucket = (
                         (depth + 1f) * 0.5f * activeDepthBucketCount
                     ).toInt().coerceIn(0, activeDepthBucketCount - 1)
@@ -343,16 +354,8 @@ internal fun VoiceSearchWaveform(
                     val previous = (sample - 1).coerceAtLeast(0)
                     val next = (sample + 2).coerceAtMost(sampleCount)
                     val tangentSpan = (next - previous).coerceAtLeast(1) * sampleStep
-                    val previousDepth = voiceSearchRibbonDepth(
-                        previous.toFloat() / sampleCount,
-                        strand,
-                        phaseValue,
-                    )
-                    val nextDepth = voiceSearchRibbonDepth(
-                        next.toFloat() / sampleCount,
-                        strand,
-                        phaseValue,
-                    )
+                    val previousDepth = strandDepths[previous]
+                    val nextDepth = strandDepths[next]
                     val tangentSlope = (
                         centerSamples[next] + nextDepth * 0.012f -
                             centerSamples[previous] - previousDepth * 0.012f
@@ -375,16 +378,8 @@ internal fun VoiceSearchWaveform(
                         lineTo(bottomX[sample + 1], bottomY[sample + 1])
                     }
                     depthCenterPaths[pathIndex].apply {
-                        val startDepth = voiceSearchRibbonDepth(
-                            sample.toFloat() / sampleCount,
-                            strand,
-                            phaseValue,
-                        )
-                        val endDepth = voiceSearchRibbonDepth(
-                            (sample + 1f) / sampleCount,
-                            strand,
-                            phaseValue,
-                        )
+                        val startDepth = strandDepths[sample]
+                        val endDepth = strandDepths[sample + 1]
                         moveTo(
                             sample * sampleStep,
                             (centerSamples[sample] + startDepth * 0.012f) * size.height,
@@ -481,7 +476,7 @@ internal fun VoiceSearchWaveform(
                 val envelope = particleEnvelopes[sourceParticle]
                 val row = particleRows[sourceParticle]
                 val ripple = sin(phaseValue * 2f + particle * 2.31f)
-                val particleDepth = voiceSearchRibbonDepth(xRatio, strand, phaseValue)
+                val particleDepth = ribbonDepthSamples[strand][sample]
                 val perspective = voiceSearchRibbonPerspective(particleDepth)
                 val y = centers[strand][sample] * size.height +
                     row * (0.008f + strength * 0.022f) * size.height * envelope +
