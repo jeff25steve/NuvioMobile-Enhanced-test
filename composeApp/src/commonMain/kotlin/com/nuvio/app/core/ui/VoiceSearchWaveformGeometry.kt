@@ -183,6 +183,49 @@ internal fun voiceSearchRibbonDepth(progress: Float, strand: Int, phase: Float):
     return sin(position * PI.toFloat() * 2.4f + phase + strand.toFloat() * 2.1f)
 }
 
+
+/**
+ * Precomputes the ribbon depth on the sample grid and at segment midpoints. The Android Canvas
+ * renderer reuses these buffers so neighbouring slopes, local depth buckets and particles read
+ * the same phase sample instead of evaluating the same sine repeatedly within one frame.
+ *
+ * Only the active prefix is written; callers can keep a fixed-size buffer across compact/expanded
+ * transitions without clearing or allocating a new array each frame.
+ */
+internal fun fillVoiceSearchRibbonDepthSamples(
+    strand: Int,
+    phase: Float,
+    sampleDepths: FloatArray,
+    midpointDepths: FloatArray,
+    sampleCount: Int = minOf(sampleDepths.size - 1, midpointDepths.size).coerceAtLeast(1),
+) {
+    if (sampleDepths.isEmpty()) return
+    val maximumSegments = minOf(
+        (sampleDepths.size - 1).coerceAtLeast(0),
+        midpointDepths.size,
+    )
+    if (maximumSegments == 0) {
+        sampleDepths[0] = voiceSearchRibbonDepth(0f, strand, phase)
+        return
+    }
+
+    val activeSegments = sampleCount.coerceIn(1, maximumSegments)
+    for (sample in 0..activeSegments) {
+        sampleDepths[sample] = voiceSearchRibbonDepth(
+            progress = sample.toFloat() / activeSegments,
+            strand = strand,
+            phase = phase,
+        )
+    }
+    for (segment in 0 until activeSegments) {
+        midpointDepths[segment] = voiceSearchRibbonDepth(
+            progress = (segment + 0.5f) / activeSegments,
+            strand = strand,
+            phase = phase,
+        )
+    }
+}
+
 /**
  * View-facing highlight response for a ribbon segment. The 2D curve tangent supplies the
  * surface normal in the canvas plane; depth selects which side of the folded ribbon faces camera.
