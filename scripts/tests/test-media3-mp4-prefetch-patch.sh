@@ -15,6 +15,7 @@ DV_PATCH="$PATCH_DIR/0006-matroska-stale-dolby-vision-config.patch"
 HEVC_PATCH="$PATCH_DIR/0007-matroska-hevc-hlg-sei-detection.patch"
 TRACKS_PATCH="$PATCH_DIR/0008-matroska-tracks-after-clusters.patch"
 DTS_PATCH="$PATCH_DIR/0009-dts-uhd-detection-bounded-header-peek.patch"
+HDMV_PATCH="$PATCH_DIR/0010-hdmv-pgs-truehd-streams.patch"
 
 MP4_TEST="$PATCH_DIR/Mp4MuxLayoutTest.java"
 ZLIB_CLASS="$PATCH_DIR/MatroskaZlibSampleDecompressor.java"
@@ -26,6 +27,10 @@ HEVC_HELPER="$PATCH_DIR/HevcAlternativeTransferSei.java"
 HEVC_TEST="$PATCH_DIR/HevcAlternativeTransferSeiTest.java"
 TRACKS_TEST="$PATCH_DIR/MatroskaTracksAfterClustersTest.java"
 DTS_TEST="$PATCH_DIR/MatroskaDtsDetectionTest.java"
+HDMV_PGS_SOURCE="$PATCH_DIR/HdmvPgsReader.java"
+HDMV_TRUEHD_SOURCE="$PATCH_DIR/HdmvTrueHdReader.java"
+HDMV_PGS_TEST="$PATCH_DIR/HdmvPgsReaderTest.java"
+HDMV_TRUEHD_TEST="$PATCH_DIR/HdmvTrueHdReaderTest.java"
 README="$PATCH_DIR/README.md"
 
 fail() {
@@ -43,6 +48,7 @@ check_count() {
     "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_PATCH" "$DTS_PATCH" \
     "$MP4_TEST" "$ZLIB_CLASS" "$ZLIB_TEST" "$TAIL_TEST" "$NESTED_TEST" \
     "$DV_TEST" "$HEVC_HELPER" "$HEVC_TEST" "$TRACKS_TEST" "$DTS_TEST" \
+    "$HDMV_PATCH" "$HDMV_PGS_SOURCE" "$HDMV_TRUEHD_SOURCE" "$HDMV_PGS_TEST" "$HDMV_TRUEHD_TEST" \
     "$README" "$APPLIER"; do
     check_file "$file"
 done
@@ -127,16 +133,30 @@ grep -Fq 'truncatedCoreHeader_returnsOriginalFormat' "$DTS_TEST" || fail "Trunca
 grep -Fq 'catch (EOFException e)' "$DTS_PATCH" || fail "Truncated DTS peeks are not handled safely."
 check_count "$DTS_TEST" 11
 
+# Blu-ray HDMV PGS/TrueHD payload readers use the 1.11.1 end-of-input lifecycle.
+grep -Fq 'TS_STREAM_TYPE_HDMV_TRUEHD = 0x83' "$HDMV_PATCH" || fail "HDMV TrueHD stream type is missing."
+grep -Fq 'TS_STREAM_TYPE_HDMV_PGS = 0x90' "$HDMV_PATCH" || fail "HDMV PGS stream type is missing."
+grep -Fq 'new HdmvTrueHdReader' "$HDMV_PATCH" || fail "HDMV TrueHD reader is not registered."
+grep -Fq 'new HdmvPgsReader' "$HDMV_PATCH" || fail "HDMV PGS reader is not registered."
+grep -Fq 'public void endOfInputReached()' "$HDMV_PGS_SOURCE" || fail "PGS EOF cleanup is missing."
+grep -Fq 'public void endOfInputReached()' "$HDMV_TRUEHD_SOURCE" || fail "TrueHD partial-chunk flush is missing."
+if grep -Eq 'packetFinished\(boolean' "$HDMV_PGS_SOURCE" "$HDMV_TRUEHD_SOURCE"; then
+    fail "HDMV readers use the obsolete pre-1.11.1 packetFinished signature."
+fi
+grep -Fq 'reader.endOfInputReached()' "$HDMV_TRUEHD_TEST" || fail "TrueHD EOF flush test is missing."
+check_count "$HDMV_PGS_TEST" 2
+check_count "$HDMV_TRUEHD_TEST" 3
+
 # The source applier must validate and apply the exact pinned 1.11.1 source in a clean checkout.
 grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$patch_file"' "$APPLIER" || fail "Applier does not preflight patch application."
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" || fail "Applier does not pin the exact Media3 source commit."
-grep -Fq 'nuvio-media3-1.11.1-patches-v9-applied' "$APPLIER" || fail "Applier does not record the v9 completion marker."
+grep -Fq 'nuvio-media3-1.11.1-patches-v10-applied' "$APPLIER" || fail "Applier does not record the v10 completion marker."
 grep -Fq 'LEGACY_STATE_FILE' "$APPLIER" || fail "Applier does not reject stale patch-set markers."
-for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_AFTER_CLUSTERS_PATCH DTS_PATCH; do
+for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_AFTER_CLUSTERS_PATCH DTS_PATCH HDMV_PATCH; do
     grep -Fq "$patch_name=" "$APPLIER" || fail "Applier is missing $patch_name."
 done
 
-printf 'PASS: all nine Media3 1.11.1 source patches, unified-diff hunk counts, regression fixtures and pinned-source applier checks are present. No Gradle task was run.\n'
+printf 'PASS: all ten Media3 1.11.1 source patches, unified-diff hunk counts, regression fixtures and pinned-source applier checks are present. No Gradle task was run.\n'
  "$1" || true)"
     [ "$actual" -eq "$2" ] || fail "Expected $2 tests in $1; found $actual."
 }
