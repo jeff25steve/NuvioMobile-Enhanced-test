@@ -53,6 +53,7 @@ EBML_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3
 ZLIB_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaZlibSampleDecompressorTest.java"
 TAIL_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaTruncatedTailTest.java"
 NESTED_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaNestedSeekHeadTest.java"
+DV_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaStaleDolbyVisionTest.java"
 
 verify_patched_tree() {
     grep -Fq 'private void prepareOutOfBandTextPrefetch()' "$MP4_SOURCE" \
@@ -103,6 +104,13 @@ verify_patched_tree() {
         || fail "Nested SeekHead cycle/backward-position guard is missing."
     cmp -s "$PATCH_DIR/MatroskaNestedSeekHeadTest.java" "$NESTED_TEST_TARGET" \
         || fail "Nested SeekHead regression test is missing or divergent."
+
+    grep -Fq 'isStaleContainerDolbyVisionConfig' "$MATROSKA_SOURCE" \
+        || fail "Stale Matroska Dolby Vision metadata guard is missing."
+    grep -Fq 'Ignoring stale Matroska Dolby Vision config' "$MATROSKA_SOURCE" \
+        || fail "Stale Matroska Dolby Vision metadata diagnostic is missing."
+    cmp -s "$PATCH_DIR/MatroskaStaleDolbyVisionTest.java" "$DV_TEST_TARGET" \
+        || fail "Stale Matroska Dolby Vision regression test is missing or divergent."
 }
 
 if [ -f "$STATE_FILE" ]; then
@@ -121,8 +129,9 @@ EBML_PATCH="$PATCH_DIR/0002-ebml-reader-unknown-element-reset.patch"
 ZLIB_PATCH="$PATCH_DIR/0003-matroska-zlib-content-compression.patch"
 TAIL_PATCH="$PATCH_DIR/0004-matroska-truncated-tail-recovery.patch"
 NESTED_PATCH="$PATCH_DIR/0005-matroska-nested-seekhead.patch"
+DV_PATCH="$PATCH_DIR/0006-matroska-stale-dolby-vision-config.patch"
 
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
     git -C "$SOURCE_ROOT" apply --check "$patch_file" \
         || fail "Patch does not apply cleanly to the pinned 1.11.1 source: $(basename -- "$patch_file")"
@@ -134,10 +143,11 @@ copy_or_compare "$PATCH_DIR/MatroskaZlibSampleDecompressor.java" "$ZLIB_CLASS_TA
 copy_or_compare "$PATCH_DIR/MatroskaZlibSampleDecompressorTest.java" "$ZLIB_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/MatroskaTruncatedTailTest.java" "$TAIL_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/MatroskaNestedSeekHeadTest.java" "$NESTED_TEST_TARGET"
+copy_or_compare "$PATCH_DIR/MatroskaStaleDolbyVisionTest.java" "$DV_TEST_TARGET"
 
 git -C "$SOURCE_ROOT" diff --check \
     || fail "Whitespace validation failed after applying the Media3 source patches."
 verify_patched_tree
 printf 'Nuvio Media3 1.11.1 source patches applied.\n' > "$STATE_FILE"
 
-printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery and nested SeekHead patches installed on pinned Media3 1.11.1 source. No Gradle task was run.\n'
+printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead and stale Dolby Vision patches installed on pinned Media3 1.11.1 source. No Gradle task was run.\n'
