@@ -295,13 +295,35 @@ internal object LocalTitleMatcher {
                 0
             }
             candidate to (titleScore + confidenceTieBreak)
-        }.sortedByDescending { it.second }
+        }.sortedWith(
+            compareByDescending<Pair<LocalTitleCandidate, Int>> { it.second }
+                .thenByDescending { localTitleMetadataCompleteness(it.first) }
+                .thenByDescending { it.first.releaseYear ?: Int.MIN_VALUE }
+                .thenByDescending {
+                    formatVoiceSearchImdbRating(it.first.imdbRating)?.toDoubleOrNull() ?: -1.0
+                },
+        )
 
-        val best = scored.firstOrNull() ?: return LocalTitleMatch.NoMatch
+        val preserveReleaseVariants = queries.any { it.spokenYear != null }
+        val seenTitleKeys = linkedSetOf<String>()
+        val uniqueScored = scored.filter { (candidate, _) ->
+            val titleKey = buildString {
+                append(candidate.normalizedMediaType)
+                append(':')
+                append(candidate.normalizedSearchTitle.ifBlank { candidate.normalizedTitle })
+                if (preserveReleaseVariants) {
+                    append(':')
+                    append(candidate.releaseYear ?: "unknown")
+                }
+            }
+            seenTitleKeys.add(titleKey)
+        }
+
+        val best = uniqueScored.firstOrNull() ?: return LocalTitleMatch.NoMatch
         // Reject weak evidence before considering ambiguity. Otherwise two equally weak
         // candidates can open a chooser even though neither reaches the acceptance threshold.
         if (best.second < 820) return LocalTitleMatch.NoMatch
-        val nearMatches = scored.takeWhile { best.second - it.second < 35 }
+        val nearMatches = uniqueScored.takeWhile { best.second - it.second < 35 }
         if (nearMatches.size > 1) {
             return LocalTitleMatch.Ambiguous(
                 nearMatches.map { (candidate, score) -> ScoredLocalTitleCandidate(candidate, score) },
@@ -309,6 +331,13 @@ internal object LocalTitleMatcher {
         }
         return LocalTitleMatch.Found(best.first, best.second)
     }
+
+    private fun localTitleMetadataCompleteness(candidate: LocalTitleCandidate): Int = listOf(
+        candidate.releaseYear != null,
+        formatVoiceSearchImdbRating(candidate.imdbRating) != null,
+        !candidate.artworkUrl.isNullOrBlank() || candidate.artworkFallbackUrls.isNotEmpty(),
+        !candidate.logoUrl.isNullOrBlank(),
+    ).count { it }
 
     internal fun normalize(value: String): String = foldLatinSearchDiacritics(
         foldSearchCompatibilityCharacters(value),
