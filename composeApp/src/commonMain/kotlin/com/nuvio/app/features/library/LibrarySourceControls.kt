@@ -47,6 +47,7 @@ import kotlinx.coroutines.flow.map
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
+@Composable
 internal fun LibrarySourceSwitch(
     selectedMode: LibraryViewMode,
     showServers: Boolean,

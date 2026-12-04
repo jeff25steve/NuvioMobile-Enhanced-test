@@ -89,7 +89,7 @@ internal fun LazyListScope.libraryListContent(
         } else null
         Box(
             modifier = libraryContentTransitionModifier().fillMaxWidth(),
-            contentAlignment = Alignment.CenterHorizontally,
+            contentAlignment = Alignment.Center,
         ) {
             LibraryListItemRow(
                 preview = preview,

@@ -1,5 +1,9 @@
 package com.nuvio.app.features.library
 
+import androidx.compose.runtime.setValue
+
+import androidx.compose.runtime.getValue
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.slideInHorizontally
@@ -80,6 +84,7 @@ import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
+@Composable
 internal fun LibraryCalendarGlassSurface(
     modifier: Modifier = Modifier,
     previewGlass: Boolean = false,

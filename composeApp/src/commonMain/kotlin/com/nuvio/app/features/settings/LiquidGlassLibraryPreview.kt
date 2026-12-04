@@ -494,7 +494,7 @@ internal fun LiquidGlassLibraryPreview(
         listOf(
             MetaPreview("studio-saved-arrival", "movie", "Arrival", poster = null, releaseInfo = "2016", genres = listOf("Drama", "Science Fiction")),
             MetaPreview("studio-saved-dune", "movie", "Dune", poster = null, releaseInfo = "2024", genres = listOf("Science Fiction", "Adventure")),
-            MetaPreview("studio-saved-blade-runner", "movie", "Blade Runner 2049", poster = null2049, releaseInfo = "2017", genres = listOf("Science Fiction", "Drama")),
+            MetaPreview("studio-saved-blade-runner", "movie", "Blade Runner 2049", poster = null, releaseInfo = "2017", genres = listOf("Science Fiction", "Drama")),
             MetaPreview("studio-saved-severance", "series", "Severance", poster = null, releaseInfo = "2022", genres = listOf("Drama", "Science Fiction")),
             MetaPreview("studio-saved-silo", "series", "Silo", poster = null, releaseInfo = "2023", genres = listOf("Drama", "Science Fiction")),
             MetaPreview("studio-saved-foundation", "series", "Foundation", poster = null, releaseInfo = "2021", genres = listOf("Drama", "Science Fiction")),
@@ -750,6 +750,7 @@ internal fun LiquidGlassLibraryPreview(
     )
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
+        val previewMaxWidth = maxWidth
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -957,7 +958,7 @@ internal fun LiquidGlassLibraryPreview(
                 }
             } else if (viewMode == LibraryViewMode.Saved) {
                 val savedGridColumns = posterGridColumnCountForWidth(
-                    maxWidth,
+                    previewMaxWidth,
                     fontScale = density.fontScale,
                     dense = savedGridDensity == LibraryGridDensity.DENSE,
                 )
@@ -1000,13 +1001,6 @@ internal fun LiquidGlassLibraryPreview(
                     contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    item(key = "studio-download-summary") {
-                        LibraryDownloadedSummary(
-                            completedTitleCount = previewDownloadedSection.items.size,
-                            unfinishedTitleCount = previewDownloadCards.size,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
-                    }
                     if (previewFolderLocationExpanded) {
                         item(key = "studio-download-location-preview") {
                             Text(

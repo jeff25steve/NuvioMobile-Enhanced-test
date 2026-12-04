@@ -1,5 +1,9 @@
 package com.nuvio.app.features.library
 
+import nuvio.composeapp.generated.resources.library_server_library_empty_message
+
+import nuvio.composeapp.generated.resources.library_server_library_empty_title
+
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.ui.Modifier

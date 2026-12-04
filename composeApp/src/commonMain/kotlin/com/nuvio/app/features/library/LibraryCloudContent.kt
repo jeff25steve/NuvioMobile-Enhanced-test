@@ -1,5 +1,9 @@
 package com.nuvio.app.features.library
 
+import androidx.compose.runtime.setValue
+
+import androidx.compose.runtime.getValue
+
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -499,6 +503,7 @@ internal fun CloudLibraryToolbar(
     showClearFilters: Boolean = false,
     onClearFilters: () -> Unit = {},
 ) {
+    val refreshLabel = stringResource(Res.string.cloud_library_refresh)
     val providerOptions = previewProviderOptions ?: buildList {
         add(NuvioDropdownOption(key = "", label = stringResource(Res.string.cloud_library_provider_all)))
         addAll(
@@ -627,7 +632,7 @@ internal fun CloudLibraryToolbar(
                         modifier = Modifier
                             .size(18.dp)
                             .semantics {
-                                contentDescription = stringResource(Res.string.cloud_library_refresh)
+                                contentDescription = refreshLabel
                             },
                         strokeWidth = 2.dp,
                         color = liquidGlassIconTint(
@@ -659,6 +664,3 @@ internal fun CloudLibraryToolbar(
         }
     }
 }
-
-
-@Composable

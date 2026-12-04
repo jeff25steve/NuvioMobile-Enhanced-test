@@ -96,8 +96,6 @@ internal fun libraryReleaseCalendarCacheKey(
  * Keeping geometry, tint, blur, fallback and surface settings in one place prevents the preview
  * from drifting away from the actual popup.
  */
-@Composable
-
 internal data class LibraryCalendarEvent(
     val key: String,
     val date: LibraryCalendarDate,

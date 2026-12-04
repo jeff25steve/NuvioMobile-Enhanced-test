@@ -41,12 +41,16 @@ internal fun LibraryPinnedChromeViewport(
             }
         }.single().measure(constraints)
 
-        val layoutWidth = constraints.constrainWidth(
-            maxOf(chromePlaceable.width, contentPlaceable.width),
-        )
-        val layoutHeight = constraints.constrainHeight(
-            maxOf(chromePlaceable.height, contentPlaceable.height),
-        )
+        val layoutWidth = maxOf(
+            constraints.minWidth,
+            chromePlaceable.width,
+            contentPlaceable.width,
+        ).coerceAtMost(constraints.maxWidth)
+        val layoutHeight = maxOf(
+            constraints.minHeight,
+            chromePlaceable.height,
+            contentPlaceable.height,
+        ).coerceAtMost(constraints.maxHeight)
         layout(layoutWidth, layoutHeight) {
             contentPlaceable.placeRelative(0, 0)
             chromePlaceable.placeRelative(0, 0)

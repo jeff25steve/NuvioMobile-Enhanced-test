@@ -1,5 +1,7 @@
 package com.nuvio.app.features.library
 
+import androidx.compose.runtime.getValue
+
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.infiniteRepeatable
@@ -68,6 +70,7 @@ import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.roundToLong
 
+@Composable
 internal fun CloudLibraryRow(
     item: CloudLibraryItem,
     onClick: () -> Unit,

@@ -934,7 +934,10 @@ object LibraryRepository {
     /** Queue immutable snapshots so encoding and platform storage never block the UI caller. */
     private fun persist(snapshot: LibraryLocalSnapshot) {
         if (failedLoadProfileId == snapshot.token.profileId && !snapshot.hasLoaded) return
-        persistenceQueue.trySend(snapshot).onFailure { error ->
+        val sendResult = persistenceQueue.trySend(snapshot)
+        if (sendResult.isFailure) {
+            val error = sendResult.exceptionOrNull()
+                ?: IllegalStateException("Library persistence queue is closed")
             log.e(error) { "Unable to enqueue Library persistence for profile=${snapshot.token.profileId}" }
         }
     }

@@ -25,6 +25,16 @@ internal fun libraryBackdropCaptureAllowed(
     captureRequired: Boolean,
 ): Boolean = screenActive && captureRequired
 
+internal fun libraryMeasuredHeight(
+    measuredHeightPx: Int,
+    density: Float,
+    fallback: Dp,
+): Dp = if (measuredHeightPx > 0 && density > 0f) {
+    (measuredHeightPx / density).dp
+} else {
+    fallback
+}
+
 internal fun libraryLayoutUsesFacetedControls(layoutMode: LibraryLayoutMode): Boolean =
     layoutMode != LibraryLayoutMode.HORIZONTAL
 

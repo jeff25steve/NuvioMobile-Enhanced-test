@@ -256,7 +256,7 @@ fun NuvioPosterCard(
                             .fillMaxWidth()
                             .background(
                                 Brush.verticalGradient(
-                                    listOf(Color.Transparent, colorScheme.surface.copy(alpha = 0.92f)),
+                                    listOf(Color.Transparent, MaterialTheme.colorScheme.surface.copy(alpha = 0.92f)),
                                 ),
                             )
                             .padding(NuvioTokens.Space.s10),
@@ -264,7 +264,7 @@ fun NuvioPosterCard(
                         Text(
                             text = title,
                             style = MaterialTheme.typography.titleSmall,
-                            color = colorScheme.onSurface,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )

@@ -1,5 +1,15 @@
 package com.nuvio.app.features.library
 
+import nuvio.composeapp.generated.resources.library_filter_collapsed
+
+import nuvio.composeapp.generated.resources.action_cancel
+
+import androidx.compose.runtime.setValue
+
+import androidx.compose.runtime.getValue
+
+import androidx.compose.runtime.mutableStateOf
+
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -57,8 +67,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardActions
-import androidx.compose.ui.text.input.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.i18n.localizedMediaTypeLabel
@@ -161,6 +171,8 @@ internal fun LibrarySavedControls(
             (if (watchedFilter != LibraryWatchedFilter.ALL) 1 else 0)
     val allTypesLabel = stringResource(Res.string.library_filter_all_types)
     val allLabel = stringResource(Res.string.library_type_all)
+    val filterOpenAccessibilityLabel = stringResource(Res.string.library_filter_open)
+    val filterCollapsedAccessibilityLabel = stringResource(Res.string.library_filter_collapsed)
     val facetChips: @Composable (Boolean, Boolean, LibraryVerticalProjection, LibraryWatchedFilter, (String?) -> Unit, (String?) -> Unit, (LibraryWatchedFilter) -> Unit) -> Unit = { fillWidth, selectedOnly, projection, selectedWatchedFilter, genreSelected, yearSelected, watchedSelected ->
         val selectedGenre = projection.selectedGenre?.takeIf { it.isNotBlank() }
         val genreOptions = libraryFacetOptions(allLabel, projection.availableGenres).let { options ->
@@ -366,8 +378,8 @@ internal fun LibrarySavedControls(
                                 showFilterSheet = true
                             },
                             modifier = Modifier.semantics {
-                                contentDescription = stringResource(Res.string.library_filter_open)
-                                stateDescription = stringResource(Res.string.library_filter_collapsed)
+                                contentDescription = filterOpenAccessibilityLabel
+                                stateDescription = filterCollapsedAccessibilityLabel
                             },
                         ) {
                             Text(
