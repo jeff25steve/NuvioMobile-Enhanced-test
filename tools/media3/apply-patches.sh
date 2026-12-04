@@ -347,7 +347,7 @@ verify_patched_tree() {
     cmp -s "$PATCH_DIR/downmix_math.h" "$FFMPEG_DOWNMIX_HEADER_TARGET" \
         || fail "FFmpeg center-mix math header is missing or divergent."
     cmp -s "$PATCH_DIR/ffmpeg_output_buffer.h" "$FFMPEG_OUTPUT_BUFFER_HEADER_TARGET" \
-        || fail "FFmpeg center-mix math header is missing or divergent."
+        || fail "FFmpeg output-buffer accounting header is missing or divergent."
     cmp -s "$PATCH_DIR/FfmpegDownmixApiContractTest.java" "$FFMPEG_API_TEST_TARGET" \
         || fail "FFmpeg downmix API contract test is missing or divergent."
     cmp -s "$PATCH_DIR/NOTICE.md" "$FFMPEG_NOTICE_TARGET" \
