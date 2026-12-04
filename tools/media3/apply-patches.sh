@@ -15,13 +15,14 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 EXPECTED_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
-STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v14-applied"
-LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v13-applied"
-OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v12-applied"
-OLDER_V11_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v11-applied"
-OLDER_V10_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v10-applied"
-OLDER_V9_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v9-applied"
-OLDEST_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-applied"
+STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v15-applied"
+LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v14-applied"
+OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v13-applied"
+OLDER_V11_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v12-applied"
+OLDER_V10_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v11-applied"
+OLDER_V9_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v10-applied"
+OLDEST_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v9-applied"
+OLDEST_V1_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-applied"
 ACTUAL_COMMIT="$(git -C "$SOURCE_ROOT" rev-parse HEAD)"
 
 fail() {
@@ -90,6 +91,8 @@ TS_PAYLOAD_FACTORY_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androi
 verify_patched_tree() {
     grep -Fq 'private void prepareOutOfBandTextPrefetch()' "$MP4_SOURCE" \
         || fail "MP4 out-of-band text prefetch is missing."
+    grep -Fq 'MAX_PREFETCHED_TEXT_SAMPLES = 4096' "$MP4_SOURCE" \
+        || fail "MP4 text-prefetch sample-slot budget is missing."
     grep -Fq 'else if (!textPrefetchComplete)' "$MP4_SOURCE" \
         || fail "MP4 seek interruption handling is missing."
     grep -Fq 'minIt35TimestampUs <= minVideoTimestampUs' "$MP4_SOURCE" \
@@ -251,8 +254,8 @@ verify_patched_tree() {
         || fail "FFmpeg renderer no longer preserves the upstream non-downmix float path."
 }
 
-if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
-    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v13."
+if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
+    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v15."
 fi
 
 if [ -f "$STATE_FILE" ]; then
