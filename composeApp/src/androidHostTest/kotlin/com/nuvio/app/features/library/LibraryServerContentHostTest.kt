@@ -4,10 +4,12 @@ import android.app.Application
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.test.assertExists
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.servers.ServerConnection
@@ -76,7 +78,7 @@ class LibraryServerContentHostTest {
             }
         }
 
-        compose.onNodeWithText("Living room · Movies is empty").assertExists()
+        compose.onNodeWithText("Living room · Movies is empty").assertIsDisplayed()
         compose.onNodeWithText("This connected library has no media available right now.").assertExists()
     }
     @Test
@@ -180,7 +182,7 @@ class LibraryServerContentHostTest {
 
         compose.onNodeWithText("Living room · Movies is empty").assertExists()
         compose.onNodeWithText("Bedroom · TV Shows").assertExists()
-        compose.onNodeWithText("Retry").assertDoesNotExist()
+        compose.onAllNodesWithText("Retry").assertCountEquals(0)
     }
 
     private fun serverLibraryRef(
