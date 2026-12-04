@@ -1,0 +1,211 @@
+#!/usr/bin/env python3
+"""Fail-closed validator for the Media3 1.11.1 custom-AAR build manifest."""
+
+from __future__ import annotations
+
+import json
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+SHA1 = re.compile(r"^[0-9a-f]{40}$")
+SHA256 = re.compile(r"^[0-9a-f]{64}$")
+EXPECTED_ARTIFACTS = {
+    "lib-common-release.aar": (":lib-common", ":lib-common:bundleReleaseAar"),
+    "lib-extractor-release.aar": (":lib-extractor", ":lib-extractor:bundleReleaseAar"),
+    "lib-exoplayer-release.aar": (":lib-exoplayer", ":lib-exoplayer:bundleReleaseAar"),
+    "lib-ui-release.aar": (":lib-ui", ":lib-ui:bundleReleaseAar"),
+    "lib-decoder-av1-release.aar": (":lib-decoder-av1", ":lib-decoder-av1:bundleReleaseAar"),
+    "lib-decoder-ffmpeg-release.aar": (":lib-decoder-ffmpeg", ":lib-decoder-ffmpeg:bundleReleaseAar"),
+    "lib-decoder-mpegh-release.aar": (":lib-decoder-mpegh", ":lib-decoder-mpegh:bundleReleaseAar"),
+}
+REQUIRED_FFMPEG_APIS = {
+    "setAudioOutputChannels(layoutName, channelCount)",
+    "setDownmixNormalizationEnabled(enabled)",
+    "setCenterMixLevelDb(db)",
+    "isCenterMixActive()",
+}
+REQUIRED_DECODERS = {
+    "vorbis", "opus", "flac", "alac", "pcm_mulaw", "pcm_alaw", "mp3",
+    "amrnb", "amrwb", "aac", "ac3", "eac3", "dca", "mlp", "truehd",
+}
+
+
+class ManifestError(ValueError):
+    pass
+
+
+def require(condition: bool, message: str) -> None:
+    if not condition:
+        raise ManifestError(message)
+
+
+def require_sha(value: Any, pattern: re.Pattern[str], label: str) -> None:
+    require(isinstance(value, str) and pattern.fullmatch(value) is not None,
+            f"{label} must be a full lowercase hexadecimal digest")
+
+
+def validate(path: Path) -> None:
+    try:
+        manifest = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as error:
+        raise ManifestError(f"cannot read valid JSON manifest: {error}") from error
+
+    require(isinstance(manifest, dict), "manifest root must be an object")
+    require(manifest.get("schema_version") == 1, "unsupported schema_version")
+    require(manifest.get("media3_version") == "1.11.1", "target must be Media3 1.11.1 stable")
+
+    source = manifest.get("source")
+    require(isinstance(source, dict), "source section is missing")
+    require(source.get("repository") == "https://github.com/moneytoo/media.git",
+            "source repository must be the reviewed moneytoo/media fork")
+    require(source.get("ref_type") == "branch" and source.get("ref_name") == "1.11.1",
+            "source must identify the custom 1.11.1 branch, not the upstream tag")
+    require_sha(source.get("commit"), SHA1, "source.commit")
+    require_sha(source.get("official_tag_commit"), SHA1, "source.official_tag_commit")
+    require(source["commit"] != source["official_tag_commit"],
+            "custom branch commit must differ from the official upstream tag")
+    require(source.get("branch_tag_name_collision") is True,
+            "branch/tag name collision must be explicitly acknowledged")
+    require(source["commit"] in str(source.get("checkout_command", "")),
+            "checkout command must pin the exact source commit")
+
+    custom_source_commits = source.get("custom_patch_commits")
+    require(isinstance(custom_source_commits, list) and len(custom_source_commits) == 8,
+            "expected the eight custom source commits on the 1.11.1 fork branch")
+    require(len(set(custom_source_commits)) == len(custom_source_commits),
+            "custom source patch commits must be unique")
+    for index, commit in enumerate(custom_source_commits):
+        require_sha(commit, SHA1, f"source.custom_patch_commits[{index}]")
+
+    toolchain = manifest.get("toolchain")
+    require(isinstance(toolchain, dict), "toolchain section is missing")
+    expected_toolchain = {
+        "java": "17",
+        "gradle": "9.1.0",
+        "android_gradle_plugin": "9.0.1",
+        "kotlin": "2.2.0",
+        "compile_sdk": "36",
+        "media3_min_sdk": "23",
+        "app_min_sdk": "24",
+        "android_ndk": "29.0.14206865",
+        "cmake": "3.31.6",
+        "meson": "1.6.1",
+        "ninja": "1.11.1",
+        "nasm": "2.16.03",
+        "python": "3.12.8",
+    }
+    for key, expected in expected_toolchain.items():
+        require(str(toolchain.get(key)) == expected,
+                f"toolchain.{key} must be pinned to {expected}")
+
+    native = manifest.get("native_dependencies")
+    require(isinstance(native, dict), "native_dependencies section is missing")
+    expected_native = {
+        "dav1d": ("a34e0685b9111b9eb1d7835ea7bea5b425dced73", "master"),
+        "cpu_features": ("81d13c49649f0714dd41fb56bb246398b6584085", "v0.11.0"),
+        "mpeghdec": ("335a2587fed4d769f8a21ae8816afd0aaa226b4f", "r3.0.2"),
+        "ffmpeg": ("110e2cd229d5acfdd950f5d09381afc41c263523", "release/6.0"),
+    }
+    for name, (expected_commit, expected_ref) in expected_native.items():
+        dependency = native.get(name)
+        require(isinstance(dependency, dict), f"native dependency {name} is missing")
+        require_sha(dependency.get("commit"), SHA1, f"native_dependencies.{name}.commit")
+        require(dependency["commit"] == expected_commit,
+                f"native_dependencies.{name}.commit does not match the reviewed pin")
+        require(dependency.get("ref") == expected_ref,
+                f"native_dependencies.{name}.ref must be {expected_ref}")
+    require(native["ffmpeg"].get("version") == "6.0",
+            "FFmpeg candidate must be version 6.0")
+    require(native["ffmpeg"].get("status") == "explicit_candidate_pin",
+            "FFmpeg pin must be marked as a new candidate, not recovered provenance")
+
+    ffmpeg = manifest.get("ffmpeg")
+    require(isinstance(ffmpeg, dict), "ffmpeg section is missing")
+    require_sha(ffmpeg.get("source_commit"), SHA1, "ffmpeg.source_commit")
+    require(ffmpeg.get("source_commit") == "2da07543d93e8f2f27c72c5c980bd1613d41b6ca",
+            "FFmpeg downmix source commit changed without review")
+    require(set(ffmpeg.get("required_apis", [])) == REQUIRED_FFMPEG_APIS,
+            "FFmpeg renderer API contract is incomplete or changed")
+    require(REQUIRED_DECODERS.issubset(set(ffmpeg.get("enabled_decoders", []))),
+            "FFmpeg enabled decoder set is missing required codecs")
+    require(set(ffmpeg.get("required_static_libraries", [])) == {"avcodec", "avutil", "swresample"},
+            "FFmpeg native link contract changed")
+
+    patches = manifest.get("nuvio_common_extractor")
+    require(isinstance(patches, dict), "nuvio_common_extractor section is missing")
+    require_sha(patches.get("source_commit"), SHA1, "nuvio_common_extractor.source_commit")
+    require(patches.get("source_commit") == "87a95a878a2105c66f536f4ee5b78a594d0d3e5b",
+            "Nuvio common/extractor source commit changed without review")
+    patch_list = patches.get("patches")
+    require(isinstance(patch_list, list) and len(patch_list) == 13,
+            "expected the MP4 plus twelve Nuvio common/extractor patch commits")
+    require(len(set(patch_list)) == len(patch_list), "Nuvio patch commits must be unique")
+    for index, commit in enumerate(patch_list):
+        require_sha(commit, SHA1, f"nuvio_common_extractor.patches[{index}]")
+    excluded = patches.get("excluded_optional_commits")
+    require(isinstance(excluded, list) and len(excluded) == 3,
+            "optional NuvioEngine exclusions must be explicitly recorded")
+    for index, commit in enumerate(excluded):
+        require_sha(commit, SHA1, f"nuvio_common_extractor.excluded_optional_commits[{index}]")
+
+    policy = manifest.get("artifact_policy")
+    require(isinstance(policy, dict), "artifact_policy section is missing")
+    for key in ("preserve_all_baseline_abis", "baseline_abi_inventory_required",
+                "same_source_commit_for_all", "replace_all_seven_atomically",
+                "no_stock_ffmpeg_substitution"):
+        require(policy.get(key) is True, f"artifact_policy.{key} must be true")
+    require("arm64-v8a" in policy.get("minimum_abis", []),
+            "arm64-v8a must be a minimum required ABI")
+
+    artifacts = manifest.get("artifacts")
+    require(isinstance(artifacts, list) and len(artifacts) == 7,
+            "exactly seven custom AAR artifacts are required")
+    files: set[str] = set()
+    modules: set[str] = set()
+    tasks: set[str] = set()
+    for artifact in artifacts:
+        require(isinstance(artifact, dict), "artifact entries must be objects")
+        file_name = artifact.get("file")
+        require(file_name in EXPECTED_ARTIFACTS, f"unexpected AAR artifact: {file_name}")
+        require(file_name not in files, f"duplicate AAR artifact: {file_name}")
+        files.add(file_name)
+        expected_module, expected_task = EXPECTED_ARTIFACTS[file_name]
+        require(artifact.get("module") == expected_module, f"wrong module for {file_name}")
+        require(artifact.get("build_task") == expected_task, f"wrong build task for {file_name}")
+        require(artifact.get("source_commit") == source["commit"],
+                f"{file_name} must be built from the same pinned source commit")
+        require_sha(artifact.get("baseline_git_blob_sha1"), SHA1,
+                    f"{file_name}.baseline_git_blob_sha1")
+        reference_hash = artifact.get("reference_1_11_1_git_blob_sha1")
+        if reference_hash is not None:
+            require_sha(reference_hash, SHA1, f"{file_name}.reference_1_11_1_git_blob_sha1")
+        target_hash = artifact.get("target_sha256")
+        if target_hash is not None:
+            require_sha(target_hash, SHA256, f"{file_name}.target_sha256")
+        if file_name == "lib-decoder-ffmpeg-release.aar":
+            require(artifact.get("reference_role") == "stock-comparison-only",
+                    "stock FFmpeg reference AAR must not be mistaken for the Nuvio downmix artifact")
+        modules.add(expected_module)
+        tasks.add(expected_task)
+
+    require(files == set(EXPECTED_ARTIFACTS), "the seven-AAR set is incomplete")
+    require(len(modules) == 7 and len(tasks) == 7, "AAR modules and build tasks must be unique")
+
+
+def main() -> int:
+    if len(sys.argv) != 2:
+        print("usage: validate-aar-provenance.py PATH_TO_MANIFEST", file=sys.stderr)
+        return 2
+    try:
+        validate(Path(sys.argv[1]))
+    except ManifestError as error:
+        print(f"FAIL: {error}", file=sys.stderr)
+        return 1
+    print("PASS: Media3 1.11.1 source, toolchain, native dependencies, Nuvio patches, FFmpeg API contract and seven AAR records are pinned.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
