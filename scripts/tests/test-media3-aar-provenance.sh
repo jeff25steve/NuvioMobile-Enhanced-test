@@ -214,6 +214,14 @@ expect_rejected(
     lambda value: value["artifacts"][0].update(target_sha256="not-a-sha256"),
 )
 expect_rejected(
+    "malformed-target-git-blob",
+    lambda value: value["artifacts"][0].update(target_git_blob_sha1="not-a-git-blob"),
+)
+expect_rejected(
+    "missing-decoder-abi",
+    lambda value: next(item for item in value["artifacts"] if item["file"] == "lib-decoder-av1-release.aar").update(native_abis=["arm64-v8a"]),
+)
+expect_rejected(
     "ffmpeg-native-source-mismatch",
     lambda value: value["ffmpeg"]["native_build"].update(source_commit="0" * 40),
 )
