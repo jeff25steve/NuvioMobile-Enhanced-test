@@ -1,7 +1,8 @@
 #!/bin/sh
 set -eu
 
-MEDIA3_ROOT="${1:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)}"
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+MEDIA3_ROOT="${1:-$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)}"
 MODULE_PATH="$MEDIA3_ROOT/libraries/decoder_ffmpeg/src/main"
 FFMPEG_DIR="$MODULE_PATH/jni/ffmpeg"
 UPSTREAM_BUILD_SCRIPT="$MODULE_PATH/jni/build_ffmpeg.sh"
