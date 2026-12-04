@@ -48,6 +48,8 @@ SOURCE_ROOT="$(CDPATH= cd -- "$SOURCE_ROOT" && pwd)"
 mkdir -p "$(dirname -- "$OUTPUT_ROOT")"
 STAGING_ROOT="$(mktemp -d "$(dirname -- "$OUTPUT_ROOT")/.media3-aar-family.XXXXXX")"
 python3 "$REPO_ROOT/scripts/media3/validate-aar-provenance.py" "$REPO_ROOT/tools/media3/manifest/1.11.1.json" >/dev/null
+sh "$REPO_ROOT/scripts/tests/test-media3-aar-provenance.sh"
+sh "$REPO_ROOT/scripts/tests/test-media3-build-pipeline-contract.sh"
 sh "$INVENTORY_SCRIPT" "$REPO_ROOT" >/dev/null
 [ -s "$BASELINE_INVENTORY" ] || fail "Baseline AAR ABI inventory could not be generated."
 
