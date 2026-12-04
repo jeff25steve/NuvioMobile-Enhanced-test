@@ -48,7 +48,7 @@ public final class Mp4AacGaplessPaddingTest {
     Mp4Box.ContainerBox stblBox = createAudioStblBox(/* sampleCount= */ 131, 130, 1_024, 1, 261);
     GaplessInfoHolder gaplessInfoHolder = new GaplessInfoHolder();
 
-    BoxParser.TrackSampleTable sampleTable =
+    TrackSampleTable sampleTable =
         BoxParser.parseStbl(track, stblBox, gaplessInfoHolder, /* omitTrackSampleTable= */ false);
 
     assertThat(sampleTable.sampleCount).isEqualTo(131);
@@ -70,7 +70,7 @@ public final class Mp4AacGaplessPaddingTest {
     Mp4Box.ContainerBox stblBox = createAudioStblBox(/* sampleCount= */ 131, 130, 1_024, 1, 261);
     GaplessInfoHolder gaplessInfoHolder = new GaplessInfoHolder();
 
-    BoxParser.TrackSampleTable sampleTable =
+    TrackSampleTable sampleTable =
         BoxParser.parseStbl(track, stblBox, gaplessInfoHolder, /* omitTrackSampleTable= */ false);
 
     assertThat(sampleTable.sampleCount).isEqualTo(131);
@@ -91,7 +91,7 @@ public final class Mp4AacGaplessPaddingTest {
     Mp4Box.ContainerBox stblBox = createAudioStblBox(/* sampleCount= */ 131, 130, 1_024, 1, 261);
     GaplessInfoHolder gaplessInfoHolder = new GaplessInfoHolder();
 
-    BoxParser.TrackSampleTable sampleTable =
+    TrackSampleTable sampleTable =
         BoxParser.parseStbl(track, stblBox, gaplessInfoHolder, /* omitTrackSampleTable= */ false);
 
     assertThat(sampleTable.sampleCount).isEqualTo(131);
@@ -114,7 +114,7 @@ public final class Mp4AacGaplessPaddingTest {
         createAudioStblBox(/* sampleCount= */ 3, 1, 1_024, 1, 2_048, 1, 1_024);
     GaplessInfoHolder gaplessInfoHolder = new GaplessInfoHolder();
 
-    BoxParser.TrackSampleTable sampleTable =
+    TrackSampleTable sampleTable =
         BoxParser.parseStbl(track, stblBox, gaplessInfoHolder, /* omitTrackSampleTable= */ false);
 
     assertThat(sampleTable.sampleCount).isEqualTo(3);
@@ -136,7 +136,7 @@ public final class Mp4AacGaplessPaddingTest {
     Mp4Box.ContainerBox stblBox = createAudioStblBox(/* sampleCount= */ 2, 1, 2_048, 1, 1_024);
     GaplessInfoHolder gaplessInfoHolder = new GaplessInfoHolder();
 
-    BoxParser.TrackSampleTable sampleTable =
+    TrackSampleTable sampleTable =
         BoxParser.parseStbl(track, stblBox, gaplessInfoHolder, /* omitTrackSampleTable= */ false);
 
     assertThat(sampleTable.sampleCount).isEqualTo(2);
@@ -157,7 +157,7 @@ public final class Mp4AacGaplessPaddingTest {
     Mp4Box.ContainerBox stblBox = createAudioStblBox(/* sampleCount= */ 3, 2, 1_024, 1, 2_500);
     GaplessInfoHolder gaplessInfoHolder = new GaplessInfoHolder();
 
-    BoxParser.TrackSampleTable sampleTable =
+    TrackSampleTable sampleTable =
         BoxParser.parseStbl(track, stblBox, gaplessInfoHolder, /* omitTrackSampleTable= */ false);
 
     assertThat(sampleTable.sampleCount).isEqualTo(3);
@@ -178,7 +178,7 @@ public final class Mp4AacGaplessPaddingTest {
     Mp4Box.ContainerBox stblBox = createAudioStblBox(/* sampleCount= */ 3, 3, 1_024);
     GaplessInfoHolder gaplessInfoHolder = new GaplessInfoHolder();
 
-    BoxParser.TrackSampleTable sampleTable =
+    TrackSampleTable sampleTable =
         BoxParser.parseStbl(track, stblBox, gaplessInfoHolder, /* omitTrackSampleTable= */ false);
 
     assertThat(sampleTable.sampleCount).isEqualTo(3);
@@ -199,7 +199,7 @@ public final class Mp4AacGaplessPaddingTest {
     Mp4Box.ContainerBox stblBox = createAudioStblBox(/* sampleCount= */ 3, 2, 960, 1, 480);
     GaplessInfoHolder gaplessInfoHolder = new GaplessInfoHolder();
 
-    BoxParser.TrackSampleTable sampleTable =
+    TrackSampleTable sampleTable =
         BoxParser.parseStbl(track, stblBox, gaplessInfoHolder, /* omitTrackSampleTable= */ false);
 
     assertThat(sampleTable.sampleCount).isEqualTo(3);
