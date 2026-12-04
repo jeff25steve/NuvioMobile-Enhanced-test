@@ -108,10 +108,12 @@ The Nuvio app calls these custom renderer methods:
 
 The app also supplies the renderer to its custom renderers factory and updates center-mix settings during playback. These methods are a required compatibility contract.
 
-The source module's CMake build consumes prebuilt FFmpeg static libraries through `FFMPEG_SOURCE_DIR` and `FFMPEG_BUILD_DIR`. The exact FFmpeg source commit used to create the existing AAR is not recorded in the source commit or local build configuration. The 1.11.1 upstream Media3 README recommends FFmpeg 6.0; use a pinned 6.0 source revision as the initial reproducible candidate, but treat it as a new explicit build choice and validate codec coverage and downmix behavior before replacing the current AAR.
+The source module's CMake build consumes prebuilt FFmpeg static libraries through `FFMPEG_SOURCE_DIR` and `FFMPEG_BUILD_DIR`. The exact FFmpeg source commit used to create the existing AAR is not recorded in the source commit or local build configuration. The migration pins FFmpeg release/6.0 snapshot commit `573f2b81ebd97da81def2ba762e81b0328547004`, whose `RELEASE` file identifies version 6.0.2. This is a new explicit reproducible build choice, not recovered provenance. The native builder checks both the exact commit and the release file before compiling; codec coverage and downmix behavior must still be validated before replacing the current AAR.
 
 The current Nuvio enabled decoder set is:
 `vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd`.
+
+The app's required FFmpeg renderer contract includes `setAudioOutputChannels`, `setDownmixNormalizationEnabled`, `setCenterMixLevelDb`, `isCenterMixActive` and `isAudioPathActive`. All five methods are included in the 1.11.1 port and the AAR build script inspects them with `javap` before staging the artifact.
 
 ## 1.11.1 extractor patch status
 
@@ -147,13 +149,31 @@ The BDAV 192-byte M2TS port is now authored in `0011-bdav-m2ts-192-byte-packet-s
 
 `tools/media3/apply-patches.sh` verifies the exact custom source commit, checks the patch before applying it, installs the regression source without overwriting divergent files, and runs `git diff --check`. A JavaScript text-level hunk application against the exact pinned `Mp4Extractor.java` source succeeded and static contract checks passed. This is not a real `git apply --check`, Gradle compile, host-test run or playback validation. Those remain pending and no build was started.
 
+## Native license and ELF requirements
+
+The MPEG-H decoder source is pinned to Fraunhofer-IIS/mpeghdec commit `335a2587fed4d769f8a21ae8816afd0aaa226b4f` (r3.0.2). Its `LICENSE.txt` must be included in the rebuilt MPEG-H AAR as `assets/LICENSE-FRAUNHOFER-MPEGH.txt`. The licence requires the complete text to accompany binary redistribution and explicitly grants no patent licence. A patent licence for commercial products/services must be obtained from the relevant patent owners or Via LA; the AAR build does not imply patent clearance.
+
+The FFmpeg AAR must include the AndroidX/FFmpeg notice, the Nuvio/Kodi downmix GPL notice, the GPL-3.0 text and the FFmpeg LGPL-2.1 text. The AV1 and FFmpeg JNI targets receive explicit 16 KiB linker alignment; the MPEG-H target already has its corresponding linker option. The build pipeline checks every packaged JNI ELF LOAD segment with the pinned NDK `llvm-readelf` and rejects any alignment below 16384 bytes.
+
+## Reproducible build pipeline status
+
+The authored `tools/media3/build-aar-family.sh`:
+- verifies the exact Media3 source commit and isolated Gradle/AGP/Kotlin/SDK/NDK/CMake/Meson/Ninja/NASM/Python versions;
+- inventories the seven current AARs and preserves their baseline ABI sets;
+- applies the 13 reviewed source/build patches and pins dav1d, cpu_features and mpeghdec by commit;
+- builds the FFmpeg native libraries from the explicit 6.0.2 candidate pin and runs the focused Media3 host-test tasks plus the downmix-math host test;
+- builds all seven AARs from one source checkout and verifies custom APIs, decoder ABIs, license assets and 16 KiB ELF alignment;
+- writes checksums and a build-result manifest into a temporary staging directory, then promotes that directory atomically only after every check passes. It never writes to `composeApp/libs`.
+
+This pipeline and the provenance negative-fixture tests are authored but have not been executed. No clean Media3 checkout has yet received the patch set, and no native build, Gradle task, CI run or device test has been run.
+
 ## Remaining reproducibility work
 
-Source locations are identified for all seven modules. Remaining work:
-1. Pin exact dav1d and cpu_features revisions, NDK, Meson, Ninja and NASM for AV1.
-2. Keep MPEG-H on `mpeghdec` r3.0.2 and pin the NDK/CMake toolchain.
-3. Pin FFmpeg source revision, enabled decoder list, NDK and CMake toolchain; port Nuvio's custom downmix Java/JNI code to the custom 1.11.1 FFmpeg module.
-4. Compile and execute the active MP4, Matroska, HDMV and BDAV source patches against the pinned 1.11.1 checkout; run the new partial-read BDAV fixture and all focused regression tests. Omit optional NuvioEngine features that the app does not enable.
-5. Build all seven AARs in one isolated source checkout and generate a manifest containing source commits, patch commits, toolchain versions, native dependency revisions, Maven metadata, ABIs and SHA-256/Git blob hashes.
+Source locations and native pins are identified for all seven modules. Remaining work:
+1. Execute the provenance/negative-fixture tests and validate the 13-patch inventory.
+2. Apply the patches to a clean checkout of the exact custom Media3 source commit; run `git apply --check` and `git diff --check`.
+3. Run focused common/extractor/decoder host tests, the downmix math test, and the full native/Gradle AAR build in an authorized environment.
+4. Inspect the seven built AARs, verify license assets, ABI preservation, custom API signatures and 16 KiB ELF alignment, then review the generated build-result manifest.
+5. Only after that, integrate all seven AARs atomically into the app branch, update the version catalog and compatibility gate, and run app compilation/playback validation.
 
 Do not replace any AAR or update the app's Media3 catalog until all seven artifacts have been produced and the compatibility contract passes.
