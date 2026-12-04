@@ -11,6 +11,7 @@ on:
       - main-build-testing
     paths:
       - '.github/workflows/android-startup-profile-benchmark-ci.yml'
+      - '.github/workflows/ios-test-build.yml'
       - 'androidApp/**'
       - 'baselineProfile/**'
       - 'composeApp/**'
