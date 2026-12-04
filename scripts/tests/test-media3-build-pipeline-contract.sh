@@ -79,6 +79,24 @@ if len(manifest["source_patch_files"]) != 21:
 for patch_file in manifest["source_patch_files"]:
     if patch_file not in patch_applier:
         raise SystemExit(f"FAIL: patch applier omits manifest patch {patch_file}.")
+
+expected_patch_refs = (
+    '"$MP4_PATCH"', '"$EBML_PATCH"', '"$ZLIB_PATCH"', '"$TAIL_PATCH"',
+    '"$NESTED_PATCH"', '"$DV_PATCH"', '"$HEVC_PATCH"', '"$TRACKS_AFTER_CLUSTERS_PATCH"',
+    '"$DTS_PATCH"', '"$HDMV_PATCH"', '"$BDAV_PATCH"', '"$FFMPEG_PATCH"',
+    '"$AV1_PATCH"', '"$BUFFER_SEGMENT_PATCH"', '"$TRUEHD_CODEC_PATCH"',
+    '"$ID3_SNIFF_PATCH"', '"$AAC_GAPLESS_PATCH"', '"$EMPTY_TRUN_PATCH"',
+    '"$ADTS_MIDFRAME_PATCH"', '"$MATROSKA_LEGACY_PATCH"', '"$HLS_FRAME_RATE_PATCH"',
+)
+patch_loop_start = patch_applier.find("for patch_file in ")
+patch_loop_end = patch_applier.find("; do", patch_loop_start)
+if patch_loop_start < 0 or patch_loop_end < 0:
+    raise SystemExit("FAIL: patch applier has no complete fail-closed patch loop.")
+patch_loop = patch_applier[patch_loop_start:patch_loop_end]
+for patch_ref in expected_patch_refs:
+    if patch_ref not in patch_loop:
+        raise SystemExit(f"FAIL: manifest patch is declared but not applied: {patch_ref}")
+
 for marker in (
     'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v21-applied"',
     'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v20-applied"',
