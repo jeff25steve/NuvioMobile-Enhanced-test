@@ -4,7 +4,26 @@
 **Target:** AndroidX Media3 1.11.1 stable  
 **Implementation branch:** `upgrade/media3-1.11.1-rebuild`
 
-This record separates three things that must not be conflated: the exact binary currently in Nuvio, the source tree associated with that binary, and a 1.11.1 reference source/artifact. A matching version label or similar AAR is not sufficient proof of an identical build.
+This record separates the exact binary currently in Nuvio, the source tree associated with that binary, and the 1.11.1 reference source/artifacts. A matching version label or similar AAR is not sufficient proof of an identical build.
+
+## Critical source-ref distinction
+
+The `moneytoo/media` repository has both:
+- an official annotated **tag** named `1.11.1`, which points to upstream AndroidX Media3 and does **not** contain the Just Player DV7/UI modifications; and
+- a custom **branch** also named `1.11.1`, pinned at commit `7286492527b8db7116f56abe836cba62002e3029`, which is nine commits ahead of the official tag and contains the custom source APIs represented by Nuvio's ExoPlayer/UI AARs.
+
+Always use the exact custom branch commit `7286492527b8db7116f56abe836cba62002e3029`. Do not checkout the tag by the same name. The branch/tag name collision makes an unqualified `git checkout 1.11.1` unsafe.
+
+The custom branch's nine commits over the official 1.11.1 tag are:
+- `4a30f61123027bbfab6e596995cb789b2c58c7f4`: improve popup window location.
+- `a548e47dcd454f1f2b74f23147b98f8ee7018a15`: hide title in minimal mode.
+- `c9c6e839d3b8440d47fb1aaa979cd6bfa73e2ca5`: add horizontal padding to subtitle background.
+- `92286c91a42460eaa7df3403f6743046e2ac2550`: add 1.75× playback speed.
+- `e69080dbd6464094f822e1a7a7338bc23ef829c9`: controller progress bar.
+- `af2c3375d2c0be88a905c0798735f286531e722a`: forced subtitle track control.
+- `7e62fc90c5279efadec37b8a3eb87bbda737f568`: Dolby Vision Profile 7 to HEVC mapping.
+- `aa6aeac030a57cff8d81b96dbd24ee99911ecb6c`: 16 KB alignment.
+- `7286492527b8db7116f56abe836cba62002e3029`: generated source snapshot/build commit.
 
 ## Current seven-AAR set
 
@@ -12,13 +31,13 @@ Git blob SHA-1 values below are the compatibility-gate fingerprints from the ver
 
 | AAR | Current Git blob SHA-1 | Source provenance | 1.11.1 direction |
 |---|---|---|---|
-| `lib-decoder-av1-release.aar` | `4caa18a79339cf5b0e7560b2c8068cffda478f01` | Exact binary is present in `moneytoo/Player` commit `c94f828f543733b5e8b14081ffa8b2e7fb0fbe89` and the NuvioTV 1.8.0 AAR set. Module source is `moneytoo/media` `libraries/decoder_av1`. | Build from `moneytoo/media` tag `1.11.1`; pin dav1d and cpu_features commits and the NDK. |
-| `lib-decoder-ffmpeg-release.aar` | `75ec0a868a99b87d3ee3e1ccd4d191c3a49560e4` | Exact binary and the patched Java/JNI source are in NuvioTV commit `2da07543d93e8f2f27c72c5c980bd1613d41b6ca`. Source module: `ffmpeg-decoder-downmix`. | Port the custom downmix renderer/decoder/JNI onto the 1.11.1 `decoder_ffmpeg` module. Do not substitute the stock FFmpeg AAR. |
-| `lib-decoder-mpegh-release.aar` | `e2b019207b80c838a4dbb73976d8120ff101d18f` | Exact binary is present in `moneytoo/Player` commit `c94f828f543733b5e8b14081ffa8b2e7fb0fbe89`. Module source is `moneytoo/media` `libraries/decoder_mpegh`. | Build from `moneytoo/media` tag `1.11.1`; retain Fraunhofer `mpeghdec` r3.0.2. |
-| `lib-exoplayer-release.aar` | `f55ad58cae1242d51036cf980a2332c50f620b50` | Exact binary is present in `moneytoo/Player` commit `c94f828f543733b5e8b14081ffa8b2e7fb0fbe89`. The corresponding `moneytoo/media` 1.8.0 source contains `DefaultRenderersFactory.setMapDV7ToHevc` and Dolby Vision Profile 7-to-HEVC mapping. | Build from `moneytoo/media` tag `1.11.1`; that source still contains `setMapDV7ToHevc`. |
-| `lib-ui-release.aar` | `073f9b6be8e8cc2f95a6934dfff5c232f61451af` | Exact binary is present in `moneytoo/Player` commit `c94f828f543733b5e8b14081ffa8b2e7fb0fbe89`. The corresponding source `PlayerView` contains `hideControllerImmediately()` and `showProgress()`. | Build from `moneytoo/media` tag `1.11.1`; both custom UI methods remain present. |
-| `lib-common-release.aar` | `698c8940b9487ead519d0b4391b457514b1f4e14` | Exact binary was added by NuvioMobile PR [#2747](https://github.com/NuvioMedia/NuvioMobile/pull/2747), built from `halibiram/media` branch `nuvio-mobile-exo-engine` at `87a95a878a2105c66f536f4ee5b78a594d0d3e5b`. | Port required Nuvio common changes onto `moneytoo/media` 1.11.1; do not copy the whole evolving fork. |
-| `lib-extractor-release.aar` | `77f6cc09f13b291caf52b23ed3eb52dd111e93c8` | Exact binary was added by NuvioMobile PR [#2747](https://github.com/NuvioMedia/NuvioMobile/pull/2747), built from the same `halibiram/media` branch/commit. | Port required Nuvio extractor changes onto `moneytoo/media` 1.11.1, with regression tests. |
+| `lib-decoder-av1-release.aar` | `4caa18a79339cf5b0e7560b2c8068cffda478f01` | Exact binary is present in `moneytoo/Player` commit `c94f828f543733b5e8b14081ffa8b2e7fb0fbe89`. Module source is `moneytoo/media` branch `1.8.0`. | Build from custom `moneytoo/media` branch commit `7286492527b8db7116f56abe836cba62002e3029`; pin dav1d and cpu_features commits and the NDK. |
+| `lib-decoder-ffmpeg-release.aar` | `75ec0a868a99b87d3ee3e1ccd4d191c3a49560e4` | Exact binary and the patched Java/JNI source are in NuvioTV commit `2da07543d93e8f2f27c72c5c980bd1613d41b6ca`. Source module: `ffmpeg-decoder-downmix`. | Port the custom downmix renderer/decoder/JNI onto the custom 1.11.1 `decoder_ffmpeg` module. Do not substitute the stock FFmpeg AAR. |
+| `lib-decoder-mpegh-release.aar` | `e2b019207b80c838a4dbb73976d8120ff101d18f` | Exact binary is present in `moneytoo/Player` commit `c94f828f543733b5e8b14081ffa8b2e7fb0fbe89`. Module source is `moneytoo/media` branch `1.8.0`. | Build from custom `moneytoo/media` branch commit `7286492527b8db7116f56abe836cba62002e3029`; retain Fraunhofer `mpeghdec` r3.0.2 and 16 KB alignment. |
+| `lib-exoplayer-release.aar` | `f55ad58cae1242d51036cf980a2332c50f620b50` | Exact binary is present in `moneytoo/Player` commit `c94f828f543733b5e8b14081ffa8b2e7fb0fbe89`. Source lineage is the custom `moneytoo/media` branch `1.8.0`, not the upstream tag. | Build from custom `moneytoo/media` branch commit `7286492527b8db7116f56abe836cba62002e3029`; preserve DV7 mapping and renderer behavior. |
+| `lib-ui-release.aar` | `073f9b6be8e8cc2f95a6934dfff5c232f61451af` | Exact binary is present in `moneytoo/Player` commit `c94f828f543733b5e8b14081ffa8b2e7fb0fbe89`. Source lineage is the custom `moneytoo/media` branch `1.8.0`, including minimal-mode/controller/subtitle UI changes. | Build from custom `moneytoo/media` branch commit `7286492527b8db7116f56abe836cba62002e3029`; preserve the custom PlayerView/controller APIs. |
+| `lib-common-release.aar` | `698c8940b9487ead519d0b4391b457514b1f4e14` | Exact binary was added by NuvioMobile PR [#2747](https://github.com/NuvioMedia/NuvioMobile/pull/2747), built from `halibiram/media` branch `nuvio-mobile-exo-engine` at `87a95a878a2105c66f536f4ee5b78a594d0d3e5b`. | Port required Nuvio common changes onto the custom 1.11.1 source branch; do not copy the whole evolving fork. |
+| `lib-extractor-release.aar` | `77f6cc09f13b291caf52b23ed3eb52dd111e93c8` | Exact binary was added by NuvioMobile PR [#2747](https://github.com/NuvioMedia/NuvioMobile/pull/2747), built from the same `halibiram/media` branch/commit and its ancestry. | Port required Nuvio extractor changes onto the custom 1.11.1 source branch, with regression tests. |
 
 ## 1.11.1 reference artifacts
 
@@ -29,27 +48,28 @@ The Just Player repository contains a 1.11.1 reference AAR set at commit `aa8514
 | AV1 | `2663366d91bb30f949de210dd155cd6afe3de033` | Reference build for the upstream AV1 module |
 | MPEG-H | `f35fd098b324bb27af3a47de26f2111968770d52` | Reference build for the upstream MPEG-H module |
 | ExoPlayer | `47f1f4c754b666c1facec5da458381e9fb14bb6a` | Reference build for the custom Dolby Vision-aware ExoPlayer |
-| UI | `57e77a783fffaf3e1b4ee91bc5f4513b92e51be5` | Reference build for the custom PlayerView APIs |
+| UI | `57e77a783fffaf3e1b4ee91bc5f4513b92e51be5` | Reference build for the custom PlayerView/controller APIs |
 | FFmpeg | `1dc7a67e84e38876fa358b2786b1a7641886bc1f` | Stock/reference only; it does not prove Nuvio downmix APIs are present |
 
-The source base for these modules is the `moneytoo/media` tag `1.11.1`. Source inspection confirms:
-- `DefaultRenderersFactory.setMapDV7ToHevc(boolean)` remains available.
-- `PlayerView.hideControllerImmediately()` and `PlayerView.showProgress()` remain available.
-- The AV1 module requires dav1d and Google cpu_features; its README says NDK r27 was tested but the external source clones are not commit-pinned.
-- The MPEG-H module requires Fraunhofer `mpeghdec` tag `r3.0.2`.
-- The upstream FFmpeg module recommends FFmpeg `release/6.0`.
-- The source tag uses Gradle 9.1.0, AGP 9.0.1, Kotlin 2.2.0, compileSdk 36 and minSdk 23. This is an isolated AAR-source build toolchain; it does not justify changing or downgrading the app's Gradle wrapper.
-- The source build project names are `:lib-common`, `:lib-extractor`, `:lib-exoplayer`, `:lib-ui`, `:lib-decoder-av1`, `:lib-decoder-ffmpeg` and `:lib-decoder-mpegh`.
+The custom `moneytoo/media` branch at `7286492527b8db7116f56abe836cba62002e3029` is the source base for these reference artifacts. It contains:
+- `DefaultRenderersFactory.setMapDV7ToHevc(boolean)` and the matching MediaCodec decoder-selection changes.
+- Custom `PlayerView`/controller behavior and subtitle background rendering.
+- Updated decoder CMake configuration for 16 KB alignment.
+- AV1 source requiring dav1d and Google cpu_features; the README says NDK r27 was tested but the external source clones are not commit-pinned.
+- MPEG-H source requiring Fraunhofer `mpeghdec` tag `r3.0.2`.
+- The upstream FFmpeg module recommends FFmpeg `release/6.0`; the Just Player reference FFmpeg AAR is stock and is not the Nuvio downmix build.
 
-All seven replacement AARs must come from the same 1.11.1 source checkout.
+The source branch uses Gradle 9.1.0, AGP 9.0.1, Kotlin 2.2.0, compileSdk 36 and minSdk 23. This is an isolated AAR-source build toolchain; it does not justify changing or downgrading the app's Gradle wrapper. The Just Player app commit uses NDK 29.0.14206865 and Gradle 9.7.1 for its app build.
+
+The source build project names are `:lib-common`, `:lib-extractor`, `:lib-exoplayer`, `:lib-ui`, `:lib-decoder-av1`, `:lib-decoder-ffmpeg` and `:lib-decoder-mpegh`. The current Nuvio set does not include IAMF; do not add it as part of this migration.
 
 ## Nuvio common/extractor changes to audit and port
 
-The following changes are in the Nuvio fork at `87a95a878a2105c66f536f4ee5b78a594d0d3e5b`, or in its ancestry, and are included in the common/extractor source tree used for PR #2747. Compare each against 1.11.1 before porting.
+The following changes are in the Nuvio fork at `87a95a878a2105c66f536f4ee5b78a594d0d3e5b`, or in its ancestry, and are included in the common/extractor source tree used for PR #2747. Compare each against the custom 1.11.1 source branch before porting.
 
 | Commit | Change | Porting note |
 |---|---|---|
-| `359711b60ff6` | MP4 moov-at-end: prefetch clustered out-of-band text, avoid range requests for empty tx3g cues, and bound catch-up reloads | Not present in Media3 1.11.1 `Mp4Extractor`. This is an active extractor behavior and must be ported with the sparse-file and mux-layout regression coverage. |
+| `359711b60ff6` | MP4 moov-at-end: prefetch clustered out-of-band text, avoid range requests for empty tx3g cues, and bound catch-up reloads | Not present in Media3 1.11.1 `Mp4Extractor`. This is active extractor behavior and must be ported with sparse-file and mux-layout regression coverage. |
 | `4a9018387011` | Reset EBML reader state after skipping unknown elements | Preserve parser-state recovery and regression test. |
 | `dd06860ad12d` | Support zlib-compressed Matroska samples | Preserve decompressor bounds/error handling and tests. |
 | `183a7716fab1` | Treat truncated/zero-padded Matroska tails as clean EOF | Merge with the later Cues-tail recovery patch; avoid duplicate logic. |
@@ -70,9 +90,7 @@ The same fork ancestry contains:
 - `4624a20283aa`: a larger extractor scratch buffer.
 - `7bd5d185eb3e`: `NuvioEngineConfig`, which gates native allocation, zero-copy reads and scratch-buffer sizing.
 
-The config defaults to stock heap allocation, stock byte-array reads and a 4 KB scratch buffer. Repository search found no app call sites for `NuvioEngineConfig`, `ByteBufferDataReader` or the NuvioEngine toggles. The later NuvioEngine native allocator/zero-copy path is not part of this app's current ExoPlayer AAR and requires additional app-side configuration. Do not import these optional changes as part of this migration. The 1.11.1 stock path preserves the app's active behavior.
-
-The Nuvio fork's release notes remain at Media3 1.8.0 and it does not contain the later `Flags` or `StuckPlayerException` APIs. It must not be used wholesale as the 1.11.1 source base. The selected source base is `moneytoo/media` tag `1.11.1`; port only required behavior from the commits above.
+The config defaults to stock heap allocation, stock byte-array reads and a 4 KB scratch buffer. Repository search found no app call sites for `NuvioEngineConfig`, `ByteBufferDataReader` or the NuvioEngine toggles. The later NuvioEngine native allocator/zero-copy path is not part of this app's current ExoPlayer AAR and requires additional app-side configuration. Do not import these optional changes as part of this migration.
 
 ## FFmpeg downmix source and required app contract
 
@@ -100,7 +118,7 @@ The current Nuvio enabled decoder set is:
 Source locations are identified for all seven modules. Remaining work:
 1. Pin exact dav1d and cpu_features revisions, NDK, Meson, Ninja and NASM for AV1.
 2. Keep MPEG-H on `mpeghdec` r3.0.2 and pin the NDK/CMake toolchain.
-3. Pin FFmpeg source revision, enabled decoder list, NDK and CMake toolchain; port Nuvio's custom downmix Java/JNI code to the 1.11.1 FFmpeg module.
+3. Pin FFmpeg source revision, enabled decoder list, NDK and CMake toolchain; port Nuvio's custom downmix Java/JNI code to the custom 1.11.1 FFmpeg module.
 4. Port the active MP4 moov-at-end and still-missing Matroska/TS extractor changes; omit optional NuvioEngine features that the app does not enable.
 5. Build all seven AARs in one isolated source checkout and generate a manifest containing source commits, patch commits, toolchain versions, native dependency revisions, Maven metadata, ABIs and SHA-256/Git blob hashes.
 
