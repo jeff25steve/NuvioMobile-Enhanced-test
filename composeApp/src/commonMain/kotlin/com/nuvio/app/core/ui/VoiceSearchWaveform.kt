@@ -284,15 +284,6 @@ internal fun VoiceSearchWaveform(
 
             }
 
-            // A fine, continuous cool-blue filament remains visible between the moving packets.
-            drawLine(
-                color = Color(0xFF3B9EFF).copy(alpha = 0.48f + strength * 0.14f),
-                start = Offset(0f, centerY),
-                end = Offset(size.width, centerY),
-                strokeWidth = 0.72f * density,
-                blendMode = BlendMode.Screen,
-            )
-
             // Every short ribbon segment receives its own local depth bucket. This permits a
             // strand to pass behind one neighbour and in front of another later in the same frame.
             for (strand in 0 until WAVEFORM_STRAND_COUNT) {
@@ -462,6 +453,17 @@ internal fun VoiceSearchWaveform(
                     }
                 }
             }
+
+            // Keep the anchor filament above the filled ribbon faces so it remains visible
+            // through packet crossings and during quiet pauses.
+            // A fine, continuous cool-blue filament remains visible between the moving packets.
+            drawLine(
+                color = Color(0xFF3B9EFF).copy(alpha = 0.48f + strength * 0.14f),
+                start = Offset(0f, centerY),
+                end = Offset(size.width, centerY),
+                strokeWidth = 0.72f * density,
+                blendMode = BlendMode.Screen,
+            )
 
             // A denser deterministic veil follows the full beam, with varied depth rows.
             for (particle in 0 until presentation.particleCount) {
