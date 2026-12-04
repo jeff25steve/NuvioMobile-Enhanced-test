@@ -438,6 +438,6 @@ dependencies {
     androidTestImplementation(libs.androidx.testExt.junit)
     androidTestImplementation(libs.androidx.activity.compose)
     androidTestImplementation(libs.compose.foundation)
-    androidTestImplementation("androidx.compose.ui:ui-test-junit4:${libs.versions.composeMultiplatform.get()}")
-    debugImplementation("androidx.compose.ui:ui-test-manifest:${libs.versions.composeMultiplatform.get()}")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4:${libs.versions.composeLibraries.get()}")
+    debugImplementation("androidx.compose.ui:ui-test-manifest:${libs.versions.composeLibraries.get()}")
 }
