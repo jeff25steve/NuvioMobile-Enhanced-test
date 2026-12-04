@@ -17,6 +17,7 @@ TRACKS_PATCH="$PATCH_DIR/0008-matroska-tracks-after-clusters.patch"
 DTS_PATCH="$PATCH_DIR/0009-dts-uhd-detection-bounded-header-peek.patch"
 HDMV_PATCH="$PATCH_DIR/0010-hdmv-pgs-truehd-streams.patch"
 BDAV_PATCH="$PATCH_DIR/0011-bdav-m2ts-192-byte-packet-stride.patch"
+FFMPEG_PATCH="$PATCH_DIR/0012-ffmpeg-16k-page-alignment.patch"
 
 MP4_TEST="$PATCH_DIR/Mp4MuxLayoutTest.java"
 ZLIB_CLASS="$PATCH_DIR/MatroskaZlibSampleDecompressor.java"
@@ -33,6 +34,16 @@ HDMV_TRUEHD_SOURCE="$PATCH_DIR/HdmvTrueHdReader.java"
 HDMV_PGS_TEST="$PATCH_DIR/HdmvPgsReaderTest.java"
 HDMV_TRUEHD_TEST="$PATCH_DIR/HdmvTrueHdReaderTest.java"
 BDAV_TEST="$PATCH_DIR/BdavM2tsExtractorTest.java"
+FFMPEG_DECODER="$PATCH_DIR/FfmpegAudioDecoder.java"
+FFMPEG_RENDERER="$PATCH_DIR/FfmpegAudioRenderer.java"
+FFMPEG_JNI="$PATCH_DIR/ffmpeg_jni.cc"
+DOWNMIX_HEADER="$PATCH_DIR/downmix_math.h"
+FFMPEG_API_TEST="$PATCH_DIR/FfmpegDownmixApiContractTest.java"
+FFMPEG_NOTICE="$PATCH_DIR/NOTICE.md"
+FFMPEG_LICENSE="$PATCH_DIR/LICENSE-GPL-3.0.txt"
+BUILD_FFMPEG="$REPO_DIR/tools/media3/build-ffmpeg-6.0.sh"
+DOWNMIX_MATH_TEST="$REPO_DIR/tools/media3/tests/downmix_math_test.cc"
+DOWNMIX_MATH_RUNNER="$REPO_DIR/tools/media3/tests/test-downmix-math.sh"
 README="$PATCH_DIR/README.md"
 
 fail() {
@@ -108,8 +119,8 @@ else:
 
 patch_dir = pathlib.Path(sys.argv[1])
 patches = sorted(patch_dir.glob("*.patch"))
-if len(patches) != 11:
-    raise SystemExit(f"FAIL: expected 11 Media3 patches, found {len(patches)}")
+if len(patches) != 12:
+    raise SystemExit(f"FAIL: expected 12 Media3 patches, found {len(patches)}")
 for patch in patches:
     validate_patch_text(patch.read_text(encoding="utf-8"), patch.name)
 print(f"PASS: unified-diff hunk counts validated for {len(patches)} Media3 patches.")
@@ -121,7 +132,9 @@ for file in \
     "$MP4_TEST" "$ZLIB_CLASS" "$ZLIB_TEST" "$TAIL_TEST" "$NESTED_TEST" \
     "$DV_TEST" "$HEVC_HELPER" "$HEVC_TEST" "$TRACKS_TEST" "$DTS_TEST" \
     "$HDMV_PGS_SOURCE" "$HDMV_TRUEHD_SOURCE" "$HDMV_PGS_TEST" "$HDMV_TRUEHD_TEST" \
-    "$BDAV_TEST" "$README" "$APPLIER"; do
+    "$BDAV_TEST" "$FFMPEG_PATCH" "$FFMPEG_DECODER" "$FFMPEG_RENDERER" "$FFMPEG_JNI" \
+    "$DOWNMIX_HEADER" "$FFMPEG_API_TEST" "$FFMPEG_NOTICE" "$FFMPEG_LICENSE" \
+    "$BUILD_FFMPEG" "$DOWNMIX_MATH_TEST" "$DOWNMIX_MATH_RUNNER" "$README" "$APPLIER"; do
     check_file "$file"
 done
 
@@ -231,13 +244,36 @@ grep -Fq 'read_withoutSniff_withPartialReads_detectsPacketStrideBeforeParsing' "
 grep -Fq 'simulatePartialReads= */ true' "$BDAV_TEST" || fail "BDAV partial-read test does not enable partial reads."
 check_count "$BDAV_TEST" 5
 
+# FFmpeg downmix source port, API contract, 16 KiB ELF alignment and pinned native toolchain.
+grep -Fq 'target_link_options(ffmpegJNI PRIVATE "-Wl,-z,max-page-size=16384")' "$FFMPEG_PATCH" || fail "FFmpeg 16 KiB linker alignment is missing."
+grep -Fq 'requestedOutputLayoutName' "$FFMPEG_DECODER" || fail "FFmpeg decoder does not accept a requested output layout."
+grep -Fq 'userCenterMixLevelDb' "$FFMPEG_DECODER" || fail "FFmpeg decoder does not pass center-mix control to JNI."
+grep -Fq 'shouldOutputFloat(inputFormat)' "$FFMPEG_RENDERER" || fail "FFmpeg renderer does not preserve the upstream float path for non-downmix playback."
+grep -Fq 'setAudioOutputChannels' "$FFMPEG_RENDERER" || fail "FFmpeg renderer channel-layout API is missing."
+grep -Fq 'setDownmixNormalizationEnabled' "$FFMPEG_RENDERER" || fail "FFmpeg renderer normalization API is missing."
+grep -Fq 'nuvio_media3::applyCenterMixDbOffset' "$FFMPEG_JNI" || fail "FFmpeg JNI does not use the tested center-mix math."
+grep -Fq 'MAX_OUTPUT_BUFFER_SIZE = 64 * 1024 * 1024' "$FFMPEG_JNI" || fail "FFmpeg native output buffer limit is missing."
+grep -Fq 'GetDirectBufferCapacity(outputData)' "$FFMPEG_JNI" || fail "FFmpeg JNI direct-buffer capacity check is missing."
+grep -Fq 'AV_FRAME_DATA_DOWNMIX_INFO' "$FFMPEG_JNI" || fail "FFmpeg downmix metadata is not consumed."
+check_count "$FFMPEG_API_TEST" 2
+grep -Fq '573f2b81ebd97da81def2ba762e81b0328547004' "$BUILD_FFMPEG" || fail "FFmpeg source commit is not pinned."
+grep -Fq '27.0.12077973' "$BUILD_FFMPEG" || fail "FFmpeg NDK revision is not pinned."
+grep -Fq 'MIN_SDK=24' "$BUILD_FFMPEG" || fail "FFmpeg build does not preserve the app minimum SDK."
+grep -Fq 'truehd' "$BUILD_FFMPEG" || fail "FFmpeg TrueHD decoder is missing from the enabled decoder set."
+grep -Fq 'LICENSE-LGPL-2.1.txt' "$BUILD_FFMPEG" || fail "FFmpeg LGPL license is not packaged."
+grep -Fq 'applyCenterMixDbOffset(minus3Db, -3)' "$DOWNMIX_MATH_TEST" || fail "Center-mix dB-offset regression test is missing."
+grep -Fq 'CXX:-c++' "$DOWNMIX_MATH_RUNNER" || fail "Portable host C++ test runner is missing."
+grep -Fq 'GPL-3.0-only' "$FFMPEG_NOTICE" || fail "FFmpeg module license provenance is missing."
+grep -Fq 'LICENSE-GPL-3.0.txt' "$FFMPEG_NOTICE" || fail "GPL-3.0 license asset is not documented."
+grep -Fq 'SPDX-License-Identifier: GPL-3.0-only' "$FFMPEG_JNI" || fail "FFmpeg JNI GPL license marker is missing."
+
 # The source applier must validate and apply the exact pinned 1.11.1 source in a clean checkout.
 grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$patch_file"' "$APPLIER" || fail "Applier does not preflight patch application."
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" || fail "Applier does not pin the exact Media3 source commit."
-grep -Fq 'nuvio-media3-1.11.1-patches-v11-applied' "$APPLIER" || fail "Applier does not record the v11 completion marker."
+grep -Fq 'nuvio-media3-1.11.1-patches-v12-applied' "$APPLIER" || fail "Applier does not record the v12 completion marker."
 grep -Fq 'LEGACY_STATE_FILE' "$APPLIER" || fail "Applier does not reject stale patch-set markers."
-for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_AFTER_CLUSTERS_PATCH DTS_PATCH HDMV_PATCH BDAV_PATCH; do
+for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_AFTER_CLUSTERS_PATCH DTS_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH; do
     grep -Fq "$patch_name=" "$APPLIER" || fail "Applier is missing $patch_name."
 done
 
-printf 'PASS: all eleven Media3 1.11.1 source patches, unified-diff hunk counts, regression fixtures and pinned-source applier checks are present. No Gradle task was run.\n'
+printf 'PASS: all twelve Media3 1.11.1 source patches, FFmpeg downmix source fixtures, unified-diff hunk counts and pinned-source applier checks are present. No Media3 build was run.\n'
