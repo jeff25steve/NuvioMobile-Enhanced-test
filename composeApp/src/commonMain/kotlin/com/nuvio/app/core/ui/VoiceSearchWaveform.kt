@@ -33,7 +33,7 @@ import kotlin.math.PI
 import kotlin.math.sin
 import kotlin.math.sqrt
 
-private const val WAVEFORM_STRAND_COUNT = 6
+private const val WAVEFORM_STRAND_COUNT = VOICE_SEARCH_WAVEFORM_RIBBON_COUNT
 private const val WAVEFORM_PARTICLE_COUNT = 137
 private const val WAVEFORM_DEPTH_BUCKET_COUNT = 8
 private const val WAVEFORM_SAMPLE_BUFFER_SIZE = VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT + 1
@@ -42,11 +42,11 @@ private const val WAVEFORM_MAX_FRAME_DELTA_NANOS = 66_666_666L
 /**
  * A compact audio-reactive 2.5D ribbon surface inspired by the supplied Siri-style references.
  *
- * Six independently phased translucent light sheets cross around a fused luminous core.
- * Surface shading, depth ordering and a powered spindle envelope create a richer volumetric
- * light-field impression without allocating a heavyweight 3D scene or post-processing layer.
+ * Four independently phased translucent light sheets braid through three travelling packets.
+ * A fine blue filament anchors the quiet state; packet-local bloom, surface shading and local
+ * depth ordering add dimensionality without a full-view post-processing pass.
  *
- * The recogniser supplies an amplitude envelope, not a frequency spectrum; the six spatial
+ * The recogniser supplies an amplitude envelope, not a frequency spectrum; the four spatial
  * harmonics are synthetic visual structure, while their intensity responds to the real mic level.
  */
 @Composable
@@ -117,21 +117,25 @@ internal fun VoiceSearchWaveform(
             Color(0xFF65DFFF),
             Color(0xFF9A89FF),
             Color(0xFFF0A0DC),
-            Color(0xFFFFC66C),
-            Color(0xFF75F0C4),
         )
     }
-    val particleColors = remember(strandColors) {
-        strandColors
+    val particleColors = remember(waveformColor) {
+        listOf(
+            waveformColor,
+            Color(0xFF65DFFF),
+            Color(0xFF9A89FF),
+            Color(0xFFF0A0DC),
+            Color(0xFFFFC66C),
+        )
     }
     // Cache colour-only shaders; moving packet positions are supplied to draw calls.
     val packetGlowBrushes = remember(strandColors) {
         strandColors.map { tint ->
             Brush.radialGradient(
                 colorStops = arrayOf(
-                    0f to Color.White.copy(alpha = 0.18f),
-                    0.24f to tint.copy(alpha = 0.16f),
-                    0.62f to tint.copy(alpha = 0.055f),
+                    0f to Color.White.copy(alpha = 0.10f),
+                    0.24f to tint.copy(alpha = 0.20f),
+                    0.62f to tint.copy(alpha = 0.065f),
                     1f to Color.Transparent,
                 ),
             )
@@ -141,27 +145,15 @@ internal fun VoiceSearchWaveform(
         strandColors.map { tint ->
             Brush.verticalGradient(
                 colorStops = arrayOf(
-                    0f to Color.White.copy(alpha = 0.92f),
-                    0.16f to tint.copy(alpha = 0.88f),
-                    0.34f to Color.White.copy(alpha = 0.42f),
-                    0.54f to tint.copy(alpha = 0.56f),
+                    0f to Color.White.copy(alpha = 0.62f),
+                    0.16f to tint.copy(alpha = 0.82f),
+                    0.34f to Color.White.copy(alpha = 0.28f),
+                    0.54f to tint.copy(alpha = 0.48f),
                     0.82f to Color(0xFF07152F).copy(alpha = 0.88f),
                     1f to Color(0xFF020612).copy(alpha = 0.98f),
                 ),
             )
         }
-    }
-    val fusedCoreBrush = remember(waveformColor) {
-        Brush.radialGradient(
-            colorStops = arrayOf(
-                0f to Color.White.copy(alpha = 0.96f),
-                0.10f to Color(0xFFFFF8E8).copy(alpha = 0.92f),
-                0.24f to waveformColor.copy(alpha = 0.78f),
-                0.48f to Color(0xFF62DFFF).copy(alpha = 0.34f),
-                0.76f to Color(0xFF9A89FF).copy(alpha = 0.12f),
-                1f to Color.Transparent,
-            ),
-        )
     }
     val bloomStroke = remember {
         Stroke(width = 5.2f, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -176,7 +168,16 @@ internal fun VoiceSearchWaveform(
         Stroke(width = 6.0f, cap = StrokeCap.Round, join = StrokeJoin.Round)
     }
     val upperBloomStroke = remember {
-        Stroke(width = 3.0f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        Stroke(width = 2.4f, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    }
+    // A small fixed set avoids allocating a new Stroke on every visible surface glint.
+    val depthGlintStrokes = remember {
+        Array(8) { level ->
+            Stroke(
+                width = 0.9f + level * (0.8f / 7f),
+                cap = StrokeCap.Round,
+            )
+        }
     }
 
     // Reuse depth-bucket paths and sample coordinates; local ordering changes at each crossing.
@@ -260,7 +261,7 @@ internal fun VoiceSearchWaveform(
 
 
             // Real microphone energy illuminates the glass before it reaches the ribbon surface.
-            val packetGlowRadius = size.height * (0.34f + strength * 0.28f)
+            val packetGlowRadius = size.height * (0.12f + strength * 0.09f)
             for (packet in 0 until 3) {
                 val packetX = voiceSearchPacketCenter(packet, phaseValue) * size.width
                 val packetProgress = packetX / size.width.coerceAtLeast(1f)
@@ -276,6 +277,15 @@ internal fun VoiceSearchWaveform(
                 }
 
             }
+
+            // A fine, continuous cool-blue filament remains visible between the moving packets.
+            drawLine(
+                color = Color(0xFF3B9EFF).copy(alpha = 0.48f + strength * 0.14f),
+                start = Offset(0f, centerY),
+                end = Offset(size.width, centerY),
+                strokeWidth = 0.72f * density,
+                blendMode = BlendMode.Screen,
+            )
 
             // Every short ribbon segment receives its own local depth bucket. This permits a
             // strand to pass behind one neighbour and in front of another later in the same frame.
@@ -449,32 +459,14 @@ internal fun VoiceSearchWaveform(
                             color = Color.White.copy(
                                 alpha = (0.12f + strength * 0.72f) * glintIntensity,
                             ),
-                            style = Stroke(width = 0.9f + glintIntensity * 0.8f, cap = StrokeCap.Round),
+                            style = depthGlintStrokes[
+                                (glintIntensity * 7f).toInt().coerceIn(0, 7)
+                            ],
                             blendMode = BlendMode.Screen,
                         )
                     }
                 }
             }
-
-            // Fuse the six sheets into one luminous centre. The broad radial bloom gives
-            // the field volume; the smaller white-hot centre keeps it reading as one energy form.
-            val coreY = (0 until WAVEFORM_STRAND_COUNT).sumOf { strand ->
-                centers[strand][sampleCount / 2].toDouble()
-            }.toFloat() / WAVEFORM_STRAND_COUNT * size.height
-            val coreRadius = size.height * (0.19f + strength * 0.12f)
-            drawCircle(
-                brush = fusedCoreBrush,
-                radius = coreRadius * 2.25f,
-                center = Offset(size.width * 0.5f, coreY),
-                alpha = 0.72f + strength * 0.24f,
-                blendMode = BlendMode.Screen,
-            )
-            drawCircle(
-                color = Color.White.copy(alpha = 0.54f + strength * 0.40f),
-                radius = coreRadius * (0.16f + strength * 0.10f),
-                center = Offset(size.width * 0.5f, coreY),
-                blendMode = BlendMode.Screen,
-            )
 
             // A denser deterministic veil follows the full beam, with varied depth rows.
             for (particle in 0 until presentation.particleCount) {
@@ -497,8 +489,12 @@ internal fun VoiceSearchWaveform(
                 val shimmer = (0.46f + 0.54f * ripple).coerceIn(0f, 1f)
                 val alpha = (0.045f + strength * 0.42f) * envelope * shimmer *
                     (0.68f + perspective * 0.32f)
-                val radius = (0.58f + (particle % 4) * 0.20f) * perspective
-                val tint = particleColors[particle % particleColors.size]
+                val radius = voiceSearchParticleRadiusDp(particle) * density * perspective
+                val tint = if (particle % 17 == 0) {
+                    particleColors.last()
+                } else {
+                    particleColors[particle % (particleColors.size - 1)]
+                }
 
                 drawCircle(
                     color = tint.copy(alpha = alpha),
