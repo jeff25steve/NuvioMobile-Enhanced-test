@@ -126,6 +126,9 @@ A third source port is authored at `tools/media3/patches/1.11.1/0003-matroska-zl
 
 A fourth port is authored at `tools/media3/patches/1.11.1/0004-matroska-truncated-tail-recovery.patch`, from Nuvio commit `183a7716fab13ff549534ef8a029c17a845a6284`. It adds EOF-aware EBML resynchronization, resets invalid varint state, and flushes pending sample metadata at a truncated tail. The fork's broad 8 MiB / 2% heuristic was replaced with a conservative 64 KiB zero-padding/EOF check; only the precise zero-varint and lacing-size errors are eligible for recovery. Six regression tests cover the tail and resynchronization cases. These patches are authored but not yet compiled or executed.
 
+
+A fifth port is authored at `tools/media3/patches/1.11.1/0005-matroska-nested-seekhead.patch`, from Nuvio commit `17048fca9713bb7d70a85c76b0550cad7bc4b337`. It extends the 1.11.1 per-track cue implementation with bounded nested SeekHead traversal (four hops), direct-Cues preference and backward/self-pointer guards. The integration fixture now includes the `CueTrack` element required by the 1.11.1 per-track cue parser. Six regression tests cover pointer choice, hop limits and nested index playback. These source patches remain uncompiled and unexecuted.
+
 `tools/media3/apply-patches.sh` verifies the exact custom source commit, checks the patch before applying it, installs the regression source without overwriting divergent files, and runs `git diff --check`. A JavaScript text-level hunk application against the exact pinned `Mp4Extractor.java` source succeeded and static contract checks passed. This is not a real `git apply --check`, Gradle compile, host-test run or playback validation. Those remain pending and no build was started.
 
 ## Remaining reproducibility work
