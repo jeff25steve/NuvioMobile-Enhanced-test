@@ -253,8 +253,22 @@ def validate(path: Path) -> None:
         if reference_hash is not None:
             require_sha(reference_hash, SHA1, f"{file_name}.reference_1_11_1_git_blob_sha1")
         target_hash = artifact.get("target_sha256")
+        target_blob = artifact.get("target_git_blob_sha1")
         if target_hash is not None:
             require_sha(target_hash, SHA256, f"{file_name}.target_sha256")
+        if target_blob is not None:
+            require_sha(target_blob, SHA1, f"{file_name}.target_git_blob_sha1")
+        native_abis = artifact.get("native_abis")
+        if native_abis is not None:
+            require(isinstance(native_abis, list) and len(native_abis) == len(set(native_abis)),
+                    f"{file_name}.native_abis must be a unique list")
+            if file_name in {
+                "lib-decoder-av1-release.aar",
+                "lib-decoder-ffmpeg-release.aar",
+                "lib-decoder-mpegh-release.aar",
+            }:
+                require(set(native_abis) == {"armeabi-v7a", "arm64-v8a", "x86", "x86_64"},
+                        f"{file_name} must contain all four Android native ABIs")
         if file_name == "lib-decoder-ffmpeg-release.aar":
             require(artifact.get("reference_role") == "stock-comparison-only",
                     "stock FFmpeg reference AAR must not be mistaken for the Nuvio downmix artifact")
@@ -263,6 +277,23 @@ def validate(path: Path) -> None:
 
     require(files == set(EXPECTED_ARTIFACTS), "the seven-AAR set is incomplete")
     require(len(modules) == 7 and len(tasks) == 7, "AAR modules and build tasks must be unique")
+
+    build_result = manifest.get("build_result")
+    if build_result is not None:
+        require(isinstance(build_result, dict), "build_result must be an object")
+        require(build_result.get("status") == "built",
+                "build_result.status must be built when target artifact hashes are present")
+        require(build_result.get("source_commit") == source["commit"],
+                "build_result must identify the exact pinned Media3 source commit")
+        require(build_result.get("toolchain") == toolchain,
+                "build_result toolchain must match the validated pinned toolchain")
+        require(build_result.get("source_patch_files") == source_patch_files,
+                "build_result must preserve the exact validated source patch inventory")
+        require(build_result.get("artifact_report") == "manifest.tsv",
+                "build_result must point to the generated artifact report")
+        require(all(artifact.get("target_sha256") and artifact.get("target_git_blob_sha1")
+                    and artifact.get("native_abis") is not None for artifact in artifacts),
+                "built manifests must contain target hashes and ABI inventories for all seven AARs")
 
 
 def main() -> int:
