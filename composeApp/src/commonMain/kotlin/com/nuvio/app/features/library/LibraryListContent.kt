@@ -111,7 +111,7 @@ internal fun LazyListScope.libraryListSkeletonItems(
     density: LibraryListDensity = LibraryListDensity.COMFORTABLE,
 ) {
     items(count = 6, key = { "library-list-skeleton:$it" }, contentType = { "library_list_skeleton" }) {
-        Box(modifier = libraryContentTransitionModifier().fillMaxWidth(), contentAlignment = Alignment.CenterHorizontally) {
+        Box(modifier = libraryContentTransitionModifier().fillMaxWidth(), contentAlignment = Alignment.Center) {
             Surface(
                 modifier = Modifier.widthIn(max = LIBRARY_POSTER_LIST_MAX_CONTENT_WIDTH).fillMaxWidth().padding(horizontal = 16.dp),
                 color = MaterialTheme.colorScheme.surfaceContainerLow,

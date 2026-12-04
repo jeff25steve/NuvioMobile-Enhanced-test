@@ -550,7 +550,7 @@ internal fun LiquidGlassLibraryPreview(
                     addonName = "Jellyfin",
                     target = CatalogTarget.Server(livingRoomConnection.id, livingRoomLibrary.id, "movie"),
                     items = listOf(
-                        MetaPreview("studio-server-blade-runner", "movie", "Blade Runner 2049", poster = null2049),
+                        MetaPreview("studio-server-blade-runner", "movie", "Blade Runner 2049", poster = null),
                         MetaPreview("studio-server-dune", "movie", "Dune", poster = null),
                         MetaPreview("studio-server-arrival", "movie", "Arrival", poster = null),
                     ),
