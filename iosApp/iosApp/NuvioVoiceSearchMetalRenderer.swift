@@ -108,7 +108,7 @@ final class NuvioVoiceSearchMetalRenderer: NSObject, MTKViewDelegate {
             displayedAudioLevel = targetAudioLevel
             elapsedTime = 0
         } else {
-            let timeConstant: Float = targetAudioLevel > displayedAudioLevel ? 0.060 : 0.320
+            let timeConstant: Float = targetAudioLevel > displayedAudioLevel ? 0.050 : 0.185
             let blend = 1 - exp(-delta / timeConstant)
             displayedAudioLevel += (targetAudioLevel - displayedAudioLevel) * blend
             elapsedTime = (elapsedTime + delta).truncatingRemainder(dividingBy: 4.8)
