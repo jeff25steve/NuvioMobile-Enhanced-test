@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 16 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 17 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, the separately authorized native dependency build is:
 
@@ -205,6 +205,19 @@ The source fix is ported as a single reviewed patch and does four things:
 - Routes ADTS, AC-3 and AC-4 sniff-time ID3 skipping through the shared validated `Id3Peeker`.
 
 The upstream regression tests are included for `DefaultExtractorInput`, `DefaultExtractorsFactory` and `Id3Peeker`, including a short corrupt-ID3 input case and invalid ID3 header cases. The source patch is authored; it has not yet been applied or compiled in the clean pinned checkout.
+
+
+
+
+## 0017 — Recover AAC encoder padding from shortened final MP4 samples
+
+Upstream source: AndroidX Media3 commit `32194bff22f85fa9ec44f4cff0a7aea115a64b99`, fixing [androidx/media issue #3489](https://github.com/androidx/media/issues/3489). The issue was reported on Media3 1.12.0-alpha01 and explicitly reproduced on 1.11.1 with FFmpeg-generated AAC MP4 files.
+
+FFmpeg writes an `elst` edit list and can shorten the last `stts` entry to exclude encoder padding. The AAC decoder still outputs a complete 1,024-sample frame. Media3 1.11.1 derives gapless padding from the shortened sample-table duration minus the edit end; these values can be equal, producing zero padding and allowing the unused end of the last decoded AAC frame to play at every track/playlist join. FFmpeg's default 1,000 Hz movie timescale also means edit-list duration is quantized in milliseconds, while `stts` remains sample-exact.
+
+This backport updates only `BoxParser.java`. It restores the full decoded duration of the final sample only when the file has a sufficiently long AAC track, matching preceding sample durations, a shortened positive final sample, and a sample-rate timescale. It derives padding from the precise `stts` duration when the edit end matches the shortened end within movie-timescale precision. The existing edit-list trim is still included when the edit deliberately ends earlier. Timestamp gaps, two-sample tracks, longer final samples, non-AAC tracks and small rounding differences are covered as non-false-positive cases.
+
+`Mp4AacGaplessPaddingTest.java` adds eight synthetic regression tests against the pinned 1.11.1 APIs. It does not depend on test media assets introduced after 1.11.1. The source change is independent of the existing MP4 out-of-band text prefetch patch; it touches `BoxParser.java`, while the prefetch patch changes the extractor's sample-prefetch flow.
 
 
 
