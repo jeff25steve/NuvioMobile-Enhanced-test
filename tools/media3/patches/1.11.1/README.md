@@ -105,3 +105,11 @@ Source origin: Nuvio fork commit `7511d17682690c3373f824be5fec0247a0d747a2`.
 Media3 1.11.1 already has a basic Tracks seek, but it can repeatedly detour if a malformed SeekHead Tracks pointer actually lands on a Cluster. This port makes the detour conditional on Tracks being absent and the indexed position being after the current Cluster, permits only one attempt, and explicitly returns to the original Cluster when the pointer is invalid. If Tracks are found, the original read position is preserved while the extractor follows direct Cues or nested SeekHead indexes.
 
 The integration tests were adapted for the 1.11.1 per-track cue format by adding the required `CueTrack` entry. Six tests cover the detour predicate, one-attempt behavior, Tracks after Clusters, and the complete Tracks/Cues-after-Clusters seek-map path.
+
+## 0009 — Detect DTS-UHD Profile 2 and bound DTS-HD header peeking
+
+Source origin: Nuvio fork commit `6b0e73a18320e7139f3591b7234be75f73ad2692`, adapted to the newer 1.11.1 DTS parser.
+
+Media3 1.11.1 already refines Matroska DTS tracks from the first sample and recognizes DTS-HD. The remaining gap was DTS-UHD Profile 2 (DTS:X): the 1.8.0 Nuvio branch used its custom `AUDIO_DTS_X` name, while 1.11.1 provides the canonical `AUDIO_DTS_UHD_P2` MIME type. This port recognizes the UHD sync and non-sync words and uses that canonical MIME type.
+
+It also removes the 1.11.1 helper's full-sample `ParsableByteArray(sampleSize)` allocation. DTS-HD parsing now peeks only the core header and bounded extension-substream header (maximum 4 KiB), resets the peek position, and falls back to DTS-HD if optional extension metadata is malformed. Ten tests cover DTS core, DTS-HD, DTS-UHD sync/non-sync, Matroska integration and bounded peeking on a 2 MiB sample.
