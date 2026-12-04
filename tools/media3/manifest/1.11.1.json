@@ -121,7 +121,44 @@
       "4624a20283aa5ce60dfbfc688561431d4af7d93a",
       "7bd5d185eb3e1edac788e9dc88f2dd883d8f6dbd"
     ],
-    "excluded_reason": "These add optional NuvioEngine zero-copy/native allocator behavior behind NuvioEngineConfig. No app call sites were found; the app retains stock byte-array/heap behavior."
+    "excluded_reason": "These add optional NuvioEngine zero-copy/native allocator behavior behind NuvioEngineConfig. No app call sites were found; the app retains stock byte-array/heap behavior.",
+    "ported_source_patch_files": [
+      "0001-mp4-out-of-band-text-prefetch.patch",
+      "0002-ebml-reader-unknown-element-reset.patch",
+      "0003-matroska-zlib-content-compression.patch",
+      "0004-matroska-truncated-tail-recovery.patch",
+      "0005-matroska-nested-seekhead.patch",
+      "0006-matroska-stale-dolby-vision-config.patch",
+      "0007-matroska-hevc-hlg-sei-detection.patch",
+      "0008-matroska-tracks-after-clusters.patch",
+      "0009-dts-uhd-detection-bounded-header-peek.patch",
+      "0010-hdmv-pgs-truehd-streams.patch"
+    ],
+    "hdmv_pgs_truehd": {
+      "source_commit": "1e456af938adf27917881328afccda68349aa6db",
+      "media3_1_11_1_lifecycle": "ElementaryStreamReader.packetFinished() and endOfInputReached()",
+      "legacy_packet_finished_boolean": false,
+      "stream_types": {
+        "truehd": "0x83",
+        "pgs": "0x90"
+      },
+      "source_fixtures": [
+        "HdmvPgsReader.java",
+        "HdmvTrueHdReader.java",
+        "HdmvPgsReaderTest.java",
+        "HdmvTrueHdReaderTest.java"
+      ],
+      "tests": {
+        "pgs": 2,
+        "truehd": 3
+      },
+      "verification_status": "authored_not_executed"
+    },
+    "bdav_m2ts": {
+      "source_commit": "7fa921a80a37e72ffb427019ff0632141b461fc0",
+      "source_patch_status": "pending_1_11_1_rebase",
+      "reason": "Original implementation changes TsDurationReader and TsBinarySearchSeeker APIs that differ in the pinned 1.11.1 source. Rebase before applying."
+    }
   },
   "artifact_policy": {
     "output_directory": "composeApp/libs",
