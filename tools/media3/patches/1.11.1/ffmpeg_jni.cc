@@ -28,6 +28,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "downmix_math.h"
+#include "ffmpeg_output_buffer.h"
 
 extern "C" {
 #ifdef __cplusplus
@@ -472,7 +473,11 @@ int decodePacket(DecoderContext* decoderContext, AVPacket* packet,
     return transformError(result);
   }
 
-  int outSize = 0;
+  // Keep the allocation base stable. growOutputBuffer() returns a new
+  // ByteBuffer base address, while outSize remains the number of bytes already
+  // written. Never use a post-growth base without restoring that offset.
+  size_t outSize = 0;
+  uint8_t* outputBufferBase = outputBuffer;
   while (true) {
     AVFrame* frame = av_frame_alloc();
     if (!frame) {
@@ -514,50 +519,71 @@ int decodePacket(DecoderContext* decoderContext, AVPacket* packet,
       av_frame_free(&frame);
       return transformError(outSamples);
     }
-    int64_t bufferOutSize64 =
-        (int64_t)outSampleSize * outputChannelCount * outSamples;
-    if (bufferOutSize64 < 0 || bufferOutSize64 > MAX_OUTPUT_BUFFER_SIZE ||
-        outSize > MAX_OUTPUT_BUFFER_SIZE - bufferOutSize64) {
+
+    size_t frameCapacityBytes = 0;
+    size_t requiredOutputSize = 0;
+    if (!nuvio_media3::checkedPcmBufferBytes(
+            static_cast<size_t>(outSampleSize),
+            static_cast<size_t>(outputChannelCount),
+            static_cast<size_t>(outSamples),
+            static_cast<size_t>(MAX_OUTPUT_BUFFER_SIZE),
+            &frameCapacityBytes) ||
+        !nuvio_media3::checkedOutputCapacity(
+            outSize, frameCapacityBytes,
+            static_cast<size_t>(MAX_OUTPUT_BUFFER_SIZE),
+            &requiredOutputSize)) {
       LOGE("Decoded audio frame exceeds the output buffer safety limit.");
       av_frame_free(&frame);
       return AUDIO_DECODER_ERROR_INVALID_DATA;
     }
-    int bufferOutSize = (int)bufferOutSize64;
-    if (outSize + bufferOutSize > outputSize) {
+
+    if (requiredOutputSize > static_cast<size_t>(outputSize)) {
       LOGD(
-          "Output buffer size (%d) too small for output data (%d), "
+          "Output buffer size (%d) too small for output data (%zu), "
           "reallocating buffer.",
-          outputSize, outSize + bufferOutSize);
-      outputSize = outSize + bufferOutSize;
-      outputBuffer = growBuffer(outputSize);
-      if (!outputBuffer) {
+          outputSize, requiredOutputSize);
+      outputBufferBase = growBuffer(static_cast<int>(requiredOutputSize));
+      if (!outputBufferBase) {
         LOGE("Failed to reallocate output buffer.");
         av_frame_free(&frame);
         return AUDIO_DECODER_ERROR_OTHER;
       }
+      outputSize = static_cast<int>(requiredOutputSize);
     }
 
+    // SimpleDecoderOutputBuffer.grow() copies the previous buffer contents
+    // and preserves its position. JNI writes by address, so explicitly target
+    // the first unwritten byte after every allocation/growth.
+    uint8_t* outputCursor =
+        nuvio_media3::outputWritePointer(outputBufferBase, outSize);
     int convertedSamples =
-        swr_convert(decoderContext->resample_context, &outputBuffer, outSamples,
+        swr_convert(decoderContext->resample_context, &outputCursor, outSamples,
                     (const uint8_t**)frame->data, frame->nb_samples);
     av_frame_free(&frame);
     if (convertedSamples < 0) {
       logError("swr_convert", convertedSamples);
       return transformError(convertedSamples);
     }
-    int64_t writtenSize64 =
-        (int64_t)outSampleSize * outputChannelCount * convertedSamples;
-    if (writtenSize64 < 0 || writtenSize64 > MAX_OUTPUT_BUFFER_SIZE ||
-        outSize > MAX_OUTPUT_BUFFER_SIZE - writtenSize64) {
+    size_t writtenSize = 0;
+    size_t newOutputSize = 0;
+    if (!nuvio_media3::checkedPcmBufferBytes(
+            static_cast<size_t>(outSampleSize),
+            static_cast<size_t>(outputChannelCount),
+            static_cast<size_t>(convertedSamples),
+            static_cast<size_t>(MAX_OUTPUT_BUFFER_SIZE),
+            &writtenSize) ||
+        !nuvio_media3::checkedOutputCapacity(
+            outSize, writtenSize,
+            static_cast<size_t>(MAX_OUTPUT_BUFFER_SIZE),
+            &newOutputSize) ||
+        newOutputSize > static_cast<size_t>(outputSize)) {
       LOGE("Converted audio frame exceeds the output buffer safety limit.");
       return AUDIO_DECODER_ERROR_INVALID_DATA;
     }
-    int writtenSize = (int)writtenSize64;
-    outputBuffer += writtenSize;
-    outSize += writtenSize;
+    outSize = newOutputSize;
     codecContext->sample_rate = sampleRate;
   }
-  return outSize;
+  return static_cast<int>(outSize);
 }
 
 int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
@@ -573,6 +599,9 @@ int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
   AVChannelLayout outputLayout = {};
   if (!getOutputChannelLayout(decoderContext, &inputLayout, &outputLayout)) {
     av_channel_layout_uninit(&inputLayout);
+    // getOutputChannelLayout may have allocated a custom layout before
+    // discovering a requested channel-count mismatch.
+    av_channel_layout_uninit(&outputLayout);
     LOGE("Unable to resolve output channel layout.");
     return AUDIO_DECODER_ERROR_OTHER;
   }
