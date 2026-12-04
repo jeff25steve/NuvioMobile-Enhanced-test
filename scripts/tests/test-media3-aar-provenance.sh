@@ -5,7 +5,7 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 VALIDATOR="$REPO_DIR/scripts/media3/validate-aar-provenance.py"
 MANIFEST="$REPO_DIR/tools/media3/manifest/1.11.1.json"
-FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-6.0.sh"
+FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-6.1.sh"
 AAR_BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 PATCH_APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
 AV1_ALIGNMENT_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0013-av1-16k-page-alignment.patch"
@@ -87,9 +87,10 @@ import sys
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 required = (
     "DAV1D_PATH/COPYING",
+    "DAV1D_VERSION=\"1.5.5\"",
     "CPU_FEATURES_PATH/LICENSE",
     "MPEGH_PATH/LICENSE.txt",
-    "a34e0685b9111b9eb1d7835ea7bea5b425dced73",
+    "6c7bee685677fd997a431302be4fea8ea4017606",
     "81d13c49649f0714dd41fb56bb246398b6584085",
     "335a2587fed4d769f8a21ae8816afd0aaa226b4f",
     "LICENSE-DAV1D.txt",
@@ -265,7 +266,7 @@ expect_rejected(
 print("PASS: provenance validator rejects ambiguous refs, unpinned native sources, incomplete AAR sets, missing FFmpeg APIs/patches, malformed hashes and inconsistent native build inputs.")
 PY
 
-python3 - "$MANIFEST" "$REPO_DIR/tools/media3/build-ffmpeg-6.0.sh" <<'PY'
+python3 - "$MANIFEST" "$REPO_DIR/tools/media3/build-ffmpeg-6.1.sh" <<'PY'
 import json
 import pathlib
 import sys
