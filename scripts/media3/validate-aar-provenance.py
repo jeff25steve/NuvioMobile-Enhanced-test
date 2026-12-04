@@ -45,6 +45,8 @@ EXPECTED_SOURCE_PATCH_FILES = {
     "0011-bdav-m2ts-192-byte-packet-stride.patch",
     "0012-ffmpeg-16k-page-alignment.patch",
     "0013-av1-16k-page-alignment.patch",
+    "0014-art-large-object-buffer-segment.patch",
+    "0015-truehd-mlpa-codec-string.patch",
 }
 
 
@@ -225,8 +227,8 @@ def validate(path: Path) -> None:
             "all packaged JNI libraries must use at least 16 KiB ELF LOAD alignment")
 
     source_patch_files = manifest.get("source_patch_files")
-    require(isinstance(source_patch_files, list) and len(source_patch_files) == 13,
-            "all thirteen reviewed Media3 source/build patches must be listed")
+    require(isinstance(source_patch_files, list) and len(source_patch_files) == 15,
+            "all fifteen reviewed Media3 source/build patches must be listed")
     require(set(source_patch_files) == EXPECTED_SOURCE_PATCH_FILES,
             "Media3 source patch list is incomplete or contains an unreviewed patch")
 
