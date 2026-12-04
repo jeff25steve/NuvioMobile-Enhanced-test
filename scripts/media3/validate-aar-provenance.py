@@ -134,6 +134,16 @@ def validate(path: Path) -> None:
             and build_toolchain_patch.get("android_gradle_plugin") == toolchain["android_gradle_plugin"]
             and build_toolchain_patch.get("kotlin") == toolchain["kotlin"],
             "Media3 source build toolchain patch does not match the manifest pins")
+    require_sha(build_toolchain_patch.get("gradle_distribution_sha256"), SHA256,
+                "source_build_toolchain_patch.gradle_distribution_sha256")
+    require(build_toolchain_patch.get("gradle_distribution_sha256")
+            == "61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83",
+            "Gradle 9.6.1 all-distribution checksum differs from the official release checksum")
+    require_sha(build_toolchain_patch.get("gradle_wrapper_jar_git_blob_sha1"), SHA1,
+                "source_build_toolchain_patch.gradle_wrapper_jar_git_blob_sha1")
+    require(build_toolchain_patch.get("gradle_wrapper_jar_git_blob_sha1")
+            == "41d9927a4d4fb3f96a785543079b8df6723c946b",
+            "Gradle wrapper JAR blob must match the pinned Media3 source commit")
 
     native = manifest.get("native_dependencies")
     require(isinstance(native, dict), "native_dependencies section is missing")
