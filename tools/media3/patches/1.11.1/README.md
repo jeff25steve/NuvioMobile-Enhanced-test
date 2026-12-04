@@ -41,3 +41,20 @@ Source origin: Nuvio fork commit `4a9018387011df21504fafa384a0a9218038f6e4`.
 When an unknown EBML element is skipped, the reader now resets both `elementContentSize` and `elementId` before reading the next element. This prevents stale state from leaking into the next EBML element. The patch deliberately excludes an unrelated `Assertions.checkStateNotNull` API change from the newer fork snapshot so it remains compatible with the pinned Media3 1.11.1 source.
 
 Two focused `DefaultEbmlReaderTest` cases cover an unknown top-level element followed by a valid element and an unknown child inside a master element followed by a valid child.
+
+## 0003 — Matroska zlib content compression
+
+Source origin: Nuvio fork commit `dd06860ad12deeabbe097884d4ab01e00c27d126`.
+
+The extractor patch supports Matroska `ContentCompAlgo=0` zlib samples, including the Matroska default when a `ContentCompression` element is present without an explicit algorithm. Existing header stripping (`ContentCompAlgo=3`) remains supported. The extractor rejects a track that combines encryption with zlib compression and routes decompressed bytes through the existing subtitle/sample output paths.
+
+The reusable inflater is copied from `MatroskaZlibSampleDecompressor.java`, with additional defensive limits:
+- 64 MiB maximum compressed sample input
+- 64 MiB maximum decompressed output per sample
+- reject truncated streams, preset dictionaries, trailing bytes and no-progress inflater states
+- allow a valid zlib stream that decompresses to an empty sample
+- reuse the inflater and buffers between samples
+
+Ten tests cover zlib payload restoration, inflater reuse/growth, malformed data, empty output, output-size limits, truncated streams, trailing bytes, invalid ranges, explicit zlib algorithm selection and the Matroska default algorithm.
+
+The patch is applied by `tools/media3/apply-patches.sh`; the decompressor and test source are copied only when absent or byte-identical. No Gradle task is invoked by the patch applier.
