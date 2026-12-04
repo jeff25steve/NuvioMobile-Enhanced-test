@@ -54,7 +54,7 @@ for command_name in git java javac cmake meson ninja nasm python3 bash unzip zip
     require_command "$command_name"
 done
 
-sh "$REPO_ROOT/scripts/tests/test-media3-aar-provenance.sh"
+sh "$REPO_ROOT/scripts/tests/test-media3-1.11.1-source-upgrade.sh"
 
 sh "$REPO_ROOT/scripts/tests/test-media3-aar-inventory.sh"
 
