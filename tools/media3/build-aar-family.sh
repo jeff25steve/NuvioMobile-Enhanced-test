@@ -137,6 +137,17 @@ clone_pinned_repo "https://github.com/google/cpu_features.git" "$CPU_FEATURES_CO
 clone_pinned_repo "https://github.com/videolan/dav1d.git" "$DAV1D_COMMIT" "$AV1_JNI_PATH/dav1d"
 clone_pinned_repo "https://github.com/Fraunhofer-IIS/mpeghdec.git" "$MPEGHDEC_COMMIT" "$SOURCE_ROOT/libraries/decoder_mpegh/src/main/jni/libmpegh"
 
+MPEGH_LICENSE_SOURCE="$SOURCE_ROOT/libraries/decoder_mpegh/src/main/jni/libmpegh/LICENSE.txt"
+MPEGH_LICENSE_TARGET="$SOURCE_ROOT/libraries/decoder_mpegh/src/main/assets/LICENSE-FRAUNHOFER-MPEGH.txt"
+[ -s "$MPEGH_LICENSE_SOURCE" ] || fail "Pinned Fraunhofer MPEG-H license is missing."
+mkdir -p "$(dirname "$MPEGH_LICENSE_TARGET")"
+if [ -e "$MPEGH_LICENSE_TARGET" ]; then
+    cmp -s "$MPEGH_LICENSE_SOURCE" "$MPEGH_LICENSE_TARGET" \
+        || fail "Existing Fraunhofer MPEG-H license asset differs from the pinned source."
+else
+    cp "$MPEGH_LICENSE_SOURCE" "$MPEGH_LICENSE_TARGET"
+fi
+
 AV1_OUTPUT="$AV1_JNI_PATH/nativelib"
 AV1_MARKER="$AV1_OUTPUT/.nuvio-media3-dav1d-source-commit"
 if [ -e "$AV1_OUTPUT" ]; then
@@ -289,6 +300,10 @@ PY
             for method in setAudioOutputChannels setDownmixNormalizationEnabled setCenterMixLevelDb isCenterMixActive isAudioPathActive; do
                 verify_api "$destination" "androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer" "$method"
             done
+            ;;
+        lib-decoder-mpegh-release.aar)
+            grep -Fxq 'assets/LICENSE-FRAUNHOFER-MPEGH.txt' "$TEMP_DIR/archive-entries.txt" \
+                || fail "MPEG-H AAR is missing the complete Fraunhofer redistribution license."
             ;;
         lib-exoplayer-release.aar)
             verify_api "$destination" "androidx.media3.exoplayer.DefaultRenderersFactory" "setMapDV7ToHevc"
