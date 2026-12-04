@@ -6,6 +6,7 @@ REPO_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 VALIDATOR="$REPO_DIR/scripts/media3/validate-aar-provenance.py"
 MANIFEST="$REPO_DIR/tools/media3/manifest/1.11.1.json"
 FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-6.0.sh"
+AAR_BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT HUP INT TERM
 
@@ -18,6 +19,8 @@ command -v python3 >/dev/null 2>&1 || fail "python3 is required."
 [ -f "$VALIDATOR" ] || fail "Provenance validator is missing."
 [ -s "$MANIFEST" ] || fail "Media3 1.11.1 manifest is missing."
 [ -s "$FFMPEG_BUILDER" ] || fail "Pinned FFmpeg native build script is missing."
+[ -s "$AAR_BUILDER" ] || fail "Pinned seven-AAR build orchestrator is missing."
+sh -n "$AAR_BUILDER" || fail "Seven-AAR build orchestrator has invalid shell syntax."
 
 # The native build script must be valid POSIX shell and must expand its
 # parameter/environment variables rather than treating them as escaped text.
@@ -37,6 +40,35 @@ for required in (
     if required not in source:
         raise SystemExit(f"FAIL: FFmpeg build script is missing an active expansion: {required}")
 print("PASS: FFmpeg native build script has active POSIX shell parameter expansions.")
+PY
+
+python3 - "$AAR_BUILDER" <<'PY'
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+required = (
+    "7286492527b8db7116f56abe836cba62002e3029",
+    "a34e0685b9111b9eb1d7835ea7bea5b425dced73",
+    "81d13c49649f0714dd41fb56bb246398b6584085",
+    "335a2587fed4d769f8a21ae8816afd0aaa226b4f",
+    ":lib-common:bundleReleaseAar",
+    ":lib-extractor:bundleReleaseAar",
+    ":lib-exoplayer:bundleReleaseAar",
+    ":lib-ui:bundleReleaseAar",
+    ":lib-decoder-av1:bundleReleaseAar",
+    ":lib-decoder-ffmpeg:bundleReleaseAar",
+    ":lib-decoder-mpegh:bundleReleaseAar",
+    "build/media3-1.11.1-aars",
+    "javap",
+    "llvm-readelf",
+)
+missing = [token for token in required if token not in source]
+if missing:
+    raise SystemExit("FAIL: seven-AAR builder is missing required safeguards: " + ", ".join(missing))
+if "composeApp/libs" in source:
+    raise SystemExit("FAIL: seven-AAR builder must stage outputs and never replace app binaries.")
+print("PASS: seven-AAR builder pins sources, all modules, API checks and native ELF checks.")
 PY
 
 python3 "$VALIDATOR" "$MANIFEST" >/dev/null
