@@ -239,6 +239,12 @@ PY
     done < "$TEMP_DIR/archive-entries.txt"
 
     case "$artifact" in
+        lib-decoder-av1-release.aar)
+            for license_asset in assets/LICENSE-DAV1D.txt assets/LICENSE-CPU_FEATURES.txt; do
+                grep -Fxq "$license_asset" "$TEMP_DIR/archive-entries.txt" \
+                    || fail "AV1 AAR is missing required third-party license asset: $license_asset"
+            done
+            ;;
         lib-decoder-ffmpeg-release.aar)
             for license_asset in assets/NOTICE.md assets/LICENSE-GPL-3.0.txt assets/LICENSE-LGPL-2.1.txt; do
                 grep -Fxq "$license_asset" "$TEMP_DIR/archive-entries.txt" \
