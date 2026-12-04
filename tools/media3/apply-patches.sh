@@ -411,6 +411,7 @@ HLS_FRAME_RATE_PATCH="$PATCH_DIR/0021-hls-nonpositive-frame-rate.patch"
 # working tree would give false failures. The alternate index validates the
 # sequence without mutating the checkout.
 PREFLIGHT_INDEX="$(mktemp "$SOURCE_ROOT/.git/nuvio-media3-preflight-index.XXXXXX")"
+rm -f "$PREFLIGHT_INDEX"
 GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD \
     || fail "Could not initialise the temporary Media3 patch preflight index."
 
