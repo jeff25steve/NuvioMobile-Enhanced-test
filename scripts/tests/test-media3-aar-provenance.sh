@@ -63,6 +63,8 @@ required = (
     "BASELINE_INVENTORY",
     "baseline_abi",
     "assets/LICENSE-LGPL-2.1.txt",
+    "LICENSE-FRAUNHOFER-MPEGH.txt",
+    "LICENSE.txt",
     "a34e0685b9111b9eb1d7835ea7bea5b425dced73",
     "81d13c49649f0714dd41fb56bb246398b6584085",
     "335a2587fed4d769f8a21ae8816afd0aaa226b4f",
