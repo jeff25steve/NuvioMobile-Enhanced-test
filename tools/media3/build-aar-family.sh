@@ -67,7 +67,7 @@ ACTUAL_SOURCE_COMMIT="$(git -C "$SOURCE_ROOT" rev-parse HEAD)"
 grep -Eq '^releaseVersion = "1\.11\.1"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
     || fail "Pinned Media3 checkout does not declare releaseVersion 1.11.1."
 grep -Eq '^distributionUrl=.*gradle-9\.6\.1-all\.zip$' "$SOURCE_ROOT/gradle/wrapper/gradle-wrapper.properties" \
-    || fail "Pinned Media3 checkout does not use its isolated Gradle 9.1.0 wrapper."
+    || fail "Pinned Media3 checkout does not use its isolated Gradle 9.6.1 wrapper."
 
 grep -Eq '^androidGradlePlugin = "9\.1\.1"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
     || fail "Pinned Media3 checkout must use Android Gradle Plugin 9.1.1."
