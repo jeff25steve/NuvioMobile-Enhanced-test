@@ -7,7 +7,16 @@ INVENTORY="$REPO_DIR/scripts/media3/inventory-custom-aars.sh"
 TEMP_DIR="$(mktemp -d)"
 ROOT_DIR="$TEMP_DIR/fixture-repo"
 REPORT="$ROOT_DIR/build/reports/media3-aar-inventory"
-trap 'rm -rf "$TEMP_DIR"' EXIT HUP INT TERM
+cleanup() {
+    rm -rf "$TEMP_DIR"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
+grep -Fq 'trap cleanup EXIT' "$INVENTORY" \
+    || { printf 'FAIL: inventory cleanup must run on normal exit.\n' >&2; exit 1; }
+grep -Fq "trap 'exit 1' HUP INT TERM" "$INVENTORY" \
+    || { printf 'FAIL: inventory termination signals must exit and invoke EXIT cleanup.\n' >&2; exit 1; }
 
 fail() {
     printf 'FAIL: %s\n' "$1" >&2
