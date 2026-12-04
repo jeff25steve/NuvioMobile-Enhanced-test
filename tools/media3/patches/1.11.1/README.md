@@ -125,3 +125,13 @@ The PGS reader reassembles segments split across PES packets and emits one sampl
 The TrueHD reader skips interleaved AC-3 core packets, waits for a major sync frame before publishing the TrueHD format, derives sample rate/channel count from the major-sync header, and groups access units into Media3's required 16-unit rechunked samples. It flushes a final partial chunk through the 1.11.1 `ElementaryStreamReader.endOfInputReached()` lifecycle. This deliberately uses the current no-argument `packetFinished()` API; it does not carry forward the older fork's `packetFinished(boolean)` signature.
 
 Three PGS tests cover PES-split segment reassembly, presentation timestamps, orphan data, incomplete display sets and EOF cleanup. Three TrueHD tests cover major-sync format parsing, AC-3 interleave skipping, 16-unit rechunking, final partial-chunk flush and seek resynchronization.
+
+## 0011 — Support Blu-ray BDAV 192-byte M2TS packet cadence
+
+Source origin: Nuvio fork commit `7fa921a80a37e72ffb427019ff0632141b461fc0`.
+
+The patch carries 192-byte packet stride (4-byte arrival timestamp plus the 188-byte MPEG-TS packet) through sniffing, no-sniff detection, TS buffer advancement, PCR duration scans, binary seeking and sync-byte validation. It also recognizes `.m2ts` and `.mts` URI extensions and maps HDMV program registration descriptors so stream type `0x86` is interpreted as DTS-HD MA rather than SCTE-35.
+
+The no-sniff path now buffers up to five 192-byte slots before deciding packet stride. This is important for partial network reads: without that buffer threshold, a short first read could leave the extractor using the 188-byte default and mistake a `0x47` byte in the four-byte arrival-timestamp header for the TS sync byte. The regression fixture enables `FakeExtractorInput.setSimulatePartialReads(true)` and verifies full track extraction without calling `sniff()`.
+
+Five integration tests cover 188/192-byte sniffing, false sync bytes in arrival headers, no-sniff extraction, partial reads, PCR duration/seek-map calculation and seeking. The common FileTypes test also covers both extensions. Source patch and tests are authored but not compiled or run.
