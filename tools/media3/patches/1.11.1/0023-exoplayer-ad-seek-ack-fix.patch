@@ -1,0 +1,19 @@
+diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java
+--- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java
++++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java
+@@ -968,13 +968,9 @@
+-    analyticsCollector.notifySeekStarted();
+-    pendingOperationAcks++;
+     if (isPlayingAd()) {
+       // TODO: Investigate adding support for seeking during ads. This is complicated to do in
+       // general because the midroll ad preceding the seek destination must be played before the
+       // content position can be played, if a different ad is playing at the moment.
+       Log.w(TAG, "seekTo ignored because an ad is playing");
+-      ExoPlayerImplInternal.PlaybackInfoUpdate playbackInfoUpdate =
+-          new ExoPlayerImplInternal.PlaybackInfoUpdate(this.playbackInfo);
+-      playbackInfoUpdate.incrementPendingOperationAcks(1);
+-      playbackInfoUpdateListener.onPlaybackInfoUpdate(playbackInfoUpdate);
+       return;
+     }
++    analyticsCollector.notifySeekStarted();
++    pendingOperationAcks++;
