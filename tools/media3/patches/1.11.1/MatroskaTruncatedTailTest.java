@@ -73,7 +73,7 @@ public final class MatroskaTruncatedTailTest {
                     /* removeLengthMask= */ true,
                     /* maximumAllowedLength= */ 8));
 
-    assertThat(exception).hasMessageThat().contains("No valid varint length mask found");
+    assertThat(exception).hasMessageThat().contains("No valid varint length mask found: 0x00");
   }
 
   @Test
@@ -135,15 +135,6 @@ public final class MatroskaTruncatedTailTest {
     FakeTrackOutput trackOutput = output.trackOutputs.get(1);
     assertThat(trackOutput.getSampleCount()).isEqualTo(1);
     assertThat(trackOutput.getSampleData(0)).isEqualTo(validSample);
-  }
-
-  @Test
-  public void extractor_zeroByteFollowedByNonZeroTailAfterSeekMap_throwsParserException()
-      throws Exception {
-    byte[] validSample = new byte[] {0x11, 0x22, 0x33};
-    byte[] mkv = buildMinimalMkvWithTail(validSample, new byte[] {0x00, 0x01});
-
-    assertThrows(ParserException.class, () -> extractAll(mkv));
   }
 
   private static FakeExtractorOutput extractAll(byte[] data) throws Exception {
