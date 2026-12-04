@@ -53,6 +53,14 @@ MANIFEST="$REPORT/manifest.tsv"
 [ -s "$MANIFEST" ] || fail "Inventory manifest was not created."
 COUNT="$(awk 'END { print NR - 1 }' "$MANIFEST")"
 [ "$COUNT" -eq 7 ] || fail "Expected seven inventory rows, found $COUNT."
+awk -F '\t' '
+    NR > 1 {
+        if (length($2) != 40 || $2 !~ /^[0-9a-f]+$/) exit 1
+        if (length($3) != 64 || $3 !~ /^[0-9a-f]+$/) exit 1
+        if ($4 !~ /^[0-9]+$/) exit 1
+    }
+    END { if (NR != 8) exit 1 }
+' "$MANIFEST" || fail "Inventory manifest contains invalid hashes, counts or row totals."
 
 for name in $AARS; do
     artifact_report="$REPORT/${name%.aar}"
@@ -83,4 +91,4 @@ grep -Fq 'lib-ui-release.aar' "$TEMP_DIR/corrupt.out" \
 grep -Fq 'Cannot read AAR archive' "$TEMP_DIR/corrupt.out" \
     || fail "Corrupt-AAR error did not identify archive corruption."
 
-printf 'PASS: seven AAR inventories, class/native/Maven/AAR metadata, and missing/corrupt artifact rejection.\n'
+printf 'PASS: seven AAR inventories, hash/count validation, class/native/Maven/AAR metadata, and missing/corrupt artifact rejection.\n'
