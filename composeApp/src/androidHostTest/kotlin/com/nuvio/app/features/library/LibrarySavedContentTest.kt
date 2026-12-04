@@ -9,11 +9,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -68,7 +67,7 @@ class LibrarySavedContentTest {
             }
         }
 
-        compose.onNodeWithTag("library_source_switch").assertIsDisplayed()
+        compose.onAllNodes(hasScrollAction()).assertCountEquals(1)
         compose.onNodeWithText("Servers")
             .assertIsSelected()
     }
@@ -92,9 +91,8 @@ class LibrarySavedContentTest {
             }
         }
 
-        compose.onNodeWithTag("library_saved_primary_filter_flow")
-            .assertIsDisplayed()
-            .assertIsDisplayed()
+        compose.onNodeWithTag("library_saved_primary_filter_flow").assertIsDisplayed()
+        compose.onAllNodes(hasScrollAction()).assertCountEquals(0)
         compose.onNodeWithText("Watchlist").assertIsDisplayed()
         compose.onNodeWithText("All types").assertIsDisplayed()
         compose.onNodeWithText("Recently added").assertIsDisplayed()
@@ -126,9 +124,8 @@ class LibrarySavedContentTest {
             }
         }
 
-        compose.onNodeWithTag("library_saved_active_facets_flow")
-            .assertIsDisplayed()
-            .assertIsDisplayed()
+        compose.onNodeWithTag("library_saved_active_facets_flow").assertIsDisplayed()
+        compose.onAllNodes(hasScrollAction()).assertCountEquals(0)
         compose.onNodeWithText("Genre: Drama").assertIsDisplayed()
         compose.onNodeWithText("Year: 2025").assertIsDisplayed()
         compose.onNodeWithText("Watched: Watched").assertIsDisplayed()
