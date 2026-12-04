@@ -125,6 +125,8 @@ for overescaped in (r"awk -F '\\t'", r"printf '%s\\n'", r"/\\.so$/"):
         raise SystemExit(f"FAIL: seven-AAR builder contains an over-escaped shell/awk token: {overescaped}")
 if 'mv "$STAGING_ROOT" "$OUTPUT_ROOT"' not in source or 'STAGING_ROOT=""' not in source:
     raise SystemExit("FAIL: successful build must promote the completed staging directory and preserve it from cleanup.")
+if '[ ! -e "$OUTPUT_ROOT" ] && [ ! -L "$OUTPUT_ROOT" ]' not in source:
+    raise SystemExit("FAIL: output path must be rechecked before promotion to avoid overwriting a concurrent output.")
 print("PASS: seven-AAR builder pins sources, all modules, API checks, native ELF checks and safe staging promotion.")
 PY
 
