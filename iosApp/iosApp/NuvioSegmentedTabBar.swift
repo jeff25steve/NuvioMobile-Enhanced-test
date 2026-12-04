@@ -101,19 +101,18 @@ struct NuvioSegmentedTabBar: UIViewRepresentable {
  
 @available(iOS 26.0, *)
 final class NuvioVoiceSearchWaveformView: UIView {
-    private static let strandCount = 6
+    private static let strandCount = 4
     private static let minimumSampleCount = 32
     private static let maximumSampleCount = voiceSearchWaveformMaximumSampleCount
     private static let particleCount = 137
+    private static let particleRadii: [CGFloat] = [0.58, 0.74, 0.90, 1.06]
     private static let depthBucketCount = 8
 
     private static let strandPalette: [UIColor] = [
         UIColor(red: 0.30, green: 0.72, blue: 1.00, alpha: 1),
         UIColor(red: 101.0 / 255.0, green: 223.0 / 255.0, blue: 1.00, alpha: 1),
         UIColor(red: 154.0 / 255.0, green: 137.0 / 255.0, blue: 1.00, alpha: 1),
-        UIColor(red: 240.0 / 255.0, green: 160.0 / 255.0, blue: 220.0 / 255.0, alpha: 1),
-        UIColor(red: 1.00, green: 198.0 / 255.0, blue: 108.0 / 255.0, alpha: 1),
-        UIColor(red: 117.0 / 255.0, green: 240.0 / 255.0, blue: 196.0 / 255.0, alpha: 1)
+        UIColor(red: 240.0 / 255.0, green: 160.0 / 255.0, blue: 220.0 / 255.0, alpha: 1)
     ]
     private static let particleXPositions: [CGFloat] = (0..<137).map {
         (CGFloat(($0 * 17) % 137) + 0.5) / 137
@@ -166,7 +165,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
     private var ribbonEnvelopeSamples = [CGFloat](repeating: 0, count: voiceSearchWaveformMaximumSampleCount + 1)
     private var ribbonGradients: [CGGradient] = []
     private var glassGlowGradients: [CGGradient] = []
-    private var fusedCoreGradient: CGGradient?
     private var particlePalette: [UIColor] = []
 
     var waveformTintColor: UIColor = .label {
@@ -388,7 +386,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
         lastFrameTimestamp = link.timestamp
 
         // A responsive rise plus slower decay bridges short pauses between spoken words.
-        let timeConstant: CGFloat = targetAudioLevel > displayedAudioLevel ? 0.060 : 0.320
+        let timeConstant: CGFloat = targetAudioLevel > displayedAudioLevel ? 0.050 : 0.185
         let blend = 1 - exp(-delta / timeConstant)
         displayedAudioLevel += (targetAudioLevel - displayedAudioLevel) * blend
         animationPhase = (animationPhase + delta * (2 * .pi / 4.8)).truncatingRemainder(dividingBy: 2 * .pi)
@@ -399,16 +397,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
         let colors = [waveformTintColor] + Array(Self.strandPalette.dropFirst())
         let colorSpace = CGColorSpaceCreateDeviceRGB()
         particlePalette = colors + [UIColor(red: 1.00, green: 198.0 / 255.0, blue: 108.0 / 255.0, alpha: 1)]
-        fusedCoreGradient = CGGradient(
-            colorsSpace: colorSpace,
-            colors: [
-                UIColor.white.withAlphaComponent(0.92).cgColor,
-                waveformTintColor.withAlphaComponent(0.54).cgColor,
-                UIColor(red: 0.36, green: 0.48, blue: 1.0, alpha: 0.16).cgColor,
-                UIColor.clear.cgColor
-            ] as CFArray,
-            locations: [0, 0.22, 0.58, 1]
-        )
         ribbonGradients = colors.compactMap { tint in
             let gradientColors = [
                 UIColor.white.withAlphaComponent(0.48).cgColor,
@@ -448,9 +436,9 @@ final class NuvioVoiceSearchWaveformView: UIView {
         let secondCenter = packetCenter(1, phase: phase)
         let thirdCenter = packetCenter(2, phase: phase)
 
-        let firstDistance = (position - firstCenter) / 0.19
-        let secondDistance = (position - secondCenter) / 0.19
-        let thirdDistance = (position - thirdCenter) / 0.19
+        let firstDistance = (position - firstCenter) / 0.15
+        let secondDistance = (position - secondCenter) / 0.15
+        let thirdDistance = (position - thirdCenter) / 0.15
         let packetEnvelope = max(
             exp(-(firstDistance * firstDistance)),
             max(
@@ -458,7 +446,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 exp(-(thirdDistance * thirdDistance))
             )
         )
-        return (0.42 + packetEnvelope * 0.58) * max(0, sin(.pi * position))
+        return (0.12 + packetEnvelope * 0.88) * max(0, sin(.pi * position))
     }
 
     private func ribbonPoint(
@@ -485,8 +473,8 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 phase + index * 0.72
         )
 
-        let amplitude = 0.030 + strength * 0.235
-        let layerOffset = (index - 2.5) * 0.026 * strength
+        let amplitude = 0.052 + strength * 0.245
+        let layerOffset = (index - 1.5) * 0.032 * strength
         let centerY = 0.5 +
             (carrier + detail) * amplitude * envelope * fold +
             layerOffset * envelope
@@ -495,7 +483,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
             0.5 + 0.5 * sin(phase * 2 + index * 1.7)
         )
         let strandThickness = 0.82 + 0.18 * CGFloat(strand % 2)
-        let halfWidth = (0.014 + strength * 0.082) *
+        let halfWidth = (0.019 + strength * 0.088) *
             envelope * thicknessPulse * strandThickness
 
         return (
@@ -600,12 +588,25 @@ final class NuvioVoiceSearchWaveformView: UIView {
 
         let centerY = bounds.midY
         let renderScale = max(1, traitCollection.displayScale)
+
+        // The quiet-state anchor is independent of the travelling packets and stays visible
+        // through pauses, while remaining thin enough not to merge the four ribbon contours.
+        context.saveGState()
+        context.setBlendMode(.screen)
+        context.setStrokeColor(
+            UIColor(red: 59.0 / 255.0, green: 158.0 / 255.0, blue: 1.0, alpha: 0.54 + strength * 0.10).cgColor
+        )
+        context.setLineWidth(0.72 * geometryScale)
+        context.move(to: CGPoint(x: 0, y: centerY))
+        context.addLine(to: CGPoint(x: size.width, y: centerY))
+        context.strokePath()
+        context.restoreGState()
         // Cached radial gradients let each moving packet illuminate the native glass without
         // allocating a shader on every CADisplayLink frame.
         context.saveGState()
         context.setBlendMode(.screen)
         context.setLineCap(.round)
-        let glowRadius = size.height * (0.34 + strength * 0.28)
+        let glowRadius = size.height * (0.12 + strength * 0.09)
         for packet in 0..<3 {
             let packetX = packetCenter(packet, phase: phase) * size.width
             let progress = packetX / max(1, size.width)
@@ -613,7 +614,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
             let light = min(1, max(0, strength * edgeTaper))
             if light > 0.012, packet < glassGlowGradients.count {
                 context.saveGState()
-                context.setAlpha(light * 0.78)
+                context.setAlpha(light * 0.58)
                 context.drawRadialGradient(
                     glassGlowGradients[packet],
                     startCenter: CGPoint(x: packetX, y: centerY),
@@ -627,22 +628,6 @@ final class NuvioVoiceSearchWaveformView: UIView {
 
         }
         context.restoreGState()
-        // Keep a fused point of light while preserving an uninterrupted ambient field.
-        if let fusedCoreGradient {
-            context.saveGState()
-            context.setBlendMode(.screen)
-            let coreRadius = size.height * (0.19 + strength * 0.12)
-            context.drawRadialGradient(
-                fusedCoreGradient,
-                startCenter: CGPoint(x: size.width * 0.5, y: centerY),
-                startRadius: 0,
-                endCenter: CGPoint(x: size.width * 0.5, y: centerY),
-                endRadius: coreRadius * 2.25,
-                options: []
-            )
-            context.restoreGState()
-        }
-
         // Ordered local buckets allow depth relationships to change at individual crossings.
         for bucket in 0..<activeDepthBucketCount {
             for strand in 0..<Self.strandCount {
@@ -692,7 +677,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
                     blur: (0.8 * geometryScale) / renderScale,
                     color: tint.withAlphaComponent(0.40).cgColor
                 )
-                context.setStrokeColor(UIColor.white.withAlphaComponent(0.36 + strength * 0.32).cgColor)
+                context.setStrokeColor(UIColor.white.withAlphaComponent(0.30 + strength * 0.28).cgColor)
                 context.setLineWidth((1.08 * geometryScale) / renderScale)
                 context.addPath(upper)
                 context.strokePath()
@@ -723,8 +708,12 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 ripple * (0.002 + strength * 0.007) * size.height * envelope
             let shimmer = min(1, max(0, 0.46 + 0.54 * ripple))
             let alpha = (0.025 + strength * 0.31) * envelope * shimmer
-            let radius = (0.42 + CGFloat(particle % 4) * 0.16) * geometryScale / renderScale
-            let color = particlePalette[particle % particlePalette.count]
+            // UIKit coordinates are points (the Compose dp equivalent); the backing scale
+            // converts them to physical pixels automatically, so don't divide by displayScale.
+            let radius = Self.particleRadii[particle % Self.particleRadii.count] * geometryScale
+            let color = particle % 17 == 0
+                ? particlePalette[particlePalette.count - 1]
+                : particlePalette[particle % (particlePalette.count - 1)]
 
             context.setFillColor(color.cgColor)
             context.setAlpha(alpha)
