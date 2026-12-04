@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 13 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 15 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, the separately authorized native dependency build is:
 
@@ -169,6 +169,26 @@ Two Android API-contract tests guard the methods consumed by Nuvio. The separate
 The pinned NDK is 29.0.14206865 and the final AAR pipeline verifies every JNI ELF LOAD segment has at least 16 KiB alignment. The MPEG-H CMake target already requests 16 KiB alignment and patch 0012 adds the same linker option to FFmpeg. The upstream AV1 CMake target did not explicitly request it.
 
 This patch adds `-Wl,-z,max-page-size=16384` to `dav1dJNI`. It changes only ELF segment alignment; decoder behavior and ABI are unchanged. The final AAR pipeline checks the resulting shared object with the pinned NDK `llvm-readelf` rather than assuming that a successful link implies 16 KiB compatibility.
+
+
+
+## 0014 — Use ART page-efficient buffer segments
+
+Upstream source: the AndroidX Media3 1.12.0-beta01 Common Library release note, selectively backported without changing the target Media3 version or importing any beta dependencies.
+
+The Media3 common buffer segment size changes from 65,536 bytes to 65,520 bytes. The additional 16 bytes account for ART's byte-array object header/alignment allowance, so the complete allocation fits within 64 KiB and does not round up an extra OS page in ART large-object space. The upstream release notes report lower sample-buffer memory use on both 4 KiB and 16 KiB page devices.
+
+`BufferSegmentSizeTest.java` guards the exact value and verifies that the complete array allocation (segment plus 16 bytes) is divisible by both 4,096 and 16,384. This is a source-level performance backport; the app and all generated artifacts remain Media3 1.11.1.
+
+## 0015 — Recognize the TrueHD `mlpa` codec string
+
+Upstream source: the AndroidX Media3 1.12.0-beta01 Common Library release note, selectively backported to the pinned 1.11.1 source.
+
+The common MIME-type parser now maps codec strings beginning with `mlpa` to `MimeTypes.AUDIO_TRUEHD`. Without this mapping, MP4/HLS chunkless track preparation can fail to identify TrueHD from its codec string before sample parsing. That can prevent the TrueHD renderer/decoder path from being selected early enough.
+
+`TrueHdCodecMimeTypeTest.java` covers the `mlpa` mapping. The existing FFmpeg TrueHD decoder and HDMV TrueHD reader changes are unchanged; this patch only fixes common codec-string identification.
+
+These are two narrowly scoped source backports from 1.12.0-beta01 release notes. The migration still checks out the exact custom Media3 1.11.1 source commit, keeps all 1.11.1 version metadata, and does not consume any 1.12.0 beta or RC artifact.
 
 
 ## Native decoder redistribution licenses
