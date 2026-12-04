@@ -97,3 +97,11 @@ Source origin: Nuvio fork commit `ae4b8a838ee6bbaf5fbb5348f5b27082a2b0a29e`.
 Some SDR-compatible HLG HEVC encodes signal the preferred transfer through the H.265 `alternative_transfer_characteristics` SEI (payload type 147) rather than reliable Matroska or SPS VUI color metadata. The extractor now checks up to eight initial HEVC samples, only when neither container nor SPS metadata already declares HDR, and only for unencrypted, uncompressed, non-header-stripped samples. It peeks without consuming sample bytes and publishes an updated track format only when the SEI maps to PQ or HLG.
 
 The parser is bounded to 64 KiB SEI NAL units, handles emulation-prevention bytes, rejects malformed/truncated payloads without changing playback position, and safely handles absent initialization data. Ten tests cover SEI parsing, NAL length fields, sample bounds, format precedence and an end-to-end Matroska HLG format update.
+
+## 0008 — Safely read Matroska Tracks placed after Clusters
+
+Source origin: Nuvio fork commit `7511d17682690c3373f824be5fec0247a0d747a2`.
+
+Media3 1.11.1 already has a basic Tracks seek, but it can repeatedly detour if a malformed SeekHead Tracks pointer actually lands on a Cluster. This port makes the detour conditional on Tracks being absent and the indexed position being after the current Cluster, permits only one attempt, and explicitly returns to the original Cluster when the pointer is invalid. If Tracks are found, the original read position is preserved while the extractor follows direct Cues or nested SeekHead indexes.
+
+The integration tests were adapted for the 1.11.1 per-track cue format by adding the required `CueTrack` entry. Six tests cover the detour predicate, one-attempt behavior, Tracks after Clusters, and the complete Tracks/Cues-after-Clusters seek-map path.
