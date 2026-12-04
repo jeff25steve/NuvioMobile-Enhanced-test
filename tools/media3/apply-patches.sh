@@ -242,7 +242,7 @@ verify_patched_tree() {
         || fail "FFmpeg native output buffer limit is missing."
     grep -Fq 'GetDirectBufferCapacity(outputData)' "$FFMPEG_JNI_TARGET" \
         || fail "FFmpeg JNI direct-buffer capacity validation is missing."
-    grep -Fq 'shouldOutputFloat(format)' "$FFMPEG_RENDERER_TARGET" \
+    grep -Fq 'shouldOutputFloat(inputFormat)' "$FFMPEG_RENDERER_TARGET" \
         || fail "FFmpeg renderer no longer preserves the upstream non-downmix float path."
 }
 
