@@ -63,6 +63,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          sh scripts/tests/test-media3-aar-provenance.sh
+          sh scripts/tests/test-media3-build-pipeline-contract.sh
           sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
 
       - name: Checkout pinned custom Media3 source
