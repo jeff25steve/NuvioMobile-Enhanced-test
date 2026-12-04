@@ -33,3 +33,11 @@ tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
 The script verifies the exact source commit and Media3 version, checks the patch before applying it, installs the regression test without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle or start a build.
+
+## 0002 — EBML unknown-element state reset
+
+Source origin: Nuvio fork commit `4a9018387011df21504fafa384a0a9218038f6e4`.
+
+When an unknown EBML element is skipped, the reader now resets both `elementContentSize` and `elementId` before reading the next element. This prevents stale state from leaking into the next EBML element. The patch deliberately excludes an unrelated `Assertions.checkStateNotNull` API change from the newer fork snapshot so it remains compatible with the pinned Media3 1.11.1 source.
+
+Two focused `DefaultEbmlReaderTest` cases cover an unknown top-level element followed by a valid element and an unknown child inside a master element followed by a valid child.
