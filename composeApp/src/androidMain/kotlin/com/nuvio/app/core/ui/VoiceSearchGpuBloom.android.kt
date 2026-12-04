@@ -30,8 +30,8 @@ private const val VOICE_SEARCH_BLOOM_SHADER = """
 
         float luminance = dot(float3(base.rgb), float3(0.2126, 0.7152, 0.0722));
         float hotCore = smoothstep(0.50, 0.96, luminance);
+        // Let local ribbon colour drive the bloom; avoid injecting a separate white centre. 
         half3 fused = base.rgb * 1.02 + bloom * (0.24 + hotCore * 0.12);
-        fused += half3(hotCore * 0.07);
 
         float haloAlpha = max(max(bloom.r, bloom.g), bloom.b) * 0.40;
         return half4(min(fused, half3(1.0)), max(base.a, haloAlpha));
