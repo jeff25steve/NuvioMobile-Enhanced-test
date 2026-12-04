@@ -57,6 +57,7 @@ actual object ThemeSettingsStorage {
     private const val voiceSearchConnectedSourcesEnabledKey = "voice_search_connected_sources_enabled"
     private const val voiceSearchConnectedSourcesDisclosureAcknowledgedKey =
         "voice_search_connected_sources_disclosure_acknowledged"
+    private const val voiceSearchArtworkAndTitleEnabledKey = "voice_search_artwork_and_title_enabled"
     private const val navBarDefaultIconColorEnabledKey = "enhanced_local_nav_bar_default_icon_color_enabled"
     private const val navBarDefaultIconColorKey = "enhanced_local_nav_bar_default_icon_color"
     private const val navBarLiquidGlassBarEffectsKey = "enhanced_local_nav_bar_liquid_glass_bar_effects"
@@ -163,6 +164,11 @@ actual object ThemeSettingsStorage {
         loadProfileBoolean(voiceSearchConnectedSourcesDisclosureAcknowledgedKey)
     actual fun saveVoiceSearchConnectedSourcesDisclosureAcknowledged(acknowledged: Boolean) =
         saveProfileBoolean(voiceSearchConnectedSourcesDisclosureAcknowledgedKey, acknowledged)
+
+    actual fun loadVoiceSearchArtworkAndTitleEnabled(): Boolean? =
+        loadProfileBoolean(voiceSearchArtworkAndTitleEnabledKey)
+    actual fun saveVoiceSearchArtworkAndTitleEnabled(enabled: Boolean) =
+        saveProfileBoolean(voiceSearchArtworkAndTitleEnabledKey, enabled)
 
     private fun loadProfileBoolean(rawKey: String): Boolean? {
         val defaults = NSUserDefaults.standardUserDefaults
