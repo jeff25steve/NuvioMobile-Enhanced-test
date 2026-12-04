@@ -15,7 +15,8 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 EXPECTED_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
-STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-applied"
+STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v9-applied"
+LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-applied"
 ACTUAL_COMMIT="$(git -C "$SOURCE_ROOT" rev-parse HEAD)"
 
 fail() {
@@ -57,6 +58,8 @@ DV_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/e
 HEVC_HELPER_TARGET="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/HevcAlternativeTransferSei.java"
 HEVC_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/HevcAlternativeTransferSeiTest.java"
 TRACKS_AFTER_CLUSTERS_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaTracksAfterClustersTest.java"
+DTS_UTIL_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil.java"
+DTS_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaDtsDetectionTest.java"
 
 verify_patched_tree() {
     grep -Fq 'private void prepareOutOfBandTextPrefetch()' "$MP4_SOURCE" \
@@ -134,7 +137,23 @@ verify_patched_tree() {
         || fail "Invalid Tracks SeekHead pointers cannot return to the original cluster."
     cmp -s "$PATCH_DIR/MatroskaTracksAfterClustersTest.java" "$TRACKS_AFTER_CLUSTERS_TEST_TARGET" \
         || fail "Tracks-after-Clusters regression test is missing or divergent."
+
+    grep -Fq 'MAX_DTS_HD_HEADER_SIZE = 4096' "$DTS_UTIL_SOURCE" \
+        || fail "DTS-HD header parsing is not bounded."
+    grep -Fq 'MimeTypes.AUDIO_DTS_UHD_P2' "$DTS_UTIL_SOURCE" \
+        || fail "DTS-UHD Profile 2 (DTS:X) detection is missing."
+    grep -Fq 'private static boolean peekBytes' "$DTS_UTIL_SOURCE" \
+        || fail "DTS header detection does not use bounded peek reads."
+    if sed -n '/public static Format updateFormatWithDtsHdInfo/,/^  }/p' "$DTS_UTIL_SOURCE" | grep -Fq 'new ParsableByteArray(sampleSize)'; then
+        fail "DTS MIME detection must not allocate a buffer for the entire sample."
+    fi
+    cmp -s "$PATCH_DIR/MatroskaDtsDetectionTest.java" "$DTS_TEST_TARGET" \
+        || fail "DTS-HD/DTS-UHD regression test is missing or divergent."
 }
+
+if [ -f "$LEGACY_STATE_FILE" ] && [ ! -f "$STATE_FILE" ]; then
+    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v9."
+fi
 
 if [ -f "$STATE_FILE" ]; then
     verify_patched_tree
@@ -155,8 +174,9 @@ NESTED_PATCH="$PATCH_DIR/0005-matroska-nested-seekhead.patch"
 DV_PATCH="$PATCH_DIR/0006-matroska-stale-dolby-vision-config.patch"
 HEVC_PATCH="$PATCH_DIR/0007-matroska-hevc-hlg-sei-detection.patch"
 TRACKS_AFTER_CLUSTERS_PATCH="$PATCH_DIR/0008-matroska-tracks-after-clusters.patch"
+DTS_PATCH="$PATCH_DIR/0009-dts-uhd-detection-bounded-header-peek.patch"
 
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
     git -C "$SOURCE_ROOT" apply --check "$patch_file" \
         || fail "Patch does not apply cleanly to the pinned 1.11.1 source: $(basename -- "$patch_file")"
@@ -172,10 +192,11 @@ copy_or_compare "$PATCH_DIR/MatroskaStaleDolbyVisionTest.java" "$DV_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/HevcAlternativeTransferSei.java" "$HEVC_HELPER_TARGET"
 copy_or_compare "$PATCH_DIR/HevcAlternativeTransferSeiTest.java" "$HEVC_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/MatroskaTracksAfterClustersTest.java" "$TRACKS_AFTER_CLUSTERS_TEST_TARGET"
+copy_or_compare "$PATCH_DIR/MatroskaDtsDetectionTest.java" "$DTS_TEST_TARGET"
 
 git -C "$SOURCE_ROOT" diff --check \
     || fail "Whitespace validation failed after applying the Media3 source patches."
 verify_patched_tree
 printf 'Nuvio Media3 1.11.1 source patches applied.\n' > "$STATE_FILE"
 
-printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead, Tracks-after-Clusters, stale Dolby Vision and HEVC HLG SEI patches installed on pinned Media3 1.11.1 source. No Gradle task was run.\n'
+printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead, Tracks-after-Clusters, stale Dolby Vision, HEVC HLG SEI and DTS-UHD patches installed on pinned Media3 1.11.1 source. No Gradle task was run.\n'
