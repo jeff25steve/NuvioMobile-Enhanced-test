@@ -151,6 +151,8 @@ The BDAV 192-byte M2TS port is now authored in `0011-bdav-m2ts-192-byte-packet-s
 
 ## Native license and ELF requirements
 
+The AV1 AAR must include both pinned native dependency licenses: dav1d's BSD-style COPYING text as `assets/LICENSE-DAV1D.txt`, and Google's cpu_features Apache-2.0 LICENSE as `assets/LICENSE-CPU_FEATURES.txt`. The build script copies these files from the exact pinned source checkouts and verifies that the generated AAR contains both assets.
+
 The MPEG-H decoder source is pinned to Fraunhofer-IIS/mpeghdec commit `335a2587fed4d769f8a21ae8816afd0aaa226b4f` (r3.0.2). Its `LICENSE.txt` must be included in the rebuilt MPEG-H AAR as `assets/LICENSE-FRAUNHOFER-MPEGH.txt`. The licence requires the complete text to accompany binary redistribution and explicitly grants no patent licence. A patent licence for commercial products/services must be obtained from the relevant patent owners or Via LA; the AAR build does not imply patent clearance.
 
 The FFmpeg AAR must include the AndroidX/FFmpeg notice, the Nuvio/Kodi downmix GPL notice, the GPL-3.0 text and the FFmpeg LGPL-2.1 text. The AV1 and FFmpeg JNI targets receive explicit 16 KiB linker alignment; the MPEG-H target already has its corresponding linker option. The build pipeline checks every packaged JNI ELF LOAD segment with the pinned NDK `llvm-readelf` and rejects any alignment below 16384 bytes.
