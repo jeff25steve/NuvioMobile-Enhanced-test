@@ -142,6 +142,7 @@ done
 # MP4 out-of-band text prefetch: bounded memory/work and correct seek reset.
 grep -Fq 'private void prepareOutOfBandTextPrefetch()' "$MP4_PATCH" || fail "MP4 prefetch implementation is missing."
 grep -Fq 'MAX_PREFETCHED_TEXT_BYTES = 4 * 1024 * 1024' "$MP4_PATCH" || fail "MP4 prefetch byte budget is missing."
+grep -Fq 'MAX_PREFETCHED_TEXT_SAMPLES = 4096' "$MP4_PATCH" || fail "MP4 prefetch sample-slot budget is missing."
 grep -Fq 'MAX_OUT_OF_BAND_TEXT_RUNS = 32' "$MP4_PATCH" || fail "MP4 prefetch run limit is missing."
 grep -Fq 'else if (!textPrefetchComplete)' "$MP4_PATCH" || fail "MP4 seek does not clear an interrupted prefetch."
 grep -Fq 'minIt35TimestampUs <= minVideoTimestampUs' "$MP4_PATCH" || fail "MP4 ITU-T T.35 ordering is not preserved."
@@ -273,7 +274,7 @@ grep -Fq 'SPDX-License-Identifier: GPL-3.0-only' "$FFMPEG_JNI" || fail "FFmpeg J
 # The source applier must validate and apply the exact pinned 1.11.1 source in a clean checkout.
 grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$patch_file"' "$APPLIER" || fail "Applier does not preflight patch application."
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" || fail "Applier does not pin the exact Media3 source commit."
-grep -Fq 'nuvio-media3-1.11.1-patches-v14-applied' "$APPLIER" || fail "Applier does not record the v13 completion marker."
+grep -Fq 'nuvio-media3-1.11.1-patches-v15-applied' "$APPLIER" || fail "Applier does not record the v15 completion marker."
 grep -Fq 'LEGACY_STATE_FILE' "$APPLIER" || fail "Applier does not reject stale patch-set markers."
 for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_PATCH DTS_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH; do
     grep -Fq "$patch_name=" "$APPLIER" || fail "Applier is missing $patch_name."
