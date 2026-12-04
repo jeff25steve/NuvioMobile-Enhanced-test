@@ -12,7 +12,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/Def
        int varintLength = VarintReader.parseUnsignedVarintLength(scratch[0]);
        if (varintLength != C.LENGTH_UNSET && varintLength <= MAX_ID_BYTES) {
          int potentialId = (int) VarintReader.assembleVarint(scratch, varintLength, false);
-@@ -181,7 +183,24 @@
+@@ -181,8 +183,25 @@
            return potentialId;
          }
        }
@@ -89,7 +89,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/Mat
      haveOutputSample = false;
      boolean continueReading = true;
      while (continueReading && !haveOutputSample) {
-@@ -684,14 +710,86 @@
+@@ -684,15 +710,87 @@
        }
      }
      if (!continueReading) {
