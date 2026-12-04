@@ -7,7 +7,7 @@ FFMPEG_DIR="$MODULE_PATH/jni/ffmpeg"
 UPSTREAM_BUILD_SCRIPT="$MODULE_PATH/jni/build_ffmpeg.sh"
 FFMPEG_URL="https://github.com/FFmpeg/FFmpeg.git"
 FFMPEG_COMMIT="573f2b81ebd97da81def2ba762e81b0328547004"
-EXPECTED_NDK_VERSION="27.0.12077973"
+EXPECTED_NDK_VERSION="29.0.14206865"
 MIN_SDK=24
 DECODERS="vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd"
 
