@@ -230,6 +230,12 @@ plugins {
     alias(libs.plugins.kotlinxSerialization)
 }
 
+// This module consumes generated Res accessors from commonMain source files.
+// Force generation rather than relying on Gradle plugin auto-detection.
+compose.resources {
+    generateResClass = always
+}
+
 val supabaseProps = Properties().apply {
     val propsFile = rootProject.file("local.properties")
     if (propsFile.exists()) propsFile.inputStream().use { load(it) }
