@@ -131,6 +131,14 @@ def validate(path: Path) -> None:
                 f"native_dependencies.{name}.commit does not match the reviewed pin")
         require(dependency.get("ref") == expected_ref,
                 f"native_dependencies.{name}.ref must be {expected_ref}")
+    mpeghdec = native["mpeghdec"]
+    require(mpeghdec.get("license_source") == "LICENSE.txt",
+            "Fraunhofer MPEG-H source license file must be identified")
+    require(mpeghdec.get("license_asset") == "assets/LICENSE-FRAUNHOFER-MPEGH.txt",
+            "Fraunhofer MPEG-H binary redistribution license must be packaged in the AAR")
+    require(mpeghdec.get("patent_notice_required") is True,
+            "Fraunhofer MPEG-H patent-license limitation must be disclosed")
+
     ffmpeg = manifest.get("ffmpeg")
     require(isinstance(ffmpeg, dict), "ffmpeg section is missing")
     native_ffmpeg = native.get("ffmpeg")
