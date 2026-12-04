@@ -109,8 +109,10 @@ verify_patched_tree() {
         || fail "ID3 minor-version validation is missing."
     grep -Fq '(scratch.peekInt() & 0x80808080) == 0' "$ID3_PEEKER_SOURCE" \
         || fail "ID3 synchsafe size-byte validation is missing."
-    grep -Fq 'Id3Decoder.NO_FRAMES_PREDICATE' "$ADTS_EXTRACTOR_SOURCE" "$AC3_EXTRACTOR_SOURCE" "$AC4_EXTRACTOR_SOURCE" \
-        || fail "Audio extractor ID3 skipping still bypasses validated Id3Peeker logic."
+    for id3_extractor_source in "$ADTS_EXTRACTOR_SOURCE" "$AC3_EXTRACTOR_SOURCE" "$AC4_EXTRACTOR_SOURCE"; do
+        grep -Fq 'Id3Decoder.NO_FRAMES_PREDICATE' "$id3_extractor_source" \
+            || fail "Audio extractor $(basename -- "$id3_extractor_source") still bypasses validated Id3Peeker logic."
+    done
     grep -Fq 'advancePeekPosition_beyondEndOfInputWithLargeLength_throwsEofException' "$DEFAULT_EXTRACTOR_INPUT_TEST_TARGET" \
         || fail "Large peek request regression test is missing."
     grep -Fq 'createExtractors_corruptId3PrefixInShortInput_rejectsAllExtractors' "$DEFAULT_EXTRACTORS_FACTORY_TEST_TARGET" \
