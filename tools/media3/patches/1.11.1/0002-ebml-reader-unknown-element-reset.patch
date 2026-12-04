@@ -1,29 +1,6 @@
 diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/DefaultEbmlReader.java b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/DefaultEbmlReader.java
 --- a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/DefaultEbmlReader.java
 +++ b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/DefaultEbmlReader.java
-@@ -15,12 +15,12 @@
-  */
- package androidx.media3.extractor.mkv;
- 
--import static com.google.common.base.Preconditions.checkNotNull;
- import static java.lang.annotation.ElementType.TYPE_USE;
- 
- import androidx.annotation.IntDef;
- import androidx.media3.common.C;
- import androidx.media3.common.ParserException;
-+import androidx.media3.common.util.Assertions;
- import androidx.media3.extractor.ExtractorInput;
- import java.io.EOFException;
- import java.io.IOException;
-@@ -81,7 +81,7 @@
- 
-   @Override
-   public boolean read(ExtractorInput input) throws IOException {
-+    Assertions.checkStateNotNull(processor);
--    checkNotNull(processor);
-     while (true) {
-       MasterElement head = masterElementsStack.peek();
-       if (head != null && input.getPosition() >= head.elementEndPosition) {
 @@ -148,6 +148,8 @@
          case EbmlProcessor.ELEMENT_TYPE_UNKNOWN:
            input.skipFully((int) elementContentSize);
