@@ -127,7 +127,9 @@ grep -Fq 'MimeTypes.AUDIO_DTS_UHD_P2' "$DTS_PATCH" || fail "DTS-UHD Profile 2 MI
 grep -Fq 'private static boolean peekBytes' "$DTS_PATCH" || fail "Bounded DTS peek helper is missing."
 grep -Fq 'largeSample_peeksOnlyBoundedHeaderBytes' "$DTS_TEST" || fail "Large-sample bounded DTS test is missing."
 grep -Fq 'getMaxPeekLimit()' "$DTS_TEST" || fail "DTS tests do not assert bounded peeking."
-check_count "$DTS_TEST" 10
+grep -Fq 'truncatedCoreHeader_returnsOriginalFormat' "$DTS_TEST" || fail "Truncated DTS core-header regression test is missing."
+grep -Fq 'catch (EOFException e)' "$DTS_PATCH" || fail "Truncated DTS peeks are not handled safely."
+check_count "$DTS_TEST" 11
 
 # The source applier must validate and apply the exact pinned 1.11.1 source in a clean checkout.
 grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$patch_file"' "$APPLIER" || fail "Applier does not preflight patch application."
