@@ -3406,6 +3406,8 @@
     <string name="settings_voice_search_tv_shows_description">Include TV shows in voice search.</string>
     <string name="settings_voice_search_connected_sources">Search connected sources</string>
     <string name="settings_voice_search_connected_sources_description">When no clear local match is found, search your enabled add-ons and media servers using the final recognized title. Off by default.</string>
+    <string name="settings_voice_search_artwork_and_title">Show artwork and title logos</string>
+    <string name="settings_voice_search_artwork_and_title_description">Show posters and official title artwork in voice search. Turn it off for a compact title list; IMDb ratings stay visible.</string>
     <string name="settings_voice_search_connected_disclosure_title">Search connected sources?</string>
     <string name="settings_voice_search_connected_disclosure_message">When local results are missing or ambiguous, Nuvio can send the final recognized title and selected media type to your enabled add-ons and media servers. Those third-party services may retain or log that text under their own policies. Microphone audio, partial speech, waveform data and voice-session details are never sent. You can turn this off at any time.</string>
     <string name="settings_voice_search_connected_disclosure_allow">Allow connected search</string>
