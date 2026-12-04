@@ -341,6 +341,26 @@ public final class Mp4MuxLayoutTest {
   }
 
   @Test
+  public void oversizedOutOfBandTextSampleTable_isNotPrefetchedButStillPlayed() throws Exception {
+    Mux mux = new Mux().moovAtEnd();
+    Track video = mux.addVideo();
+    Track text = mux.addText();
+    for (int i = 0; i < 4; i++) {
+      mux.place(video, VIDEO_SAMPLE, 1000);
+    }
+    mux.gap(2L * 1024 * 1024 + 4096);
+    for (int i = 0; i < 4097; i++) {
+      mux.place(text, tx3gCue("cue-" + i), 1000);
+    }
+
+    Play play = play(mux.build());
+
+    assertThat(play.prefetchedTextSamples).isEqualTo(0);
+    assertThat(play.textSamples).isEqualTo(4097);
+    assertThat(play.videoSamples).isEqualTo(4);
+  }
+
+  @Test
   public void scatteredEmptyTx3g_doesNotPrefetchOrReloadAndKeepsRealCues() throws Exception {
     Mux mux = new Mux().moovAtEnd().mdat64().freeBeforeMdat(300 * 1024).emptyMdatBeforeMoov();
     Track video = mux.addVideo();
