@@ -69,9 +69,9 @@ grep -Eq '^releaseVersion = "1\.11\.1"$' "$SOURCE_ROOT/gradle/libs.versions.toml
 grep -Eq '^distributionUrl=.*gradle-9\.6\.1-all\.zip$' "$SOURCE_ROOT/gradle/wrapper/gradle-wrapper.properties" \
     || fail "Pinned Media3 checkout does not use its isolated Gradle 9.6.1 wrapper."
 
-grep -Eq '^androidGradlePlugin = "9\.1\.1"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
+grep -Fqx 'androidGradlePlugin = "9.1.1"' "$SOURCE_ROOT/gradle/libs.versions.toml" \
     || fail "Pinned Media3 checkout must use Android Gradle Plugin 9.1.1."
-grep -Eq '^kotlinGradlePlugin = "2\.2\.0"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
+grep -Fqx 'kotlinGradlePlugin = "2.5.0"' "$SOURCE_ROOT/gradle/libs.versions.toml" \
     || fail "Pinned Media3 checkout must use Kotlin Gradle Plugin 2.5.0."
 
 JAVA_VERSION="$(java -version 2>&1 | sed -n '1s/.*version "\([0-9]*\).*/\1/p')"
