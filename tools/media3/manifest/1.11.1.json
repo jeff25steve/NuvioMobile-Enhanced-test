@@ -35,7 +35,7 @@
     "ninja": "1.11.1",
     "nasm": "2.16.03",
     "python": "3.12.8",
-    "note": "Gradle 9.6.1 and AGP 9.1.1 match the AndroidX Media3 1.12.0-rc01 source build configuration; Kotlin 2.5.0 is selected because it is the current stable KGP/Compose compiler line compatible with this isolated Gradle/AGP pair to match that source. This toolchain applies only to the isolated Media3 AAR source build. Do not change the Nuvio app wrapper or unrelated project dependencies."
+    "note": "Gradle 9.6.1 and AGP 9.1.1 are taken from the AndroidX Media3 1.12.0-rc01 source build, while the artifact/source target remains Media3 1.11.1 stable. Kotlin 2.5.0 is a stable JetBrains release (2026-12-02) selected for the isolated source build. The current published Kotlin Gradle compatibility table does not yet provide a fully supported 2.5.0 row for this exact Gradle/AGP pair; do not describe the pair as verified until the isolated source build compiles. This toolchain applies only to the isolated Media3 AAR source build. Do not change the Nuvio app wrapper or unrelated project dependencies."
   },
   "native_dependencies": {
     "dav1d": {
@@ -151,7 +151,9 @@
       "FfmpegAudioRenderer.java",
       "ffmpeg_jni.cc",
       "downmix_math.h",
-      "FfmpegDownmixApiContractTest.java"
+      "FfmpegDownmixApiContractTest.java",
+      "ffmpeg_output_buffer.h",
+      "tools/media3/tests/ffmpeg_output_buffer_test.cc"
     ],
     "source_patch_file": "0012-ffmpeg-16k-page-alignment.patch",
     "host_math_test": {
@@ -159,7 +161,18 @@
       "runner": "tools/media3/tests/test-downmix-math.sh",
       "cases": 7,
       "status": "authored_not_executed"
-    }
+    },
+    "host_output_buffer_test": {
+      "source": "tools/media3/tests/ffmpeg_output_buffer_test.cc",
+      "runner": "tools/media3/tests/test-downmix-math.sh",
+      "cases": 6,
+      "status": "authored_not_executed"
+    },
+    "native_risk_controls": [
+      "stable output-buffer base plus cumulative write offset after ByteBuffer growth",
+      "checked packed-PCM byte arithmetic and cumulative capacity",
+      "temporary output channel-layout cleanup on failed resolution"
+    ]
   },
   "nuvio_common_extractor": {
     "source_repository": "https://github.com/halibiram/media.git",
@@ -450,7 +463,9 @@
     "gradle": "9.6.1",
     "android_gradle_plugin": "9.1.1",
     "kotlin": "2.5.0",
-    "rationale": "Use the exact isolated source-build versions selected by the current AndroidX Media3 source tree while retaining Media3 1.11.1 artifacts and Kotlin compatibility."
+    "rationale": "Use the exact isolated source-build versions selected by the current AndroidX Media3 source tree while retaining Media3 1.11.1 artifacts and Kotlin compatibility.",
+    "gradle_distribution_sha256": "61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83",
+    "gradle_wrapper_jar_sha256": "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7"
   },
   "source_backport_summary": "Nine targeted post-1.11.1 source fixes are applied as source patches to the pinned 1.11.1 custom fork; the AAR and Maven dependency version remains 1.11.1. The source build wrapper/plugin versions are aligned separately with the official 1.12.0-rc01 source build."
 }
