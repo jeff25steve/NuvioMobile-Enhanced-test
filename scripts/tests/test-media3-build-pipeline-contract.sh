@@ -158,7 +158,7 @@ if "build-aar-family.sh" in source_test_workflow or "build-ffmpeg-6.0.sh" in sou
 progress_markers = (
     'DAV1D_IN_PROGRESS_MARKER="$AV1_JNI/.nuvio-media3-dav1d-build-in-progress"',
     'if [ -L "$DAV1D_OUTPUT" ]; then',
-    'Refusing to overwrite an unowned AV1 nativelib output directory',
+    'Refusing to overwrite unowned AV1 nativelib outputs.',
     'printf \'%s\\n\' "$DAV1D_COMMIT" > "$DAV1D_IN_PROGRESS_MARKER"',
     'bash "$AV1_JNI/build_dav1d.sh"',
     'printf \'%s\\n\' "$DAV1D_COMMIT" > "$DAV1D_MARKER"',
@@ -167,7 +167,7 @@ progress_markers = (
 progress_positions = [prepare.find(token) for token in progress_markers]
 if any(position < 0 for position in progress_positions) or progress_positions != sorted(progress_positions):
     raise SystemExit("FAIL: AV1 native build must safely own partial outputs and clear its recovery marker only after all ABI checks.")
-if '[ -f "$DAV1D_IN_PROGRESS_MARKER" ] && [ ! -L "$DAV1D_IN_PROGRESS_MARKER" ]' not in prepare:
+if 'if [ -L "$DAV1D_IN_PROGRESS_MARKER" ]; then' not in prepare or '[ -f "$DAV1D_IN_PROGRESS_MARKER" ]' not in prepare:
     raise SystemExit("FAIL: AV1 in-progress marker must be a regular, non-symlink file.")
 if '[ "$(cat "$DAV1D_IN_PROGRESS_MARKER")" = "$DAV1D_COMMIT" ]' not in prepare:
     raise SystemExit("FAIL: AV1 recovery marker must match the exact pinned dav1d commit.")
