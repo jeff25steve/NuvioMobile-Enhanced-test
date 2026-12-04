@@ -1,4 +1,10 @@
 /*
+ * SPDX-License-Identifier: GPL-3.0-only
+ *
+ * Nuvio custom FFmpeg downmix extension. The AndroidX Media3 Apache-2.0 notice
+ * for the upstream decoder implementation is preserved below.
+ */
+/*
  * Copyright (C) 2016 The Android Open Source Project
  *
  * Licensed under the Apache License, Version 2.0 (the "License");
