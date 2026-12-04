@@ -39,7 +39,7 @@ import pathlib
 import re
 import sys
 
-manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path, patch_applier_path, provenance_test_path, apk_verifier_path = map(pathlib.Path, sys.argv[1:])
+manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path, patch_applier_path, provenance_test_path, apk_verifier_path, output_buffer_header_path, output_buffer_test_path, output_buffer_runner_path = map(pathlib.Path, sys.argv[1:])
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 prepare = prepare_path.read_text(encoding="utf-8")
 ffmpeg_builder = ffmpeg_builder_path.read_text(encoding="utf-8")
@@ -52,7 +52,6 @@ apk_verifier = apk_verifier_path.read_text(encoding="utf-8")
 output_buffer_header = output_buffer_header_path.read_text(encoding="utf-8")
 output_buffer_test = output_buffer_test_path.read_text(encoding="utf-8")
 output_buffer_runner = output_buffer_runner_path.read_text(encoding="utf-8")
-apk_verifier = apk_verifier_path.read_text(encoding="utf-8")
 
 # Static and negative-fixture contracts must run before either workflow can start
 # a native build or patch/host-test stage.
@@ -83,6 +82,19 @@ for key in ("android_gradle_plugin", "kotlin"):
     version = toolchain[key].replace(".", r"\.")
     if f'"{version}"' not in builder:
         raise SystemExit(f"FAIL: AAR builder {key} pin differs from manifest: {toolchain[key]}")
+if "EXPECTED_WRAPPER_JAR_GIT_BLOB_SHA1" not in builder or "git hash-object" not in builder:
+    raise SystemExit("FAIL: pinned Media3 wrapper JAR provenance is not checked.")
+if "distributionSha256Sum=61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83" not in patch_applier:
+    raise SystemExit("FAIL: isolated Gradle 9.6.1 all-distribution checksum is not enforced.")
+if "zipalign -c -P 16 -v 4" not in apk_verifier:
+    raise SystemExit("FAIL: final APK verifier does not check 16 KiB ZIP alignment.")
+if "llvm-readelf" not in apk_verifier or "PT_LOAD" not in apk_verifier:
+    raise SystemExit("FAIL: final APK verifier does not inspect every packaged native ELF.")
+for marker in ("checkedPcmBufferBytes", "checkedOutputCapacity", "outputWritePointer"):
+    if marker not in output_buffer_header or marker not in output_buffer_test:
+        raise SystemExit(f"FAIL: FFmpeg output-buffer regression coverage is missing: {marker}")
+if "ffmpeg_output_buffer_test.cc" not in output_buffer_runner:
+    raise SystemExit("FAIL: host regression runner does not compile the FFmpeg output-buffer test.")
 
 if "trap cleanup EXIT" not in provenance_test or "trap 'exit 1' HUP INT TERM" not in provenance_test:
     raise SystemExit("FAIL: provenance test cleanup must run on EXIT and terminate on HUP/INT/TERM.")
