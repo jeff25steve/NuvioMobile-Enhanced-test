@@ -1,7 +1,7 @@
 diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImplInternal.java b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImplInternal.java
 --- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImplInternal.java
 +++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImplInternal.java
-@@ -1033,6 +1033,10 @@
+@@ -1033,7 +1033,11 @@
        if (state != Player.STATE_READY && playbackInfo.sleepingForOffload) {
          playbackInfo = playbackInfo.copyWithSleepingForOffload(false);
        }
@@ -28,7 +28,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlay
 diff --git a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/ExoPlayerTest.java b/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/ExoPlayerTest.java
 --- a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/ExoPlayerTest.java
 +++ b/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/ExoPlayerTest.java
-@@ -2236,1 +2236,57 @@
+@@ -2236,2 +2236,58 @@
 +  @Test
 +  public void playbackEndsWhileMediaPeriodIsLoading_isLoadingBecomesFalse() throws Exception {
 +    AtomicReference<Runnable> requestContinueLoading = new AtomicReference<>();
