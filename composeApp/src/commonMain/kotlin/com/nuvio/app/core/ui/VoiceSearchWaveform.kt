@@ -58,7 +58,6 @@ internal fun VoiceSearchWaveform(
     accessibilityDescription: String = "Voice search active. Say a movie or TV show title.",
     modifier: Modifier = Modifier,
 ) {
-    val gpuBloomModifier = rememberVoiceSearchGpuBloomModifier()
     val reduceMotion = systemReduceMotionEnabled
     val waveformColor = MaterialTheme.nuvio.colors.accent
     val presentation = remember(presentationScale, navigationExpanded) {
@@ -70,6 +69,12 @@ internal fun VoiceSearchWaveform(
     // recogniser callback into Compose State. This keeps audio delivery from driving recomposition.
     // The frame coroutine is composition-scoped and switches to 30 Hz as the pill compacts.
     val phase = remember { mutableFloatStateOf(0f) }
+    val gpuWaveformModifier = rememberVoiceSearchGpuWaveformModifier(
+        level = animatedLevel,
+        phase = phase,
+        visualScale = presentation.scale,
+        tint = waveformColor,
+    )
     LaunchedEffect(level, reduceMotion, presentation.frameIntervalNanos) {
         // Reduced motion is event-driven: freeze the travelling phase and draw only when the
         // recogniser reports a new level. Do not keep a frame-clock coroutine invalidating the
@@ -236,7 +241,7 @@ internal fun VoiceSearchWaveform(
             .semantics { contentDescription = accessibilityDescription },
         contentAlignment = Alignment.Center,
     ) {
-        Canvas(Modifier.fillMaxSize().then(gpuBloomModifier)) {
+        Canvas(Modifier.fillMaxSize().then(gpuWaveformModifier)) {
             val sampleCount = presentation.sampleCount
             val centerY = size.height * 0.5f
             val inputLevel = animatedLevel.floatValue.coerceIn(0f, 1f)
