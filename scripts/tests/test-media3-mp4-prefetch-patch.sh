@@ -210,7 +210,7 @@ def validate_patch_text(text, label):
     finish()
 
 # Prove the validator rejects a deliberately malformed hunk before checking real patches.
-invalid_fixture = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,1 +1,2 @@\n old\n+new\n"
+invalid_fixture = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,2 +1,2 @@\n old\n+new\n"
 try:
     validate_patch_text(invalid_fixture, "invalid-fixture")
 except ValueError:
