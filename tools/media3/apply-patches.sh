@@ -15,9 +15,10 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 EXPECTED_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
-STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v16-applied"
-LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v15-applied"
-OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v14-applied"
+STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v17-applied"
+LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v16-applied"
+OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v15-applied"
+OLDER_V14_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v14-applied"
 OLDER_V13_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v13-applied"
 OLDER_V12_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v12-applied"
 OLDER_V11_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v11-applied"
@@ -86,6 +87,14 @@ TS_DURATION_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/medi
 TS_BINARY_SEARCH_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsBinarySearchSeeker.java"
 TS_UTIL_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsUtil.java"
 FILE_TYPES_SOURCE="$SOURCE_ROOT/libraries/common/src/main/java/androidx/media3/common/FileTypes.java"
+DEFAULT_EXTRACTOR_INPUT_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/DefaultExtractorInput.java"
+ID3_PEEKER_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/Id3Peeker.java"
+ADTS_EXTRACTOR_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/AdtsExtractor.java"
+AC3_EXTRACTOR_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/Ac3Extractor.java"
+AC4_EXTRACTOR_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/Ac4Extractor.java"
+DEFAULT_EXTRACTOR_INPUT_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/DefaultExtractorInputTest.java"
+DEFAULT_EXTRACTORS_FACTORY_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/DefaultExtractorsFactoryTest.java"
+ID3_PEEKER_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/Id3PeekerTest.java"
 BUFFER_SEGMENT_SOURCE="$SOURCE_ROOT/libraries/common/src/main/java/androidx/media3/common/C.java"
 MIME_TYPES_SOURCE="$SOURCE_ROOT/libraries/common/src/main/java/androidx/media3/common/MimeTypes.java"
 BUFFER_SEGMENT_TEST_TARGET="$SOURCE_ROOT/libraries/common/src/test/java/androidx/media3/common/BufferSegmentSizeTest.java"
@@ -94,6 +103,21 @@ TS_EXTRACTOR_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/med
 TS_PAYLOAD_FACTORY_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java"
 
 verify_patched_tree() {
+    grep -Fq 'ensureSpaceForPeek(min(length, SCRATCH_SPACE_SIZE))' "$DEFAULT_EXTRACTOR_INPUT_SOURCE" \
+        || fail "Incremental peek-buffer growth is missing."
+    grep -Fq 'minorVersion < 0xFF' "$ID3_PEEKER_SOURCE" \
+        || fail "ID3 minor-version validation is missing."
+    grep -Fq '(scratch.peekInt() & 0x80808080) == 0' "$ID3_PEEKER_SOURCE" \
+        || fail "ID3 synchsafe size-byte validation is missing."
+    grep -Fq 'Id3Decoder.NO_FRAMES_PREDICATE' "$ADTS_EXTRACTOR_SOURCE" "$AC3_EXTRACTOR_SOURCE" "$AC4_EXTRACTOR_SOURCE" \
+        || fail "Audio extractor ID3 skipping still bypasses validated Id3Peeker logic."
+    grep -Fq 'advancePeekPosition_beyondEndOfInputWithLargeLength_throwsEofException' "$DEFAULT_EXTRACTOR_INPUT_TEST_TARGET" \
+        || fail "Large peek request regression test is missing."
+    grep -Fq 'createExtractors_corruptId3PrefixInShortInput_rejectsAllExtractors' "$DEFAULT_EXTRACTORS_FACTORY_TEST_TARGET" \
+        || fail "Short corrupt-ID3 sniffing regression test is missing."
+    grep -Fq 'peekId3Data_withInvalidSynchSafeSize_returnsNull' "$ID3_PEEKER_TEST_TARGET" \
+        || fail "Invalid ID3 synchsafe-size regression test is missing."
+
     grep -Fq 'DEFAULT_BUFFER_SEGMENT_SIZE = 64 * 1024 - 16' "$BUFFER_SEGMENT_SOURCE" \
         || fail "ART page-efficient common buffer segment size is missing."
     grep -Fq "byte[] plus ART's 12-byte array header" "$BUFFER_SEGMENT_SOURCE" \
@@ -272,8 +296,8 @@ verify_patched_tree() {
         || fail "FFmpeg renderer no longer preserves the upstream non-downmix float path."
 }
 
-if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
-    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v16."
+if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V14_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
+    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v17."
 fi
 
 if [ -f "$STATE_FILE" ]; then
@@ -302,8 +326,9 @@ FFMPEG_PATCH="$PATCH_DIR/0012-ffmpeg-16k-page-alignment.patch"
 AV1_PATCH="$PATCH_DIR/0013-av1-16k-page-alignment.patch"
 BUFFER_SEGMENT_PATCH="$PATCH_DIR/0014-art-large-object-buffer-segment.patch"
 TRUEHD_CODEC_PATCH="$PATCH_DIR/0015-truehd-mlpa-codec-string.patch"
+ID3_SNIFF_PATCH="$PATCH_DIR/0016-id3-sniff-peek-buffer-hardening.patch"
 
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
     git -C "$SOURCE_ROOT" apply --check "$patch_file" \
         || fail "Patch does not apply cleanly to the pinned 1.11.1 source: $(basename -- "$patch_file")"
@@ -341,4 +366,4 @@ git -C "$SOURCE_ROOT" diff --check \
 verify_patched_tree
 printf 'Nuvio Media3 1.11.1 source patches applied.\n' > "$STATE_FILE"
 
-printf 'PASS: 15 Media3 1.11.1 source patches, common buffer/TrueHD codec backports, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'
+printf 'PASS: 16 Media3 1.11.1 source patches, bounded ID3 sniffing, common buffer/TrueHD backports, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'
