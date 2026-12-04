@@ -135,6 +135,10 @@ REPORT="$REPORT_DIR/media3-ffmpeg-native-build.txt"
     printf 'min_sdk=%s\n' "$MIN_SDK"
     printf 'abis=armeabi-v7a,arm64-v8a,x86,x86_64\n'
     printf 'requested_decoders=%s\n' "$DECODERS"
+    printf 'ffmpeg_build_wrapper_sha256=%s\n' "$(sha256 "$SCRIPT_DIR/build-ffmpeg-6.1.sh")"
+    printf 'media3_upstream_ffmpeg_build_script_sha256=%s\n' "$(sha256 "$UPSTREAM_BUILD_SCRIPT")"
+    printf 'ffmpeg_configure_script_sha256=%s\n' "$(sha256 "$FFMPEG_DIR/configure")"
+    printf 'ndk_clang_version=%s\n' "$("$NDK_PATH/toolchains/llvm/prebuilt/$HOST_PLATFORM/bin/clang" --version | sed -n '1p')"
     printf 'decoder_symbol_verification=passed_for_all_four_abis\n'
     for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
         for LIB in avutil swresample avcodec; do
