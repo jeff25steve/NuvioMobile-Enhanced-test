@@ -12,6 +12,8 @@ TAIL_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0004-matroska-truncated-tail-r
 TAIL_TEST="$REPO_DIR/tools/media3/patches/1.11.1/MatroskaTruncatedTailTest.java"
 NESTED_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0005-matroska-nested-seekhead.patch"
 NESTED_TEST="$REPO_DIR/tools/media3/patches/1.11.1/MatroskaNestedSeekHeadTest.java"
+DV_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0006-matroska-stale-dolby-vision-config.patch"
+DV_TEST="$REPO_DIR/tools/media3/patches/1.11.1/MatroskaStaleDolbyVisionTest.java"
 TEST="$REPO_DIR/tools/media3/patches/1.11.1/Mp4MuxLayoutTest.java"
 APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
 
@@ -29,6 +31,8 @@ fail() {
 [ -s "$TAIL_TEST" ] || fail "Matroska truncated-tail tests are missing."
 [ -s "$NESTED_PATCH" ] || fail "Matroska nested SeekHead patch is missing."
 [ -s "$NESTED_TEST" ] || fail "Matroska nested SeekHead tests are missing."
+[ -s "$DV_PATCH" ] || fail "Stale Matroska Dolby Vision patch is missing."
+[ -s "$DV_TEST" ] || fail "Stale Matroska Dolby Vision tests are missing."
 [ -s "$TEST" ] || fail "MP4 layout regression test is missing."
 [ -s "$APPLIER" ] || fail "Pinned-source patch applier is missing."
 
@@ -47,7 +51,7 @@ if grep -Fq 'else if (parserState == STATE_READING_SAMPLE)' "$PATCH"; then
 fi
 grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$patch_file"' "$APPLIER" \
     || fail "Patch applier must validate each source patch before applying."
-for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH; do
+for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH; do
     grep -Fq "$patch_name=" "$APPLIER" || fail "Patch applier is missing $patch_name."
 done
 grep -Fq 'nuvio-media3-1.11.1-patches-applied' "$APPLIER" \
@@ -121,7 +125,34 @@ printf 'PASS: MP4 prefetch and EBML state-reset patches, pinned-source applier a
  "$NESTED_TEST")" -eq 6 ] \
     || fail "Expected exactly six nested SeekHead regression tests."
 
-printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery and nested SeekHead patches with regression tests are present.\n'
+grep -Fq 'isStaleContainerDolbyVisionConfig' "$DV_PATCH" \
+    || fail "Stale Matroska Dolby Vision SDR guard is missing."
+grep -Fq 'C.COLOR_TRANSFER_SDR' "$DV_PATCH" \
+    || fail "Stale Dolby Vision guard does not check SDR color transfer."
+grep -Fq 'extractor_sdrColorMetadataWithStaleDvConfig_keepsHevcMimeType' "$DV_TEST" \
+    || fail "Stale Dolby Vision SDR extractor regression test is missing."
+grep -Fq 'extractor_pqColorMetadataWithDvConfig_usesDolbyVisionMimeType' "$DV_TEST" \
+    || fail "Valid PQ Dolby Vision regression test is missing."
+[ "$(grep -c '^[[:space:]]*@Test
+ "$ZLIB_TEST")" -eq 10 ] \
+    || fail "Expected exactly 10 Matroska zlib decompressor and extractor regression tests."
+grep -Fq 'clusteredTx3gAtEndOfFile_isPrefetchedAndDoesNotReloadDuringPlayback' "$TEST" \
+    || fail "Core clustered tx3g regression test is missing."
+grep -Fq 'thirtyThreeOutOfBandTextRuns_areNotPrefetchedButStillPlayed' "$TEST" \
+    || fail "Prefetch run-count boundary test is missing."
+grep -Fq 'scatteredEmptyTx3g_doesNotPrefetchOrReloadAndKeepsRealCues' "$TEST" \
+    || fail "Empty tx3g cue regression test is missing."
+[ "$(grep -c '^[[:space:]]*@Test$' "$TEST")" -eq 20 ] \
+    || fail "Expected exactly 20 Media3 1.11.1-compatible MP4 layout regression tests."
+if grep -Eq 'acceptHeic|compressedMoov_endsWithoutASeekMap' "$TEST"; then
+    fail "Test source still references post-1.11.1 APIs or behavior."
+fi
+
+printf 'PASS: MP4 prefetch and EBML state-reset patches, pinned-source applier and regression tests are present.\n'
+ "$DV_TEST")" -eq 4 ] \
+    || fail "Expected exactly four stale Dolby Vision regression tests."
+
+printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead and stale Dolby Vision patches with regression tests are present.\n'
  "$ZLIB_TEST")" -eq 10 ] \
     || fail "Expected exactly 10 Matroska zlib decompressor and extractor regression tests."
 grep -Fq 'clusteredTx3gAtEndOfFile_isPrefetchedAndDoesNotReloadDuringPlayback' "$TEST" \
