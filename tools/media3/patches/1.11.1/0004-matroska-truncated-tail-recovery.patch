@@ -89,7 +89,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/Mat
      haveOutputSample = false;
      boolean continueReading = true;
      while (continueReading && !haveOutputSample) {
-@@ -684,15 +710,87 @@
+@@ -684,14 +710,86 @@
        }
      }
      if (!continueReading) {
