@@ -54,7 +54,10 @@ if ":lib-decoder-ffmpeg:compileDebugAndroidTestJavaWithJavac" not in builder:
 # FFmpeg license assets must not silently overwrite divergent files in the pinned source tree.
 license_guard = [
     'LICENSE_ASSET="$MODULE_PATH/assets/LICENSE-LGPL-2.1.txt"',
-    'if [ -e "$LICENSE_ASSET" ]; then',
+    'if [ -L "$LICENSE_ASSET" ]; then',
+    'Refusing to overwrite a symlink at the FFmpeg LGPL license asset path',
+    'elif [ -e "$LICENSE_ASSET" ]; then',
+    '[ -f "$LICENSE_ASSET" ] || fail',
     'cmp -s "$FFMPEG_DIR/COPYING.LGPLv2.1" "$LICENSE_ASSET"',
     'Existing FFmpeg LGPL license asset differs from its pinned source',
     'cp "$FFMPEG_DIR/COPYING.LGPLv2.1" "$LICENSE_ASSET"',
