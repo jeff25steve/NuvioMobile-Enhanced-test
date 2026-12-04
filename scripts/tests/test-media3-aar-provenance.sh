@@ -72,6 +72,21 @@ print("PASS: seven-AAR builder pins sources, all modules, API checks and native 
 PY
 
 python3 "$VALIDATOR" "$MANIFEST" >/dev/null
+python3 - "$MANIFEST" "$FFMPEG_BUILDER" <<'PY'
+import json
+import pathlib
+import sys
+
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+script = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+ffmpeg = manifest["native_dependencies"]["ffmpeg"]
+for assignment, value in (("FFMPEG_COMMIT", ffmpeg["commit"]), ("FFMPEG_VERSION", ffmpeg["version"])):
+    if f'{assignment}="{value}"' not in script:
+        raise SystemExit(f"FAIL: {assignment} in FFmpeg builder does not match the manifest.")
+if "ACTUAL_VERSION=" not in script or "FFMPEG_DIR/RELEASE" not in script:
+    raise SystemExit("FAIL: FFmpeg builder does not verify the pinned source RELEASE file.")
+print("PASS: FFmpeg builder commit/version pins match the manifest and verify the source RELEASE file.")
+PY
 
 python3 - "$VALIDATOR" "$MANIFEST" "$TEMP_DIR" <<'PY'
 import copy
