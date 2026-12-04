@@ -46,6 +46,8 @@ required_tasks = {artifact["build_task"] for artifact in manifest["artifacts"]}
 for task in required_tasks:
     if task not in builder:
         raise SystemExit(f"FAIL: AAR builder omits required Gradle task {task}.")
+if ":lib-decoder-ffmpeg:compileDebugAndroidTestJavaWithJavac" not in builder:
+    raise SystemExit("FAIL: FFmpeg Android API contract test source must compile before AAR publication.")
 
 for name, dependency in manifest["native_dependencies"].items():
     source_text = ffmpeg_builder if name == "ffmpeg" else prepare
