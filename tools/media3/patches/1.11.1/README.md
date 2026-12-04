@@ -113,3 +113,15 @@ Source origin: Nuvio fork commit `6b0e73a18320e7139f3591b7234be75f73ad2692`, ada
 Media3 1.11.1 already refines Matroska DTS tracks from the first sample and recognizes DTS-HD. The remaining gap was DTS-UHD Profile 2 (DTS:X): the 1.8.0 Nuvio branch used its custom `AUDIO_DTS_X` name, while 1.11.1 provides the canonical `AUDIO_DTS_UHD_P2` MIME type. This port recognizes the UHD sync and non-sync words and uses that canonical MIME type.
 
 It also removes the 1.11.1 helper's full-sample `ParsableByteArray(sampleSize)` allocation. DTS-HD parsing now peeks only the core header and bounded extension-substream header (maximum 4 KiB), resets the peek position, and falls back to DTS-HD if optional extension metadata is malformed. Eleven tests cover DTS core, DTS-HD, DTS-UHD sync/non-sync, Matroska integration, bounded peeking on a 2 MiB sample, and a truncated core header that must preserve the provisional DTS format without advancing the read position. The bounded peek helper treats partial EOF as an inconclusive header rather than allowing `EOFException` to abort extractor playback.
+
+## 0010 — Support Blu-ray HDMV PGS and TrueHD elementary streams
+
+Source origin: Nuvio fork commit `1e456af938adf27917881328afccda68349aa6db`.
+
+Media3's MPEG-TS payload factory did not route Blu-ray HDMV stream types `0x83` (Dolby TrueHD) or `0x90` (Presentation Graphics Stream). The port registers dedicated elementary-stream readers for both types.
+
+The PGS reader reassembles segments split across PES packets and emits one sample per complete display set, timestamped from its presentation-composition segment. Orphan segments and incomplete display sets are discarded at end-of-input.
+
+The TrueHD reader skips interleaved AC-3 core packets, waits for a major sync frame before publishing the TrueHD format, derives sample rate/channel count from the major-sync header, and groups access units into Media3's required 16-unit rechunked samples. It flushes a final partial chunk through the 1.11.1 `ElementaryStreamReader.endOfInputReached()` lifecycle. This deliberately uses the current no-argument `packetFinished()` API; it does not carry forward the older fork's `packetFinished(boolean)` signature.
+
+Two PGS tests cover PES-split segment reassembly, presentation timestamps, orphan data and incomplete display sets. Three TrueHD tests cover major-sync format parsing, AC-3 interleave skipping, 16-unit rechunking, final partial-chunk flush and seek resynchronization.
