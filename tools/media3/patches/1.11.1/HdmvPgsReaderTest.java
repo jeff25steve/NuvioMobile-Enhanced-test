@@ -87,6 +87,25 @@ public final class HdmvPgsReaderTest {
     assertThat(trackOutput.getSampleData(0)).isEqualTo(concat(set2Pcs, set2End));
   }
 
+  @Test
+  public void endOfInputReached_discardsIncompleteDisplaySetAndSegment() {
+    FakeExtractorOutput output = new FakeExtractorOutput();
+    HdmvPgsReader reader = new HdmvPgsReader(null, 0, MimeTypes.VIDEO_MP2T);
+    reader.createTracks(output, new TsPayloadReader.TrackIdGenerator(1, 200));
+
+    byte[] pcs = pgsSegment(HdmvPgsReader.SEGMENT_PRESENTATION_COMPOSITION, new byte[] {1});
+    byte[] incompleteOds = new byte[] {0x15, 0x00, 0x05, 0x01, 0x02};
+    reader.packetStarted(1_000_000L, /* flags= */ 0);
+    reader.consume(new ParsableByteArray(concat(pcs, incompleteOds)));
+    reader.packetFinished();
+    reader.endOfInputReached();
+
+    byte[] end = pgsSegment(HdmvPgsReader.SEGMENT_END, new byte[0]);
+    feedPacket(reader, 1_100_000L, end);
+
+    assertThat(output.trackOutputs.get(1).getSampleCount()).isEqualTo(0);
+  }
+
   private static void feedPacket(HdmvPgsReader reader, long timeUs, byte[] data) {
     reader.packetStarted(timeUs, /* flags= */ 0);
     reader.consume(new ParsableByteArray(data));
