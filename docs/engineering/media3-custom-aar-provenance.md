@@ -59,7 +59,7 @@ The custom `moneytoo/media` branch at `7286492527b8db7116f56abe836cba62002e3029`
 - MPEG-H source requiring Fraunhofer `mpeghdec` tag `r3.0.2`.
 - The upstream FFmpeg module recommends FFmpeg `release/6.0`; the Just Player reference FFmpeg AAR is stock and is not the Nuvio downmix build.
 
-The source branch uses Gradle 9.1.0, AGP 9.0.1, Kotlin 2.2.0, compileSdk 36 and minSdk 23. This is an isolated AAR-source build toolchain; it does not justify changing or downgrading the app's Gradle wrapper. The Just Player app commit uses NDK 29.0.14206865 and Gradle 9.7.1 for its app build.
+The isolated Media3 source build now uses Gradle 9.6.1, AGP 9.1.1 and Kotlin 2.2.0, matching the official AndroidX Media3 1.12.0-rc01 source-tree build configuration, compileSdk 36 and minSdk 23. This is an isolated AAR-source build toolchain; it does not justify changing or downgrading the app's Gradle wrapper. The Just Player app commit uses NDK 29.0.14206865 and Gradle 9.7.1 for its app build.
 
 The source build project names are `:lib-common`, `:lib-extractor`, `:lib-exoplayer`, `:lib-ui`, `:lib-decoder-av1`, `:lib-decoder-ffmpeg` and `:lib-decoder-mpegh`. The current Nuvio set does not include IAMF; do not add it as part of this migration.
 
@@ -108,7 +108,7 @@ The Nuvio app calls these custom renderer methods:
 
 The app also supplies the renderer to its custom renderers factory and updates center-mix settings during playback. These methods are a required compatibility contract.
 
-The source module's CMake build consumes prebuilt FFmpeg static libraries through `FFMPEG_SOURCE_DIR` and `FFMPEG_BUILD_DIR`. The exact FFmpeg source commit used to create the existing AAR is not recorded in the source commit or local build configuration. The migration pins FFmpeg release/6.0 snapshot commit `573f2b81ebd97da81def2ba762e81b0328547004`, whose `RELEASE` file identifies version 6.0.2. This is a new explicit reproducible build choice, not recovered provenance. The native builder checks both the exact commit and the release file before compiling; codec coverage and downmix behavior must still be validated before replacing the current AAR.
+The source module's CMake build consumes prebuilt FFmpeg static libraries through `FFMPEG_SOURCE_DIR` and `FFMPEG_BUILD_DIR`. The exact FFmpeg source commit used to create the existing AAR is not recorded in the source commit or local build configuration. The updated candidate build pins FFmpeg release tag `n6.1.7` at commit `64f08760e20e4b48b5278f1cc1f8829f3c198f5c` (6.1.7). This is still a new reproducible candidate choice, not recovered provenance from the old AAR. This is a new explicit reproducible build choice, not recovered provenance. The native builder checks both the exact commit and the release file before compiling; codec coverage and downmix behavior must still be validated before replacing the current AAR.
 
 The current Nuvio enabled decoder set is:
 `vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd`.
@@ -165,7 +165,7 @@ The build remains pinned to the custom Media3 1.11.1 source commit. Two common-l
 - `0014-art-large-object-buffer-segment.patch` changes `C.DEFAULT_BUFFER_SEGMENT_SIZE` from 65,536 to 65,520 bytes. The 16-byte allowance accounts for ART's byte-array header/alignment so the full allocation fits a 64 KiB span, which is an exact multiple of 4 KiB and 16 KiB pages. The accompanying `BufferSegmentSizeTest.java` checks both page-size divisibility conditions.
 - `0015-truehd-mlpa-codec-string.patch` maps codec strings beginning with `mlpa` to `MimeTypes.AUDIO_TRUEHD`. This is important for MP4/HLS chunkless track preparation, where the TrueHD MIME type must be identified before samples are parsed. The accompanying `TrueHdCodecMimeTypeTest.java` covers the mapping.
 
-The expanded patch applier is versioned as v22 and preflights all 20 manifest entries, including the seven targeted source backports, with source guards and regression-test fixtures. The 20-patch inventory is recorded in the manifest. All newly added backport patches/tests are authored but have not yet passed a real `git apply --check`, AndroidX module compilation or extractor host-test run.
+The expanded patch applier is versioned as v23 and preflights all 23 manifest entries, including nine targeted source backports and the isolated toolchain patch, with source guards and regression-test fixtures. The 23-patch inventory is recorded in the manifest. All changes remain authored but have not yet passed a real `git apply --check`, AndroidX module compilation or extractor/player host-test run.
 
 - `0016-id3-sniff-peek-buffer-hardening.patch` ports AndroidX commit `545659dc42c8f58e0885a3bb96010b4315ebce38` for issue [#3502](https://github.com/androidx/media/issues/3502). The exact eight affected source/test files in the custom 1.11.1 commit were verified byte-for-byte identical to the official 1.11.1 tag before the upstream diff was captured. The change makes `DefaultExtractorInput` grow peek storage in bounded increments, validates ID3 version/synchsafe size fields in `Id3Peeker`, skips allocating frame data for `NO_FRAMES_PREDICATE`, and routes ADTS/AC3/AC4 header skipping through that validated helper. The upstream tests for `DefaultExtractorInput`, `DefaultExtractorsFactory` and `Id3Peeker` are carried in the patch. A documented AndroidX reproduction starts from a 176-byte corrupt ID3-like file and requests around 222 MB of peek-buffer memory. Patch is authored but not yet applied or executed.
 
@@ -195,8 +195,8 @@ AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) fixes play
 The authored `tools/media3/build-aar-family.sh`:
 - verifies the exact Media3 source commit and isolated Gradle/AGP/Kotlin/SDK/NDK/CMake/Meson/Ninja/NASM/Python versions;
 - inventories the seven current AARs and preserves their baseline ABI sets;
-- applies the 20 reviewed source/build patches and pins dav1d, cpu_features and mpeghdec by commit;
-- builds the FFmpeg native libraries from the explicit 6.0.2 candidate pin and runs the focused Media3 host-test tasks plus the downmix-math host test;
+- applies the 23 reviewed source/build patches and pins dav1d, cpu_features and mpeghdec by commit;
+- builds the FFmpeg native libraries from the explicit 6.1.7 candidate pin and runs the focused Media3 host-test tasks plus the downmix-math host test;
 - builds all seven AARs from one source checkout and verifies custom APIs, decoder ABIs, license assets and 16 KiB ELF alignment;
 - writes checksums and a build-result manifest into a temporary staging directory, then promotes that directory atomically only after every check passes. It never writes to `composeApp/libs`.
 
@@ -205,10 +205,26 @@ This pipeline and the provenance negative-fixture tests are authored but have no
 ## Remaining reproducibility work
 
 Source locations and native pins are identified for all seven modules. Remaining work:
-1. Execute the provenance/negative-fixture tests and validate the 20-patch inventory.
+1. Execute the provenance/negative-fixture tests and validate the 23-patch inventory.
 2. Apply the patches to a clean checkout of the exact custom Media3 source commit; run `git apply --check` and `git diff --check`.
 3. Run focused common/extractor/decoder host tests, the downmix math test, and the full native/Gradle AAR build in an authorized environment.
 4. Inspect the seven built AARs, verify license assets, ABI preservation, custom API signatures and 16 KiB ELF alignment, then review the generated build-result manifest.
 5. Only after that, integrate all seven AARs atomically into the app branch, update the version catalog and compatibility gate, and run app compilation/playback validation.
 
 Do not replace any AAR or update the app's Media3 catalog until all seven artifacts have been produced and the compatibility contract passes.
+
+## December 4, 2026 — current Media3 source audit and maintenance updates
+
+The artifact/source baseline remains the exact custom Media3 1.11.1 commit stated above. Official AndroidX release information still lists 1.11.1 as the stable release and 1.12.0-rc01 as the release candidate. We use the RC source only for narrowly selected fixes and for matching its isolated build toolchain; no 1.12.0 Maven artifact, source checkout or AAR is introduced.
+
+The native pin refresh is dav1d 1.5.5 (`6c7bee685677fd997a431302be4fea8ea4017606`) and FFmpeg 6.1.7 (`n6.1.7`, `64f08760e20e4b48b5278f1cc1f8829f3c198f5c`). FFmpeg remains in the same major ABI line as the previous 6.0.2 candidate (libavcodec 60 and libavutil 58; libswresample major 4), but this still requires a native build, archive-symbol inspection and playback test before replacing any existing AAR. The preparation report records the dav1d version and exact commit. MPEG-H remains pinned at r3.0.2 (`335a2587...`); r4.0.1 is not adopted because the API/ABI changes have not been ported and tested through this JNI implementation.
+
+The current ordered patch inventory is 23 entries, with patcher version v23. The 9 source backports are 0014–0020 plus the ExoPlayer fixes 0022 and 0023; patch 0021 separately aligns only the isolated source-build wrapper/plugin to Gradle 9.6.1 and AGP 9.1.1 (Kotlin remains 2.2.0). The app's root wrapper and app dependencies remain untouched.
+
+Patch 0022 applies AndroidX's terminal-loading-state correction for [issue #3467](https://github.com/androidx/media/issues/3467), clearing continued loading on STATE_IDLE/STATE_ENDED and preventing a late MediaPeriod callback from restoring isLoading=true. Its regression test checks the late callback and a subsequent seek back into content. Patch 0023 applies the [issue #3512](https://github.com/androidx/media/issues/3512) fix: a seek ignored while an ad is playing returns before analytics notification and pending-operation acknowledgement, preventing stale masked PlaybackInfo from freezing getCurrentPosition when another operation is pending.
+
+The custom FFmpeg JNI source was hardened in the same audit: padded extradata now uses zero-initialized AV_INPUT_BUFFER_PADDING_SIZE allocation; JNI copy exceptions are checked; requested output-layout strings are checked for allocation failure; AVChannelLayout cache copies are transactional and partial copies are freed; and error formatting no longer allocates on the failure path. Static source checks were added to the patch applier for these invariants.
+
+Not every newer upstream release-note item is applicable. AndroidX issue [#3546](https://github.com/androidx/media/issues/3546) removes a 1.5-second position-extrapolation cap while sleeping for audio offload, but the exact pinned 1.11.1 PlaybackInfo method has no such cap, so the change is not needed in this baseline. The async MediaCodec-error wake-up change and the encrypted supplemental-data / FLAG_OMIT_SAMPLE_DATA contract update require wider renderer/stream changes and are held for a separate, tested port. HLS issue #3540 remains deferred because the app consumes the Maven HLS artifact and the seven custom AARs do not include an HLS module.
+
+The current source review covered the critical code paths in common, extractors, ExoPlayer, UI, AV1, FFmpeg JNI/downmix and MPEG-H build integration. It is not a literal line-by-line proof of every file in the Media3 repository, and no patch has yet been applied to a fresh checkout. No shell contract test, validator, Gradle task, native build, AAR build, CI workflow or device playback test has been executed in this session. The branch is not merge-ready until those checks are run and the seven AARs are inspected.
