@@ -25,7 +25,7 @@
     "java": "17",
     "gradle": "9.6.1",
     "android_gradle_plugin": "9.1.1",
-    "kotlin": "2.2.0",
+    "kotlin": "2.5.0",
     "compile_sdk": "36",
     "media3_min_sdk": "23",
     "app_min_sdk": "24",
@@ -449,7 +449,7 @@
     "upstream_reference": "androidx/media 1.12.0-rc01 source repository",
     "gradle": "9.6.1",
     "android_gradle_plugin": "9.1.1",
-    "kotlin": "2.2.0",
+    "kotlin": "2.5.0",
     "rationale": "Use the exact isolated source-build versions selected by the current AndroidX Media3 source tree while retaining Media3 1.11.1 artifacts and Kotlin compatibility."
   },
   "source_backport_summary": "Nine targeted post-1.11.1 source fixes are applied as source patches to the pinned 1.11.1 custom fork; the AAR and Maven dependency version remains 1.11.1. The source build wrapper/plugin versions are aligned separately with the official 1.12.0-rc01 source build."
