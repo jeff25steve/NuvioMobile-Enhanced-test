@@ -24,7 +24,6 @@ import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.homeCatalogTitleColorArgb
 import com.nuvio.app.features.home.orderCatalogPosters
 import com.nuvio.app.features.home.MetaPreview
-import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.withCatalogDetailsProvider
 import com.nuvio.app.features.player.rememberSubtitleFontFamily
 import com.nuvio.app.features.home.stableKey

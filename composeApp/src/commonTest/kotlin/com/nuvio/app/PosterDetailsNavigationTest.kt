@@ -52,7 +52,7 @@ class PosterDetailsNavigationTest {
     }
 
     @Test
-    fun localAndServerCatalogsDoNotInventAnAddonProviderPin() {
+    fun localLibraryAndServerCatalogsDoNotInventAnAddonProviderPin() {
         val preview = MetaPreview(id = "tt123", type = "movie", name = "Example Movie")
 
         assertEquals(null, preview.withCatalogDetailsProvider(null).preferredMetaProviderKey)
@@ -60,6 +60,16 @@ class PosterDetailsNavigationTest {
             null,
             preview.withCatalogDetailsProvider(
                 CatalogTarget.Library(contentType = "movie", sectionType = "saved"),
+            ).preferredMetaProviderKey,
+        )
+        assertEquals(
+            null,
+            preview.withCatalogDetailsProvider(
+                CatalogTarget.Server(
+                    connectionId = "server-1",
+                    libraryId = null,
+                    contentType = "movie",
+                ),
             ).preferredMetaProviderKey,
         )
     }

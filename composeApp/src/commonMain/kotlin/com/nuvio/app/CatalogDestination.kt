@@ -10,10 +10,7 @@ import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.library.toLibraryItem
 import com.nuvio.app.features.servers.ServerCatalog
-import com.nuvio.app.toDetailRoute
-import com.nuvio.app.withCatalogDetailsProvider
 import com.nuvio.app.navigation.CatalogRoute
-import com.nuvio.app.navigation.DetailRoute
 import com.nuvio.app.navigation.NuvioNavigator
 
 internal data class CatalogLaunch(

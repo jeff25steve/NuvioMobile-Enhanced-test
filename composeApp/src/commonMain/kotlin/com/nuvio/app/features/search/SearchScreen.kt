@@ -358,7 +358,10 @@ fun SearchScreen(
                                     ?.manifestUrl
                                     ?.takeIf(String::isNotBlank)
                                     ?.let(::voiceSearchProviderKey)
-                                { item -> click(item.withPreferredDetailsProvider(providerKey)) }
+                                val pinPosterSource: (MetaPreview) -> Unit = { item ->
+                                    click(item.withPreferredDetailsProvider(providerKey))
+                                }
+                                pinPosterSource
                             },
                             onPosterLongClick = onPosterLongClick,
                         )
