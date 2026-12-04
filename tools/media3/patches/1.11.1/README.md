@@ -18,7 +18,7 @@ The patch ports the bounded moov-at-end tx3g prefetch behavior to the Media3 1.1
 - chapter-track state resets
 - current Media3 read-ahead and sample-table behavior
 
-The prefetch policy remains bounded by the source implementation's per-sample, total-byte and run-count limits. It caches text samples before playback, avoids seeking away from interleaved audio/video while cached text is emitted, and clears partial cache state when an interrupted prefetch is abandoned.
+The prefetch policy is bounded by per-sample, total-byte, sample-slot and run-count limits. It refuses to allocate a per-sample cache row for text tracks exceeding 4,096 samples; this avoids a large reference-array allocation even when actual cue payload bytes are small. It caches text samples before playback, avoids seeking away from interleaved audio/video while cached text is emitted, and clears partial cache state when an interrupted prefetch is abandoned.
 
 Regression coverage is in `Mp4MuxLayoutTest.java` (21 tests). It covers 32-bit and 64-bit mdat/moov layouts, interleaved and non-interleaved tracks, chunk offsets, multiple mdat atoms, QuickTime/compatible brands, edit lists, clustered out-of-band tx3g samples, the 32-run boundary, oversized subtitle sample tables, empty tx3g samples and bounded reload behavior.
 
