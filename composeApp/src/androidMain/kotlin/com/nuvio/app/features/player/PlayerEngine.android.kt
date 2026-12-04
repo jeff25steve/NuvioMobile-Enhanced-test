@@ -613,6 +613,9 @@ private fun ExoPlayerSurface(
 
     val extractorsFactory = remember(sourceUrl, liveStream) {
         DefaultExtractorsFactory()
+            // Keep HAGC metadata parsing explicit after Media3 1.11.1 moved this option
+            // from MediaSource.Factory to ExtractorsFactory. It remains enabled by default.
+            .setParseHagcMetadata(true)
             .setTsExtractorFlags(
                 DefaultTsPayloadReaderFactory.FLAG_ENABLE_HDMV_DTS_AUDIO_STREAMS or liveTsExtractorFlags(liveStream),
             )
