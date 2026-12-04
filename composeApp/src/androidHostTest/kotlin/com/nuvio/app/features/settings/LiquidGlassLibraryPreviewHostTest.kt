@@ -5,6 +5,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodes
@@ -114,16 +115,16 @@ class LiquidGlassLibraryPreviewHostTest {
         }
 
         compose.onNodeWithText("Downloaded").performClick()
-        compose.onNodeWithText("Offline library").assertExists()
+        compose.onNodeWithText("Offline library").assertIsDisplayed()
 
         compose.onNodeWithText("Cloud").performClick()
-        compose.onNodeWithText("Torrentio").assertExists()
+        compose.onNodeWithText("Torrentio").assertIsDisplayed()
 
         compose.onNodeWithText("Servers").performClick()
-        compose.onNodeWithText("Living Room · Movies").assertExists()
+        compose.onNodeWithText("Living Room · Movies").assertIsDisplayed()
 
         compose.onNodeWithText("Saved").performClick()
-        compose.onNodeWithText("Arrival").assertExists()
+        compose.onNodeWithText("Arrival").assertIsDisplayed()
     }
 
     @Test
@@ -140,9 +141,9 @@ class LiquidGlassLibraryPreviewHostTest {
 
         compose.onNodeWithText("Cloud").performClick()
         compose.onNodeWithText("Dune: Part Two").performClick()
-        compose.onNodeWithText("Dune.Part.Two.2024.2160p.HDR.mkv").assertExists()
+        compose.onNodeWithText("Dune.Part.Two.2024.2160p.HDR.mkv").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
-        compose.onNodeWithText("Dune: Part Two").assertExists()
+        compose.onNodeWithText("Dune: Part Two").assertIsDisplayed()
     }
 
 }
