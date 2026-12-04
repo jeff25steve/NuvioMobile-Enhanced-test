@@ -289,6 +289,14 @@ decoder_mpegh|lib-decoder-mpegh-release.aar
 EOF_ARTIFACTS
 
 cp "$REPO_ROOT/tools/media3/manifest/1.11.1.json" "$STAGING_ROOT/build-spec.json"
+NATIVE_REPORT_DIR="$STAGING_ROOT/native-build"
+mkdir -p "$NATIVE_REPORT_DIR"
+for report in media3-native-dependencies.txt media3-ffmpeg-native-build.txt; do
+    source_report="$SOURCE_ROOT/build/reports/$report"
+    [ -s "$source_report" ] || fail "Native build provenance report is missing: $source_report"
+    cp "$source_report" "$NATIVE_REPORT_DIR/$report"
+done
+
 python3 - "$STAGING_ROOT/build-spec.json" "$ARTIFACT_REPORT" "$STAGING_ROOT/build-result.json" <<'PY'
 import csv
 import json
@@ -317,6 +325,10 @@ spec["build_result"] = {
     "source_commit": spec["source"]["commit"],
     "toolchain": spec["toolchain"],
     "source_patch_files": spec["source_patch_files"],
+    "native_reports": [
+        "native-build/media3-native-dependencies.txt",
+        "native-build/media3-ffmpeg-native-build.txt"
+    ],
     "artifact_report": "manifest.tsv",
     "checks": [
         "seven release AAR outputs",
