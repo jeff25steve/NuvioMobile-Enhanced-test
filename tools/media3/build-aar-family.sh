@@ -54,6 +54,8 @@ for command_name in git java javac cmake meson ninja nasm python3 bash unzip zip
     require_command "$command_name"
 done
 
+sh "$REPO_ROOT/scripts/tests/test-media3-aar-provenance.sh"
+
 ACTUAL_SOURCE_COMMIT="$(git -C "$SOURCE_ROOT" rev-parse HEAD)"
 [ "$ACTUAL_SOURCE_COMMIT" = "$EXPECTED_SOURCE_COMMIT" ] \
     || fail "Expected custom Media3 source commit $EXPECTED_SOURCE_COMMIT; found $ACTUAL_SOURCE_COMMIT."
