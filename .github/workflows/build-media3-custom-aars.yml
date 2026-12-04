@@ -94,6 +94,12 @@ jobs:
           test "$(python3 --version | awk '{ print $2 }')" = "3.12.8"
           grep -Fq 'Pkg.Revision = 29.0.14206865' "$ANDROID_NDK_HOME/source.properties"
 
+      - name: Validate migration source and build contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
+
       - name: Checkout pinned custom Media3 source
         shell: bash
         run: |
