@@ -128,8 +128,7 @@
     "preserve_all_baseline_abis": true,
     "baseline_abi_inventory_required": true,
     "minimum_abis": [
-      "arm64-v8a",
-      "armeabi-v7a"
+      "arm64-v8a"
     ],
     "same_source_commit_for_all": true,
     "replace_all_seven_atomically": true,
@@ -142,7 +141,8 @@
       "build_task": ":lib-common:bundleReleaseAar",
       "baseline_git_blob_sha1": "698c8940b9487ead519d0b4391b457514b1f4e14",
       "reference_1_11_1_git_blob_sha1": null,
-      "target_sha256": null
+      "target_sha256": null,
+      "source_commit": "7286492527b8db7116f56abe836cba62002e3029"
     },
     {
       "file": "lib-extractor-release.aar",
@@ -150,7 +150,8 @@
       "build_task": ":lib-extractor:bundleReleaseAar",
       "baseline_git_blob_sha1": "77f6cc09f13b291caf52b23ed3eb52dd111e93c8",
       "reference_1_11_1_git_blob_sha1": null,
-      "target_sha256": null
+      "target_sha256": null,
+      "source_commit": "7286492527b8db7116f56abe836cba62002e3029"
     },
     {
       "file": "lib-exoplayer-release.aar",
@@ -158,7 +159,8 @@
       "build_task": ":lib-exoplayer:bundleReleaseAar",
       "baseline_git_blob_sha1": "f55ad58cae1242d51036cf980a2332c50f620b50",
       "reference_1_11_1_git_blob_sha1": "47f1f4c754b666c1facec5da458381e9fb14bb6a",
-      "target_sha256": null
+      "target_sha256": null,
+      "source_commit": "7286492527b8db7116f56abe836cba62002e3029"
     },
     {
       "file": "lib-ui-release.aar",
@@ -166,7 +168,8 @@
       "build_task": ":lib-ui:bundleReleaseAar",
       "baseline_git_blob_sha1": "073f9b6be8e8cc2f95a6934dfff5c232f61451af",
       "reference_1_11_1_git_blob_sha1": "57e77a783fffaf3e1b4ee91bc5f4513b92e51be5",
-      "target_sha256": null
+      "target_sha256": null,
+      "source_commit": "7286492527b8db7116f56abe836cba62002e3029"
     },
     {
       "file": "lib-decoder-av1-release.aar",
@@ -174,7 +177,8 @@
       "build_task": ":lib-decoder-av1:bundleReleaseAar",
       "baseline_git_blob_sha1": "4caa18a79339cf5b0e7560b2c8068cffda478f01",
       "reference_1_11_1_git_blob_sha1": "2663366d91bb30f949de210dd155cd6afe3de033",
-      "target_sha256": null
+      "target_sha256": null,
+      "source_commit": "7286492527b8db7116f56abe836cba62002e3029"
     },
     {
       "file": "lib-decoder-ffmpeg-release.aar",
@@ -182,7 +186,9 @@
       "build_task": ":lib-decoder-ffmpeg:bundleReleaseAar",
       "baseline_git_blob_sha1": "75ec0a868a99b87d3ee3e1ccd4d191c3a49560e4",
       "reference_1_11_1_git_blob_sha1": "1dc7a67e84e38876fa358b2786b1a7641886bc1f",
-      "target_sha256": null
+      "target_sha256": null,
+      "source_commit": "7286492527b8db7116f56abe836cba62002e3029",
+      "reference_role": "stock-comparison-only"
     },
     {
       "file": "lib-decoder-mpegh-release.aar",
@@ -190,7 +196,8 @@
       "build_task": ":lib-decoder-mpegh:bundleReleaseAar",
       "baseline_git_blob_sha1": "e2b019207b80c838a4dbb73976d8120ff101d18f",
       "reference_1_11_1_git_blob_sha1": "f35fd098b324bb27af3a47de26f2111968770d52",
-      "target_sha256": null
+      "target_sha256": null,
+      "source_commit": "7286492527b8db7116f56abe836cba62002e3029"
     }
   ]
 }
