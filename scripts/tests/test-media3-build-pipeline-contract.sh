@@ -68,6 +68,12 @@ if 'mv "$STAGING_ROOT" "$OUTPUT_ROOT"' not in builder:
     raise SystemExit("FAIL: AAR builder must publish its output directory atomically after verification.")
 if "workflow_dispatch:" not in workflow:
     raise SystemExit("FAIL: custom AAR workflow must be manually dispatchable.")
+if "android-actions/setup-android@v4" not in workflow:
+    raise SystemExit("FAIL: workflow must use the current Android SDK setup action.")
+if "cmake;${ANDROID_CMAKE_VERSION}" not in workflow or '${ANDROID_SDK_ROOT}/cmake/${ANDROID_CMAKE_VERSION}/bin' not in workflow:
+    raise SystemExit("FAIL: installed Android CMake package must be added to PATH.")
+if "pip install --user meson==1.6.1 ninja==1.11.1" not in workflow:
+    raise SystemExit("FAIL: pinned Meson/Ninja tools must be installed into the user PATH.")
 if re.search(r"^\s*(push|pull_request|schedule):", workflow, re.MULTILINE):
     raise SystemExit("FAIL: custom AAR workflow must not have automatic triggers.")
 if "actions/upload-artifact" not in workflow:
