@@ -124,4 +124,4 @@ The PGS reader reassembles segments split across PES packets and emits one sampl
 
 The TrueHD reader skips interleaved AC-3 core packets, waits for a major sync frame before publishing the TrueHD format, derives sample rate/channel count from the major-sync header, and groups access units into Media3's required 16-unit rechunked samples. It flushes a final partial chunk through the 1.11.1 `ElementaryStreamReader.endOfInputReached()` lifecycle. This deliberately uses the current no-argument `packetFinished()` API; it does not carry forward the older fork's `packetFinished(boolean)` signature.
 
-Two PGS tests cover PES-split segment reassembly, presentation timestamps, orphan data and incomplete display sets. Three TrueHD tests cover major-sync format parsing, AC-3 interleave skipping, 16-unit rechunking, final partial-chunk flush and seek resynchronization.
+Three PGS tests cover PES-split segment reassembly, presentation timestamps, orphan data, incomplete display sets and EOF cleanup. Three TrueHD tests cover major-sync format parsing, AC-3 interleave skipping, 16-unit rechunking, final partial-chunk flush and seek resynchronization.
