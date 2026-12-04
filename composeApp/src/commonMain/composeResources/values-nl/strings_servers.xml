@@ -47,9 +47,9 @@
     <string name="servers_playback_failed">Afspelen vanaf de server kon niet worden gestart.</string>
     <string name="library_server_title_unsupported">Titels van je mediaserver kunnen niet worden toegevoegd aan deze bibliotheek. Schakel voor de server ‘Metadata van add-ons gebruiken’ in om ze hier op te slaan.</string>
     <string name="library_source_servers">Servers</string>
-    <string name="library_servers_empty_title">Geen bibliotheken geselecteerd</string>
-    <string name="library_servers_empty_message">Kies welke bibliotheken je wilt tonen via Instellingen → Inhoud en ontdekking → Mediaservers.</string>
-    <string name="library_server_load_failed">%1$s kon niet worden geladen</string>
+    <string name="library_source_servers_empty_title">Geen bibliotheken geselecteerd</string>
+    <string name="library_source_servers_empty_message">Kies welke bibliotheken je wilt tonen via Instellingen → Inhoud en ontdekking → Mediaservers.</string>
+    <string name="library_source_server_load_failed">%1$s kon niet worden geladen</string>
     <string name="servers_audio_switch_failed">Er kon niet worden overgeschakeld naar het andere audiospoor.</string>
     <string name="servers_subtitle_switch_failed">Er kon niet worden overgeschakeld naar het andere ondertitelspoor.</string>
     <string name="servers_play_method_direct_play">Direct afspelen</string>

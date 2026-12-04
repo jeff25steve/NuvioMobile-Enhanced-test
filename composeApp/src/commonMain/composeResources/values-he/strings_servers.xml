@@ -47,9 +47,9 @@
     <string name="servers_playback_failed">לא ניתן להתחיל הפעלה מהשרת.</string>
     <string name="library_server_title_unsupported">לא ניתן להוסיף לספרייה זו כותרות משרת המדיה שלך. יש להפעיל עבור השרת את \"שימוש במטא-דאטה של התוספים\" כדי לשמור אותן כאן.</string>
     <string name="library_source_servers">שרתים</string>
-    <string name="library_servers_empty_title">לא נבחרו ספריות</string>
-    <string name="library_servers_empty_message">ניתן לבחור אילו ספריות יוצגו בהגדרות, תחת \"תוכן וגילוי\" ואז \"שרתי מדיה\".</string>
-    <string name="library_server_load_failed">לא ניתן לטעון את %1$s</string>
+    <string name="library_source_servers_empty_title">לא נבחרו ספריות</string>
+    <string name="library_source_servers_empty_message">ניתן לבחור אילו ספריות יוצגו בהגדרות, תחת \"תוכן וגילוי\" ואז \"שרתי מדיה\".</string>
+    <string name="library_source_server_load_failed">לא ניתן לטעון את %1$s</string>
     <string name="servers_audio_switch_failed">לא ניתן להחליף את רצועת השמע.</string>
     <string name="servers_subtitle_switch_failed">לא ניתן להחליף את רצועת הכתוביות.</string>
     <string name="servers_play_method_direct_play">הפעלה ישירה</string>

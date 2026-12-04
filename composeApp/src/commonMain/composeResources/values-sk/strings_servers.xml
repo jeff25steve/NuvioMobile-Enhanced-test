@@ -47,9 +47,9 @@
     <string name="servers_playback_failed">Nepodarilo sa spustiť prehrávanie zo servera.</string>
     <string name="library_server_title_unsupported">Tituly z vášho mediálneho servera nemožno pridať do tejto knižnice. Zapnite možnosť Použiť metadáta z doplnkov pre tento server, aby ste ich sem mohli uložiť.</string>
     <string name="library_source_servers">Servery</string>
-    <string name="library_servers_empty_title">Nie sú vybrané žiadne knižnice</string>
-    <string name="library_servers_empty_message">Vyberte knižnice, ktoré sa majú zobrazovať, v nastaveniach v sekcii Obsah a objavovanie -&gt; Mediálne servery.</string>
-    <string name="library_server_load_failed">Nepodarilo sa načítať %1$s</string>
+    <string name="library_source_servers_empty_title">Nie sú vybrané žiadne knižnice</string>
+    <string name="library_source_servers_empty_message">Vyberte knižnice, ktoré sa majú zobrazovať, v nastaveniach v sekcii Obsah a objavovanie -&gt; Mediálne servery.</string>
+    <string name="library_source_server_load_failed">Nepodarilo sa načítať %1$s</string>
     <string name="servers_audio_switch_failed">Nepodarilo sa prepnúť zvukovú stopu.</string>
     <string name="servers_subtitle_switch_failed">Nepodarilo sa prepnúť stopu titulkov.</string>
     <string name="servers_play_method_direct_play">Priame prehrávanie</string>

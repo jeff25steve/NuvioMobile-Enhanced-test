@@ -48,9 +48,9 @@
     <string name="servers_playback_failed">சேவையகத்திலிருந்து பிளேபேக்கைத் தொடங்க முடியவில்லை.</string>
     <string name="library_server_title_unsupported">உங்கள் ஊடக சேவையகத்திலிருந்து வரும் தலைப்புகளை இந்த நூலகத்தில் சேர்க்க முடியாது. அவற்றை இங்கே சேமிக்க, சேவையகத்திற்கான துணைநிரல் மெட்டாடேட்டாவைப் பயன்படுத்தவும் என்பதை இயக்கவும்.</string>
     <string name="library_source_servers">சேவையகங்கள்</string>
-    <string name="library_servers_empty_title">நூலகங்கள் தேர்ந்தெடுக்கப்படவில்லை</string>
-    <string name="library_servers_empty_message">அமைப்புகள் &gt; உள்ளடக்கம் மற்றும் கண்டறிதல் &gt; ஊடக சேவையகங்கள் என்பதில் காட்ட வேண்டிய நூலகங்களைத் தேர்ந்தெடுக்கவும்.</string>
-    <string name="library_server_load_failed">%1$s-ஐ ஏற்ற முடியவில்லை</string>
+    <string name="library_source_servers_empty_title">நூலகங்கள் தேர்ந்தெடுக்கப்படவில்லை</string>
+    <string name="library_source_servers_empty_message">அமைப்புகள் &gt; உள்ளடக்கம் மற்றும் கண்டறிதல் &gt; ஊடக சேவையகங்கள் என்பதில் காட்ட வேண்டிய நூலகங்களைத் தேர்ந்தெடுக்கவும்.</string>
+    <string name="library_source_server_load_failed">%1$s-ஐ ஏற்ற முடியவில்லை</string>
     <string name="servers_audio_switch_failed">ஒலிப்பாதையை மாற்ற முடியவில்லை.</string>
     <string name="servers_subtitle_switch_failed">வசன வரிப் பாதையை மாற்ற முடியவில்லை.</string>
     <string name="servers_play_method_direct_play">நேரடி பிளேபேக்</string>

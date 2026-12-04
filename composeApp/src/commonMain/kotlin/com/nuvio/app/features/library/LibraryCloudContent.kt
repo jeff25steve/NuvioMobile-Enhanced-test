@@ -603,6 +603,7 @@ internal fun CloudLibraryToolbar(
                 },
                 modifier = Modifier
                     .size(40.dp)
+                    .semantics { contentDescription = refreshLabel }
                     .then(
                         if (selectedPreviewSurface == LiquidGlassSurface.LIBRARY_CLOUD_FILTERS && previewGlass) {
                             Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CircleShape).padding(2.dp)
@@ -629,11 +630,7 @@ internal fun CloudLibraryToolbar(
             ) {
                 if (uiState.isRefreshing) {
                     CircularProgressIndicator(
-                        modifier = Modifier
-                            .size(18.dp)
-                            .semantics {
-                                contentDescription = refreshLabel
-                            },
+                        modifier = Modifier.size(18.dp),
                         strokeWidth = 2.dp,
                         color = liquidGlassIconTint(
                             LiquidGlassSurface.LIBRARY_CLOUD_FILTERS,
@@ -643,7 +640,7 @@ internal fun CloudLibraryToolbar(
                 } else {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
-                        contentDescription = stringResource(Res.string.cloud_library_refresh),
+                        contentDescription = null,
                         tint = liquidGlassIconTint(
                             LiquidGlassSurface.LIBRARY_CLOUD_FILTERS,
                             MaterialTheme.colorScheme.onSurfaceVariant,

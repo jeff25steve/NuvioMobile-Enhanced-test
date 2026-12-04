@@ -47,9 +47,9 @@
     <string name="servers_playback_failed">Δεν ήταν δυνατή η έναρξη της αναπαραγωγής από τον διακομιστή.</string>
     <string name="library_server_title_unsupported">Οι τίτλοι από τον διακομιστή πολυμέσων σας δεν μπορούν να προστεθούν σε αυτή τη βιβλιοθήκη. Ενεργοποιήστε τη «Χρήση μεταδεδομένων πρόσθετων» για τον διακομιστή, ώστε να αποθηκεύονται εδώ.</string>
     <string name="library_source_servers">Διακομιστές</string>
-    <string name="library_servers_empty_title">Δεν έχουν επιλεγεί βιβλιοθήκες</string>
-    <string name="library_servers_empty_message">Επιλέξτε ποιες βιβλιοθήκες θα εμφανίζονται στις Ρυθμίσεις, στην ενότητα Περιεχόμενο &amp; Ανακάλυψη και έπειτα Διακομιστές πολυμέσων.</string>
-    <string name="library_server_load_failed">Αδυναμία φόρτωσης %1$s</string>
+    <string name="library_source_servers_empty_title">Δεν έχουν επιλεγεί βιβλιοθήκες</string>
+    <string name="library_source_servers_empty_message">Επιλέξτε ποιες βιβλιοθήκες θα εμφανίζονται στις Ρυθμίσεις, στην ενότητα Περιεχόμενο &amp; Ανακάλυψη και έπειτα Διακομιστές πολυμέσων.</string>
+    <string name="library_source_server_load_failed">Αδυναμία φόρτωσης %1$s</string>
     <string name="servers_audio_switch_failed">Δεν ήταν δυνατή η εναλλαγή κομματιού ήχου.</string>
     <string name="servers_subtitle_switch_failed">Δεν ήταν δυνατή η εναλλαγή κομματιού υποτίτλων.</string>
     <string name="servers_play_method_direct_play">Άμεση αναπαραγωγή</string>

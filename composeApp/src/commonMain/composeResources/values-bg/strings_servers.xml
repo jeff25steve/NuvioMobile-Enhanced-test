@@ -47,9 +47,9 @@
   <string name="servers_playback_failed">Не можа да започне възпроизвеждането от сървъра.</string>
   <string name="library_server_title_unsupported">Заглавия от вашия медиен сървър не могат да бъдат добавени към тази библиотека. Включете „Използване на метаданни на добавката за сървъра“, за да ги запазите тук.</string>
   <string name="library_source_servers">Сървъри</string>
-  <string name="library_servers_empty_title">Няма избрани библиотеки</string>
-  <string name="library_servers_empty_message">Изберете кои библиотеки да се показват в „Настройки“, под „Съдържание и“ Откриване, след това Медийни сървъри.</string>
-  <string name="library_server_load_failed">Не можа да се зареди %1$s</string>
+  <string name="library_source_servers_empty_title">Няма избрани библиотеки</string>
+  <string name="library_source_servers_empty_message">Изберете кои библиотеки да се показват в „Настройки“, под „Съдържание и“ Откриване, след това Медийни сървъри.</string>
+  <string name="library_source_server_load_failed">Не можа да се зареди %1$s</string>
   <string name="servers_audio_switch_failed">Не можа да се превключи аудио записът.</string>
   <string name="servers_subtitle_switch_failed">Не можа да се превключи записът със субтитрите.</string>
   <string name="servers_play_method_direct_play">Директно възпроизвеждане</string>

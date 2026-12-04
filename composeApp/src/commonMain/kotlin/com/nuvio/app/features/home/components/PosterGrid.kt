@@ -222,7 +222,17 @@ private fun PosterGridTile(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(10.dp)
-                    .then(if (posterUrl == null && hideLabels) Modifier else Modifier.clearAndSetSemantics { }),
+                    .then(
+                        if (posterUrl == null && hideLabels && onTitleClick != null) {
+                            // The no-artwork fallback remains visible when labels are hidden.
+                            // Keep that fallback actionable as well as the surrounding poster.
+                            Modifier.clickable(role = Role.Button, onClick = onTitleClick)
+                        } else if (posterUrl == null && hideLabels) {
+                            Modifier
+                        } else {
+                            Modifier.clearAndSetSemantics { }
+                        },
+                    ),
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,

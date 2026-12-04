@@ -38,8 +38,8 @@
     <string name="servers_failure_not_found">Questo elemento non è più disponibile sul server.</string>
     <string name="servers_playback_failed">Impossibile avviare la riproduzione dal server.</string>
     <string name="library_source_servers">Server</string>
-    <string name="library_servers_empty_title">Nessuna libreria selezionata</string>
-    <string name="library_servers_empty_message">Scegli quali librerie mostrare in Impostazioni, in Contenuti e scoperta &gt; Server multimediali.</string>
+    <string name="library_source_servers_empty_title">Nessuna libreria selezionata</string>
+    <string name="library_source_servers_empty_message">Scegli quali librerie mostrare in Impostazioni, in Contenuti e scoperta &gt; Server multimediali.</string>
     <string name="servers_play_method_direct_play">Riproduzione diretta</string>
     <string name="servers_play_method_direct_stream">Streaming diretto</string>
     <string name="servers_play_method_transcode">Transcodifica</string>
@@ -55,7 +55,7 @@
     <string name="home_empty_no_sources_message">Aggiungi un addon o collega un server multimediale per vedere i cataloghi nella Home.</string>
     <string name="search_empty_no_sources_message">Aggiungi un addon o collega un server multimediale per cercare.</string>
     <string name="library_server_title_unsupported">Non è possibile aggiungere a questa libreria i titoli del server multimediale. Attiva l'opzione Usa metadati degli addon per questo server per salvarli qui.</string>
-    <string name="library_server_load_failed">Impossibile caricare %1$s</string>
+    <string name="library_source_server_load_failed">Impossibile caricare %1$s</string>
     <string name="servers_audio_switch_failed">Impossibile cambiare traccia audio.</string>
     <string name="servers_subtitle_switch_failed">Impossibile cambiare traccia dei sottotitoli.</string>
     <string name="servers_failure_unsupported">Il server non supporta questo elemento.</string>

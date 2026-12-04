@@ -475,7 +475,7 @@ private fun LibraryActiveFilterChips(
 ) {
     FlowRow(
         modifier = Modifier.fillMaxWidth().widthIn(max = CompactFilterRowMaxWidth)
-            .testTag("library_saved_active_facets_flow"),
+            
         horizontalArrangement = Arrangement.spacedBy(FilterChipSpacing),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

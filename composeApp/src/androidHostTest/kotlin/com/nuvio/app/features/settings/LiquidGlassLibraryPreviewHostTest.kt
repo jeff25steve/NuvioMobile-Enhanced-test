@@ -96,7 +96,7 @@ class LiquidGlassLibraryPreviewHostTest {
 
         compose.onNodeWithTag("library_source_tab_downloaded").assertHeightIsAtLeast(48.dp)
 
-        val downloadedTab = compose.onNodeWithText("Downloaded")
+        val downloadedTab = compose.onNodeWithTag("library_source_tab_downloaded")
         downloadedTab.performClick()
         downloadedTab.assertIsSelected()
     }
@@ -114,7 +114,7 @@ class LiquidGlassLibraryPreviewHostTest {
         }
 
         compose.onNodeWithText("Downloaded").performClick()
-        compose.onNodeWithText("Offline library").assertIsDisplayed()
+        compose.onNodeWithText("Dune: Part Two").assertIsDisplayed()
 
         compose.onNodeWithText("Cloud").performClick()
         compose.onNodeWithText("Torrentio").assertIsDisplayed()

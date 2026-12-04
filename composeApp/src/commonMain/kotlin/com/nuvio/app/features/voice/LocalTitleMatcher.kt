@@ -304,26 +304,13 @@ internal object LocalTitleMatcher {
                 },
         )
 
-        val preserveReleaseVariants = queries.any { it.spokenYear != null }
-        val seenTitleKeys = linkedSetOf<String>()
-        val uniqueScored = scored.filter { (candidate, _) ->
-            val titleKey = buildString {
-                append(candidate.normalizedMediaType)
-                append(':')
-                append(candidate.normalizedSearchTitle.ifBlank { candidate.normalizedTitle })
-                if (preserveReleaseVariants) {
-                    append(':')
-                    append(candidate.releaseYear ?: "unknown")
-                }
-            }
-            seenTitleKeys.add(titleKey)
-        }
-
-        val best = uniqueScored.firstOrNull() ?: return LocalTitleMatch.NoMatch
+        // Candidate identity was deduplicated before scoring. Keep distinct catalog entries
+        // with the same normalized title so genuine ties can be surfaced as ambiguous.
+        val best = scored.firstOrNull() ?: return LocalTitleMatch.NoMatch
         // Reject weak evidence before considering ambiguity. Otherwise two equally weak
         // candidates can open a chooser even though neither reaches the acceptance threshold.
         if (best.second < 820) return LocalTitleMatch.NoMatch
-        val nearMatches = uniqueScored.takeWhile { best.second - it.second < 35 }
+        val nearMatches = scored.takeWhile { best.second - it.second < 35 }
         if (nearMatches.size > 1) {
             return LocalTitleMatch.Ambiguous(
                 nearMatches.map { (candidate, score) -> ScoredLocalTitleCandidate(candidate, score) },

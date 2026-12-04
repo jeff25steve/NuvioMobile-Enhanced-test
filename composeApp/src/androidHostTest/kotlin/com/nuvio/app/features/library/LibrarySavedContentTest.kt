@@ -148,6 +148,7 @@ class LibrarySavedContentTest {
                     LibrarySavedControls(
                         layoutMode = LibraryLayoutMode.HORIZONTAL,
                         sourceMode = LibrarySourceMode.TRAKT,
+                        searchExpanded = false,
                         sortOption = LibrarySortOption.entries.first(),
                         verticalProjection = projection(),
                         onSectionSelected = {},
@@ -277,7 +278,7 @@ class LibrarySavedContentTest {
 
     @Test
     fun savedSearchIsVisibleAndItsClearActionRemovesOnlyTheQuery() {
-        var query = "Dune"
+        val query = mutableStateOf("Dune")
         compose.setContent {
             NuvioTheme {
                 Box(Modifier.width(360.dp)) {
@@ -286,8 +287,8 @@ class LibrarySavedContentTest {
                         sourceMode = LibrarySourceMode.TRAKT,
                         sortOption = LibrarySortOption.entries.first(),
                         verticalProjection = projection(),
-                        searchQuery = query,
-                        onSearchQueryChange = { query = it },
+                        searchQuery = query.value,
+                        onSearchQueryChange = { query.value = it },
                         onSectionSelected = {},
                         onTypeSelected = {},
                         onSortSelected = {},
@@ -296,10 +297,10 @@ class LibrarySavedContentTest {
             }
         }
 
-        compose.onNodeWithText("Search saved library").assertIsDisplayed()
         compose.onNodeWithText("Dune").assertIsDisplayed()
         compose.onNodeWithContentDescription("Clear search").performClick()
-        compose.runOnIdle { assertEquals("", query) }
+        compose.runOnIdle { assertEquals("", query.value) }
+        compose.onNodeWithText("Search saved library").assertIsDisplayed()
     }
 
     private fun projection() = LibraryVerticalProjection(

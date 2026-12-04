@@ -569,7 +569,11 @@ internal fun formatCloudBytes(bytes: Long): String {
     val mib = kib * 1024.0
     val gib = mib * 1024.0
     val value = bytes.toDouble()
-    fun formatted(unit: Double): String = "${((value / unit) * 10.0).roundToLong() / 10.0}"
+    fun formatted(unit: Double): String {
+        // Keep output in ordinary decimal notation even for very large Long byte counts.
+        val tenths = ((value / unit) * 10.0).roundToLong()
+        return "${tenths / 10}.${tenths % 10}"
+    }
     return when {
         value >= gib -> "${formatted(gib)} ${localizedByteUnit("GB")}"
         value >= mib -> "${formatted(mib)} ${localizedByteUnit("MB")}"

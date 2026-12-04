@@ -95,7 +95,7 @@ class LibraryCloudToolbarTest {
             }
         }
 
-        compose.onNodeWithContentDescription("Refresh").assertIsNotEnabled()
+        compose.onNodeWithContentDescription("Refresh cloud library").assertIsNotEnabled()
     }
 
     @Test
@@ -117,6 +117,6 @@ class LibraryCloudToolbarTest {
             }
         }
 
-        compose.onNodeWithContentDescription("Refresh").assertIsEnabled()
+        compose.onNodeWithContentDescription("Refresh cloud library").assertIsEnabled()
     }
 }

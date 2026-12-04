@@ -34,7 +34,7 @@ class VoiceSearchAgslSourceTest {
     fun shaderReturnsPremultipliedTransparentPixels() {
         assertTrue(
             VOICE_SEARCH_AGSL_SHADER.contains(
-                "half3 premultipliedColor = finalColor * outputAlpha;",
+                "half3 premultipliedColor = half3(finalColor * outputAlpha);",
             ),
         )
         assertTrue(

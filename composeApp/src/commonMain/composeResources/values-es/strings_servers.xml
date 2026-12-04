@@ -48,9 +48,9 @@
     <string name="servers_playback_failed">No se ha podido iniciar la reproducción desde el servidor.</string>
     <string name="library_server_title_unsupported">Los títulos de tu servidor multimedia no se pueden añadir a esta biblioteca. Activa «Usar metadatos de complementos» en los ajustes del servidor para guardarlos aquí.</string>
     <string name="library_source_servers">Servidores</string>
-    <string name="library_servers_empty_title">No hay bibliotecas seleccionadas</string>
-    <string name="library_servers_empty_message">Elige qué bibliotecas mostrar en Ajustes, en Contenido y descubrimiento > Servidores multimedia.</string>
-    <string name="library_server_load_failed">No se ha podido cargar %1$s</string>
+    <string name="library_source_servers_empty_title">No hay bibliotecas seleccionadas</string>
+    <string name="library_source_servers_empty_message">Elige qué bibliotecas mostrar en Ajustes, en Contenido y descubrimiento > Servidores multimedia.</string>
+    <string name="library_source_server_load_failed">No se ha podido cargar %1$s</string>
     <string name="servers_audio_switch_failed">No se ha podido cambiar la pista de audio.</string>
     <string name="servers_subtitle_switch_failed">No se ha podido cambiar la pista de subtítulos.</string>
     <string name="servers_play_method_direct_play">Reproducción directa</string>

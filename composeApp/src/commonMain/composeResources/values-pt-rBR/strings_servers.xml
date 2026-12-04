@@ -47,9 +47,9 @@
     <string name="servers_playback_failed">Não foi possível iniciar a reprodução a partir do servidor.</string>
     <string name="library_server_title_unsupported">Os títulos do seu servidor de mídia não podem ser adicionados a esta biblioteca. Ative a opção Usar metadados de addons para o servidor para salvá-los aqui.</string>
     <string name="library_source_servers">Servidores</string>
-    <string name="library_servers_empty_title">Nenhuma biblioteca selecionada</string>
-    <string name="library_servers_empty_message">Escolha quais bibliotecas exibir em Configurações, em Conteúdo e Descoberta e depois em Servidores de mídia.</string>
-    <string name="library_server_load_failed">Não foi possível carregar %1$s</string>
+    <string name="library_source_servers_empty_title">Nenhuma biblioteca selecionada</string>
+    <string name="library_source_servers_empty_message">Escolha quais bibliotecas exibir em Configurações, em Conteúdo e Descoberta e depois em Servidores de mídia.</string>
+    <string name="library_source_server_load_failed">Não foi possível carregar %1$s</string>
     <string name="servers_audio_switch_failed">Não foi possível alternar a faixa de áudio.</string>
     <string name="servers_subtitle_switch_failed">Não foi possível alternar a faixa de legendas.</string>
     <string name="servers_play_method_direct_play">Reprodução direta</string>

@@ -47,9 +47,9 @@
     <string name="servers_playback_failed">Không thể bắt đầu phát lại từ máy chủ.</string>
     <string name="library_server_title_unsupported">Các nội dung từ máy chủ đa phương tiện của bạn không thể được thêm vào thư viện này. Bật “Sử dụng tiện ích siêu dữ liệu” cho máy chủ để lưu chúng vào đây.</string>
     <string name="library_source_servers">Máy chủ</string>
-    <string name="library_servers_empty_title">Không có thư viện nào được chọn</string>
-    <string name="library_servers_empty_message">Chọn thư viện nào sẽ hiển thị trong Cài đặt, tại mục Nội dung &amp; Khám phá, rồi đến Máy chủ đa phương tiện.</string>
-    <string name="library_server_load_failed">Không thể tải %1$s</string>
+    <string name="library_source_servers_empty_title">Không có thư viện nào được chọn</string>
+    <string name="library_source_servers_empty_message">Chọn thư viện nào sẽ hiển thị trong Cài đặt, tại mục Nội dung &amp; Khám phá, rồi đến Máy chủ đa phương tiện.</string>
+    <string name="library_source_server_load_failed">Không thể tải %1$s</string>
     <string name="servers_audio_switch_failed">Không thể chuyển bản âm thanh.</string>
     <string name="servers_subtitle_switch_failed">Không thể chuyển bản phụ đề.</string>
     <string name="servers_play_method_direct_play">Phát trực tiếp</string>

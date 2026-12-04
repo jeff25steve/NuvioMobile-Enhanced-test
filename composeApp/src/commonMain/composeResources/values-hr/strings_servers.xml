@@ -47,9 +47,9 @@
     <string name="servers_playback_failed">Pokretanje reprodukcije s poslužitelja nije uspjelo.</string>
     <string name="library_server_title_unsupported">Naslovi s vašeg medijskog poslužitelja ne mogu se dodati u ovu medijateku. Uključite Koristi metapodatke dodataka za poslužitelj da biste ih ovdje spremili.</string>
     <string name="library_source_servers">Poslužitelji</string>
-    <string name="library_servers_empty_title">Nema odabranih biblioteka</string>
-    <string name="library_servers_empty_message">Odaberite biblioteke za prikaz u Postavkama, pod Sadržaj i otkrivanje, pa Medijski poslužitelji.</string>
-    <string name="library_server_load_failed">Učitavanje %1$s nije uspjelo</string>
+    <string name="library_source_servers_empty_title">Nema odabranih biblioteka</string>
+    <string name="library_source_servers_empty_message">Odaberite biblioteke za prikaz u Postavkama, pod Sadržaj i otkrivanje, pa Medijski poslužitelji.</string>
+    <string name="library_source_server_load_failed">Učitavanje %1$s nije uspjelo</string>
     <string name="servers_audio_switch_failed">Prebacivanje zvučnog zapisa nije uspjelo.</string>
     <string name="servers_subtitle_switch_failed">Prebacivanje titla nije uspjelo.</string>
     <string name="servers_play_method_direct_play">Izravna reprodukcija</string>

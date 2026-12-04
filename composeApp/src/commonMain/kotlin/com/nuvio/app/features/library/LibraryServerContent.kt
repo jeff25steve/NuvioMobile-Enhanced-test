@@ -26,9 +26,9 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_retry
-import nuvio.composeapp.generated.resources.library_server_load_failed
-import nuvio.composeapp.generated.resources.library_servers_empty_message
-import nuvio.composeapp.generated.resources.library_servers_empty_title
+import nuvio.composeapp.generated.resources.library_source_server_load_failed
+import nuvio.composeapp.generated.resources.library_source_servers_empty_message
+import nuvio.composeapp.generated.resources.library_source_servers_empty_title
 import org.jetbrains.compose.resources.stringResource
 
 internal data class LibraryServerShelf(
@@ -111,8 +111,8 @@ internal fun LazyListScope.serverLibraryContent(
         shelves.isEmpty() -> item {
             HomeEmptyStateCard(
                 modifier = Modifier.padding(horizontal = 16.dp),
-                title = stringResource(Res.string.library_servers_empty_title),
-                message = stringResource(Res.string.library_servers_empty_message),
+                title = stringResource(Res.string.library_source_servers_empty_title),
+                message = stringResource(Res.string.library_source_servers_empty_message),
             )
         }
 
@@ -151,7 +151,7 @@ internal fun LazyListScope.serverLibraryContent(
                 shelf.failure != null -> item(key = shelfKey) {
                     HomeEmptyStateCard(
                         modifier = Modifier.padding(horizontal = 16.dp),
-                        title = stringResource(Res.string.library_server_load_failed, shelf.ref.title),
+                        title = stringResource(Res.string.library_source_server_load_failed, shelf.ref.title),
                         message = stringResource(shelf.failure.message()),
                         actionLabel = stringResource(Res.string.action_retry),
                         onActionClick = { onRetry(shelf.ref) },

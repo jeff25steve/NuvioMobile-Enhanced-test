@@ -47,9 +47,9 @@
     <string name="servers_playback_failed">Nie udało się rozpocząć odtwarzania z serwera.</string>
     <string name="library_server_title_unsupported">Tytułów z serwera multimediów nie można dodać do tej biblioteki. Włącz dla serwera opcję Używaj metadanych dodatków, aby je tu zapisać.</string>
     <string name="library_source_servers">Serwery</string>
-    <string name="library_servers_empty_title">Nie wybrano bibliotek</string>
-    <string name="library_servers_empty_message">Wybierz biblioteki do wyświetlania w Ustawieniach, w sekcji Treści i odkrywanie, a następnie Serwery multimediów.</string>
-    <string name="library_server_load_failed">Nie udało się wczytać: %1$s</string>
+    <string name="library_source_servers_empty_title">Nie wybrano bibliotek</string>
+    <string name="library_source_servers_empty_message">Wybierz biblioteki do wyświetlania w Ustawieniach, w sekcji Treści i odkrywanie, a następnie Serwery multimediów.</string>
+    <string name="library_source_server_load_failed">Nie udało się wczytać: %1$s</string>
     <string name="servers_audio_switch_failed">Nie udało się przełączyć ścieżki audio.</string>
     <string name="servers_subtitle_switch_failed">Nie udało się przełączyć napisów.</string>
     <string name="servers_play_method_direct_play">Odtwarzanie bezpośrednie</string>

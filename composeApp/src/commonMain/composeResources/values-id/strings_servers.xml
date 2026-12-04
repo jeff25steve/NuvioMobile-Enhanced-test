@@ -48,9 +48,9 @@
     <string name="servers_playback_failed">Tidak dapat memulai pemutaran dari server.</string>
     <string name="library_server_title_unsupported">Judul dari server media Anda tidak dapat ditambahkan ke pustaka ini. Aktifkan Gunakan metadata addon untuk server agar dapat menyimpannya di sini.</string>
     <string name="library_source_servers">Server</string>
-    <string name="library_servers_empty_title">Belum ada pustaka yang dipilih</string>
-    <string name="library_servers_empty_message">Pilih pustaka yang ditampilkan di Pengaturan, pada Konten dan Penemuan, lalu Server media.</string>
-    <string name="library_server_load_failed">Tidak dapat memuat %1$s</string>
+    <string name="library_source_servers_empty_title">Belum ada pustaka yang dipilih</string>
+    <string name="library_source_servers_empty_message">Pilih pustaka yang ditampilkan di Pengaturan, pada Konten dan Penemuan, lalu Server media.</string>
+    <string name="library_source_server_load_failed">Tidak dapat memuat %1$s</string>
     <string name="servers_audio_switch_failed">Tidak dapat mengganti trek audio.</string>
     <string name="servers_subtitle_switch_failed">Tidak dapat mengganti trek subtitle.</string>
     <string name="servers_play_method_direct_play">Direct play</string>
