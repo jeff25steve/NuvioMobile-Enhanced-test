@@ -165,7 +165,7 @@ The build remains pinned to the custom Media3 1.11.1 source commit. Two common-l
 - `0014-art-large-object-buffer-segment.patch` changes `C.DEFAULT_BUFFER_SEGMENT_SIZE` from 65,536 to 65,520 bytes. The 16-byte allowance accounts for ART's byte-array header/alignment so the full allocation fits a 64 KiB span, which is an exact multiple of 4 KiB and 16 KiB pages. The accompanying `BufferSegmentSizeTest.java` checks both page-size divisibility conditions.
 - `0015-truehd-mlpa-codec-string.patch` maps codec strings beginning with `mlpa` to `MimeTypes.AUDIO_TRUEHD`. This is important for MP4/HLS chunkless track preparation, where the TrueHD MIME type must be identified before samples are parsed. The accompanying `TrueHdCodecMimeTypeTest.java` covers the mapping.
 
-The expanded patch applier is versioned as v16 and now verifies both common-layer changes and their fixtures. The 18-patch inventory is recorded in the manifest. The two new patches/tests are authored but have not yet passed a real `git apply --check`, common-module compile or host-test run.
+The expanded patch applier is versioned as v16 and now verifies both common-layer changes and their fixtures. The 19-patch inventory is recorded in the manifest. The two new patches/tests are authored but have not yet passed a real `git apply --check`, common-module compile or host-test run.
 
 - `0016-id3-sniff-peek-buffer-hardening.patch` ports AndroidX commit `545659dc42c8f58e0885a3bb96010b4315ebce38` for issue [#3502](https://github.com/androidx/media/issues/3502). The exact eight affected source/test files in the custom 1.11.1 commit were verified byte-for-byte identical to the official 1.11.1 tag before the upstream diff was captured. The change makes `DefaultExtractorInput` grow peek storage in bounded increments, validates ID3 version/synchsafe size fields in `Id3Peeker`, skips allocating frame data for `NO_FRAMES_PREDICATE`, and routes ADTS/AC3/AC4 header skipping through that validated helper. The upstream tests for `DefaultExtractorInput`, `DefaultExtractorsFactory` and `Id3Peeker` are carried in the patch. A documented AndroidX reproduction starts from a 176-byte corrupt ID3-like file and requests around 222 MB of peek-buffer memory. Patch is authored but not yet applied or executed.
 
@@ -178,12 +178,16 @@ The AV1 preparation script also fixes an interrupted-build recovery gap. Media3'
 
 Patch `0018-fmp4-empty-trun-guard.patch` ports AndroidX commit `38c92ff6e746669712ef06bbfdb7c5421f2004d0` for issue [#3471](https://github.com/androidx/media/issues/3471). The report reproduces on published Media3 1.11.1 artifacts. A `trun` with zero samples is legal ISO BMFF; the 1.11.1 parser counted only non-empty runs when allocating run tables but parsed every run in the second pass, causing an `ArrayIndexOutOfBoundsException`. The fix shares one sample-count helper between both passes and skips zero-sample runs during parsing. Upstream tests cover empty fragments ahead of later valid samples and an empty run before a non-empty run in the same fragment, validating unchanged output/data offsets. The two touched files at the exact custom source pin were verified byte-for-byte identical to official 1.11.1. The source patch is authored but has not been applied or run.
 
+## Live ADTS mid-frame synchronization
+
+Patch `0019-adts-midframe-synchronization.patch` ports AndroidX commit `dc2632fbb764af22609efad2cf7c3a7f4816e17e` for issue [#3464](https://github.com/androidx/media/issues/3464), reproduced on Media3 1.11.1. A live progressive HE-AAC stream can start mid-frame, where the payload contains a false ADTS sync word. The old extractor could lock the incorrect sample-rate/channel configuration and fail to recover on subsequent reconnects. The upstream fix finds four or more consistent ADTS headers, then skips partial data before the first valid frame on initial read and after seek. The new port is deliberately built against the exact post-#16 ID3-hardened source state: it keeps the shared `Id3Peeker` field, bounded/no-frame decode call, and validation, while adding the upstream synchronization. The new test suite covers false headers before real frames, reconnect/seek, inconsistent header chains and leading ID3. It relies on the existing `sample.adts` test asset and adds no binary fixture. The patch is authored but has not been applied or run.
+
 ## Reproducible build pipeline status
 
 The authored `tools/media3/build-aar-family.sh`:
 - verifies the exact Media3 source commit and isolated Gradle/AGP/Kotlin/SDK/NDK/CMake/Meson/Ninja/NASM/Python versions;
 - inventories the seven current AARs and preserves their baseline ABI sets;
-- applies the 18 reviewed source/build patches and pins dav1d, cpu_features and mpeghdec by commit;
+- applies the 19 reviewed source/build patches and pins dav1d, cpu_features and mpeghdec by commit;
 - builds the FFmpeg native libraries from the explicit 6.0.2 candidate pin and runs the focused Media3 host-test tasks plus the downmix-math host test;
 - builds all seven AARs from one source checkout and verifies custom APIs, decoder ABIs, license assets and 16 KiB ELF alignment;
 - writes checksums and a build-result manifest into a temporary staging directory, then promotes that directory atomically only after every check passes. It never writes to `composeApp/libs`.
@@ -193,7 +197,7 @@ This pipeline and the provenance negative-fixture tests are authored but have no
 ## Remaining reproducibility work
 
 Source locations and native pins are identified for all seven modules. Remaining work:
-1. Execute the provenance/negative-fixture tests and validate the 18-patch inventory.
+1. Execute the provenance/negative-fixture tests and validate the 19-patch inventory.
 2. Apply the patches to a clean checkout of the exact custom Media3 source commit; run `git apply --check` and `git diff --check`.
 3. Run focused common/extractor/decoder host tests, the downmix math test, and the full native/Gradle AAR build in an authorized environment.
 4. Inspect the seven built AARs, verify license assets, ABI preservation, custom API signatures and 16 KiB ELF alignment, then review the generated build-result manifest.
