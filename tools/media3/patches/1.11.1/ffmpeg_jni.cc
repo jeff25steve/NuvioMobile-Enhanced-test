@@ -26,6 +26,7 @@
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
+#include "downmix_math.h"
 
 extern "C" {
 #ifdef __cplusplus
@@ -775,10 +776,5 @@ double getAdjustedCenterMixLevel(AVFrame* frame, jint userCenterMixLevelDb,
     return centerMixLevel;
   }
 
-  // AVDownmixInfo stores linear scale factors. Apply the user override in dB,
-  // then convert back to the linear coefficient expected by libswresample.
-  double currentDb = 20.0 * log10(centerMixLevel);
-  double offsetDb = fmax(-32.0, fmin(32.0, (double)userCenterMixLevelDb));
-  double adjustedMixLevel = pow(10.0, (currentDb + offsetDb) / 20.0);
-  return fmax(0.0, fmin(32.0, adjustedMixLevel));
+  return nuvio_media3::applyCenterMixDbOffset(centerMixLevel, userCenterMixLevelDb);
 }
