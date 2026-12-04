@@ -5,6 +5,7 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 VALIDATOR="$REPO_DIR/scripts/media3/validate-aar-provenance.py"
 MANIFEST="$REPO_DIR/tools/media3/manifest/1.11.1.json"
+FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-6.0.sh"
 TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT HUP INT TERM
 
@@ -16,6 +17,27 @@ fail() {
 command -v python3 >/dev/null 2>&1 || fail "python3 is required."
 [ -f "$VALIDATOR" ] || fail "Provenance validator is missing."
 [ -s "$MANIFEST" ] || fail "Media3 1.11.1 manifest is missing."
+[ -s "$FFMPEG_BUILDER" ] || fail "Pinned FFmpeg native build script is missing."
+
+# The native build script must be valid POSIX shell and must expand its
+# parameter/environment variables rather than treating them as escaped text.
+sh -n "$FFMPEG_BUILDER" || fail "FFmpeg native build script has invalid shell syntax."
+python3 - "$FFMPEG_BUILDER" <<'PY'
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+if r"\${" in source:
+    raise SystemExit("FAIL: FFmpeg build script contains escaped shell parameter expansions.")
+for required in (
+    'MEDIA3_ROOT="${1:-',
+    'NDK_PATH="${ANDROID_NDK_HOME:-',
+    'HOST_PLATFORM="${ANDROID_NDK_HOST:-',
+):
+    if required not in source:
+        raise SystemExit(f"FAIL: FFmpeg build script is missing an active expansion: {required}")
+print("PASS: FFmpeg native build script has active POSIX shell parameter expansions.")
+PY
 
 python3 "$VALIDATOR" "$MANIFEST" >/dev/null
 
@@ -59,7 +81,7 @@ expect_rejected(
 )
 expect_rejected(
     "missing-ffmpeg-contract",
-    lambda value: value["ffmpeg"]["required_apis"].pop(),
+    lambda value: value["ffmpeg"]["required_apis"].remove("isAudioPathActive()"),
 )
 expect_rejected(
     "missing-nuvio-patch",
@@ -69,7 +91,15 @@ expect_rejected(
     "malformed-output-hash",
     lambda value: value["artifacts"][0].update(target_sha256="not-a-sha256"),
 )
-print("PASS: provenance validator rejects ambiguous refs, unpinned native sources, incomplete AAR sets, missing FFmpeg APIs/patches and malformed artifact hashes.")
+expect_rejected(
+    "ffmpeg-native-source-mismatch",
+    lambda value: value["ffmpeg"]["native_build"].update(source_commit="0" * 40),
+)
+expect_rejected(
+    "ffmpeg-native-abi-mismatch",
+    lambda value: value["ffmpeg"]["native_build"].update(abis=["arm64-v8a"]),
+)
+print("PASS: provenance validator rejects ambiguous refs, unpinned native sources, incomplete AAR sets, missing FFmpeg APIs/patches, malformed hashes and inconsistent native build inputs.")
 PY
 
-printf 'PASS: Media3 1.11.1 custom-AAR provenance manifest and negative fixtures.\n'
+printf 'PASS: Media3 1.11.1 custom-AAR provenance and FFmpeg build-script contracts.\n'
