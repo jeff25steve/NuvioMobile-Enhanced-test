@@ -93,6 +93,17 @@ if "composeApp/libs" in builder:
     raise SystemExit("FAIL: AAR builder must not replace the app's committed AARs.")
 if "INVENTORY_SCRIPT" not in builder or "BASELINE_INVENTORY" not in builder:
     raise SystemExit("FAIL: AAR builder must compare generated ABIs with the committed AAR baseline.")
+# FFmpeg's requested decoder list is not proof that the linked static archives
+# actually contain the decoder implementations for every ABI.
+for marker in (
+    'LLVM_NM="$NDK_PATH/toolchains/llvm/prebuilt/$HOST_PLATFORM/bin/llvm-nm"',
+    '"$LLVM_NM" --defined-only "$OUTPUT"',
+    'ff_${decoder}_decoder',
+    'FFmpeg decoder symbol is missing for',
+):
+    if marker not in ffmpeg_builder:
+        raise SystemExit(f"FAIL: FFmpeg per-ABI decoder symbol audit is missing: {marker}")
+
 if "llvm-readelf" not in builder or '"$LLVM_READELF" -h -lW "$native_file"' not in builder:
     raise SystemExit("FAIL: AAR builder must inspect the ELF machine type of every packaged native library.")
 for marker in (
