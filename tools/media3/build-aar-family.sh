@@ -43,12 +43,12 @@ version_equals() {
 [ -n "$SOURCE_ROOT" ] || fail "Usage: $0 PATH_TO_CLEAN_PINNED_MEDIA3_CHECKOUT"
 [ -d "$SOURCE_ROOT/.git" ] || fail "Media3 source root is not a Git checkout: $SOURCE_ROOT"
 SOURCE_ROOT="$(CDPATH= cd -- "$SOURCE_ROOT" && pwd)"
-[ ! -e "$OUTPUT_ROOT" ] || fail "Staging output already exists; preserve/review it or choose a new MEDIA3_AAR_OUTPUT_DIR: $OUTPUT_ROOT"
+[ ! -e "$OUTPUT_ROOT" ] && [ ! -L "$OUTPUT_ROOT" ] || fail "Staging output already exists; preserve/review it or choose a new MEDIA3_AAR_OUTPUT_DIR: $OUTPUT_ROOT"
 mkdir -p "$(dirname -- "$OUTPUT_ROOT")"
 STAGING_ROOT="$(mktemp -d "$(dirname -- "$OUTPUT_ROOT")/.media3-aar-family.XXXXXX")"
 python3 "$REPO_ROOT/scripts/media3/validate-aar-provenance.py" "$REPO_ROOT/tools/media3/manifest/1.11.1.json" >/dev/null
 sh "$INVENTORY_SCRIPT" "$REPO_ROOT" >/dev/null
-[ -s "$BASELINE_INVENTORY" ] || fail "Committed AAR ABI inventory was not generated."
+[ -s "$BASELINE_INVENTORY" ] || fail "Baseline AAR ABI inventory could not be generated."
 
 for command_name in git java javac cmake meson ninja nasm python3 bash unzip zipinfo jar javap sha256sum awk sed grep find sort; do
     require_command "$command_name"
@@ -286,6 +286,9 @@ PY
                 grep -Fxq "$license_asset" "$TEMP_DIR/archive-entries.txt" \
                     || fail "FFmpeg AAR is missing required license asset: $license_asset"
             done
+            for method in setAudioOutputChannels setDownmixNormalizationEnabled setCenterMixLevelDb isCenterMixActive isAudioPathActive; do
+                verify_api "$destination" "androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer" "$method"
+            done
             ;;
         lib-exoplayer-release.aar)
             verify_api "$destination" "androidx.media3.exoplayer.DefaultRenderersFactory" "setMapDV7ToHevc"
@@ -293,11 +296,6 @@ PY
         lib-ui-release.aar)
             verify_api "$destination" "androidx.media3.ui.PlayerView" "hideControllerImmediately"
             verify_api "$destination" "androidx.media3.ui.PlayerView" "showProgress"
-            ;;
-        lib-decoder-ffmpeg-release.aar)
-            for method in setAudioOutputChannels setDownmixNormalizationEnabled setCenterMixLevelDb isCenterMixActive isAudioPathActive; do
-                verify_api "$destination" "androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer" "$method"
-            done
             ;;
     esac
 
