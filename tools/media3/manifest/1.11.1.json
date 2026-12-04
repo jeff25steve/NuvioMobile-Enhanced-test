@@ -331,7 +331,8 @@
     "0014-art-large-object-buffer-segment.patch",
     "0015-truehd-mlpa-codec-string.patch",
     "0016-id3-sniff-peek-buffer-hardening.patch",
-    "0017-mp4-aac-gapless-padding.patch"
+    "0017-mp4-aac-gapless-padding.patch",
+    "0018-fmp4-empty-trun-guard.patch"
   ],
   "source_backports": {
     "source_line": "Post-1.11.1 AndroidX Media3 fixes selectively adapted to the pinned custom Media3 1.11.1 source tree",
@@ -374,8 +375,19 @@
         ],
         "rationale": "Avoid audible excess AAC tail samples at track/playlist joins for MP4s authored by FFmpeg and other muxers that shorten the last stts duration while AAC decoders still emit a full frame.",
         "source_compatibility": "BoxParser.java in the exact custom moneytoo/media 1.11.1 commit was verified byte-for-byte identical to the official AndroidX 1.11.1 tag before applying the upstream BoxParser change. The new synthetic test class is authored against 1.11.1 APIs; no upstream post-1.11.1 test fixtures are required."
+      },
+      {
+        "patch": "0018-fmp4-empty-trun-guard.patch",
+        "upstream_commit": "38c92ff6e746669712ef06bbfdb7c5421f2004d0",
+        "upstream_issue": "https://github.com/androidx/media/issues/3471",
+        "upstream_change": "Read the trun sample_count consistently in both passes of FragmentedMp4Extractor.parseTruns; skip zero-sample trun boxes when initializing and parsing run tables, preserving non-empty run indices and data offsets.",
+        "regression_tests": [
+          "FragmentedMp4ExtractorNonParameterizedTest.java"
+        ],
+        "rationale": "An ISO BMFF fragmented MP4 may legally contain a track run with sample_count=0. Media3 1.11.1 counts only non-empty trun boxes when sizing TrackFragment run tables but still parses empty boxes, causing ArrayIndexOutOfBoundsException before later valid fragments can play.",
+        "source_compatibility": "Both FragmentedMp4Extractor.java and FragmentedMp4ExtractorNonParameterizedTest.java in the exact custom moneytoo/media 1.11.1 commit were verified byte-for-byte identical to the official AndroidX 1.11.1 tag before applying the upstream fix."
       }
     ],
-    "policy": "All four changes are source-only backports onto the pinned custom Media3 1.11.1 checkout. No 1.12.0 beta/RC Maven dependency, source checkout, artifact, API surface or version metadata is introduced. Each backport is pinned to its upstream commit/issue in this manifest."
+    "policy": "All five changes are source-only backports onto the pinned custom Media3 1.11.1 checkout. No 1.12.0 beta/RC Maven dependency, source checkout, artifact, API surface or version metadata is introduced. Each backport is pinned to its upstream commit/issue in this manifest."
   }
 }
