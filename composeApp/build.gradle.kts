@@ -514,8 +514,8 @@ kotlin {
         val androidHostTest = getByName("androidHostTest") {
             dependencies {
                 implementation("org.robolectric:robolectric:4.16")
-                implementation("androidx.compose.ui:ui-test-junit4:${libs.versions.composeMultiplatform.get()}")
-                implementation("androidx.compose.ui:ui-test-manifest:${libs.versions.composeMultiplatform.get()}")
+                implementation("androidx.compose.ui:ui-test-junit4:${libs.versions.composeLibraries.get()}")
+                implementation("androidx.compose.ui:ui-test-manifest:${libs.versions.composeLibraries.get()}")
                 implementation("androidx.work:work-testing:${libs.versions.androidx.work.get()}")
                 implementation("com.squareup.okhttp3:mockwebserver:5.3.2")
                 implementation(libs.androidx.media3.decoder)
