@@ -189,13 +189,15 @@ verify_patched_tree() {
 
     grep -Fq 'TS_BDAV_PACKET_SIZE = 192' "$TS_EXTRACTOR_SOURCE" \
         || fail "BDAV 192-byte packet size is missing."
-    grep -Fq 'requiredBytes = packetStrideDetected ? packetSize : TS_BDAV_PACKET_SIZE * SNIFF_TS_PACKET_COUNT' "$TS_EXTRACTOR_SOURCE" \
+    grep -Fq 'int requiredBytes =' "$TS_EXTRACTOR_SOURCE" \
+        || fail "No-sniff partial-read buffering is missing."
+    grep -Fq 'packetStrideDetected ? packetSize : TS_BDAV_PACKET_SIZE * SNIFF_TS_PACKET_COUNT' "$TS_EXTRACTOR_SOURCE" \
         || fail "No-sniff partial-read buffering does not collect packet-stride evidence."
     grep -Fq 'int packetSize' "$TS_DURATION_SOURCE" \
         || fail "PCR duration scanning is not packet-stride aware."
     grep -Fq 'int packetSize' "$TS_BINARY_SEARCH_SOURCE" \
         || fail "PCR binary seeking is not packet-stride aware."
-    grep -Fq 'findSyncBytePosition(' "$TS_UTIL_SOURCE" \
+    grep -Fq 'int packetSize)' "$TS_UTIL_SOURCE" \
         || fail "Packet-stride sync scanning is missing."
     grep -Fq 'EXTENSION_M2TS' "$FILE_TYPES_SOURCE" \
         || fail "M2TS URI type inference is missing."
