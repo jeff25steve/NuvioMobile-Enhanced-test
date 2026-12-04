@@ -64,6 +64,13 @@ version_equals "$NDK_VERSION" "$EXPECTED_NDK_VERSION" "Android NDK version"
 export ANDROID_NDK_HOME="$NDK_PATH"
 export ANDROID_NDK_ROOT="$NDK_PATH"
 
+ANDROID_SDK_PATH="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+[ -n "$ANDROID_SDK_PATH" ] || fail "Set ANDROID_SDK_ROOT or ANDROID_HOME to the Android SDK."
+[ -d "$ANDROID_SDK_PATH/platforms/android-36" ] \
+    || fail "Android SDK platform android-36 is required by the pinned Media3 source."
+export ANDROID_SDK_ROOT="$ANDROID_SDK_PATH"
+export ANDROID_HOME="$ANDROID_SDK_PATH"
+
 HOST_PLATFORM="${ANDROID_NDK_HOST:-}"
 if [ -z "$HOST_PLATFORM" ]; then
     case "$(uname -s):$(uname -m)" in
@@ -133,6 +140,21 @@ sh "$REPO_ROOT/tools/media3/build-ffmpeg-6.0.sh" "$SOURCE_ROOT"
 [ -f "$SOURCE_ROOT/libraries/decoder_mpegh/src/main/jni/libmpegh/CMakeLists.txt" ] \
     || fail "Pinned Fraunhofer MPEG-H source is missing its CMake project."
 
+sh "$REPO_ROOT/tools/media3/tests/test-downmix-math.sh"
+
+set -- \
+    :lib-common:test \
+    :lib-extractor:test \
+    :lib-exoplayer:test \
+    :lib-ui:test \
+    :lib-decoder-av1:test \
+    :lib-decoder-ffmpeg:test \
+    :lib-decoder-mpegh:test
+(
+    cd "$SOURCE_ROOT"
+    ./gradlew --no-daemon --stacktrace --max-workers=2 "$@"
+)
+
 set -- \
     :lib-common:bundleReleaseAar \
     :lib-extractor:bundleReleaseAar \
@@ -186,6 +208,11 @@ verify_aar() {
 
     abis="$(awk -F/ '$1 == "jni" && NF >= 3 && $3 ~ /\\.so$/ { print $2 }' "$TEMP_DIR/archive-entries.txt" | sort -u)"
     abi_count="$(printf '%s\n' "$abis" | awk 'NF { count++ } END { print count + 0 }')"
+    if [ -n "$abis" ]; then
+        abis_csv="$(printf '%s\n' "$abis" | awk 'NF { printf "%s%s", sep, $0; sep="," } END { print "" }')"
+    else
+        abis_csv="none"
+    fi
     case "$module" in
         decoder_av1|decoder_ffmpeg|decoder_mpegh)
             [ "$abi_count" -eq 4 ] || fail "$artifact must contain four native ABIs; found: $abis"
@@ -243,7 +270,7 @@ PY
 
     sha256="$(sha256sum "$destination" | awk '{ print $1 }')"
     git_blob_sha="$(git -C "$REPO_ROOT" hash-object "$destination")"
-    printf '%s\t%s\t%s\t%s\n' "$artifact" "$sha256" "$git_blob_sha" "${abis:-none}" \
+    printf '%s\t%s\t%s\t%s\n' "$artifact" "$sha256" "$git_blob_sha" "$abis_csv" \
         >> "$ARTIFACT_REPORT"
 }
 
@@ -260,7 +287,45 @@ decoder_ffmpeg|lib-decoder-ffmpeg-release.aar
 decoder_mpegh|lib-decoder-mpegh-release.aar
 EOF_ARTIFACTS
 
-cp "$REPO_ROOT/tools/media3/manifest/1.11.1.json" "$OUTPUT_ROOT/1.11.1.json"
+cp "$REPO_ROOT/tools/media3/manifest/1.11.1.json" "$OUTPUT_ROOT/build-spec.json"
+python3 - "$OUTPUT_ROOT/build-spec.json" "$ARTIFACT_REPORT" "$OUTPUT_ROOT/build-result.json" <<'PY'
+import csv
+import json
+import pathlib
+import sys
+
+spec_path = pathlib.Path(sys.argv[1])
+report_path = pathlib.Path(sys.argv[2])
+result_path = pathlib.Path(sys.argv[3])
+spec = json.loads(spec_path.read_text(encoding="utf-8"))
+with report_path.open(encoding="utf-8", newline="") as stream:
+    artifacts = list(csv.DictReader(stream, delimiter="\\t"))
+if len(artifacts) != 7:
+    raise SystemExit(f"FAIL: expected seven staged AARs in build report; found {len(artifacts)}")
+by_name = {row["artifact"]: row for row in artifacts}
+for artifact in spec["artifacts"]:
+    row = by_name.get(artifact["file"])
+    if row is None:
+        raise SystemExit(f"FAIL: missing staged AAR report for {artifact['file']}")
+    artifact["target_sha256"] = row["sha256"]
+    artifact["target_git_blob_sha1"] = row["git_blob_sha1"]
+    artifact["native_abis"] = [] if row["native_abis"] == "none" else row["native_abis"].split(",")
+spec["ffmpeg"]["native_build"]["status"] = "built"
+spec["build_result"] = {
+    "status": "built",
+    "source_commit": spec["source"]["commit"],
+    "artifact_report": "manifest.tsv",
+    "checks": [
+        "seven release AAR outputs",
+        "custom public API inspection with javap",
+        "four-ABI decoder artifact coverage",
+        "16 KiB ELF LOAD segment alignment",
+        "Media3 host unit tests",
+        "FFmpeg downmix native math tests"
+    ]
+}
+result_path.write_text(json.dumps(spec, indent=2) + "\\n", encoding="utf-8")
+PY
 (
     cd "$OUTPUT_ROOT"
     sha256sum ./*.aar > SHA256SUMS
