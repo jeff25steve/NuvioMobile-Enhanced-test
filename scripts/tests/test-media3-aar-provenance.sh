@@ -20,7 +20,14 @@ command -v python3 >/dev/null 2>&1 || fail "python3 is required."
 [ -s "$MANIFEST" ] || fail "Media3 1.11.1 manifest is missing."
 [ -s "$FFMPEG_BUILDER" ] || fail "Pinned FFmpeg native build script is missing."
 [ -s "$AAR_BUILDER" ] || fail "Pinned seven-AAR build orchestrator is missing."
+[ -s "$PATCH_APPLIER" ] || fail "Pinned Media3 patch applier is missing."
+[ -s "$AV1_ALIGNMENT_PATCH" ] || fail "AV1 16 KiB ELF alignment patch is missing."
 sh -n "$AAR_BUILDER" || fail "Seven-AAR build orchestrator has invalid shell syntax."
+sh -n "$PATCH_APPLIER" || fail "Media3 source patch applier has invalid shell syntax."
+grep -Fq 'target_link_options(dav1dJNI PRIVATE "-Wl,-z,max-page-size=16384")' "$AV1_ALIGNMENT_PATCH" \
+    || fail "AV1 16 KiB ELF alignment patch does not add the required linker flag."
+grep -Fq 'target_link_options(dav1dJNI PRIVATE "-Wl,-z,max-page-size=16384")' "$PATCH_APPLIER" \
+    || fail "Media3 patch applier does not verify AV1 16 KiB ELF alignment."
 
 # The native build script must be valid POSIX shell and must expand its
 # parameter/environment variables rather than treating them as escaped text.
