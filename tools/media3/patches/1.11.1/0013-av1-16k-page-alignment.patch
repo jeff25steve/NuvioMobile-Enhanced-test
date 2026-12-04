@@ -1,5 +1,4 @@
 diff --git a/libraries/decoder_av1/src/main/jni/CMakeLists.txt b/libraries/decoder_av1/src/main/jni/CMakeLists.txt
-index 0000000..0000000 100644
 --- a/libraries/decoder_av1/src/main/jni/CMakeLists.txt
 +++ b/libraries/decoder_av1/src/main/jni/CMakeLists.txt
 @@ -68,3 +68,6 @@ target_link_libraries(dav1dJNI
