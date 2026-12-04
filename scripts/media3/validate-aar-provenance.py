@@ -52,7 +52,6 @@ EXPECTED_SOURCE_PATCH_FILES = {
     "0018-fmp4-empty-trun-guard.patch",
     "0019-adts-midframe-synchronization.patch",
     "0020-matroska-legacy-muxingapp-id.patch",
-    "0021-hls-nonpositive-frame-rate.patch",
 }
 
 
@@ -233,8 +232,8 @@ def validate(path: Path) -> None:
             "all packaged JNI libraries must use at least 16 KiB ELF LOAD alignment")
 
     source_patch_files = manifest.get("source_patch_files")
-    require(isinstance(source_patch_files, list) and len(source_patch_files) == 21,
-            "all twenty-one reviewed Media3 source/build patches must be listed")
+    require(isinstance(source_patch_files, list) and len(source_patch_files) == 20,
+            "all twenty reviewed Media3 source/build patches must be listed")
     require(set(source_patch_files) == EXPECTED_SOURCE_PATCH_FILES,
             "Media3 source patch list is incomplete or contains an unreviewed patch")
 
@@ -253,13 +252,20 @@ def validate(path: Path) -> None:
         "0018-fmp4-empty-trun-guard.patch",
         "0019-adts-midframe-synchronization.patch",
         "0020-matroska-legacy-muxingapp-id.patch",
-        "0021-hls-nonpositive-frame-rate.patch",
     }
-    require(isinstance(backport_items, list) and len(backport_items) == 8,
-            "all eight targeted 1.11.1 source backports must be documented")
+    require(isinstance(backport_items, list) and len(backport_items) == 7,
+            "all seven included 1.11.1 source backports must be documented")
     backport_names = {item.get("patch") for item in backport_items if isinstance(item, dict)}
     require(backport_names == expected_backports,
             "source backport manifest is incomplete or contains an unreviewed patch")
+    deferred_candidates = source_backports.get("deferred_candidates")
+    require(isinstance(deferred_candidates, list), "deferred source candidates must be explicitly listed")
+    hls_candidates = [item for item in deferred_candidates
+                      if isinstance(item, dict) and item.get("issue") == "https://github.com/androidx/media/issues/3540"]
+    require(len(hls_candidates) == 1
+            and hls_candidates[0].get("status") == "deferred_not_applied"
+            and "media3-exoplayer-hls" in hls_candidates[0].get("reason", ""),
+            "HLS FRAME-RATE fix must remain explicitly deferred until the app's HLS dependency is integrated")
 
     artifacts = manifest.get("artifacts")
     require(isinstance(artifacts, list) and len(artifacts) == 7,
