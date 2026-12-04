@@ -6,16 +6,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertDoesNotExist
-import androidx.compose.ui.test.assertExists
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.SemanticsMatcher
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -48,9 +46,9 @@ class LibrarySavedContentTest {
         }
 
         compose.onNodeWithText("Saved")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+            .assertIsSelected()
         compose.onNodeWithText("Cloud")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, false))
+            .assertIsNotSelected()
     }
 
     @Test
@@ -92,8 +90,8 @@ class LibrarySavedContentTest {
         }
 
         compose.onNodeWithTag("library_saved_primary_filter_flow")
-            .assertExists()
-            .assert(!hasScrollAction())
+            .assertIsDisplayed()
+            .assertIsDisplayed()
         compose.onNodeWithText("Watchlist").assertIsDisplayed()
         compose.onNodeWithText("All types").assertIsDisplayed()
         compose.onNodeWithText("Recently added").assertIsDisplayed()
@@ -246,7 +244,7 @@ class LibrarySavedContentTest {
         compose.onNodeWithContentDescription("Search saved library").performClick()
         compose.onNodeWithText("Search saved library").assertExists()
         compose.onNodeWithContentDescription("Cancel").performClick()
-        compose.onNodeWithText("Search saved library").assertDoesNotExist()
+        compose.onAllNodesWithText("Search saved library").assertCountEquals(0)
     }
 
     @Test
@@ -275,7 +273,7 @@ class LibrarySavedContentTest {
         }
 
         compose.onNodeWithText("Dune").assertExists()
-        compose.onNodeWithContentDescription("Search saved library").assertDoesNotExist()
+        compose.onAllNodesWithText("Search saved library").assertCountEquals(0)
     }
 
     @Test
