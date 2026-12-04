@@ -193,11 +193,12 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
           format.maxInputSize != Format.NO_VALUE ? format.maxInputSize : DEFAULT_INPUT_BUFFER_SIZE;
       int outputChannelCount = resolveOutputChannelCount(format.channelCount);
       boolean requestDownmix = shouldRequestDownmix(format.channelCount, outputChannelCount);
-      @C.PcmEncoding
-      int outputEncoding = resolveOutputEncoding(format, outputChannelCount, requestDownmix);
-      if (outputEncoding == C.NO_VALUE) {
+      int resolvedOutputEncoding =
+          resolveOutputEncoding(format, outputChannelCount, requestDownmix);
+      if (resolvedOutputEncoding == C.NO_VALUE) {
         throw new FfmpegDecoderException("Audio sink cannot accept FFmpeg PCM output.");
       }
+      @C.PcmEncoding int outputEncoding = resolvedOutputEncoding;
       FfmpegAudioDecoder decoder =
           new FfmpegAudioDecoder(
               format,
@@ -259,9 +260,11 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
     return inputChannelCount > 0 && outputChannelCount > 0 && outputChannelCount < inputChannelCount;
   }
 
-  @C.PcmEncoding
   private int resolveOutputEncoding(
       Format inputFormat, int outputChannelCount, boolean requestDownmix) {
+    if (inputFormat.channelCount <= 0 || inputFormat.sampleRate <= 0) {
+      return C.ENCODING_PCM_16BIT;
+    }
     if (requestDownmix) {
       if (sinkSupportsFormat(inputFormat, C.ENCODING_PCM_FLOAT, outputChannelCount)) {
         return C.ENCODING_PCM_FLOAT;
