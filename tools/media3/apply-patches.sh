@@ -273,7 +273,7 @@ verify_patched_tree() {
 }
 
 if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
-    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v15."
+    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v16."
 fi
 
 if [ -f "$STATE_FILE" ]; then
