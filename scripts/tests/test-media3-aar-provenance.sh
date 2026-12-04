@@ -201,6 +201,8 @@ if f'FFMPEG_VERSION="{ffmpeg["version"]}"' not in script:
     raise SystemExit("FAIL: FFmpeg build script version differs from the provenance manifest.")
 if chr(92) + chr(36) + "{" in script:
     raise SystemExit("FAIL: FFmpeg build script contains escaped shell parameter expansions.")
+if "ACTUAL_VERSION=" not in script or "FFMPEG_DIR/RELEASE" not in script:
+    raise SystemExit("FAIL: FFmpeg builder does not verify its pinned RELEASE file.")
 print("PASS: FFmpeg build script pins match the manifest and shell variables remain expandable.")
 PY
 
