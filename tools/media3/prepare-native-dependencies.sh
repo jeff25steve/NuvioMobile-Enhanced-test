@@ -119,6 +119,23 @@ ensure_pinned_checkout "$DAV1D_URL" "$DAV1D_PATH" "$DAV1D_COMMIT"
 ensure_pinned_checkout "$CPU_FEATURES_URL" "$CPU_FEATURES_PATH" "$CPU_FEATURES_COMMIT"
 ensure_pinned_checkout "$MPEGH_URL" "$MPEGH_PATH" "$MPEGH_COMMIT"
 
+copy_license_asset() {
+    source_file="$1"
+    target_file="$2"
+    [ -s "$source_file" ] || fail "Pinned third-party license file is missing: $source_file"
+    mkdir -p "$(dirname "$target_file")"
+    if [ -e "$target_file" ]; then
+        cmp -s "$source_file" "$target_file" \
+            || fail "Existing third-party license asset differs from its pinned source: $target_file"
+    else
+        cp "$source_file" "$target_file"
+    fi
+}
+
+copy_license_asset "$DAV1D_PATH/COPYING" "$SOURCE_ROOT/libraries/decoder_av1/src/main/assets/LICENSE-DAV1D.txt"
+copy_license_asset "$CPU_FEATURES_PATH/LICENSE" "$SOURCE_ROOT/libraries/decoder_av1/src/main/assets/LICENSE-CPU_FEATURES.txt"
+copy_license_asset "$MPEGH_PATH/LICENSE.txt" "$SOURCE_ROOT/libraries/decoder_mpegh/src/main/assets/LICENSE-FRAUNHOFER-MPEGH.txt"
+
 DAV1D_OUTPUT="$AV1_JNI/nativelib"
 DAV1D_MARKER="$DAV1D_OUTPUT/.nuvio-media3-dav1d-source-commit"
 if [ -e "$DAV1D_OUTPUT" ]; then
@@ -150,6 +167,9 @@ REPORT="$REPORT_DIR/media3-native-dependencies.txt"
     printf 'dav1d_commit=%s\n' "$DAV1D_COMMIT"
     printf 'cpu_features_commit=%s\n' "$CPU_FEATURES_COMMIT"
     printf 'mpeghdec_commit=%s\n' "$MPEGH_COMMIT"
+    printf 'dav1d_license_asset=%s\n' 'assets/LICENSE-DAV1D.txt'
+    printf 'cpu_features_license_asset=%s\n' 'assets/LICENSE-CPU_FEATURES.txt'
+    printf 'mpegh_license_asset=%s\n' 'assets/LICENSE-FRAUNHOFER-MPEGH.txt'
     printf 'ndk_version=%s\n' "$NDK_VERSION"
     printf 'cmake_version=%s\n' "$CMAKE_VERSION"
     printf 'meson_version=%s\n' "$MESON_VERSION"
