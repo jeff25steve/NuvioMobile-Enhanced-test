@@ -7,6 +7,7 @@ VALIDATOR="$REPO_DIR/scripts/media3/validate-aar-provenance.py"
 MANIFEST="$REPO_DIR/tools/media3/manifest/1.11.1.json"
 FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-6.1.sh"
 AAR_BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
+BUILD_TOOLCHAIN_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0021-media3-build-toolchain-sync.patch"
 PATCH_APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
 AV1_ALIGNMENT_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0013-av1-16k-page-alignment.patch"
 BUFFER_SEGMENT_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0014-art-large-object-buffer-segment.patch"
@@ -38,6 +39,7 @@ command -v python3 >/dev/null 2>&1 || fail "python3 is required."
 [ -s "$MANIFEST" ] || fail "Media3 1.11.1 manifest is missing."
 [ -s "$FFMPEG_BUILDER" ] || fail "Pinned FFmpeg native build script is missing."
 [ -s "$AAR_BUILDER" ] || fail "Pinned seven-AAR build orchestrator is missing."
+[ -s "$BUILD_TOOLCHAIN_PATCH" ] || fail "Isolated Media3 build-toolchain patch is missing."
 [ -s "$PATCH_APPLIER" ] || fail "Pinned Media3 patch applier is missing."
 [ -s "$AV1_ALIGNMENT_PATCH" ] || fail "AV1 16 KiB ELF alignment patch is missing."
 [ -s "$BUFFER_SEGMENT_PATCH" ] || fail "ART page-efficient common buffer patch is missing."
@@ -78,6 +80,31 @@ for required in (
     if required not in source:
         raise SystemExit(f"FAIL: FFmpeg build script is missing an active expansion: {required}")
 print("PASS: FFmpeg native build script has active POSIX shell parameter expansions.")
+PY
+
+python3 - "$AAR_BUILDER" "$BUILD_TOOLCHAIN_PATCH" <<'PY'
+import pathlib
+import sys
+
+builder = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+patch = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+for expected in (
+    'androidGradlePlugin = "9.1.1"',
+    'kotlinComposeCompiler = "2.5.0"',
+    'kotlinGradlePlugin = "2.5.0"',
+):
+    if expected not in builder:
+        raise SystemExit(f"FAIL: AAR builder does not enforce the isolated toolchain pin: {expected}")
+    if "+" + expected not in patch:
+        raise SystemExit(f"FAIL: source-build patch does not apply the isolated toolchain pin: {expected}")
+for previous in (
+    '-androidGradlePlugin = "9.0.1"',
+    '-kotlinComposeCompiler = "2.2.0"',
+    '-kotlinGradlePlugin = "2.2.0"',
+):
+    if previous not in patch:
+        raise SystemExit(f"FAIL: source-build patch does not explicitly replace the upstream pin: {previous}")
+print("PASS: isolated Gradle/AGP/Kotlin toolchain pins are aligned across builder and source patch.")
 PY
 
 python3 - "$NATIVE_DEPENDENCY_PREP" <<'PY'
