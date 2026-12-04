@@ -329,7 +329,8 @@
     "0012-ffmpeg-16k-page-alignment.patch",
     "0013-av1-16k-page-alignment.patch",
     "0014-art-large-object-buffer-segment.patch",
-    "0015-truehd-mlpa-codec-string.patch"
+    "0015-truehd-mlpa-codec-string.patch",
+    "0016-id3-sniff-peek-buffer-hardening.patch"
   ],
   "source_backports": {
     "source_line": "AndroidX Media3 1.12.0-beta01 release-note changes selectively adapted to the pinned 1.11.1 custom source tree",
@@ -348,6 +349,19 @@
         "upstream_change": "Recognize codec strings beginning with mlpa as MimeTypes.AUDIO_TRUEHD.",
         "regression_test": "TrueHdCodecMimeTypeTest.java",
         "rationale": "Preserve TrueHD track identification during MP4/HLS chunkless track preparation and allow the TrueHD decoder path to be selected."
+      },
+      {
+        "patch": "0016-id3-sniff-peek-buffer-hardening.patch",
+        "upstream_commit": "545659dc42c8f58e0885a3bb96010b4315ebce38",
+        "upstream_issue": "https://github.com/androidx/media/issues/3502",
+        "upstream_change": "Grow DefaultExtractorInput peek storage incrementally, validate ID3v2 minor versions and synchsafe tag-size bytes, skip ID3 frame allocation for NO_FRAMES_PREDICATE, and route ADTS/AC3/AC4 ID3 header skipping through Id3Peeker.",
+        "regression_tests": [
+          "DefaultExtractorInputTest.java",
+          "DefaultExtractorsFactoryTest.java",
+          "Id3PeekerTest.java"
+        ],
+        "rationale": "Prevent malformed or truncated files beginning with ID3 from causing a very large upfront peek-buffer allocation before the input is read; the upstream issue documents a ~222 MB allocation for a 176-byte input.",
+        "source_compatibility": "All eight affected source/test files in the exact custom moneytoo/media 1.11.1 commit were verified byte-for-byte identical to the official AndroidX Media3 1.11.1 tag before applying this patch."
       }
     ],
     "policy": "These are narrowly scoped source-level backports only. No 1.12.0-beta/RC Maven dependency, source checkout, artifact or version metadata is introduced."
