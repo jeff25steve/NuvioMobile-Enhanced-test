@@ -3,10 +3,7 @@ package com.nuvio.app.features.library
 import android.app.Application
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.test.assertExists
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNode
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.nuvio.app.core.ui.NuvioTheme
@@ -53,7 +50,7 @@ class LibraryListContentTest {
             }
         }
         compose.onNodeWithText("The Batman").assertExists()
-        compose.onNode(hasClickAction()).performClick()
+        compose.onNodeWithText("The Batman").performClick()
         compose.runOnIdle { assertTrue(opened) }
     }
 
