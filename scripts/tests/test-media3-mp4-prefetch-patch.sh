@@ -162,10 +162,12 @@ grep -Fq 'maybeApplyHevcAlternativeTransfer' "$HEVC_PATCH" \
     || fail "Matroska extractor patch does not apply the HEVC alternative-transfer detector."
 grep -Fq 'MAX_HEVC_ALTERNATIVE_TRANSFER_SAMPLES = 8' "$HEVC_PATCH" \
     || fail "HEVC SEI scan is not bounded to a fixed number of samples."
-grep -Fq 'ALTERNATIVE_TRANSFER_CHARACTERISTICS_SEI_PAYLOAD_TYPE = 147' "$HEVC_HELPER" \
+grep -Fq 'SEI_PAYLOAD_TYPE_ALTERNATIVE_TRANSFER = 147' "$HEVC_HELPER" \
     || fail "HEVC alternative-transfer SEI payload type 147 is not parsed."
-grep -Fq 'preferredTransfer == 18' "$HEVC_HELPER" \
-    || fail "HEVC HLG transfer value 18 is not recognized."
+grep -Fq 'C.COLOR_TRANSFER_HLG' "$HEVC_HELPER" \
+    || fail "HEVC HLG transfer characteristic is not recognized."
+grep -Fq 'C.COLOR_TRANSFER_ST2084' "$HEVC_HELPER" \
+    || fail "HEVC PQ transfer characteristic is not recognized."
 grep -Fq 'withColorTransfer' "$HEVC_HELPER" \
     || fail "HEVC SEI parser cannot update the track ColorInfo."
 grep -Fq 'extractor_hlgAlternativeTransferSei_updatesTrackFormat' "$HEVC_TEST" \
