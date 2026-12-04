@@ -130,6 +130,9 @@ if '[ ! -e "$OUTPUT_ROOT" ] && [ ! -L "$OUTPUT_ROOT" ]' not in source:
 print("PASS: seven-AAR builder pins sources, all modules, API checks, native ELF checks and safe staging promotion.")
 PY
 
+grep -Fq ":(exclude)android-libs" "$FFMPEG_BUILDER" \
+    || fail "FFmpeg builder must reject source-tree contamination outside its owned output directory."
+
 python3 "$VALIDATOR" "$MANIFEST" >/dev/null
 python3 - "$MANIFEST" "$FFMPEG_BUILDER" <<'PY'
 import json
