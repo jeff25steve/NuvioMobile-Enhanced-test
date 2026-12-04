@@ -40,6 +40,20 @@ builder = builder_path.read_text(encoding="utf-8")
 workflow = workflow_path.read_text(encoding="utf-8")
 source_test_workflow = source_test_workflow_path.read_text(encoding="utf-8")
 
+# Static and negative-fixture contracts must run before either workflow can start
+# a native build or patch/host-test stage.
+for test_name in (
+    "test-media3-aar-provenance.sh",
+    "test-media3-build-pipeline-contract.sh",
+):
+    for label, script in (
+        ("AAR orchestrator", builder),
+        ("AAR workflow preflight", workflow),
+        ("source-test workflow preflight", source_test_workflow),
+    ):
+        if test_name not in script:
+            raise SystemExit(f"FAIL: {label} does not run {test_name} before continuing.")
+
 source_commit = manifest["source"]["commit"]
 if source_commit not in builder:
     raise SystemExit("FAIL: AAR builder does not pin the reviewed Media3 source commit.")
