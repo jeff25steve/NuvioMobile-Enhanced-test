@@ -7,6 +7,7 @@ MANIFEST="$REPO_DIR/tools/media3/manifest/1.11.1.json"
 VALIDATOR="$REPO_DIR/scripts/media3/validate-aar-provenance.py"
 PREPARE="$REPO_DIR/tools/media3/prepare-native-dependencies.sh"
 FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-6.1.sh"
+APK_VERIFIER="$REPO_DIR/tools/media3/verify-apk-16k.sh"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
 SOURCE_TEST_WORKFLOW="$REPO_DIR/.github/workflows/test-media3-source-patches.yml"
@@ -18,7 +19,7 @@ fail() {
     exit 1
 }
 
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST"; do
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -27,6 +28,7 @@ python3 "$VALIDATOR" "$MANIFEST" >/dev/null
 sh -n "$PREPARE" || fail "Native dependency preparation script has invalid POSIX shell syntax."
 sh -n "$FFMPEG_BUILDER" || fail "FFmpeg native build script has invalid POSIX shell syntax."
 sh -n "$BUILDER" || fail "AAR family build script has invalid POSIX shell syntax."
+sh -n "$APK_VERIFIER" || fail "Final APK 16 KiB verification script has invalid POSIX shell syntax."
 
 python3 - "$MANIFEST" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST" <<'PY'
 import json
@@ -34,7 +36,7 @@ import pathlib
 import re
 import sys
 
-manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path, patch_applier_path, provenance_test_path = map(pathlib.Path, sys.argv[1:])
+manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path, patch_applier_path, provenance_test_path, apk_verifier_path = map(pathlib.Path, sys.argv[1:])
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 prepare = prepare_path.read_text(encoding="utf-8")
 ffmpeg_builder = ffmpeg_builder_path.read_text(encoding="utf-8")
@@ -43,6 +45,7 @@ workflow = workflow_path.read_text(encoding="utf-8")
 source_test_workflow = source_test_workflow_path.read_text(encoding="utf-8")
 patch_applier = patch_applier_path.read_text(encoding="utf-8")
 provenance_test = provenance_test_path.read_text(encoding="utf-8")
+apk_verifier = apk_verifier_path.read_text(encoding="utf-8")
 
 # Static and negative-fixture contracts must run before either workflow can start
 # a native build or patch/host-test stage.
