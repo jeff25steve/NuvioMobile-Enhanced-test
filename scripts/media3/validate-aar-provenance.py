@@ -111,7 +111,7 @@ def validate(path: Path) -> None:
         "java": "17",
         "gradle": "9.6.1",
         "android_gradle_plugin": "9.1.1",
-        "kotlin": "2.2.0",
+        "kotlin": "2.5.0",
         "compile_sdk": "36",
         "media3_min_sdk": "23",
         "app_min_sdk": "24",
