@@ -1,0 +1,99 @@
+diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
+--- a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
++++ b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
+@@ -539,6 +539,8 @@
+   private long tracksContentPosition = C.INDEX_UNSET;
+   private boolean seekForTracks;
+   private long seekPositionAfterReadingTracks = C.INDEX_UNSET;
++  private boolean seekedForTracks;
++  private boolean returnFromTracks;
+   private boolean readTracks;
+   private long clusterTimecodeUs = C.TIME_UNSET;
+ 
+@@ -982,11 +984,18 @@
+         }
+         break;
+       case ID_CLUSTER:
++        if (seekPositionAfterReadingTracks != C.INDEX_UNSET) {
++          // The SeekHead's Tracks position led to a Cluster instead; return to the original read.
++          returnFromTracks = true;
++          break;
++        }
++        if (shouldSeekForTracksBeforeCluster(
++            tracks.size(), tracksContentPosition, contentPosition, seekedForTracks)) {
++          // Tracks come after the Clusters. Read them before any Cluster sample is emitted.
+-        if (tracksContentPosition != C.INDEX_UNSET && !readTracks) {
+           seekForTracks = true;
++          break;
+-        } else {
+-          maybePrepareSeekMap();
+         }
++        maybePrepareSeekMap();
+         break;
+       case ID_BLOCK_GROUP:
+         blockHasReferenceBlock = false;
+@@ -1266,7 +1275,27 @@
+ 
+         readTracks = true;
+         if (seekPositionAfterReadingTracks != C.INDEX_UNSET) {
++          if (!sentSeekMap) {
++            if (seekForCuesEnabled && cuesContentPosition != C.INDEX_UNSET) {
++              seekPositionAfterBuildingCues = seekPositionAfterReadingTracks;
++              seekPositionAfterReadingTracks = C.INDEX_UNSET;
++              seekForCues = true;
++            } else if (shouldFollowNestedSeekHead(
++                seekForCuesEnabled,
++                cuesContentPosition,
++                pendingSeekHeadPosition,
++                followedSeekHeadCount)) {
++              seekPositionAfterBuildingCues = seekPositionAfterReadingTracks;
++              seekPositionAfterReadingTracks = C.INDEX_UNSET;
++              seekForSeekHead = true;
++            } else {
++              checkNotNull(extractorOutput).seekMap(new SeekMap.Unseekable(durationUs));
++              sentSeekMap = true;
++              returnFromTracks = true;
++            }
++          } else {
++            returnFromTracks = true;
++          }
+-          maybePrepareSeekMap();
+         }
+         if (maybeSendFormatsEarly) {
+           maybeEndTracks();
+@@ -2438,9 +2467,16 @@
+ 
+   private boolean maybeSeekForTracks(PositionHolder seekPosition, long currentPosition) {
+     if (seekForTracks) {
++      seekForTracks = false;
++      seekedForTracks = true;
+       seekPositionAfterReadingTracks = currentPosition;
+       seekPosition.position = tracksContentPosition;
++      return true;
++    }
++    if (returnFromTracks) {
++      returnFromTracks = false;
++      seekPosition.position = seekPositionAfterReadingTracks;
++      seekPositionAfterReadingTracks = C.INDEX_UNSET;
+-      seekForTracks = false;
+       return true;
+     }
+     if (readTracks && seekPositionAfterReadingTracks != C.INDEX_UNSET) {
+@@ -2568,6 +2604,17 @@
+     checkNotNull(extractorOutput);
+   }
+ 
++  /* package */ static boolean shouldSeekForTracksBeforeCluster(
++      int trackCount,
++      long tracksContentPosition,
++      long clusterContentPosition,
++      boolean alreadySought) {
++    return trackCount == 0
++        && !alreadySought
++        && tracksContentPosition != C.INDEX_UNSET
++        && tracksContentPosition > clusterContentPosition;
++  }
++
+   private void maybePrepareSeekMap() {
+     if (sentSeekMap) {
+       return; // Already evaluated
