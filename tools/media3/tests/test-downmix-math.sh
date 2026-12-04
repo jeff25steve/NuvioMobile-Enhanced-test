@@ -16,3 +16,8 @@ command -v "$COMPILER" >/dev/null 2>&1 || {
 "$COMPILER" -std=c++11 -Wall -Wextra -Werror -pedantic \
     "$SOURCE" -o "$TEMP_DIR/downmix_math_test"
 "$TEMP_DIR/downmix_math_test"
+
+OUTPUT_BUFFER_SOURCE="$SCRIPT_DIR/ffmpeg_output_buffer_test.cc"
+"$COMPILER" -std=c++11 -Wall -Wextra -Werror -pedantic \
+    "$OUTPUT_BUFFER_SOURCE" -o "$TEMP_DIR/ffmpeg_output_buffer_test"
+"$TEMP_DIR/ffmpeg_output_buffer_test"
