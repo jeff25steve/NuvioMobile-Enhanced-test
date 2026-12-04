@@ -249,6 +249,12 @@ for required in ("build_dav1d.sh", "build-ffmpeg-6.1.sh", "libmpegh", "git check
     if required not in prepare and required not in builder and required not in ffmpeg_builder:
         raise SystemExit(f"FAIL: native build pipeline is missing required step: {required}")
 
+if "source-patch-provenance.txt" not in builder:
+    raise SystemExit("FAIL: AAR builder does not archive source-patch provenance.")
+for marker in ("ffmpeg_build_wrapper_sha256", "media3_upstream_ffmpeg_build_script_sha256", "ffmpeg_configure_script_sha256", "ndk_clang_version"):
+    if marker not in ffmpeg_builder:
+        raise SystemExit(f"FAIL: FFmpeg build provenance is missing: {marker}")
+
 if "composeApp/libs" in builder:
     raise SystemExit("FAIL: AAR builder must not replace the app's committed AARs.")
 if "INVENTORY_SCRIPT" not in builder or "BASELINE_INVENTORY" not in builder:
