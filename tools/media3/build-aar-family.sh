@@ -233,15 +233,14 @@ if machine_match is None:
     raise SystemExit(f"FAIL: cannot read ELF machine type in {entry}")
 machine = machine_match.group(1).strip()
 abi = entry.split("/")[1]
-expected_machine = {
-    "armeabi-v7a": "ARM",
-    "arm64-v8a": "AArch64",
-    "arm64-v8a": "AArch64 (ILP32)",
-    "x86": "Intel 80386",
-    "x86_64": "Advanced Micro Devices X86-64",
+expected_machines = {
+    "armeabi-v7a": {"ARM"},
+    "arm64-v8a": {"AArch64", "AArch64 (ILP32)"},
+    "x86": {"Intel 80386"},
+    "x86_64": {"Advanced Micro Devices X86-64"},
 }.get(abi)
-if expected_machine is None or machine != expected_machine:
-    raise SystemExit(f"FAIL: {entry} has ELF machine {machine}; expected {expected_machine}")
+if expected_machines is None or machine not in expected_machines:
+    raise SystemExit(f"FAIL: {entry} has ELF machine {machine}; expected one of {expected_machines}")
 
 loads = [line.split() for line in text.splitlines() if line.lstrip().startswith("LOAD ")]
 if not loads:
