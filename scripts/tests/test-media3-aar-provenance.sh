@@ -144,6 +144,14 @@ expect_rejected(
     lambda value: value["nuvio_common_extractor"]["patches"].pop(),
 )
 expect_rejected(
+    "missing-source-build-patch",
+    lambda value: value["source_patch_files"].pop(),
+)
+expect_rejected(
+    "missing-16k-elf-alignment-policy",
+    lambda value: value["artifact_policy"].update(minimum_jni_elf_load_alignment_bytes=4096),
+)
+expect_rejected(
     "malformed-output-hash",
     lambda value: value["artifacts"][0].update(target_sha256="not-a-sha256"),
 )
