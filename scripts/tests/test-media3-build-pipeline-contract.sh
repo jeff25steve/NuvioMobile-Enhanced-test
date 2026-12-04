@@ -191,9 +191,10 @@ if 'if [ -L "$DAV1D_IN_PROGRESS_MARKER" ]; then' not in prepare or '[ -f "$DAV1D
     raise SystemExit("FAIL: AV1 in-progress marker must be a regular, non-symlink file.")
 if '[ "$(cat "$DAV1D_IN_PROGRESS_MARKER")" = "$DAV1D_COMMIT" ]' not in prepare:
     raise SystemExit("FAIL: AV1 recovery marker must match the exact pinned dav1d commit.")
-for abi in ("armeabi-v7a", "arm64-v8a", "x86", "x86_64"):
-    if f'"$DAV1D_OUTPUT/{abi}/libdav1d.a"' not in prepare:
-        raise SystemExit(f"FAIL: AV1 finalization must verify libdav1d.a for {abi}.")
+if 'for abi in armeabi-v7a arm64-v8a x86 x86_64; do' not in prepare:
+    raise SystemExit("FAIL: AV1 finalization must cover every required ABI.")
+if '[ -s "$DAV1D_OUTPUT/$abi/libdav1d.a" ]' not in prepare:
+    raise SystemExit("FAIL: AV1 finalization must verify a nonempty libdav1d.a for each ABI.")
 
 print("PASS: seven-module source pins, native dependency pins, baseline ABI preservation, atomic output and manual-only workflows.")
 PY
