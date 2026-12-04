@@ -33,6 +33,8 @@ grep -Eq '^compileSdkVersion = "36"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
 MP4_PATCH="$PATCH_DIR/0001-mp4-out-of-band-text-prefetch.patch"
 EBML_PATCH="$PATCH_DIR/0002-ebml-reader-unknown-element-reset.patch"
 ZLIB_PATCH="$PATCH_DIR/0003-matroska-zlib-content-compression.patch"
+TAIL_PATCH="$PATCH_DIR/0004-matroska-truncated-tail-recovery.patch"
+TAIL_TEST="$PATCH_DIR/MatroskaTruncatedTailTest.java"
 ZLIB_CLASS="$PATCH_DIR/MatroskaZlibSampleDecompressor.java"
 ZLIB_TEST="$PATCH_DIR/MatroskaZlibSampleDecompressorTest.java"
 MP4_TEST="$PATCH_DIR/Mp4MuxLayoutTest.java"
@@ -43,10 +45,14 @@ EBML_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3
 MATROSKA_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java"
 ZLIB_CLASS_TARGET="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaZlibSampleDecompressor.java"
 ZLIB_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaZlibSampleDecompressorTest.java"
+VARINT_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/VarintReader.java"
+TAIL_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaTruncatedTailTest.java"
 
 [ -s "$MP4_PATCH" ] || fail "MP4 prefetch patch is missing."
 [ -s "$EBML_PATCH" ] || fail "EBML state-reset patch is missing."
 [ -s "$ZLIB_PATCH" ] || fail "Matroska zlib patch is missing."
+[ -s "$TAIL_PATCH" ] || fail "Matroska truncated-tail patch is missing."
+[ -s "$TAIL_TEST" ] || fail "Matroska truncated-tail regression test is missing."
 [ -s "$ZLIB_CLASS" ] || fail "Bounded Matroska zlib decompressor source is missing."
 [ -s "$ZLIB_TEST" ] || fail "Matroska zlib decompressor tests are missing."
 [ -s "$MP4_TEST" ] || fail "MP4 layout regression test source is missing."
@@ -117,6 +123,24 @@ copy_or_compare() {
 copy_or_compare "$ZLIB_CLASS" "$ZLIB_CLASS_TARGET"
 copy_or_compare "$ZLIB_TEST" "$ZLIB_TEST_TARGET"
 
+if grep -Fq 'MAXIMUM_TRUNCATED_TAIL_PADDING_BYTES = 64 * 1024' "$MATROSKA_SOURCE" \
+    && grep -Fq 'No valid varint length mask found: 0x' "$VARINT_SOURCE" \
+    && grep -Fq 'peekFullyOrEnd' "$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/DefaultEbmlReader.java"; then
+    cmp -s "$TAIL_TEST" "$TAIL_TEST_TARGET" \
+        || fail "Matroska truncated-tail patch is present but its regression test is missing or divergent."
+    printf 'INFO: Matroska truncated-tail recovery patch is already applied.\n'
+else
+    git -C "$SOURCE_ROOT" diff --quiet -- "$MATROSKA_SOURCE" "$VARINT_SOURCE" \
+        "$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/DefaultEbmlReader.java" \
+        "$TAIL_TEST_TARGET" \
+        || fail "Matroska tail parser sources have local modifications; refusing to overwrite them."
+    git -C "$SOURCE_ROOT" apply --check "$TAIL_PATCH" \
+        || fail "Matroska truncated-tail patch does not apply cleanly to the pinned 1.11.1 source."
+    git -C "$SOURCE_ROOT" apply "$TAIL_PATCH"
+fi
+
+copy_or_compare "$TAIL_TEST" "$TAIL_TEST_TARGET"
+
 git -C "$SOURCE_ROOT" diff --check \
     || fail "Whitespace validation failed after applying the Media3 source patches."
 
@@ -136,5 +160,11 @@ grep -Fq 'MAXIMUM_DECOMPRESSED_SAMPLE_SIZE = 64 * 1024 * 1024' "$ZLIB_CLASS_TARG
     || fail "Matroska zlib decompression output is not bounded."
 grep -Fq 'Zlib inflater made no progress' "$ZLIB_CLASS_TARGET" \
     || fail "Matroska zlib inflater has no no-progress guard."
+grep -Fq 'MAXIMUM_TRUNCATED_TAIL_PADDING_BYTES = 64 * 1024' "$MATROSKA_SOURCE" \
+    || fail "Matroska truncated-tail padding scan is not bounded."
+grep -Fq 'No valid varint length mask found: 0x' "$VARINT_SOURCE" \
+    || fail "VarintReader does not identify the invalid byte in diagnostics."
+grep -Fq 'No valid varint length mask found: 0x00' "$MATROSKA_SOURCE" \
+    || fail "Matroska tail recovery does not restrict invalid-varint handling to zero padding."
 
-printf 'PASS: MP4 prefetch, EBML reset and bounded Matroska zlib patches with regression tests installed on pinned Media3 1.11.1 source.\n'
+printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib and conservative truncated-tail patches with regression tests installed on pinned Media3 1.11.1 source.\n'
