@@ -1,0 +1,139 @@
+diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil.java b/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil.java
+--- a/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil.java
++++ b/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil.java
+@@ -153,6 +153,8 @@
+   /** Maximum rate for a DTS-HD audio stream, in bytes per second. */
+   public static final int DTS_HD_MAX_RATE_BYTES_PER_SECOND = 18000 * 1000 / 8;
+ 
++  private static final int MAX_DTS_HD_HEADER_SIZE = 4096;
++
+   /** Maximum bit-rate for a DTS Express audio stream, in bits per second. */
+   public static final int DTS_EXPRESS_MAX_RATE_BITS_PER_SECOND = 768000;
+ 
+@@ -898,53 +900,97 @@
+    */
+   public static Format updateFormatWithDtsHdInfo(
+       ExtractorInput input, int sampleSize, Format format) throws IOException {
++    if (sampleSize < 4) {
++      return format;
++    }
++    byte[] syncWordBytes = new byte[4];
++    if (!peekBytes(input, /* offset= */ 0, syncWordBytes)) {
+-    ParsableByteArray sampleData = new ParsableByteArray(sampleSize);
+-    if (!input.peekFully(
+-        sampleData.getData(), /* offset= */ 0, sampleSize, /* allowEndOfInput= */ true)) {
+       return format;
+     }
++    int word = readBigEndianInt(syncWordBytes);
++    int frameType = getFrameType(word);
++    if (frameType == FRAME_TYPE_UHD_SYNC || frameType == FRAME_TYPE_UHD_NON_SYNC) {
++      return updateSampleMimeType(format, MimeTypes.AUDIO_DTS_UHD_P2);
++    }
++
++    int extensionSubstreamOffset = 0;
++    if (frameType == FRAME_TYPE_CORE) {
++      if (sampleSize < 10) {
++        return format;
++      }
++      byte[] coreHeader = new byte[10];
++      if (!peekBytes(input, /* offset= */ 0, coreHeader)) {
+-    input.resetPeekPosition();
+-    int word = sampleData.peekInt();
+-    // Skip the core frame if present (it doesn't have to be).
+-    if (DtsUtil.getFrameType(word) == DtsUtil.FRAME_TYPE_CORE) {
+-      if (sampleData.bytesLeft() < 10) {
+         return format;
+       }
++      int coreFrameSize = getDtsFrameSize(coreHeader);
++      if (coreFrameSize <= 0 || coreFrameSize > sampleSize - 7) {
+-      byte[] header = new byte[10];
+-      sampleData.readBytes(header, /* offset= */ 0, /* length= */ 10);
+-      int frameSize = DtsUtil.getDtsFrameSize(header);
+-      if (frameSize <= 0 || sampleData.limit() < frameSize + 4) {
+         return format;
+       }
++      extensionSubstreamOffset = coreFrameSize;
++    } else if (frameType != FRAME_TYPE_EXTENSION_SUBSTREAM) {
++      return format;
+-      sampleData.setPosition(frameSize);
+-      word = sampleData.peekInt();
+     }
++
++    if (sampleSize - extensionSubstreamOffset < 7) {
+-    if (DtsUtil.getFrameType(word) != DtsUtil.FRAME_TYPE_EXTENSION_SUBSTREAM) {
+       return format;
+     }
++    byte[] extensionHeaderPrefix = new byte[7];
++    if (!peekBytes(input, extensionSubstreamOffset, extensionHeaderPrefix)
++        || getFrameType(readBigEndianInt(extensionHeaderPrefix))
++            != FRAME_TYPE_EXTENSION_SUBSTREAM) {
+-    if (sampleData.bytesLeft() < 7) {
+       return format;
+     }
++
++    // The extension-substream sync word is sufficient to identify DTS-HD. Parse its bounded
++    // header only to refine the MIME type when the static fields are present.
++    String mimeType = MimeTypes.AUDIO_DTS_HD;
++    int headerSize = parseDtsHdHeaderSize(extensionHeaderPrefix);
++    if (headerSize >= 7
++        && headerSize <= MAX_DTS_HD_HEADER_SIZE
++        && headerSize <= sampleSize - extensionSubstreamOffset) {
++      byte[] header = new byte[headerSize];
++      if (peekBytes(input, extensionSubstreamOffset, header)) {
++        try {
++          DtsHeader dtsHeader = parseDtsHdHeader(header);
++          if (dtsHeader.mimeType != null) {
++            mimeType = dtsHeader.mimeType;
++          }
++        } catch (ParserException e) {
++          // A malformed optional extension header must not prevent the core DTS sample playing.
++        }
++      }
+-    int extHeaderOffset = sampleData.getPosition();
+-    byte[] headerPrefix = new byte[7];
+-    sampleData.readBytes(headerPrefix, /* offset= */ 0, /* length= */ 7);
+-    sampleData.setPosition(extHeaderOffset);
+-    int frameSize = parseDtsHdHeaderSize(headerPrefix);
+-    if (frameSize <= 0 || sampleData.bytesLeft() < frameSize) {
+-      return format;
+     }
++    return updateSampleMimeType(format, mimeType);
++  }
++
++  private static Format updateSampleMimeType(Format format, String mimeType) {
+-    byte[] header = new byte[frameSize];
+-    sampleData.readBytes(header, /* offset= */ 0, /* length= */ frameSize);
+-    DtsHeader dtsHeader = parseDtsHdHeader(header);
+-    // If the MIME type was parsed successfully, use it. If it is null (e.g. because static
+-    // fields were missing), there's nothing we can do other than assume it is DTS-HD.
+-    String mimeType = dtsHeader.mimeType != null ? dtsHeader.mimeType : MimeTypes.AUDIO_DTS_HD;
+     if (Objects.equals(format.sampleMimeType, mimeType)) {
+       return format;
+     }
+     return format.buildUpon().setSampleMimeType(mimeType).build();
+   }
+ 
++  private static boolean peekBytes(ExtractorInput input, int offset, byte[] target)
++      throws IOException {
++    input.resetPeekPosition();
++    try {
++      if (offset > 0 && !input.advancePeekPosition(offset, /* allowEndOfInput= */ true)) {
++        return false;
++      }
++      return input.peekFully(
++          target, /* offset= */ 0, target.length, /* allowEndOfInput= */ true);
++    } finally {
++      input.resetPeekPosition();
++    }
++  }
++
++  private static int readBigEndianInt(byte[] data) {
++    return ((data[0] & 0xFF) << 24)
++        | ((data[1] & 0xFF) << 16)
++        | ((data[2] & 0xFF) << 8)
++        | (data[3] & 0xFF);
++  }
++
+   /**
+    * Check if calculated and extracted CRC-16 words match. See ETSI TS 103 491 V1.2.1, Table 6-8.
+    */
