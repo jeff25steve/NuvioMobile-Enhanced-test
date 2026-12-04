@@ -60,6 +60,10 @@ if "composeApp/libs" in builder:
     raise SystemExit("FAIL: AAR builder must not replace the app's committed AARs.")
 if "INVENTORY_SCRIPT" not in builder or "BASELINE_INVENTORY" not in builder:
     raise SystemExit("FAIL: AAR builder must compare generated ABIs with the committed AAR baseline.")
+if "prepare-native-dependencies.sh" not in builder or "build-ffmpeg-6.0.sh" not in builder:
+    raise SystemExit("FAIL: AAR builder must invoke the pinned AV1/MPEG-H and FFmpeg native preparation steps.")
+if "test-media3-1.11.1-source-upgrade.sh" not in workflow:
+    raise SystemExit("FAIL: manual workflow must run the source-upgrade contract suite before building.")
 if 'mv "$STAGING_ROOT" "$OUTPUT_ROOT"' not in builder:
     raise SystemExit("FAIL: AAR builder must publish its output directory atomically after verification.")
 if "workflow_dispatch:" not in workflow:
