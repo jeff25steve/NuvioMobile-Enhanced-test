@@ -84,6 +84,11 @@ for key in ("android_gradle_plugin", "kotlin"):
         raise SystemExit(f"FAIL: AAR builder {key} pin differs from manifest: {toolchain[key]}")
 if "EXPECTED_WRAPPER_JAR_GIT_BLOB_SHA1" not in builder or "git hash-object" not in builder:
     raise SystemExit("FAIL: pinned Media3 wrapper JAR provenance is not checked.")
+toolchain_patch = manifest["source_build_toolchain_patch"]
+if toolchain_patch["gradle_wrapper_jar_git_blob_sha1"] not in builder:
+    raise SystemExit("FAIL: wrapper JAR source blob pin differs from the manifest.")
+if toolchain_patch["gradle_distribution_sha256"] not in patch_applier:
+    raise SystemExit("FAIL: Gradle distribution checksum differs from the manifest.")
 if "distributionSha256Sum=61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83" not in patch_applier:
     raise SystemExit("FAIL: isolated Gradle 9.6.1 all-distribution checksum is not enforced.")
 if "zipalign -c -P 16 -v 4" not in apk_verifier:
