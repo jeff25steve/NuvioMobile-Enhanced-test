@@ -1,0 +1,15 @@
+diff --git a/libraries/decoder_ffmpeg/src/main/jni/CMakeLists.txt b/libraries/decoder_ffmpeg/src/main/jni/CMakeLists.txt
+--- a/libraries/decoder_ffmpeg/src/main/jni/CMakeLists.txt
++++ b/libraries/decoder_ffmpeg/src/main/jni/CMakeLists.txt
+@@ -53,6 +53,9 @@
+ target_link_libraries(ffmpegJNI
+                       PRIVATE android
+                       PRIVATE swresample
+                       PRIVATE avcodec
+                       PRIVATE avutil
+                       PRIVATE ${android_log_lib})
++
++# Ensure the JNI shared object is aligned for Android devices with 16 KiB pages.
++target_link_options(ffmpegJNI PRIVATE "-Wl,-z,max-page-size=16384")
+ 
+ # Additional flags needed for "arm64-v8a" from NDK 23.1.7779620 and above.
