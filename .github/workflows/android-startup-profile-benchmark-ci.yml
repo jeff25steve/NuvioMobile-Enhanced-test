@@ -14,6 +14,7 @@ on:
       - 'androidApp/**'
       - 'baselineProfile/**'
       - 'composeApp/**'
+      - 'buildSrc/**'
       - 'native/**'
       - 'gradle/**'
       - 'gradle.properties'
@@ -128,6 +129,12 @@ jobs:
           NUVIO_SUPABASE_FALLBACK_URL=
           EOF
           printf 'CONTRIBUTIONS_URL=%s\n' "${CONTRIBUTIONS_URL}" >> local.properties
+
+      - name: Test Gradle build logic
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew -p buildSrc test --no-daemon --stacktrace --console=plain
 
       - name: Validate phone-only and desktop runner scripts
         shell: bash
