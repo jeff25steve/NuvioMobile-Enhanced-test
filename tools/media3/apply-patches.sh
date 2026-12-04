@@ -15,8 +15,9 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 EXPECTED_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
-STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v9-applied"
-LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-applied"
+STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v10-applied"
+LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v9-applied"
+OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-applied"
 ACTUAL_COMMIT="$(git -C "$SOURCE_ROOT" rev-parse HEAD)"
 
 fail() {
@@ -60,6 +61,12 @@ HEVC_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3
 TRACKS_AFTER_CLUSTERS_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaTracksAfterClustersTest.java"
 DTS_UTIL_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil.java"
 DTS_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaDtsDetectionTest.java"
+HDMV_PGS_SOURCE_TARGET="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/HdmvPgsReader.java"
+HDMV_TRUEHD_SOURCE_TARGET="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/HdmvTrueHdReader.java"
+HDMV_PGS_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/ts/HdmvPgsReaderTest.java"
+HDMV_TRUEHD_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/ts/HdmvTrueHdReaderTest.java"
+TS_EXTRACTOR_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsExtractor.java"
+TS_PAYLOAD_FACTORY_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java"
 
 verify_patched_tree() {
     grep -Fq 'private void prepareOutOfBandTextPrefetch()' "$MP4_SOURCE" \
@@ -149,10 +156,34 @@ verify_patched_tree() {
     fi
     cmp -s "$PATCH_DIR/MatroskaDtsDetectionTest.java" "$DTS_TEST_TARGET" \
         || fail "DTS-HD/DTS-UHD regression test is missing or divergent."
+
+    grep -Fq 'TS_STREAM_TYPE_HDMV_TRUEHD = 0x83' "$TS_EXTRACTOR_SOURCE" \
+        || fail "HDMV TrueHD stream type is missing."
+    grep -Fq 'TS_STREAM_TYPE_HDMV_PGS = 0x90' "$TS_EXTRACTOR_SOURCE" \
+        || fail "HDMV PGS stream type is missing."
+    grep -Fq 'new HdmvTrueHdReader' "$TS_PAYLOAD_FACTORY_SOURCE" \
+        || fail "HDMV TrueHD payload reader is not registered."
+    grep -Fq 'new HdmvPgsReader' "$TS_PAYLOAD_FACTORY_SOURCE" \
+        || fail "HDMV PGS payload reader is not registered."
+    grep -Fq 'public void endOfInputReached()' "$HDMV_PGS_SOURCE_TARGET" \
+        || fail "HDMV PGS reader does not discard incomplete display sets at EOF."
+    grep -Fq 'public void endOfInputReached()' "$HDMV_TRUEHD_SOURCE_TARGET" \
+        || fail "HDMV TrueHD reader does not flush its partial rechunk at EOF."
+    if grep -Eq 'packetFinished\\(boolean' "$HDMV_PGS_SOURCE_TARGET" "$HDMV_TRUEHD_SOURCE_TARGET"; then
+        fail "HDMV readers use the obsolete pre-1.11.1 packetFinished signature."
+    fi
+    cmp -s "$PATCH_DIR/HdmvPgsReader.java" "$HDMV_PGS_SOURCE_TARGET" \
+        || fail "HDMV PGS reader source is missing or divergent."
+    cmp -s "$PATCH_DIR/HdmvTrueHdReader.java" "$HDMV_TRUEHD_SOURCE_TARGET" \
+        || fail "HDMV TrueHD reader source is missing or divergent."
+    cmp -s "$PATCH_DIR/HdmvPgsReaderTest.java" "$HDMV_PGS_TEST_TARGET" \
+        || fail "HDMV PGS reader tests are missing or divergent."
+    cmp -s "$PATCH_DIR/HdmvTrueHdReaderTest.java" "$HDMV_TRUEHD_TEST_TARGET" \
+        || fail "HDMV TrueHD reader tests are missing or divergent."
 }
 
-if [ -f "$LEGACY_STATE_FILE" ] && [ ! -f "$STATE_FILE" ]; then
-    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v9."
+if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
+    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v10."
 fi
 
 if [ -f "$STATE_FILE" ]; then
@@ -175,8 +206,9 @@ DV_PATCH="$PATCH_DIR/0006-matroska-stale-dolby-vision-config.patch"
 HEVC_PATCH="$PATCH_DIR/0007-matroska-hevc-hlg-sei-detection.patch"
 TRACKS_AFTER_CLUSTERS_PATCH="$PATCH_DIR/0008-matroska-tracks-after-clusters.patch"
 DTS_PATCH="$PATCH_DIR/0009-dts-uhd-detection-bounded-header-peek.patch"
+HDMV_PATCH="$PATCH_DIR/0010-hdmv-pgs-truehd-streams.patch"
 
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
     git -C "$SOURCE_ROOT" apply --check "$patch_file" \
         || fail "Patch does not apply cleanly to the pinned 1.11.1 source: $(basename -- "$patch_file")"
@@ -193,10 +225,14 @@ copy_or_compare "$PATCH_DIR/HevcAlternativeTransferSei.java" "$HEVC_HELPER_TARGE
 copy_or_compare "$PATCH_DIR/HevcAlternativeTransferSeiTest.java" "$HEVC_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/MatroskaTracksAfterClustersTest.java" "$TRACKS_AFTER_CLUSTERS_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/MatroskaDtsDetectionTest.java" "$DTS_TEST_TARGET"
+copy_or_compare "$PATCH_DIR/HdmvPgsReader.java" "$HDMV_PGS_SOURCE_TARGET"
+copy_or_compare "$PATCH_DIR/HdmvTrueHdReader.java" "$HDMV_TRUEHD_SOURCE_TARGET"
+copy_or_compare "$PATCH_DIR/HdmvPgsReaderTest.java" "$HDMV_PGS_TEST_TARGET"
+copy_or_compare "$PATCH_DIR/HdmvTrueHdReaderTest.java" "$HDMV_TRUEHD_TEST_TARGET"
 
 git -C "$SOURCE_ROOT" diff --check \
     || fail "Whitespace validation failed after applying the Media3 source patches."
 verify_patched_tree
 printf 'Nuvio Media3 1.11.1 source patches applied.\n' > "$STATE_FILE"
 
-printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead, Tracks-after-Clusters, stale Dolby Vision, HEVC HLG SEI and DTS-UHD patches installed on pinned Media3 1.11.1 source. No Gradle task was run.\n'
+printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead, Tracks-after-Clusters, stale Dolby Vision, HEVC HLG SEI, DTS-UHD and HDMV PGS/TrueHD patches installed on pinned Media3 1.11.1 source. No Gradle task was run.\n'
