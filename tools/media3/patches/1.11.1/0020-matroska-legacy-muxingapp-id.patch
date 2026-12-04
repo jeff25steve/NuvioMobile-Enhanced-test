@@ -1,0 +1,251 @@
+diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
+--- a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
++++ b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
+@@ -679,18 +679,27 @@ public final int read(ExtractorInput input, PositionHolder seekPosition) throws
+   /**
+    * Maps an element ID to a corresponding type.
+    *
++   * <p>The returned type may depend on the current parsing state.
++   *
+    * @see EbmlProcessor#getElementType(int)
+    */
+   @CallSuper
+   protected @EbmlProcessor.ElementType int getElementType(int id) {
+     switch (id) {
++      case ID_CHAPTER_DISPLAY:
++        // libmkv 0.6.4 (used in HandBrake 0.9.4) writes MuxingApp (0x4D80) in Segment/Info as 0x80
++        // with a UTF-8 string payload
++        // (https://github.com/saintdev/libmkv/issues/5#issuecomment-3146904494). Treat 0x80 as
++        // unknown outside ChapterAtom so its bytes are skipped.
++        return currentChapters.isEmpty()
++            ? EbmlProcessor.ELEMENT_TYPE_UNKNOWN
++            : EbmlProcessor.ELEMENT_TYPE_MASTER;
+       case ID_EBML:
+       case ID_SEGMENT:
+       case ID_CHAPTERS:
+       case ID_EDITION_ENTRY:
+       case ID_CHAPTER_ATOM:
+       case ID_CHAPTER_TRACK:
+-      case ID_CHAPTER_DISPLAY:
+       case ID_SEEK_HEAD:
+       case ID_SEEK:
+       case ID_INFO:
+diff --git a/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaExtractorNonParameterizedTest.java b/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaExtractorNonParameterizedTest.java
+--- a/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaExtractorNonParameterizedTest.java
++++ b/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaExtractorNonParameterizedTest.java
+@@ -1,70 +1,145 @@
+-/*
+- * Copyright 2025 The Android Open Source Project
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *      http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-package androidx.media3.extractor.mkv;
+-
+-import static androidx.media3.extractor.Extractor.RESULT_SEEK;
+-import static com.google.common.truth.Truth.assertThat;
+-
+-import androidx.media3.extractor.PositionHolder;
+-import androidx.media3.extractor.SeekPoint;
+-import androidx.media3.extractor.TrackAwareSeekMap;
+-import androidx.media3.extractor.text.SubtitleParser;
+-import androidx.media3.test.utils.FakeExtractorInput;
+-import androidx.media3.test.utils.FakeExtractorOutput;
+-import androidx.media3.test.utils.TestUtil;
+-import androidx.test.core.app.ApplicationProvider;
+-import androidx.test.ext.junit.runners.AndroidJUnit4;
+-import org.junit.Test;
+-import org.junit.runner.RunWith;
+-
+-/** Non-parameterized tests for {@link MatroskaExtractor}. */
+-@RunWith(AndroidJUnit4.class)
+-public class MatroskaExtractorNonParameterizedTest {
+-
+-  @Test
+-  public void seek_afterSeekMapSent_seekMapRemainsValid() throws Exception {
+-    String fileName = "media/mkv/sample.mkv";
+-    byte[] fileBytes = TestUtil.getByteArray(ApplicationProvider.getApplicationContext(), fileName);
+-    MatroskaExtractor extractor = new MatroskaExtractor(SubtitleParser.Factory.UNSUPPORTED);
+-    FakeExtractorOutput output = new FakeExtractorOutput();
+-    extractor.init(output);
+-    FakeExtractorInput input = new FakeExtractorInput.Builder().setData(fileBytes).build();
+-    PositionHolder positionHolder = new PositionHolder();
+-
+-    while (output.seekMap == null) {
+-      int readResult = extractor.read(input, positionHolder);
+-      if (readResult == RESULT_SEEK) {
+-        input.setPosition((int) positionHolder.position);
+-      }
+-    }
+-    TrackAwareSeekMap trackAwareSeekMap = (TrackAwareSeekMap) output.seekMap;
+-    assertThat(trackAwareSeekMap.isSeekable()).isTrue();
+-
+-    int videoTrackId = 1;
+-    long timeStampUs = trackAwareSeekMap.getDurationUs() / 2;
+-    SeekPoint expectedGenericSeekPoint = trackAwareSeekMap.getSeekPoints(timeStampUs).first;
+-    SeekPoint expectedTrackSpecificSeekPoint =
+-        trackAwareSeekMap.getSeekPoints(timeStampUs, videoTrackId).first;
+-
+-    extractor.seek(expectedGenericSeekPoint.position, expectedGenericSeekPoint.timeUs);
+-
+-    assertThat(trackAwareSeekMap.isSeekable()).isTrue();
+-    assertThat(trackAwareSeekMap.getSeekPoints(timeStampUs).first)
+-        .isEqualTo(expectedGenericSeekPoint);
+-    assertThat(trackAwareSeekMap.getSeekPoints(timeStampUs, videoTrackId).first)
+-        .isEqualTo(expectedTrackSpecificSeekPoint);
+-  }
+-}
++/*
++ * Copyright 2026 Nuvio contributors
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package androidx.media3.extractor.mkv;
++
++import static androidx.media3.extractor.Extractor.RESULT_SEEK;
++import static com.google.common.truth.Truth.assertThat;
++
++import androidx.media3.extractor.PositionHolder;
++import androidx.media3.extractor.SeekPoint;
++import androidx.media3.extractor.TrackAwareSeekMap;
++import androidx.media3.extractor.text.SubtitleParser;
++import androidx.media3.test.utils.FakeExtractorInput;
++import androidx.media3.test.utils.FakeExtractorOutput;
++import androidx.media3.test.utils.TestUtil;
++import androidx.test.core.app.ApplicationProvider;
++import androidx.test.ext.junit.runners.AndroidJUnit4;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++
++/** Non-parameterized tests for {@link MatroskaExtractor}. */
++@RunWith(AndroidJUnit4.class)
++public class MatroskaExtractorNonParameterizedTest {
++
++  // https://github.com/androidx/media/issues/3562
++  @Test
++  public void read_withStray0x80InInfo_skipsElement() throws Exception {
++    byte[] data =
++        TestUtil.getByteArray(
++            ApplicationProvider.getApplicationContext(), "media/mkv/sample.mkv");
++    byte[] malformedData = replaceMuxingAppWithLegacyElementId(data);
++
++    FakeExtractorOutput output =
++        TestUtil.extractAllSamplesFromByteArray(
++            new MatroskaExtractor(SubtitleParser.Factory.UNSUPPORTED), malformedData);
++
++    assertThat(output.trackOutputs.size()).isGreaterThan(0);
++    int totalSamples = 0;
++    for (int i = 0; i < output.trackOutputs.size(); i++) {
++      totalSamples += output.trackOutputs.valueAt(i).getSampleCount();
++    }
++    assertThat(totalSamples).isGreaterThan(0);
++  }
++
++  private static byte[] replaceMuxingAppWithLegacyElementId(byte[] data) {
++    byte[] infoId = new byte[] {0x15, 0x49, (byte) 0xA9, 0x66};
++    byte[] muxingAppId = new byte[] {0x4D, (byte) 0x80};
++    int infoPosition = lastIndexOf(data, infoId, Math.min(data.length, 4_096));
++    assertThat(infoPosition).isAtLeast(0);
++    int muxingAppPosition =
++        indexOf(data, muxingAppId, infoPosition, Math.min(data.length, infoPosition + 256));
++    assertThat(muxingAppPosition).isAtLeast(0);
++
++    int encodedSize = data[muxingAppPosition + 2] & 0xFF;
++    assertThat(encodedSize & 0x80).isEqualTo(0x80);
++    int payloadLength = encodedSize & 0x7F;
++    assertThat(payloadLength).isGreaterThan(0);
++    assertThat(payloadLength).isLessThan(126);
++
++    byte[] malformedData = data.clone();
++    malformedData[muxingAppPosition] = (byte) 0x80;
++    malformedData[muxingAppPosition + 1] = (byte) (0x80 | (payloadLength + 1));
++    System.arraycopy(
++        data,
++        muxingAppPosition + 3,
++        malformedData,
++        muxingAppPosition + 2,
++        payloadLength);
++    malformedData[muxingAppPosition + 2 + payloadLength] = ' ';
++    return malformedData;
++  }
++
++  private static int lastIndexOf(byte[] data, byte[] pattern, int exclusiveEnd) {
++    for (int i = exclusiveEnd - pattern.length; i >= 0; i--) {
++      if (matches(data, pattern, i)) {
++        return i;
++      }
++    }
++    return -1;
++  }
++
++  private static int indexOf(byte[] data, byte[] pattern, int start, int exclusiveEnd) {
++    for (int i = start; i <= exclusiveEnd - pattern.length; i++) {
++      if (matches(data, pattern, i)) {
++        return i;
++      }
++    }
++    return -1;
++  }
++
++  private static boolean matches(byte[] data, byte[] pattern, int offset) {
++    for (int i = 0; i < pattern.length; i++) {
++      if (data[offset + i] != pattern[i]) {
++        return false;
++      }
++    }
++    return true;
++  }
++
++  @Test
++  public void seek_afterSeekMapSent_seekMapRemainsValid() throws Exception {
++    String fileName = "media/mkv/sample.mkv";
++    byte[] fileBytes = TestUtil.getByteArray(ApplicationProvider.getApplicationContext(), fileName);
++    MatroskaExtractor extractor = new MatroskaExtractor(SubtitleParser.Factory.UNSUPPORTED);
++    FakeExtractorOutput output = new FakeExtractorOutput();
++    extractor.init(output);
++    FakeExtractorInput input = new FakeExtractorInput.Builder().setData(fileBytes).build();
++    PositionHolder positionHolder = new PositionHolder();
++
++    while (output.seekMap == null) {
++      int readResult = extractor.read(input, positionHolder);
++      if (readResult == RESULT_SEEK) {
++        input.setPosition((int) positionHolder.position);
++      }
++    }
++    TrackAwareSeekMap trackAwareSeekMap = (TrackAwareSeekMap) output.seekMap;
++    assertThat(trackAwareSeekMap.isSeekable()).isTrue();
++
++    int videoTrackId = 1;
++    long timeStampUs = trackAwareSeekMap.getDurationUs() / 2;
++    SeekPoint expectedGenericSeekPoint = trackAwareSeekMap.getSeekPoints(timeStampUs).first;
++    SeekPoint expectedTrackSpecificSeekPoint =
++        trackAwareSeekMap.getSeekPoints(timeStampUs, videoTrackId).first;
++
++    extractor.seek(expectedGenericSeekPoint.position, expectedGenericSeekPoint.timeUs);
++
++    assertThat(trackAwareSeekMap.isSeekable()).isTrue();
++    assertThat(trackAwareSeekMap.getSeekPoints(timeStampUs).first)
++        .isEqualTo(expectedGenericSeekPoint);
++    assertThat(trackAwareSeekMap.getSeekPoints(timeStampUs, videoTrackId).first)
++        .isEqualTo(expectedTrackSpecificSeekPoint);
++  }
++}
