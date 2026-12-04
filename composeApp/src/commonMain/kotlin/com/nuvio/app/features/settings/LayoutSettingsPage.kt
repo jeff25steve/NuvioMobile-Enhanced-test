@@ -68,6 +68,8 @@ import nuvio.composeapp.generated.resources.settings_voice_search_tv_shows
 import nuvio.composeapp.generated.resources.settings_voice_search_tv_shows_description
 import nuvio.composeapp.generated.resources.settings_voice_search_connected_sources
 import nuvio.composeapp.generated.resources.settings_voice_search_connected_sources_description
+import nuvio.composeapp.generated.resources.settings_voice_search_artwork_and_title
+import nuvio.composeapp.generated.resources.settings_voice_search_artwork_and_title_description
 import nuvio.composeapp.generated.resources.settings_voice_search_connected_disclosure_title
 import nuvio.composeapp.generated.resources.settings_voice_search_connected_disclosure_message
 import nuvio.composeapp.generated.resources.settings_voice_search_connected_disclosure_allow
@@ -259,22 +261,14 @@ internal fun LazyListScope.layoutSettingsContent(
                     onCheckedChange = VoiceSearchSettingsRepository::setTvShowsEnabled,
                 )
                 SettingsSwitchRow(
-                    title = stringResource(Res.string.settings_voice_search_connected_sources),
-                    description = stringResource(Res.string.settings_voice_search_connected_sources_description),
-                    checked = voiceSearchSettings.connectedSourcesEnabled,
+                    title = stringResource(Res.string.settings_voice_search_artwork_and_title),
+                    description = stringResource(Res.string.settings_voice_search_artwork_and_title_description),
+                    checked = voiceSearchSettings.artworkAndTitleEnabled,
                     enabled = voiceSearchSettings.enabled,
                     isTablet = isTablet,
-                    searchAnchorKey = "voice-search-connected-sources",
+                    searchAnchorKey = "voice-search-artwork-title",
                     highlightedSearchAnchorKey = highlightedSearchAnchorKey,
-                    onCheckedChange = { enabled ->
-                        if (!enabled) {
-                            VoiceSearchSettingsRepository.setConnectedSourcesEnabled(false)
-                        } else if (voiceSearchSettings.connectedSourcesDisclosureAcknowledged) {
-                            VoiceSearchSettingsRepository.setConnectedSourcesEnabled(true)
-                        } else {
-                            showConnectedSearchDisclosure = true
-                        }
-                    },
+                    onCheckedChange = VoiceSearchSettingsRepository::setArtworkAndTitleEnabled,
                 )
             }
         }
