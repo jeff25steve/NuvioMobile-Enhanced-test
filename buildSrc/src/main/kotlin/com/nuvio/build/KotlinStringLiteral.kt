@@ -7,13 +7,13 @@ package com.nuvio.build
  * directly between Kotlin quotes: quotes, backslashes, '$', and control characters otherwise
  * change the generated program or make it fail compilation.
  */
-internal fun String.toKotlinStringLiteral(): String = buildString(length + 2) {
+fun String.toKotlinStringLiteral(): String = buildString(length + 2) {
     append('"')
     for (character in this@toKotlinStringLiteral) {
         when (character) {
             '\\' -> append("\\\\")
             '"' -> append("\\\"")
-            '$' -> append("\\$")
+            '$' -> append("\\\$")
             '\t' -> append("\\t")
             '\b' -> append("\\b")
             '\n' -> append("\\n")
