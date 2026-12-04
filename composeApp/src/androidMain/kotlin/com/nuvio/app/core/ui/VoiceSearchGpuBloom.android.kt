@@ -25,7 +25,7 @@ private const val VOICE_SEARCH_BLOOM_SHADER = """
         half4 west = content.eval(position + float2(-2.0, 0.0) * texel);
 
         // The ribbons already draw their own soft contours. Keep this final bloom pass to
-        // four cardinal taps instead of eight neighbours, halving texture reads per pixel.
+        // four cardinal taps instead of eight neighbours, halving neighbour texture reads.
         half3 bloom = (north.rgb + south.rgb + east.rgb + west.rgb) * 0.14;
 
         float luminance = dot(float3(base.rgb), float3(0.2126, 0.7152, 0.0722));
