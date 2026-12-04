@@ -346,6 +346,8 @@ verify_patched_tree() {
         || fail "FFmpeg downmix JNI source is missing or divergent."
     cmp -s "$PATCH_DIR/downmix_math.h" "$FFMPEG_DOWNMIX_HEADER_TARGET" \
         || fail "FFmpeg center-mix math header is missing or divergent."
+    cmp -s "$PATCH_DIR/ffmpeg_output_buffer.h" "$FFMPEG_OUTPUT_BUFFER_HEADER_TARGET" \
+        || fail "FFmpeg center-mix math header is missing or divergent."
     cmp -s "$PATCH_DIR/FfmpegDownmixApiContractTest.java" "$FFMPEG_API_TEST_TARGET" \
         || fail "FFmpeg downmix API contract test is missing or divergent."
     cmp -s "$PATCH_DIR/NOTICE.md" "$FFMPEG_NOTICE_TARGET" \
@@ -363,6 +365,16 @@ verify_patched_tree() {
     grep -Fq 'MAX_OUTPUT_BUFFER_SIZE = 64 * 1024 * 1024' "$FFMPEG_JNI_TARGET" \
         || fail "FFmpeg native output buffer limit is missing."
     grep -Fq 'GetDirectBufferCapacity(outputData)' "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg JNI direct-buffer capacity validation is missing."
+    grep -Fq 'outputBufferBase = growBuffer(static_cast<int>(requiredOutputSize))' "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg output growth must update the allocation base."
+    grep -Fq 'outputWritePointer(outputBufferBase, outSize)' "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg output growth must restore the cumulative write offset."
+    grep -Fq 'checkedPcmBufferBytes' "$FFMPEG_OUTPUT_BUFFER_HEADER_TARGET" \
+        || fail "FFmpeg packed PCM capacity arithmetic helper is missing."
+    grep -Fq 'checkedOutputCapacity' "$FFMPEG_OUTPUT_BUFFER_HEADER_TARGET" \
+        || fail "FFmpeg cumulative output capacity helper is missing."
+    grep -Fq 'av_channel_layout_uninit(&outputLayout)' "$FFMPEG_JNI_TARGET" \
         || fail "FFmpeg JNI direct-buffer capacity validation is missing."
     grep -Fq 'shouldOutputFloat(inputFormat)' "$FFMPEG_RENDERER_TARGET" \
         || fail "FFmpeg renderer no longer preserves the upstream non-downmix float path."
