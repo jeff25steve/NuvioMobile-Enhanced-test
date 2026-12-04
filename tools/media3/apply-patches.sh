@@ -32,14 +32,23 @@ grep -Eq '^compileSdkVersion = "36"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
 
 MP4_PATCH="$PATCH_DIR/0001-mp4-out-of-band-text-prefetch.patch"
 EBML_PATCH="$PATCH_DIR/0002-ebml-reader-unknown-element-reset.patch"
+ZLIB_PATCH="$PATCH_DIR/0003-matroska-zlib-content-compression.patch"
+ZLIB_CLASS="$PATCH_DIR/MatroskaZlibSampleDecompressor.java"
+ZLIB_TEST="$PATCH_DIR/MatroskaZlibSampleDecompressorTest.java"
 MP4_TEST="$PATCH_DIR/Mp4MuxLayoutTest.java"
 MP4_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4Extractor.java"
 EBML_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/DefaultEbmlReader.java"
 MP4_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mp4/Mp4MuxLayoutTest.java"
 EBML_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/DefaultEbmlReaderTest.java"
+MATROSKA_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java"
+ZLIB_CLASS_TARGET="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaZlibSampleDecompressor.java"
+ZLIB_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/MatroskaZlibSampleDecompressorTest.java"
 
 [ -s "$MP4_PATCH" ] || fail "MP4 prefetch patch is missing."
 [ -s "$EBML_PATCH" ] || fail "EBML state-reset patch is missing."
+[ -s "$ZLIB_PATCH" ] || fail "Matroska zlib patch is missing."
+[ -s "$ZLIB_CLASS" ] || fail "Bounded Matroska zlib decompressor source is missing."
+[ -s "$ZLIB_TEST" ] || fail "Matroska zlib decompressor tests are missing."
 [ -s "$MP4_TEST" ] || fail "MP4 layout regression test source is missing."
 [ -s "$MP4_SOURCE" ] || fail "Pinned Mp4Extractor.java is missing."
 [ -s "$EBML_SOURCE" ] || fail "Pinned DefaultEbmlReader.java is missing."
@@ -77,6 +86,37 @@ else
     git -C "$SOURCE_ROOT" apply "$EBML_PATCH"
 fi
 
+if grep -Fq 'CONTENT_COMPRESSION_ZLIB' "$MATROSKA_SOURCE" \
+    && grep -Fq 'zlibSampleDecompressor.decompress(input, size)' "$MATROSKA_SOURCE"; then
+    if [ ! -s "$ZLIB_CLASS_TARGET" ] || [ ! -s "$ZLIB_TEST_TARGET" ] \
+        || ! cmp -s "$ZLIB_CLASS" "$ZLIB_CLASS_TARGET" \
+        || ! cmp -s "$ZLIB_TEST" "$ZLIB_TEST_TARGET"; then
+        fail "Matroska zlib source patch is present but its bounded decompressor/test files are missing or divergent."
+    fi
+    printf 'INFO: Matroska zlib source patch is already applied.\n'
+else
+    git -C "$SOURCE_ROOT" diff --quiet -- "$MATROSKA_SOURCE" \
+        || fail "MatroskaExtractor.java has local modifications; refusing to overwrite them."
+    git -C "$SOURCE_ROOT" apply --check "$ZLIB_PATCH" \
+        || fail "Matroska zlib patch does not apply cleanly to the pinned 1.11.1 source."
+    git -C "$SOURCE_ROOT" apply "$ZLIB_PATCH"
+fi
+
+copy_or_compare() {
+    source_file="$1"
+    target_file="$2"
+    mkdir -p "$(dirname -- "$target_file")"
+    if [ -e "$target_file" ]; then
+        cmp -s "$source_file" "$target_file" \
+            || fail "Existing $(basename -- "$target_file") differs; refusing to overwrite it."
+    else
+        cp "$source_file" "$target_file"
+    fi
+}
+
+copy_or_compare "$ZLIB_CLASS" "$ZLIB_CLASS_TARGET"
+copy_or_compare "$ZLIB_TEST" "$ZLIB_TEST_TARGET"
+
 git -C "$SOURCE_ROOT" diff --check \
     || fail "Whitespace validation failed after applying the Media3 source patches."
 
@@ -88,5 +128,13 @@ grep -Fq 'elementContentSize = 0;' "$EBML_SOURCE" \
     || fail "Unknown EBML elements do not reset content size."
 grep -Fq 'elementId = 0;' "$EBML_SOURCE" \
     || fail "Unknown EBML elements do not reset element ID."
+grep -Fq 'CONTENT_COMPRESSION_ZLIB' "$MATROSKA_SOURCE" \
+    || fail "Matroska zlib content compression is missing."
+grep -Fq 'zlibSampleDecompressor.decompress(input, size)' "$MATROSKA_SOURCE" \
+    || fail "Matroska zlib samples are not routed through the bounded decompressor."
+grep -Fq 'MAXIMUM_DECOMPRESSED_SAMPLE_SIZE = 64 * 1024 * 1024' "$ZLIB_CLASS_TARGET" \
+    || fail "Matroska zlib decompression output is not bounded."
+grep -Fq 'Zlib inflater made no progress' "$ZLIB_CLASS_TARGET" \
+    || fail "Matroska zlib inflater has no no-progress guard."
 
-printf 'PASS: MP4 prefetch and EBML state-reset patches with regression tests installed on pinned Media3 1.11.1 source.\n'
+printf 'PASS: MP4 prefetch, EBML reset and bounded Matroska zlib patches with regression tests installed on pinned Media3 1.11.1 source.\n'
