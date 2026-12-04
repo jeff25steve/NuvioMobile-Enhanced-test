@@ -432,7 +432,7 @@
         "rationale": "Avoid a stale masked PlaybackInfo winning over a pending playback-thread acknowledgement and freezing getCurrentPosition during an ad seek."
       }
     ],
-    "policy": "All seven included changes are source-only backports onto the pinned custom Media3 1.11.1 checkout. No 1.12.0 beta/RC Maven dependency, source checkout, artifact, API surface or version metadata is introduced. HLS issue #3540 is recorded as deferred because the app consumes media3-exoplayer-hls from Maven and the seven-AAR custom build does not produce an HLS AAR; patching the source checkout alone would not affect the app's HLS implementation.",
+    "policy": "All nine included changes are source-only backports onto the pinned custom Media3 1.11.1 checkout. No 1.12.0 beta/RC Maven dependency, source checkout, artifact, API surface or version metadata is introduced. HLS issue #3540 is recorded as deferred because the app consumes media3-exoplayer-hls from Maven and the seven-AAR custom build does not produce an HLS AAR; patching the source checkout alone would not affect the app's HLS implementation.",
     "deferred_candidates": [
       {
         "issue": "https://github.com/androidx/media/issues/3540",
