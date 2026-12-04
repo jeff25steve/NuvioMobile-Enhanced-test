@@ -62,6 +62,18 @@ source_commit = manifest["source"]["commit"]
 if source_commit not in builder:
     raise SystemExit("FAIL: AAR builder does not pin the reviewed Media3 source commit.")
 
+# The build wrapper and plugin pins must stay aligned with the manifest and
+# the source-build synchronization patch; otherwise a clean build fails before
+# any Media3 source is compiled.
+toolchain = manifest["toolchain"]
+gradle_distribution = f"gradle-{toolchain['gradle']}-all.zip"
+if gradle_distribution not in builder:
+    raise SystemExit(f"FAIL: AAR builder Gradle pin differs from manifest: {gradle_distribution}")
+for key in ("android_gradle_plugin", "kotlin"):
+    version = toolchain[key].replace(".", r"\\.")
+    if f'"{version}"' not in builder:
+        raise SystemExit(f"FAIL: AAR builder {key} pin differs from manifest: {toolchain[key]}")
+
 if "trap cleanup EXIT" not in provenance_test or "trap 'exit 1' HUP INT TERM" not in provenance_test:
     raise SystemExit("FAIL: provenance test cleanup must run on EXIT and terminate on HUP/INT/TERM.")
 if "trap 'rm -rf \"$TEMP_DIR\"' EXIT HUP INT TERM" in provenance_test:
