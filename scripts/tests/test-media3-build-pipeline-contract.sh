@@ -117,6 +117,13 @@ for patch_ref in expected_patch_refs:
         raise SystemExit(f"FAIL: preflighted manifest patch is missing from apply loop: {patch_ref}")
 if 'HLS_FRAME_RATE_PATCH' in patch_applier:
     raise SystemExit("FAIL: HLS source patch must remain deferred until a custom HLS AAR is integrated.")
+for legacy_marker in (
+    'OLDER_V19_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v19-applied"',
+    'OLDER_V18_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v18-applied"',
+    'OLDER_V17_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v17-applied"',
+):
+    if legacy_marker not in patch_applier:
+        raise SystemExit(f"FAIL: patch applier does not reject the prior marker: {legacy_marker}")
 if 'rm -f "$PREFLIGHT_INDEX"' not in patch_applier:
     raise SystemExit("FAIL: temporary index must be removed before read-tree initialisation.")
 if 'trap cleanup EXIT' not in patch_applier or "trap 'exit 1' HUP INT TERM" not in patch_applier:
@@ -125,6 +132,9 @@ if 'trap cleanup EXIT' not in patch_applier or "trap 'exit 1' HUP INT TERM" not 
 for marker in (
     'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v22-applied"',
     'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v21-applied"',
+    'OLDER_V19_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v19-applied"',
+    'OLDER_V18_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v18-applied"',
+    'OLDER_V17_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v17-applied"',
     'BUFFER_SEGMENT_PATCH="$PATCH_DIR/0014-art-large-object-buffer-segment.patch"',
     'TRUEHD_CODEC_PATCH="$PATCH_DIR/0015-truehd-mlpa-codec-string.patch"',
     'ID3_SNIFF_PATCH="$PATCH_DIR/0016-id3-sniff-peek-buffer-hardening.patch"',
