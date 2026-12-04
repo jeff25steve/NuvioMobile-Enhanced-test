@@ -68,3 +68,16 @@ This patch adds EOF-aware EBML resynchronization, resets `VarintReader` state af
 The upstream fork's broad 8 MiB / 2% file-tail heuristic was tightened: recovery now requires the remaining tail to be no more than 64 KiB and all remaining bytes to be zero padding or EOF. The invalid-varint diagnostic includes the offending byte (`0x00`) so unrelated malformed values are not swallowed. EOF during the bounded peek scan is handled without advancing the extractor's read position.
 
 Six regression tests cover zero-byte varints with and without end-of-input permission, zero-padding resynchronization, truncated cluster tails, and zero-padded tails after the seek map.
+
+## 0005 — Nested Matroska SeekHead traversal
+
+Source origin: Nuvio fork commit `17048fca9713bb7d70a85c76b0550cad7bc4b337`.
+
+The 1.11.1 extractor already has its newer per-track cue map and direct Cues/Tracks seeking. This port retains that implementation and adds bounded traversal when a SeekHead points to another SeekHead rather than directly to Cues:
+- prefer a direct Cues pointer when available
+- follow at most four nested SeekHead hops
+- ignore backward/self/cyclic pointers and avoid repeating the pending position
+- preserve the original cluster read position while traversing indexes
+- fall back to an unseekable map if no valid Cues index can be found
+
+The integration fixture was adapted for 1.11.1's per-track cue model by including the required `CueTrack` entry (track 1) alongside `CueClusterPosition`. Six tests cover direct-Cues preference, missing pointers, hop limits, backward-pointer handling and a complete nested-SeekHead-to-Cues playback/seek-map path.
