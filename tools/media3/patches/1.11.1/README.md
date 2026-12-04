@@ -169,3 +169,13 @@ Two Android API-contract tests guard the methods consumed by Nuvio. The separate
 The pinned NDK is 29.0.14206865 and the final AAR pipeline verifies every JNI ELF LOAD segment has at least 16 KiB alignment. The MPEG-H CMake target already requests 16 KiB alignment and patch 0012 adds the same linker option to FFmpeg. The upstream AV1 CMake target did not explicitly request it.
 
 This patch adds `-Wl,-z,max-page-size=16384` to `dav1dJNI`. It changes only ELF segment alignment; decoder behavior and ABI are unchanged. The final AAR pipeline checks the resulting shared object with the pinned NDK `llvm-readelf` rather than assuming that a successful link implies 16 KiB compatibility.
+
+
+## Native decoder redistribution licenses
+
+The native dependency preparation step copies the exact pinned source license files into the corresponding AAR assets:
+- AV1: dav1d BSD-style COPYING and Google cpu_features Apache-2.0 LICENSE.
+- FFmpeg: FFmpeg LGPL-2.1 text, the Nuvio/Kodi GPL-3.0 downmix notice and the AndroidX/FFmpeg NOTICE.
+- MPEG-H: Fraunhofer-IIS mpeghdec LICENSE.txt.
+
+The MPEG-H license does not grant patent rights. The full license is included in the AAR, and the manifest explicitly records that a separate patent authorization may be required for commercial product/service use. Packaging the license is not patent clearance.
