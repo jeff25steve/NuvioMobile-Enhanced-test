@@ -42,12 +42,16 @@
       "repository": "https://github.com/videolan/dav1d.git",
       "ref": "master",
       "commit": "a34e0685b9111b9eb1d7835ea7bea5b425dced73",
-      "resolved_as_of": "2026-09-11T20:25:36Z"
+      "resolved_as_of": "2026-09-11T20:25:36Z",
+      "license_source": "COPYING",
+      "license_asset": "assets/LICENSE-DAV1D.txt"
     },
     "cpu_features": {
       "repository": "https://github.com/google/cpu_features.git",
       "ref": "v0.11.0",
-      "commit": "81d13c49649f0714dd41fb56bb246398b6584085"
+      "commit": "81d13c49649f0714dd41fb56bb246398b6584085",
+      "license_source": "LICENSE",
+      "license_asset": "assets/LICENSE-CPU_FEATURES.txt"
     },
     "mpeghdec": {
       "repository": "https://github.com/Fraunhofer-IIS/mpeghdec.git",
