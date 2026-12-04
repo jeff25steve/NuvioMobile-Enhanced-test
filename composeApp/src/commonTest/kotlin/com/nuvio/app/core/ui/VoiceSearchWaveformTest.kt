@@ -7,6 +7,37 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class VoiceSearchWaveformTest {
+
+    @Test
+    fun ribbonLayerOffsetsAreBalancedAcrossFourStrands() {
+        assertEquals(4, VOICE_SEARCH_WAVEFORM_RIBBON_COUNT)
+        val offsets = (0 until VOICE_SEARCH_WAVEFORM_RIBBON_COUNT).map(::voiceSearchRibbonLayerOffset)
+        assertEquals(
+            listOf(-0.048f, -0.016f, 0.016f, 0.048f),
+            offsets,
+        )
+        assertEquals(0f, offsets.sum(), 0.0001f)
+    }
+
+    @Test
+    fun particleRadiusIsVisibleWithoutBecomingAConfettiField() {
+        val expected = listOf(0.58f, 0.74f, 0.90f, 1.06f)
+        val actual = (0 until 8).map(::voiceSearchParticleRadiusDp)
+        assertEquals(expected + expected, actual)
+    }
+
+    @Test
+    fun travellingPacketsRiseAboveTheContinuousFilament() {
+        val phase = 0f
+        val packetPeak = voiceSearchRibbonEnvelope(
+            progress = voiceSearchPacketCenter(0, phase),
+            phase = phase,
+        )
+        val packetGap = voiceSearchRibbonEnvelope(progress = 1f / 6f, phase = phase)
+        assertTrue(packetPeak > packetGap)
+        assertTrue(packetGap > 0f)
+    }
+
     @Test
     fun waveformRetainsAQuietVisibleCore() {
         val quiet = voiceSearchWaveformDisplacement(
@@ -57,7 +88,7 @@ class VoiceSearchWaveformTest {
     @Test
     fun waveformPhaseWrapsWithoutAVisibleJump() {
         val fullCycle = (2.0 * kotlin.math.PI).toFloat()
-        for (strand in 0..5) {
+        for (strand in 0..3) {
             val start = voiceSearchWaveformDisplacement(0.65f, 0.37f, strand.toFloat(), 0f)
             val end = voiceSearchWaveformDisplacement(0.65f, 0.37f, strand.toFloat(), fullCycle)
             assertEquals(start, end, 0.0001f)
@@ -78,8 +109,8 @@ class VoiceSearchWaveformTest {
     }
 
     @Test
-    fun allSixLightSheetsHaveDistinctFiniteGeometry() {
-        val points = (0..5).map { strand ->
+    fun allFourLightSheetsHaveDistinctFiniteGeometry() {
+        val points = (0..3).map { strand ->
             voiceSearchRibbonPoint(0.42f, 0.37f, strand, 0.8f)
         }
 
@@ -129,7 +160,7 @@ class VoiceSearchWaveformTest {
 
     @Test
     fun ribbonsOccupyDistinctDepthLayers() {
-        val positions = (0..5).map { strand ->
+        val positions = (0..3).map { strand ->
             voiceSearchRibbonPoint(0.8f, 0.43f, strand, 0.7f).centerY
         }
         assertTrue(positions.distinct().size > 1)
