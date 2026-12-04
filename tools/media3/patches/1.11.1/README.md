@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 19 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 21 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, the separately authorized native dependency build is:
 
@@ -240,6 +240,24 @@ A live connection can start part-way through an ADTS frame. Payload bytes in tha
 The upstream fix adds consistent-frame synchronization using the ADTS fixed-header fields (syncword, ID, layer, profile, sample-rate index and channel configuration). Both sniffing and the first read after initialization/seek find a chain of consistent frames; leading junk/partial-frame bytes are skipped. Inputs beginning with ID3 remain with `AdtsReader` so ID3 metadata is still emitted.
 
 This patch is generated against the source state immediately after patch `0016`, not the original 1.11.1 file. It deliberately retains `Id3Peeker.peekId3Data(NO_FRAMES_PREDICATE, 0)` and the bounded ID3 validation introduced by #3502 while adding the synchronization logic. `AdtsExtractorNonParameterizedTest.java` covers a false header before real frames, same-format false headers after reconnect/seek, inconsistent frame headers and leading ID3 preservation. The test uses the existing `sample.adts` asset; no new binary media files were added.
+
+
+
+## 0020 — Accept legacy Matroska MuxingApp element ID 0x80
+
+Upstream source: AndroidX Media3 commit `006157d4203755e95895128f0011be3b4b458d8e`, fixing [issue #3562](https://github.com/androidx/media/issues/3562), reproduced with files written by legacy libmkv/HandBrake versions.
+
+An older Matroska muxer incorrectly encoded the `MuxingApp` element in Segment/Info using the one-byte element ID `0x80`. Media3 1.11.1 also uses `0x80` for `ChapterDisplay`, but only within `ChapterAtom`. Seeing that ID outside chapter parsing caused the extractor to interpret arbitrary application-name bytes as a nested chapter-display structure and fail while parsing an otherwise playable Matroska file.
+
+The backport keeps `ChapterDisplay` semantics inside chapter parsing and skips the stray legacy `0x80` element in other contexts. Its regression test uses the already-pinned `media/mkv/sample.mkv` fixture and rewrites the existing `MuxingApp` element in memory, preserving the file length. It does not import the newer binary fixture added upstream.
+
+## 0021 — Treat non-positive HLS FRAME-RATE as unknown
+
+Upstream source: AndroidX Media3 commit `88f57ffc91be5dea2e6c4074b0bf2deb02f0d459`, fixing [issue #3540](https://github.com/androidx/media/issues/3540), reproduced by audio-only live-radio playlists on Media3 1.11.1.
+
+Some HLS multivariant playlists advertise `FRAME-RATE=0.000` or `FRAME-RATE=0` for audio-only variants. The 1.11.1 parser passed that value into `Format.Builder`, which rejects non-positive frame rates and aborts playlist parsing. The fix normalizes values less than or equal to zero to `Format.NO_VALUE`, leaving valid positive frame rates unchanged.
+
+The regression test uses a synthetic multivariant playlist containing both zero encodings and checks that both parsed variants carry `Format.NO_VALUE`.
 
 
 
