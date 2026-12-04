@@ -123,6 +123,9 @@ A second small port is authored at `tools/media3/patches/1.11.1/0002-ebml-reader
 
 A third source port is authored at `tools/media3/patches/1.11.1/0003-matroska-zlib-content-compression.patch`, from Nuvio commit `dd06860ad12deeabbe097884d4ab01e00c27d126`. It adds `ContentCompAlgo=0` zlib support while preserving header stripping and rejecting encryption combined with zlib. The reusable inflater is hardened with 64 MiB compressed and decompressed sample limits, truncated-stream/dictionary/trailing-byte/no-progress rejection, and empty-output support. Ten tests cover direct decompression and extractor integration. These files are authored but have not yet been compiled or run.
 
+
+A fourth port is authored at `tools/media3/patches/1.11.1/0004-matroska-truncated-tail-recovery.patch`, from Nuvio commit `183a7716fab13ff549534ef8a029c17a845a6284`. It adds EOF-aware EBML resynchronization, resets invalid varint state, and flushes pending sample metadata at a truncated tail. The fork's broad 8 MiB / 2% heuristic was replaced with a conservative 64 KiB zero-padding/EOF check; only the precise zero-varint and lacing-size errors are eligible for recovery. Six regression tests cover the tail and resynchronization cases. These patches are authored but not yet compiled or executed.
+
 `tools/media3/apply-patches.sh` verifies the exact custom source commit, checks the patch before applying it, installs the regression source without overwriting divergent files, and runs `git diff --check`. A JavaScript text-level hunk application against the exact pinned `Mp4Extractor.java` source succeeded and static contract checks passed. This is not a real `git apply --check`, Gradle compile, host-test run or playback validation. Those remain pending and no build was started.
 
 ## Remaining reproducibility work
