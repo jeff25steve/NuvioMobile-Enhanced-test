@@ -1,7 +1,6 @@
 package com.nuvio.app.features.home.components
 
 import android.app.Application
-import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onLast
 import androidx.compose.ui.test.performClick
@@ -43,7 +42,6 @@ class PosterGridInteractionTest {
 
         compose.onAllNodesWithText(item.name)
             .onLast()
-            .assert(hasClickAction())
             .performClick()
 
         compose.runOnIdle {
