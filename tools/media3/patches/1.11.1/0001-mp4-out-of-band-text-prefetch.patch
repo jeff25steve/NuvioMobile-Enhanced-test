@@ -190,7 +190,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
        long skipAmount = sampleOffset - inputPosition;
        boolean requiresReload = skipAmount < 0 || skipAmount >= RELOAD_MINIMUM_SEEK_DISTANCE;
        if ((!requiresReload && preferredRequiresReload)
-@@ -1218,21 +1297,366 @@
+@@ -1218,21 +1297,369 @@
          minAccumulatedBytesTrackIndex = trackIndex;
        }
      }
@@ -374,6 +374,9 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
 +        if (totalBytes + sampleSize > MAX_PREFETCHED_TEXT_BYTES) {
 +          budgetExhausted = true;
 +          break;
++        }
++        if (samples.size() >= MAX_PREFETCHED_TEXT_SAMPLES) {
++          return;
 +        }
 +        if (prefetched[trackIndex] == null) {
 +          prefetched[trackIndex] = new byte[sampleTable.sampleCount][];
