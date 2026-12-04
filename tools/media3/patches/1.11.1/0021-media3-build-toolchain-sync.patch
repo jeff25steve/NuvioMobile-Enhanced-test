@@ -13,6 +13,7 @@ diff --git a/gradle/libs.versions.toml b/gradle/libs.versions.toml
 diff --git a/gradle/wrapper/gradle-wrapper.properties b/gradle/wrapper/gradle-wrapper.properties
 --- a/gradle/wrapper/gradle-wrapper.properties
 +++ b/gradle/wrapper/gradle-wrapper.properties
-@@ -3,1 +3,1 @@
+@@ -3,1 +3,2 @@
 -distributionUrl=https\://services.gradle.org/distributions/gradle-9.1.0-all.zip
 +distributionUrl=https\://services.gradle.org/distributions/gradle-9.6.1-all.zip
++distributionSha256Sum=61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83
