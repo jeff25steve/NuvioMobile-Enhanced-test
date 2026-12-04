@@ -92,6 +92,7 @@ FFMPEG_DECODER_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/java/andro
 FFMPEG_RENDERER_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioRenderer.java"
 FFMPEG_JNI_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/jni/ffmpeg_jni.cc"
 FFMPEG_DOWNMIX_HEADER_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/jni/downmix_math.h"
+FFMPEG_OUTPUT_BUFFER_HEADER_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_buffer.h"
 FFMPEG_API_TEST_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/androidTest/java/androidx/media3/decoder/ffmpeg/FfmpegDownmixApiContractTest.java"
 FFMPEG_NOTICE_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/NOTICE.md"
 FFMPEG_NOTICE_ASSET_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/assets/NOTICE.md"
@@ -375,6 +376,12 @@ verify_patched_tree() {
         || fail "FFmpeg input channel-layout cache allocation must be checked."
     grep -Fq 'if (!copyChannelLayout(&outputLayout, &cachedOutputLayout))' "$FFMPEG_JNI_TARGET" \
         || fail "FFmpeg output channel-layout cache allocation must be checked."
+    grep -Fq 'outputBufferBase = growBuffer(static_cast<int>(requiredOutputSize))' "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg output growth must update the allocation base."
+    grep -Fq 'outputWritePointer(outputBufferBase, outSize)' "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg output growth must restore the cumulative write offset."
+    grep -Fq 'av_channel_layout_uninit(&outputLayout)' "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg failed output-layout resolution must release temporary layout ownership."
 
     grep -Fq 'androidGradlePlugin = "9.1.1"' "$GRADLE_VERSIONS_SOURCE" \
         || fail "Isolated Media3 source build must use the reviewed AGP 9.1.1 pin."
@@ -477,6 +484,7 @@ copy_or_compare "$PATCH_DIR/FfmpegAudioDecoder.java" "$FFMPEG_DECODER_TARGET"
 copy_or_compare "$PATCH_DIR/FfmpegAudioRenderer.java" "$FFMPEG_RENDERER_TARGET"
 copy_or_compare "$PATCH_DIR/ffmpeg_jni.cc" "$FFMPEG_JNI_TARGET"
 copy_or_compare "$PATCH_DIR/downmix_math.h" "$FFMPEG_DOWNMIX_HEADER_TARGET"
+copy_or_compare "$PATCH_DIR/ffmpeg_output_buffer.h" "$FFMPEG_OUTPUT_BUFFER_HEADER_TARGET"
 copy_or_compare "$PATCH_DIR/FfmpegDownmixApiContractTest.java" "$FFMPEG_API_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/NOTICE.md" "$FFMPEG_NOTICE_TARGET"
 copy_or_compare "$PATCH_DIR/NOTICE.md" "$FFMPEG_NOTICE_ASSET_TARGET"
