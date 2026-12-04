@@ -474,8 +474,7 @@ private fun LibraryActiveFilterChips(
     onWatchedRemoved: () -> Unit,
 ) {
     FlowRow(
-        modifier = Modifier.fillMaxWidth().widthIn(max = CompactFilterRowMaxWidth)
-            
+        modifier = Modifier.fillMaxWidth().widthIn(max = CompactFilterRowMaxWidth),
         horizontalArrangement = Arrangement.spacedBy(FilterChipSpacing),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
