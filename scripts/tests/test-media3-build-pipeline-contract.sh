@@ -69,6 +69,8 @@ if 'mv "$STAGING_ROOT" "$OUTPUT_ROOT"' not in builder:
 for report in ("media3-native-dependencies.txt", "media3-ffmpeg-native-build.txt", "native-build/"):
     if report not in builder:
         raise SystemExit(f"FAIL: final AAR artifact bundle omits native build provenance: {report}")
+if 'validate-aar-provenance.py" "$STAGING_ROOT/build-result.json"' not in builder:
+    raise SystemExit("FAIL: generated build-result manifest must be revalidated before publication.")
 if "workflow_dispatch:" not in workflow:
     raise SystemExit("FAIL: custom AAR workflow must be manually dispatchable.")
 if "android-actions/setup-android@v4" not in workflow:
