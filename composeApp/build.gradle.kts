@@ -58,9 +58,9 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.core.network
                 |
                 |object SupabaseConfig {
-                |    const val URL = ${supabaseUrl.get()}.toKotlinStringLiteral()
-                |    const val ANON_KEY = ${supabaseAnonKey.get()}.toKotlinStringLiteral()
-                |    const val FALLBACK_URL = ${supabaseFallbackUrl.get()}.toKotlinStringLiteral()
+                |    const val URL = ${supabaseUrl.get().toKotlinStringLiteral()}
+                |    const val ANON_KEY = ${supabaseAnonKey.get().toKotlinStringLiteral()}
+                |    const val FALLBACK_URL = ${supabaseFallbackUrl.get().toKotlinStringLiteral()}
                 |}
                 """.trimMargin()
             )
@@ -73,8 +73,8 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.core.diagnostics
                 |
                 |object SentryConfig {
-                |    const val DSN = ${sentryDsn.get()}.toKotlinStringLiteral()
-                |    const val ENVIRONMENT = ${sentryEnvironment.get()}.toKotlinStringLiteral()
+                |    const val DSN = ${sentryDsn.get().toKotlinStringLiteral()}
+                |    const val ENVIRONMENT = ${sentryEnvironment.get().toKotlinStringLiteral()}
                 |}
                 """.trimMargin()
             )
@@ -87,7 +87,7 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.tmdb
                 |
                 |object TmdbConfig {
-                |    const val API_KEY = ${tmdbApiKey.get()}.toKotlinStringLiteral()
+                |    const val API_KEY = ${tmdbApiKey.get().toKotlinStringLiteral()}
                 |}
                 """.trimMargin()
             )
@@ -100,8 +100,8 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.trakt
                 |
                 |object TraktConfig {
-                |    const val CLIENT_ID = ${props.getProperty("TRAKT_CLIENT_ID", "")}.toKotlinStringLiteral()
-                |    const val REDIRECT_URI = ${props.getProperty("TRAKT_REDIRECT_URI", "nuvio://auth/trakt")}.toKotlinStringLiteral()
+                |    const val CLIENT_ID = ${props.getProperty("TRAKT_CLIENT_ID", "").toKotlinStringLiteral()}
+                |    const val REDIRECT_URI = ${props.getProperty("TRAKT_REDIRECT_URI", "nuvio://auth/trakt").toKotlinStringLiteral()}
                 |}
                 """.trimMargin()
             )
@@ -114,9 +114,9 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.simkl
                 |
                 |object SimklConfig {
-                |    const val CLIENT_ID = ${props.getProperty("SIMKL_CLIENT_ID", "")}.toKotlinStringLiteral()
-                |    const val REDIRECT_URI = ${props.getProperty("SIMKL_REDIRECT_URI", "nuvio://auth/simkl")}.toKotlinStringLiteral()
-                |    const val APP_NAME = ${props.getProperty("SIMKL_APP_NAME", "nuvio")}.toKotlinStringLiteral()
+                |    const val CLIENT_ID = ${props.getProperty("SIMKL_CLIENT_ID", "").toKotlinStringLiteral()}
+                |    const val REDIRECT_URI = ${props.getProperty("SIMKL_REDIRECT_URI", "nuvio://auth/simkl").toKotlinStringLiteral()}
+                |    const val APP_NAME = ${props.getProperty("SIMKL_APP_NAME", "nuvio").toKotlinStringLiteral()}
                 |}
                 """.trimMargin()
             )
@@ -129,7 +129,7 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.mdblist
                 |
                 |object MdbListConfig {
-                |    const val CLIENT_ID = ${props.getProperty("MDBLIST_CLIENT_ID", "")}.toKotlinStringLiteral()
+                |    const val CLIENT_ID = ${props.getProperty("MDBLIST_CLIENT_ID", "").toKotlinStringLiteral()}
                 |}
                 """.trimMargin()
             )
@@ -142,7 +142,7 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.player.skip
                 |
                 |object IntroDbConfig {
-                |    const val URL = ${props.getProperty("INTRODB_API_URL", "")}.toKotlinStringLiteral()
+                |    const val URL = ${props.getProperty("INTRODB_API_URL", "").toKotlinStringLiteral()}
                 |}
                 """.trimMargin()
             )
@@ -155,9 +155,9 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.details
                 |
                 |object ImdbEpisodeRatingsConfig {
-                |    const val IMDB_RATINGS_API_BASE_URL = ${props.getProperty("IMDB_RATINGS_API_BASE_URL", "")}.toKotlinStringLiteral()
-                |    const val IMDB_TAPFRAME_API_BASE_URL = ${props.getProperty("IMDB_TAPFRAME_API_BASE_URL", "")}.toKotlinStringLiteral()
-                |    const val OMDB_API_KEY = ${props.getProperty("OMDB_API_KEY", "")}.toKotlinStringLiteral()
+                |    const val IMDB_RATINGS_API_BASE_URL = ${props.getProperty("IMDB_RATINGS_API_BASE_URL", "").toKotlinStringLiteral()}
+                |    const val IMDB_TAPFRAME_API_BASE_URL = ${props.getProperty("IMDB_TAPFRAME_API_BASE_URL", "").toKotlinStringLiteral()}
+                |    const val OMDB_API_KEY = ${props.getProperty("OMDB_API_KEY", "").toKotlinStringLiteral()}
                 |}
                 """.trimMargin()
             )
@@ -170,7 +170,7 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.debrid
                 |
                 |object PremiumizeConfig {
-                |    const val CLIENT_ID = ${props.getProperty("PREMIUMIZE_CLIENT_ID", "")}.toKotlinStringLiteral()
+                |    const val CLIENT_ID = ${props.getProperty("PREMIUMIZE_CLIENT_ID", "").toKotlinStringLiteral()}
                 |}
                 """.trimMargin()
             )
@@ -183,7 +183,7 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.core.build
                 |
                 |object AppVersionConfig {
-                |    const val VERSION_NAME = ${appVersionName.get()}.toKotlinStringLiteral()
+                |    const val VERSION_NAME = ${appVersionName.get().toKotlinStringLiteral()}
                 |    const val VERSION_CODE = ${appVersionCode.get()}
                 |}
                 """.trimMargin()
@@ -197,10 +197,10 @@ abstract class GenerateRuntimeConfigsTask : DefaultTask() {
                 |package com.nuvio.app.features.settings
                 |
                 |object CommunityConfig {
-                |    const val CONTRIBUTIONS_URL = ${props.getProperty("CONTRIBUTIONS_URL", "")}.toKotlinStringLiteral()
-                |    const val SUPPORTERS_WALL_URL = ${props.getProperty("SUPPORTERS_WALL_URL", "https://nuvio.tv/api/supporters/wall")}.toKotlinStringLiteral()
-                |    const val DONATIONS_BASE_URL = ${props.getProperty("DONATIONS_BASE_URL", "")}.toKotlinStringLiteral()
-                |    const val DONATIONS_DONATE_URL = ${props.getProperty("DONATIONS_DONATE_URL", "")}.toKotlinStringLiteral()
+                |    const val CONTRIBUTIONS_URL = ${props.getProperty("CONTRIBUTIONS_URL", "").toKotlinStringLiteral()}
+                |    const val SUPPORTERS_WALL_URL = ${props.getProperty("SUPPORTERS_WALL_URL", "https://nuvio.tv/api/supporters/wall").toKotlinStringLiteral()}
+                |    const val DONATIONS_BASE_URL = ${props.getProperty("DONATIONS_BASE_URL", "").toKotlinStringLiteral()}
+                |    const val DONATIONS_DONATE_URL = ${props.getProperty("DONATIONS_DONATE_URL", "").toKotlinStringLiteral()}
                 |}
                 """.trimMargin()
             )
