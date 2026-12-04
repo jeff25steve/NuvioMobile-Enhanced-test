@@ -35,7 +35,7 @@
     "ninja": "1.11.1",
     "nasm": "2.16.03",
     "python": "3.12.8",
-    "note": "Gradle 9.6.1 and AGP 9.1.1 match the AndroidX Media3 1.12.0-rc01 source build configuration; Kotlin remains 2.2.0 to match that source. This toolchain applies only to the isolated Media3 AAR source build. Do not change the Nuvio app wrapper or unrelated project dependencies."
+    "note": "Gradle 9.6.1 and AGP 9.1.1 match the AndroidX Media3 1.12.0-rc01 source build configuration; Kotlin 2.5.0 is selected because it is the current stable KGP/Compose compiler line compatible with this isolated Gradle/AGP pair to match that source. This toolchain applies only to the isolated Media3 AAR source build. Do not change the Nuvio app wrapper or unrelated project dependencies."
   },
   "native_dependencies": {
     "dav1d": {
