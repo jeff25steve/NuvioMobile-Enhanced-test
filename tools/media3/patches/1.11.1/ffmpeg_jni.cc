@@ -660,6 +660,7 @@ int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
   AVChannelLayout cachedOutputLayout = {};
   if (!copyChannelLayout(&inputLayout, &cachedInputLayout)) {
     LOGE("Failed to copy the input channel layout.");
+    av_channel_layout_uninit(&cachedInputLayout);
     swr_free(&resampleContext);
     av_channel_layout_uninit(&inputLayout);
     av_channel_layout_uninit(&outputLayout);
@@ -668,6 +669,7 @@ int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
   if (!copyChannelLayout(&outputLayout, &cachedOutputLayout)) {
     LOGE("Failed to copy the output channel layout.");
     av_channel_layout_uninit(&cachedInputLayout);
+    av_channel_layout_uninit(&cachedOutputLayout);
     swr_free(&resampleContext);
     av_channel_layout_uninit(&inputLayout);
     av_channel_layout_uninit(&outputLayout);
