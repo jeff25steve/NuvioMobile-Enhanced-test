@@ -65,7 +65,7 @@ internal fun voiceSearchWaveformPresentation(
 
 /** Balanced depth lanes shared by Android, the iOS fallback, and the Metal shader. */
 internal fun voiceSearchRibbonLayerOffset(strand: Int): Float =
-    (strand.coerceIn(0, VOICE_SEARCH_WAVEFORM_RIBBON_COUNT - 1) - 1.5f) * 0.032f
+    (strand.coerceIn(0, VOICE_SEARCH_WAVEFORM_RIBBON_COUNT - 1) - 1.5f) * 0.045f
 
 /** Density-independent radius cycle for the deterministic particle veil. */
 internal fun voiceSearchParticleRadiusDp(particleIndex: Int): Float =
@@ -194,6 +194,16 @@ internal fun fillVoiceSearchRibbonEnvelopeSamples(
     }
 }
 
+/**
+ * Eases the packet-light envelope for ribbon displacement only. Thickness and glow continue
+ * to use the tighter packet envelope, while this broader response keeps the underlying silk
+ * visibly flowing between packets. The quadratic ease preserves a smooth zero at each edge.
+ */
+internal fun voiceSearchRibbonShapeEnvelope(envelope: Float): Float {
+    val safeEnvelope = if (envelope.isFinite()) envelope.coerceIn(0f, 1f) else 0f
+    return safeEnvelope * (2f - safeEnvelope)
+}
+
 /** Local depth wave: front/back order changes along each ribbon, not once per whole strand. */
 internal fun voiceSearchRibbonDepth(progress: Float, strand: Int, phase: Float): Float {
     val position = progress.coerceIn(0f, 1f)
@@ -320,11 +330,14 @@ private fun ribbonCenterY(
         position * PI.toFloat() * 2.4f +
             phase + strand * 0.72f,
     )
-    val amplitude = 0.052f + strength * 0.245f
-    val layerOffset = voiceSearchRibbonLayerOffset(strand.toInt()) * strength
+    val motionEnvelope = voiceSearchRibbonShapeEnvelope(envelope)
+    val amplitude = 0.058f + strength * 0.245f
+    // Keep a little lane separation in the quiet state; speech opens the braid further.
+    val layerOffset = voiceSearchRibbonLayerOffset(strand.toInt()) *
+        (0.28f + strength * 0.72f)
     return 0.5f +
-        (carrier + detail) * amplitude * envelope * fold +
-        layerOffset * envelope
+        (carrier + detail) * amplitude * motionEnvelope * fold +
+        layerOffset * motionEnvelope
 }
 
 private fun ribbonHalfWidth(
@@ -337,7 +350,7 @@ private fun ribbonHalfWidth(
         0.5f + 0.5f * sin(phase * 2f + strand * 1.7f)
     )
     val strandThickness = 0.82f + 0.18f * (strand % 2f)
-    return (0.019f + strength * 0.088f) *
+    return (0.025f + strength * 0.094f) *
         envelope * thicknessPulse * strandThickness
 }
 
