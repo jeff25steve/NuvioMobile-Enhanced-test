@@ -58,6 +58,11 @@ import sys
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 required = (
     "7286492527b8db7116f56abe836cba62002e3029",
+    'androidGradlePlugin = "9.0.1"',
+    'kotlinGradlePlugin = "2.2.0"',
+    "BASELINE_INVENTORY",
+    "baseline_abi",
+    "assets/LICENSE-LGPL-2.1.txt",
     "a34e0685b9111b9eb1d7835ea7bea5b425dced73",
     "81d13c49649f0714dd41fb56bb246398b6584085",
     "335a2587fed4d769f8a21ae8816afd0aaa226b4f",
@@ -86,6 +91,8 @@ if missing:
     raise SystemExit("FAIL: seven-AAR builder is missing required safeguards: " + ", ".join(missing))
 if "composeApp/libs" in source:
     raise SystemExit("FAIL: seven-AAR builder must stage outputs and never replace app binaries.")
+if source.count("lib-decoder-ffmpeg-release.aar)") != 1:
+    raise SystemExit("FAIL: FFmpeg AAR validation must combine license and public API checks in one case arm.")
 for overescaped in (r"awk -F '\\t'", r"printf '%s\\n'", r"/\\.so$/"):
     if overescaped in source:
         raise SystemExit(f"FAIL: seven-AAR builder contains an over-escaped shell/awk token: {overescaped}")
