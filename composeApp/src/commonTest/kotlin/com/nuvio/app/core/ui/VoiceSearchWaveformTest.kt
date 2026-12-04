@@ -13,7 +13,7 @@ class VoiceSearchWaveformTest {
         assertEquals(4, VOICE_SEARCH_WAVEFORM_RIBBON_COUNT)
         val offsets = (0 until VOICE_SEARCH_WAVEFORM_RIBBON_COUNT).map(::voiceSearchRibbonLayerOffset)
         assertEquals(
-            listOf(-0.048f, -0.016f, 0.016f, 0.048f),
+            listOf(-0.0675f, -0.0225f, 0.0225f, 0.0675f),
             offsets,
         )
         assertEquals(0f, offsets.sum(), 0.0001f)
@@ -37,6 +37,19 @@ class VoiceSearchWaveformTest {
         assertTrue(packetPeak > packetGap)
         assertTrue(packetGap > 0f)
         assertTrue(packetGap < packetPeak * 0.5f)
+    }
+
+    @Test
+    fun ribbonMotionEnvelopeKeepsTheWaveVisibleBetweenEnergyPackets() {
+        val phase = 0f
+        val gapEnvelope = voiceSearchRibbonEnvelope(progress = 0.5f, phase = phase)
+        val gapMotionEnvelope = voiceSearchRibbonShapeEnvelope(gapEnvelope)
+
+        assertTrue(gapMotionEnvelope > gapEnvelope * 1.5f)
+        assertTrue(gapMotionEnvelope in 0.60f..1f)
+        assertEquals(0f, voiceSearchRibbonShapeEnvelope(0f), 0.0001f)
+        assertEquals(1f, voiceSearchRibbonShapeEnvelope(1f), 0.0001f)
+        assertEquals(0f, voiceSearchRibbonShapeEnvelope(Float.NaN), 0.0001f)
     }
 
     @Test
