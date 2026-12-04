@@ -156,7 +156,7 @@ class ConnectedVoiceSearchFallbackTest {
     }
 
     @Test
-    fun sameMediaIdFromLocalAndProviderRemainsDistinctWithoutCanonicalExternalId() {
+    fun sameTitleAcrossLocalAndConnectedSourcesCollapsesAndKeepsMergedArtwork() {
         val local = candidate("1", "movie", "Dune", "On this device").copy(score = 1_000)
         val connected = candidate("1", "movie", "Dune", "Cinemeta").copy(
             score = 950,
@@ -165,12 +165,9 @@ class ConnectedVoiceSearchFallbackTest {
 
         val ranked = rankVoiceSearchCandidates(listOf(listOf(local), listOf(connected)))
 
-        assertEquals(2, ranked.size)
-        assertEquals(null, ranked.first { it.sourceLabel == "On this device" }.artworkUrl)
-        assertEquals(
-            "https://image.test/dune-landscape.jpg",
-            ranked.first { it.sourceLabel == "Cinemeta" }.artworkUrl,
-        )
+        assertEquals(1, ranked.size)
+        assertEquals("On this device", ranked.single().sourceLabel)
+        assertEquals("https://image.test/dune-landscape.jpg", ranked.single().artworkUrl)
     }
 
     @Test
@@ -186,6 +183,61 @@ class ConnectedVoiceSearchFallbackTest {
         assertEquals(50, merged.size)
         assertEquals("40", merged[39].mediaId)
         assertEquals("41", merged[40].mediaId)
+    }
+
+    @Test
+    fun ambiguousSpiderManQueryPrefersEnrichedModernMovieButKeepsDistinctWorks() {
+        val olderMovie = candidate("1977", "movie", "Spider-Man", "Archive")
+            .copy(score = 1_000, releaseYear = 1977)
+        val modernMovie = candidate("2002", "film", "Spider-Man", "Cinemeta")
+            .copy(
+                score = 1_000,
+                releaseYear = 2002,
+                imdbRating = "7.4",
+                logoUrl = "https://image.test/spider-man-logo.png",
+                artworkUrl = "https://image.test/spider-man-poster.jpg",
+            )
+        val oldSeries = candidate("1978", "series", "Spider-Man", "TV Archive")
+            .copy(score = 1_000, releaseYear = 1978)
+        val sequel = candidate("2004", "movie", "Spider-Man 2", "Cinemeta")
+            .copy(score = 900, releaseYear = 2004)
+
+        val ranked = rankVoiceSearchCandidates(
+            listOf(listOf(olderMovie, oldSeries), listOf(modernMovie, sequel)),
+        )
+
+        assertEquals(listOf("2002", "1978", "2004"), ranked.map { it.mediaId })
+        assertEquals("7.4", ranked.first().imdbRating)
+        assertEquals("https://image.test/spider-man-logo.png", ranked.first().logoUrl)
+    }
+
+    @Test
+    fun explicitYearKeepsSameTitleReleaseVariantsAvailable() {
+        val older = candidate("1977", "movie", "Spider-Man", "Archive")
+            .copy(score = 1_025, releaseYear = 1977)
+        val newer = candidate("2002", "movie", "Spider-Man", "Cinemeta")
+            .copy(score = 1_000, releaseYear = 2002)
+
+        val ranked = rankVoiceSearchCandidates(
+            sources = listOf(listOf(older, newer)),
+            preserveReleaseVariants = true,
+        )
+
+        assertEquals(listOf("1977", "2002"), ranked.map { it.mediaId })
+    }
+
+    @Test
+    fun connectedPreviewUsesAnExplicitlySourcedImdbRating() {
+        val preview = MetaPreview(
+            id = "spider-man",
+            type = "movie",
+            name = "Spider-Man",
+            externalRatings = listOf(
+                com.nuvio.app.features.details.MetaExternalRating(source = "IMDb", value = 7.4),
+            ),
+        )
+
+        assertEquals("7.4", preview.toVoiceSearchCandidate("Cinemeta").imdbRating)
     }
 
     @Test
