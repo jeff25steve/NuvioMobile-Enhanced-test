@@ -64,6 +64,9 @@ fi
 git -C "$FFMPEG_DIR" checkout --detach "$FFMPEG_COMMIT"
 ACTUAL_COMMIT="$(git -C "$FFMPEG_DIR" rev-parse HEAD)"
 [ "$ACTUAL_COMMIT" = "$FFMPEG_COMMIT" ] || fail "FFmpeg checkout does not match the pinned commit."
+[ -f "$FFMPEG_DIR/RELEASE" ] || fail "FFmpeg RELEASE file is missing."
+ACTUAL_VERSION="$(cat "$FFMPEG_DIR/RELEASE")"
+[ "$ACTUAL_VERSION" = "$FFMPEG_VERSION" ] || fail "Expected FFmpeg $FFMPEG_VERSION, found $ACTUAL_VERSION."
 ACTUAL_VERSION="$(tr -d '\r\n' < "$FFMPEG_DIR/RELEASE")"
 [ "$ACTUAL_VERSION" = "$FFMPEG_VERSION" ] \
     || fail "Expected FFmpeg release $FFMPEG_VERSION, found $ACTUAL_VERSION."
