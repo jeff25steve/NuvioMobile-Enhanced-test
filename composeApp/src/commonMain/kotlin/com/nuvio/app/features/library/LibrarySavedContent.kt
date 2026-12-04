@@ -628,7 +628,7 @@ internal fun LazyListScope.libraryVerticalContent(
         }
         Box(
             modifier = libraryContentTransitionModifier().fillMaxWidth(),
-            contentAlignment = Alignment.CenterHorizontally,
+            contentAlignment = Alignment.Center,
         ) {
             PosterGridRow(
                 items = previews,
@@ -667,7 +667,7 @@ internal fun LazyListScope.libraryVerticalSkeletonItems(columns: Int) {
     items(count = 2, key = { "library-vertical-skeleton:$it" }, contentType = { "library_skeleton_row" }) {
         Box(
             modifier = libraryContentTransitionModifier().fillMaxWidth(),
-            contentAlignment = Alignment.CenterHorizontally,
+            contentAlignment = Alignment.Center,
         ) {
             PosterGridSkeletonRow(
                 columns = columns,
