@@ -111,7 +111,7 @@ fragment half4 nuvioVoiceSearchFragment(
 
     // A restrained packet-local bloom creates motion along the beam without a fixed white hotspot.
     float packetVerticalGlow = exp(-pow(y / (0.075 + activity * 0.045), 2.0));
-    float packetBloom = packetEnvelope * packetVerticalGlow * (0.025 + activity * 0.12);
+    float packetBloom = packetEnvelope * taper * packetVerticalGlow * (0.025 + activity * 0.12);
     float filament = exp(-pow(y / 0.0065, 2.0));
 
     float3 color = accumulatedColor * (0.78 + activity * 0.30);
@@ -121,10 +121,16 @@ fragment half4 nuvioVoiceSearchFragment(
     // One deterministic point per x slot gives the shader the same 137-point, seven-row
     // veil as the Compose and Core Graphics renderers without a per-fragment particle loop.
     float particleCount = clamp(round(137.0 * uniforms.visualScale), 36.0, 137.0);
-    float particleIndex = min(particleCount - 1.0, floor(x * particleCount));
-    float particleX = (particleIndex + 0.5) / particleCount;
-    float particleStrand = fmod(particleIndex, 4.0);
-    float particleRow = fmod(particleIndex, 7.0) - 3.0;
+    float particleSlot = min(136.0, floor(x * 137.0));
+    // Invert the shared source-table x permutation (17^-1 mod 137 = 129).
+    // This lets the shader select the same sparse active subset as Compose/Core Graphics.
+    float sourceParticleIndex = fmod(particleSlot * 129.0, 137.0);
+    float particleIndex = floor(sourceParticleIndex * particleCount / 137.0);
+    float selectedSourceIndex = floor(particleIndex * 137.0 / particleCount);
+    float particleIsActive = 1.0 - step(0.5, abs(selectedSourceIndex - sourceParticleIndex));
+    float particleX = (particleSlot + 0.5) / 137.0;
+    float particleStrand = fmod(sourceParticleIndex, 4.0);
+    float particleRow = fmod(sourceParticleIndex, 7.0) - 3.0;
 
     float particleCarrier = sin(
         particleX * M_PI_F * (2.65 + particleStrand * 0.16) +
@@ -139,7 +145,7 @@ fragment half4 nuvioVoiceSearchFragment(
     float particleCenter = 0.5 +
         (particleCarrier + particleDetail) * verticalAmplitude * ribbonEnvelope * particleFold +
         (particleStrand - 1.5) * 0.032 * activity * ribbonEnvelope;
-    float particleRipple = sin(time * 2.0 + particleIndex * 2.31);
+    float particleRipple = sin(phase * 2.0 + particleIndex * 2.31);
     float particleY = particleCenter +
         particleRow * (0.008 + activity * 0.022) * ribbonEnvelope +
         particleRipple * (0.003 + activity * 0.009) * ribbonEnvelope;
@@ -157,7 +163,7 @@ fragment half4 nuvioVoiceSearchFragment(
         particleDistancePx
     );
     float particleShimmer = 0.46 + 0.54 * max(0.0, particleRipple);
-    float particle = particleMask * ribbonEnvelope * particleShimmer *
+    float particle = particleIsActive * particleMask * ribbonEnvelope * particleShimmer *
         (0.045 + activity * 0.42);
     int particleColorIndex = int(fmod(particleIndex, 4.0));
     float3 particleColor = nuvioVoiceSearchLayerColor(particleColorIndex, uniforms.tint.rgb);
