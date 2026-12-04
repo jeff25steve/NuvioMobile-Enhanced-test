@@ -106,63 +106,8 @@ LLVM_READELF="$NDK_PATH/toolchains/llvm/prebuilt/$HOST_PLATFORM/bin/llvm-readelf
 # Patch the clean source checkout before adding untracked native dependency trees.
 sh "$REPO_ROOT/tools/media3/apply-patches.sh" "$SOURCE_ROOT"
 
-clone_pinned_repo() {
-    url="$1"
-    commit="$2"
-    destination="$3"
-    if [ -e "$destination" ]; then
-        [ -d "$destination/.git" ] || fail "Native dependency path exists but is not a Git checkout: $destination"
-        origin="$(git -C "$destination" remote get-url origin)"
-        [ "$origin" = "$url" ] || fail "Unexpected native dependency origin at $destination: $origin"
-        tracked_changes="$(git -C "$destination" status --porcelain --untracked-files=all)"
-        [ -z "$tracked_changes" ] || fail "Native dependency has tracked changes; refusing to overwrite: $destination"
-        git -C "$destination" fetch --depth 1 origin "$commit"
-    else
-        mkdir -p "$(dirname "$destination")"
-        git clone --filter=blob:none --no-checkout "$url" "$destination"
-        git -C "$destination" fetch --depth 1 origin "$commit"
-    fi
-    git -C "$destination" checkout --detach "$commit"
-    actual="$(git -C "$destination" rev-parse HEAD)"
-    [ "$actual" = "$commit" ] || fail "Native dependency did not resolve to its pinned commit: $destination"
-}
-
-AV1_MODULE_PATH="$SOURCE_ROOT/libraries/decoder_av1/src/main"
-AV1_JNI_PATH="$AV1_MODULE_PATH/jni"
-DAV1D_COMMIT="a34e0685b9111b9eb1d7835ea7bea5b425dced73"
-CPU_FEATURES_COMMIT="81d13c49649f0714dd41fb56bb246398b6584085"
-MPEGHDEC_COMMIT="335a2587fed4d769f8a21ae8816afd0aaa226b4f"
-
-clone_pinned_repo "https://github.com/google/cpu_features.git" "$CPU_FEATURES_COMMIT" "$AV1_JNI_PATH/cpu_features"
-clone_pinned_repo "https://github.com/videolan/dav1d.git" "$DAV1D_COMMIT" "$AV1_JNI_PATH/dav1d"
-clone_pinned_repo "https://github.com/Fraunhofer-IIS/mpeghdec.git" "$MPEGHDEC_COMMIT" "$SOURCE_ROOT/libraries/decoder_mpegh/src/main/jni/libmpegh"
-
-MPEGH_LICENSE_SOURCE="$SOURCE_ROOT/libraries/decoder_mpegh/src/main/jni/libmpegh/LICENSE.txt"
-MPEGH_LICENSE_TARGET="$SOURCE_ROOT/libraries/decoder_mpegh/src/main/assets/LICENSE-FRAUNHOFER-MPEGH.txt"
-[ -s "$MPEGH_LICENSE_SOURCE" ] || fail "Pinned Fraunhofer MPEG-H license is missing."
-mkdir -p "$(dirname "$MPEGH_LICENSE_TARGET")"
-if [ -e "$MPEGH_LICENSE_TARGET" ]; then
-    cmp -s "$MPEGH_LICENSE_SOURCE" "$MPEGH_LICENSE_TARGET" \
-        || fail "Existing Fraunhofer MPEG-H license asset differs from the pinned source."
-else
-    cp "$MPEGH_LICENSE_SOURCE" "$MPEGH_LICENSE_TARGET"
-fi
-
-AV1_OUTPUT="$AV1_JNI_PATH/nativelib"
-AV1_MARKER="$AV1_OUTPUT/.nuvio-media3-dav1d-source-commit"
-if [ -e "$AV1_OUTPUT" ]; then
-    [ -d "$AV1_OUTPUT" ] && [ ! -L "$AV1_OUTPUT" ] \
-        || fail "AV1 nativelib output path is not a regular directory."
-    [ -f "$AV1_MARKER" ] || fail "Refusing to overwrite an unowned AV1 nativelib output directory."
-    [ "$(cat "$AV1_MARKER")" = "$DAV1D_COMMIT" ] \
-        || fail "Existing AV1 nativelib belongs to a different dav1d source revision."
-fi
-bash "$AV1_JNI_PATH/build_dav1d.sh" "$AV1_MODULE_PATH" "$NDK_PATH" "$HOST_PLATFORM"
-[ -d "$AV1_OUTPUT" ] || fail "dav1d native build did not create nativelib."
-printf '%s\n' "$DAV1D_COMMIT" > "$AV1_MARKER"
-for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
-    [ -s "$AV1_OUTPUT/$ABI/libdav1d.a" ] || fail "Missing dav1d static library for $ABI."
-done
+# Prepare pinned dav1d/cpu_features/MPEG-H inputs and build AV1 for all ABIs.
+sh "$REPO_ROOT/tools/media3/prepare-native-dependencies.sh" "$SOURCE_ROOT"
 
 sh "$REPO_ROOT/tools/media3/build-ffmpeg-6.0.sh" "$SOURCE_ROOT"
 
