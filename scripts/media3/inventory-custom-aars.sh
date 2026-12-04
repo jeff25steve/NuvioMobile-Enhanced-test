@@ -6,7 +6,11 @@ ROOT_DIR="${1:-$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)}"
 LIB_DIR="$ROOT_DIR/composeApp/libs"
 REPORT_DIR="$ROOT_DIR/build/reports/media3-aar-inventory"
 TEMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TEMP_DIR"' EXIT HUP INT TERM
+cleanup() {
+    rm -rf "$TEMP_DIR"
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
 fail() {
     printf 'FAIL: %s\n' "$1" >&2
