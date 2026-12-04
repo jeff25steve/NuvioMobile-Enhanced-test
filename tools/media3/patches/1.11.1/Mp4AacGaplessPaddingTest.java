@@ -217,7 +217,11 @@ public final class Mp4AacGaplessPaddingTest {
         .setType(C.TRACK_TYPE_AUDIO)
         .setTimescale(timescale)
         .setMovieTimescale(movieTimescale)
-        .setFormat(new Format.Builder().setSampleMimeType(sampleMimeType).setSampleRate(timescale).build())
+        .setFormat(
+            new Format.Builder()
+                .setSampleMimeType(sampleMimeType)
+                .setSampleRate(timescale)
+                .build())
         .setEditListDurations(ImmutableLongArray.of(editListDuration))
         .setEditListMediaTimes(ImmutableLongArray.of(editListMediaTime))
         .build();
