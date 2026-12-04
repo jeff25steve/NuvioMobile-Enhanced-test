@@ -56,6 +56,8 @@ done
 
 sh "$REPO_ROOT/scripts/tests/test-media3-aar-provenance.sh"
 
+sh "$REPO_ROOT/scripts/tests/test-media3-aar-inventory.sh"
+
 ACTUAL_SOURCE_COMMIT="$(git -C "$SOURCE_ROOT" rev-parse HEAD)"
 [ "$ACTUAL_SOURCE_COMMIT" = "$EXPECTED_SOURCE_COMMIT" ] \
     || fail "Expected custom Media3 source commit $EXPECTED_SOURCE_COMMIT; found $ACTUAL_SOURCE_COMMIT."
