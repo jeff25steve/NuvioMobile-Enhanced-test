@@ -138,18 +138,49 @@ copy_license_asset "$MPEGH_PATH/LICENSE.txt" "$SOURCE_ROOT/libraries/decoder_mpe
 
 DAV1D_OUTPUT="$AV1_JNI/nativelib"
 DAV1D_MARKER="$DAV1D_OUTPUT/.nuvio-media3-dav1d-source-commit"
+# The pinned upstream build_dav1d.sh starts by deleting nativelib. Keep the
+# ownership marker outside that directory so interrupted builds can be retried
+# without treating their partial output as an unknown/user-owned directory.
+DAV1D_IN_PROGRESS_MARKER="$AV1_JNI/.nuvio-media3-dav1d-build-in-progress"
+
+if [ -L "$DAV1D_IN_PROGRESS_MARKER" ]; then
+    fail "Refusing to follow a symlink at the AV1 build-recovery marker."
+fi
+if [ -e "$DAV1D_IN_PROGRESS_MARKER" ]; then
+    [ -f "$DAV1D_IN_PROGRESS_MARKER" ] \
+        || fail "AV1 build-recovery marker is not a regular file."
+    [ "$(cat "$DAV1D_IN_PROGRESS_MARKER")" = "$DAV1D_COMMIT" ] \
+        || fail "AV1 partial-build recovery marker belongs to a different dav1d commit."
+fi
+
+if [ -L "$DAV1D_OUTPUT" ]; then
+    fail "Refusing to remove a symlink at the AV1 nativelib output path."
+fi
 if [ -e "$DAV1D_OUTPUT" ]; then
-    [ -d "$DAV1D_OUTPUT" ] && [ ! -L "$DAV1D_OUTPUT" ] \
-        || fail "AV1 nativelib output path is not a regular directory."
-    [ -f "$DAV1D_MARKER" ] \
-        || fail "Refusing to overwrite unowned AV1 nativelib outputs."
-    [ "$(cat "$DAV1D_MARKER")" = "$DAV1D_COMMIT" ] \
-        || fail "Existing AV1 native outputs belong to a different dav1d commit."
+    [ -d "$DAV1D_OUTPUT" ] \
+        || fail "AV1 nativelib output path is not a directory."
+    if [ -e "$DAV1D_MARKER" ] || [ -L "$DAV1D_MARKER" ]; then
+        [ -f "$DAV1D_MARKER" ] && [ ! -L "$DAV1D_MARKER" ] \
+            || fail "AV1 source ownership marker is not a regular file."
+        [ "$(cat "$DAV1D_MARKER")" = "$DAV1D_COMMIT" ] \
+            || fail "Existing AV1 native outputs belong to a different dav1d commit."
+    elif [ -f "$DAV1D_IN_PROGRESS_MARKER" ]; then
+        # The previous run started this exact pinned build but did not finish.
+        # Its output is ours to discard and regenerate.
+        :
+    else
+        fail "Refusing to overwrite unowned AV1 nativelib outputs."
+    fi
     rm -rf "$DAV1D_OUTPUT"
 fi
 
+# A validated stale marker denotes an interrupted earlier attempt. Remove it
+# before writing a fresh marker for the next invocation.
+rm -f "$DAV1D_IN_PROGRESS_MARKER"
+
 [ -x "$AV1_JNI/build_dav1d.sh" ] || [ -f "$AV1_JNI/build_dav1d.sh" ] \
     || fail "Media3 dav1d build script is missing."
+printf '%s\n' "$DAV1D_COMMIT" > "$DAV1D_IN_PROGRESS_MARKER"
 bash "$AV1_JNI/build_dav1d.sh" \
     "$SOURCE_ROOT/libraries/decoder_av1/src/main" "$NDK_PATH" "$HOST_PLATFORM"
 
@@ -158,6 +189,7 @@ for abi in armeabi-v7a arm64-v8a x86 x86_64; do
         || fail "AV1 static library is missing for $abi."
 done
 printf '%s\n' "$DAV1D_COMMIT" > "$DAV1D_MARKER"
+rm -f "$DAV1D_IN_PROGRESS_MARKER"
 
 REPORT_DIR="$SOURCE_ROOT/build/reports"
 mkdir -p "$REPORT_DIR"
