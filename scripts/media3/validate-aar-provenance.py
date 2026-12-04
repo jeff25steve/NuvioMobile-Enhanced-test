@@ -25,6 +25,7 @@ REQUIRED_FFMPEG_APIS = {
     "setDownmixNormalizationEnabled(enabled)",
     "setCenterMixLevelDb(db)",
     "isCenterMixActive()",
+    "isAudioPathActive()",
 }
 REQUIRED_DECODERS = {
     "vorbis", "opus", "flac", "alac", "pcm_mulaw", "pcm_alaw", "mp3",
@@ -106,7 +107,6 @@ def validate(path: Path) -> None:
         "dav1d": ("a34e0685b9111b9eb1d7835ea7bea5b425dced73", "master"),
         "cpu_features": ("81d13c49649f0714dd41fb56bb246398b6584085", "v0.11.0"),
         "mpeghdec": ("335a2587fed4d769f8a21ae8816afd0aaa226b4f", "r3.0.2"),
-        "ffmpeg": ("110e2cd229d5acfdd950f5d09381afc41c263523", "release/6.0"),
     }
     for name, (expected_commit, expected_ref) in expected_native.items():
         dependency = native.get(name)
@@ -116,13 +116,46 @@ def validate(path: Path) -> None:
                 f"native_dependencies.{name}.commit does not match the reviewed pin")
         require(dependency.get("ref") == expected_ref,
                 f"native_dependencies.{name}.ref must be {expected_ref}")
-    require(native["ffmpeg"].get("version") == "6.0",
-            "FFmpeg candidate must be version 6.0")
-    require(native["ffmpeg"].get("status") == "explicit_candidate_pin",
-            "FFmpeg pin must be marked as a new candidate, not recovered provenance")
-
     ffmpeg = manifest.get("ffmpeg")
     require(isinstance(ffmpeg, dict), "ffmpeg section is missing")
+    native_ffmpeg = native.get("ffmpeg")
+    require(isinstance(native_ffmpeg, dict), "native dependency ffmpeg is missing")
+    require_sha(native_ffmpeg.get("commit"), SHA1, "native_dependencies.ffmpeg.commit")
+    require(native_ffmpeg.get("ref") == "release/6.0",
+            "native_dependencies.ffmpeg.ref must be release/6.0")
+    require(native_ffmpeg.get("status") == "explicit_candidate_pin",
+            "FFmpeg pin must be marked as a new candidate, not recovered provenance")
+
+    ffmpeg_native_build = ffmpeg.get("native_build")
+    require(isinstance(ffmpeg_native_build, dict), "ffmpeg.native_build section is missing")
+    require_sha(ffmpeg_native_build.get("source_commit"), SHA1,
+                "ffmpeg.native_build.source_commit")
+    require(native_ffmpeg["commit"] == ffmpeg_native_build["source_commit"],
+            "FFmpeg dependency pin and native build source commit must match")
+    ffmpeg_version = native_ffmpeg.get("version")
+    require(isinstance(ffmpeg_version, str)
+            and re.fullmatch(r"6\\.0(?:\\.\\d+)?", ffmpeg_version) is not None,
+            "FFmpeg candidate must be a pinned 6.0.x release")
+    require(ffmpeg_native_build.get("source_release_file") == ffmpeg_version,
+            "FFmpeg release file and dependency version must match")
+    require(ffmpeg_native_build.get("ndk_version") == toolchain["android_ndk"],
+            "FFmpeg native build NDK must match the pinned toolchain")
+    require(ffmpeg_native_build.get("cmake_version") == toolchain["cmake"],
+            "FFmpeg native build CMake must match the pinned toolchain")
+    require(ffmpeg_native_build.get("min_sdk") == 24,
+            "FFmpeg native build must retain the app's API 24 minimum")
+    expected_abis = {"armeabi-v7a", "arm64-v8a", "x86", "x86_64"}
+    require(set(ffmpeg_native_build.get("abis", [])) == expected_abis,
+            "FFmpeg native build must include all four supported Android ABIs")
+    require(set(ffmpeg_native_build.get("static_libraries", []))
+            == {"avcodec", "avutil", "swresample"},
+            "FFmpeg native build must produce avcodec, avutil and swresample")
+    require(set(ffmpeg_native_build.get("enabled_decoders", [])) == REQUIRED_DECODERS,
+            "FFmpeg native build decoder set must match the reviewed decoder contract")
+    require(ffmpeg_native_build.get("jni_elf_max_page_size") == 16384,
+            "FFmpeg JNI must be linked with 16 KiB maximum page-size alignment")
+    require(ffmpeg_native_build.get("build_script") == "tools/media3/build-ffmpeg-6.0.sh",
+            "FFmpeg native build script path changed without review")
     require_sha(ffmpeg.get("source_commit"), SHA1, "ffmpeg.source_commit")
     require(ffmpeg.get("source_commit") == "2da07543d93e8f2f27c72c5c980bd1613d41b6ca",
             "FFmpeg downmix source commit changed without review")
