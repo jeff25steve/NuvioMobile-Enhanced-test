@@ -100,7 +100,7 @@ internal fun LazyListScope.librarySections(
     }
 }
 
-private const val LIBRARY_SECTION_PREVIEW_LIMIT = 18
+internal const val LIBRARY_SECTION_PREVIEW_LIMIT = 18
 
 internal data class LibraryDisplayEntry(
     val globalKey: String,
