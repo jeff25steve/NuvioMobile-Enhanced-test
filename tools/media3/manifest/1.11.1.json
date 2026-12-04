@@ -52,7 +52,11 @@
     "mpeghdec": {
       "repository": "https://github.com/Fraunhofer-IIS/mpeghdec.git",
       "ref": "r3.0.2",
-      "commit": "335a2587fed4d769f8a21ae8816afd0aaa226b4f"
+      "commit": "335a2587fed4d769f8a21ae8816afd0aaa226b4f",
+      "license_source": "LICENSE.txt",
+      "license_asset": "assets/LICENSE-FRAUNHOFER-MPEGH.txt",
+      "patent_notice_required": true,
+      "license_note": "The redistributable source/binary license does not grant patent licenses; commercial product use requires appropriate patent authorization."
     },
     "ffmpeg": {
       "repository": "https://github.com/FFmpeg/FFmpeg.git",
