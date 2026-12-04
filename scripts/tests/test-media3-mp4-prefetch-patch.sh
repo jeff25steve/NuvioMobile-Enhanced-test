@@ -8,6 +8,8 @@ EBML_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0002-ebml-reader-unknown-eleme
 ZLIB_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0003-matroska-zlib-content-compression.patch"
 ZLIB_CLASS="$REPO_DIR/tools/media3/patches/1.11.1/MatroskaZlibSampleDecompressor.java"
 ZLIB_TEST="$REPO_DIR/tools/media3/patches/1.11.1/MatroskaZlibSampleDecompressorTest.java"
+TAIL_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0004-matroska-truncated-tail-recovery.patch"
+TAIL_TEST="$REPO_DIR/tools/media3/patches/1.11.1/MatroskaTruncatedTailTest.java"
 TEST="$REPO_DIR/tools/media3/patches/1.11.1/Mp4MuxLayoutTest.java"
 APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
 
@@ -21,6 +23,8 @@ fail() {
 [ -s "$ZLIB_PATCH" ] || fail "Matroska zlib patch is missing."
 [ -s "$ZLIB_CLASS" ] || fail "Bounded Matroska zlib decompressor source is missing."
 [ -s "$ZLIB_TEST" ] || fail "Matroska zlib decompressor tests are missing."
+[ -s "$TAIL_PATCH" ] || fail "Matroska truncated-tail patch is missing."
+[ -s "$TAIL_TEST" ] || fail "Matroska truncated-tail tests are missing."
 [ -s "$TEST" ] || fail "MP4 layout regression test is missing."
 [ -s "$APPLIER" ] || fail "Pinned-source patch applier is missing."
 
@@ -43,6 +47,8 @@ grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$EBML_PATCH"' "$APPLIER" \
     || fail "Patch applier must validate EBML applicability before applying."
 grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$ZLIB_PATCH"' "$APPLIER" \
     || fail "Patch applier must validate Matroska zlib applicability before applying."
+grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$TAIL_PATCH"' "$APPLIER" \
+    || fail "Patch applier must validate Matroska truncated-tail applicability before applying."
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" \
     || fail "Patch applier must pin the exact custom Media3 source commit."
 grep -Fq 'elementContentSize = 0;' "$EBML_PATCH" \
@@ -83,7 +89,7 @@ if grep -Eq 'acceptHeic|compressedMoov_endsWithoutASeekMap' "$TEST"; then
     fail "Test source still references post-1.11.1 APIs or behavior."
 fi
 
-printf 'PASS: MP4 prefetch, EBML reset and bounded Matroska zlib patches, pinned-source applier and regression tests are present.\n'
+printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib and conservative truncated-tail patches, pinned-source applier and regression tests are present.\n'
  "$ZLIB_TEST")" -eq 10 ] \
     || fail "Expected exactly 10 Matroska zlib decompressor and extractor regression tests."
 grep -Fq 'clusteredTx3gAtEndOfFile_isPrefetchedAndDoesNotReloadDuringPlayback' "$TEST" \
