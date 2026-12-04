@@ -114,6 +114,52 @@ LLVM_READELF="$NDK_PATH/toolchains/llvm/prebuilt/$HOST_PLATFORM/bin/llvm-readelf
 # Patch the clean source checkout before adding untracked native dependency trees.
 sh "$REPO_ROOT/tools/media3/apply-patches.sh" "$SOURCE_ROOT"
 
+# Record the exact patch-series inputs, tracked source diff, and copied overlay
+# files so the eventual AAR set can be traced to the reviewed source state.
+python3 - "$REPO_ROOT/tools/media3/manifest/1.11.1.json" "$REPO_ROOT" "$SOURCE_ROOT" "$STAGING_ROOT/source-patch-provenance.txt" <<'PY'
+import hashlib
+import json
+import pathlib
+import subprocess
+import sys
+
+manifest_path, repo_root, source_root, report_path = map(pathlib.Path, sys.argv[1:])
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+patch_dir = repo_root / "tools/media3/patches/1.11.1"
+lines = [
+    f"media3_source_commit={manifest['source']['commit']}",
+    f"source_patch_count={len(manifest['source_patch_files'])}",
+]
+for name in manifest["source_patch_files"]:
+    path = patch_dir / name
+    if not path.is_file():
+        raise SystemExit(f"FAIL: missing source patch for provenance: {name}")
+    lines.append(f"patch_sha256.{name}={hashlib.sha256(path.read_bytes()).hexdigest()}")
+
+diff = subprocess.run(
+    ["git", "-C", str(source_root), "diff", "--binary", "HEAD"],
+    check=True,
+    stdout=subprocess.PIPE,
+).stdout
+lines.append(f"patched_tracked_diff_sha256={hashlib.sha256(diff).hexdigest()}")
+
+overlay_files = (
+    "libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioDecoder.java",
+    "libraries/decoder_ffmpeg/src/main/java/androidx/media3/decoder/ffmpeg/FfmpegAudioRenderer.java",
+    "libraries/decoder_ffmpeg/src/main/jni/ffmpeg_jni.cc",
+    "libraries/decoder_ffmpeg/src/main/jni/downmix_math.h",
+    "libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_buffer.h",
+    "libraries/decoder_ffmpeg/src/androidTest/java/androidx/media3/decoder/ffmpeg/FfmpegDownmixApiContractTest.java",
+)
+for name in overlay_files:
+    path = source_root / name
+    if not path.is_file():
+        raise SystemExit(f"FAIL: missing copied source overlay for provenance: {name}")
+    lines.append(f"overlay_sha256.{name}={hashlib.sha256(path.read_bytes()).hexdigest()}")
+
+report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+PY
+
 # Prepare pinned dav1d/cpu_features/MPEG-H inputs and build AV1 for all ABIs.
 sh "$REPO_ROOT/tools/media3/prepare-native-dependencies.sh" "$SOURCE_ROOT"
 
@@ -317,6 +363,7 @@ for report in media3-native-dependencies.txt media3-ffmpeg-native-build.txt; do
     [ -s "$source_report" ] || fail "Native build provenance report is missing: $source_report"
     cp "$source_report" "$NATIVE_REPORT_DIR/$report"
 done
+cp "$STAGING_ROOT/source-patch-provenance.txt" "$NATIVE_REPORT_DIR/source-patch-provenance.txt"
 
 python3 - "$STAGING_ROOT/build-spec.json" "$ARTIFACT_REPORT" "$STAGING_ROOT/build-result.json" <<'PY'
 import csv
@@ -348,7 +395,8 @@ spec["build_result"] = {
     "source_patch_files": spec["source_patch_files"],
     "native_reports": [
         "native-build/media3-native-dependencies.txt",
-        "native-build/media3-ffmpeg-native-build.txt"
+        "native-build/media3-ffmpeg-native-build.txt",
+        "native-build/source-patch-provenance.txt"
     ],
     "artifact_report": "manifest.tsv",
     "checks": [
