@@ -62,6 +62,11 @@ grep -Eq '^releaseVersion = "1\.11\.1"$' "$SOURCE_ROOT/gradle/libs.versions.toml
 grep -Eq '^distributionUrl=.*gradle-9\.1\.0-all\.zip$' "$SOURCE_ROOT/gradle/wrapper/gradle-wrapper.properties" \
     || fail "Pinned Media3 checkout does not use its isolated Gradle 9.1.0 wrapper."
 
+grep -Eq '^androidGradlePlugin = "9\.0\.1"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
+    || fail "Pinned Media3 checkout must use Android Gradle Plugin 9.0.1."
+grep -Eq '^kotlinGradlePlugin = "2\.2\.0"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
+    || fail "Pinned Media3 checkout must use Kotlin Gradle Plugin 2.2.0."
+
 JAVA_VERSION="$(java -version 2>&1 | sed -n '1s/.*version "\([0-9]*\).*/\1/p')"
 version_equals "$JAVA_VERSION" "$EXPECTED_JAVA_MAJOR" "Java major version"
 version_equals "$(cmake --version | awk 'NR == 1 { print $3 }')" "$EXPECTED_CMAKE_VERSION" "CMake version"
@@ -219,18 +224,18 @@ verify_aar() {
     grep -Fxq 'AndroidManifest.xml' "$TEMP_DIR/archive-entries.txt" \
         || fail "Generated AAR is missing AndroidManifest.xml: $artifact"
 
-    abis="$(awk -F/ '$1 == "jni" && NF >= 3 && $3 ~ /\\.so$/ { print $2 }' "$TEMP_DIR/archive-entries.txt" | sort -u)"
+    abis="$(awk -F/ '$1 == "jni" && NF >= 3 && $3 ~ /\.so$/ { print $2 }' "$TEMP_DIR/archive-entries.txt" | sort -u)"
     abi_count="$(printf '%s\n' "$abis" | awk 'NF { count++ } END { print count + 0 }')"
     if [ -n "$abis" ]; then
         abis_csv="$(printf '%s\n' "$abis" | awk 'NF { printf "%s%s", sep, $0; sep="," } END { print "" }')"
     else
         abis_csv="none"
     fi
-    baseline_abis="$(awk -F '\\t' -v artifact="$artifact" 'NR > 1 && $1 == artifact { print $5 }' "$BASELINE_INVENTORY")"
+    baseline_abis="$(awk -F '\t' -v artifact="$artifact" 'NR > 1 && $1 == artifact { print $5 }' "$BASELINE_INVENTORY")"
     [ -n "$baseline_abis" ] || fail "Baseline ABI inventory has no row for $artifact."
     if [ "$baseline_abis" != "none" ]; then
         for baseline_abi in $(printf '%s' "$baseline_abis" | tr ',' ' '); do
-            printf '%s\\n' "$abis" | grep -Fxq "$baseline_abi" \
+            printf '%s\n' "$abis" | grep -Fxq "$baseline_abi" \
                 || fail "$artifact lost baseline native ABI $baseline_abi."
         done
     fi
@@ -275,6 +280,12 @@ PY
         esac
     done < "$TEMP_DIR/archive-entries.txt"
 
+        lib-decoder-ffmpeg-release.aar)
+            for license_asset in assets/NOTICE.md assets/LICENSE-GPL-3.0.txt assets/LICENSE-LGPL-2.1.txt; do
+                grep -Fxq "$license_asset" "$TEMP_DIR/archive-entries.txt" \
+                    || fail "FFmpeg AAR is missing required license asset: $license_asset"
+            done
+            ;;
     case "$artifact" in
         lib-exoplayer-release.aar)
             verify_api "$destination" "androidx.media3.exoplayer.DefaultRenderersFactory" "setMapDV7ToHevc"
@@ -336,6 +347,8 @@ spec["ffmpeg"]["native_build"]["status"] = "built"
 spec["build_result"] = {
     "status": "built",
     "source_commit": spec["source"]["commit"],
+    "toolchain": spec["toolchain"],
+    "source_patch_files": spec["source_patch_files"],
     "artifact_report": "manifest.tsv",
     "checks": [
         "seven release AAR outputs",
@@ -352,6 +365,10 @@ PY
     cd "$STAGING_ROOT"
     sha256sum ./*.aar > SHA256SUMS
 )
+
+mv "$STAGING_ROOT" "$OUTPUT_ROOT"
+STAGING_ROOT=""
+ARTIFACT_REPORT="$OUTPUT_ROOT/manifest.tsv"
 
 printf 'PASS: seven Media3 1.11.1 custom AARs staged with API, ABI and 16 KiB ELF checks.\n'
 printf 'Staging directory: %s\n' "$OUTPUT_ROOT"
