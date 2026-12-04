@@ -2,6 +2,7 @@ package com.nuvio.app.core.ui
 
 import kotlin.math.abs
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -50,6 +51,25 @@ class VoiceSearchWaveformTest {
         assertEquals(0f, voiceSearchRibbonShapeEnvelope(0f), 0.0001f)
         assertEquals(1f, voiceSearchRibbonShapeEnvelope(1f), 0.0001f)
         assertEquals(0f, voiceSearchRibbonShapeEnvelope(Float.NaN), 0.0001f)
+    }
+
+    @Test
+    fun shaderParticlePermutationMatchesTheComposeSparseSubsetAtEveryScale() {
+        for (activeCount in 36..137) {
+            val expected = (0 until activeCount)
+                .map { particle -> floor(particle * 137f / activeCount).toInt() }
+                .toSet()
+            val actual = (0 until 137).mapNotNull { slot ->
+                val sourceParticle = (slot * 129) % 137
+                val shaderIndex = floor(
+                    (sourceParticle * activeCount + 136f) / 137f,
+                ).toInt()
+                val shaderSource = floor(shaderIndex * 137f / activeCount).toInt()
+                sourceParticle.takeIf { shaderSource == sourceParticle }
+            }.toSet()
+
+            assertEquals(expected, actual, "Particle subset mismatch at $activeCount active points")
+        }
     }
 
     @Test
