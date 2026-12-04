@@ -133,7 +133,7 @@ for file in \
     "$MP4_TEST" "$ZLIB_CLASS" "$ZLIB_TEST" "$TAIL_TEST" "$NESTED_TEST" \
     "$DV_TEST" "$HEVC_HELPER" "$HEVC_TEST" "$TRACKS_TEST" "$DTS_TEST" \
     "$HDMV_PGS_SOURCE" "$HDMV_TRUEHD_SOURCE" "$HDMV_PGS_TEST" "$HDMV_TRUEHD_TEST" \
-    "$BDAV_TEST" "$FFMPEG_PATCH" "$FFMPEG_DECODER" "$FFMPEG_RENDERER" "$FFMPEG_JNI" \
+    "$BDAV_TEST" "$FFMPEG_PATCH" "$AV1_PATCH" "$FFMPEG_DECODER" "$FFMPEG_RENDERER" "$FFMPEG_JNI" \
     "$DOWNMIX_HEADER" "$FFMPEG_API_TEST" "$FFMPEG_NOTICE" "$FFMPEG_LICENSE" \
     "$BUILD_FFMPEG" "$DOWNMIX_MATH_TEST" "$DOWNMIX_MATH_RUNNER" "$README" "$APPLIER"; do
     check_file "$file"
@@ -274,7 +274,7 @@ grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$patch_file"' "$APPLIER" || fail 
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" || fail "Applier does not pin the exact Media3 source commit."
 grep -Fq 'nuvio-media3-1.11.1-patches-v13-applied' "$APPLIER" || fail "Applier does not record the v13 completion marker."
 grep -Fq 'LEGACY_STATE_FILE' "$APPLIER" || fail "Applier does not reject stale patch-set markers."
-for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_AFTER_CLUSTERS_PATCH DTS_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH; do
+for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_PATCH DTS_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH; do
     grep -Fq "$patch_name=" "$APPLIER" || fail "Applier is missing $patch_name."
 done
 
