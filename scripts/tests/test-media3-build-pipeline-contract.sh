@@ -51,6 +51,18 @@ for task in required_tasks:
 if ":lib-decoder-ffmpeg:compileDebugAndroidTestJavaWithJavac" not in builder:
     raise SystemExit("FAIL: FFmpeg Android API contract test source must compile before AAR publication.")
 
+# FFmpeg license assets must not silently overwrite divergent files in the pinned source tree.
+license_guard = [
+    'LICENSE_ASSET="$MODULE_PATH/assets/LICENSE-LGPL-2.1.txt"',
+    'if [ -e "$LICENSE_ASSET" ]; then',
+    'cmp -s "$FFMPEG_DIR/COPYING.LGPLv2.1" "$LICENSE_ASSET"',
+    'Existing FFmpeg LGPL license asset differs from its pinned source',
+    'cp "$FFMPEG_DIR/COPYING.LGPLv2.1" "$LICENSE_ASSET"',
+]
+positions = [ffmpeg_builder.find(token) for token in license_guard]
+if any(position < 0 for position in positions) or positions != sorted(positions):
+    raise SystemExit("FAIL: FFmpeg LGPL asset must be copied only when absent or byte-identical to the pinned source.")
+
 for name, dependency in manifest["native_dependencies"].items():
     source_text = ffmpeg_builder if name == "ffmpeg" else prepare
     if dependency["commit"] not in source_text:
