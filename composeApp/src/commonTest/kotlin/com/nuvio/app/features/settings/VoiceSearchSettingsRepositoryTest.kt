@@ -6,6 +6,11 @@ import kotlin.test.assertTrue
 
 class VoiceSearchSettingsRepositoryTest {
     @Test
+    fun artworkAndTitlePresentationDefaultsEnabledForExistingUsers() {
+        assertTrue(VoiceSearchSettingsState().artworkAndTitleEnabled)
+    }
+
+    @Test
     fun connectedSourceSearchDefaultsOffAndRequiresDisclosure() {
         val defaults = VoiceSearchSettingsState()
 
