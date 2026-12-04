@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 21 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 20 applied patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, the separately authorized native dependency build is:
 
@@ -251,15 +251,9 @@ An older Matroska muxer incorrectly encoded the `MuxingApp` element in Segment/I
 
 The backport keeps `ChapterDisplay` semantics inside chapter parsing and skips the stray legacy `0x80` element in other contexts. Its regression test uses the already-pinned `media/mkv/sample.mkv` fixture and rewrites the existing `MuxingApp` element in memory, preserving the file length. It does not import the newer binary fixture added upstream.
 
-## 0021 — Treat non-positive HLS FRAME-RATE as unknown
+## Deferred HLS candidate (not in the 20-patch build)
 
-Upstream source: AndroidX Media3 commit `88f57ffc91be5dea2e6c4074b0bf2deb02f0d459`, fixing [issue #3540](https://github.com/androidx/media/issues/3540), reproduced by audio-only live-radio playlists on Media3 1.11.1.
-
-Some HLS multivariant playlists advertise `FRAME-RATE=0.000` or `FRAME-RATE=0` for audio-only variants. The 1.11.1 parser passed that value into `Format.Builder`, which rejects non-positive frame rates and aborts playlist parsing. The fix normalizes values less than or equal to zero to `Format.NO_VALUE`, leaving valid positive frame rates unchanged.
-
-The regression test uses a synthetic multivariant playlist containing both zero encodings and checks that both parsed variants carry `Format.NO_VALUE`.
-
-
+AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
 
 ## Native decoder redistribution licenses
 
