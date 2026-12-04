@@ -68,8 +68,8 @@ if "trap 'rm -rf \"$TEMP_DIR\"' EXIT HUP INT TERM" in provenance_test:
     raise SystemExit("FAIL: provenance test must not continue after a handled termination signal.")
 
 # Every patch in the fail-closed manifest must be preflighted and applied.
-if len(manifest["source_patch_files"]) != 16:
-    raise SystemExit("FAIL: expected sixteen reviewed source/build patch files.")
+if len(manifest["source_patch_files"]) != 17:
+    raise SystemExit("FAIL: expected seventeen reviewed source/build patch files.")
 for patch_file in manifest["source_patch_files"]:
     if patch_file not in patch_applier:
         raise SystemExit(f"FAIL: patch applier omits manifest patch {patch_file}.")
@@ -79,6 +79,11 @@ for marker in (
     'BUFFER_SEGMENT_PATCH="$PATCH_DIR/0014-art-large-object-buffer-segment.patch"',
     'TRUEHD_CODEC_PATCH="$PATCH_DIR/0015-truehd-mlpa-codec-string.patch"',
     'ID3_SNIFF_PATCH="$PATCH_DIR/0016-id3-sniff-peek-buffer-hardening.patch"',
+    'AAC_GAPLESS_PATCH="$PATCH_DIR/0017-mp4-aac-gapless-padding.patch"',
+    'boolean isLastAacSampleShortened =',
+    'timestamps[timestamps.length - 1] + previousSampleDuration',
+    'paddingTimeUnits = decodedDuration - duration;',
+    'copy_or_compare "$PATCH_DIR/Mp4AacGaplessPaddingTest.java" "$AAC_GAPLESS_TEST_TARGET"',
     'ensureSpaceForPeek(min(length, SCRATCH_SPACE_SIZE))',
     'minorVersion < 0xFF',
     '(scratch.peekInt() & 0x80808080) == 0',
