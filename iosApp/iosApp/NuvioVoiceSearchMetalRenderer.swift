@@ -6,6 +6,7 @@ private struct NuvioVoiceSearchWaveUniforms {
     var time: Float
     var audioLevel: Float
     var displayScale: Float
+    var visualScale: Float
     var tint: SIMD4<Float>
 }
 
@@ -127,6 +128,10 @@ final class NuvioVoiceSearchMetalRenderer: NSObject, MTKViewDelegate {
             time: frameTime,
             audioLevel: frameAudioLevel,
             displayScale: Float(max(1, view.contentScaleFactor)),
+            visualScale: Float(min(
+                1.0,
+                max(1.0 / 3.0, min(view.bounds.width / 96.0, view.bounds.height / 30.0))
+            )),
             tint: frameTint
         )
         encoder.setRenderPipelineState(pipeline)
