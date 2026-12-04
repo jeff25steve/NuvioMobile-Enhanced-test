@@ -18,6 +18,7 @@ DTS_PATCH="$PATCH_DIR/0009-dts-uhd-detection-bounded-header-peek.patch"
 HDMV_PATCH="$PATCH_DIR/0010-hdmv-pgs-truehd-streams.patch"
 BDAV_PATCH="$PATCH_DIR/0011-bdav-m2ts-192-byte-packet-stride.patch"
 FFMPEG_PATCH="$PATCH_DIR/0012-ffmpeg-16k-page-alignment.patch"
+AV1_PATCH="$PATCH_DIR/0013-av1-16k-page-alignment.patch"
 
 MP4_TEST="$PATCH_DIR/Mp4MuxLayoutTest.java"
 ZLIB_CLASS="$PATCH_DIR/MatroskaZlibSampleDecompressor.java"
@@ -119,8 +120,8 @@ else:
 
 patch_dir = pathlib.Path(sys.argv[1])
 patches = sorted(patch_dir.glob("*.patch"))
-if len(patches) != 12:
-    raise SystemExit(f"FAIL: expected 12 Media3 patches, found {len(patches)}")
+if len(patches) != 13:
+    raise SystemExit(f"FAIL: expected 13 Media3 patches, found {len(patches)}")
 for patch in patches:
     validate_patch_text(patch.read_text(encoding="utf-8"), patch.name)
 print(f"PASS: unified-diff hunk counts validated for {len(patches)} Media3 patches.")
@@ -246,6 +247,7 @@ check_count "$BDAV_TEST" 5
 
 # FFmpeg downmix source port, API contract, 16 KiB ELF alignment and pinned native toolchain.
 grep -Fq 'target_link_options(ffmpegJNI PRIVATE "-Wl,-z,max-page-size=16384")' "$FFMPEG_PATCH" || fail "FFmpeg 16 KiB linker alignment is missing."
+grep -Fq 'target_link_options(dav1dJNI PRIVATE "-Wl,-z,max-page-size=16384")' "$AV1_PATCH" || fail "AV1 16 KiB linker alignment is missing."
 grep -Fq 'requestedOutputLayoutName' "$FFMPEG_DECODER" || fail "FFmpeg decoder does not accept a requested output layout."
 grep -Fq 'userCenterMixLevelDb' "$FFMPEG_DECODER" || fail "FFmpeg decoder does not pass center-mix control to JNI."
 grep -Fq 'shouldOutputFloat(inputFormat)' "$FFMPEG_RENDERER" || fail "FFmpeg renderer does not preserve the upstream float path for non-downmix playback."
@@ -270,10 +272,10 @@ grep -Fq 'SPDX-License-Identifier: GPL-3.0-only' "$FFMPEG_JNI" || fail "FFmpeg J
 # The source applier must validate and apply the exact pinned 1.11.1 source in a clean checkout.
 grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$patch_file"' "$APPLIER" || fail "Applier does not preflight patch application."
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" || fail "Applier does not pin the exact Media3 source commit."
-grep -Fq 'nuvio-media3-1.11.1-patches-v12-applied' "$APPLIER" || fail "Applier does not record the v12 completion marker."
+grep -Fq 'nuvio-media3-1.11.1-patches-v13-applied' "$APPLIER" || fail "Applier does not record the v13 completion marker."
 grep -Fq 'LEGACY_STATE_FILE' "$APPLIER" || fail "Applier does not reject stale patch-set markers."
-for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_AFTER_CLUSTERS_PATCH DTS_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH; do
+for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_AFTER_CLUSTERS_PATCH DTS_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH; do
     grep -Fq "$patch_name=" "$APPLIER" || fail "Applier is missing $patch_name."
 done
 
-printf 'PASS: all twelve Media3 1.11.1 source patches, FFmpeg downmix source fixtures, unified-diff hunk counts and pinned-source applier checks are present. No Media3 build was run.\n'
+printf 'PASS: all thirteen Media3 1.11.1 source/build patches, FFmpeg downmix source fixtures, unified-diff hunk counts and pinned-source applier checks are present. No Media3 build was run.\n'
