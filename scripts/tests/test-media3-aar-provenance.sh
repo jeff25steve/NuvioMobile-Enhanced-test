@@ -85,6 +85,8 @@ required = (
     "BASELINE_INVENTORY",
     "baseline_abi",
     "assets/LICENSE-LGPL-2.1.txt",
+    "assets/LICENSE-DAV1D.txt",
+    "assets/LICENSE-CPU_FEATURES.txt",
     "LICENSE-FRAUNHOFER-MPEGH.txt",
     "LICENSE.txt",
     "a34e0685b9111b9eb1d7835ea7bea5b425dced73",
