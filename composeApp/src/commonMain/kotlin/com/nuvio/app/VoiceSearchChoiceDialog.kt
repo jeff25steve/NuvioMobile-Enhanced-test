@@ -34,7 +34,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -84,13 +83,13 @@ import com.nuvio.app.core.ui.posterCardClickable
 import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.PlayerTitleArtwork
+import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
 import com.nuvio.app.features.voice.VoiceSearchCandidate
 import com.nuvio.app.features.voice.formatVoiceSearchImdbRating
 import com.nuvio.app.features.voice.normalizeVoiceSearchMediaType
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.rating_imdb
 import nuvio.composeapp.generated.resources.voice_search_cancel
-import nuvio.composeapp.generated.resources.voice_search_closest_match
 import nuvio.composeapp.generated.resources.voice_search_choose_title
 import nuvio.composeapp.generated.resources.voice_search_filter_all
 import nuvio.composeapp.generated.resources.voice_search_filter_movies
@@ -98,7 +97,6 @@ import nuvio.composeapp.generated.resources.voice_search_filter_tv
 import nuvio.composeapp.generated.resources.voice_search_local_search_prompt
 import nuvio.composeapp.generated.resources.voice_search_media_movie
 import nuvio.composeapp.generated.resources.voice_search_media_tv_show
-import nuvio.composeapp.generated.resources.voice_search_more_matches
 import nuvio.composeapp.generated.resources.voice_search_no_filtered_results
 import nuvio.composeapp.generated.resources.voice_search_results_loading
 import nuvio.composeapp.generated.resources.voice_search_results_subtitle
@@ -190,8 +188,9 @@ internal fun VoiceSearchChoiceDialog(
     val filteredChoices = remember(choices, filter) {
         filterVoiceSearchChoices(choices, filter)
     }
-    val closestChoice = filteredChoices.firstOrNull()
-    val alternativeChoices = remember(filteredChoices) { filteredChoices.drop(1) }
+    VoiceSearchSettingsRepository.ensureLoaded()
+    val voiceSearchSettings by VoiceSearchSettingsRepository.state.collectAsStateWithLifecycle()
+    val showArtworkAndTitle = voiceSearchSettings.artworkAndTitleEnabled
     val contentState = remember(
         filteredChoices.size,
         isSearchingLocalCatalogue,
@@ -427,80 +426,29 @@ internal fun VoiceSearchChoiceDialog(
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            closestChoice?.let { candidate ->
-                                item(
-                                    key = candidate.identity,
-                                    span = { GridItemSpan(maxLineSpan) },
-                                    contentType = "voice-search-closest-match",
-                                ) {
-                                    VoiceSearchChoiceRow(
-                                        candidate = candidate,
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = tween(motionProfile.itemFadeInMillis),
-                                            placementSpec = if (motionProfile.itemPlacementEnabled) {
-                                                spring(stiffness = Spring.StiffnessMediumLow)
-                                            } else {
-                                                null
-                                            },
-                                            fadeOutSpec = tween(motionProfile.itemFadeOutMillis),
-                                        ),
-                                        showOfficialTitleLogo = showOfficialTitleLogo,
-                                        motionProfile = motionProfile,
-                                        isClosestMatch = voiceSearchChoiceResultEmphasis(0) ==
-                                            VoiceSearchChoiceResultEmphasis.ClosestMatch,
-                                        onClick = { displayedArtworkUrl ->
-                                            onSelect(candidate.copy(artworkUrl = displayedArtworkUrl ?: candidate.artworkUrl))
+                            items(
+                                items = filteredChoices,
+                                key = { it.identity },
+                                contentType = { "voice-search-candidate" },
+                            ) { candidate ->
+                                VoiceSearchChoiceRow(
+                                    candidate = candidate,
+                                    showArtworkAndTitle = showArtworkAndTitle,
+                                    showOfficialTitleLogo = showOfficialTitleLogo,
+                                    modifier = Modifier.animateItem(
+                                        fadeInSpec = tween(motionProfile.itemFadeInMillis),
+                                        placementSpec = if (motionProfile.itemPlacementEnabled) {
+                                            spring(stiffness = Spring.StiffnessMediumLow)
+                                        } else {
+                                            null
                                         },
-                                    )
-                                }
-                            }
-                            if (alternativeChoices.isNotEmpty()) {
-                                item(
-                                    key = "voice-search-more-matches",
-                                    span = { GridItemSpan(maxLineSpan) },
-                                    contentType = "voice-search-section-heading",
-                                ) {
-                                    Text(
-                                        text = stringResource(Res.string.voice_search_more_matches),
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = tween(motionProfile.itemFadeInMillis),
-                                            placementSpec = if (motionProfile.itemPlacementEnabled) {
-                                                spring(stiffness = Spring.StiffnessMediumLow)
-                                            } else {
-                                                null
-                                            },
-                                            fadeOutSpec = tween(motionProfile.itemFadeOutMillis),
-                                        )
-                                            .fillMaxWidth()
-                                            .padding(top = 8.dp, bottom = 2.dp),
-                                        color = secondary,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                    )
-                                }
-                                items(
-                                    items = alternativeChoices,
-                                    key = { it.identity },
-                                    contentType = { "voice-search-candidate" },
-                                ) { candidate ->
-                                    VoiceSearchChoiceRow(
-                                        candidate = candidate,
-                                        modifier = Modifier.animateItem(
-                                            fadeInSpec = tween(motionProfile.itemFadeInMillis),
-                                            placementSpec = if (motionProfile.itemPlacementEnabled) {
-                                                spring(stiffness = Spring.StiffnessMediumLow)
-                                            } else {
-                                                null
-                                            },
-                                            fadeOutSpec = tween(motionProfile.itemFadeOutMillis),
-                                        ),
-                                        showOfficialTitleLogo = showOfficialTitleLogo,
-                                        motionProfile = motionProfile,
-                                        onClick = { displayedArtworkUrl ->
-                                            onSelect(candidate.copy(artworkUrl = displayedArtworkUrl ?: candidate.artworkUrl))
-                                        },
-                                    )
-                                }
+                                        fadeOutSpec = tween(motionProfile.itemFadeOutMillis),
+                                    ),
+                                    motionProfile = motionProfile,
+                                    onClick = { displayedArtworkUrl ->
+                                        onSelect(candidate.copy(artworkUrl = displayedArtworkUrl ?: candidate.artworkUrl))
+                                    },
+                                )
                             }
                             if (shouldShowVoiceSearchContinuationSkeleton(
                                     visibleChoiceCount = filteredChoices.size,
@@ -701,8 +649,8 @@ private fun VoiceSearchScopeSegment(
 @Composable
 private fun VoiceSearchChoiceRow(
     candidate: VoiceSearchCandidate,
+    showArtworkAndTitle: Boolean,
     showOfficialTitleLogo: Boolean,
-    isClosestMatch: Boolean = false,
     modifier: Modifier = Modifier,
     motionProfile: VoiceSearchMotionProfile,
     onClick: (displayedArtworkUrl: String?) -> Unit,
@@ -715,60 +663,19 @@ private fun VoiceSearchChoiceRow(
     }
     val secondary = MaterialTheme.colorScheme.onSurfaceVariant
     val primary = MaterialTheme.colorScheme.onSurface
-    val accent = MaterialTheme.colorScheme.primary
     val cardSizeSpec = if (motionProfile.itemPlacementEnabled) tween<Dp>(220) else snap()
     val cardMinHeight by animateDpAsState(
-        targetValue = if (isClosestMatch) 224.dp else 180.dp,
+        targetValue = if (showArtworkAndTitle) 180.dp else 92.dp,
         animationSpec = cardSizeSpec,
         label = "voice-search-card-height",
     )
-    val posterWidth by animateDpAsState(
-        targetValue = if (isClosestMatch) 136.dp else 112.dp,
-        animationSpec = cardSizeSpec,
-        label = "voice-search-poster-width",
-    )
-    val posterHeight by animateDpAsState(
-        targetValue = if (isClosestMatch) 190.dp else 160.dp,
-        animationSpec = cardSizeSpec,
-        label = "voice-search-poster-height",
-    )
-    val cardPadding by animateDpAsState(
-        targetValue = if (isClosestMatch) 14.dp else 10.dp,
-        animationSpec = cardSizeSpec,
-        label = "voice-search-card-padding",
-    )
-    val posterCornerRadius by animateDpAsState(
-        targetValue = if (isClosestMatch) 16.dp else 13.dp,
-        animationSpec = cardSizeSpec,
-        label = "voice-search-poster-corners",
-    )
-    val cardCornerRadius by animateDpAsState(
-        targetValue = if (isClosestMatch) 24.dp else 19.dp,
-        animationSpec = cardSizeSpec,
-        label = "voice-search-card-corners",
-    )
-    val cardSpacing by animateDpAsState(
-        targetValue = if (isClosestMatch) 18.dp else 14.dp,
-        animationSpec = cardSizeSpec,
-        label = "voice-search-card-spacing",
-    )
-    val cardBackground by animateColorAsState(
-        targetValue = if (isClosestMatch) accent.copy(alpha = 0.055f)
-            else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.19f),
-        animationSpec = tween(motionProfile.contentFadeMillis),
-        label = "voice-search-card-background",
-    )
-    val cardBorder by animateColorAsState(
-        targetValue = if (isClosestMatch) accent.copy(alpha = 0.34f)
-            else primary.copy(alpha = 0.075f),
-        animationSpec = tween(motionProfile.contentFadeMillis),
-        label = "voice-search-card-border",
-    )
-    val cardBorderWidth by animateDpAsState(
-        targetValue = if (isClosestMatch) 1.4.dp else 1.dp,
-        animationSpec = cardSizeSpec,
-        label = "voice-search-card-border-width",
-    )
+    val posterCornerRadius = 13.dp
+    val cardPadding = 12.dp
+    val cardCornerRadius = 19.dp
+    val cardSpacing = if (showArtworkAndTitle) 14.dp else 10.dp
+    val cardBackground = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.19f)
+    val cardBorder = primary.copy(alpha = 0.075f)
+    val cardBorderWidth = 1.dp
     val cardShape = RoundedCornerShape(cardCornerRadius)
     val imagePlaceholder = ColorPainter(MaterialTheme.colorScheme.surfaceVariant)
     val artworkUrls = remember(candidate.identity, candidate.artworkUrl, candidate.artworkFallbackUrls) {
@@ -819,96 +726,75 @@ private fun VoiceSearchChoiceRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(cardSpacing),
     ) {
-        Box(
-            modifier = Modifier
-                .size(
-                    width = posterWidth,
-                    height = posterHeight,
-                )
-                .clip(RoundedCornerShape(posterCornerRadius))
-                .background(MaterialTheme.colorScheme.surfaceVariant)
-                .posterCardClickable(
-                    onClick = onClick.takeIf { artworkState == VoiceSearchArtworkLoadState.Loaded }?.let { click ->
-                        { click(artworkUrl) }
-                    },
-                    onLongClick = null,
-                    zoomImageUrl = artworkUrl,
-                    zoomCornerRadius = posterCornerRadius,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            if (artworkPresentation.showImage && artworkRequest != null) {
-                AsyncImage(
-                    model = artworkRequest,
-                    contentDescription = null,
-                    placeholder = imagePlaceholder,
-                    error = imagePlaceholder,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.matchParentSize(),
-                    onLoading = { artworkState = VoiceSearchArtworkLoadState.Loading },
-                    onSuccess = { artworkState = VoiceSearchArtworkLoadState.Loaded },
-                    onError = {
-                        val nextIndex = nextVoiceSearchArtworkIndex(artworkUrls, artworkIndex)
-                        if (nextIndex == null) {
-                            artworkState = VoiceSearchArtworkLoadState.Failed
-                        } else {
-                            artworkIndex = nextIndex
-                            artworkState = VoiceSearchArtworkLoadState.Loading
-                        }
-                    },
-                )
-            }
-            if (artworkPresentation.showFallback) {
-                Icon(
-                    imageVector = if (isMovie) Icons.Filled.Movie else Icons.Filled.Tv,
-                    contentDescription = null,
-                    tint = secondary,
-                    modifier = Modifier.size(34.dp),
-                )
-            }
-            if (artworkPresentation.showProgress) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    color = secondary,
-                    strokeWidth = 1.8.dp,
-                )
+        if (showArtworkAndTitle) {
+            Box(
+                modifier = Modifier
+                    .size(width = 112.dp, height = 160.dp)
+                    .clip(RoundedCornerShape(posterCornerRadius))
+                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                    .posterCardClickable(
+                        onClick = onClick.takeIf { artworkState == VoiceSearchArtworkLoadState.Loaded }?.let { click ->
+                            { click(artworkUrl) }
+                        },
+                        onLongClick = null,
+                        zoomImageUrl = artworkUrl,
+                        zoomCornerRadius = posterCornerRadius,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (artworkPresentation.showImage && artworkRequest != null) {
+                    AsyncImage(
+                        model = artworkRequest,
+                        contentDescription = null,
+                        placeholder = imagePlaceholder,
+                        error = imagePlaceholder,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.matchParentSize(),
+                        onLoading = { artworkState = VoiceSearchArtworkLoadState.Loading },
+                        onSuccess = { artworkState = VoiceSearchArtworkLoadState.Loaded },
+                        onError = {
+                            val nextIndex = nextVoiceSearchArtworkIndex(artworkUrls, artworkIndex)
+                            if (nextIndex == null) {
+                                artworkState = VoiceSearchArtworkLoadState.Failed
+                            } else {
+                                artworkIndex = nextIndex
+                                artworkState = VoiceSearchArtworkLoadState.Loading
+                            }
+                        },
+                    )
+                }
+                if (artworkPresentation.showFallback) {
+                    Icon(
+                        imageVector = if (isMovie) Icons.Filled.Movie else Icons.Filled.Tv,
+                        contentDescription = null,
+                        tint = secondary,
+                        modifier = Modifier.size(34.dp),
+                    )
+                }
+                if (artworkPresentation.showProgress) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        color = secondary,
+                        strokeWidth = 1.8.dp,
+                    )
+                }
             }
         }
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(if (isClosestMatch) 12.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            AnimatedVisibility(
-                visible = isClosestMatch,
-                enter = fadeIn(tween(motionProfile.contentFadeMillis)),
-                exit = fadeOut(tween(motionProfile.itemFadeOutMillis)),
-            ) {
-                Text(
-                    text = stringResource(Res.string.voice_search_closest_match),
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(accent.copy(alpha = 0.13f))
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    color = accent,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            // Poster requests start immediately. Official logo loading remains secondary so
-            // the poster gets first opportunity to settle before the title artwork is fetched.
+            // Keep the readable text title in both modes; official logos are optional artwork.
             PlayerTitleArtwork(
                 title = candidate.title,
                 logoUrl = candidate.logoUrl,
-                showLogo = showOfficialTitleLogo &&
+                showLogo = showArtworkAndTitle && showOfficialTitleLogo &&
                     artworkState != VoiceSearchArtworkLoadState.Loading,
-                textStyle = (
-                    if (isClosestMatch) MaterialTheme.typography.headlineSmall
-                    else MaterialTheme.typography.titleLarge
-                ).copy(fontWeight = FontWeight.SemiBold),
+                textStyle = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                 textColor = primary,
                 maxLines = 2,
-                maxLogoHeight = if (isClosestMatch) 58.dp else 48.dp,
-                maxLogoWidth = if (isClosestMatch) 320.dp else 280.dp,
+                maxLogoHeight = 48.dp,
+                maxLogoWidth = 280.dp,
                 darkLogoTint = primary,
                 lightLogoTint = primary,
                 modifier = Modifier
