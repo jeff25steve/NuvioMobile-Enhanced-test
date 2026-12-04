@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 17 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 18 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, the separately authorized native dependency build is:
 
@@ -218,6 +218,16 @@ FFmpeg writes an `elst` edit list and can shorten the last `stts` entry to exclu
 This backport updates only `BoxParser.java`. It restores the full decoded duration of the final sample only when the file has a sufficiently long AAC track, matching preceding sample durations, a shortened positive final sample, and a sample-rate timescale. It derives padding from the precise `stts` duration when the edit end matches the shortened end within movie-timescale precision. The existing edit-list trim is still included when the edit deliberately ends earlier. Timestamp gaps, two-sample tracks, longer final samples, non-AAC tracks and small rounding differences are covered as non-false-positive cases.
 
 `Mp4AacGaplessPaddingTest.java` adds eight synthetic regression tests against the pinned 1.11.1 APIs. It does not depend on test media assets introduced after 1.11.1. The source change is independent of the existing MP4 out-of-band text prefetch patch; it touches `BoxParser.java`, while the prefetch patch changes the extractor's sample-prefetch flow.
+
+
+
+## 0018 — Skip empty track runs in fragmented MP4
+
+Upstream source: AndroidX Media3 commit `38c92ff6e746669712ef06bbfdb7c5421f2004d0`, fixing [issue #3471](https://github.com/androidx/media/issues/3471), which was reported against unmodified Media3 1.11.1.
+
+The ISO BMFF format permits a `trun` box with `sample_count=0`. In 1.11.1, `parseTruns()` counted only non-empty runs when allocating `TrackFragment` run tables, but the second pass parsed every `trun`. An empty first run therefore attempted to write index 0 into a zero-length run table, throwing `ArrayIndexOutOfBoundsException` and aborting playback before later non-empty fragments.
+
+The fix centralizes `sample_count` reading and applies the same non-empty predicate in both sizing and parsing passes. The upstream tests cover an empty fragment before later valid fragments and an empty run before a non-empty run in the same fragment, including preservation of data offsets. Both affected source/test files in the exact custom Media3 1.11.1 pin were verified byte-for-byte identical to the official AndroidX 1.11.1 tag before porting.
 
 
 
