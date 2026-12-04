@@ -327,6 +327,29 @@
     "0010-hdmv-pgs-truehd-streams.patch",
     "0011-bdav-m2ts-192-byte-packet-stride.patch",
     "0012-ffmpeg-16k-page-alignment.patch",
-    "0013-av1-16k-page-alignment.patch"
-  ]
+    "0013-av1-16k-page-alignment.patch",
+    "0014-art-large-object-buffer-segment.patch",
+    "0015-truehd-mlpa-codec-string.patch"
+  ],
+  "source_backports": {
+    "source_line": "AndroidX Media3 1.12.0-beta01 release-note changes selectively adapted to the pinned 1.11.1 custom source tree",
+    "upstream_release_notes": "https://developer.android.com/jetpack/androidx/releases/media3",
+    "target_media3_version": "1.11.1",
+    "prerelease_artifacts_used": false,
+    "items": [
+      {
+        "patch": "0014-art-large-object-buffer-segment.patch",
+        "upstream_change": "Reduce C.DEFAULT_BUFFER_SEGMENT_SIZE from 65,536 to 65,520 so the byte array plus ART's 16-byte effective header/alignment allowance fits whole OS pages.",
+        "regression_test": "BufferSegmentSizeTest.java",
+        "rationale": "Avoid sample-buffer array allocations rounding up to an additional OS page in ART large-object space on 4 KiB and 16 KiB devices."
+      },
+      {
+        "patch": "0015-truehd-mlpa-codec-string.patch",
+        "upstream_change": "Recognize codec strings beginning with mlpa as MimeTypes.AUDIO_TRUEHD.",
+        "regression_test": "TrueHdCodecMimeTypeTest.java",
+        "rationale": "Preserve TrueHD track identification during MP4/HLS chunkless track preparation and allow the TrueHD decoder path to be selected."
+      }
+    ],
+    "policy": "These are narrowly scoped source-level backports only. No 1.12.0-beta/RC Maven dependency, source checkout, artifact or version metadata is introduced."
+  }
 }
