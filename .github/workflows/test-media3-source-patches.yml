@@ -8,7 +8,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: media3-1.11.1-source-tests-\${{ github.ref }}
+  group: media3-1.11.1-source-tests-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -44,7 +44,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="\${ANDROID_SDK_ROOT:-\${ANDROID_HOME:-$HOME/.android/sdk}}"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"
           export ANDROID_SDK_ROOT="$SDK_ROOT"
           export ANDROID_HOME="$SDK_ROOT"
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
@@ -53,11 +53,11 @@ jobs:
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0" \
-            "ndk;\${ANDROID_NDK_VERSION}" \
-            "cmake;\${ANDROID_CMAKE_VERSION}"
-          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/\${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=$SDK_ROOT/ndk/\${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/cmake/\${ANDROID_CMAKE_VERSION}/bin" >> "$GITHUB_PATH"
+            "ndk;${ANDROID_NDK_VERSION}" \
+            "cmake;${ANDROID_CMAKE_VERSION}"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=$SDK_ROOT/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmake/${ANDROID_CMAKE_VERSION}/bin" >> "$GITHUB_PATH"
 
       - name: Validate migration source contracts
         shell: bash
