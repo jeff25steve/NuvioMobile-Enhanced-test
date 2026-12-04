@@ -36,6 +36,15 @@ fail() {
     exit 1
 }
 
+PREFLIGHT_INDEX=""
+cleanup() {
+    if [ -n "$PREFLIGHT_INDEX" ]; then
+        rm -f "$PREFLIGHT_INDEX" "$PREFLIGHT_INDEX.lock"
+    fi
+}
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
+
 copy_or_compare() {
     source_file="$1"
     target_file="$2"
@@ -396,11 +405,25 @@ ADTS_MIDFRAME_PATCH="$PATCH_DIR/0019-adts-midframe-synchronization.patch"
 MATROSKA_LEGACY_PATCH="$PATCH_DIR/0020-matroska-legacy-muxingapp-id.patch"
 HLS_FRAME_RATE_PATCH="$PATCH_DIR/0021-hls-nonpositive-frame-rate.patch"
 
+# Preflight the complete ordered patch series in a temporary Git index. Later
+# patches intentionally depend on earlier ones (for example 0019 follows the
+# ID3-hardened ADTS source from 0016), so checking each against the original
+# working tree would give false failures. The alternate index validates the
+# sequence without mutating the checkout.
+PREFLIGHT_INDEX="$(mktemp "$SOURCE_ROOT/.git/nuvio-media3-preflight-index.XXXXXX")"
+GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD \
+    || fail "Could not initialise the temporary Media3 patch preflight index."
+
 for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$HLS_FRAME_RATE_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
-    git -C "$SOURCE_ROOT" apply --check "$patch_file" \
-        || fail "Patch does not apply cleanly to the pinned 1.11.1 source: $(basename -- "$patch_file")"
-    git -C "$SOURCE_ROOT" apply "$patch_file"
+    GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file" \
+        || fail "Ordered patch preflight failed for pinned Media3 1.11.1: $(basename -- "$patch_file")"
+done
+
+# Only mutate the clean source checkout after the entire ordered series passed.
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$HLS_FRAME_RATE_PATCH"; do
+    git -C "$SOURCE_ROOT" apply "$patch_file" \
+        || fail "Patch application failed after successful preflight: $(basename -- "$patch_file")"
 done
 
 copy_or_compare "$PATCH_DIR/Mp4MuxLayoutTest.java" "$MP4_TEST_TARGET"
