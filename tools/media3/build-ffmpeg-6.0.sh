@@ -50,8 +50,8 @@ fi
 if [ -d "$FFMPEG_DIR/.git" ]; then
     ORIGIN="$(git -C "$FFMPEG_DIR" remote get-url origin)"
     [ "$ORIGIN" = "$FFMPEG_URL" ] || fail "Existing FFmpeg checkout has unexpected origin: $ORIGIN"
-    TRACKED_CHANGES="$(git -C "$FFMPEG_DIR" status --porcelain --untracked-files=no)"
-    [ -z "$TRACKED_CHANGES" ] || fail "Existing FFmpeg checkout has tracked modifications; refusing to overwrite them."
+    WORKTREE_CHANGES="$(git -C "$FFMPEG_DIR" status --porcelain --untracked-files=all -- . ':(exclude)android-libs' ':(exclude)android-libs/**')"
+    [ -z "$WORKTREE_CHANGES" ] || fail "Existing FFmpeg checkout has source or untracked changes outside this script's generated android-libs directory."
     git -C "$FFMPEG_DIR" fetch --depth 1 origin "$FFMPEG_COMMIT"
 elif [ -e "$FFMPEG_DIR" ]; then
     fail "FFmpeg source path exists but is not a Git checkout: $FFMPEG_DIR"
