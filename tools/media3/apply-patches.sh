@@ -120,7 +120,7 @@ verify_patched_tree() {
         || fail "HEVC alternative-transfer sample scan is not bounded."
     grep -Fq 'NAL_UNIT_TYPE_PREFIX_SEI' "$HEVC_HELPER_TARGET" \
         || fail "HEVC prefix-SEI parser is missing."
-    grep -Fq 'ALTERNATIVE_TRANSFER_CHARACTERISTICS_SEI_PAYLOAD_TYPE = 147' "$HEVC_HELPER_TARGET" \
+    grep -Fq 'SEI_PAYLOAD_TYPE_ALTERNATIVE_TRANSFER = 147' "$HEVC_HELPER_TARGET" \
         || fail "HEVC alternative-transfer SEI payload type is not recognized."
     cmp -s "$PATCH_DIR/HevcAlternativeTransferSeiTest.java" "$HEVC_TEST_TARGET" \
         || fail "HEVC alternative-transfer regression test is missing or divergent."
