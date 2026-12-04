@@ -68,19 +68,26 @@ if "trap 'rm -rf \"$TEMP_DIR\"' EXIT HUP INT TERM" in provenance_test:
     raise SystemExit("FAIL: provenance test must not continue after a handled termination signal.")
 
 # Every patch in the fail-closed manifest must be preflighted and applied.
-if len(manifest["source_patch_files"]) != 18:
-    raise SystemExit("FAIL: expected eighteen reviewed source/build patch files.")
+if len(manifest["source_patch_files"]) != 19:
+    raise SystemExit("FAIL: expected nineteen reviewed source/build patch files.")
 for patch_file in manifest["source_patch_files"]:
     if patch_file not in patch_applier:
         raise SystemExit(f"FAIL: patch applier omits manifest patch {patch_file}.")
 for marker in (
-    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v19-applied"',
-    'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v18-applied"',
+    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v20-applied"',
+    'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v19-applied"',
     'BUFFER_SEGMENT_PATCH="$PATCH_DIR/0014-art-large-object-buffer-segment.patch"',
     'TRUEHD_CODEC_PATCH="$PATCH_DIR/0015-truehd-mlpa-codec-string.patch"',
     'ID3_SNIFF_PATCH="$PATCH_DIR/0016-id3-sniff-peek-buffer-hardening.patch"',
     'AAC_GAPLESS_PATCH="$PATCH_DIR/0017-mp4-aac-gapless-padding.patch"',
     'EMPTY_TRUN_PATCH="$PATCH_DIR/0018-fmp4-empty-trun-guard.patch"',
+    'ADTS_MIDFRAME_PATCH="$PATCH_DIR/0019-adts-midframe-synchronization.patch"',
+    'FIXED_HEADER_MASK = 0xFFFEFDC0',
+    'private int findSyncOffset(ExtractorInput input, int startPosition)',
+    'currentFixedHeader != fixedHeader',
+    'synchronize(input);',
+    'id3Peeker.peekId3Data(input, Id3Decoder.NO_FRAMES_PREDICATE',
+    'copy_or_compare "$PATCH_DIR/AdtsExtractorNonParameterizedTest.java" "$ADTS_SYNC_TEST_TARGET"',
     'readTrunSampleCount(trun.data) > 0',
     'private static int readTrunSampleCount(ParsableByteArray trun)',
     'read_withFragmentContainingEmptyTrun_outputsSamplesOfOtherFragments',
