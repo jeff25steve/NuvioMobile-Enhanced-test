@@ -40,7 +40,7 @@ After the source patches are installed, the separately authorized native depende
 sh tools/media3/build-ffmpeg-6.0.sh /path/to/patched/moneytoo-media-checkout
 ```
 
-That script pins FFmpeg commit `573f2b81ebd97da81def2ba762e81b0328547004`, NDK `27.0.12077973`, minSdk 24, and the four Android ABIs. It builds only the FFmpeg static libraries; it does not assemble the Media3 AARs or run Gradle.
+That script pins FFmpeg commit `573f2b81ebd97da81def2ba762e81b0328547004`, NDK `29.0.14206865`, minSdk 24, and the four Android ABIs. It builds only the FFmpeg static libraries; it does not assemble the Media3 AARs or run Gradle.
 
 ## 0002 — EBML unknown-element state reset
 
@@ -159,6 +159,6 @@ This port restores the existing app-facing FFmpeg renderer controls while retain
 
 The decoder passes the requested channel layout and live center-mix/normalization settings to JNI. TrueHD reset recreates the native decoder context while preserving the requested output layout. The native port retains FFmpeg's `AVDownmixInfo` metadata and uses its linear center-mix scale with the user's dB offset. The pure center-mix math is factored into `downmix_math.h` and covered by a host C++ test; native decoding also rejects invalid direct buffers, checks capacity, bounds output allocations to 64 MiB, checks resampler errors and bounds user offsets.
 
-The CMake patch aligns `ffmpegJNI` for 16 KiB ELF pages. The separate `build-ffmpeg-6.0.sh` script pins FFmpeg release/6.0 snapshot commit `573f2b81ebd97da81def2ba762e81b0328547004`, NDK `27.0.12077973`, minSdk 24, and the decoder set `vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd` across `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`. It also packages the FFmpeg LGPL notice; the AAR source fixtures carry the GPL-3.0 downmix notice and license text.
+The CMake patch aligns `ffmpegJNI` for 16 KiB ELF pages. The separate `build-ffmpeg-6.0.sh` script pins FFmpeg release/6.0 snapshot commit `573f2b81ebd97da81def2ba762e81b0328547004`, NDK `29.0.14206865`, minSdk 24, and the decoder set `vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd` across `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`. It also packages the FFmpeg LGPL notice; the AAR source fixtures carry the GPL-3.0 downmix notice and license text.
 
 Two Android API-contract tests guard the methods consumed by Nuvio. The separate host C++ test verifies the center-mix linear-scale/dB-offset math. Source files and tests are authored; no Android compile, native build or playback test has run.
