@@ -15,9 +15,10 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 EXPECTED_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
-STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v18-applied"
-LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v17-applied"
-OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v16-applied"
+STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v19-applied"
+LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v18-applied"
+OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v17-applied"
+OLDER_V16_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v16-applied"
 OLDER_V15_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v15-applied"
 OLDER_V14_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v14-applied"
 OLDER_V13_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v13-applied"
@@ -98,6 +99,8 @@ DEFAULT_EXTRACTORS_FACTORY_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/tes
 ID3_PEEKER_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/Id3PeekerTest.java"
 BOX_PARSER_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/BoxParser.java"
 AAC_GAPLESS_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mp4/Mp4AacGaplessPaddingTest.java"
+FRAGMENTED_MP4_EXTRACTOR_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/FragmentedMp4Extractor.java"
+FRAGMENTED_MP4_EMPTY_TRUN_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/mp4/FragmentedMp4ExtractorNonParameterizedTest.java"
 BUFFER_SEGMENT_SOURCE="$SOURCE_ROOT/libraries/common/src/main/java/androidx/media3/common/C.java"
 MIME_TYPES_SOURCE="$SOURCE_ROOT/libraries/common/src/main/java/androidx/media3/common/MimeTypes.java"
 BUFFER_SEGMENT_TEST_TARGET="$SOURCE_ROOT/libraries/common/src/test/java/androidx/media3/common/BufferSegmentSizeTest.java"
@@ -106,6 +109,15 @@ TS_EXTRACTOR_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/med
 TS_PAYLOAD_FACTORY_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java"
 
 verify_patched_tree() {
+    grep -Fq 'readTrunSampleCount(trun.data) > 0' "$FRAGMENTED_MP4_EXTRACTOR_SOURCE" \
+        || fail "Fragmented MP4 parser still dispatches empty trun boxes."
+    grep -Fq 'private static int readTrunSampleCount(ParsableByteArray trun)' "$FRAGMENTED_MP4_EXTRACTOR_SOURCE" \
+        || fail "Fragmented MP4 trun sample-count helper is missing."
+    grep -Fq 'read_withFragmentContainingEmptyTrun_outputsSamplesOfOtherFragments' "$FRAGMENTED_MP4_EMPTY_TRUN_TEST_TARGET" \
+        || fail "Empty fragmented-MP4 trun regression test is missing."
+    grep -Fq 'read_withEmptyTrunBeforeNonEmptyTrunInSameFragment_outputsSamplesUnchanged' "$FRAGMENTED_MP4_EMPTY_TRUN_TEST_TARGET" \
+        || fail "Mixed empty/non-empty fragmented-MP4 trun regression test is missing."
+
     grep -Fq 'boolean isLastAacSampleShortened =' "$BOX_PARSER_SOURCE" \
         || fail "AAC shortened-last-sample gapless detection is missing."
     grep -Fq 'timestamps[timestamps.length - 1] + previousSampleDuration' "$BOX_PARSER_SOURCE" \
@@ -310,8 +322,8 @@ verify_patched_tree() {
         || fail "FFmpeg renderer no longer preserves the upstream non-downmix float path."
 }
 
-if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V15_STATE_FILE" ] || [ -f "$OLDER_V14_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
-    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v18."
+if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V16_STATE_FILE" ] || [ -f "$OLDER_V15_STATE_FILE" ] || [ -f "$OLDER_V14_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
+    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v19."
 fi
 
 if [ -f "$STATE_FILE" ]; then
@@ -342,8 +354,9 @@ BUFFER_SEGMENT_PATCH="$PATCH_DIR/0014-art-large-object-buffer-segment.patch"
 TRUEHD_CODEC_PATCH="$PATCH_DIR/0015-truehd-mlpa-codec-string.patch"
 ID3_SNIFF_PATCH="$PATCH_DIR/0016-id3-sniff-peek-buffer-hardening.patch"
 AAC_GAPLESS_PATCH="$PATCH_DIR/0017-mp4-aac-gapless-padding.patch"
+EMPTY_TRUN_PATCH="$PATCH_DIR/0018-fmp4-empty-trun-guard.patch"
 
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
     git -C "$SOURCE_ROOT" apply --check "$patch_file" \
         || fail "Patch does not apply cleanly to the pinned 1.11.1 source: $(basename -- "$patch_file")"
@@ -382,4 +395,4 @@ git -C "$SOURCE_ROOT" diff --check \
 verify_patched_tree
 printf 'Nuvio Media3 1.11.1 source patches applied.\n' > "$STATE_FILE"
 
-printf 'PASS: 17 Media3 1.11.1 source patches, AAC MP4 gapless trim, bounded ID3 sniffing, common buffer/TrueHD backports, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'
+printf 'PASS: 18 Media3 1.11.1 source patches, empty fMP4 trun handling, AAC MP4 gapless trim, bounded ID3 sniffing, common buffer/TrueHD backports, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'
