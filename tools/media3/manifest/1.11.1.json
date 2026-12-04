@@ -23,8 +23,8 @@
   },
   "toolchain": {
     "java": "17",
-    "gradle": "9.1.0",
-    "android_gradle_plugin": "9.0.1",
+    "gradle": "9.6.1",
+    "android_gradle_plugin": "9.1.1",
     "kotlin": "2.2.0",
     "compile_sdk": "36",
     "media3_min_sdk": "23",
@@ -35,16 +35,17 @@
     "ninja": "1.11.1",
     "nasm": "2.16.03",
     "python": "3.12.8",
-    "note": "Gradle/AGP/Kotlin, NDK, CMake and native build tools are pinned for the isolated Media3 AAR source build. Do not change the Nuvio app wrapper or unrelated project dependencies."
+    "note": "Gradle 9.6.1 and AGP 9.1.1 match the AndroidX Media3 1.12.0-rc01 source build configuration; Kotlin remains 2.2.0 to match that source. This toolchain applies only to the isolated Media3 AAR source build. Do not change the Nuvio app wrapper or unrelated project dependencies."
   },
   "native_dependencies": {
     "dav1d": {
       "repository": "https://github.com/videolan/dav1d.git",
-      "ref": "master",
-      "commit": "a34e0685b9111b9eb1d7835ea7bea5b425dced73",
-      "resolved_as_of": "2026-09-11T20:25:36Z",
+      "ref": "1.5.5",
+      "commit": "6c7bee685677fd997a431302be4fea8ea4017606",
+      "resolved_as_of": "2026-12-04",
       "license_source": "COPYING",
-      "license_asset": "assets/LICENSE-DAV1D.txt"
+      "license_asset": "assets/LICENSE-DAV1D.txt",
+      "note": "Pinned to the official dav1d 1.5.5 release tag (November 27, 2026), not a moving master branch. This is a maintenance update within the 1.5.x line; it includes decoder crash/error/leak fixes and ARM64 optimizations. Verify the four ABI outputs after an authorized native build."
     },
     "cpu_features": {
       "repository": "https://github.com/google/cpu_features.git",
@@ -64,12 +65,12 @@
     },
     "ffmpeg": {
       "repository": "https://github.com/FFmpeg/FFmpeg.git",
-      "ref": "release/6.0",
-      "commit": "573f2b81ebd97da81def2ba762e81b0328547004",
-      "version": "6.0.2",
+      "ref": "n6.1.7",
+      "commit": "64f08760e20e4b48b5278f1cc1f8829f3c198f5c",
+      "version": "6.1.7",
       "status": "explicit_candidate_pin",
       "resolved_as_of": "2026-12-04",
-      "note": "This is the pinned release/6.0 branch snapshot at the time of this migration. The old manifest pin 110e2cd229d5acfdd950f5d09381afc41c263523 was from 2023 and is superseded. The original Nuvio FFmpeg AAR source commit was not recorded, so this is a deliberate reproducible build choice, not recovered binary provenance."
+      "note": "Pinned to the signed FFmpeg n6.1.7 release tag (2026-12-02), replacing the 6.0.2 candidate. libavcodec major remains 60, libavutil major remains 58, and libswresample remains on major 4 versus the prior 6.0.2 pin; this is a same-ABI-major maintenance-line update, not a FFmpeg 7/8/9 jump. The exact original Nuvio FFmpeg AAR source commit is unrecorded, so this is a reproducible candidate pin, pending native compile and playback verification."
     }
   },
   "ffmpeg": {
@@ -105,10 +106,10 @@
       "avutil",
       "swresample"
     ],
-    "license_notice": "Preserve AndroidX Media3 Apache-2.0 notices, Kodi GPL-2.0-or-later downmix attribution, project GPL-3.0-only notice, and FFmpeg 6.0.2 LGPL-2.1-or-later license text in the resulting AAR assets.",
+    "license_notice": "Preserve AndroidX Media3 Apache-2.0 notices, Kodi GPL-2.0-or-later downmix attribution, project GPL-3.0-only notice, and FFmpeg 6.1.7 LGPL-2.1-or-later license text in the resulting AAR assets.",
     "native_build": {
-      "source_commit": "573f2b81ebd97da81def2ba762e81b0328547004",
-      "source_release_file": "6.0.2",
+      "source_commit": "64f08760e20e4b48b5278f1cc1f8829f3c198f5c",
+      "source_release_file": "6.1.7",
       "ndk_version": "29.0.14206865",
       "cmake_version": "3.31.6",
       "min_sdk": 24,
@@ -141,7 +142,7 @@
         "truehd"
       ],
       "jni_elf_max_page_size": 16384,
-      "build_script": "tools/media3/build-ffmpeg-6.0.sh",
+      "build_script": "tools/media3/build-ffmpeg-6.1.sh",
       "output_manifest": "build/reports/media3-ffmpeg-native-build.txt",
       "status": "authored_not_executed"
     },
@@ -334,7 +335,9 @@
     "0017-mp4-aac-gapless-padding.patch",
     "0018-fmp4-empty-trun-guard.patch",
     "0019-adts-midframe-synchronization.patch",
-    "0020-matroska-legacy-muxingapp-id.patch"
+    "0020-matroska-legacy-muxingapp-id.patch",
+    "0021-media3-build-toolchain-sync.patch",
+    "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch"
   ],
   "source_backports": {
     "source_line": "Post-1.11.1 AndroidX Media3 fixes selectively adapted to the pinned custom Media3 1.11.1 source tree",
@@ -410,6 +413,22 @@
         ],
         "rationale": "Older Matroska files authored by legacy HandBrake/libmkv can crash parsing when the non-standard 0x80 MuxingApp element appears in Segment/Info, because Media3 1.11.1 interprets that ID as ChapterDisplay outside the chapter parsing context.",
         "source_compatibility": "MatroskaExtractor.java and MatroskaExtractorNonParameterizedTest.java in the exact custom Media3 1.11.1 commit were verified byte-for-byte identical to official AndroidX 1.11.1 before porting. The regression test mutates the existing sample.mkv fixture in memory; no newer binary test asset is imported."
+      },
+      {
+        "patch": "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
+        "upstream_issue": "https://github.com/androidx/media/issues/3467",
+        "upstream_pr": "https://github.com/androidx/media/pull/3473",
+        "upstream_release": "1.12.0-rc01",
+        "upstream_change": "Clear shouldContinueLoading on STATE_IDLE and STATE_ENDED, and prevent updateIsLoading from restoring isLoading while in either terminal state.",
+        "regression_test": "ExoPlayerTest.java#playbackEndsWhileMediaPeriodIsLoading_isLoadingBecomesFalse",
+        "rationale": "A period can continue reporting loading after playback has ended. Without the guard ExoPlayer can expose isLoading=true with STATE_ENDED/STATE_IDLE, violating SimpleBasePlayer.State invariants and crashing forwarding wrappers."
+      },
+      {
+        "patch": "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
+        "upstream_issue": "https://github.com/androidx/media/issues/3512",
+        "upstream_release": "1.12.0-rc01",
+        "upstream_change": "Return immediately when a seek is ignored because an ad is playing, before notifying analytics, incrementing pending operation acknowledgements, or publishing a synthetic PlaybackInfoUpdate.",
+        "rationale": "Avoid a stale masked PlaybackInfo winning over a pending playback-thread acknowledgement and freezing getCurrentPosition during an ad seek."
       }
     ],
     "policy": "All seven included changes are source-only backports onto the pinned custom Media3 1.11.1 checkout. No 1.12.0 beta/RC Maven dependency, source checkout, artifact, API surface or version metadata is introduced. HLS issue #3540 is recorded as deferred because the app consumes media3-exoplayer-hls from Maven and the seven-AAR custom build does not produce an HLS AAR; patching the source checkout alone would not affect the app's HLS implementation.",
@@ -422,5 +441,14 @@
         "status": "deferred_not_applied"
       }
     ]
+  },
+  "source_build_toolchain_patch": {
+    "patch": "0021-media3-build-toolchain-sync.patch",
+    "baseline": "moneytoo/media 1.11.1 custom commit 7286492527b8db7116f56abe836cba62002e3029",
+    "upstream_reference": "androidx/media 1.12.0-rc01 source repository",
+    "gradle": "9.6.1",
+    "android_gradle_plugin": "9.1.1",
+    "kotlin": "2.2.0",
+    "rationale": "Use the exact isolated source-build versions selected by the current AndroidX Media3 source tree while retaining Media3 1.11.1 artifacts and Kotlin compatibility."
   }
 }
