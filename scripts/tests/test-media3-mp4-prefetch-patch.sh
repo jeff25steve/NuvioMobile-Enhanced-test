@@ -17,6 +17,8 @@ DV_TEST="$REPO_DIR/tools/media3/patches/1.11.1/MatroskaStaleDolbyVisionTest.java
 HEVC_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0007-matroska-hevc-hlg-sei-detection.patch"
 HEVC_HELPER="$REPO_DIR/tools/media3/patches/1.11.1/HevcAlternativeTransferSei.java"
 HEVC_TEST="$REPO_DIR/tools/media3/patches/1.11.1/HevcAlternativeTransferSeiTest.java"
+TRACKS_AFTER_CLUSTERS_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0008-matroska-tracks-after-clusters.patch"
+TRACKS_AFTER_CLUSTERS_TEST="$REPO_DIR/tools/media3/patches/1.11.1/MatroskaTracksAfterClustersTest.java"
 TEST="$REPO_DIR/tools/media3/patches/1.11.1/Mp4MuxLayoutTest.java"
 APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
 
@@ -39,6 +41,8 @@ fail() {
 [ -s "$HEVC_PATCH" ] || fail "HEVC HLG SEI patch is missing."
 [ -s "$HEVC_HELPER" ] || fail "HEVC alternative-transfer parser source is missing."
 [ -s "$HEVC_TEST" ] || fail "HEVC alternative-transfer tests are missing."
+[ -s "$TRACKS_AFTER_CLUSTERS_PATCH" ] || fail "Tracks-after-Clusters patch is missing."
+[ -s "$TRACKS_AFTER_CLUSTERS_TEST" ] || fail "Tracks-after-Clusters tests are missing."
 [ -s "$TEST" ] || fail "MP4 layout regression test is missing."
 [ -s "$APPLIER" ] || fail "Pinned-source patch applier is missing."
 
@@ -57,7 +61,7 @@ if grep -Fq 'else if (parserState == STATE_READING_SAMPLE)' "$PATCH"; then
 fi
 grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$patch_file"' "$APPLIER" \
     || fail "Patch applier must validate each source patch before applying."
-for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH; do
+for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_AFTER_CLUSTERS_PATCH; do
     grep -Fq "$patch_name=" "$APPLIER" || fail "Patch applier is missing $patch_name."
 done
 grep -Fq 'nuvio-media3-1.11.1-patches-applied' "$APPLIER" \
@@ -191,7 +195,36 @@ printf 'PASS: MP4 prefetch and EBML state-reset patches, pinned-source applier a
  "$HEVC_TEST")" -eq 10 ] \
     || fail "Expected exactly ten HEVC alternative-transfer SEI regression tests."
 
-printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead, stale Dolby Vision and HEVC HLG SEI patches with regression tests are present.\n'
+grep -Fq 'shouldSeekForTracksBeforeCluster' "$TRACKS_AFTER_CLUSTERS_PATCH" \
+    || fail "Tracks-after-Clusters detour decision is missing."
+grep -Fq 'returnFromTracks' "$TRACKS_AFTER_CLUSTERS_PATCH" \
+    || fail "Invalid Tracks SeekHead pointers cannot return to the original cluster."
+grep -Fq 'tracksPlacedAfterCluster_triggerDetour' "$TRACKS_AFTER_CLUSTERS_TEST" \
+    || fail "Tracks-after-Clusters detour unit test is missing."
+grep -Fq 'extractor_tracksAndCuesAfterCluster_readsTracksSeekMapAndSamples' "$TRACKS_AFTER_CLUSTERS_TEST" \
+    || fail "Tracks-and-Cues-after-Clusters integration test is missing."
+grep -Fq 'ebmlUint(0xF7, 1)' "$TRACKS_AFTER_CLUSTERS_TEST" \
+    || fail "Tracks-after-Clusters fixture lacks the 1.11.1 CueTrack element."
+[ "$(grep -c '^[[:space:]]*@Test
+ "$ZLIB_TEST")" -eq 10 ] \
+    || fail "Expected exactly 10 Matroska zlib decompressor and extractor regression tests."
+grep -Fq 'clusteredTx3gAtEndOfFile_isPrefetchedAndDoesNotReloadDuringPlayback' "$TEST" \
+    || fail "Core clustered tx3g regression test is missing."
+grep -Fq 'thirtyThreeOutOfBandTextRuns_areNotPrefetchedButStillPlayed' "$TEST" \
+    || fail "Prefetch run-count boundary test is missing."
+grep -Fq 'scatteredEmptyTx3g_doesNotPrefetchOrReloadAndKeepsRealCues' "$TEST" \
+    || fail "Empty tx3g cue regression test is missing."
+[ "$(grep -c '^[[:space:]]*@Test$' "$TEST")" -eq 20 ] \
+    || fail "Expected exactly 20 Media3 1.11.1-compatible MP4 layout regression tests."
+if grep -Eq 'acceptHeic|compressedMoov_endsWithoutASeekMap' "$TEST"; then
+    fail "Test source still references post-1.11.1 APIs or behavior."
+fi
+
+printf 'PASS: MP4 prefetch and EBML state-reset patches, pinned-source applier and regression tests are present.\n'
+ "$TRACKS_AFTER_CLUSTERS_TEST")" -eq 6 ] \
+    || fail "Expected exactly six Tracks-after-Clusters regression tests."
+
+printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead, Tracks-after-Clusters, stale Dolby Vision and HEVC HLG SEI patches with regression tests are present.\n'
  "$ZLIB_TEST")" -eq 10 ] \
     || fail "Expected exactly 10 Matroska zlib decompressor and extractor regression tests."
 grep -Fq 'clusteredTx3gAtEndOfFile_isPrefetchedAndDoesNotReloadDuringPlayback' "$TEST" \
