@@ -22,7 +22,8 @@ cleanup() {
         rm -rf "$STAGING_ROOT"
     fi
 }
-trap cleanup EXIT HUP INT TERM
+trap cleanup EXIT
+trap 'exit 1' HUP INT TERM
 
 fail() {
     printf 'FAIL: %s\n' "$1" >&2
