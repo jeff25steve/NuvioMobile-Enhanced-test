@@ -12,8 +12,17 @@ EXPECTED_NINJA_VERSION="1.11.1"
 EXPECTED_NASM_VERSION="2.16.03"
 EXPECTED_JAVA_MAJOR="17"
 OUTPUT_ROOT="${MEDIA3_AAR_OUTPUT_DIR:-$REPO_ROOT/build/media3-1.11.1-aars}"
+INVENTORY_SCRIPT="$REPO_ROOT/scripts/media3/inventory-custom-aars.sh"
+BASELINE_INVENTORY="$REPO_ROOT/build/reports/media3-aar-inventory/manifest.tsv"
 TEMP_DIR="$(mktemp -d)"
-trap 'rm -rf "$TEMP_DIR"' EXIT HUP INT TERM
+STAGING_ROOT=""
+cleanup() {
+    rm -rf "$TEMP_DIR"
+    if [ -n "$STAGING_ROOT" ]; then
+        rm -rf "$STAGING_ROOT"
+    fi
+}
+trap cleanup EXIT HUP INT TERM
 
 fail() {
     printf 'FAIL: %s\n' "$1" >&2
@@ -35,6 +44,11 @@ version_equals() {
 [ -d "$SOURCE_ROOT/.git" ] || fail "Media3 source root is not a Git checkout: $SOURCE_ROOT"
 SOURCE_ROOT="$(CDPATH= cd -- "$SOURCE_ROOT" && pwd)"
 [ ! -e "$OUTPUT_ROOT" ] || fail "Staging output already exists; preserve/review it or choose a new MEDIA3_AAR_OUTPUT_DIR: $OUTPUT_ROOT"
+mkdir -p "$(dirname -- "$OUTPUT_ROOT")"
+STAGING_ROOT="$(mktemp -d "$(dirname -- "$OUTPUT_ROOT")/.media3-aar-family.XXXXXX")"
+python3 "$REPO_ROOT/scripts/media3/validate-aar-provenance.py" "$REPO_ROOT/tools/media3/manifest/1.11.1.json" >/dev/null
+sh "$INVENTORY_SCRIPT" "$REPO_ROOT" >/dev/null
+[ -s "$BASELINE_INVENTORY" ] || fail "Committed AAR ABI inventory was not generated."
 
 for command_name in git java javac cmake meson ninja nasm python3 bash unzip zipinfo jar javap sha256sum awk sed grep find sort; do
     require_command "$command_name"
@@ -95,7 +109,7 @@ clone_pinned_repo() {
         [ -d "$destination/.git" ] || fail "Native dependency path exists but is not a Git checkout: $destination"
         origin="$(git -C "$destination" remote get-url origin)"
         [ "$origin" = "$url" ] || fail "Unexpected native dependency origin at $destination: $origin"
-        tracked_changes="$(git -C "$destination" status --porcelain --untracked-files=no)"
+        tracked_changes="$(git -C "$destination" status --porcelain --untracked-files=all)"
         [ -z "$tracked_changes" ] || fail "Native dependency has tracked changes; refusing to overwrite: $destination"
         git -C "$destination" fetch --depth 1 origin "$commit"
     else
@@ -168,8 +182,7 @@ set -- \
     ./gradlew --no-daemon --stacktrace --max-workers=2 "$@"
 )
 
-mkdir -p "$OUTPUT_ROOT"
-ARTIFACT_REPORT="$OUTPUT_ROOT/manifest.tsv"
+ARTIFACT_REPORT="$STAGING_ROOT/manifest.tsv"
 printf 'artifact\tsha256\tgit_blob_sha1\tnative_abis\n' > "$ARTIFACT_REPORT"
 
 verify_api() {
@@ -196,7 +209,7 @@ verify_aar() {
     count="$(awk 'END { print NR + 0 }' "$TEMP_DIR/aar-files.txt")"
     [ "$count" -eq 1 ] || fail "Expected exactly one release AAR for $module; found $count."
     source_aar="$(sed -n '1p' "$TEMP_DIR/aar-files.txt")"
-    destination="$OUTPUT_ROOT/$artifact"
+    destination="$STAGING_ROOT/$artifact"
     cp "$source_aar" "$destination"
 
     unzip -Z1 "$destination" > "$TEMP_DIR/archive-entries.txt" \
@@ -213,6 +226,15 @@ verify_aar() {
     else
         abis_csv="none"
     fi
+    baseline_abis="$(awk -F '\\t' -v artifact="$artifact" 'NR > 1 && $1 == artifact { print $5 }' "$BASELINE_INVENTORY")"
+    [ -n "$baseline_abis" ] || fail "Baseline ABI inventory has no row for $artifact."
+    if [ "$baseline_abis" != "none" ]; then
+        for baseline_abi in $(printf '%s' "$baseline_abis" | tr ',' ' '); do
+            printf '%s\\n' "$abis" | grep -Fxq "$baseline_abi" \
+                || fail "$artifact lost baseline native ABI $baseline_abi."
+        done
+    fi
+
     case "$module" in
         decoder_av1|decoder_ffmpeg|decoder_mpegh)
             [ "$abi_count" -eq 4 ] || fail "$artifact must contain four native ABIs; found: $abis"
@@ -287,8 +309,8 @@ decoder_ffmpeg|lib-decoder-ffmpeg-release.aar
 decoder_mpegh|lib-decoder-mpegh-release.aar
 EOF_ARTIFACTS
 
-cp "$REPO_ROOT/tools/media3/manifest/1.11.1.json" "$OUTPUT_ROOT/build-spec.json"
-python3 - "$OUTPUT_ROOT/build-spec.json" "$ARTIFACT_REPORT" "$OUTPUT_ROOT/build-result.json" <<'PY'
+cp "$REPO_ROOT/tools/media3/manifest/1.11.1.json" "$STAGING_ROOT/build-spec.json"
+python3 - "$STAGING_ROOT/build-spec.json" "$ARTIFACT_REPORT" "$STAGING_ROOT/build-result.json" <<'PY'
 import csv
 import json
 import pathlib
@@ -327,7 +349,7 @@ spec["build_result"] = {
 result_path.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
 PY
 (
-    cd "$OUTPUT_ROOT"
+    cd "$STAGING_ROOT"
     sha256sum ./*.aar > SHA256SUMS
 )
 
