@@ -138,6 +138,9 @@ A seventh source port is authored at `tools/media3/patches/1.11.1/0007-matroska-
 
 An eighth port is authored at `tools/media3/patches/1.11.1/0008-matroska-tracks-after-clusters.patch`, from Nuvio commit `7511d17682690c3373f824be5fec0247a0d747a2`. It hardens the 1.11.1 Tracks-after-Clusters seek path: only detour when the Tracks index is after the current Cluster, limit the detour to one attempt, and return to the original Cluster if the index points at the wrong element. Six tests include a complete Tracks/Cues-after-Clusters fixture adapted to the 1.11.1 per-track cue format. This remains source-authored, not compiled or run.
 
+
+A ninth port is authored at `tools/media3/patches/1.11.1/0009-dts-uhd-detection-bounded-header-peek.patch`, adapting Nuvio commit `6b0e73a18320e7139f3591b7234be75f73ad2692` to the 1.11.1 DTS parser. The 1.11.1 baseline already has first-sample DTS-HD refinement, so the port does not copy the older early 8 MiB scan. It adds DTS-UHD Profile 2 (DTS:X) sync-word identification using the canonical `AUDIO_DTS_UHD_P2` MIME type and replaces full-sample allocation with a maximum 4 KiB DTS-HD header peek. Ten tests include a 2 MiB sample proving the parser peeks only a bounded prefix. This is source-authored, not compiled or run.
+
 `tools/media3/apply-patches.sh` verifies the exact custom source commit, checks the patch before applying it, installs the regression source without overwriting divergent files, and runs `git diff --check`. A JavaScript text-level hunk application against the exact pinned `Mp4Extractor.java` source succeeded and static contract checks passed. This is not a real `git apply --check`, Gradle compile, host-test run or playback validation. Those remain pending and no build was started.
 
 ## Remaining reproducibility work
