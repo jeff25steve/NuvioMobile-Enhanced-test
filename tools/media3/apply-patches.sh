@@ -375,7 +375,7 @@ verify_patched_tree() {
     grep -Fq 'checkedOutputCapacity' "$FFMPEG_OUTPUT_BUFFER_HEADER_TARGET" \
         || fail "FFmpeg cumulative output capacity helper is missing."
     grep -Fq 'av_channel_layout_uninit(&outputLayout)' "$FFMPEG_JNI_TARGET" \
-        || fail "FFmpeg JNI direct-buffer capacity validation is missing."
+        || fail "FFmpeg failed output-layout resolution must release temporary layout ownership."
     grep -Fq 'shouldOutputFloat(inputFormat)' "$FFMPEG_RENDERER_TARGET" \
         || fail "FFmpeg renderer no longer preserves the upstream non-downmix float path."
 
