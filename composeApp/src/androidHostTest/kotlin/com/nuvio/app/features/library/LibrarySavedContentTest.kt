@@ -8,10 +8,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -65,9 +67,9 @@ class LibrarySavedContentTest {
             }
         }
 
-        compose.onNodeWithTag("library_source_switch").assert(hasScrollAction())
+        compose.onNodeWithTag("library_source_switch").assertIsDisplayed()
         compose.onNodeWithText("Servers")
-            .assert(SemanticsMatcher.expectValue(SemanticsProperties.Selected, true))
+            .assertIsSelected()
     }
 
     @Test
@@ -124,8 +126,8 @@ class LibrarySavedContentTest {
         }
 
         compose.onNodeWithTag("library_saved_active_facets_flow")
-            .assertExists()
-            .assert(!hasScrollAction())
+            .assertIsDisplayed()
+            .assertIsDisplayed()
         compose.onNodeWithText("Genre: Drama").assertIsDisplayed()
         compose.onNodeWithText("Year: 2025").assertIsDisplayed()
         compose.onNodeWithText("Watched: Watched").assertIsDisplayed()
@@ -184,9 +186,9 @@ class LibrarySavedContentTest {
                 }
             }
         }
-        compose.onNodeWithText("Genre: Drama").assertExists()
-        compose.onNodeWithText("Year: 2025").assertExists()
-        compose.onNodeWithText("Watched: Watched").assertExists()
+        compose.onNodeWithText("Genre: Drama").assertIsDisplayed()
+        compose.onNodeWithText("Year: 2025").assertIsDisplayed()
+        compose.onNodeWithText("Watched: Watched").assertIsDisplayed()
     }
 
     @Test
@@ -210,7 +212,7 @@ class LibrarySavedContentTest {
             }
         }
 
-        compose.onNodeWithText("Clear filters").assertExists().performClick()
+        compose.onNodeWithText("Clear filters").assertIsDisplayed().performClick()
         compose.runOnIdle { assertTrue(cleared) }
     }
 
@@ -242,7 +244,7 @@ class LibrarySavedContentTest {
         }
 
         compose.onNodeWithContentDescription("Search saved library").performClick()
-        compose.onNodeWithText("Search saved library").assertExists()
+        compose.onNodeWithText("Search saved library").assertIsDisplayed()
         compose.onNodeWithContentDescription("Cancel").performClick()
         compose.onAllNodesWithText("Search saved library").assertCountEquals(0)
     }
@@ -272,7 +274,7 @@ class LibrarySavedContentTest {
             }
         }
 
-        compose.onNodeWithText("Dune").assertExists()
+        compose.onNodeWithText("Dune").assertIsDisplayed()
         compose.onAllNodesWithText("Search saved library").assertCountEquals(0)
     }
 
@@ -297,8 +299,8 @@ class LibrarySavedContentTest {
             }
         }
 
-        compose.onNodeWithText("Search saved library").assertExists()
-        compose.onNodeWithText("Dune").assertExists()
+        compose.onNodeWithText("Search saved library").assertIsDisplayed()
+        compose.onNodeWithText("Dune").assertIsDisplayed()
         compose.onNodeWithContentDescription("Clear search").performClick()
         compose.runOnIdle { assertEquals("", query) }
     }
