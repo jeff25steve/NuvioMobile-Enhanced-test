@@ -5,8 +5,8 @@ diff --git a/gradle/libs.versions.toml b/gradle/libs.versions.toml
  # Gradle Plugins
 -androidGradlePlugin = "9.0.1"
 +androidGradlePlugin = "9.1.1"
- kotlinComposeCompiler = "2.2.0"
- kotlinGradlePlugin = "2.2.0"
+ kotlinComposeCompiler = "2.5.0"
+ kotlinGradlePlugin = "2.5.0"
  protobufGradlePlugin = "0.10.0"
 diff --git a/gradle/wrapper/gradle-wrapper.properties b/gradle/wrapper/gradle-wrapper.properties
 --- a/gradle/wrapper/gradle-wrapper.properties
