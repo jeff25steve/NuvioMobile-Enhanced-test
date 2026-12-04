@@ -46,6 +46,7 @@ public final class Mp4MuxLayoutTest {
   private static final int RELOAD_BYTES = 256 * 1024;
   private static final byte[] VIDEO_BYTES = new byte[] {1, 2, 3, 4, 5, 6, 7, 8};
   private static final byte[] AUDIO_BYTES = new byte[] {9, 8, 7, 6, 5, 4, 3, 2};
+  private static final byte[] VIDEO_SAMPLE = new byte[] {1, 2, 3, 4};
 
   @Test
   public void fastStart_interleavedAudioVideoAndInBandText_readsWithoutReloading() throws Exception {
