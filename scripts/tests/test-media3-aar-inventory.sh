@@ -2,10 +2,11 @@
 set -eu
 
 SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-ROOT_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
-INVENTORY="$ROOT_DIR/scripts/media3/inventory-custom-aars.sh"
-REPORT="$ROOT_DIR/build/reports/media3-aar-inventory"
+REPO_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
+INVENTORY="$REPO_DIR/scripts/media3/inventory-custom-aars.sh"
 TEMP_DIR="$(mktemp -d)"
+ROOT_DIR="$TEMP_DIR/fixture-repo"
+REPORT="$ROOT_DIR/build/reports/media3-aar-inventory"
 trap 'rm -rf "$TEMP_DIR"' EXIT HUP INT TERM
 
 fail() {
