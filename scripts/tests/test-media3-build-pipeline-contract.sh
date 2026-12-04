@@ -70,12 +70,12 @@ if "trap 'rm -rf \"$TEMP_DIR\"' EXIT HUP INT TERM" in provenance_test:
 backports = manifest.get("source_backports", {})
 if backports.get("target_media3_version") != "1.11.1" or backports.get("prerelease_artifacts_used") is not False:
     raise SystemExit("FAIL: source backports must remain source-only on Media3 1.11.1 stable.")
-if len(backports.get("items", [])) != 8:
-    raise SystemExit("FAIL: expected eight pinned source-only Media3 1.11.1 backports.")
+if len(backports.get("items", [])) != 7:
+    raise SystemExit("FAIL: expected seven included source-only Media3 1.11.1 backports.")
 
 # Every patch in the fail-closed manifest must be preflighted and applied.
-if len(manifest["source_patch_files"]) != 21:
-    raise SystemExit("FAIL: expected twenty-one reviewed source/build patch files.")
+if len(manifest["source_patch_files"]) != 20:
+    raise SystemExit("FAIL: expected twenty reviewed source/build patch files.")
 for patch_file in manifest["source_patch_files"]:
     if patch_file not in patch_applier:
         raise SystemExit(f"FAIL: patch applier omits manifest patch {patch_file}.")
@@ -86,7 +86,7 @@ expected_patch_refs = (
     '"$DTS_PATCH"', '"$HDMV_PATCH"', '"$BDAV_PATCH"', '"$FFMPEG_PATCH"',
     '"$AV1_PATCH"', '"$BUFFER_SEGMENT_PATCH"', '"$TRUEHD_CODEC_PATCH"',
     '"$ID3_SNIFF_PATCH"', '"$AAC_GAPLESS_PATCH"', '"$EMPTY_TRUN_PATCH"',
-    '"$ADTS_MIDFRAME_PATCH"', '"$MATROSKA_LEGACY_PATCH"', '"$HLS_FRAME_RATE_PATCH"',
+    '"$ADTS_MIDFRAME_PATCH"', '"$MATROSKA_LEGACY_PATCH"',
 )
 patch_loop_start = patch_applier.find("for patch_file in ")
 patch_loop_end = patch_applier.find("; do", patch_loop_start)
@@ -107,14 +107,24 @@ if min(preflight_index_init, preflight_apply, working_tree_apply) < 0:
     raise SystemExit("FAIL: ordered alternate-index patch preflight is missing.")
 if not (preflight_index_init < preflight_apply < working_tree_apply):
     raise SystemExit("FAIL: all ordered patches must preflight before source checkout mutation.")
+second_patch_loop_start = patch_applier.find("for patch_file in ", patch_loop_end + 1)
+second_patch_loop_end = patch_applier.find("; do", second_patch_loop_start)
+if second_patch_loop_start < 0 or second_patch_loop_end < 0:
+    raise SystemExit("FAIL: patch applier must have a separate application loop after preflight.")
+apply_loop = patch_applier[second_patch_loop_start:second_patch_loop_end]
+for patch_ref in expected_patch_refs:
+    if patch_ref not in apply_loop:
+        raise SystemExit(f"FAIL: preflighted manifest patch is missing from apply loop: {patch_ref}")
+if 'HLS_FRAME_RATE_PATCH' in patch_applier:
+    raise SystemExit("FAIL: HLS source patch must remain deferred until a custom HLS AAR is integrated.")
 if 'rm -f "$PREFLIGHT_INDEX"' not in patch_applier:
     raise SystemExit("FAIL: temporary index must be removed before read-tree initialisation.")
 if 'trap cleanup EXIT' not in patch_applier or "trap 'exit 1' HUP INT TERM" not in patch_applier:
     raise SystemExit("FAIL: patch preflight index cleanup must run on exit and signals.")
 
 for marker in (
-    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v21-applied"',
-    'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v20-applied"',
+    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v22-applied"',
+    'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v21-applied"',
     'BUFFER_SEGMENT_PATCH="$PATCH_DIR/0014-art-large-object-buffer-segment.patch"',
     'TRUEHD_CODEC_PATCH="$PATCH_DIR/0015-truehd-mlpa-codec-string.patch"',
     'ID3_SNIFF_PATCH="$PATCH_DIR/0016-id3-sniff-peek-buffer-hardening.patch"',
@@ -122,13 +132,9 @@ for marker in (
     'EMPTY_TRUN_PATCH="$PATCH_DIR/0018-fmp4-empty-trun-guard.patch"',
     'ADTS_MIDFRAME_PATCH="$PATCH_DIR/0019-adts-midframe-synchronization.patch"',
     'MATROSKA_LEGACY_PATCH="$PATCH_DIR/0020-matroska-legacy-muxingapp-id.patch"',
-    'HLS_FRAME_RATE_PATCH="$PATCH_DIR/0021-hls-nonpositive-frame-rate.patch"',
     'currentChapters.isEmpty()',
     'read_withStray0x80InInfo_skipsElement',
     'replaceMuxingAppWithLegacyElementId',
-    'frameRate <= 0',
-    'frameRate = Format.NO_VALUE;',
-    'parseMultivariantPlaylist_withNonPositiveFrameRate_setsFrameRateToNoValue',
     'FIXED_HEADER_MASK = 0xFFFEFDC0',
     'private int findSyncOffset(ExtractorInput input, int startPosition)',
     'currentFixedHeader != fixedHeader',
