@@ -59,7 +59,7 @@ The custom `moneytoo/media` branch at `7286492527b8db7116f56abe836cba62002e3029`
 - MPEG-H source requiring Fraunhofer `mpeghdec` tag `r3.0.2`.
 - The upstream FFmpeg module recommends FFmpeg `release/6.0`; the Just Player reference FFmpeg AAR is stock and is not the Nuvio downmix build.
 
-The isolated Media3 source build now uses Gradle 9.6.1, AGP 9.1.1 and Kotlin 2.2.0, matching the official AndroidX Media3 1.12.0-rc01 source-tree build configuration, compileSdk 36 and minSdk 23. This is an isolated AAR-source build toolchain; it does not justify changing or downgrading the app's Gradle wrapper. The Just Player app commit uses NDK 29.0.14206865 and Gradle 9.7.1 for its app build.
+The isolated Media3 source build now uses Gradle 9.6.1, AGP 9.1.1 and Kotlin 2.5.0, matching the official AndroidX Media3 1.12.0-rc01 source-tree build configuration, compileSdk 36 and minSdk 23. This is an isolated AAR-source build toolchain; it does not justify changing or downgrading the app's Gradle wrapper. The Just Player app commit uses NDK 29.0.14206865 and Gradle 9.7.1 for its app build.
 
 The source build project names are `:lib-common`, `:lib-extractor`, `:lib-exoplayer`, `:lib-ui`, `:lib-decoder-av1`, `:lib-decoder-ffmpeg` and `:lib-decoder-mpegh`. The current Nuvio set does not include IAMF; do not add it as part of this migration.
 
@@ -219,7 +219,7 @@ The artifact/source baseline remains the exact custom Media3 1.11.1 commit state
 
 The native pin refresh is dav1d 1.5.5 (`6c7bee685677fd997a431302be4fea8ea4017606`) and FFmpeg 6.1.7 (`n6.1.7`, `64f08760e20e4b48b5278f1cc1f8829f3c198f5c`). FFmpeg remains in the same major ABI line as the previous 6.0.2 candidate (libavcodec 60 and libavutil 58; libswresample major 4), but this still requires a native build, archive-symbol inspection and playback test before replacing any existing AAR. The preparation report records the dav1d version and exact commit. MPEG-H remains pinned at r3.0.2 (`335a2587...`); r4.0.1 is not adopted because the API/ABI changes have not been ported and tested through this JNI implementation.
 
-The current ordered patch inventory is 23 entries, with patcher version v23. The 9 source backports are 0014–0020 plus the ExoPlayer fixes 0022 and 0023; patch 0021 separately aligns only the isolated source-build wrapper/plugin to Gradle 9.6.1 and AGP 9.1.1 (Kotlin remains 2.2.0). The app's root wrapper and app dependencies remain untouched.
+The current ordered patch inventory is 23 entries, with patcher version v23. The 9 source backports are 0014–0020 plus the ExoPlayer fixes 0022 and 0023; patch 0021 separately aligns only the isolated source-build wrapper/plugin to Gradle 9.6.1 and AGP 9.1.1 (Kotlin is aligned to 2.5.0). The app's root wrapper and app dependencies remain untouched.
 
 Patch 0022 applies AndroidX's terminal-loading-state correction for [issue #3467](https://github.com/androidx/media/issues/3467), clearing continued loading on STATE_IDLE/STATE_ENDED and preventing a late MediaPeriod callback from restoring isLoading=true. Its regression test checks the late callback and a subsequent seek back into content. Patch 0023 applies the [issue #3512](https://github.com/androidx/media/issues/3512) fix: a seek ignored while an ad is playing returns before analytics notification and pending-operation acknowledgement, preventing stale masked PlaybackInfo from freezing getCurrentPosition when another operation is pending.
 
