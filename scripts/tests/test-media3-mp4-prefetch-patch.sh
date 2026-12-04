@@ -140,7 +140,7 @@ grep -Fq 'new HdmvTrueHdReader' "$HDMV_PATCH" || fail "HDMV TrueHD reader is not
 grep -Fq 'new HdmvPgsReader' "$HDMV_PATCH" || fail "HDMV PGS reader is not registered."
 grep -Fq 'public void endOfInputReached()' "$HDMV_PGS_SOURCE" || fail "PGS EOF cleanup is missing."
 grep -Fq 'public void endOfInputReached()' "$HDMV_TRUEHD_SOURCE" || fail "TrueHD partial-chunk flush is missing."
-if grep -Fq 'packetFinished\(boolean' "$HDMV_PGS_SOURCE" "$HDMV_TRUEHD_SOURCE"; then
+if grep -Fq 'packetFinished(boolean' "$HDMV_PGS_SOURCE" "$HDMV_TRUEHD_SOURCE"; then
     fail "HDMV readers use the obsolete pre-1.11.1 packetFinished signature."
 fi
 grep -Fq 'reader.endOfInputReached()' "$HDMV_TRUEHD_TEST" || fail "TrueHD EOF flush test is missing."
