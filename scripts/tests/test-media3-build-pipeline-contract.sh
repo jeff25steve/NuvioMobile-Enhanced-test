@@ -79,6 +79,10 @@ if "composeApp/libs" in builder:
     raise SystemExit("FAIL: AAR builder must not replace the app's committed AARs.")
 if "INVENTORY_SCRIPT" not in builder or "BASELINE_INVENTORY" not in builder:
     raise SystemExit("FAIL: AAR builder must compare generated ABIs with the committed AAR baseline.")
+if "llvm-readelf" not in builder or "--file-header" not in builder:
+    raise SystemExit("FAIL: AAR builder must inspect the ELF machine type of every packaged native library.")
+if "Expected at least one native library for each decoder ABI" not in builder:
+    raise SystemExit("FAIL: AAR builder must reject decoder AARs with empty ABI directories.")
 if "prepare-native-dependencies.sh" not in builder or "build-ffmpeg-6.0.sh" not in builder:
     raise SystemExit("FAIL: AAR builder must invoke the pinned AV1/MPEG-H and FFmpeg native preparation steps.")
 if 'mv "$STAGING_ROOT" "$OUTPUT_ROOT"' not in builder:
