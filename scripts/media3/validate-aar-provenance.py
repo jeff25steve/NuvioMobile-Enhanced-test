@@ -51,6 +51,8 @@ EXPECTED_SOURCE_PATCH_FILES = {
     "0017-mp4-aac-gapless-padding.patch",
     "0018-fmp4-empty-trun-guard.patch",
     "0019-adts-midframe-synchronization.patch",
+    "0020-matroska-legacy-muxingapp-id.patch",
+    "0021-hls-nonpositive-frame-rate.patch",
 }
 
 
@@ -231,10 +233,33 @@ def validate(path: Path) -> None:
             "all packaged JNI libraries must use at least 16 KiB ELF LOAD alignment")
 
     source_patch_files = manifest.get("source_patch_files")
-    require(isinstance(source_patch_files, list) and len(source_patch_files) == 19,
-            "all nineteen reviewed Media3 source/build patches must be listed")
+    require(isinstance(source_patch_files, list) and len(source_patch_files) == 21,
+            "all twenty-one reviewed Media3 source/build patches must be listed")
     require(set(source_patch_files) == EXPECTED_SOURCE_PATCH_FILES,
             "Media3 source patch list is incomplete or contains an unreviewed patch")
+
+    source_backports = manifest.get("source_backports")
+    require(isinstance(source_backports, dict), "source_backports section is missing")
+    require(source_backports.get("target_media3_version") == "1.11.1",
+            "source backports must target the pinned Media3 1.11.1 source")
+    require(source_backports.get("prerelease_artifacts_used") is False,
+            "source-only backports must not introduce beta or RC dependencies")
+    backport_items = source_backports.get("items")
+    expected_backports = {
+        "0014-art-large-object-buffer-segment.patch",
+        "0015-truehd-mlpa-codec-string.patch",
+        "0016-id3-sniff-peek-buffer-hardening.patch",
+        "0017-mp4-aac-gapless-padding.patch",
+        "0018-fmp4-empty-trun-guard.patch",
+        "0019-adts-midframe-synchronization.patch",
+        "0020-matroska-legacy-muxingapp-id.patch",
+        "0021-hls-nonpositive-frame-rate.patch",
+    }
+    require(isinstance(backport_items, list) and len(backport_items) == 8,
+            "all eight targeted 1.11.1 source backports must be documented")
+    backport_names = {item.get("patch") for item in backport_items if isinstance(item, dict)}
+    require(backport_names == expected_backports,
+            "source backport manifest is incomplete or contains an unreviewed patch")
 
     artifacts = manifest.get("artifacts")
     require(isinstance(artifacts, list) and len(artifacts) == 7,
