@@ -155,6 +155,10 @@ expect_rejected(
     lambda value: value["native_dependencies"]["dav1d"].update(commit=None),
 )
 expect_rejected(
+    "missing-mpegh-license",
+    lambda value: value["native_dependencies"]["mpeghdec"].update(license_asset=None),
+)
+expect_rejected(
     "missing-artifact",
     lambda value: value["artifacts"].pop(),
 )
