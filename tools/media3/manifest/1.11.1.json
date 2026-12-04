@@ -237,7 +237,8 @@
     ],
     "same_source_commit_for_all": true,
     "replace_all_seven_atomically": true,
-    "no_stock_ffmpeg_substitution": true
+    "no_stock_ffmpeg_substitution": true,
+    "minimum_jni_elf_load_alignment_bytes": 16384
   },
   "artifacts": [
     {
@@ -317,6 +318,7 @@
     "0009-dts-uhd-detection-bounded-header-peek.patch",
     "0010-hdmv-pgs-truehd-streams.patch",
     "0011-bdav-m2ts-192-byte-packet-stride.patch",
-    "0012-ffmpeg-16k-page-alignment.patch"
+    "0012-ffmpeg-16k-page-alignment.patch",
+    "0013-av1-16k-page-alignment.patch"
   ]
 }
