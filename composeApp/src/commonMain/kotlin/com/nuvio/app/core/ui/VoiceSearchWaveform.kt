@@ -265,7 +265,7 @@ internal fun VoiceSearchWaveform(
             for (packet in 0 until 3) {
                 val packetX = voiceSearchPacketCenter(packet, phaseValue) * size.width
                 val packetProgress = packetX / size.width.coerceAtLeast(1f)
-                val light = voiceSearchGlassLightIntensity(inputLevel, packetProgress, phaseValue)
+                val light = (strength * voiceSearchRibbonEnvelope(packetProgress, phaseValue)).coerceIn(0f, 1f)
                 if (light > 0.012f) {
                     drawCircle(
                         brush = packetGlowBrushes[packet % packetGlowBrushes.size],
