@@ -15,8 +15,9 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 EXPECTED_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
-STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v22-applied"
-LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v21-applied"
+STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v23-applied"
+LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v22-applied"
+OLDER_V21_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v21-applied"
 OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v20-applied"
 OLDER_V19_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v19-applied"
 OLDER_V18_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v18-applied"
@@ -120,6 +121,11 @@ BUFFER_SEGMENT_SOURCE="$SOURCE_ROOT/libraries/common/src/main/java/androidx/medi
 MIME_TYPES_SOURCE="$SOURCE_ROOT/libraries/common/src/main/java/androidx/media3/common/MimeTypes.java"
 BUFFER_SEGMENT_TEST_TARGET="$SOURCE_ROOT/libraries/common/src/test/java/androidx/media3/common/BufferSegmentSizeTest.java"
 TRUEHD_CODEC_TEST_TARGET="$SOURCE_ROOT/libraries/common/src/test/java/androidx/media3/common/TrueHdCodecMimeTypeTest.java"
+GRADLE_VERSIONS_SOURCE="$SOURCE_ROOT/gradle/libs.versions.toml"
+GRADLE_WRAPPER_PROPERTIES="$SOURCE_ROOT/gradle/wrapper/gradle-wrapper.properties"
+EXOPLAYER_INTERNAL_SOURCE="$SOURCE_ROOT/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImplInternal.java"
+EXOPLAYER_IMPL_SOURCE="$SOURCE_ROOT/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java"
+EXOPLAYER_LOADING_TEST_TARGET="$SOURCE_ROOT/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/ExoPlayerTest.java"
 TS_EXTRACTOR_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsExtractor.java"
 TS_PAYLOAD_FACTORY_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java"
 
@@ -358,10 +364,40 @@ verify_patched_tree() {
         || fail "FFmpeg JNI direct-buffer capacity validation is missing."
     grep -Fq 'shouldOutputFloat(inputFormat)' "$FFMPEG_RENDERER_TARGET" \
         || fail "FFmpeg renderer no longer preserves the upstream non-downmix float path."
+
+    grep -Fq 'av_mallocz(paddedExtraDataSize)' "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg extradata must be allocated with zeroed decoder padding."
+    grep -Fq 'if (env->ExceptionCheck())' "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg JNI must stop after Java extradata copy exceptions."
+    grep -Fq 'char buffer[ERROR_STRING_BUFFER_LENGTH]' "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg error logging must not allocate while handling allocation failures."
+    grep -Fq 'if (!copyChannelLayout(&inputLayout, &cachedInputLayout))' "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg input channel-layout cache allocation must be checked."
+    grep -Fq 'if (!copyChannelLayout(&outputLayout, &cachedOutputLayout))' "$FFMPEG_JNI_TARGET" \
+        || fail "FFmpeg output channel-layout cache allocation must be checked."
+
+    grep -Fq 'androidGradlePlugin = "9.1.1"' "$GRADLE_VERSIONS_SOURCE" \
+        || fail "Isolated Media3 source build must use the reviewed AGP 9.1.1 pin."
+    grep -Fq 'gradle-9.6.1-all.zip' "$GRADLE_WRAPPER_PROPERTIES" \
+        || fail "Isolated Media3 source build must use the reviewed Gradle 9.6.1 wrapper."
+
+    grep -Fq 'state == Player.STATE_IDLE || state == Player.STATE_ENDED' "$EXOPLAYER_INTERNAL_SOURCE" \
+        || fail "ExoPlayer terminal states must clear continued loading."
+    grep -Fq 'playbackInfo.playbackState != Player.STATE_IDLE' "$EXOPLAYER_INTERNAL_SOURCE" \
+        || fail "ExoPlayer updateIsLoading must ignore idle and ended states."
+    grep -Fq 'playbackEndsWhileMediaPeriodIsLoading_isLoadingBecomesFalse' "$EXOPLAYER_LOADING_TEST_TARGET" \
+        || fail "ExoPlayer ended/loading regression test is missing."
+
+    SEEK_AD_GUARD_LINE="$(grep -n 'if (isPlayingAd()) {' "$EXOPLAYER_IMPL_SOURCE" | head -n 1 | cut -d: -f1)"
+    SEEK_NOTIFY_LINE="$(grep -n 'analyticsCollector.notifySeekStarted();' "$EXOPLAYER_IMPL_SOURCE" | head -n 1 | cut -d: -f1)"
+    [ -n "$SEEK_AD_GUARD_LINE" ] && [ -n "$SEEK_NOTIFY_LINE" ] \
+        || fail "ExoPlayer ad-seek guard/notification ordering cannot be checked."
+    [ "$SEEK_AD_GUARD_LINE" -lt "$SEEK_NOTIFY_LINE" ] \
+        || fail "Ignored ad seeks must return before analytics notifications and pending operation acknowledgements."
 }
 
-if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V19_STATE_FILE" ] || [ -f "$OLDER_V18_STATE_FILE" ] || [ -f "$OLDER_V17_STATE_FILE" ] || [ -f "$OLDER_V16_STATE_FILE" ] || [ -f "$OLDER_V15_STATE_FILE" ] || [ -f "$OLDER_V14_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
-    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v22."
+if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_V21_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V19_STATE_FILE" ] || [ -f "$OLDER_V18_STATE_FILE" ] || [ -f "$OLDER_V17_STATE_FILE" ] || [ -f "$OLDER_V16_STATE_FILE" ] || [ -f "$OLDER_V15_STATE_FILE" ] || [ -f "$OLDER_V14_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
+    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v23."
 fi
 
 if [ -f "$STATE_FILE" ]; then
@@ -395,6 +431,9 @@ AAC_GAPLESS_PATCH="$PATCH_DIR/0017-mp4-aac-gapless-padding.patch"
 EMPTY_TRUN_PATCH="$PATCH_DIR/0018-fmp4-empty-trun-guard.patch"
 ADTS_MIDFRAME_PATCH="$PATCH_DIR/0019-adts-midframe-synchronization.patch"
 MATROSKA_LEGACY_PATCH="$PATCH_DIR/0020-matroska-legacy-muxingapp-id.patch"
+BUILD_TOOLCHAIN_PATCH="$PATCH_DIR/0021-media3-build-toolchain-sync.patch"
+ENDED_LOADING_PATCH="$PATCH_DIR/0022-exoplayer-ended-loading-and-ad-seek-fixes.patch"
+AD_SEEK_ACK_PATCH="$PATCH_DIR/0023-exoplayer-ad-seek-ack-fix.patch"
 
 # Preflight the complete ordered patch series in a temporary Git index. Later
 # patches intentionally depend on earlier ones (for example 0019 follows the
@@ -406,14 +445,14 @@ rm -f "$PREFLIGHT_INDEX"
 GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD \
     || fail "Could not initialise the temporary Media3 patch preflight index."
 
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$BUILD_TOOLCHAIN_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
     GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file" \
         || fail "Ordered patch preflight failed for pinned Media3 1.11.1: $(basename -- "$patch_file")"
 done
 
 # Only mutate the clean source checkout after the entire ordered series passed.
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$BUILD_TOOLCHAIN_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH"; do
     git -C "$SOURCE_ROOT" apply "$patch_file" \
         || fail "Patch application failed after successful preflight: $(basename -- "$patch_file")"
 done
@@ -451,4 +490,4 @@ git -C "$SOURCE_ROOT" diff --check \
 verify_patched_tree
 printf 'Nuvio Media3 1.11.1 source patches applied.\n' > "$STATE_FILE"
 
-printf 'PASS: 20 Media3 1.11.1 source patches, legacy Matroska 0x80 compatibility, ADTS mid-frame synchronization, empty fMP4 trun handling, AAC MP4 gapless trim, bounded ID3 sniffing, common buffer/TrueHD backports, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'
+printf 'PASS: 23 Media3 1.11.1 source patches, legacy Matroska 0x80 compatibility, ADTS mid-frame synchronization, empty fMP4 trun handling, AAC MP4 gapless trim, bounded ID3 sniffing, common buffer/TrueHD backports, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'
