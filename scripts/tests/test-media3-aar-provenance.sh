@@ -7,6 +7,8 @@ VALIDATOR="$REPO_DIR/scripts/media3/validate-aar-provenance.py"
 MANIFEST="$REPO_DIR/tools/media3/manifest/1.11.1.json"
 FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-6.0.sh"
 AAR_BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
+PATCH_APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
+AV1_ALIGNMENT_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0013-av1-16k-page-alignment.patch"
 TEMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TEMP_DIR"' EXIT HUP INT TERM
 
@@ -84,7 +86,12 @@ if missing:
     raise SystemExit("FAIL: seven-AAR builder is missing required safeguards: " + ", ".join(missing))
 if "composeApp/libs" in source:
     raise SystemExit("FAIL: seven-AAR builder must stage outputs and never replace app binaries.")
-print("PASS: seven-AAR builder pins sources, all modules, API checks and native ELF checks.")
+for overescaped in (r"awk -F '\\t'", r"printf '%s\\n'", r"/\\.so$/"):
+    if overescaped in source:
+        raise SystemExit(f"FAIL: seven-AAR builder contains an over-escaped shell/awk token: {overescaped}")
+if 'mv "$STAGING_ROOT" "$OUTPUT_ROOT"' not in source or 'STAGING_ROOT=""' not in source:
+    raise SystemExit("FAIL: successful build must promote the completed staging directory and preserve it from cleanup.")
+print("PASS: seven-AAR builder pins sources, all modules, API checks, native ELF checks and safe staging promotion.")
 PY
 
 python3 "$VALIDATOR" "$MANIFEST" >/dev/null
