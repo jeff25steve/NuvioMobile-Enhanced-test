@@ -147,8 +147,9 @@ grep -Fq 'else if (!textPrefetchComplete)' "$MP4_PATCH" || fail "MP4 seek does n
 grep -Fq 'minIt35TimestampUs <= minVideoTimestampUs' "$MP4_PATCH" || fail "MP4 ITU-T T.35 ordering is not preserved."
 grep -Fq 'clusteredTx3gAtEndOfFile_isPrefetchedAndDoesNotReloadDuringPlayback' "$MP4_TEST" || fail "MP4 clustered tx3g regression test is missing."
 grep -Fq 'thirtyThreeOutOfBandTextRuns_areNotPrefetchedButStillPlayed' "$MP4_TEST" || fail "MP4 run-limit regression test is missing."
+grep -Fq 'oversizedOutOfBandTextSampleTable_isNotPrefetchedButStillPlayed' "$MP4_TEST" || fail "MP4 oversized sample-table regression test is missing."
 grep -Fq 'scatteredEmptyTx3g_doesNotPrefetchOrReloadAndKeepsRealCues' "$MP4_TEST" || fail "MP4 empty-cue regression test is missing."
-check_count "$MP4_TEST" 20
+check_count "$MP4_TEST" 21
 if grep -Eq 'acceptHeic|compressedMoov_endsWithoutASeekMap' "$MP4_TEST"; then
     fail "MP4 tests contain APIs or behavior unavailable in Media3 1.11.1."
 fi
