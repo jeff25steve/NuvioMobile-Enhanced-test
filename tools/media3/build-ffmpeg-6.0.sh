@@ -90,10 +90,23 @@ printf '%s\n' "$FFMPEG_COMMIT" > "$OUTPUT_MARKER"
 # shellcheck disable=SC2086
 bash "$UPSTREAM_BUILD_SCRIPT" "$MODULE_PATH" "$NDK_PATH" "$HOST_PLATFORM" "$MIN_SDK" $DECODERS
 
+LLVM_NM="$NDK_PATH/toolchains/llvm/prebuilt/$HOST_PLATFORM/bin/llvm-nm"
+[ -x "$LLVM_NM" ] || fail "Pinned NDK llvm-nm is missing: $LLVM_NM"
+
 for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
     for LIB in avutil swresample avcodec; do
         OUTPUT="$FFMPEG_DIR/android-libs/$ABI/lib$LIB.a"
         [ -s "$OUTPUT" ] || fail "FFmpeg build output is missing: $OUTPUT"
+    done
+
+    # Verify the actual archive, not just the requested configure arguments.
+    # This catches disabled, renamed or accidentally omitted decoders per ABI.
+    AV_CODEC_ARCHIVE="$FFMPEG_DIR/android-libs/$ABI/libavcodec.a"
+    "$LLVM_NM" --defined-only "$AV_CODEC_ARCHIVE" > "$FFMPEG_DIR/android-libs/$ABI/avcodec-defined-symbols.txt" \
+        || fail "llvm-nm could not inspect FFmpeg libavcodec.a for $ABI."
+    for decoder in $DECODERS; do
+        grep -Eq "[[:space:]]ff_${decoder}_decoder$" "$FFMPEG_DIR/android-libs/$ABI/avcodec-defined-symbols.txt" \
+            || fail "FFmpeg decoder symbol is missing for $ABI: $decoder"
     done
 done
 
@@ -121,7 +134,8 @@ REPORT="$REPORT_DIR/media3-ffmpeg-native-build.txt"
     printf 'ndk_host=%s\n' "$HOST_PLATFORM"
     printf 'min_sdk=%s\n' "$MIN_SDK"
     printf 'abis=armeabi-v7a,arm64-v8a,x86,x86_64\n'
-    printf 'enabled_decoders=%s\n' "$DECODERS"
+    printf 'requested_decoders=%s\n' "$DECODERS"
+    printf 'decoder_symbol_verification=passed_for_all_four_abis\n'
     for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
         for LIB in avutil swresample avcodec; do
             OUTPUT="$FFMPEG_DIR/android-libs/$ABI/lib$LIB.a"
