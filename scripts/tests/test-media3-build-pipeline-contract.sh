@@ -93,6 +93,8 @@ if "workflow_dispatch:" not in source_test_workflow or re.search(r"^\s*(push|pul
     raise SystemExit("FAIL: source-patch test workflow must be manual-only.")
 if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
     raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor host tests.")
+if "cmake;" not in source_test_workflow or "cmake/" not in source_test_workflow:
+    raise SystemExit("FAIL: source-test workflow must expose the installed Android CMake toolchain.")
 if "build-aar-family.sh" in source_test_workflow or "build-ffmpeg-6.0.sh" in source_test_workflow:
     raise SystemExit("FAIL: source-patch test workflow must not run native builds or package AARs.")
 
