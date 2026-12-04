@@ -654,6 +654,44 @@ class LocalTitleMatcherTest {
     }
 
     @Test
+    fun ambiguousSameNameMovieVersionsCollapseToTheMostCompleteRecentRelease() {
+        val older = candidate("1977", "movie", "Spider-Man", releaseYear = 1977)
+        val newer = candidate("2002", "movie", "Spider-Man", releaseYear = 2002).copy(
+            imdbRating = "7.4",
+            logoUrl = "https://image.test/spider-man-logo.png",
+            artworkUrl = "https://image.test/spider-man-poster.jpg",
+        )
+
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "Spider-Man",
+            candidates = listOf(older, newer),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        val found = assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("2002", found.candidate.id)
+    }
+
+    @Test
+    fun anExplicitSpokenYearStillSelectsTheRequestedSameNameRelease() {
+        val candidates = listOf(
+            candidate("1977", "movie", "Spider-Man", releaseYear = 1977),
+            candidate("2002", "movie", "Spider-Man", releaseYear = 2002),
+        )
+
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "Spider-Man 1977",
+            candidates = candidates,
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        val found = assertIs<LocalTitleMatch.Found>(result)
+        assertEquals("1977", found.candidate.id)
+    }
+
+    @Test
     fun providerSpecificIdsRemainDistinctAndMatchingPreservesTheSelectedProvider() {
         val result = LocalTitleMatcher.match(
             spokenTitle = "The Matrix",
