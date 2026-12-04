@@ -113,9 +113,12 @@ The source module's CMake build consumes prebuilt FFmpeg static libraries throug
 The current Nuvio enabled decoder set is:
 `vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd`.
 
-## 1.11.1 MP4 prefetch port status
+## 1.11.1 extractor patch status
 
 A source-level patch is now authored at `tools/media3/patches/1.11.1/0001-mp4-out-of-band-text-prefetch.patch`. It merges Nuvio's bounded out-of-band tx3g prefetch behavior into the pinned 1.11.1 `Mp4Extractor` while retaining the target branch's ITUT-T35-before-video ordering, SEF reset logic and chapter state. The matching `Mp4MuxLayoutTest.java` contains 20 tests covering 32-bit/64-bit mdat/moov layouts, interleaved tracks, chunk offsets, multiple mdat atoms, QuickTime/compatible brands, edit lists, clustered tx3g runs, the 32-run boundary and empty tx3g cues. The test was adapted to the one-argument 1.11.1 Sniffer API; newer compressed-moov behavior was excluded rather than imported from a later source revision.
+
+
+A second small port is authored at `tools/media3/patches/1.11.1/0002-ebml-reader-unknown-element-reset.patch`, from Nuvio commit `4a9018387011df21504fafa384a0a9218038f6e4`. It resets `elementContentSize` and `elementId` after skipping an unknown EBML element and adds two regression cases for top-level and nested unknown elements. The patch intentionally excludes an unrelated `Assertions.checkStateNotNull` change present in the newer fork snapshot, keeping the 1.11.1 Guava assertion API intact. Both patches are wired into `tools/media3/apply-patches.sh`; static source-patch checks are authored but not yet run in a real checkout.
 
 `tools/media3/apply-patches.sh` verifies the exact custom source commit, checks the patch before applying it, installs the regression source without overwriting divergent files, and runs `git diff --check`. A JavaScript text-level hunk application against the exact pinned `Mp4Extractor.java` source succeeded and static contract checks passed. This is not a real `git apply --check`, Gradle compile, host-test run or playback validation. Those remain pending and no build was started.
 
