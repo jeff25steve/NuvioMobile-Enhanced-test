@@ -311,19 +311,292 @@ diff --git a/libraries/extractor/src/test/java/androidx/media3/extractor/Default
 diff --git a/libraries/extractor/src/test/java/androidx/media3/extractor/DefaultExtractorsFactoryTest.java b/libraries/extractor/src/test/java/androidx/media3/extractor/DefaultExtractorsFactoryTest.java
 --- a/libraries/extractor/src/test/java/androidx/media3/extractor/DefaultExtractorsFactoryTest.java
 +++ b/libraries/extractor/src/test/java/androidx/media3/extractor/DefaultExtractorsFactoryTest.java
-@@ -20,6 +20,8 @@
- 
- import android.net.Uri;
- import androidx.media3.common.MimeTypes;
+@@ -1,145 +1,178 @@
+-/*
+- * Copyright (C) 2016 The Android Open Source Project
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *      http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-package androidx.media3.extractor;
+-
+-import static com.google.common.truth.Truth.assertThat;
+-
+-import android.net.Uri;
+-import androidx.media3.common.MimeTypes;
+-import androidx.media3.extractor.amr.AmrExtractor;
+-import androidx.media3.extractor.avi.AviExtractor;
+-import androidx.media3.extractor.avif.AvifExtractor;
+-import androidx.media3.extractor.bmp.BmpExtractor;
+-import androidx.media3.extractor.flac.FlacExtractor;
+-import androidx.media3.extractor.flv.FlvExtractor;
+-import androidx.media3.extractor.heif.HeifExtractor;
+-import androidx.media3.extractor.jpeg.JpegExtractor;
+-import androidx.media3.extractor.mkv.MatroskaExtractor;
+-import androidx.media3.extractor.mp3.Mp3Extractor;
+-import androidx.media3.extractor.mp4.FragmentedMp4Extractor;
+-import androidx.media3.extractor.mp4.Mp4Extractor;
+-import androidx.media3.extractor.ogg.OggExtractor;
+-import androidx.media3.extractor.png.PngExtractor;
+-import androidx.media3.extractor.ts.Ac3Extractor;
+-import androidx.media3.extractor.ts.Ac4Extractor;
+-import androidx.media3.extractor.ts.AdtsExtractor;
+-import androidx.media3.extractor.ts.PsExtractor;
+-import androidx.media3.extractor.ts.TsExtractor;
+-import androidx.media3.extractor.wav.WavExtractor;
+-import androidx.media3.extractor.webp.WebpExtractor;
+-import androidx.test.ext.junit.runners.AndroidJUnit4;
+-import java.util.ArrayList;
+-import java.util.Collections;
+-import java.util.HashMap;
+-import java.util.List;
+-import java.util.Map;
+-import org.junit.Test;
+-import org.junit.runner.RunWith;
+-
+-/** Unit test for {@link DefaultExtractorsFactory}. */
+-@RunWith(AndroidJUnit4.class)
+-public final class DefaultExtractorsFactoryTest {
+-
+-  @Test
+-  public void createExtractors_withoutMediaInfo_optimizesSniffingOrder() {
+-    DefaultExtractorsFactory defaultExtractorsFactory = new DefaultExtractorsFactory();
+-
+-    Extractor[] extractors = defaultExtractorsFactory.createExtractors();
+-
+-    List<Class<? extends Extractor>> extractorClasses = getUnderlyingExtractorClasses(extractors);
+-    assertThat(extractorClasses.subList(0, 3))
+-        .containsExactly(FlvExtractor.class, FlacExtractor.class, WavExtractor.class)
+-        .inOrder();
+-    assertThat(extractorClasses.subList(3, 5))
+-        .containsExactly(Mp4Extractor.class, FragmentedMp4Extractor.class);
+-    assertThat(extractorClasses.subList(5, extractors.length))
+-        .containsExactly(
+-            AmrExtractor.class,
+-            PsExtractor.class,
+-            OggExtractor.class,
+-            TsExtractor.class,
+-            MatroskaExtractor.class,
+-            AdtsExtractor.class,
+-            Ac3Extractor.class,
+-            Ac4Extractor.class,
+-            Mp3Extractor.class,
+-            AviExtractor.class,
+-            JpegExtractor.class,
+-            PngExtractor.class,
+-            WebpExtractor.class,
+-            BmpExtractor.class,
+-            HeifExtractor.class,
+-            AvifExtractor.class)
+-        .inOrder();
+-  }
+-
+-  @Test
+-  public void createExtractors_withMediaInfo_startsWithExtractorsMatchingHeadersAndThenUri() {
+-    DefaultExtractorsFactory defaultExtractorsFactory = new DefaultExtractorsFactory();
+-    Uri uri = Uri.parse("test-cbr-info-header.mp3");
+-    Map<String, List<String>> responseHeaders = new HashMap<>();
+-    responseHeaders.put("Content-Type", Collections.singletonList(MimeTypes.VIDEO_MP4));
+-
+-    Extractor[] extractors = defaultExtractorsFactory.createExtractors(uri, responseHeaders);
+-
+-    List<Class<? extends Extractor>> extractorClasses = getUnderlyingExtractorClasses(extractors);
+-    assertThat(extractorClasses.subList(0, 2))
+-        .containsExactly(Mp4Extractor.class, FragmentedMp4Extractor.class);
+-    assertThat(extractorClasses.get(2)).isEqualTo(Mp3Extractor.class);
+-  }
+-
+-  @Test
+-  public void createExtractors_withMediaInfo_optimizesSniffingOrder() {
+-    DefaultExtractorsFactory defaultExtractorsFactory = new DefaultExtractorsFactory();
+-    Uri uri = Uri.parse("test-cbr-info-header.mp3");
+-    Map<String, List<String>> responseHeaders = new HashMap<>();
+-    responseHeaders.put("Content-Type", Collections.singletonList(MimeTypes.VIDEO_MP4));
+-
+-    Extractor[] extractors = defaultExtractorsFactory.createExtractors(uri, responseHeaders);
+-
+-    List<Class<? extends Extractor>> extractorClasses = getUnderlyingExtractorClasses(extractors);
+-    assertThat(extractorClasses.subList(3, extractors.length))
+-        .containsExactly(
+-            FlvExtractor.class,
+-            FlacExtractor.class,
+-            WavExtractor.class,
+-            AmrExtractor.class,
+-            PsExtractor.class,
+-            OggExtractor.class,
+-            TsExtractor.class,
+-            MatroskaExtractor.class,
+-            AdtsExtractor.class,
+-            Ac3Extractor.class,
+-            Ac4Extractor.class,
+-            AviExtractor.class,
+-            JpegExtractor.class,
+-            PngExtractor.class,
+-            WebpExtractor.class,
+-            BmpExtractor.class,
+-            HeifExtractor.class,
+-            AvifExtractor.class)
+-        .inOrder();
+-  }
+-
+-  private static List<Class<? extends Extractor>> getUnderlyingExtractorClasses(
+-      Extractor[] extractors) {
+-    List<Class<? extends Extractor>> extractorClasses = new ArrayList<>();
+-    for (Extractor extractor : extractors) {
+-      extractorClasses.add(extractor.getUnderlyingImplementation().getClass());
+-    }
+-    return extractorClasses;
+-  }
+-}
++/*
++ * Copyright (C) 2016 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package androidx.media3.extractor;
++
++import static com.google.common.truth.Truth.assertThat;
++
++import android.net.Uri;
++import androidx.media3.common.MimeTypes;
 +import androidx.media3.datasource.ByteArrayDataSource;
 +import androidx.media3.datasource.DataSpec;
- import androidx.media3.extractor.amr.AmrExtractor;
- import androidx.media3.extractor.avi.AviExtractor;
- import androidx.media3.extractor.avif.AvifExtractor;
-@@ -171,6 +173,35 @@ public void createExtractors_jpegWithEmbeddedMp3SyncBytes_sniffsJpegBeforeMp3()
-     assertThat(new Mp3Extractor().sniff(input)).isTrue();
-   }
- 
++import androidx.media3.extractor.amr.AmrExtractor;
++import androidx.media3.extractor.avi.AviExtractor;
++import androidx.media3.extractor.avif.AvifExtractor;
++import androidx.media3.extractor.bmp.BmpExtractor;
++import androidx.media3.extractor.flac.FlacExtractor;
++import androidx.media3.extractor.flv.FlvExtractor;
++import androidx.media3.extractor.heif.HeifExtractor;
++import androidx.media3.extractor.jpeg.JpegExtractor;
++import androidx.media3.extractor.mkv.MatroskaExtractor;
++import androidx.media3.extractor.mp3.Mp3Extractor;
++import androidx.media3.extractor.mp4.FragmentedMp4Extractor;
++import androidx.media3.extractor.mp4.Mp4Extractor;
++import androidx.media3.extractor.ogg.OggExtractor;
++import androidx.media3.extractor.png.PngExtractor;
++import androidx.media3.extractor.ts.Ac3Extractor;
++import androidx.media3.extractor.ts.Ac4Extractor;
++import androidx.media3.extractor.ts.AdtsExtractor;
++import androidx.media3.extractor.ts.PsExtractor;
++import androidx.media3.extractor.ts.TsExtractor;
++import androidx.media3.extractor.wav.WavExtractor;
++import androidx.media3.extractor.webp.WebpExtractor;
++import androidx.test.ext.junit.runners.AndroidJUnit4;
++import java.util.ArrayList;
++import java.io.EOFException;
++import java.util.Arrays;
++import java.util.Collections;
++import java.util.HashMap;
++import java.util.List;
++import java.util.Map;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++
++/** Unit test for {@link DefaultExtractorsFactory}. */
++@RunWith(AndroidJUnit4.class)
++public final class DefaultExtractorsFactoryTest {
++
++  @Test
++  public void createExtractors_withoutMediaInfo_optimizesSniffingOrder() {
++    DefaultExtractorsFactory defaultExtractorsFactory = new DefaultExtractorsFactory();
++
++    Extractor[] extractors = defaultExtractorsFactory.createExtractors();
++
++    List<Class<? extends Extractor>> extractorClasses = getUnderlyingExtractorClasses(extractors);
++    assertThat(extractorClasses.subList(0, 3))
++        .containsExactly(FlvExtractor.class, FlacExtractor.class, WavExtractor.class)
++        .inOrder();
++    assertThat(extractorClasses.subList(3, 5))
++        .containsExactly(Mp4Extractor.class, FragmentedMp4Extractor.class);
++    assertThat(extractorClasses.subList(5, extractors.length))
++        .containsExactly(
++            AmrExtractor.class,
++            PsExtractor.class,
++            OggExtractor.class,
++            TsExtractor.class,
++            MatroskaExtractor.class,
++            AdtsExtractor.class,
++            Ac3Extractor.class,
++            Ac4Extractor.class,
++            Mp3Extractor.class,
++            AviExtractor.class,
++            JpegExtractor.class,
++            PngExtractor.class,
++            WebpExtractor.class,
++            BmpExtractor.class,
++            HeifExtractor.class,
++            AvifExtractor.class)
++        .inOrder();
++  }
++
++  @Test
++  public void createExtractors_withMediaInfo_startsWithExtractorsMatchingHeadersAndThenUri() {
++    DefaultExtractorsFactory defaultExtractorsFactory = new DefaultExtractorsFactory();
++    Uri uri = Uri.parse("test-cbr-info-header.mp3");
++    Map<String, List<String>> responseHeaders = new HashMap<>();
++    responseHeaders.put("Content-Type", Collections.singletonList(MimeTypes.VIDEO_MP4));
++
++    Extractor[] extractors = defaultExtractorsFactory.createExtractors(uri, responseHeaders);
++
++    List<Class<? extends Extractor>> extractorClasses = getUnderlyingExtractorClasses(extractors);
++    assertThat(extractorClasses.subList(0, 2))
++        .containsExactly(Mp4Extractor.class, FragmentedMp4Extractor.class);
++    assertThat(extractorClasses.get(2)).isEqualTo(Mp3Extractor.class);
++  }
++
++  @Test
++  public void createExtractors_withMediaInfo_optimizesSniffingOrder() {
++    DefaultExtractorsFactory defaultExtractorsFactory = new DefaultExtractorsFactory();
++    Uri uri = Uri.parse("test-cbr-info-header.mp3");
++    Map<String, List<String>> responseHeaders = new HashMap<>();
++    responseHeaders.put("Content-Type", Collections.singletonList(MimeTypes.VIDEO_MP4));
++
++    Extractor[] extractors = defaultExtractorsFactory.createExtractors(uri, responseHeaders);
++
++    List<Class<? extends Extractor>> extractorClasses = getUnderlyingExtractorClasses(extractors);
++    assertThat(extractorClasses.subList(3, extractors.length))
++        .containsExactly(
++            FlvExtractor.class,
++            FlacExtractor.class,
++            WavExtractor.class,
++            AmrExtractor.class,
++            PsExtractor.class,
++            OggExtractor.class,
++            TsExtractor.class,
++            MatroskaExtractor.class,
++            AdtsExtractor.class,
++            Ac3Extractor.class,
++            Ac4Extractor.class,
++            AviExtractor.class,
++            JpegExtractor.class,
++            PngExtractor.class,
++            WebpExtractor.class,
++            BmpExtractor.class,
++            HeifExtractor.class,
++            AvifExtractor.class)
++        .inOrder();
++  }
++
 +  // https://github.com/androidx/media/issues/3502
 +  @Test
 +  public void createExtractors_corruptId3PrefixInShortInput_rejectsAllExtractors()
@@ -336,12 +609,12 @@ diff --git a/libraries/extractor/src/test/java/androidx/media3/extractor/Default
 +    DefaultExtractorInput input = new DefaultExtractorInput(dataSource, /* position= */ 0, length);
 +    Extractor[] extractors = new DefaultExtractorsFactory().createExtractors();
 +
-+    @Nullable Extractor matchedExtractor = null;
++    boolean matchedExtractor = false;
 +    for (Extractor extractor : extractors) {
 +      input.resetPeekPosition();
 +      try {
 +        if (extractor.sniff(input)) {
-+          matchedExtractor = extractor;
++          matchedExtractor = true;
 +          break;
 +        }
 +      } catch (EOFException e) {
@@ -349,43 +622,411 @@ diff --git a/libraries/extractor/src/test/java/androidx/media3/extractor/Default
 +      }
 +    }
 +
-+    assertThat(matchedExtractor).isNull();
++    assertThat(matchedExtractor).isFalse();
 +    assertThat(input.getPosition()).isEqualTo(0);
 +  }
 +
-   private static List<Class<? extends Extractor>> getUnderlyingExtractorClasses(
-       Extractor[] extractors) {
-     List<Class<? extends Extractor>> extractorClasses = new ArrayList<>();
++  private static List<Class<? extends Extractor>> getUnderlyingExtractorClasses(
++      Extractor[] extractors) {
++    List<Class<? extends Extractor>> extractorClasses = new ArrayList<>();
++    for (Extractor extractor : extractors) {
++      extractorClasses.add(extractor.getUnderlyingImplementation().getClass());
++    }
++    return extractorClasses;
++  }
++}
 diff --git a/libraries/extractor/src/test/java/androidx/media3/extractor/Id3PeekerTest.java b/libraries/extractor/src/test/java/androidx/media3/extractor/Id3PeekerTest.java
 --- a/libraries/extractor/src/test/java/androidx/media3/extractor/Id3PeekerTest.java
 +++ b/libraries/extractor/src/test/java/androidx/media3/extractor/Id3PeekerTest.java
-@@ -20,15 +20,22 @@
- import static androidx.media3.test.utils.TestUtil.createByteArray;
- import static androidx.media3.test.utils.TestUtil.getByteArray;
- import static com.google.common.truth.Truth.assertThat;
+@@ -1,195 +1,261 @@
+-/*
+- * Copyright (C) 2018 The Android Open Source Project
+- *
+- * Licensed under the Apache License, Version 2.0 (the "License");
+- * you may not use this file except in compliance with the License.
+- * You may obtain a copy of the License at
+- *
+- *      http://www.apache.org/licenses/LICENSE-2.0
+- *
+- * Unless required by applicable law or agreed to in writing, software
+- * distributed under the License is distributed on an "AS IS" BASIS,
+- * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+- * See the License for the specific language governing permissions and
+- * limitations under the License.
+- */
+-
+-package androidx.media3.extractor;
+-
+-import static androidx.media3.test.utils.TestUtil.buildTestData;
+-import static androidx.media3.test.utils.TestUtil.createByteArray;
+-import static androidx.media3.test.utils.TestUtil.getByteArray;
+-import static com.google.common.truth.Truth.assertThat;
+-
+-import androidx.annotation.Nullable;
+-import androidx.media3.common.Metadata;
+-import androidx.media3.common.MimeTypes;
+-import androidx.media3.extractor.metadata.id3.ApicFrame;
+-import androidx.media3.extractor.metadata.id3.CommentFrame;
+-import androidx.media3.test.utils.FakeExtractorInput;
+-import androidx.test.core.app.ApplicationProvider;
+-import androidx.test.ext.junit.runners.AndroidJUnit4;
+-import com.google.common.primitives.Bytes;
+-import java.io.IOException;
+-import org.junit.Test;
+-import org.junit.runner.RunWith;
+-
+-/** Unit test for {@link Id3Peeker}. */
+-@RunWith(AndroidJUnit4.class)
+-public final class Id3PeekerTest {
+-
+-  public static final ApicFrame EXPECTED_APIC_FRAME =
+-      new ApicFrame(
+-          MimeTypes.IMAGE_JPEG,
+-          "Hello World",
+-          /* pictureType= */ 16,
+-          /* pictureData= */ new byte[] {1, 2, 3, 4, 5, 6, 7, 8, 9, 0});
+-
+-  @Test
+-  @SuppressWarnings("deprecation") // Testing deprecated method
+-  public void peekId3Data_returnNull_ifId3TagNotPresentAtBeginningOfInput() throws IOException {
+-    Id3Peeker id3Peeker = new Id3Peeker();
+-    FakeExtractorInput input =
+-        new FakeExtractorInput.Builder()
+-            .setData(new byte[] {1, 'I', 'D', '3', 2, 3, 4, 5, 6, 7, 8, 9, 10})
+-            .build();
+-
+-    @Nullable Metadata metadata = id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null);
+-
+-    assertThat(metadata).isNull();
+-  }
+-
+-  @Test
+-  public void peekId3Data_id3TagPrefixedByGarbageByte_oneSearchByteAllowed_returnsTag()
+-      throws IOException {
+-    Id3Peeker id3Peeker = new Id3Peeker();
+-    FakeExtractorInput input =
+-        new FakeExtractorInput.Builder()
+-            .setData(
+-                Bytes.concat(
+-                    createByteArray(1),
+-                    getByteArray(
+-                        ApplicationProvider.getApplicationContext(), "media/id3/apic.id3")))
+-            .build();
+-
+-    @Nullable
+-    Metadata metadata =
+-        id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null, /* maxTagPeekBytes= */ 1);
+-
+-    assertThat(metadata.length()).isEqualTo(1);
+-    assertApicFramesEqual((ApicFrame) metadata.get(0), EXPECTED_APIC_FRAME);
+-  }
+-
+-  @Test
+-  public void peekId3Data_id3TagPrefixedBy15GarbageBytes_15ByteSearchAllowed_returnsTag()
+-      throws IOException {
+-    Id3Peeker id3Peeker = new Id3Peeker();
+-    FakeExtractorInput input =
+-        new FakeExtractorInput.Builder()
+-            .setData(
+-                Bytes.concat(
+-                    buildTestData(/* length= */ 15),
+-                    getByteArray(
+-                        ApplicationProvider.getApplicationContext(), "media/id3/apic.id3")))
+-            .build();
+-
+-    @Nullable
+-    Metadata metadata =
+-        id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null, /* maxTagPeekBytes= */ 15);
+-
+-    assertThat(metadata.length()).isEqualTo(1);
+-    assertApicFramesEqual((ApicFrame) metadata.get(0), EXPECTED_APIC_FRAME);
+-  }
+-
+-  @Test
+-  public void peekId3Data_id3TagPrefixedBy15GarbageBytes_14ByteSearchAllowed_returnsNull()
+-      throws IOException {
+-    Id3Peeker id3Peeker = new Id3Peeker();
+-    FakeExtractorInput input =
+-        new FakeExtractorInput.Builder()
+-            .setData(
+-                Bytes.concat(
+-                    buildTestData(/* length= */ 15),
+-                    getByteArray(
+-                        ApplicationProvider.getApplicationContext(), "media/id3/apic.id3")))
+-            .build();
+-
+-    @Nullable
+-    Metadata metadata =
+-        id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null, /* maxTagPeekBytes= */ 14);
+-
+-    assertThat(metadata).isNull();
+-  }
+-
+-  @Test
+-  @SuppressWarnings("deprecation") // Testing deprecated method
+-  public void peekId3Data_returnId3Tag_ifId3TagPresent() throws IOException {
+-    Id3Peeker id3Peeker = new Id3Peeker();
+-    FakeExtractorInput input =
+-        new FakeExtractorInput.Builder()
+-            .setData(
+-                getByteArray(ApplicationProvider.getApplicationContext(), "media/id3/apic.id3"))
+-            .build();
+-
+-    @Nullable Metadata metadata = id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null);
+-
+-    assertThat(metadata.length()).isEqualTo(1);
+-    assertApicFramesEqual((ApicFrame) metadata.get(0), EXPECTED_APIC_FRAME);
+-  }
+-
+-  @Test
+-  public void peekId3Data_returnId3TagAccordingToGivenPredicate_ifId3TagPresent()
+-      throws IOException {
+-    Id3Peeker id3Peeker = new Id3Peeker();
+-    FakeExtractorInput input =
+-        new FakeExtractorInput.Builder()
+-            .setData(
+-                getByteArray(
+-                    ApplicationProvider.getApplicationContext(), "media/id3/comm_apic.id3"))
+-            .build();
+-
+-    @Nullable
+-    Metadata metadata =
+-        id3Peeker.peekId3Data(
+-            input,
+-            (majorVersion, id0, id1, id2, id3) ->
+-                id0 == 'C' && id1 == 'O' && id2 == 'M' && id3 == 'M',
+-            /* maxTagPeekBytes= */ 0);
+-    assertThat(metadata).isNotNull();
+-    assertThat(metadata.length()).isEqualTo(1);
+-
+-    CommentFrame commentFrame = (CommentFrame) metadata.get(0);
+-    assertThat(commentFrame.language).isEqualTo("eng");
+-    assertThat(commentFrame.description).isEqualTo("description");
+-    assertThat(commentFrame.text).isEqualTo("text");
+-  }
+-
+-  @Test
+-  public void peekId3Data_withInvalidMajorVersion_returnsNull() throws IOException {
+-    Id3Peeker id3Peeker = new Id3Peeker();
+-    byte[] data = new byte[] {'I', 'D', '3', 'M', '0', 'W', 0x78, 0x62, 0x32, 0x59, 0, 0, 0, 0};
+-    FakeExtractorInput input = new FakeExtractorInput.Builder().setData(data).build();
+-
+-    @Nullable Metadata metadata = id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null, 128);
+-
+-    assertThat(metadata).isNull();
+-  }
+-
+-  @Test
+-  public void peekId3Data_withTagLengthExceedingInputLength_returnsNull() throws IOException {
+-    Id3Peeker id3Peeker = new Id3Peeker();
+-    byte[] data = new byte[] {'I', 'D', '3', 3, 0, 0, 0x78, 0x62, 0x32, 0x59, 0, 0, 0, 0};
+-    FakeExtractorInput input = new FakeExtractorInput.Builder().setData(data).build();
+-
+-    @Nullable Metadata metadata = id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null, 128);
+-
+-    assertThat(metadata).isNull();
+-  }
+-
+-  private static void assertApicFramesEqual(ApicFrame actual, ApicFrame expected) {
+-    assertThat(actual.mimeType).isEqualTo(expected.mimeType);
+-    assertThat(actual.description).isEqualTo(expected.description);
+-    assertThat(actual.pictureType).isEqualTo(expected.pictureType);
+-    assertThat(actual.pictureData).isEqualTo(expected.pictureData);
+-  }
+-}
++/*
++ * Copyright (C) 2018 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++
++package androidx.media3.extractor;
++
++import static androidx.media3.test.utils.TestUtil.buildTestData;
++import static androidx.media3.test.utils.TestUtil.createByteArray;
++import static androidx.media3.test.utils.TestUtil.getByteArray;
++import static com.google.common.truth.Truth.assertThat;
 +import static org.junit.Assert.assertThrows;
- 
++
 +import android.net.Uri;
++import androidx.annotation.Nullable;
 +import androidx.media3.common.C;
- import androidx.media3.common.Metadata;
- import androidx.media3.common.MimeTypes;
++import androidx.media3.common.Metadata;
 +import androidx.media3.datasource.ByteArrayDataSource;
 +import androidx.media3.datasource.DataSpec;
- import androidx.media3.extractor.metadata.id3.ApicFrame;
- import androidx.media3.extractor.metadata.id3.CommentFrame;
++import androidx.media3.common.MimeTypes;
++import androidx.media3.extractor.metadata.id3.ApicFrame;
++import androidx.media3.extractor.metadata.id3.CommentFrame;
 +import androidx.media3.extractor.metadata.id3.Id3Decoder;
- import androidx.media3.test.utils.FakeExtractorInput;
- import androidx.test.core.app.ApplicationProvider;
- import androidx.test.ext.junit.runners.AndroidJUnit4;
- import com.google.common.primitives.Bytes;
++import androidx.media3.test.utils.FakeExtractorInput;
++import androidx.test.core.app.ApplicationProvider;
++import androidx.test.ext.junit.runners.AndroidJUnit4;
++import com.google.common.primitives.Bytes;
 +import java.io.EOFException;
- import java.io.IOException;
- import org.jspecify.annotations.Nullable;
- import org.junit.Test;
-@@ -180,6 +187,65 @@ public void peekId3Data_withTagLengthExceedingInputLength_returnsNull() throws I
-     @Nullable Metadata metadata = id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null, 128);
- 
-     assertThat(metadata).isNull();
++import java.io.IOException;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++
++/** Unit test for {@link Id3Peeker}. */
++@RunWith(AndroidJUnit4.class)
++public final class Id3PeekerTest {
++
++  public static final ApicFrame EXPECTED_APIC_FRAME =
++      new ApicFrame(
++          MimeTypes.IMAGE_JPEG,
++          "Hello World",
++          /* pictureType= */ 16,
++          /* pictureData= */ new byte[] {1, 2, 3, 4, 5, 6, 7, 8, 9, 0});
++
++  @Test
++  @SuppressWarnings("deprecation") // Testing deprecated method
++  public void peekId3Data_returnNull_ifId3TagNotPresentAtBeginningOfInput() throws IOException {
++    Id3Peeker id3Peeker = new Id3Peeker();
++    FakeExtractorInput input =
++        new FakeExtractorInput.Builder()
++            .setData(new byte[] {1, 'I', 'D', '3', 2, 3, 4, 5, 6, 7, 8, 9, 10})
++            .build();
++
++    @Nullable Metadata metadata = id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null);
++
++    assertThat(metadata).isNull();
++  }
++
++  @Test
++  public void peekId3Data_id3TagPrefixedByGarbageByte_oneSearchByteAllowed_returnsTag()
++      throws IOException {
++    Id3Peeker id3Peeker = new Id3Peeker();
++    FakeExtractorInput input =
++        new FakeExtractorInput.Builder()
++            .setData(
++                Bytes.concat(
++                    createByteArray(1),
++                    getByteArray(
++                        ApplicationProvider.getApplicationContext(), "media/id3/apic.id3")))
++            .build();
++
++    @Nullable
++    Metadata metadata =
++        id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null, /* maxTagPeekBytes= */ 1);
++
++    assertThat(metadata.length()).isEqualTo(1);
++    assertApicFramesEqual((ApicFrame) metadata.get(0), EXPECTED_APIC_FRAME);
++  }
++
++  @Test
++  public void peekId3Data_id3TagPrefixedBy15GarbageBytes_15ByteSearchAllowed_returnsTag()
++      throws IOException {
++    Id3Peeker id3Peeker = new Id3Peeker();
++    FakeExtractorInput input =
++        new FakeExtractorInput.Builder()
++            .setData(
++                Bytes.concat(
++                    buildTestData(/* length= */ 15),
++                    getByteArray(
++                        ApplicationProvider.getApplicationContext(), "media/id3/apic.id3")))
++            .build();
++
++    @Nullable
++    Metadata metadata =
++        id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null, /* maxTagPeekBytes= */ 15);
++
++    assertThat(metadata.length()).isEqualTo(1);
++    assertApicFramesEqual((ApicFrame) metadata.get(0), EXPECTED_APIC_FRAME);
++  }
++
++  @Test
++  public void peekId3Data_id3TagPrefixedBy15GarbageBytes_14ByteSearchAllowed_returnsNull()
++      throws IOException {
++    Id3Peeker id3Peeker = new Id3Peeker();
++    FakeExtractorInput input =
++        new FakeExtractorInput.Builder()
++            .setData(
++                Bytes.concat(
++                    buildTestData(/* length= */ 15),
++                    getByteArray(
++                        ApplicationProvider.getApplicationContext(), "media/id3/apic.id3")))
++            .build();
++
++    @Nullable
++    Metadata metadata =
++        id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null, /* maxTagPeekBytes= */ 14);
++
++    assertThat(metadata).isNull();
++  }
++
++  @Test
++  @SuppressWarnings("deprecation") // Testing deprecated method
++  public void peekId3Data_returnId3Tag_ifId3TagPresent() throws IOException {
++    Id3Peeker id3Peeker = new Id3Peeker();
++    FakeExtractorInput input =
++        new FakeExtractorInput.Builder()
++            .setData(
++                getByteArray(ApplicationProvider.getApplicationContext(), "media/id3/apic.id3"))
++            .build();
++
++    @Nullable Metadata metadata = id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null);
++
++    assertThat(metadata.length()).isEqualTo(1);
++    assertApicFramesEqual((ApicFrame) metadata.get(0), EXPECTED_APIC_FRAME);
++  }
++
++  @Test
++  public void peekId3Data_returnId3TagAccordingToGivenPredicate_ifId3TagPresent()
++      throws IOException {
++    Id3Peeker id3Peeker = new Id3Peeker();
++    FakeExtractorInput input =
++        new FakeExtractorInput.Builder()
++            .setData(
++                getByteArray(
++                    ApplicationProvider.getApplicationContext(), "media/id3/comm_apic.id3"))
++            .build();
++
++    @Nullable
++    Metadata metadata =
++        id3Peeker.peekId3Data(
++            input,
++            (majorVersion, id0, id1, id2, id3) ->
++                id0 == 'C' && id1 == 'O' && id2 == 'M' && id3 == 'M',
++            /* maxTagPeekBytes= */ 0);
++    assertThat(metadata).isNotNull();
++    assertThat(metadata.length()).isEqualTo(1);
++
++    CommentFrame commentFrame = (CommentFrame) metadata.get(0);
++    assertThat(commentFrame.language).isEqualTo("eng");
++    assertThat(commentFrame.description).isEqualTo("description");
++    assertThat(commentFrame.text).isEqualTo("text");
++  }
++
++  @Test
++  public void peekId3Data_withInvalidMajorVersion_returnsNull() throws IOException {
++    Id3Peeker id3Peeker = new Id3Peeker();
++    byte[] data = new byte[] {'I', 'D', '3', 'M', '0', 'W', 0x78, 0x62, 0x32, 0x59, 0, 0, 0, 0};
++    FakeExtractorInput input = new FakeExtractorInput.Builder().setData(data).build();
++
++    @Nullable Metadata metadata = id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null, 128);
++
++    assertThat(metadata).isNull();
++  }
++
++  @Test
++  public void peekId3Data_withTagLengthExceedingInputLength_returnsNull() throws IOException {
++    Id3Peeker id3Peeker = new Id3Peeker();
++    byte[] data = new byte[] {'I', 'D', '3', 3, 0, 0, 0x78, 0x62, 0x32, 0x59, 0, 0, 0, 0};
++    FakeExtractorInput input = new FakeExtractorInput.Builder().setData(data).build();
++
++    @Nullable Metadata metadata = id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null, 128);
++
++    assertThat(metadata).isNull();
 +    assertThat(input.getPeekPosition()).isEqualTo(0);
 +  }
 +
@@ -437,7 +1078,7 @@ diff --git a/libraries/extractor/src/test/java/androidx/media3/extractor/Id3Peek
 +        Bytes.concat(
 +            new byte[] {'I', 'D', '3', 3, 0, 0, 0x69, 0x73, 0x20, 0x69}, buildTestData(166));
 +    ByteArrayDataSource dataSource = new ByteArrayDataSource(data);
-+    long unused = dataSource.open(new DataSpec(Uri.parse("data://test")));
++    dataSource.open(new DataSpec(Uri.parse("data://test")));
 +    DefaultExtractorInput input =
 +        new DefaultExtractorInput(dataSource, /* position= */ 0, /* length= */ C.LENGTH_UNSET);
 +
@@ -445,6 +1086,12 @@ diff --git a/libraries/extractor/src/test/java/androidx/media3/extractor/Id3Peek
 +        EOFException.class,
 +        () ->
 +            id3Peeker.peekId3Data(input, /* id3FramePredicate= */ null, /* maxTagPeekBytes= */ 0));
-   }
- 
-   private static void assertApicFramesEqual(ApicFrame actual, ApicFrame expected) {
++  }
++
++  private static void assertApicFramesEqual(ApicFrame actual, ApicFrame expected) {
++    assertThat(actual.mimeType).isEqualTo(expected.mimeType);
++    assertThat(actual.description).isEqualTo(expected.description);
++    assertThat(actual.pictureType).isEqualTo(expected.pictureType);
++    assertThat(actual.pictureData).isEqualTo(expected.pictureData);
++  }
++}
