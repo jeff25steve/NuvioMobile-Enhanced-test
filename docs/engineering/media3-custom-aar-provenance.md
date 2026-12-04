@@ -132,6 +132,9 @@ A fifth port is authored at `tools/media3/patches/1.11.1/0005-matroska-nested-se
 
 A sixth source port is authored at `tools/media3/patches/1.11.1/0006-matroska-stale-dolby-vision-config.patch`, from Nuvio commit `361b06852b0adfa95423fbf5e06c3fb8c40d88fe`. It ignores Dolby Vision private data only when Matroska color metadata is present and explicitly SDR; absent color metadata, PQ and HLG continue to identify valid Dolby Vision tracks. Four regression tests cover the stale-SDR case and the valid PQ/no-color cases. This port is source-reviewed but not yet compiled or run.
 
+
+A seventh source port is authored at `tools/media3/patches/1.11.1/0007-matroska-hevc-hlg-sei-detection.patch`, from Nuvio commit `ae4b8a838ee6bbaf5fbb5348f5b27082a2b0a29e`. It detects HLG/PQ from HEVC alternative-transfer SEI payload type 147 when container and SPS VUI metadata do not already declare HDR. The detector peeks at no more than eight initial samples, does not consume media bytes, and is skipped for encrypted, zlib-compressed or header-stripped samples. The parser is bounded and malformed SEI data is treated as absent metadata. Ten tests cover parser bounds, metadata precedence and Matroska integration. This is source-authored, not yet compiled or run.
+
 `tools/media3/apply-patches.sh` verifies the exact custom source commit, checks the patch before applying it, installs the regression source without overwriting divergent files, and runs `git diff --check`. A JavaScript text-level hunk application against the exact pinned `Mp4Extractor.java` source succeeded and static contract checks passed. This is not a real `git apply --check`, Gradle compile, host-test run or playback validation. Those remain pending and no build was started.
 
 ## Remaining reproducibility work
