@@ -89,3 +89,11 @@ Source origin: Nuvio fork commit `361b06852b0adfa95423fbf5e06c3fb8c40d88fe`.
 Some Matroska tracks carry Dolby Vision codec private data even though their container color metadata explicitly identifies SDR. The extractor now ignores that stale Dolby Vision configuration only when color metadata is present and its transfer characteristic is SDR. It retains Dolby Vision identification when color metadata is absent, PQ/ST 2084 or HLG, preserving valid HDR/DV tracks.
 
 Four tests cover the guard predicate, stale SDR configuration retaining HEVC MIME, valid PQ Dolby Vision configuration, and Dolby Vision configuration without container color metadata.
+
+## 0007 — Detect HLG from HEVC alternative-transfer SEI
+
+Source origin: Nuvio fork commit `ae4b8a838ee6bbaf5fbb5348f5b27082a2b0a29e`.
+
+Some SDR-compatible HLG HEVC encodes signal the preferred transfer through the H.265 `alternative_transfer_characteristics` SEI (payload type 147) rather than reliable Matroska or SPS VUI color metadata. The extractor now checks up to eight initial HEVC samples, only when neither container nor SPS metadata already declares HDR, and only for unencrypted, uncompressed, non-header-stripped samples. It peeks without consuming sample bytes and publishes an updated track format only when the SEI maps to PQ or HLG.
+
+The parser is bounded to 64 KiB SEI NAL units, handles emulation-prevention bytes, rejects malformed/truncated payloads without changing playback position, and safely handles absent initialization data. Ten tests cover SEI parsing, NAL length fields, sample bounds, format precedence and an end-to-end Matroska HLG format update.
