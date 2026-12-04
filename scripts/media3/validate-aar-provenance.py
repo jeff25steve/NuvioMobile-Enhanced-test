@@ -131,6 +131,13 @@ def validate(path: Path) -> None:
                 f"native_dependencies.{name}.commit does not match the reviewed pin")
         require(dependency.get("ref") == expected_ref,
                 f"native_dependencies.{name}.ref must be {expected_ref}")
+    require(native["dav1d"].get("license_source") == "COPYING"
+            and native["dav1d"].get("license_asset") == "assets/LICENSE-DAV1D.txt",
+            "dav1d BSD license must be packaged in the AV1 AAR")
+    require(native["cpu_features"].get("license_source") == "LICENSE"
+            and native["cpu_features"].get("license_asset") == "assets/LICENSE-CPU_FEATURES.txt",
+            "cpu_features Apache license must be packaged in the AV1 AAR")
+
     mpeghdec = native["mpeghdec"]
     require(mpeghdec.get("license_source") == "LICENSE.txt",
             "Fraunhofer MPEG-H source license file must be identified")
