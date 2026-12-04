@@ -116,7 +116,7 @@ sh "$REPO_ROOT/tools/media3/apply-patches.sh" "$SOURCE_ROOT"
 # Prepare pinned dav1d/cpu_features/MPEG-H inputs and build AV1 for all ABIs.
 sh "$REPO_ROOT/tools/media3/prepare-native-dependencies.sh" "$SOURCE_ROOT"
 
-sh "$REPO_ROOT/tools/media3/build-ffmpeg-6.0.sh" "$SOURCE_ROOT"
+sh "$REPO_ROOT/tools/media3/build-ffmpeg-6.1.sh" "$SOURCE_ROOT"
 
 # Gradle's externalNativeBuild compiles the pinned MPEG-H source and JNI wrapper.
 [ -f "$SOURCE_ROOT/libraries/decoder_mpegh/src/main/jni/libmpegh/CMakeLists.txt" ] \
