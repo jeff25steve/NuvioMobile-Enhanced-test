@@ -138,6 +138,22 @@ public final class MatroskaDtsDetectionTest {
   }
 
   @Test
+  public void updateFormatWithDtsHdInfo_truncatedCoreHeader_returnsOriginalFormat()
+      throws Exception {
+    // The sync word is complete, but the rest of the advertised core header is truncated.
+    byte[] truncatedCoreHeader = new byte[] {0x7F, (byte) 0xFE, (byte) 0x80, 0x01};
+    FakeExtractorInput input =
+        new FakeExtractorInput.Builder().setData(truncatedCoreHeader).build();
+    Format format = new Format.Builder().setSampleMimeType(MimeTypes.AUDIO_DTS).build();
+
+    Format updated =
+        DtsUtil.updateFormatWithDtsHdInfo(input, /* sampleSize= */ 10, format);
+
+    assertThat(updated.sampleMimeType).isEqualTo(MimeTypes.AUDIO_DTS);
+    assertThat(input.getPosition()).isEqualTo(0);
+  }
+
+  @Test
   public void updateFormatWithDtsHdInfo_largeSample_peeksOnlyBoundedHeaderBytes() throws Exception {
     byte[] smallSample = buildDtsCoreFrame(/* coreFrameSize= */ 16, /* appendExtss= */ true);
     byte[] largeSample = new byte[2 * 1024 * 1024];
