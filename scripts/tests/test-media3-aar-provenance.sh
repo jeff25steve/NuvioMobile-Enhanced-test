@@ -110,8 +110,8 @@ import sys
 source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 required = (
     "7286492527b8db7116f56abe836cba62002e3029",
-    'androidGradlePlugin = "9.0.1"',
-    'kotlinGradlePlugin = "2.2.0"',
+    'androidGradlePlugin = "9.1.1"',
+    'kotlinGradlePlugin = "2.5.0"',
     "BASELINE_INVENTORY",
     "baseline_abi",
     "assets/LICENSE-LGPL-2.1.txt",
