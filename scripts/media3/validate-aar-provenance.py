@@ -52,6 +52,9 @@ EXPECTED_SOURCE_PATCH_FILES = {
     "0018-fmp4-empty-trun-guard.patch",
     "0019-adts-midframe-synchronization.patch",
     "0020-matroska-legacy-muxingapp-id.patch",
+    "0021-media3-build-toolchain-sync.patch",
+    "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
+    "0023-exoplayer-ad-seek-ack-fix.patch",
 }
 
 
@@ -106,8 +109,8 @@ def validate(path: Path) -> None:
     require(isinstance(toolchain, dict), "toolchain section is missing")
     expected_toolchain = {
         "java": "17",
-        "gradle": "9.1.0",
-        "android_gradle_plugin": "9.0.1",
+        "gradle": "9.6.1",
+        "android_gradle_plugin": "9.1.1",
         "kotlin": "2.2.0",
         "compile_sdk": "36",
         "media3_min_sdk": "23",
@@ -123,10 +126,19 @@ def validate(path: Path) -> None:
         require(str(toolchain.get(key)) == expected,
                 f"toolchain.{key} must be pinned to {expected}")
 
+    build_toolchain_patch = manifest.get("source_build_toolchain_patch")
+    require(isinstance(build_toolchain_patch, dict),
+            "source_build_toolchain_patch section is missing")
+    require(build_toolchain_patch.get("patch") == "0021-media3-build-toolchain-sync.patch"
+            and build_toolchain_patch.get("gradle") == toolchain["gradle"]
+            and build_toolchain_patch.get("android_gradle_plugin") == toolchain["android_gradle_plugin"]
+            and build_toolchain_patch.get("kotlin") == toolchain["kotlin"],
+            "Media3 source build toolchain patch does not match the manifest pins")
+
     native = manifest.get("native_dependencies")
     require(isinstance(native, dict), "native_dependencies section is missing")
     expected_native = {
-        "dav1d": ("a34e0685b9111b9eb1d7835ea7bea5b425dced73", "master"),
+        "dav1d": ("6c7bee685677fd997a431302be4fea8ea4017606", "1.5.5"),
         "cpu_features": ("81d13c49649f0714dd41fb56bb246398b6584085", "v0.11.0"),
         "mpeghdec": ("335a2587fed4d769f8a21ae8816afd0aaa226b4f", "r3.0.2"),
     }
@@ -158,8 +170,10 @@ def validate(path: Path) -> None:
     native_ffmpeg = native.get("ffmpeg")
     require(isinstance(native_ffmpeg, dict), "native dependency ffmpeg is missing")
     require_sha(native_ffmpeg.get("commit"), SHA1, "native_dependencies.ffmpeg.commit")
-    require(native_ffmpeg.get("ref") == "release/6.0",
-            "native_dependencies.ffmpeg.ref must be release/6.0")
+    require(native_ffmpeg.get("ref") == "n6.1.7",
+            "native_dependencies.ffmpeg.ref must be n6.1.7")
+    require(native_ffmpeg.get("commit") == "64f08760e20e4b48b5278f1cc1f8829f3c198f5c",
+            "FFmpeg must be pinned to the signed n6.1.7 release commit")
     require(native_ffmpeg.get("status") == "explicit_candidate_pin",
             "FFmpeg pin must be marked as a new candidate, not recovered provenance")
 
@@ -171,8 +185,8 @@ def validate(path: Path) -> None:
             "FFmpeg dependency pin and native build source commit must match")
     ffmpeg_version = native_ffmpeg.get("version")
     require(isinstance(ffmpeg_version, str)
-            and re.fullmatch(r"6\.0(?:\.\d+)?", ffmpeg_version) is not None,
-            "FFmpeg candidate must be a pinned 6.0.x release")
+            and re.fullmatch(r"6\.1(?:\.\d+)?", ffmpeg_version) is not None,
+            "FFmpeg candidate must be a pinned 6.1.x release")
     require(ffmpeg_native_build.get("source_release_file") == ffmpeg_version,
             "FFmpeg release file and dependency version must match")
     require(ffmpeg_native_build.get("ndk_version") == toolchain["android_ndk"],
@@ -191,7 +205,7 @@ def validate(path: Path) -> None:
             "FFmpeg native build decoder set must match the reviewed decoder contract")
     require(ffmpeg_native_build.get("jni_elf_max_page_size") == 16384,
             "FFmpeg JNI must be linked with 16 KiB maximum page-size alignment")
-    require(ffmpeg_native_build.get("build_script") == "tools/media3/build-ffmpeg-6.0.sh",
+    require(ffmpeg_native_build.get("build_script") == "tools/media3/build-ffmpeg-6.1.sh",
             "FFmpeg native build script path changed without review")
     require_sha(ffmpeg.get("source_commit"), SHA1, "ffmpeg.source_commit")
     require(ffmpeg.get("source_commit") == "2da07543d93e8f2f27c72c5c980bd1613d41b6ca",
@@ -232,8 +246,8 @@ def validate(path: Path) -> None:
             "all packaged JNI libraries must use at least 16 KiB ELF LOAD alignment")
 
     source_patch_files = manifest.get("source_patch_files")
-    require(isinstance(source_patch_files, list) and len(source_patch_files) == 20,
-            "all twenty reviewed Media3 source/build patches must be listed")
+    require(isinstance(source_patch_files, list) and len(source_patch_files) == 23,
+            "all twenty-three reviewed Media3 source/build patches must be listed")
     require(set(source_patch_files) == EXPECTED_SOURCE_PATCH_FILES,
             "Media3 source patch list is incomplete or contains an unreviewed patch")
 
@@ -252,9 +266,11 @@ def validate(path: Path) -> None:
         "0018-fmp4-empty-trun-guard.patch",
         "0019-adts-midframe-synchronization.patch",
         "0020-matroska-legacy-muxingapp-id.patch",
+        "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
+        "0023-exoplayer-ad-seek-ack-fix.patch",
     }
-    require(isinstance(backport_items, list) and len(backport_items) == 7,
-            "all seven included 1.11.1 source backports must be documented")
+    require(isinstance(backport_items, list) and len(backport_items) == 9,
+            "all nine included 1.11.1 source backports must be documented")
     backport_names = {item.get("patch") for item in backport_items if isinstance(item, dict)}
     require(backport_names == expected_backports,
             "source backport manifest is incomplete or contains an unreviewed patch")
