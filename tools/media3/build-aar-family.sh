@@ -206,6 +206,8 @@ verify_aar() {
             [ "$abi_count" -eq 4 ] || fail "$artifact must contain four native ABIs; found: $abis"
             for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
                 printf '%s\n' "$abis" | grep -Fxq "$ABI" || fail "$artifact is missing native ABI $ABI."
+                abi_library_count="$(awk -F/ -v abi="$ABI" '$1 == "jni" && $2 == abi && $3 ~ /\.so$/ { count++ } END { print count + 0 }' "$TEMP_DIR/archive-entries.txt")"
+                [ "$abi_library_count" -gt 0 ] || fail "$artifact has no native library for ABI $ABI."
             done
             ;;
     esac
@@ -217,25 +219,39 @@ verify_aar() {
                 entry_index=$((entry_index + 1))
                 native_file="$TEMP_DIR/native-$entry_index.so"
                 unzip -p "$destination" "$entry" > "$native_file"
-                "$LLVM_READELF" -lW "$native_file" > "$TEMP_DIR/elf.txt" \
+                "$LLVM_READELF" -h -lW "$native_file" > "$TEMP_DIR/elf.txt" \
                     || fail "llvm-readelf could not inspect $entry in $artifact."
                 python3 - "$TEMP_DIR/elf.txt" "$entry" <<'PY'
 import pathlib
+import re
 import sys
 
-lines = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8").splitlines()
-loads = [line.split() for line in lines if line.lstrip().startswith("LOAD ")]
+text = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+entry = sys.argv[2]
+machine_match = re.search(r"^\s*Machine:\s*(.+?)\s*$", text, re.MULTILINE)
+if machine_match is None:
+    raise SystemExit(f"FAIL: cannot read ELF machine type in {entry}")
+machine = machine_match.group(1).strip()
+abi = entry.split("/")[1]
+expected_machine = {
+    "armeabi-v7a": "ARM",
+    "arm64-v8a": "AArch64",
+    "x86": "Intel 80386",
+    "x86_64": "Advanced Micro Devices X86-64",
+}.get(abi)
+if expected_machine is None or machine != expected_machine:
+    raise SystemExit(f"FAIL: {entry} has ELF machine {machine}; expected {expected_machine}")
+
+loads = [line.split() for line in text.splitlines() if line.lstrip().startswith("LOAD ")]
 if not loads:
-    raise SystemExit(f"FAIL: no ELF LOAD segments found in {sys.argv[2]}")
+    raise SystemExit(f"FAIL: no ELF LOAD segments found in {entry}")
 for fields in loads:
     try:
         alignment = int(fields[-1], 16)
     except (ValueError, IndexError):
-        raise SystemExit(f"FAIL: cannot parse ELF LOAD alignment in {sys.argv[2]}")
+        raise SystemExit(f"FAIL: cannot parse ELF LOAD alignment in {entry}")
     if alignment < 16384:
-        raise SystemExit(
-            f"FAIL: {sys.argv[2]} has {alignment}-byte LOAD alignment; 16 KiB is required"
-        )
+        raise SystemExit(f"FAIL: {entry} has {alignment}-byte LOAD alignment; 16 KiB is required")
 PY
                 ;;
         esac
