@@ -165,7 +165,7 @@ The build remains pinned to the custom Media3 1.11.1 source commit. Two common-l
 - `0014-art-large-object-buffer-segment.patch` changes `C.DEFAULT_BUFFER_SEGMENT_SIZE` from 65,536 to 65,520 bytes. The 16-byte allowance accounts for ART's byte-array header/alignment so the full allocation fits a 64 KiB span, which is an exact multiple of 4 KiB and 16 KiB pages. The accompanying `BufferSegmentSizeTest.java` checks both page-size divisibility conditions.
 - `0015-truehd-mlpa-codec-string.patch` maps codec strings beginning with `mlpa` to `MimeTypes.AUDIO_TRUEHD`. This is important for MP4/HLS chunkless track preparation, where the TrueHD MIME type must be identified before samples are parsed. The accompanying `TrueHdCodecMimeTypeTest.java` covers the mapping.
 
-The expanded patch applier is versioned as v21 and preflights all 21 manifest entries, including the six targeted source backports, with source guards and regression-test fixtures. The 21-patch inventory is recorded in the manifest. All newly added backport patches/tests are authored but have not yet passed a real `git apply --check`, AndroidX module compilation or extractor host-test run.
+The expanded patch applier is versioned as v22 and preflights all 20 manifest entries, including the six targeted source backports, with source guards and regression-test fixtures. The 20-patch inventory is recorded in the manifest. All newly added backport patches/tests are authored but have not yet passed a real `git apply --check`, AndroidX module compilation or extractor host-test run.
 
 - `0016-id3-sniff-peek-buffer-hardening.patch` ports AndroidX commit `545659dc42c8f58e0885a3bb96010b4315ebce38` for issue [#3502](https://github.com/androidx/media/issues/3502). The exact eight affected source/test files in the custom 1.11.1 commit were verified byte-for-byte identical to the official 1.11.1 tag before the upstream diff was captured. The change makes `DefaultExtractorInput` grow peek storage in bounded increments, validates ID3 version/synchsafe size fields in `Id3Peeker`, skips allocating frame data for `NO_FRAMES_PREDICATE`, and routes ADTS/AC3/AC4 header skipping through that validated helper. The upstream tests for `DefaultExtractorInput`, `DefaultExtractorsFactory` and `Id3Peeker` are carried in the patch. A documented AndroidX reproduction starts from a 176-byte corrupt ID3-like file and requests around 222 MB of peek-buffer memory. Patch is authored but not yet applied or executed.
 
@@ -186,16 +186,16 @@ Patch `0019-adts-midframe-synchronization.patch` ports AndroidX commit `dc2632fb
 
 Patch `0020-matroska-legacy-muxingapp-id.patch` ports AndroidX commit `006157d4203755e95895128f0011be3b4b458d8e` for issue [#3562](https://github.com/androidx/media/issues/3562). Older libmkv/HandBrake releases incorrectly encode the Matroska `MuxingApp` element using element ID `0x80`, which Media3 1.11.1 normally recognizes as `ChapterDisplay`. The latter is only valid inside `ChapterAtom`; interpreting the legacy ID outside that context causes parsing failure. The patch preserves ChapterDisplay within chapter parsing and skips the stray element elsewhere. The regression test mutates the pinned `sample.mkv` fixture in memory to turn its MuxingApp ID into `0x80` without changing the file size. It does not add a newer test binary.
 
-## HLS non-positive FRAME-RATE handling
+## Deferred HLS FRAME-RATE fix (not shipped by this AAR set)
 
-Patch `0021-hls-nonpositive-frame-rate.patch` ports AndroidX commit `88f57ffc91be5dea2e6c4074b0bf2deb02f0d459` for issue [#3540](https://github.com/androidx/media/issues/3540). Some audio-only live-radio HLS multivariant playlists specify a frame rate of zero. Media3 1.11.1 passed it into `Format.Builder`, which rejects non-positive values and aborts playlist loading. The parser now maps zero and negative frame rates to `Format.NO_VALUE`; the synthetic test checks both `0.000` and `0`. Both affected source/test files in the exact custom Media3 1.11.1 commit were verified byte-for-byte identical to official AndroidX 1.11.1 before porting.
+AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) fixes playlists with non-positive `FRAME-RATE`. It is intentionally excluded from this branch's applied source patches. The current Android app explicitly consumes the Maven alias `libs.androidx.media3.exoplayer.hls` in `composeApp/build.gradle.kts`, whereas the custom AAR family only produces seven modules and no `lib-exoplayer-hls-release.aar`. Updating the HLS parser in the source checkout alone would therefore not update the HLS implementation the app uses. A future HLS fix must build and validate a custom HLS AAR and update the app's Maven dependency in the same separately reviewed integration.
 
 ## Reproducible build pipeline status
 
 The authored `tools/media3/build-aar-family.sh`:
 - verifies the exact Media3 source commit and isolated Gradle/AGP/Kotlin/SDK/NDK/CMake/Meson/Ninja/NASM/Python versions;
 - inventories the seven current AARs and preserves their baseline ABI sets;
-- applies the 21 reviewed source/build patches and pins dav1d, cpu_features and mpeghdec by commit;
+- applies the 20 reviewed source/build patches and pins dav1d, cpu_features and mpeghdec by commit;
 - builds the FFmpeg native libraries from the explicit 6.0.2 candidate pin and runs the focused Media3 host-test tasks plus the downmix-math host test;
 - builds all seven AARs from one source checkout and verifies custom APIs, decoder ABIs, license assets and 16 KiB ELF alignment;
 - writes checksums and a build-result manifest into a temporary staging directory, then promotes that directory atomically only after every check passes. It never writes to `composeApp/libs`.
@@ -205,7 +205,7 @@ This pipeline and the provenance negative-fixture tests are authored but have no
 ## Remaining reproducibility work
 
 Source locations and native pins are identified for all seven modules. Remaining work:
-1. Execute the provenance/negative-fixture tests and validate the 21-patch inventory.
+1. Execute the provenance/negative-fixture tests and validate the 20-patch inventory.
 2. Apply the patches to a clean checkout of the exact custom Media3 source commit; run `git apply --check` and `git diff --check`.
 3. Run focused common/extractor/decoder host tests, the downmix math test, and the full native/Gradle AAR build in an authorized environment.
 4. Inspect the seven built AARs, verify license assets, ABI preservation, custom API signatures and 16 KiB ELF alignment, then review the generated build-result manifest.
