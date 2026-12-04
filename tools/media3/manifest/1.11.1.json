@@ -165,7 +165,7 @@
     "host_output_buffer_test": {
       "source": "tools/media3/tests/ffmpeg_output_buffer_test.cc",
       "runner": "tools/media3/tests/test-downmix-math.sh",
-      "cases": 6,
+      "cases": 9,
       "status": "authored_not_executed"
     },
     "native_risk_controls": [
@@ -465,7 +465,22 @@
     "kotlin": "2.5.0",
     "rationale": "Use the exact isolated source-build versions selected by the current AndroidX Media3 source tree while retaining Media3 1.11.1 artifacts and Kotlin compatibility.",
     "gradle_distribution_sha256": "61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83",
-    "gradle_wrapper_jar_sha256": "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7"
+    "gradle_wrapper_jar_sha256": "497c8c2a7e5031f6aa847f88104aa80a93532ec32ee17bdb8d1d2f67a194a9c7",
+    "gradle_wrapper_jar_git_blob_sha1": "41d9927a4d4fb3f96a785543079b8df6723c946b"
   },
-  "source_backport_summary": "Nine targeted post-1.11.1 source fixes are applied as source patches to the pinned 1.11.1 custom fork; the AAR and Maven dependency version remains 1.11.1. The source build wrapper/plugin versions are aligned separately with the official 1.12.0-rc01 source build."
+  "source_backport_summary": "Nine targeted post-1.11.1 source fixes are applied as source patches to the pinned 1.11.1 custom fork; the AAR and Maven dependency version remains 1.11.1. The source build wrapper/plugin versions are aligned separately with the official 1.12.0-rc01 source build.",
+  "dependency_verification": {
+    "status": "pending",
+    "metadata_file": null,
+    "reason": "The pinned Media3 source checkout does not contain gradle/verification-metadata.xml. Generate and review SHA-256 verification metadata only after resolving the exact trusted dependency/plugin set; do not bootstrap trust from an unreviewed build."
+  },
+  "release_gates": [
+    "Apply the complete 23-patch series to a disposable clean checkout and record the resulting tree hash.",
+    "Run host regression tests, including the FFmpeg output-buffer growth test; status authored_not_executed.",
+    "Build and inspect all four native ABIs; record FFmpeg configure inputs, static archive hashes, and linker/toolchain provenance.",
+    "Complete codec EOS drain design and tests before release approval; currently not implemented.",
+    "Generate and review Gradle dependency verification metadata for the exact isolated source build.",
+    "Verify every final APK (including AAB-generated APKs) with tools/media3/verify-apk-16k.sh and a 16 KiB runtime test.",
+    "Complete device playback, decoder lifecycle, format-change, channel-layout and license/compliance review."
+  ]
 }
