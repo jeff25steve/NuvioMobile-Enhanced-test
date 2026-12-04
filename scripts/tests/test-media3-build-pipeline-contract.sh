@@ -77,7 +77,9 @@ if "workflow_dispatch:" not in workflow:
     raise SystemExit("FAIL: custom AAR workflow must be manually dispatchable.")
 if "android-actions/setup-android@v4" not in workflow:
     raise SystemExit("FAIL: workflow must use the current Android SDK setup action.")
-if "cmake;${ANDROID_CMAKE_VERSION}" not in workflow or '${ANDROID_SDK_ROOT}/cmake/${ANDROID_CMAKE_VERSION}/bin' not in workflow:
+if 'SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"' not in workflow:
+    raise SystemExit("FAIL: workflow must resolve the Android SDK root from the runner or setup action.")
+if "cmake;${ANDROID_CMAKE_VERSION}" not in workflow or '$SDK_ROOT/cmake/${ANDROID_CMAKE_VERSION}/bin' not in workflow:
     raise SystemExit("FAIL: installed Android CMake package must be added to PATH.")
 if "pip install --user --disable-pip-version-check meson==1.6.1 ninja==1.11.1" not in workflow:
     raise SystemExit("FAIL: pinned Meson/Ninja tools must be installed into the user PATH.")
