@@ -1,12 +1,13 @@
 package com.nuvio.app.features.settings
 
 import android.app.Application
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isSelected
-import androidx.compose.ui.test.onNode
+import androidx.compose.ui.test.onAllNodes
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -78,7 +79,7 @@ class LiquidGlassLibraryPreviewHostTest {
             }
         }
 
-        compose.onNode(isSelected()).assertIsSelected()
+        compose.onAllNodes(isSelected()).assertCountEquals(1)
     }
 
     @Test
