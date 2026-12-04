@@ -197,6 +197,7 @@ mkdir -p "$REPORT_DIR"
 REPORT="$REPORT_DIR/media3-native-dependencies.txt"
 {
     printf 'media3_source_commit=%s\n' "$ACTUAL_MEDIA3_COMMIT"
+    printf 'dav1d_version=%s\n' "$DAV1D_VERSION"
     printf 'dav1d_commit=%s\n' "$DAV1D_COMMIT"
     printf 'cpu_features_commit=%s\n' "$CPU_FEATURES_COMMIT"
     printf 'mpeghdec_commit=%s\n' "$MPEGH_COMMIT"
