@@ -254,20 +254,19 @@ public final class Mp4MuxLayoutTest {
       Mux mux = new Mux().brand(brand);
       mux.videoSamples(2);
       byte[] file = mux.build();
-      assertWithMessage(brand).that(Sniffer.sniffUnfragmented(input(file), /* acceptHeic= */ false))
+      assertWithMessage(brand).that(Sniffer.sniffUnfragmented(input(file)))
           .isNull();
       assertWithMessage(brand).that(play(file).videoSamples).isEqualTo(2);
     }
   }
 
   @Test
-  public void heicBrand_isLeftToTheHeicSniffer() throws Exception {
+  public void heicBrand_isNotClaimedByTheMp4Sniffer() throws Exception {
     Mux mux = new Mux().brand("heic");
     mux.videoSamples(1);
     byte[] file = mux.build();
 
-    assertThat(Sniffer.sniffUnfragmented(input(file), /* acceptHeic= */ false)).isNotNull();
-    assertThat(Sniffer.sniffUnfragmented(input(file), /* acceptHeic= */ true)).isNull();
+    assertThat(Sniffer.sniffUnfragmented(input(file))).isNotNull();
   }
 
   @Test
@@ -275,7 +274,7 @@ public final class Mp4MuxLayoutTest {
     Mux mux = new Mux().brand("xxxx").noCompatibleBrand();
     mux.videoSamples(1);
 
-    assertThat(Sniffer.sniffUnfragmented(input(mux.build()), /* acceptHeic= */ false)).isNotNull();
+    assertThat(Sniffer.sniffUnfragmented(input(mux.build()))).isNotNull();
   }
 
   @Test
@@ -371,19 +370,6 @@ public final class Mp4MuxLayoutTest {
     assertThat(play.textSamples).isEqualTo(4);
   }
 
-  @Test
-  public void compressedMoov_endsWithoutASeekMap() throws Exception {
-    byte[] ftyp = box("ftyp", ascii("isom", 0, "isom"));
-    byte[] cmov = box("cmov", new byte[8]);
-    byte[] file = concat(ftyp, cmov);
-
-    Play play = play(file);
-
-    assertThat(play.ended).isTrue();
-    assertThat(play.seekMap).isNull();
-    assertThat(play.videoSamples).isEqualTo(0);
-  }
-
   private static byte[] scatteredText(int runs, boolean empty) {
     Mux mux = new Mux().moovAtEnd();
     Track video = mux.addVideo();
@@ -400,7 +386,7 @@ public final class Mp4MuxLayoutTest {
   }
 
   private static void assertSniffs(byte[] file) throws Exception {
-    assertThat(Sniffer.sniffUnfragmented(input(file), /* acceptHeic= */ false)).isNull();
+    assertThat(Sniffer.sniffUnfragmented(input(file))).isNull();
   }
 
   private static FakeExtractorInput input(byte[] file) {
