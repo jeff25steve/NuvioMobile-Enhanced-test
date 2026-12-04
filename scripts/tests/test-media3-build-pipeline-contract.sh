@@ -146,8 +146,9 @@ if 'trap cleanup EXIT' not in patch_applier or "trap 'exit 1' HUP INT TERM" not 
     raise SystemExit("FAIL: patch preflight index cleanup must run on exit and signals.")
 
 for marker in (
-    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v23-applied"',
-    'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v22-applied"',
+    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"',
+    'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v23-applied"',
+    'OLDER_V22_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v22-applied"',
     'OLDER_V21_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v21-applied"',
     'OLDER_V19_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v19-applied"',
     'OLDER_V18_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v18-applied"',
