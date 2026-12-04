@@ -132,7 +132,8 @@
       "0007-matroska-hevc-hlg-sei-detection.patch",
       "0008-matroska-tracks-after-clusters.patch",
       "0009-dts-uhd-detection-bounded-header-peek.patch",
-      "0010-hdmv-pgs-truehd-streams.patch"
+      "0010-hdmv-pgs-truehd-streams.patch",
+      "0011-bdav-m2ts-192-byte-packet-stride.patch"
     ],
     "hdmv_pgs_truehd": {
       "source_commit": "1e456af938adf27917881328afccda68349aa6db",
@@ -156,8 +157,20 @@
     },
     "bdav_m2ts": {
       "source_commit": "7fa921a80a37e72ffb427019ff0632141b461fc0",
-      "source_patch_status": "pending_1_11_1_rebase",
-      "reason": "Original implementation changes TsDurationReader and TsBinarySearchSeeker APIs that differ in the pinned 1.11.1 source. Rebase before applying."
+      "source_patch_file": "0011-bdav-m2ts-192-byte-packet-stride.patch",
+      "packet_size_bytes": 192,
+      "arrival_timestamp_header_bytes": 4,
+      "duration_and_seek_aware": true,
+      "file_extensions": [
+        ".m2ts",
+        ".mts"
+      ],
+      "no_sniff_partial_read_buffer_bytes": 960,
+      "integration_test_fixture": "BdavM2tsExtractorTest.java",
+      "integration_tests": 5,
+      "file_type_tests": 1,
+      "verification_status": "authored_not_executed",
+      "porting_note": "Rebased onto the pinned Media3 1.11.1 TsDurationReader and TsBinarySearchSeeker APIs. No-sniff extraction buffers five 192-byte packet slots before determining packet cadence, so partial network reads cannot cause the first M2TS timestamp header to be parsed as a TS header."
     }
   },
   "artifact_policy": {
