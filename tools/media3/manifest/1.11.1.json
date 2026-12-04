@@ -9,7 +9,17 @@
     "official_tag_commit": "8c6678b657ede1e7883fc164ef73ed483c7796c3",
     "branch_tag_name_collision": true,
     "checkout_command": "git checkout --detach 7286492527b8db7116f56abe836cba62002e3029",
-    "rationale": "The custom branch is nine commits ahead of the official tag and retains the Just Player DV7/UI APIs required by the current AAR lineage. Never resolve the ambiguous ref name without the commit SHA."
+    "rationale": "The custom branch is nine commits ahead of the official tag and retains the Just Player DV7/UI APIs required by the current AAR lineage. Never resolve the ambiguous ref name without the commit SHA.",
+    "custom_patch_commits": [
+      "4a30f61123027bbfab6e596995cb789b2c58c7f4",
+      "a548e47dcd454f1f2b74f23147b98f8ee7018a15",
+      "c9c6e839d3b8440d47fb1aaa979cd6bfa73e2ca5",
+      "92286c91a42460eaa7df3403f6743046e2ac2550",
+      "e69080dbd6464094f822e1a7a7338bc23ef829c9",
+      "af2c3375d2c0be88a905c0798735f286531e722a",
+      "7e62fc90c5279efadec37b8a3eb87bbda737f568",
+      "aa6aeac030a57cff8d81b96dbd24ee99911ecb6c"
+    ]
   },
   "toolchain": {
     "java": "17",
@@ -93,23 +103,23 @@
     "source_commit": "87a95a878a2105c66f536f4ee5b78a594d0d3e5b",
     "patches": [
       "359711b60ff628b0d6c1076c070ee2087ecb2329",
-      "4a9018387011",
-      "dd06860ad12d",
-      "183a7716fab1",
-      "17048fca9713",
-      "7511d1768269",
-      "361b06852b0a",
-      "ae4b8a838ee6",
-      "6b0e73a18320",
-      "1e456af938ad",
-      "7fa921a80a37",
-      "bdc085e0bc8a",
-      "87a95a878a21"
+      "4a9018387011df21504fafa384a0a9218038f6e4",
+      "dd06860ad12deeabbe097884d4ab01e00c27d126",
+      "183a7716fab13ff549534ef8a029c17a845a6284",
+      "17048fca9713bb7d70a85c76b0550cad7bc4b337",
+      "7511d17682690c3373f824be5fec0247a0d747a2",
+      "361b06852b0adfa95423fbf5e06c3fb8c40d88fe",
+      "ae4b8a838ee6bbaf5fbb5348f5b27082a2b0a29e",
+      "6b0e73a18320e7139f3591b7234be75f73ad2692",
+      "1e456af938adf27917881328afccda68349aa6db",
+      "7fa921a80a37e72ffb427019ff0632141b461fc0",
+      "bdc085e0bc8a60af7f036a15b4703645315df3db",
+      "87a95a878a2105c66f536f4ee5b78a594d0d3e5b"
     ],
     "excluded_optional_commits": [
-      "53088a249d02",
-      "4624a20283aa",
-      "7bd5d185eb3e"
+      "53088a249d02553e12a681b78e8b576ea43e4bff",
+      "4624a20283aa5ce60dfbfc688561431d4af7d93a",
+      "7bd5d185eb3e1edac788e9dc88f2dd883d8f6dbd"
     ],
     "excluded_reason": "These add optional NuvioEngine zero-copy/native allocator behavior behind NuvioEngineConfig. No app call sites were found; the app retains stock byte-array/heap behavior."
   },
