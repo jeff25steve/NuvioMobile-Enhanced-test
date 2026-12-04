@@ -83,10 +83,10 @@ if "llvm-readelf" not in builder or '"$LLVM_READELF" -h -lW "$native_file"' not 
     raise SystemExit("FAIL: AAR builder must inspect the ELF machine type of every packaged native library.")
 for marker in (
     '"$LLVM_READELF" -h -lW "$native_file"',
-    '"armeabi-v7a": "ARM"',
+    '"armeabi-v7a": {"ARM"}',
     '"arm64-v8a": {"AArch64", "AArch64 (ILP32)"}',
-    '"x86": "Intel 80386"',
-    '"x86_64": "Advanced Micro Devices X86-64"',
+    '"x86": {"Intel 80386"}',
+    '"x86_64": {"Advanced Micro Devices X86-64"}',
     'has no native library for ABI',
 ):
     if marker not in builder:
