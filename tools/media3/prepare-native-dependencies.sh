@@ -35,7 +35,7 @@ require_command() {
     command -v "$1" >/dev/null 2>&1 || fail "Required command not found: $1"
 }
 
-for command_name in git python3 cmake meson ninja nasm; do
+for command_name in git python3 cmake meson ninja nasm sha256sum; do
     require_command "$command_name"
 done
 
@@ -178,6 +178,9 @@ REPORT="$REPORT_DIR/media3-native-dependencies.txt"
     printf 'python_version=%s\n' "$PYTHON_VERSION"
     printf 'ndk_host=%s\n' "$HOST_PLATFORM"
     printf 'av1_abis=armeabi-v7a,arm64-v8a,x86,x86_64\n'
+    for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+        printf 'dav1d_static_%s_sha256=%s\n' "$abi" "$(sha256sum "$DAV1D_OUTPUT/$abi/libdav1d.a" | awk '{ print $1 }')"
+    done
 } > "$REPORT"
 
 printf 'PASS: AV1 and MPEG-H source inputs are pinned and AV1 native libraries exist for four ABIs.\n'
