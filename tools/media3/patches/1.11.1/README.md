@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 12 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 13 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, the separately authorized native dependency build is:
 
@@ -162,3 +162,10 @@ The decoder passes the requested channel layout and live center-mix/normalizatio
 The CMake patch aligns `ffmpegJNI` for 16 KiB ELF pages. The separate `build-ffmpeg-6.0.sh` script pins FFmpeg release/6.0 snapshot commit `573f2b81ebd97da81def2ba762e81b0328547004`, NDK `29.0.14206865`, minSdk 24, and the decoder set `vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd` across `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`. It also packages the FFmpeg LGPL notice; the AAR source fixtures carry the GPL-3.0 downmix notice and license text.
 
 Two Android API-contract tests guard the methods consumed by Nuvio. The separate host C++ test verifies the center-mix linear-scale/dB-offset math. Source files and tests are authored; no Android compile, native build or playback test has run.
+
+
+## 0013 — Align AV1 JNI for 16 KiB memory pages
+
+The pinned NDK is 29.0.14206865 and the final AAR pipeline verifies every JNI ELF LOAD segment has at least 16 KiB alignment. The MPEG-H CMake target already requests 16 KiB alignment and patch 0012 adds the same linker option to FFmpeg. The upstream AV1 CMake target did not explicitly request it.
+
+This patch adds `-Wl,-z,max-page-size=16384` to `dav1dJNI`. It changes only ELF segment alignment; decoder behavior and ABI are unchanged. The final AAR pipeline checks the resulting shared object with the pinned NDK `llvm-readelf` rather than assuming that a successful link implies 16 KiB compatibility.
