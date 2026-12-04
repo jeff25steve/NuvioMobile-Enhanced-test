@@ -22,6 +22,7 @@
  * limitations under the License.
  */
 #include <android/log.h>
+#include <errno.h>
 #include <jni.h>
 #include <math.h>
 #include <stdlib.h>
@@ -375,6 +376,10 @@ const AVCodec* getCodecByName(JNIEnv* env, jstring codecName) {
     return NULL;
   }
   const char* codecNameChars = env->GetStringUTFChars(codecName, NULL);
+  if (!codecNameChars) {
+    // The JVM has already raised the allocation/conversion exception.
+    return NULL;
+  }
   const AVCodec* codec = avcodec_find_decoder_by_name(codecNameChars);
   env->ReleaseStringUTFChars(codecName, codecNameChars);
   return codec;
@@ -407,22 +412,38 @@ DecoderContext* createContext(JNIEnv* env, const AVCodec* codec,
   if (requestedOutputLayoutName) {
     const char* outputLayoutNameChars =
         env->GetStringUTFChars(requestedOutputLayoutName, NULL);
-    if (outputLayoutNameChars) {
-      decoderContext->requested_output_layout_name = strdup(outputLayoutNameChars);
-      env->ReleaseStringUTFChars(requestedOutputLayoutName, outputLayoutNameChars);
+    if (!outputLayoutNameChars) {
+      releaseContext(decoderContext);
+      return NULL;
+    }
+    decoderContext->requested_output_layout_name = strdup(outputLayoutNameChars);
+    env->ReleaseStringUTFChars(requestedOutputLayoutName, outputLayoutNameChars);
+    if (!decoderContext->requested_output_layout_name) {
+      LOGE("Failed to allocate requested output channel layout name.");
+      releaseContext(decoderContext);
+      return NULL;
     }
   }
   if (extraData) {
     jsize size = env->GetArrayLength(extraData);
     codecContext->extradata_size = size;
+    // FFmpeg bitstream readers may read into the required padding. Zero it
+    // explicitly, and do the size arithmetic in size_t to avoid signed overflow.
+    const size_t paddedExtraDataSize =
+        static_cast<size_t>(size) + AV_INPUT_BUFFER_PADDING_SIZE;
     codecContext->extradata =
-        (uint8_t*)av_malloc(size + AV_INPUT_BUFFER_PADDING_SIZE);
+        static_cast<uint8_t*>(av_mallocz(paddedExtraDataSize));
     if (!codecContext->extradata) {
       LOGE("Failed to allocate extradata.");
       releaseContext(decoderContext);
       return NULL;
     }
     env->GetByteArrayRegion(extraData, 0, size, (jbyte*)codecContext->extradata);
+    if (env->ExceptionCheck()) {
+      LOGE("Failed to copy codec extradata from Java.");
+      releaseContext(decoderContext);
+      return NULL;
+    }
   }
   if (codecContext->codec_id == AV_CODEC_ID_PCM_MULAW ||
       codecContext->codec_id == AV_CODEC_ID_PCM_ALAW) {
@@ -632,6 +653,27 @@ int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
     return result;
   }
 
+  // Do not publish a resampler whose cached layouts failed to copy. A partial
+  // AVChannelLayout copy can own heap storage, so roll both temporary copies
+  // back before returning and keep the DecoderContext flags consistent.
+  AVChannelLayout cachedInputLayout = {};
+  AVChannelLayout cachedOutputLayout = {};
+  if (!copyChannelLayout(&inputLayout, &cachedInputLayout)) {
+    LOGE("Failed to copy the input channel layout.");
+    swr_free(&resampleContext);
+    av_channel_layout_uninit(&inputLayout);
+    av_channel_layout_uninit(&outputLayout);
+    return AVERROR(ENOMEM);
+  }
+  if (!copyChannelLayout(&outputLayout, &cachedOutputLayout)) {
+    LOGE("Failed to copy the output channel layout.");
+    av_channel_layout_uninit(&cachedInputLayout);
+    swr_free(&resampleContext);
+    av_channel_layout_uninit(&inputLayout);
+    av_channel_layout_uninit(&outputLayout);
+    return AVERROR(ENOMEM);
+  }
+
   decoderContext->resample_context = resampleContext;
   if (decoderContext->has_input_layout) {
     av_channel_layout_uninit(&decoderContext->input_layout);
@@ -639,8 +681,10 @@ int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
   if (decoderContext->has_output_layout) {
     av_channel_layout_uninit(&decoderContext->output_layout);
   }
-  copyChannelLayout(&inputLayout, &decoderContext->input_layout);
-  copyChannelLayout(&outputLayout, &decoderContext->output_layout);
+  decoderContext->input_layout = cachedInputLayout;
+  decoderContext->output_layout = cachedOutputLayout;
+  cachedInputLayout = {};
+  cachedOutputLayout = {};
   decoderContext->has_input_layout = true;
   decoderContext->has_output_layout = true;
   decoderContext->center_mix_level = centerMixLevel;
@@ -658,10 +702,14 @@ int transformError(int errorNumber) {
 }
 
 void logError(const char* functionName, int errorNumber) {
-  char* buffer = (char*)malloc(ERROR_STRING_BUFFER_LENGTH * sizeof(char));
-  av_strerror(errorNumber, buffer, ERROR_STRING_BUFFER_LENGTH);
+  // Error logging must remain safe even when the decoder is already under
+  // memory pressure; avoid allocating a second heap buffer on the failure path.
+  char buffer[ERROR_STRING_BUFFER_LENGTH];
+  if (av_strerror(errorNumber, buffer, sizeof(buffer)) < 0) {
+    LOGE("Error in %s: FFmpeg error %d", functionName, errorNumber);
+    return;
+  }
   LOGE("Error in %s: %s", functionName, buffer);
-  free(buffer);
 }
 
 void clearResampler(DecoderContext* decoderContext) {
@@ -720,12 +768,9 @@ bool getInputChannelLayout(AVCodecContext* codecContext, AVFrame* frame,
   if (codecContext->ch_layout.nb_channels > 0) {
     return copyChannelLayout(&codecContext->ch_layout, inputLayout);
   }
-  int channelCount = codecContext->ch_layout.nb_channels;
-  if (channelCount <= 0) {
-    return false;
-  }
-  av_channel_layout_default(inputLayout, channelCount);
-  return inputLayout->nb_channels == channelCount;
+  // Both known layouts were checked above. If neither exists, the stream has
+  // not provided a trustworthy channel map yet; do not invent one here.
+  return false;
 }
 
 bool getOutputChannelLayout(DecoderContext* decoderContext,
