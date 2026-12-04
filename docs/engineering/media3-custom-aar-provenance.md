@@ -69,7 +69,7 @@ The following changes are in the Nuvio fork at `87a95a878a2105c66f536f4ee5b78a59
 
 | Commit | Change | Porting note |
 |---|---|---|
-| `359711b60ff6` | MP4 moov-at-end: prefetch clustered out-of-band text, avoid range requests for empty tx3g cues, and bound catch-up reloads | Not present in Media3 1.11.1 `Mp4Extractor`. This is active extractor behavior and must be ported with sparse-file and mux-layout regression coverage. |
+| `359711b60ff6` | MP4 moov-at-end: prefetch clustered out-of-band text, avoid range requests for empty tx3g cues, and bound catch-up reloads | Source patch authored at `tools/media3/patches/1.11.1/0001-mp4-out-of-band-text-prefetch.patch`, with 20 Media3 1.11.1-compatible mux-layout tests in `tools/media3/patches/1.11.1/Mp4MuxLayoutTest.java`. It preserves ITUT-T35 ordering and 1.11.1 seek/SEF/chapter state. It has not yet been applied with Git or compiled; the >2 GiB sparse-file test remains pending. |
 | `4a9018387011` | Reset EBML reader state after skipping unknown elements | Preserve parser-state recovery and regression test. |
 | `dd06860ad12d` | Support zlib-compressed Matroska samples | Preserve decompressor bounds/error handling and tests. |
 | `183a7716fab1` | Treat truncated/zero-padded Matroska tails as clean EOF | Merge with the later Cues-tail recovery patch; avoid duplicate logic. |
@@ -112,6 +112,12 @@ The source module's CMake build consumes prebuilt FFmpeg static libraries throug
 
 The current Nuvio enabled decoder set is:
 `vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd`.
+
+## 1.11.1 MP4 prefetch port status
+
+A source-level patch is now authored at `tools/media3/patches/1.11.1/0001-mp4-out-of-band-text-prefetch.patch`. It merges Nuvio's bounded out-of-band tx3g prefetch behavior into the pinned 1.11.1 `Mp4Extractor` while retaining the target branch's ITUT-T35-before-video ordering, SEF reset logic and chapter state. The matching `Mp4MuxLayoutTest.java` contains 20 tests covering 32-bit/64-bit mdat/moov layouts, interleaved tracks, chunk offsets, multiple mdat atoms, QuickTime/compatible brands, edit lists, clustered tx3g runs, the 32-run boundary and empty tx3g cues. The test was adapted to the one-argument 1.11.1 Sniffer API; newer compressed-moov behavior was excluded rather than imported from a later source revision.
+
+`tools/media3/apply-patches.sh` verifies the exact custom source commit, checks the patch before applying it, installs the regression source without overwriting divergent files, and runs `git diff --check`. A JavaScript text-level hunk application against the exact pinned `Mp4Extractor.java` source succeeded and static contract checks passed. This is not a real `git apply --check`, Gradle compile, host-test run or playback validation. Those remain pending and no build was started.
 
 ## Remaining reproducibility work
 
