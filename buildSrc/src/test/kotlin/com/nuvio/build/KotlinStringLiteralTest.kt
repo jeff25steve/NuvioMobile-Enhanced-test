@@ -6,7 +6,7 @@ import org.junit.Test
 class KotlinStringLiteralTest {
     @Test
     fun escapesKotlinStringDelimitersAndInterpolation() {
-        assertEquals("\"quote: \\\" and dollar: \\$5\"", "quote: \" and dollar: $5".toKotlinStringLiteral())
+        assertEquals("\"quote: \\\" and dollar: \\\$5\"", "quote: \" and dollar: $5".toKotlinStringLiteral())
     }
 
     @Test
