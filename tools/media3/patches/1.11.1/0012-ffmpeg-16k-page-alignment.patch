@@ -1,7 +1,7 @@
 diff --git a/libraries/decoder_ffmpeg/src/main/jni/CMakeLists.txt b/libraries/decoder_ffmpeg/src/main/jni/CMakeLists.txt
 --- a/libraries/decoder_ffmpeg/src/main/jni/CMakeLists.txt
 +++ b/libraries/decoder_ffmpeg/src/main/jni/CMakeLists.txt
-@@ -53,6 +53,9 @@
+@@ -53,8 +53,11 @@
  target_link_libraries(ffmpegJNI
                        PRIVATE android
                        PRIVATE swresample
