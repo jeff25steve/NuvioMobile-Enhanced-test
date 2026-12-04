@@ -79,7 +79,7 @@ class LibraryServerContentHostTest {
         }
 
         compose.onNodeWithText("Living room · Movies is empty").assertIsDisplayed()
-        compose.onNodeWithText("This connected library has no media available right now.").assertExists()
+        compose.onNodeWithText("This connected library has no media available right now.").assertIsDisplayed()
     }
     @Test
     fun failedShelfRetryTargetsItsLibraryAndKeepsHealthyShelfVisible() {
@@ -129,10 +129,10 @@ class LibraryServerContentHostTest {
             }
         }
 
-        compose.onNodeWithText("Living room · Movies is empty").assertExists()
+        compose.onNodeWithText("Living room · Movies is empty").assertIsDisplayed()
         compose.onNodeWithText("Retry").performClick()
         compose.runOnIdle { assertEquals(failedRef, retriedRef) }
-        compose.onNodeWithText("Living room · Movies is empty").assertExists()
+        compose.onNodeWithText("Living room · Movies is empty").assertIsDisplayed()
     }
 
 
@@ -180,8 +180,8 @@ class LibraryServerContentHostTest {
             }
         }
 
-        compose.onNodeWithText("Living room · Movies is empty").assertExists()
-        compose.onNodeWithText("Bedroom · TV Shows").assertExists()
+        compose.onNodeWithText("Living room · Movies is empty").assertIsDisplayed()
+        compose.onNodeWithText("Bedroom · TV Shows").assertIsDisplayed()
         compose.onAllNodesWithText("Retry").assertCountEquals(0)
     }
 
