@@ -48,6 +48,7 @@ EXPECTED_SOURCE_PATCH_FILES = {
     "0014-art-large-object-buffer-segment.patch",
     "0015-truehd-mlpa-codec-string.patch",
     "0016-id3-sniff-peek-buffer-hardening.patch",
+    "0017-mp4-aac-gapless-padding.patch",
 }
 
 
@@ -228,8 +229,8 @@ def validate(path: Path) -> None:
             "all packaged JNI libraries must use at least 16 KiB ELF LOAD alignment")
 
     source_patch_files = manifest.get("source_patch_files")
-    require(isinstance(source_patch_files, list) and len(source_patch_files) == 16,
-            "all sixteen reviewed Media3 source/build patches must be listed")
+    require(isinstance(source_patch_files, list) and len(source_patch_files) == 17,
+            "all seventeen reviewed Media3 source/build patches must be listed")
     require(set(source_patch_files) == EXPECTED_SOURCE_PATCH_FILES,
             "Media3 source patch list is incomplete or contains an unreviewed patch")
 
