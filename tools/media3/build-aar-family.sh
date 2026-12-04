@@ -299,7 +299,7 @@ report_path = pathlib.Path(sys.argv[2])
 result_path = pathlib.Path(sys.argv[3])
 spec = json.loads(spec_path.read_text(encoding="utf-8"))
 with report_path.open(encoding="utf-8", newline="") as stream:
-    artifacts = list(csv.DictReader(stream, delimiter="\\t"))
+    artifacts = list(csv.DictReader(stream, delimiter="\t"))
 if len(artifacts) != 7:
     raise SystemExit(f"FAIL: expected seven staged AARs in build report; found {len(artifacts)}")
 by_name = {row["artifact"]: row for row in artifacts}
@@ -324,7 +324,7 @@ spec["build_result"] = {
         "FFmpeg downmix native math tests"
     ]
 }
-result_path.write_text(json.dumps(spec, indent=2) + "\\n", encoding="utf-8")
+result_path.write_text(json.dumps(spec, indent=2) + "\n", encoding="utf-8")
 PY
 (
     cd "$OUTPUT_ROOT"
