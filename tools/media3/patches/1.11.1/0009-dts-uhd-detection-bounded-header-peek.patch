@@ -15,7 +15,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/DtsUtil
    /** Maximum bit-rate for a DTS Express audio stream, in bits per second. */
    public static final int DTS_EXPRESS_MAX_RATE_BITS_PER_SECOND = 768000;
  
-@@ -898,53 +900,102 @@
+@@ -898,53 +900,106 @@
     */
    public static Format updateFormatWithDtsHdInfo(
        ExtractorInput input, int sampleSize, Format format) throws IOException {
