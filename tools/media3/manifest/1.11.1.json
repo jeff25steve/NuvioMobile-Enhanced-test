@@ -330,7 +330,8 @@
     "0013-av1-16k-page-alignment.patch",
     "0014-art-large-object-buffer-segment.patch",
     "0015-truehd-mlpa-codec-string.patch",
-    "0016-id3-sniff-peek-buffer-hardening.patch"
+    "0016-id3-sniff-peek-buffer-hardening.patch",
+    "0017-mp4-aac-gapless-padding.patch"
   ],
   "source_backports": {
     "source_line": "AndroidX Media3 1.12.0-beta01 release-note changes selectively adapted to the pinned 1.11.1 custom source tree",
@@ -362,6 +363,17 @@
         ],
         "rationale": "Prevent malformed or truncated files beginning with ID3 from causing a very large upfront peek-buffer allocation before the input is read; the upstream issue documents a ~222 MB allocation for a 176-byte input.",
         "source_compatibility": "All eight affected source/test files in the exact custom moneytoo/media 1.11.1 commit were verified byte-for-byte identical to the official AndroidX Media3 1.11.1 tag before applying this patch."
+      },
+      {
+        "patch": "0017-mp4-aac-gapless-padding.patch",
+        "upstream_commit": "32194bff22f85fa9ec44f4cff0a7aea115a64b99",
+        "upstream_issue": "https://github.com/androidx/media/issues/3489",
+        "upstream_change": "When an AAC MP4 track has a shortened final stts entry and an elst edit list, detect only the well-formed shortened-final-frame pattern, restore the full decoded final-sample duration for edit eligibility, and derive sample-exact padding from stts when the edit ends at the shortened sample within movie-timescale precision.",
+        "regression_tests": [
+          "Mp4AacGaplessPaddingTest.java"
+        ],
+        "rationale": "Avoid audible excess AAC tail samples at track/playlist joins for MP4s authored by FFmpeg and other muxers that shorten the last stts duration while AAC decoders still emit a full frame.",
+        "source_compatibility": "BoxParser.java in the exact custom moneytoo/media 1.11.1 commit was verified byte-for-byte identical to the official AndroidX 1.11.1 tag before applying the upstream BoxParser change. The new synthetic test class is authored against 1.11.1 APIs; no upstream post-1.11.1 test fixtures are required."
       }
     ],
     "policy": "These are narrowly scoped source-level backports only. No 1.12.0-beta/RC Maven dependency, source checkout, artifact or version metadata is introduced."
