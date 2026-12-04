@@ -143,7 +143,7 @@ A ninth port is authored at `tools/media3/patches/1.11.1/0009-dts-uhd-detection-
 
 A tenth port is authored at `tools/media3/patches/1.11.1/0010-hdmv-pgs-truehd-streams.patch`, adapting Nuvio commit `1e456af938adf27917881328afccda68349aa6db`. It registers Blu-ray HDMV stream types `0x83` (TrueHD) and `0x90` (PGS), reassembles PGS display sets across PES packets, skips interleaved AC-3 core frames, parses TrueHD major-sync channel/rate metadata, rechunks 16 access units, and flushes the final partial chunk using Media3 1.11.1's `endOfInputReached()` callback. The older boolean `packetFinished` API is not copied. Three PGS and three TrueHD tests cover the reader contracts. These sources/tests are authored but not compiled or run.
 
-The related BDAV 192-byte M2TS patch from Nuvio commit `7fa921a80a37e72ffb427019ff0632141b461fc0` is still pending. Its old implementation changes `TsDurationReader` and `TsBinarySearchSeeker` APIs that differ from the pinned 1.11.1 source; it needs a separate rebase and regression tests rather than a blind cherry-pick.
+The BDAV 192-byte M2TS port is now authored in `0011-bdav-m2ts-192-byte-packet-stride.patch`, based on Nuvio commit `7fa921a80a37e72ffb427019ff0632141b461fc0`. It rebases the duration and binary-seeker changes onto the pinned 1.11.1 APIs, carries the 192-byte stride through sync scanning/PCR reads/seek positions, recognizes `.m2ts` and `.mts`, and maps HDMV program registration so `0x86` is DTS-HD MA rather than SCTE-35. Five integration tests cover sniff, no-sniff, partial reads, false sync bytes in arrival headers, duration/seek-map and seek behavior; FileTypes adds one extension test. These source patches/tests are authored but not compiled or run.
 
 `tools/media3/apply-patches.sh` verifies the exact custom source commit, checks the patch before applying it, installs the regression source without overwriting divergent files, and runs `git diff --check`. A JavaScript text-level hunk application against the exact pinned `Mp4Extractor.java` source succeeded and static contract checks passed. This is not a real `git apply --check`, Gradle compile, host-test run or playback validation. Those remain pending and no build was started.
 
@@ -153,7 +153,7 @@ Source locations are identified for all seven modules. Remaining work:
 1. Pin exact dav1d and cpu_features revisions, NDK, Meson, Ninja and NASM for AV1.
 2. Keep MPEG-H on `mpeghdec` r3.0.2 and pin the NDK/CMake toolchain.
 3. Pin FFmpeg source revision, enabled decoder list, NDK and CMake toolchain; port Nuvio's custom downmix Java/JNI code to the custom 1.11.1 FFmpeg module.
-4. Port the active MP4 moov-at-end and remaining BDAV 192-byte M2TS changes onto the pinned 1.11.1 TS duration/seeker APIs; omit optional NuvioEngine features that the app does not enable.
+4. Compile and execute the active MP4, Matroska, HDMV and BDAV source patches against the pinned 1.11.1 checkout; run the new partial-read BDAV fixture and all focused regression tests. Omit optional NuvioEngine features that the app does not enable.
 5. Build all seven AARs in one isolated source checkout and generate a manifest containing source commits, patch commits, toolchain versions, native dependency revisions, Maven metadata, ABIs and SHA-256/Git blob hashes.
 
 Do not replace any AAR or update the app's Media3 catalog until all seven artifacts have been produced and the compatibility contract passes.
