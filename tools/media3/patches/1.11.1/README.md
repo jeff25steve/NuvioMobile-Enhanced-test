@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 15 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 16 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, the separately authorized native dependency build is:
 
@@ -189,6 +189,23 @@ The common MIME-type parser now maps codec strings beginning with `mlpa` to `Mim
 `TrueHdCodecMimeTypeTest.java` covers the `mlpa` mapping. The existing FFmpeg TrueHD decoder and HDMV TrueHD reader changes are unchanged; this patch only fixes common codec-string identification.
 
 These are two narrowly scoped source backports from 1.12.0-beta01 release notes. The migration still checks out the exact custom Media3 1.11.1 source commit, keeps all 1.11.1 version metadata, and does not consume any 1.12.0 beta or RC artifact.
+
+
+
+## 0016 — Prevent large upfront allocation while sniffing ID3-prefixed input
+
+Upstream source: AndroidX Media3 commit `545659dc42c8f58e0885a3bb96010b4315ebce38`, which fixes [androidx/media issue #3502](https://github.com/androidx/media/issues/3502). All eight source/test files touched by this upstream fix were checked against both the custom `moneytoo/media` 1.11.1 commit and the official AndroidX 1.11.1 tag; their file blob SHAs matched before the patch was ported.
+
+The defect occurs when a corrupt or non-media file begins with the ten-byte `ID3` signature/header but encodes a huge tag size. The old extractor path could grow `DefaultExtractorInput`'s peek buffer to the full declared size before reading the underlying input. AndroidX's issue reproducer was a 176-byte file that requested about 222 MB of peek-buffer allocation, creating a realistic `OutOfMemoryError` on devices with smaller app heaps.
+
+The source fix is ported as a single reviewed patch and does four things:
+- Grows the extractor peek buffer incrementally in scratch-sized chunks as bytes are actually read, instead of allocating the full caller-requested length up front.
+- Validates the ID3v2 minor version and rejects synchsafe tag-size bytes with the high bit set.
+- Advances over ID3 tags without allocating/decoding a tag byte array when `Id3Decoder.NO_FRAMES_PREDICATE` is used.
+- Routes ADTS, AC-3 and AC-4 sniff-time ID3 skipping through the shared validated `Id3Peeker`.
+
+The upstream regression tests are included for `DefaultExtractorInput`, `DefaultExtractorsFactory` and `Id3Peeker`, including a short corrupt-ID3 input case and invalid ID3 header cases. The source patch is authored; it has not yet been applied or compiled in the clean pinned checkout.
+
 
 
 ## Native decoder redistribution licenses
