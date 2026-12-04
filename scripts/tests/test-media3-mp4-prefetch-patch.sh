@@ -14,6 +14,9 @@ NESTED_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0005-matroska-nested-seekhea
 NESTED_TEST="$REPO_DIR/tools/media3/patches/1.11.1/MatroskaNestedSeekHeadTest.java"
 DV_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0006-matroska-stale-dolby-vision-config.patch"
 DV_TEST="$REPO_DIR/tools/media3/patches/1.11.1/MatroskaStaleDolbyVisionTest.java"
+HEVC_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0007-matroska-hevc-hlg-sei-detection.patch"
+HEVC_HELPER="$REPO_DIR/tools/media3/patches/1.11.1/HevcAlternativeTransferSei.java"
+HEVC_TEST="$REPO_DIR/tools/media3/patches/1.11.1/HevcAlternativeTransferSeiTest.java"
 TEST="$REPO_DIR/tools/media3/patches/1.11.1/Mp4MuxLayoutTest.java"
 APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
 
@@ -33,6 +36,9 @@ fail() {
 [ -s "$NESTED_TEST" ] || fail "Matroska nested SeekHead tests are missing."
 [ -s "$DV_PATCH" ] || fail "Stale Matroska Dolby Vision patch is missing."
 [ -s "$DV_TEST" ] || fail "Stale Matroska Dolby Vision tests are missing."
+[ -s "$HEVC_PATCH" ] || fail "HEVC HLG SEI patch is missing."
+[ -s "$HEVC_HELPER" ] || fail "HEVC alternative-transfer parser source is missing."
+[ -s "$HEVC_TEST" ] || fail "HEVC alternative-transfer tests are missing."
 [ -s "$TEST" ] || fail "MP4 layout regression test is missing."
 [ -s "$APPLIER" ] || fail "Pinned-source patch applier is missing."
 
@@ -51,7 +57,7 @@ if grep -Fq 'else if (parserState == STATE_READING_SAMPLE)' "$PATCH"; then
 fi
 grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$patch_file"' "$APPLIER" \
     || fail "Patch applier must validate each source patch before applying."
-for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH; do
+for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH; do
     grep -Fq "$patch_name=" "$APPLIER" || fail "Patch applier is missing $patch_name."
 done
 grep -Fq 'nuvio-media3-1.11.1-patches-applied' "$APPLIER" \
@@ -152,7 +158,38 @@ printf 'PASS: MP4 prefetch and EBML state-reset patches, pinned-source applier a
  "$DV_TEST")" -eq 4 ] \
     || fail "Expected exactly four stale Dolby Vision regression tests."
 
-printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead and stale Dolby Vision patches with regression tests are present.\n'
+grep -Fq 'maybeApplyHevcAlternativeTransfer' "$HEVC_PATCH" \
+    || fail "Matroska extractor patch does not apply the HEVC alternative-transfer detector."
+grep -Fq 'MAX_HEVC_ALTERNATIVE_TRANSFER_SAMPLES = 8' "$HEVC_PATCH" \
+    || fail "HEVC SEI scan is not bounded to a fixed number of samples."
+grep -Fq 'ALTERNATIVE_TRANSFER_CHARACTERISTICS_SEI_PAYLOAD_TYPE = 147' "$HEVC_HELPER" \
+    || fail "HEVC alternative-transfer SEI payload type 147 is not parsed."
+grep -Fq 'preferredTransfer == 18' "$HEVC_HELPER" \
+    || fail "HEVC HLG transfer value 18 is not recognized."
+grep -Fq 'withColorTransfer' "$HEVC_HELPER" \
+    || fail "HEVC SEI parser cannot update the track ColorInfo."
+grep -Fq 'extractor_hlgAlternativeTransferSei_updatesTrackFormat' "$HEVC_TEST" \
+    || fail "HEVC HLG Matroska integration regression test is missing."
+[ "$(grep -c '^[[:space:]]*@Test
+ "$ZLIB_TEST")" -eq 10 ] \
+    || fail "Expected exactly 10 Matroska zlib decompressor and extractor regression tests."
+grep -Fq 'clusteredTx3gAtEndOfFile_isPrefetchedAndDoesNotReloadDuringPlayback' "$TEST" \
+    || fail "Core clustered tx3g regression test is missing."
+grep -Fq 'thirtyThreeOutOfBandTextRuns_areNotPrefetchedButStillPlayed' "$TEST" \
+    || fail "Prefetch run-count boundary test is missing."
+grep -Fq 'scatteredEmptyTx3g_doesNotPrefetchOrReloadAndKeepsRealCues' "$TEST" \
+    || fail "Empty tx3g cue regression test is missing."
+[ "$(grep -c '^[[:space:]]*@Test$' "$TEST")" -eq 20 ] \
+    || fail "Expected exactly 20 Media3 1.11.1-compatible MP4 layout regression tests."
+if grep -Eq 'acceptHeic|compressedMoov_endsWithoutASeekMap' "$TEST"; then
+    fail "Test source still references post-1.11.1 APIs or behavior."
+fi
+
+printf 'PASS: MP4 prefetch and EBML state-reset patches, pinned-source applier and regression tests are present.\n'
+ "$HEVC_TEST")" -eq 10 ] \
+    || fail "Expected exactly ten HEVC alternative-transfer SEI regression tests."
+
+printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead, stale Dolby Vision and HEVC HLG SEI patches with regression tests are present.\n'
  "$ZLIB_TEST")" -eq 10 ] \
     || fail "Expected exactly 10 Matroska zlib decompressor and extractor regression tests."
 grep -Fq 'clusteredTx3gAtEndOfFile_isPrefetchedAndDoesNotReloadDuringPlayback' "$TEST" \
