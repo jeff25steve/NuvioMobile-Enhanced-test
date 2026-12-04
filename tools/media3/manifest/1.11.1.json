@@ -188,8 +188,7 @@
       "0008-matroska-tracks-after-clusters.patch",
       "0009-dts-uhd-detection-bounded-header-peek.patch",
       "0010-hdmv-pgs-truehd-streams.patch",
-      "0011-bdav-m2ts-192-byte-packet-stride.patch",
-      "0012-ffmpeg-16k-page-alignment.patch"
+      "0011-bdav-m2ts-192-byte-packet-stride.patch"
     ],
     "hdmv_pgs_truehd": {
       "source_commit": "1e456af938adf27917881328afccda68349aa6db",
@@ -227,19 +226,6 @@
       "file_type_tests": 1,
       "verification_status": "authored_not_executed",
       "porting_note": "Rebased onto the pinned Media3 1.11.1 TsDurationReader and TsBinarySearchSeeker APIs. No-sniff extraction buffers five 192-byte packet slots before determining packet cadence, so partial network reads cannot cause the first M2TS timestamp header to be parsed as a TS header."
-    },
-    "ffmpeg_downmix": {
-      "source_commit": "2da07543d93e8f2f27c72c5c980bd1613d41b6ca",
-      "source_path": "ffmpeg-decoder-downmix",
-      "required_api_contract": [
-        "setAudioOutputChannels(layoutName, channelCount)",
-        "setDownmixNormalizationEnabled(enabled)",
-        "setCenterMixLevelDb(db)",
-        "isCenterMixActive()",
-        "isAudioPathActive()"
-      ],
-      "native_buffer_limit_bytes": 67108864,
-      "source_verification_status": "authored_not_executed"
     }
   },
   "artifact_policy": {
@@ -318,5 +304,19 @@
       "target_sha256": null,
       "source_commit": "7286492527b8db7116f56abe836cba62002e3029"
     }
+  ],
+  "source_patch_files": [
+    "0001-mp4-out-of-band-text-prefetch.patch",
+    "0002-ebml-reader-unknown-element-reset.patch",
+    "0003-matroska-zlib-content-compression.patch",
+    "0004-matroska-truncated-tail-recovery.patch",
+    "0005-matroska-nested-seekhead.patch",
+    "0006-matroska-stale-dolby-vision-config.patch",
+    "0007-matroska-hevc-hlg-sei-detection.patch",
+    "0008-matroska-tracks-after-clusters.patch",
+    "0009-dts-uhd-detection-bounded-header-peek.patch",
+    "0010-hdmv-pgs-truehd-streams.patch",
+    "0011-bdav-m2ts-192-byte-packet-stride.patch",
+    "0012-ffmpeg-16k-page-alignment.patch"
   ]
 }
