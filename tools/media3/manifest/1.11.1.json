@@ -149,7 +149,7 @@
         "HdmvTrueHdReaderTest.java"
       ],
       "tests": {
-        "pgs": 2,
+        "pgs": 3,
         "truehd": 3
       },
       "verification_status": "authored_not_executed"
