@@ -45,6 +45,8 @@ internal expect object ThemeSettingsStorage {
     fun saveVoiceSearchConnectedSourcesEnabled(enabled: Boolean)
     fun loadVoiceSearchConnectedSourcesDisclosureAcknowledged(): Boolean?
     fun saveVoiceSearchConnectedSourcesDisclosureAcknowledged(acknowledged: Boolean)
+    fun loadVoiceSearchArtworkAndTitleEnabled(): Boolean?
+    fun saveVoiceSearchArtworkAndTitleEnabled(enabled: Boolean)
     fun loadNavBarDefaultIconColorEnabled(): Boolean?
     fun saveNavBarDefaultIconColorEnabled(enabled: Boolean)
     fun loadNavBarDefaultIconColor(): String?
