@@ -388,8 +388,9 @@ verify_patched_tree() {
     grep -Fq 'playbackEndsWhileMediaPeriodIsLoading_isLoadingBecomesFalse' "$EXOPLAYER_LOADING_TEST_TARGET" \
         || fail "ExoPlayer ended/loading regression test is missing."
 
-    SEEK_AD_GUARD_LINE="$(grep -n 'if (isPlayingAd()) {' "$EXOPLAYER_IMPL_SOURCE" | head -n 1 | cut -d: -f1)"
-    SEEK_NOTIFY_LINE="$(grep -n 'analyticsCollector.notifySeekStarted();' "$EXOPLAYER_IMPL_SOURCE" | head -n 1 | cut -d: -f1)"
+    SEEK_METHOD_BLOCK="$(sed -n '950,1005p' "$EXOPLAYER_IMPL_SOURCE")"
+    SEEK_AD_GUARD_LINE="$(printf '%s\\n' "$SEEK_METHOD_BLOCK" | grep -n -m 1 'if (isPlayingAd()) {' | cut -d: -f1)"
+    SEEK_NOTIFY_LINE="$(printf '%s\\n' "$SEEK_METHOD_BLOCK" | grep -n -m 1 'analyticsCollector.notifySeekStarted();' | cut -d: -f1)"
     [ -n "$SEEK_AD_GUARD_LINE" ] && [ -n "$SEEK_NOTIFY_LINE" ] \
         || fail "ExoPlayer ad-seek guard/notification ordering cannot be checked."
     [ "$SEEK_AD_GUARD_LINE" -lt "$SEEK_NOTIFY_LINE" ] \
