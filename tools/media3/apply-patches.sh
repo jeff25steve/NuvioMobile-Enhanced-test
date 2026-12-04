@@ -15,9 +15,10 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 EXPECTED_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
-STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v10-applied"
-LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v9-applied"
-OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-applied"
+STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v11-applied"
+LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v10-applied"
+OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v9-applied"
+OLDEST_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-applied"
 ACTUAL_COMMIT="$(git -C "$SOURCE_ROOT" rev-parse HEAD)"
 
 fail() {
@@ -65,6 +66,11 @@ HDMV_PGS_SOURCE_TARGET="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/
 HDMV_TRUEHD_SOURCE_TARGET="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/HdmvTrueHdReader.java"
 HDMV_PGS_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/ts/HdmvPgsReaderTest.java"
 HDMV_TRUEHD_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/ts/HdmvTrueHdReaderTest.java"
+BDAV_TEST_TARGET="$SOURCE_ROOT/libraries/extractor/src/test/java/androidx/media3/extractor/ts/BdavM2tsExtractorTest.java"
+TS_DURATION_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsDurationReader.java"
+TS_BINARY_SEARCH_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsBinarySearchSeeker.java"
+TS_UTIL_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsUtil.java"
+FILE_TYPES_SOURCE="$SOURCE_ROOT/libraries/common/src/main/java/androidx/media3/common/FileTypes.java"
 TS_EXTRACTOR_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsExtractor.java"
 TS_PAYLOAD_FACTORY_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java"
 
@@ -180,10 +186,29 @@ verify_patched_tree() {
         || fail "HDMV PGS reader tests are missing or divergent."
     cmp -s "$PATCH_DIR/HdmvTrueHdReaderTest.java" "$HDMV_TRUEHD_TEST_TARGET" \
         || fail "HDMV TrueHD reader tests are missing or divergent."
+
+    grep -Fq 'TS_BDAV_PACKET_SIZE = 192' "$TS_EXTRACTOR_SOURCE" \
+        || fail "BDAV 192-byte packet size is missing."
+    grep -Fq 'requiredBytes = packetStrideDetected ? packetSize : TS_BDAV_PACKET_SIZE * SNIFF_TS_PACKET_COUNT' "$TS_EXTRACTOR_SOURCE" \
+        || fail "No-sniff partial-read buffering does not collect packet-stride evidence."
+    grep -Fq 'int packetSize' "$TS_DURATION_SOURCE" \
+        || fail "PCR duration scanning is not packet-stride aware."
+    grep -Fq 'int packetSize' "$TS_BINARY_SEARCH_SOURCE" \
+        || fail "PCR binary seeking is not packet-stride aware."
+    grep -Fq 'findSyncBytePosition(' "$TS_UTIL_SOURCE" \
+        || fail "Packet-stride sync scanning is missing."
+    grep -Fq 'EXTENSION_M2TS' "$FILE_TYPES_SOURCE" \
+        || fail "M2TS URI type inference is missing."
+    grep -Fq 'EXTENSION_MTS' "$FILE_TYPES_SOURCE" \
+        || fail "MTS URI type inference is missing."
+    cmp -s "$PATCH_DIR/BdavM2tsExtractorTest.java" "$BDAV_TEST_TARGET" \
+        || fail "BDAV M2TS integration tests are missing or divergent."
+    grep -Fq 'read_withoutSniff_withPartialReads_detectsPacketStrideBeforeParsing' "$BDAV_TEST_TARGET" \
+        || fail "BDAV partial-read regression test is missing."
 }
 
-if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
-    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v10."
+if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDEST_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
+    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v11."
 fi
 
 if [ -f "$STATE_FILE" ]; then
@@ -207,8 +232,9 @@ HEVC_PATCH="$PATCH_DIR/0007-matroska-hevc-hlg-sei-detection.patch"
 TRACKS_AFTER_CLUSTERS_PATCH="$PATCH_DIR/0008-matroska-tracks-after-clusters.patch"
 DTS_PATCH="$PATCH_DIR/0009-dts-uhd-detection-bounded-header-peek.patch"
 HDMV_PATCH="$PATCH_DIR/0010-hdmv-pgs-truehd-streams.patch"
+BDAV_PATCH="$PATCH_DIR/0011-bdav-m2ts-192-byte-packet-stride.patch"
 
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
     git -C "$SOURCE_ROOT" apply --check "$patch_file" \
         || fail "Patch does not apply cleanly to the pinned 1.11.1 source: $(basename -- "$patch_file")"
@@ -229,10 +255,11 @@ copy_or_compare "$PATCH_DIR/HdmvPgsReader.java" "$HDMV_PGS_SOURCE_TARGET"
 copy_or_compare "$PATCH_DIR/HdmvTrueHdReader.java" "$HDMV_TRUEHD_SOURCE_TARGET"
 copy_or_compare "$PATCH_DIR/HdmvPgsReaderTest.java" "$HDMV_PGS_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/HdmvTrueHdReaderTest.java" "$HDMV_TRUEHD_TEST_TARGET"
+copy_or_compare "$PATCH_DIR/BdavM2tsExtractorTest.java" "$BDAV_TEST_TARGET"
 
 git -C "$SOURCE_ROOT" diff --check \
     || fail "Whitespace validation failed after applying the Media3 source patches."
 verify_patched_tree
 printf 'Nuvio Media3 1.11.1 source patches applied.\n' > "$STATE_FILE"
 
-printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead, Tracks-after-Clusters, stale Dolby Vision, HEVC HLG SEI, DTS-UHD and HDMV PGS/TrueHD patches installed on pinned Media3 1.11.1 source. No Gradle task was run.\n'
+printf 'PASS: MP4 prefetch, EBML reset, bounded Matroska zlib, conservative tail recovery, nested SeekHead, Tracks-after-Clusters, stale Dolby Vision, HEVC HLG SEI, DTS-UHD, HDMV PGS/TrueHD and BDAV M2TS patches installed on pinned Media3 1.11.1 source. No Gradle task was run.\n'
