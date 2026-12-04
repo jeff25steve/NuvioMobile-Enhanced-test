@@ -6,7 +6,7 @@ REPO_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 MANIFEST="$REPO_DIR/tools/media3/manifest/1.11.1.json"
 VALIDATOR="$REPO_DIR/scripts/media3/validate-aar-provenance.py"
 PREPARE="$REPO_DIR/tools/media3/prepare-native-dependencies.sh"
-FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-6.0.sh"
+FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-6.1.sh"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
 SOURCE_TEST_WORKFLOW="$REPO_DIR/.github/workflows/test-media3-source-patches.yml"
@@ -70,12 +70,12 @@ if "trap 'rm -rf \"$TEMP_DIR\"' EXIT HUP INT TERM" in provenance_test:
 backports = manifest.get("source_backports", {})
 if backports.get("target_media3_version") != "1.11.1" or backports.get("prerelease_artifacts_used") is not False:
     raise SystemExit("FAIL: source backports must remain source-only on Media3 1.11.1 stable.")
-if len(backports.get("items", [])) != 7:
-    raise SystemExit("FAIL: expected seven included source-only Media3 1.11.1 backports.")
+if len(backports.get("items", [])) != 9:
+    raise SystemExit("FAIL: expected nine included source-only Media3 1.11.1 backports.")
 
 # Every patch in the fail-closed manifest must be preflighted and applied.
-if len(manifest["source_patch_files"]) != 20:
-    raise SystemExit("FAIL: expected twenty reviewed source/build patch files.")
+if len(manifest["source_patch_files"]) != 23:
+    raise SystemExit("FAIL: expected twenty-three reviewed source/build patch files.")
 for patch_file in manifest["source_patch_files"]:
     if patch_file not in patch_applier:
         raise SystemExit(f"FAIL: patch applier omits manifest patch {patch_file}.")
@@ -87,6 +87,7 @@ expected_patch_refs = (
     '"$AV1_PATCH"', '"$BUFFER_SEGMENT_PATCH"', '"$TRUEHD_CODEC_PATCH"',
     '"$ID3_SNIFF_PATCH"', '"$AAC_GAPLESS_PATCH"', '"$EMPTY_TRUN_PATCH"',
     '"$ADTS_MIDFRAME_PATCH"', '"$MATROSKA_LEGACY_PATCH"',
+    '"$BUILD_TOOLCHAIN_PATCH"', '"$ENDED_LOADING_PATCH"', '"$AD_SEEK_ACK_PATCH"',
 )
 patch_loop_start = patch_applier.find("for patch_file in ")
 patch_loop_end = patch_applier.find("; do", patch_loop_start)
@@ -130,8 +131,9 @@ if 'trap cleanup EXIT' not in patch_applier or "trap 'exit 1' HUP INT TERM" not 
     raise SystemExit("FAIL: patch preflight index cleanup must run on exit and signals.")
 
 for marker in (
-    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v22-applied"',
-    'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v21-applied"',
+    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v23-applied"',
+    'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v22-applied"',
+    'OLDER_V21_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v21-applied"',
     'OLDER_V19_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v19-applied"',
     'OLDER_V18_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v18-applied"',
     'OLDER_V17_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v17-applied"',
@@ -142,6 +144,9 @@ for marker in (
     'EMPTY_TRUN_PATCH="$PATCH_DIR/0018-fmp4-empty-trun-guard.patch"',
     'ADTS_MIDFRAME_PATCH="$PATCH_DIR/0019-adts-midframe-synchronization.patch"',
     'MATROSKA_LEGACY_PATCH="$PATCH_DIR/0020-matroska-legacy-muxingapp-id.patch"',
+    'BUILD_TOOLCHAIN_PATCH="$PATCH_DIR/0021-media3-build-toolchain-sync.patch"',
+    'ENDED_LOADING_PATCH="$PATCH_DIR/0022-exoplayer-ended-loading-and-ad-seek-fixes.patch"',
+    'AD_SEEK_ACK_PATCH="$PATCH_DIR/0023-exoplayer-ad-seek-ack-fix.patch"',
     'currentChapters.isEmpty()',
     'read_withStray0x80InInfo_skipsElement',
     'replaceMuxingAppWithLegacyElementId',
@@ -166,6 +171,13 @@ for marker in (
     'createExtractors_corruptId3PrefixInShortInput_rejectsAllExtractors',
     'copy_or_compare "$PATCH_DIR/BufferSegmentSizeTest.java" "$BUFFER_SEGMENT_TEST_TARGET"',
     'copy_or_compare "$PATCH_DIR/TrueHdCodecMimeTypeTest.java" "$TRUEHD_CODEC_TEST_TARGET"',
+    'av_mallocz(paddedExtraDataSize)',
+    'if (env->ExceptionCheck())',
+    'char buffer[ERROR_STRING_BUFFER_LENGTH]',
+    'if (!copyChannelLayout(&inputLayout, &cachedInputLayout))',
+    'if (!copyChannelLayout(&outputLayout, &cachedOutputLayout))',
+    'playbackInfo.playbackState != Player.STATE_IDLE',
+    'playbackEndsWhileMediaPeriodIsLoading_isLoadingBecomesFalse',
 ):
     if marker not in patch_applier:
         raise SystemExit(f"FAIL: Media3 patch applier is missing common-layer backport safeguard: {marker}")
