@@ -165,7 +165,7 @@ The build remains pinned to the custom Media3 1.11.1 source commit. Two common-l
 - `0014-art-large-object-buffer-segment.patch` changes `C.DEFAULT_BUFFER_SEGMENT_SIZE` from 65,536 to 65,520 bytes. The 16-byte allowance accounts for ART's byte-array header/alignment so the full allocation fits a 64 KiB span, which is an exact multiple of 4 KiB and 16 KiB pages. The accompanying `BufferSegmentSizeTest.java` checks both page-size divisibility conditions.
 - `0015-truehd-mlpa-codec-string.patch` maps codec strings beginning with `mlpa` to `MimeTypes.AUDIO_TRUEHD`. This is important for MP4/HLS chunkless track preparation, where the TrueHD MIME type must be identified before samples are parsed. The accompanying `TrueHdCodecMimeTypeTest.java` covers the mapping.
 
-The expanded patch applier is versioned as v16 and now verifies both common-layer changes and their fixtures. The 17-patch inventory is recorded in the manifest. The two new patches/tests are authored but have not yet passed a real `git apply --check`, common-module compile or host-test run.
+The expanded patch applier is versioned as v16 and now verifies both common-layer changes and their fixtures. The 18-patch inventory is recorded in the manifest. The two new patches/tests are authored but have not yet passed a real `git apply --check`, common-module compile or host-test run.
 
 - `0016-id3-sniff-peek-buffer-hardening.patch` ports AndroidX commit `545659dc42c8f58e0885a3bb96010b4315ebce38` for issue [#3502](https://github.com/androidx/media/issues/3502). The exact eight affected source/test files in the custom 1.11.1 commit were verified byte-for-byte identical to the official 1.11.1 tag before the upstream diff was captured. The change makes `DefaultExtractorInput` grow peek storage in bounded increments, validates ID3 version/synchsafe size fields in `Id3Peeker`, skips allocating frame data for `NO_FRAMES_PREDICATE`, and routes ADTS/AC3/AC4 header skipping through that validated helper. The upstream tests for `DefaultExtractorInput`, `DefaultExtractorsFactory` and `Id3Peeker` are carried in the patch. A documented AndroidX reproduction starts from a 176-byte corrupt ID3-like file and requests around 222 MB of peek-buffer memory. Patch is authored but not yet applied or executed.
 
@@ -174,12 +174,16 @@ The expanded patch applier is versioned as v16 and now verifies both common-laye
 The AV1 preparation script also fixes an interrupted-build recovery gap. Media3's pinned upstream `build_dav1d.sh` deletes `jni/nativelib` before rebuilding. Previously, a failed build could leave a partial directory without the wrapper's completion marker, causing every retry to fail as an unowned output. The wrapper now writes an external in-progress marker containing the exact dav1d commit before invoking the upstream script, allows that marker to authorize cleanup of only the matching partial output, rejects symlinked output/marker paths, verifies all four `libdav1d.a` archives, then writes the final marker and removes the in-progress marker. Static contract assertions cover this ordering; the test has not yet been executed.
 
 
+## Empty fragmented-MP4 track-run fix
+
+Patch `0018-fmp4-empty-trun-guard.patch` ports AndroidX commit `38c92ff6e746669712ef06bbfdb7c5421f2004d0` for issue [#3471](https://github.com/androidx/media/issues/3471). The report reproduces on published Media3 1.11.1 artifacts. A `trun` with zero samples is legal ISO BMFF; the 1.11.1 parser counted only non-empty runs when allocating run tables but parsed every run in the second pass, causing an `ArrayIndexOutOfBoundsException`. The fix shares one sample-count helper between both passes and skips zero-sample runs during parsing. Upstream tests cover empty fragments ahead of later valid samples and an empty run before a non-empty run in the same fragment, validating unchanged output/data offsets. The two touched files at the exact custom source pin were verified byte-for-byte identical to official 1.11.1. The source patch is authored but has not been applied or run.
+
 ## Reproducible build pipeline status
 
 The authored `tools/media3/build-aar-family.sh`:
 - verifies the exact Media3 source commit and isolated Gradle/AGP/Kotlin/SDK/NDK/CMake/Meson/Ninja/NASM/Python versions;
 - inventories the seven current AARs and preserves their baseline ABI sets;
-- applies the 17 reviewed source/build patches and pins dav1d, cpu_features and mpeghdec by commit;
+- applies the 18 reviewed source/build patches and pins dav1d, cpu_features and mpeghdec by commit;
 - builds the FFmpeg native libraries from the explicit 6.0.2 candidate pin and runs the focused Media3 host-test tasks plus the downmix-math host test;
 - builds all seven AARs from one source checkout and verifies custom APIs, decoder ABIs, license assets and 16 KiB ELF alignment;
 - writes checksums and a build-result manifest into a temporary staging directory, then promotes that directory atomically only after every check passes. It never writes to `composeApp/libs`.
@@ -189,7 +193,7 @@ This pipeline and the provenance negative-fixture tests are authored but have no
 ## Remaining reproducibility work
 
 Source locations and native pins are identified for all seven modules. Remaining work:
-1. Execute the provenance/negative-fixture tests and validate the 17-patch inventory.
+1. Execute the provenance/negative-fixture tests and validate the 18-patch inventory.
 2. Apply the patches to a clean checkout of the exact custom Media3 source commit; run `git apply --check` and `git diff --check`.
 3. Run focused common/extractor/decoder host tests, the downmix math test, and the full native/Gradle AAR build in an authorized environment.
 4. Inspect the seven built AARs, verify license assets, ABI preservation, custom API signatures and 16 KiB ELF alignment, then review the generated build-result manifest.
