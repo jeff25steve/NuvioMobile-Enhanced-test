@@ -476,7 +476,7 @@ internal fun VoiceSearchWaveform(
                 val envelope = particleEnvelopes[sourceParticle]
                 val row = particleRows[sourceParticle]
                 val ripple = sin(phaseValue * 2f + particle * 2.31f)
-                val particleDepth = ribbonDepthSamples[strand][sample]
+                val particleDepth = voiceSearchRibbonDepth(xRatio, strand, phaseValue)
                 val perspective = voiceSearchRibbonPerspective(particleDepth)
                 val y = centers[strand][sample] * size.height +
                     row * (0.008f + strength * 0.022f) * size.height * envelope +
