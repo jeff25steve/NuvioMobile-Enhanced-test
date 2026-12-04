@@ -31,7 +31,7 @@ import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
-class LibraryDownloadedContentTest {
+class LibraryDownloadedContentHostTest {
     @get:Rule
     val compose = createComposeRule()
 
