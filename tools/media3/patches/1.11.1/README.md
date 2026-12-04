@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 18 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 19 patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, the separately authorized native dependency build is:
 
@@ -228,6 +228,18 @@ Upstream source: AndroidX Media3 commit `38c92ff6e746669712ef06bbfdb7c5421f2004d
 The ISO BMFF format permits a `trun` box with `sample_count=0`. In 1.11.1, `parseTruns()` counted only non-empty runs when allocating `TrackFragment` run tables, but the second pass parsed every `trun`. An empty first run therefore attempted to write index 0 into a zero-length run table, throwing `ArrayIndexOutOfBoundsException` and aborting playback before later non-empty fragments.
 
 The fix centralizes `sample_count` reading and applies the same non-empty predicate in both sizing and parsing passes. The upstream tests cover an empty fragment before later valid fragments and an empty run before a non-empty run in the same fragment, including preservation of data offsets. Both affected source/test files in the exact custom Media3 1.11.1 pin were verified byte-for-byte identical to the official AndroidX 1.11.1 tag before porting.
+
+
+
+## 0019 — Synchronize live ADTS streams after mid-frame reconnects
+
+Upstream source: AndroidX Media3 commit `dc2632fbb764af22609efad2cf7c3a7f4816e17e`, fixing [issue #3464](https://github.com/androidx/media/issues/3464), reproduced on Media3 1.11.1 with progressive HE-AAC ADTS live streams.
+
+A live connection can start part-way through an ADTS frame. Payload bytes in that partial frame may contain a false sync word whose declared frame length points beyond the current 2 KiB read packet. With no earlier frame to compare, 1.11.1's `AdtsReader` can accept that header as the stream format, latch the wrong sample rate/channel configuration, and never correct it on reconnect. Playback can then remain buffering, throw a malformed-stream error or fail decoder initialization.
+
+The upstream fix adds consistent-frame synchronization using the ADTS fixed-header fields (syncword, ID, layer, profile, sample-rate index and channel configuration). Both sniffing and the first read after initialization/seek find a chain of consistent frames; leading junk/partial-frame bytes are skipped. Inputs beginning with ID3 remain with `AdtsReader` so ID3 metadata is still emitted.
+
+This patch is generated against the source state immediately after patch `0016`, not the original 1.11.1 file. It deliberately retains `Id3Peeker.peekId3Data(NO_FRAMES_PREDICATE, 0)` and the bounded ID3 validation introduced by #3502 while adding the synchronization logic. `AdtsExtractorNonParameterizedTest.java` covers a false header before real frames, same-format false headers after reconnect/seek, inconsistent frame headers and leading ID3 preservation. The test uses the existing `sample.adts` asset; no new binary media files were added.
 
 
 
