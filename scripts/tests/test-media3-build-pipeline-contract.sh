@@ -97,6 +97,21 @@ for patch_ref in expected_patch_refs:
     if patch_ref not in patch_loop:
         raise SystemExit(f"FAIL: manifest patch is declared but not applied: {patch_ref}")
 
+# Validate all patches against a temporary index in order before touching the
+# source checkout. This protects the clean pinned checkout from a late patch
+# failure and preserves dependencies between patches in the series.
+preflight_index_init = patch_applier.find('GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD')
+preflight_apply = patch_applier.find('GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file"')
+working_tree_apply = patch_applier.find('git -C "$SOURCE_ROOT" apply "$patch_file"')
+if min(preflight_index_init, preflight_apply, working_tree_apply) < 0:
+    raise SystemExit("FAIL: ordered alternate-index patch preflight is missing.")
+if not (preflight_index_init < preflight_apply < working_tree_apply):
+    raise SystemExit("FAIL: all ordered patches must preflight before source checkout mutation.")
+if 'rm -f "$PREFLIGHT_INDEX"' not in patch_applier:
+    raise SystemExit("FAIL: temporary index must be removed before read-tree initialisation.")
+if 'trap cleanup EXIT' not in patch_applier or "trap 'exit 1' HUP INT TERM" not in patch_applier:
+    raise SystemExit("FAIL: patch preflight index cleanup must run on exit and signals.")
+
 for marker in (
     'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v21-applied"',
     'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v20-applied"',
