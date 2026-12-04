@@ -1,0 +1,186 @@
+{
+  "schema_version": 1,
+  "media3_version": "1.11.1",
+  "source": {
+    "repository": "https://github.com/moneytoo/media.git",
+    "ref_type": "branch",
+    "ref_name": "1.11.1",
+    "commit": "7286492527b8db7116f56abe836cba62002e3029",
+    "official_tag_commit": "8c6678b657ede1e7883fc164ef73ed483c7796c3",
+    "branch_tag_name_collision": true,
+    "checkout_command": "git checkout --detach 7286492527b8db7116f56abe836cba62002e3029",
+    "rationale": "The custom branch is nine commits ahead of the official tag and retains the Just Player DV7/UI APIs required by the current AAR lineage. Never resolve the ambiguous ref name without the commit SHA."
+  },
+  "toolchain": {
+    "java": "17",
+    "gradle": "9.1.0",
+    "android_gradle_plugin": "9.0.1",
+    "kotlin": "2.2.0",
+    "compile_sdk": "36",
+    "media3_min_sdk": "23",
+    "app_min_sdk": "24",
+    "android_ndk": "29.0.14206865",
+    "cmake": "3.31.6",
+    "meson": "1.6.1",
+    "ninja": "1.11.1",
+    "nasm": "2.16.03",
+    "python": "3.12.8",
+    "note": "Gradle/AGP/Kotlin are the isolated Media3 source-build toolchain. Do not change the Nuvio app wrapper or unrelated project dependencies."
+  },
+  "native_dependencies": {
+    "dav1d": {
+      "repository": "https://github.com/videolan/dav1d.git",
+      "ref": "master",
+      "commit": "a34e0685b9111b9eb1d7835ea7bea5b425dced73",
+      "resolved_as_of": "2026-09-11T20:25:36Z"
+    },
+    "cpu_features": {
+      "repository": "https://github.com/google/cpu_features.git",
+      "ref": "v0.11.0",
+      "commit": "81d13c49649f0714dd41fb56bb246398b6584085"
+    },
+    "mpeghdec": {
+      "repository": "https://github.com/Fraunhofer-IIS/mpeghdec.git",
+      "ref": "r3.0.2",
+      "commit": "335a2587fed4d769f8a21ae8816afd0aaa226b4f"
+    },
+    "ffmpeg": {
+      "repository": "https://github.com/FFmpeg/FFmpeg.git",
+      "ref": "release/6.0",
+      "commit": "110e2cd229d5acfdd950f5d09381afc41c263523",
+      "version": "6.0",
+      "status": "explicit_candidate_pin",
+      "note": "The original Nuvio FFmpeg AAR source commit was not recorded. This is a deliberate reproducible candidate pin, not recovered binary provenance."
+    }
+  },
+  "ffmpeg": {
+    "source_repository": "https://github.com/NuvioMedia/NuvioTV.git",
+    "source_commit": "2da07543d93e8f2f27c72c5c980bd1613d41b6ca",
+    "source_path": "ffmpeg-decoder-downmix",
+    "required_apis": [
+      "setAudioOutputChannels(layoutName, channelCount)",
+      "setDownmixNormalizationEnabled(enabled)",
+      "setCenterMixLevelDb(db)",
+      "isCenterMixActive()"
+    ],
+    "enabled_decoders": [
+      "vorbis",
+      "opus",
+      "flac",
+      "alac",
+      "pcm_mulaw",
+      "pcm_alaw",
+      "mp3",
+      "amrnb",
+      "amrwb",
+      "aac",
+      "ac3",
+      "eac3",
+      "dca",
+      "mlp",
+      "truehd"
+    ],
+    "required_static_libraries": [
+      "avcodec",
+      "avutil",
+      "swresample"
+    ],
+    "license_notice": "Preserve AndroidX Media3 Apache-2.0 and Kodi GPL-2.0-or-later downmix attribution."
+  },
+  "nuvio_common_extractor": {
+    "source_repository": "https://github.com/halibiram/media.git",
+    "source_branch": "nuvio-mobile-exo-engine",
+    "source_commit": "87a95a878a2105c66f536f4ee5b78a594d0d3e5b",
+    "patches": [
+      "359711b60ff628b0d6c1076c070ee2087ecb2329",
+      "4a9018387011",
+      "dd06860ad12d",
+      "183a7716fab1",
+      "17048fca9713",
+      "7511d1768269",
+      "361b06852b0a",
+      "ae4b8a838ee6",
+      "6b0e73a18320",
+      "1e456af938ad",
+      "7fa921a80a37",
+      "bdc085e0bc8a",
+      "87a95a878a21"
+    ],
+    "excluded_optional_commits": [
+      "53088a249d02",
+      "4624a20283aa",
+      "7bd5d185eb3e"
+    ],
+    "excluded_reason": "These add optional NuvioEngine zero-copy/native allocator behavior behind NuvioEngineConfig. No app call sites were found; the app retains stock byte-array/heap behavior."
+  },
+  "artifact_policy": {
+    "output_directory": "composeApp/libs",
+    "preserve_all_baseline_abis": true,
+    "baseline_abi_inventory_required": true,
+    "minimum_abis": [
+      "arm64-v8a",
+      "armeabi-v7a"
+    ],
+    "same_source_commit_for_all": true,
+    "replace_all_seven_atomically": true,
+    "no_stock_ffmpeg_substitution": true
+  },
+  "artifacts": [
+    {
+      "file": "lib-common-release.aar",
+      "module": ":lib-common",
+      "build_task": ":lib-common:bundleReleaseAar",
+      "baseline_git_blob_sha1": "698c8940b9487ead519d0b4391b457514b1f4e14",
+      "reference_1_11_1_git_blob_sha1": null,
+      "target_sha256": null
+    },
+    {
+      "file": "lib-extractor-release.aar",
+      "module": ":lib-extractor",
+      "build_task": ":lib-extractor:bundleReleaseAar",
+      "baseline_git_blob_sha1": "77f6cc09f13b291caf52b23ed3eb52dd111e93c8",
+      "reference_1_11_1_git_blob_sha1": null,
+      "target_sha256": null
+    },
+    {
+      "file": "lib-exoplayer-release.aar",
+      "module": ":lib-exoplayer",
+      "build_task": ":lib-exoplayer:bundleReleaseAar",
+      "baseline_git_blob_sha1": "f55ad58cae1242d51036cf980a2332c50f620b50",
+      "reference_1_11_1_git_blob_sha1": "47f1f4c754b666c1facec5da458381e9fb14bb6a",
+      "target_sha256": null
+    },
+    {
+      "file": "lib-ui-release.aar",
+      "module": ":lib-ui",
+      "build_task": ":lib-ui:bundleReleaseAar",
+      "baseline_git_blob_sha1": "073f9b6be8e8cc2f95a6934dfff5c232f61451af",
+      "reference_1_11_1_git_blob_sha1": "57e77a783fffaf3e1b4ee91bc5f4513b92e51be5",
+      "target_sha256": null
+    },
+    {
+      "file": "lib-decoder-av1-release.aar",
+      "module": ":lib-decoder-av1",
+      "build_task": ":lib-decoder-av1:bundleReleaseAar",
+      "baseline_git_blob_sha1": "4caa18a79339cf5b0e7560b2c8068cffda478f01",
+      "reference_1_11_1_git_blob_sha1": "2663366d91bb30f949de210dd155cd6afe3de033",
+      "target_sha256": null
+    },
+    {
+      "file": "lib-decoder-ffmpeg-release.aar",
+      "module": ":lib-decoder-ffmpeg",
+      "build_task": ":lib-decoder-ffmpeg:bundleReleaseAar",
+      "baseline_git_blob_sha1": "75ec0a868a99b87d3ee3e1ccd4d191c3a49560e4",
+      "reference_1_11_1_git_blob_sha1": "1dc7a67e84e38876fa358b2786b1a7641886bc1f",
+      "target_sha256": null
+    },
+    {
+      "file": "lib-decoder-mpegh-release.aar",
+      "module": ":lib-decoder-mpegh",
+      "build_task": ":lib-decoder-mpegh:bundleReleaseAar",
+      "baseline_git_blob_sha1": "e2b019207b80c838a4dbb73976d8120ff101d18f",
+      "reference_1_11_1_git_blob_sha1": "f35fd098b324bb27af3a47de26f2111968770d52",
+      "target_sha256": null
+    }
+  ]
+}
