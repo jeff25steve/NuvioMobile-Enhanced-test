@@ -370,7 +370,9 @@ mv "$STAGING_ROOT" "$OUTPUT_ROOT"
 STAGING_ROOT=""
 ARTIFACT_REPORT="$OUTPUT_ROOT/manifest.tsv"
 
-printf 'PASS: seven Media3 1.11.1 custom AARs staged with API, ABI and 16 KiB ELF checks.\n'
-printf 'Staging directory: %s\n' "$OUTPUT_ROOT"
-printf 'Artifact report: %s\n' "$ARTIFACT_REPORT"
-printf 'App binaries were not modified.\n'
+mv "$STAGING_ROOT" "$OUTPUT_ROOT"
+STAGING_ROOT=""
+printf 'PASS: seven Media3 1.11.1 custom AARs staged with API, baseline-ABI and 16 KiB ELF checks.\\n'
+printf 'Staging directory: %s\\n' "$OUTPUT_ROOT"
+printf 'Artifact report: %s/manifest.tsv\\n' "$OUTPUT_ROOT"
+printf 'App binaries were not modified.\\n'
