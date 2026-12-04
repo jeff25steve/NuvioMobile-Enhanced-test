@@ -2,6 +2,7 @@ package com.nuvio.app.features.library
 
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class LibraryCalendarCacheStateTest {
