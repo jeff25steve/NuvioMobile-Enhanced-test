@@ -16,6 +16,7 @@
 - Keep the existing device-local microphone amplitude path; do not introduce FFT/spectrum claims, audio recording, upload, or new microphone permissions.
 - Keep the existing reduced-motion and off-window pause behavior.
 - Keep the 30 Hz compact / 60 Hz expanded rendering cadence and current frame-clock sampling model.
+- Use the approved 50 ms attack / 185 ms release follower across Android, iOS Core Graphics and Metal.
 - Reuse the current Compose Canvas paths, sample buffers, brushes and Metal full-screen-triangle renderer; no new dependencies.
 - Do not run builds, tests, benchmarks, simulator/device runs, or CI until the user authorizes them.
 
@@ -40,14 +41,14 @@
 - Produce `voiceSearchRibbonLayerOffset(strand: Int): Float`, symmetric around the beam centre.
 - Produce `voiceSearchParticleRadiusDp(particleIndex: Int): Float`, returning a deterministic, legible sub-1.1 dp particle size.
 
-- [ ] **Step 1: Write failing behavior tests**
+- [x] **Step 1: Write failing behavior tests**
   - `ribbonLayerOffsetsAreBalancedAcrossFourStrands`: assert the literal offsets `[-0.048f, -0.016f, 0.016f, 0.048f]`.
   - `particleRadiusIsVisibleWithoutBecomingAConfettiField`: assert the four repeating radii `[0.58f, 0.74f, 0.90f, 1.06f]`.
-  - `travellingPacketsRiseAboveTheContinuousFilament`: assert a packet centre has greater envelope strength than the gap between adjacent packets.
+  - `travellingPacketsRiseAboveTheContinuousFilament`: assert an interior packet centre has greater envelope strength than the gap between adjacent packets.
 
-- [ ] **Step 2: Run the targeted common test to verify RED** (requires user authorization).
-- [ ] **Step 3: Implement only the shared constants/helpers and packet-envelope refinement.**
-- [ ] **Step 4: Run the targeted common test to verify GREEN** (requires user authorization).
+- [ ] **Step 2: Run the targeted common test to verify RED** (not run; local checkout was unavailable).
+- [x] **Step 3: Implement only the shared constants/helpers and packet-envelope refinement.**
+- [ ] **Step 4: Run the targeted common test to verify GREEN** (not run; requires a test-running environment).
 
 ### Task 2: Refine the Compose waveform surface
 
@@ -63,10 +64,10 @@
 - Use a restrained four-colour ribbon palette (accent/cyan/blue-violet/soft magenta); reserve occasional warm glints for particles only.
 - Sample the audio level from the existing StateFlow on the existing frame clock.
 
-- [ ] **Step 1: Add a regression assertion that four strand geometry remains finite and spatially separated at both quiet and strong input levels.**
-- [ ] **Step 2: Run the targeted common test to verify RED** (requires user authorization).
-- [ ] **Step 3: Replace the six-strand arrays/loops with the shared four-strand count. Make packet glow local and smaller, reduce the fixed white-hot centre bloom, draw the anchor filament, and scale the deterministic particle radii by Canvas density using the shared helper.**
-- [ ] **Step 4: Run the targeted common test to verify GREEN** (requires user authorization).
+- [x] **Step 1: Add a regression assertion that four-strand geometry remains finite and spatially separated at both quiet and strong input levels.**
+- [ ] **Step 2: Run the targeted common test to verify RED** (not run; local checkout was unavailable).
+- [x] **Step 3: Replace the six-strand arrays/loops with the shared four-strand count. Make packet glow local and smaller, remove the fixed white-hot centre bloom, draw the anchor filament, cache glint strokes, and scale deterministic particle radii by Canvas density using the shared helper.**
+- [ ] **Step 4: Run the targeted common test to verify GREEN** (not run; requires a test-running environment).
 
 ### Task 3: Match the native iOS renderers
 
@@ -76,14 +77,14 @@
 - Modify only if the renderer interface proves necessary: `iosApp/iosApp/NuvioVoiceSearchMetalRenderer.swift`
 
 **Interfaces:**
-- Metal: four ribbon fields, three local travelling packet envelopes, a persistent narrow filament, reduced fixed centre ignition and a more visible but sparse deterministic particle veil.
-- Core Graphics fallback: the same four-strand offsets, packet envelope, cool palette and particle scale as the Metal/Compose renderers.
-- Keep the current microphone-level uniform, frame pacing, attack/release smoothing, Reduce Motion, window lifecycle, and status/cancel controls intact.
+- Metal: four ribbon fields, three local travelling packet envelopes, a persistent narrow filament, reduced fixed centre ignition and a deterministic 137-point / seven-row particle veil with compact-density scaling.
+- Core Graphics fallback: the same four-strand offsets, packet envelope, cool palette, broader particle veil and point-based particle sizing as the Metal/Compose renderers.
+- Use the approved 50 ms / 185 ms audio follower. Keep the existing microphone-level input, frame pacing, Reduce Motion, window lifecycle, and status/cancel controls intact.
 
-- [ ] **Step 1: Add/extend a focused iOS geometry test for the four balanced strand offsets and packet-envelope boundaries in the existing `iosAppTests` target.**
-- [ ] **Step 2: Run the focused iOS test to verify RED** (requires user authorization).
-- [ ] **Step 3: Update the Metal shader and Core Graphics fallback together; do not add a package or alter audio capture.**
-- [ ] **Step 4: Run the focused iOS test to verify GREEN** (requires user authorization).
+- [ ] **Step 1: Add/extend a focused iOS geometry test for the four balanced strand offsets and packet-envelope boundaries.** (No dedicated iOS test target was identified in the accessible repository search; shared geometry is covered by common tests.)
+- [ ] **Step 2: Run the focused iOS test to verify RED** (no iOS test runner was available).
+- [x] **Step 3: Update the Metal shader and Core Graphics fallback together; do not add a package or alter audio capture.**
+- [ ] **Step 4: Run the focused iOS test to verify GREEN** (not run; requires an iOS test-running environment).
 
 ### Task 4: Source review and documentation alignment
 
@@ -106,3 +107,18 @@
 - `neelakandanz/ai-wave-animation-package`: Gemini-style layered ribbons and a separate Perplexity live-meter design; useful for ribbon layering and shape hierarchy.
 - `jakubantalik/libraries.dev/VoiceGlowKit`: Metal-rendered soft voice glow; useful for packet-local bloom.
 - `charlesponti/waveform`: real-time audio ring handoff and explicit RMS timing; useful as a reference, but Nuvio retains its current recognizer RMS input rather than introducing a new audio engine.
+
+
+## Source implementation status — 4 December 2026
+
+**Implemented on `main-build-testing` (source changes only):**
+
+- Shared Kotlin geometry now defines exactly four balanced lanes, a packet Gaussian with sigma `0.15` and a continuous baseline of `0.12`, plus deterministic particle radii of `0.58 / 0.74 / 0.90 / 1.06 dp`.
+- Android Compose now draws four cool-colour ribbon sheets, a fine continuous blue filament, smaller packet-local blooms, sparse gold particle glints, and display-density-scaled particles. The large fixed centre hotspot is removed; glint stroke variants are cached rather than constructed for every visible segment.
+- iOS Core Graphics and Metal use the same four-lane geometry, three packet positions, packet envelope, blue filament and 50/185 ms audio follower. The fixed centre ignition is removed.
+- Metal uses a deterministic 137-slot particle field with seven depth rows, separate broad particle-veil and local ribbon envelopes, actual drawable display scale for particle radii, and the same 36–137 compact/expanded density policy. The compact subset inverse mapping was checked for every integer particle count from 36 through 137.
+- The microphone path, recogniser RMS fallback, floating-pill layout, navigation interactions, Reduce Motion handling, and iOS off-window lifecycle were left in place. No dependency was added.
+
+**Verification status:** the common geometry tests were updated test-first, including a corrected packet test that samples an interior packet instead of the edge-tapered wrap point. The tests have not been executed. A local checkout could not be obtained because this environment could not resolve `github.com`; no build, test command, simulator/device run, benchmark or CI workflow was started. Static source checks and the compact particle-index mapping check were performed, but they are not substitutes for compilation or runtime tests.
+
+**External rendering finding:** [Stream's voice visualization guidance](https://getstream.io/chat/docs/sdk/ios/ai-components/voice-visualizations/) describes a live 0–1 audio-level input with a smoothed wave and more immediate glow; it also documents reduced-motion and off-screen rendering behavior. This supports retaining Nuvio's existing frame-sampled, local RMS pipeline rather than adding a second audio engine. The user-provided [iOS Siri animation source](https://github.com/neeldedkawala/ios-siri-animation) informed phase-staggered harmonics and spindle taper only; its Three.js rendering stack and time-only input were not ported.
