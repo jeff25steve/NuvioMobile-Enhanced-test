@@ -181,6 +181,14 @@ expect_rejected(
     lambda value: value["native_dependencies"]["mpeghdec"].update(license_asset=None),
 )
 expect_rejected(
+    "missing-dav1d-license",
+    lambda value: value["native_dependencies"]["dav1d"].update(license_asset=None),
+)
+expect_rejected(
+    "missing-cpu-features-license",
+    lambda value: value["native_dependencies"]["cpu_features"].update(license_asset=None),
+)
+expect_rejected(
     "missing-artifact",
     lambda value: value["artifacts"].pop(),
 )
