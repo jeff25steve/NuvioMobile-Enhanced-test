@@ -134,6 +134,22 @@ fragment half4 nuvioVoiceSearchFragment(
     float particleStrand = fmod(sourceParticleIndex, 4.0);
     float particleRow = fmod(sourceParticleIndex, 7.0) - 3.0;
 
+    float particlePacketPeak = 0.0;
+    for (int packet = 0; packet < 3; ++packet) {
+        float packetPosition = fract(packetPhase + float(packet) / 3.0);
+        float packetDistance = (particleX - packetPosition) / 0.15;
+        particlePacketPeak = max(
+            particlePacketPeak,
+            exp(-packetDistance * packetDistance)
+        );
+    }
+    float particleEdgeTaper = max(0.0, sin(kNuvioPi * particleX));
+    float particleRibbonEnvelope =
+        (0.12 + particlePacketPeak * 0.88) * particleEdgeTaper;
+    // The points follow the ribbons, but their vertical spread uses the broader veil envelope.
+    float particleBeamEnvelope = exp(-pow((particleX - 0.5) / 0.37, 2.0)) *
+        particleEdgeTaper;
+
     float particleCarrier = sin(
         particleX * M_PI_F * (2.65 + particleStrand * 0.16) +
             phase + particleStrand * 1.12
@@ -145,12 +161,13 @@ fragment half4 nuvioVoiceSearchFragment(
         particleX * M_PI_F * 2.4 + phase + particleStrand * 0.72
     );
     float particleCenter = 0.5 +
-        (particleCarrier + particleDetail) * verticalAmplitude * ribbonEnvelope * particleFold +
-        (particleStrand - 1.5) * 0.032 * activity * ribbonEnvelope;
+        (particleCarrier + particleDetail) * verticalAmplitude *
+            particleRibbonEnvelope * particleFold +
+        (particleStrand - 1.5) * 0.032 * activity * particleRibbonEnvelope;
     float particleRipple = sin(phase * 2.0 + particleIndex * 2.31);
     float particleY = particleCenter +
-        particleRow * (0.008 + activity * 0.022) * ribbonEnvelope +
-        particleRipple * (0.003 + activity * 0.009) * ribbonEnvelope;
+        particleRow * (0.008 + activity * 0.022) * particleBeamEnvelope +
+        particleRipple * (0.003 + activity * 0.009) * particleBeamEnvelope;
 
     float particleRadiusDp = 0.58 + fmod(particleIndex, 4.0) * 0.16;
     float particleRadiusPx = particleRadiusDp * max(1.0, uniforms.displayScale);
@@ -165,7 +182,7 @@ fragment half4 nuvioVoiceSearchFragment(
         particleDistancePx
     );
     float particleShimmer = 0.46 + 0.54 * max(0.0, particleRipple);
-    float particle = particleIsActive * particleMask * ribbonEnvelope * particleShimmer *
+    float particle = particleIsActive * particleMask * particleBeamEnvelope * particleShimmer *
         (0.045 + activity * 0.42);
     int particleColorIndex = int(fmod(particleIndex, 4.0));
     float3 particleColor = nuvioVoiceSearchLayerColor(particleColorIndex, uniforms.tint.rgb);
