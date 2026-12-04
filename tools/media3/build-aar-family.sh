@@ -72,7 +72,7 @@ grep -Eq '^distributionUrl=.*gradle-9\.6\.1-all\.zip$' "$SOURCE_ROOT/gradle/wrap
 grep -Eq '^androidGradlePlugin = "9\.1\.1"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
     || fail "Pinned Media3 checkout must use Android Gradle Plugin 9.1.1."
 grep -Eq '^kotlinGradlePlugin = "2\.2\.0"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
-    || fail "Pinned Media3 checkout must use Kotlin Gradle Plugin 2.2.0."
+    || fail "Pinned Media3 checkout must use Kotlin Gradle Plugin 2.5.0."
 
 JAVA_VERSION="$(java -version 2>&1 | sed -n '1s/.*version "\([0-9]*\).*/\1/p')"
 version_equals "$JAVA_VERSION" "$EXPECTED_JAVA_MAJOR" "Java major version"
