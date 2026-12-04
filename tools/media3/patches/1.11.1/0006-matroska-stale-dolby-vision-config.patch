@@ -1,0 +1,42 @@
+diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
+--- a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
++++ b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
+@@ -2450,6 +2450,11 @@
+     return position;
+   }
+ 
++  /* package */ static boolean isStaleContainerDolbyVisionConfig(
++      boolean hasColorInfo, @C.ColorTransfer int colorTransfer) {
++    return hasColorInfo && colorTransfer == C.COLOR_TRANSFER_SDR;
++  }
++
+   private long scaleTimecodeToUs(long unscaledTimecode) throws ParserException {
+     if (timecodeScale == C.TIME_UNSET) {
+       throw ParserException.createForMalformedContainer(
+@@ -2682,7 +2687,7 @@
+     public float whitePointChromaticityY = Format.NO_VALUE;
+     public float maxMasteringLuminance = Format.NO_VALUE;
+     public float minMasteringLuminance = Format.NO_VALUE;
++    @Nullable public byte[] dolbyVisionConfigBytes;
+-    public byte @MonotonicNonNull [] dolbyVisionConfigBytes;
+ 
+     // Audio elements. Initially set to their default values.
+     public int channelCount = 1;
+@@ -2956,8 +2961,15 @@
+         DolbyVisionConfig dolbyVisionConfig =
+             DolbyVisionConfig.parse(new ParsableByteArray(this.dolbyVisionConfigBytes));
+         if (dolbyVisionConfig != null) {
++          if (isStaleContainerDolbyVisionConfig(hasColorInfo, colorTransfer)) {
++            Log.i(
++                TAG,
++                "Ignoring stale Matroska Dolby Vision config: track color metadata indicates SDR");
++            dolbyVisionConfigBytes = null;
++          } else {
++            codecs = dolbyVisionConfig.codecs;
++            mimeType = MimeTypes.VIDEO_DOLBY_VISION;
++          }
+-          codecs = dolbyVisionConfig.codecs;
+-          mimeType = MimeTypes.VIDEO_DOLBY_VISION;
+         }
+       }
+ 
