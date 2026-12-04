@@ -10,6 +10,8 @@ import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.library.toLibraryItem
 import com.nuvio.app.features.servers.ServerCatalog
+import com.nuvio.app.toDetailRoute
+import com.nuvio.app.withCatalogDetailsProvider
 import com.nuvio.app.navigation.CatalogRoute
 import com.nuvio.app.navigation.DetailRoute
 import com.nuvio.app.navigation.NuvioNavigator
@@ -37,10 +39,13 @@ internal object CatalogLaunchStore {
     }
 }
 
-internal fun NuvioNavigator.openPreview(meta: MetaPreview) {
-    val collection = ServerCatalog.collectionTarget(meta)
+internal fun NuvioNavigator.openPreview(meta: MetaPreview) = openPreview(meta, null)
+
+internal fun NuvioNavigator.openPreview(meta: MetaPreview, sourceTarget: CatalogTarget?) {
+    val resolvedMeta = meta.withCatalogDetailsProvider(sourceTarget)
+    val collection = ServerCatalog.collectionTarget(resolvedMeta)
     if (collection == null) {
-        navigate(DetailRoute(type = meta.type, id = meta.id, title = meta.name))
+        navigate(resolvedMeta.toDetailRoute())
         return
     }
     val subtitle = ServerCatalog.sourceLabel(collection)
@@ -67,7 +72,7 @@ internal fun CatalogDestination(
         subtitle = launch.subtitle,
         target = target,
         onBack = onBack,
-        onPosterClick = navController::openPreview,
+        onPosterClick = { meta -> navController.openPreview(meta, target) },
         onPosterLongClick = { meta: MetaPreview ->
             onPosterLongClick(
                 if (target is CatalogTarget.Library) {

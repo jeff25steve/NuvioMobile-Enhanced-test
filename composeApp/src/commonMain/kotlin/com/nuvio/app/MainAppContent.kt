@@ -1383,17 +1383,12 @@ internal fun MainAppContent(
         }
 
         val openLibraryItem: (LibraryItem) -> Unit = { item ->
-            navController.navigate(
-                DetailRoute(type = item.type, id = item.id, title = item.name),
-            )
+            navController.navigate(item.toMetaPreview().toDetailRoute())
         }
 
         val openLibraryCalendarEpisode: (LibraryItem, Int?, Int?) -> Unit = { item, season, episode ->
             navController.navigate(
-                DetailRoute(
-                    type = item.type,
-                    id = item.id,
-                    title = item.name,
+                item.toMetaPreview().toDetailRoute().copy(
                     initialSeasonNumber = season,
                     initialEpisodeNumber = episode,
                 ),

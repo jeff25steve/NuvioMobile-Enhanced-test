@@ -42,6 +42,9 @@ import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.voiceSearchProviderKey
+import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.withPreferredDetailsProvider
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.servers.ServerRepository
@@ -918,6 +921,26 @@ fun HomeScreen(
     val sectionsMap = remember(homeUiState.sections) {
         homeUiState.sections.associateBy(HomeCatalogSection::key)
     }
+    val heroDetailsProviderKeys = remember(homeUiState.sections) {
+        homeUiState.sections.flatMap { section ->
+            val providerKey = (section.target as? CatalogTarget.Addon)
+                ?.manifestUrl
+                ?.takeIf(String::isNotBlank)
+                ?.let(::voiceSearchProviderKey)
+                ?: return@flatMap emptyList()
+            section.items.map { preview -> preview.stableKey() to providerKey }
+        }.groupBy(
+            keySelector = { it.first },
+            valueTransform = { it.second },
+        ).mapNotNull { (key, providers) ->
+            providers.distinct().singleOrNull()?.let { key to it }
+        }.toMap()
+    }
+    val onHeroPosterClick = onPosterClick?.let { click ->
+        { preview: MetaPreview ->
+            click(preview.withPreferredDetailsProvider(heroDetailsProviderKeys[preview.stableKey()]))
+        }
+    }
     val enabledHomeItems = remember(homeSettingsUiState.items) {
         homeSettingsUiState.items.filter { it.enabled }
     }
@@ -1080,7 +1103,7 @@ fun HomeScreen(
                                     trailerStartUnmuted = homeSettingsUiState.heroTrailerStartUnmuted,
                                     showImdbRating = homeHeroState.showImdbRating,
                                     showMdbListRatings = homeHeroState.showMdbListRatings,
-                                    onItemClick = onPosterClick,
+                                    onItemClick = onHeroPosterClick,
                                     onActiveArtworkChange = onActiveHeroArtworkChange,
                                 )
 
