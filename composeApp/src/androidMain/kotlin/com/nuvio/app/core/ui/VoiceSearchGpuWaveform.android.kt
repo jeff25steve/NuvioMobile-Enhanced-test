@@ -3,7 +3,6 @@ package com.nuvio.app.core.ui
 import android.graphics.Color as AndroidColor
 import android.graphics.RuntimeShader
 import android.os.Build
-import androidx.annotation.RequiresApi
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.remember
@@ -19,7 +18,6 @@ import com.nuvio.app.core.ui.glass.isLiquidRefractionSupported
  * If AGSL is unavailable or fails to compile, the caller's existing Canvas renderer remains live.
  */
 @Composable
-@RequiresApi(Build.VERSION_CODES.TIRAMISU)
 internal actual fun rememberVoiceSearchGpuWaveformModifier(
     level: State<Float>,
     phase: State<Float>,
