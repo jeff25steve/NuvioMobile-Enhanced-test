@@ -90,26 +90,29 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
      extractorOutput = ExtractorOutput.PLACEHOLDER;
      tracks = new Mp4Track[0];
      chapterSampleTables = new ArrayList<>();
-@@ -377,6 +438,9 @@
- 
-   @Override
-   public void seek(long position, long timeUs) {
-+    if (position == 0 || !textPrefetchComplete) {
+@@ -390,6 +451,7 @@
+     chapterSampleTables.clear();
+     quickTimeChapters.clear();
+     if (position == 0) {
 +      clearOutOfBandTextPrefetch();
-+    }
-     containerAtoms.clear();
-     atomHeaderBytesRead = 0;
-     sampleTrackIndex = C.INDEX_UNSET;
-@@ -394,7 +458,7 @@
+       // Reading the SEF data occurs before normal MP4 parsing. Therefore we can not transition to
        // reading the atom header until that has completed.
        if (parserState != STATE_READING_SEF) {
-         enterReadingAtomHeaderState();
-+      } else if (parserState == STATE_READING_SAMPLE) {
--      } else {
+@@ -398,7 +460,12 @@
          sefReader.reset();
          slowMotionMetadataEntries.clear();
        }
-@@ -795,6 +859,7 @@
++    } else if (!textPrefetchComplete) {
++      // A seek before the upfront text read finishes drops the partial cache. Playback then reads
++      // text with the samples instead of resuming a stale prefetch.
++      clearOutOfBandTextPrefetch();
++    }
++    if (position != 0) {
+-    } else {
+       for (Mp4Track track : tracks) {
+         updateSampleIndex(track, timeUs);
+         if (track.trueHdSampleRechunker != null) {
+@@ -795,6 +862,7 @@
      this.tracks = tracks.toArray(new Mp4Track[0]);
      accumulatedSampleSizes =
          !omitTrackSampleTable ? calculateAccumulatedSampleSizes(this.tracks) : null;
@@ -117,7 +120,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
  
      extractorOutput.endTracks();
      extractorOutput.seekMap(new Mp4SeekMap(durationUs, this.tracks, firstVideoTrackIndex));
-@@ -921,6 +986,9 @@
+@@ -921,6 +989,9 @@
     */
    private int readSample(ExtractorInput input, PositionHolder positionHolder) throws IOException {
      long inputPosition = input.getPosition();
@@ -127,7 +130,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
      if (sampleTrackIndex == C.INDEX_UNSET) {
        sampleTrackIndex = getTrackIndexOfNextReadSample(inputPosition);
        if (sampleTrackIndex == C.INDEX_UNSET) {
-@@ -930,6 +998,10 @@
+@@ -930,6 +1001,10 @@
      Mp4Track track = tracks[sampleTrackIndex];
      TrackOutput trackOutput = track.trackOutput;
      int sampleIndex = track.sampleIndex;
@@ -138,7 +141,16 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
      long position = track.sampleTable.offsets[sampleIndex] + sampleOffsetForAuxiliaryTracks;
      int sampleSize = track.sampleTable.sizes[sampleIndex];
      @Nullable TrueHdSampleRechunker trueHdSampleRechunker = track.trueHdSampleRechunker;
-@@ -1184,10 +1256,11 @@
+@@ -1172,7 +1247,7 @@
+    * their timestamp is behind or equal to the primary track (e.g., video). This ensures they can be
+    * extracted before the frames they apply to.
+    */
++    private int getTrackIndexOfNextReadSample(long inputPosition) {
+-  private int getTrackIndexOfNextReadSample(long inputPosition) {
+     long preferredSkipAmount = Long.MAX_VALUE;
+     boolean preferredRequiresReload = true;
+     int preferredTrackIndex = C.INDEX_UNSET;
+@@ -1184,10 +1259,11 @@
      long minVideoTimestampUs = Long.MAX_VALUE;
      long minIt35TimestampUs = Long.MAX_VALUE;
      int minIt35TrackIndex = C.INDEX_UNSET;
@@ -151,7 +163,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
        if (sampleIndex == track.sampleTable.sampleCount) {
          continue;
        }
-@@ -1195,14 +1268,17 @@
+@@ -1195,14 +1271,17 @@
        long sampleTimestampUs = track.sampleTable.timestampsUs[sampleIndex];
        if (track.isVideo) {
          minVideoTimestampUs = Math.min(minVideoTimestampUs, sampleTimestampUs);
@@ -175,7 +187,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
        long skipAmount = sampleOffset - inputPosition;
        boolean requiresReload = skipAmount < 0 || skipAmount >= RELOAD_MINIMUM_SEEK_DISTANCE;
        if ((!requiresReload && preferredRequiresReload)
-@@ -1218,21 +1294,363 @@
+@@ -1218,21 +1297,363 @@
          minAccumulatedBytesTrackIndex = trackIndex;
        }
      }
@@ -216,7 +228,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
 +    return maybeStartTextSampleRunAtEarliestSample(chosenTrackIndex, inputPosition);
 +  }
 +
-+  
++
 +  /**
 +   * Advances past empty tx3g samples that sit far from {@code inputPosition}. A sample the cursor
 +   * can already read, or one served from the prefetch cache, stays selected.
