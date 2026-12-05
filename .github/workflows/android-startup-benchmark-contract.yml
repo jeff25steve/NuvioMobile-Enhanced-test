@@ -17,6 +17,8 @@ on:
       - 'composeApp/src/**'
       - 'gradle/libs.versions.toml'
       - 'gradle/wrapper/gradle-wrapper.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
       - 'scripts/nuvio-phone-benchmark.sh'
       - 'scripts/run-android-startup-profile-benchmark.sh'
       - 'scripts/tests/**'

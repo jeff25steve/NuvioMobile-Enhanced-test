@@ -14,6 +14,9 @@ HOST_WORKFLOW="$ROOT_DIR/.github/workflows/android-host-regression.yml"
 LEGACY_WORKFLOW="$ROOT_DIR/.github/workflows/android-startup-profile-benchmark-ci.yml"
 [ -f "$LEGACY_WORKFLOW" ] || { echo "FAIL: legacy benchmark workflow not found: $LEGACY_WORKFLOW" >&2; exit 1; }
 
+CONTRACT_WORKFLOW="$ROOT_DIR/.github/workflows/android-startup-benchmark-contract.yml"
+[ -f "$CONTRACT_WORKFLOW" ] || { echo "FAIL: PR benchmark contract workflow not found: $CONTRACT_WORKFLOW" >&2; exit 1; }
+
 require_build_type_setting() {
   build_type="$1"
   expected="$2"
@@ -67,6 +70,18 @@ awk '
     }
   }
 ' "$LEGACY_WORKFLOW"
+
+# Wrapper launcher edits are build inputs and must trigger both the branch pipeline and PR gate.
+for launcher in gradlew gradlew.bat; do
+  grep -Fq "      - '$launcher'" "$WORKFLOW" || {
+    echo "FAIL: parallel benchmark workflow must trigger when $launcher changes." >&2
+    exit 1
+  }
+  grep -Fq "      - '$launcher'" "$CONTRACT_WORKFLOW" || {
+    echo "FAIL: PR contract workflow must run when $launcher changes." >&2
+    exit 1
+  }
+done
 
 grep -Fq 'workflow_call:' "$HOST_WORKFLOW" || {
   echo "FAIL: shared Android host workflow must be callable by the PR and push workflows." >&2
