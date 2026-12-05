@@ -119,6 +119,8 @@ jobs:
 
       - name: Build and verify the seven-AAR family
         shell: bash
+        env:
+          MEDIA3_CONTRACTS_ALREADY_RUN: '1'
         run: |
           set -euo pipefail
           sh tools/media3/build-aar-family.sh "$GITHUB_WORKSPACE/media3-source"
