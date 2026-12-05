@@ -155,6 +155,35 @@ public final class MatroskaZlibSampleDecompressorTest {
   }
 
   @Test
+  public void decompress_rejectsCompressedInputBeyondConfiguredLimit() throws Exception {
+    byte[] compressed = deflate(new byte[64]);
+    MatroskaZlibSampleDecompressor decompressor =
+        new MatroskaZlibSampleDecompressor(/* maxCompressed= */ 8, /* maxDecompressed= */ 1024);
+    try {
+      assertThrows(
+          ParserException.class,
+          () -> decompressor.decompress(compressed, 0, compressed.length));
+    } finally {
+      decompressor.release();
+    }
+  }
+
+  @Test
+  public void decompress_rejectsDeclaredInputBeyondRemainingExtractorLength() throws Exception {
+    byte[] compressed = deflate("valid".getBytes(StandardCharsets.UTF_8));
+    FakeExtractorInput input = new FakeExtractorInput.Builder().setData(compressed).build();
+    MatroskaZlibSampleDecompressor decompressor = new MatroskaZlibSampleDecompressor();
+    try {
+      assertThrows(
+          ParserException.class,
+          () -> decompressor.decompress(input, compressed.length + 1));
+      assertThat(input.getPosition()).isEqualTo(0);
+    } finally {
+      decompressor.release();
+    }
+  }
+
+  @Test
   public void extractor_explicitZlibCompressedSubtitleTrack_extractsDecompressedSample()
       throws Exception {
     byte[] subtitlePayload = "Hello zlib subtitle".getBytes(StandardCharsets.UTF_8);
