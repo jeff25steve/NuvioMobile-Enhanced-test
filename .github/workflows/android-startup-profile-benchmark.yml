@@ -18,7 +18,7 @@ defaults:
 env:
   CONTRIBUTIONS_URL: https://api.github.com/repos/luqmanfadlli/NuvioMobile-Enhanced/contributors?per_page=100
   # Gradle never goes below this version; newer wrapper versions are accepted.
-  MIN_GRADLE_VERSION: '9.9.2'
+  MIN_GRADLE_VERSION: '9.9.3'
   # Raise on larger runners. Heap budgets below were proven with 2 workers.
   GRADLE_MAX_WORKERS: '2'
   CARGO_TERM_COLOR: never
@@ -133,6 +133,8 @@ jobs:
           validate-wrappers: true
           # main-build-testing is not the repository default branch; allow its own
           # successful builds to maintain a reusable branch-scoped Gradle cache.
+          # Each leg has a distinct matrix/task graph; setup-gradle v6 includes matrix
+          # values in cache keys, so keep each leg's compiled outputs reusable.
           cache-read-only: false
           # Optional. Create once with `openssl rand -base64 16` and store it as the
           # GRADLE_ENCRYPTION_KEY repository secret to also reuse the Gradle
