@@ -322,6 +322,10 @@ for required_path in (
 ):
     if required_path not in workflow:
         raise SystemExit(f"FAIL: custom AAR workflow push trigger is missing its path filter: {required_path}")
+if "!tools/media3/generated-aars/**" not in workflow:
+    raise SystemExit("FAIL: generated AAR staging commits must not retrigger the custom source build.")
+if "tools/media3/generated-aars/" not in workflow or "composeApp/libs/" in workflow:
+    raise SystemExit("FAIL: verified AARs must be staged outside the app until the dependency/API integration is ready.")
 if 'case "$NINJA_VERSION" in' not in builder or 'PIP_NINJA_VERSION=' not in builder:
     raise SystemExit("FAIL: AAR builder must validate the pinned Ninja package version while allowing Kitware binary suffixes.")
 if "actions/upload-artifact" not in workflow:
