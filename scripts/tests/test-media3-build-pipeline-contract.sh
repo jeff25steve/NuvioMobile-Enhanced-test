@@ -84,7 +84,7 @@ for key in ("android_gradle_plugin", "kotlin"):
     version = toolchain[key]
     if f'"{version}"' not in builder:
         raise SystemExit(f"FAIL: AAR builder {key} pin differs from manifest: {toolchain[key]}")
-if "EXPECTED_WRAPPER_JAR_GIT_BLOB_SHA1" not in builder or "git hash-object" not in builder:
+if "EXPECTED_WRAPPER_JAR_GIT_BLOB_SHA1" not in builder or 'git -C "$SOURCE_ROOT" hash-object' not in builder:
     raise SystemExit("FAIL: pinned Media3 wrapper JAR provenance is not checked.")
 toolchain_patch = manifest["source_wrapper_integrity"]
 if toolchain_patch["gradle_wrapper_jar_git_blob_sha1"] not in builder:
