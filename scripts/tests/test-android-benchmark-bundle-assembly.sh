@@ -114,8 +114,8 @@ grep -Fq 'validate-wrappers: true' "$WORKFLOW" || {
   echo "FAIL: Gradle wrapper checksum validation must remain enabled." >&2
   exit 1
 }
-grep -Fq "MIN_GRADLE_VERSION: '9.9.2'" "$WORKFLOW" || {
-  echo "FAIL: workflow must enforce the minimum Gradle version without rejecting newer wrappers." >&2
+grep -Fq "MIN_GRADLE_VERSION: '9.9.3'" "$WORKFLOW" || {
+  echo "FAIL: workflow must not allow the checked-in Gradle 9.9.3 wrapper to be downgraded." >&2
   exit 1
 }
 grep -Fq 'sort -V -C' "$WORKFLOW" || {
@@ -212,10 +212,12 @@ grep -Fq -- '--profile' "$WORKFLOW" || {
 # The checked-in wrapper must never move below the workflow's supported minimum.
 WRAPPER_PROPERTIES="$ROOT_DIR/gradle/wrapper/gradle-wrapper.properties"
 [ -f "$WRAPPER_PROPERTIES" ] || { echo "FAIL: Gradle wrapper properties not found." >&2; exit 1; }
+minimum_gradle_version="$(sed -nE "s/^[[:space:]]*MIN_GRADLE_VERSION: '([^']+)'$/\1/p" "$WORKFLOW")"
 wrapper_version="$(sed -nE 's#.*gradle-([0-9]+([.][0-9]+)*)-bin[.]zip.*#\1#p' "$WRAPPER_PROPERTIES")"
+[ -n "$minimum_gradle_version" ] || { echo "FAIL: could not read workflow Gradle minimum." >&2; exit 1; }
 [ -n "$wrapper_version" ] || { echo "FAIL: could not read Gradle wrapper version." >&2; exit 1; }
-printf '%s\n%s\n' '9.9.2' "$wrapper_version" | sort -V -C || {
-  echo "FAIL: Gradle wrapper $wrapper_version is below the supported minimum 9.9.2." >&2
+printf '%s\n%s\n' "$minimum_gradle_version" "$wrapper_version" | sort -V -C || {
+  echo "FAIL: Gradle wrapper $wrapper_version is below workflow minimum $minimum_gradle_version." >&2
   exit 1
 }
 
