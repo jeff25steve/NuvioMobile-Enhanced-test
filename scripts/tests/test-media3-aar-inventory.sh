@@ -49,7 +49,7 @@ for name in $AARS; do
     cp "$TEMP_DIR/classes.jar" "$fixture/classes.jar"
     printf '<manifest package="com.example.fixture" />\n' > "$fixture/AndroidManifest.xml"
     printf 'minCompileSdk=24\n' > "$fixture/META-INF/com/android/build/gradle/aar-metadata.properties"
-    printf 'version=1.8.0\n' > "$fixture/META-INF/maven/com.example/$name/pom.properties"
+    printf 'version=1.11.1\n' > "$fixture/META-INF/maven/com.example/$name/pom.properties"
     printf '\\x7fELF' > "$fixture/jni/arm64-v8a/libfixture.so"
     jar cf "$ROOT_DIR/composeApp/libs/$name" -C "$fixture" . >/dev/null
     rm -rf "$fixture/classes" "$fixture/classes.jar"
@@ -78,7 +78,7 @@ for name in $AARS; do
         || fail "Known class missing from inventory for $name."
     grep -Fq 'arm64-v8a' "$artifact_report/native-abis.txt" \
         || fail "arm64-v8a missing from inventory for $name."
-    grep -Fq 'version=1.8.0' "$artifact_report/pom-properties.txt" \
+    grep -Fq 'version=1.11.1' "$artifact_report/pom-properties.txt" \
         || fail "Embedded Maven metadata missing for $name."
     grep -Fq 'minCompileSdk=24' "$artifact_report/aar-metadata.properties" \
         || fail "AAR metadata missing for $name."
