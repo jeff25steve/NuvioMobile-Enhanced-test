@@ -320,8 +320,8 @@ if chr(92) + chr(36) + "{" in workflow or chr(92) + chr(36) + "{" in source_test
     raise SystemExit("FAIL: workflow shell expressions must not be escaped literally.")
 if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
     raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor host tests.")
-if "cmake;" not in source_test_workflow or "cmake/" not in source_test_workflow:
-    raise SystemExit("FAIL: source-test workflow must expose the installed Android CMake toolchain.")
+if "cmake;" in source_test_workflow or "ndk;" in source_test_workflow:
+    raise SystemExit("FAIL: source-only workflow must not install native build toolchains.")
 if "build-aar-family.sh" in source_test_workflow or "build-ffmpeg-6.1.sh" in source_test_workflow:
     raise SystemExit("FAIL: source-patch test workflow must not run native builds or package AARs.")
 
