@@ -63,6 +63,11 @@ class LiquidGlassLibraryPreviewHostTest {
         val refreshButton = compose.onNodeWithTag("cloud_library_refresh_button")
         refreshButton.assertHasClickAction()
             .performSemanticsAction(SemanticsActions.OnClick)
+        // The first frame recomposes the incremented generation and launches the
+        // refresh effect. Draining the test scheduler sets isRefreshing=true; a second
+        // frame is required before that state reaches the button's semantics tree.
+        compose.mainClock.advanceTimeByFrame()
+        compose.mainClock.scheduler.runCurrent()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
         refreshButton.assertIsNotEnabled()
