@@ -9,7 +9,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
  import androidx.media3.common.C;
  import androidx.media3.common.Format;
  import androidx.media3.common.Label;
-@@ -237,6 +238,57 @@
+@@ -237,6 +238,51 @@
     */
    private static final long MAXIMUM_READ_AHEAD_BYTES_STREAM = 10 * 1024 * 1024;
  
@@ -57,17 +57,11 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
 +   */
 +  private static final int MAX_OUT_OF_BAND_TEXT_RUNS = 32;
 +
-+  /**
-+   * A tx3g sample of this size is only the text-length field. The length is zero, so the cue has no
-+   * text. Reloading the source for it does not produce a subtitle.
-+   */
-+  private static final int EMPTY_TX3G_SAMPLE_BYTES = 2;
-+
 +
    private final SubtitleParser.Factory subtitleParserFactory;
    private final @Flags int flags;
    private final boolean omitTrackSampleTable;
-@@ -276,6 +325,17 @@
+@@ -276,6 +325,18 @@
    // Used when auxiliary tracks samples are in the auxiliary tracks MP4 (inside axte atom).
    private long sampleOffsetForAuxiliaryTracks;
  
@@ -80,6 +74,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
 +  @Nullable private List<OutOfBandTextSample> textPrefetchSamples;
 +  private int textPrefetchReadIndex;
 +  private boolean textPrefetchComplete;
++  private long textPrefetchStartPosition = -1;
 +
 +
    // Extractor outputs.
@@ -123,11 +118,14 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
  
      extractorOutput.endTracks();
      extractorOutput.seekMap(new Mp4SeekMap(durationUs, this.tracks, firstVideoTrackIndex));
-@@ -921,6 +989,9 @@
+@@ -921,6 +989,12 @@
     */
    private int readSample(ExtractorInput input, PositionHolder positionHolder) throws IOException {
      long inputPosition = input.getPosition();
 +    if (!textPrefetchComplete) {
++      if (textPrefetchStartPosition < 0) {
++        textPrefetchStartPosition = input.getPosition();
++      }
 +      return readOutOfBandTextPrefetch(input, positionHolder);
 +    }
      if (sampleTrackIndex == C.INDEX_UNSET) {
@@ -161,7 +159,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
  
      for (int trackIndex = 0; trackIndex < tracks.length; trackIndex++) {
        Mp4Track track = tracks[trackIndex];
-+      int sampleIndex = skipEmptyOutOfBandTx3gSamples(track, trackIndex, inputPosition);
++      int sampleIndex = track.sampleIndex;
 -      int sampleIndex = track.sampleIndex;
        if (sampleIndex == track.sampleTable.sampleCount) {
          continue;
@@ -190,7 +188,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
        long skipAmount = sampleOffset - inputPosition;
        boolean requiresReload = skipAmount < 0 || skipAmount >= RELOAD_MINIMUM_SEEK_DISTANCE;
        if ((!requiresReload && preferredRequiresReload)
-@@ -1218,21 +1297,369 @@
+@@ -1218,21 +1297,350 @@
          minAccumulatedBytesTrackIndex = trackIndex;
        }
      }
@@ -231,29 +229,6 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
 +    return maybeStartTextSampleRunAtEarliestSample(chosenTrackIndex, inputPosition);
 +  }
 +
-+
-+  /**
-+   * Advances past empty tx3g samples that sit far from {@code inputPosition}. A sample the cursor
-+   * can already read, or one served from the prefetch cache, stays selected.
-+   */
-+  private int skipEmptyOutOfBandTx3gSamples(Mp4Track track, int trackIndex, long inputPosition) {
-+    int sampleIndex = track.sampleIndex;
-+    if (!MimeTypes.APPLICATION_TX3G.equals(track.track.format.sampleMimeType)) {
-+      return sampleIndex;
-+    }
-+    TrackSampleTable sampleTable = track.sampleTable;
-+    while (sampleIndex < sampleTable.sampleCount
-+        && sampleTable.sizes[sampleIndex] <= EMPTY_TX3G_SAMPLE_BYTES
-+        && !hasPrefetchedTextSample(trackIndex, sampleIndex)) {
-+      long skipAmount = sampleTable.offsets[sampleIndex] - inputPosition;
-+      if (skipAmount >= 0 && skipAmount < RELOAD_MINIMUM_SEEK_DISTANCE) {
-+        break;
-+      }
-+      sampleIndex++;
-+    }
-+    track.sampleIndex = sampleIndex;
-+    return sampleIndex;
-+  }
 +
 +  /**
 +   * If {@code chosenTrackIndex} is a text sample far from {@code inputPosition}, returns the text
@@ -301,24 +276,6 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
 +   * @param offsetAndSize Receives the sample file offset at index 0 and the sample size at index 1.
 +   * @return {@code false} if no sample remains.
 +   */
-+  @VisibleForTesting
-+  boolean consumeNextSampleForTests(long inputPosition, long[] offsetAndSize) {
-+    int trackIndex = getTrackIndexOfNextReadSample(inputPosition);
-+    if (trackIndex == C.INDEX_UNSET) {
-+      return false;
-+    }
-+    Mp4Track track = tracks[trackIndex];
-+    int sampleIndex = track.sampleIndex++;
-+    if (hasPrefetchedTextSample(trackIndex, sampleIndex)) {
-+      offsetAndSize[0] = inputPosition;
-+      offsetAndSize[1] = 0;
-+    } else {
-+      offsetAndSize[0] = track.sampleTable.offsets[sampleIndex];
-+      offsetAndSize[1] = track.sampleTable.sizes[sampleIndex];
-+    }
-+    return true;
-+  }
-+
 +  /** Whether text samples that sit far from the picture still have to be read from the source. */
 +  @VisibleForTesting
 +  boolean isOutOfBandTextPrefetchPending() {
@@ -445,27 +402,48 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
 +
 +  private int readOutOfBandTextPrefetch(ExtractorInput input, PositionHolder positionHolder)
 +      throws IOException {
-+    List<OutOfBandTextSample> samples = checkNotNull(textPrefetchSamples);
-+    byte[][][] prefetched = checkNotNull(prefetchedTextSamples);
-+    while (textPrefetchReadIndex < samples.size()) {
-+      OutOfBandTextSample sample = samples.get(textPrefetchReadIndex);
-+      long skipAmount = sample.offset - input.getPosition();
-+      if (skipAmount < 0 || skipAmount >= RELOAD_MINIMUM_SEEK_DISTANCE) {
-+        positionHolder.position = sample.offset;
-+        return RESULT_SEEK;
++    try {
++      List<OutOfBandTextSample> samples = checkNotNull(textPrefetchSamples);
++      byte[][][] prefetched = checkNotNull(prefetchedTextSamples);
++      while (textPrefetchReadIndex < samples.size()) {
++        OutOfBandTextSample sample = samples.get(textPrefetchReadIndex);
++        long inputLength = input.getLength();
++        if (inputLength != C.LENGTH_UNSET
++            && (sample.offset < 0
++                || sample.size < 0
++                || sample.offset > inputLength
++                || sample.size > inputLength - sample.offset)) {
++          throw new IOException("Out-of-band text sample exceeds the source length");
++        }
++        long skipAmount = sample.offset - input.getPosition();
++        if (skipAmount < 0 || skipAmount >= RELOAD_MINIMUM_SEEK_DISTANCE) {
++          positionHolder.position = sample.offset;
++          return RESULT_SEEK;
++        }
++        if (skipAmount > 0) {
++          input.skipFully((int) skipAmount);
++        }
++        byte[] data = new byte[sample.size];
++        if (sample.size > 0) {
++          input.readFully(data, /* offset= */ 0, sample.size);
++        }
++        prefetched[sample.trackIndex][sample.sampleIndex] = data;
++        textPrefetchReadIndex++;
 +      }
-+      if (skipAmount > 0) {
-+        input.skipFully((int) skipAmount);
++      textPrefetchComplete = true;
++      textPrefetchStartPosition = -1;
++      return RESULT_CONTINUE;
++    } catch (IOException prefetchError) {
++      // Prefetch is optional. Restore the original cursor and let normal sample-order reading
++      // surface any persistent source error at the correct playback time.
++      long restorePosition = textPrefetchStartPosition;
++      clearOutOfBandTextPrefetch();
++      if (restorePosition < 0) {
++        throw prefetchError;
 +      }
-+      byte[] data = new byte[sample.size];
-+      if (sample.size > 0) {
-+        input.readFully(data, /* offset= */ 0, sample.size);
-+      }
-+      prefetched[sample.trackIndex][sample.sampleIndex] = data;
-+      textPrefetchReadIndex++;
++      positionHolder.position = restorePosition;
++      return RESULT_SEEK;
 +    }
-+    textPrefetchComplete = true;
-+    return RESULT_CONTINUE;
 +  }
 +
 +  private int outputPrefetchedTextSample(Mp4Track track, int sampleIndex, byte[] data) {
@@ -503,6 +481,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4
 +    textPrefetchSamples = null;
 +    textPrefetchReadIndex = 0;
 +    textPrefetchComplete = true;
++    textPrefetchStartPosition = -1;
 +  }
 +
 +  private int findInterleavedReferenceTrackIndex() {
