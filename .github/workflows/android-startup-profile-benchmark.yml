@@ -11,18 +11,114 @@ concurrency:
   group: android-startup-profile-benchmark-${{ github.ref }}
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
+env:
+  CONTRIBUTIONS_URL: https://api.github.com/repos/luqmanfadlli/NuvioMobile-Enhanced/contributors?per_page=100
+  # Gradle never goes below this version; newer wrapper versions are accepted.
+  MIN_GRADLE_VERSION: '9.9.2'
+  # Raise on larger runners. Heap budgets below were proven with 2 workers.
+  GRADLE_MAX_WORKERS: '2'
+  CARGO_TERM_COLOR: never
+  CARGO_NET_RETRY: '10'
+  RUSTUP_MAX_RETRIES: '10'
+
 jobs:
-  build:
-    name: Build phone-ready R8 and profile-capture APKs
+  # ---------------------------------------------------------------------------
+  # Cheap gate (no Gradle, no Android SDK): fail on broken scripts before any
+  # expensive build starts, and create ONE signing key for the whole bundle.
+  #
+  # The four builds below run on four different runners. Without a shared key,
+  # each runner would auto-generate its own ~/.android/debug.keystore and the
+  # APKs in the phone bundle would no longer share a signing certificate, which
+  # would break upgrade-in-place installs (signed-in state would be lost).
+  # ---------------------------------------------------------------------------
+  preflight:
+    name: Validate scripts and create shared signing key
     runs-on: ubuntu-latest
-    timeout-minutes: 150
-    env:
-      LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
-      CONTRIBUTIONS_URL: https://api.github.com/repos/luqmanfadlli/NuvioMobile-Enhanced/contributors?per_page=100
+    timeout-minutes: 15
+    outputs:
+      debug_cert_sha256: ${{ steps.keystore.outputs.cert_sha256 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Validate phone-only and desktop runner scripts
+        run: |
+          set -euo pipefail
+          bash -n scripts/run-android-startup-profile-benchmark.sh
+          sh -n scripts/nuvio-phone-benchmark.sh
+          sh scripts/tests/test-nuvio-phone-benchmark.sh
+          sh scripts/tests/test-android-benchmark-bundle-assembly.sh
+          sh scripts/tests/test-android-startup-readiness.sh
+          sh scripts/tests/test-android-startup-metric-contract.sh
+
+      - name: Create shared benchmark signing key
+        id: keystore
+        run: |
+          set -euo pipefail
+          keystore="$RUNNER_TEMP/debug.keystore"
+          # Same parameters the Android Gradle Plugin uses for its debug keystore.
+          keytool -genkeypair -noprompt \
+            -keystore "$keystore" -storetype JKS \
+            -storepass android -keypass android -alias AndroidDebugKey \
+            -keyalg RSA -keysize 2048 -validity 10000 \
+            -dname 'CN=Android Debug,O=Android,C=US'
+          cert_sha256="$(keytool -list -v -keystore "$keystore" -storepass android -alias AndroidDebugKey \
+            | awk -F': ' '/SHA256:/ { gsub(":", "", $2); print tolower($2); exit }')"
+          [[ "$cert_sha256" =~ ^[0-9a-f]{64}$ ]] || { echo "Could not read the signing certificate digest." >&2; exit 1; }
+          echo "cert_sha256=$cert_sha256" >> "$GITHUB_OUTPUT"
+          echo "Shared benchmark signing certificate SHA-256: $cert_sha256"
+
+      - name: Upload shared signing key
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-benchmark-signing-key
+          path: ${{ runner.temp }}/debug.keystore
+          if-no-files-found: error
+          retention-days: 1
+          overwrite: true
+
+  # ---------------------------------------------------------------------------
+  # The four previously isolated build phases now run concurrently on separate
+  # GitHub-hosted runners, each with its own heap and disk. This reduces wall-clock
+  # time while fail-fast=false preserves diagnostics from the other matrix legs.
+  # ---------------------------------------------------------------------------
+  build:
+    name: Build ${{ matrix.title }}
+    needs: preflight
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - id: full-profile-capture
+            title: full profile-capture APK pair
+            distribution: full
+            tasks: ':androidApp:assembleFullNonMinifiedRelease :baselineProfile:assembleFullNonMinifiedRelease'
+          - id: playstore-profile-capture
+            title: Play Store profile-capture APK pair
+            distribution: playstore
+            tasks: ':androidApp:assemblePlaystoreNonMinifiedRelease :baselineProfile:assemblePlaystoreNonMinifiedRelease'
+          - id: full-r8-benchmark
+            title: full R8 benchmark APK pair
+            distribution: full
+            tasks: ':androidApp:assembleFullBenchmarkRelease :baselineProfile:assembleFullBenchmarkRelease'
+          - id: playstore-r8-benchmark
+            title: Play Store R8 benchmark APK pair
+            distribution: playstore
+            tasks: ':androidApp:assemblePlaystoreBenchmarkRelease :baselineProfile:assemblePlaystoreBenchmarkRelease'
 
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          persist-credentials: false
 
       - name: Set up Java
         uses: actions/setup-java@v6
@@ -33,14 +129,18 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
         with:
+          # Verify gradle-wrapper.jar against Gradle's published checksums.
+          validate-wrappers: true
           # main-build-testing is not the repository default branch; allow its own
           # successful builds to maintain a reusable branch-scoped Gradle cache.
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
-          # Cross-run configuration-cache reuse requires a shared GRADLE_ENCRYPTION_KEY.
-          # Keep the project-local cache within this job; do not archive it with a machine-local key.
+          cache-read-only: false
+          # Optional. Create once with `openssl rand -base64 16` and store it as the
+          # GRADLE_ENCRYPTION_KEY repository secret to also reuse the Gradle
+          # configuration cache across runs. Without it, configuration-cache entries
+          # stay job-local (empty value = feature off, nothing breaks).
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Verify Java and Gradle toolchains
-        shell: bash
         run: |
           set -euo pipefail
           java_properties="$(java -XshowSettings:properties -version 2>&1)"
@@ -50,12 +150,33 @@ jobs:
 
           gradle_output="$(./gradlew --version)"
           printf '%s\n' "$gradle_output"
-          grep -Fxq 'Gradle 9.9.2' <<< "$gradle_output"
+          actual_gradle="$(awk '/^Gradle [0-9]/ { print $2; exit }' <<< "$gradle_output")"
+          [[ -n "$actual_gradle" ]] || { echo 'Could not read the Gradle version.' >&2; exit 1; }
+          # Never downgrade: accept MIN_GRADLE_VERSION or anything newer.
+          printf '%s\n%s\n' "$MIN_GRADLE_VERSION" "$actual_gradle" | sort -V -C || {
+            echo "Gradle $actual_gradle is older than the required minimum $MIN_GRADLE_VERSION." >&2
+            exit 1
+          }
           grep -Eq '^Launcher JVM:[[:space:]]+17([.]|[[:space:]])' <<< "$gradle_output"
-          echo 'Temurin 17 and Gradle 9.9.2 verified.'
+          echo "Temurin 17 and Gradle $actual_gradle (>= $MIN_GRADLE_VERSION) verified."
 
+      - name: Install shared benchmark signing key
+        uses: actions/download-artifact@v8
+        with:
+          name: nuvio-benchmark-signing-key
+          path: ${{ runner.temp }}/signing-key
+
+      - name: Place signing key where the Android Gradle Plugin expects it
+        run: |
+          set -euo pipefail
+          install -D -m 600 "$RUNNER_TEMP/signing-key/debug.keystore" "$HOME/.android/debug.keystore"
+          test -s "$HOME/.android/debug.keystore"
+
+      # The secret is exposed to this single step only, not to the whole job
+      # (and therefore not to third-party actions).
       - name: Prepare runtime properties
-        shell: bash
+        env:
+          LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
         run: |
           set -euo pipefail
           if [[ -n "${LOCAL_PROPERTIES_BASE64}" ]]; then
@@ -64,36 +185,35 @@ jobs:
             touch local.properties
           fi
 
+          # Decoded values are not covered by GitHub's secret masking; mask the
+          # sensitive-looking ones so --stacktrace output can never leak them.
+          while IFS='=' read -r key value; do
+            case "$key" in
+              *KEY*|*PASSWORD*|*SECRET*|*TOKEN*)
+                [[ -z "${value//[[:space:]]/}" ]] || echo "::add-mask::${value%$'\r'}"
+                ;;
+            esac
+          done < local.properties
+
           sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE|NUVIO_SUPABASE_URL|NUVIO_SUPABASE_ANON_KEY|NUVIO_SUPABASE_FALLBACK_URL)[[:space:]]*=/d' local.properties
 
           discovery_json="$(curl --fail --silent --show-error --location \
-            --retry 3 --connect-timeout 10 --max-time 30 \
+            --proto '=https' --tlsv1.2 \
+            --retry 3 --retry-all-errors --connect-timeout 10 --max-time 30 \
             https://api.nuvio.tv/.well-known/nuvio)"
-          nuvio_backend_url="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["backend_url"])')"
-          nuvio_publishable_key="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["publishable_key"])')"
-          test -n "$nuvio_backend_url"
+          nuvio_backend_url="$(jq -er '.backend_url' <<< "$discovery_json")"
+          nuvio_publishable_key="$(jq -er '.publishable_key' <<< "$discovery_json")"
+          [[ "$nuvio_backend_url" == https://* ]] || { echo 'Discovery returned a non-HTTPS backend URL.' >&2; exit 1; }
           test -n "$nuvio_publishable_key"
 
-          cat >> local.properties <<EOF
-          NUVIO_SUPABASE_URL=$nuvio_backend_url
-          NUVIO_SUPABASE_ANON_KEY=$nuvio_publishable_key
-          NUVIO_SUPABASE_FALLBACK_URL=
-          EOF
-          printf 'CONTRIBUTIONS_URL=%s\n' "${CONTRIBUTIONS_URL}" >> local.properties
-
-      - name: Validate phone-only and desktop runner scripts
-        shell: bash
-        run: |
-          set -euo pipefail
-          bash -n scripts/run-android-startup-profile-benchmark.sh
-          sh -n scripts/nuvio-phone-benchmark.sh
-          sh scripts/tests/test-nuvio-phone-benchmark.sh
-          sh scripts/tests/test-android-benchmark-bundle-assembly.sh
-          sh scripts/tests/test-android-startup-readiness.sh
-          sh scripts/tests/test-android-startup-metric-contract.sh
+          {
+            printf 'NUVIO_SUPABASE_URL=%s\n' "$nuvio_backend_url"
+            printf 'NUVIO_SUPABASE_ANON_KEY=%s\n' "$nuvio_publishable_key"
+            printf 'NUVIO_SUPABASE_FALLBACK_URL=\n'
+            printf 'CONTRIBUTIONS_URL=%s\n' "${CONTRIBUTIONS_URL}"
+          } >> local.properties
 
       - name: Prepare benchmark build diagnostics
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p benchmark-diagnostics/gradle-logs benchmark-diagnostics/gradle-profiles benchmark-diagnostics/r8 benchmark-diagnostics/runner-resources
@@ -139,12 +259,15 @@ jobs:
             ) &
             local monitor_pid=$!
             started_at="$(date +%s)"
-            printf '\nCI JVM budget: Gradle heap <= 6 GiB; Kotlin daemon heap <= 6 GiB; Gradle workers <= 2.\n'
+            printf '\nCI JVM budget: Gradle heap <= 6 GiB; Kotlin daemon heap <= 6 GiB; Gradle workers <= %s.\n' "${GRADLE_MAX_WORKERS:-2}"
             set +e
             ./gradlew "$@" \
+              --build-cache \
               -Dorg.gradle.jvmargs='-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+              -Dorg.gradle.vfs.watch=false \
               -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
-              --max-workers=2 \
+              -Pkotlin.incremental=false \
+              --max-workers="${GRADLE_MAX_WORKERS:-2}" \
               --stacktrace --profile --console=plain 2>&1 | tee "$log_file"
             gradle_status=${PIPESTATUS[0]}
             set -e
@@ -159,7 +282,6 @@ jobs:
 
       - name: Set up Rust Android targets
         id: rust-toolchain
-        shell: bash
         run: |
           set -euo pipefail
           rustup target add aarch64-linux-android
@@ -172,93 +294,61 @@ jobs:
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('native/Cargo.lock') }}-cargo-ndk-4.1.2
+          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('native/Cargo.lock') }}-cargo-ndk-4.1.2-${{ matrix.id }}
           restore-keys: |
-            ${{ runner.os }}-cargo-registry-
+            ${{ runner.os }}-cargo-registry-${{ matrix.id }}-
 
-      - name: Cache native Android Cargo target
-        uses: actions/cache@v6
+      # Restore/save are split so the compiled native target is saved even when a
+      # later Gradle step fails (the combined cache action saves on success only).
+      - name: Restore native Android Cargo target
+        id: cargo-target
+        uses: actions/cache/restore@v6
         with:
           path: native/target/
-          key: ${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-${{ hashFiles('native/Cargo.lock', 'native/Cargo.toml', 'native/**/*.toml', 'native/**/*.rs') }}
+          key: ${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-${{ hashFiles('native/Cargo.lock', 'native/Cargo.toml', 'native/**/*.toml', 'native/**/*.rs') }}-${{ matrix.id }}
           restore-keys: |
-            ${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-
-            ${{ runner.os }}-cargo-android-arm64--ndk-28.2.13676358-
+            ${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-${{ matrix.id }}-
+            ${{ runner.os }}-cargo-android-arm64--ndk-28.2.13676358-${{ matrix.id }}-
 
       - name: Cache cargo-ndk
         id: cargo-ndk
         uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/cargo-ndk
-          key: ${{ runner.os }}-cargo-ndk-4.1.2
+          key: ${{ runner.os }}-cargo-ndk-4.1.2-${{ matrix.id }}
           restore-keys: |
-            ${{ runner.os }}-cargo-ndk-4.1.2-
+            ${{ runner.os }}-cargo-ndk-4.1.2-${{ matrix.id }}-
 
       - name: Install cargo-ndk
         if: steps.cargo-ndk.outputs.cache-hit != 'true'
         run: cargo install cargo-ndk --version 4.1.2 --locked
 
-      # Preserve the four isolated build phases proven by successful run 43895616216.
-      # A combined task graph exhausted the 3 GiB Kotlin daemon heap in composeApp.
-      - name: Build full profile-capture APK pair
-        id: build-full-profile
-        shell: bash
+      - name: Build ${{ matrix.title }}
+        id: gradle
+        timeout-minutes: 75
+        env:
+          GRADLE_TASKS: ${{ matrix.tasks }}
+          NUVIO_DISTRIBUTION: ${{ matrix.distribution }}
+          BUILD_GROUP: ${{ matrix.id }}
         run: |
           set -euo pipefail
           source "$RUNNER_TEMP/run-gradle-group.sh"
-          run_gradle_group "full-profile-capture" \
-            :androidApp:assembleFullNonMinifiedRelease \
-            :baselineProfile:assembleFullNonMinifiedRelease \
-            -Pnuvio.android.distribution=full \
+          # GRADLE_TASKS is a trusted, workflow-defined, space-separated task list.
+          # shellcheck disable=SC2086
+          run_gradle_group "$BUILD_GROUP" \
+            $GRADLE_TASKS \
+            -Pnuvio.android.distribution="$NUVIO_DISTRIBUTION" \
             -Pnuvio.ios.distribution=appstore
 
-      - name: Upload full profile-capture checkpoint
-        if: always() && steps.build-full-profile.outcome != 'skipped'
-        uses: actions/upload-artifact@v7
+      - name: Save native Android Cargo target
+        if: always() && steps.cargo-target.outputs.cache-hit != 'true' && steps.gradle.outcome != 'skipped'
+        uses: actions/cache/save@v6
         with:
-          name: nuvio-android-startup-full-profile-checkpoint-${{ github.sha }}
-          path: |
-            benchmark-diagnostics/gradle-logs/full-profile-capture.log
-            benchmark-diagnostics/runner-resources/full-profile-capture.log
-            benchmark-diagnostics/build-timings.txt
-          if-no-files-found: warn
-          retention-days: 14
+          path: native/target/
+          key: ${{ steps.cargo-target.outputs.cache-primary-key }}
 
-      - name: Build Play Store profile-capture APK pair
-        shell: bash
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/run-gradle-group.sh"
-          run_gradle_group "playstore-profile-capture" \
-            :androidApp:assemblePlaystoreNonMinifiedRelease \
-            :baselineProfile:assemblePlaystoreNonMinifiedRelease \
-            -Pnuvio.android.distribution=playstore \
-            -Pnuvio.ios.distribution=appstore
-
-      - name: Build full R8 benchmark APK pair
-        shell: bash
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/run-gradle-group.sh"
-          run_gradle_group "full-r8-benchmark" \
-            :androidApp:assembleFullBenchmarkRelease \
-            :baselineProfile:assembleFullBenchmarkRelease \
-            -Pnuvio.android.distribution=full \
-            -Pnuvio.ios.distribution=appstore
-
-      - name: Build Play Store R8 benchmark APK pair
-        shell: bash
-        run: |
-          set -euo pipefail
-          source "$RUNNER_TEMP/run-gradle-group.sh"
-          run_gradle_group "playstore-r8-benchmark" \
-            :androidApp:assemblePlaystoreBenchmarkRelease \
-            :baselineProfile:assemblePlaystoreBenchmarkRelease \
-            -Pnuvio.android.distribution=playstore \
-            -Pnuvio.ios.distribution=appstore
       - name: Collect R8 Configuration Analyzer and Gradle profiles
         if: always()
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p benchmark-diagnostics/r8 benchmark-diagnostics/gradle-profiles
@@ -280,17 +370,71 @@ jobs:
           test -s benchmark-diagnostics/build-timings.txt || : > benchmark-diagnostics/build-timings.txt
           find benchmark-diagnostics -type f -printf '%P (%s bytes)\n' | sort
 
+          {
+            echo "### ${{ matrix.title }}"
+            echo
+            echo '```'
+            cat benchmark-diagnostics/build-timings.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload benchmark build diagnostics
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: nuvio-android-startup-build-diagnostics-${{ github.sha }}
+          name: nuvio-android-startup-diagnostics-${{ matrix.id }}-${{ github.sha }}
           path: benchmark-diagnostics/
           if-no-files-found: warn
           retention-days: 14
+          overwrite: true
+
+      # Paths are relative to the workspace so the final job can merge all four
+      # artifacts back into the exact directory layout the bundling step expects.
+      - name: Upload build outputs
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-android-startup-outputs-${{ matrix.id }}
+          path: |
+            androidApp/build/outputs/apk/
+            baselineProfile/build/outputs/apk/
+            androidApp/build/outputs/mapping/
+          if-no-files-found: error
+          retention-days: 3
+          # APKs are already compressed; skipping deflate saves CPU and upload time.
+          compression-level: 0
+          overwrite: true
+
+  # ---------------------------------------------------------------------------
+  # Assemble, verify and publish the phone-ready bundle.
+  # ---------------------------------------------------------------------------
+  bundle:
+    name: Assemble phone-ready benchmark bundle
+    needs: [preflight, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      EXPECTED_CERT_SHA256: ${{ needs.preflight.outputs.debug_cert_sha256 }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      # Checkout runs first on purpose: it cleans the workspace.
+      - name: Download build outputs
+        uses: actions/download-artifact@v8
+        with:
+          pattern: nuvio-android-startup-outputs-*
+          merge-multiple: true
+          path: .
 
       - name: Assemble phone-ready benchmark bundle
-        shell: bash
         run: |
           set -euo pipefail
           mkdir -p phone-benchmark
@@ -305,10 +449,27 @@ jobs:
             exit 1
           }
 
+          apksigner_bin="$(command -v apksigner || true)"
+          if [[ -z "$apksigner_bin" && -n "$sdk_root" && -d "$sdk_root/build-tools" ]]; then
+            apksigner_bin="$(find "$sdk_root/build-tools" -type f -name apksigner -perm -u+x -print | sort -V | tail -n 1)"
+          fi
+          [[ -n "$apksigner_bin" && -x "$apksigner_bin" ]] || {
+            echo "Android SDK apksigner was not found; cannot verify the shared signing certificate." >&2
+            exit 1
+          }
+          [[ "$EXPECTED_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]] || {
+            echo "Missing expected signing certificate digest from the preflight job." >&2
+            exit 1
+          }
+
           for flavor in full playstore; do
             for variant in nonMinifiedRelease benchmarkRelease; do
-              app_apk="$(find androidApp/build/outputs/apk -type f -name '*.apk' -path "*/$flavor/$variant/*" -print | head -n 1)"
-              test_apk="$(find baselineProfile/build/outputs/apk -type f -name '*.apk' -path "*/$flavor/$variant/*" -print | head -n 1)"
+              mapfile -t app_matches < <(find androidApp/build/outputs/apk -type f -name '*.apk' -path "*/$flavor/$variant/*" -print | sort)
+              mapfile -t test_matches < <(find baselineProfile/build/outputs/apk -type f -name '*.apk' -path "*/$flavor/$variant/*" -print | sort)
+              (( ${#app_matches[@]} == 1 )) || { echo "$flavor/$variant must produce exactly one app APK; found ${#app_matches[@]}." >&2; exit 1; }
+              (( ${#test_matches[@]} == 1 )) || { echo "$flavor/$variant must produce exactly one test APK; found ${#test_matches[@]}." >&2; exit 1; }
+              app_apk="${app_matches[0]:-}"
+              test_apk="${test_matches[0]:-}"
               [[ -n "$app_apk" ]] || { echo "Missing $flavor/$variant app APK." >&2; exit 1; }
               [[ -n "$test_apk" ]] || { echo "Missing $flavor/$variant test APK." >&2; exit 1; }
               [[ -s "$app_apk" ]] || { echo "Empty $flavor/$variant app APK." >&2; exit 1; }
@@ -335,6 +496,19 @@ jobs:
                 exit 1
               }
 
+              # Every APK must carry the single shared signing certificate, otherwise
+              # on-device upgrades between profile and benchmark builds would fail or
+              # force a reinstall that wipes the signed-in state.
+              for signed_apk in "$app_apk" "$test_apk"; do
+                certs_output="$("$apksigner_bin" verify --print-certs "$signed_apk")"
+                actual_cert="$(awk '/^Signer #1 certificate SHA-256 digest:/ { print tolower($NF); exit }' <<<"$certs_output")"
+                [[ "$actual_cert" == "$EXPECTED_CERT_SHA256" ]] || {
+                  echo "$signed_apk is not signed with the shared benchmark key (found '${actual_cert:-none}')." >&2
+                  echo "The Gradle build is using a different signing configuration than ~/.android/debug.keystore." >&2
+                  exit 1
+                }
+              done
+
               if [[ "$variant" == "benchmarkRelease" ]]; then
                 mapping_file="androidApp/build/outputs/mapping/${flavor}BenchmarkRelease/mapping.txt"
                 [[ -s "$mapping_file" ]] || {
@@ -343,7 +517,7 @@ jobs:
                 }
               fi
 
-              native_abis="$(unzip -Z1 "$app_apk" | awk -F/ '$1 == "lib" && NF >= 3 { print $2 }' | sort -u | tr '\\n' ' ' | xargs)"
+              native_abis="$(unzip -Z1 "$app_apk" | awk -F/ '$1 == "lib" && NF >= 3 { print $2 }' | sort -u | tr '\n' ' ' | xargs)"
               [[ "$native_abis" == "arm64-v8a" ]] || {
                 echo "$flavor/$variant APK must contain only arm64-v8a native libraries; found '$native_abis'." >&2
                 exit 1
@@ -460,6 +634,21 @@ jobs:
           }
           find phone-benchmark -maxdepth 1 -type f -printf '%f (%s bytes)\n' | sort
 
+          {
+            echo '### Phone-ready benchmark bundle'
+            echo
+            echo "Shared signing certificate SHA-256: \`$EXPECTED_CERT_SHA256\`"
+            echo
+            echo '| File | Size (MiB) | SHA-256 (first 16) |'
+            echo '| --- | ---: | --- |'
+            while IFS= read -r -d '' file; do
+              name="$(basename "$file")"
+              size_mib="$(awk -v b="$(stat -c %s "$file")" 'BEGIN { printf "%.1f", b / 1048576 }')"
+              digest="$(sha256sum "$file" | cut -c1-16)"
+              echo "| $name | $size_mib | \`$digest\` |"
+            done < <(find phone-benchmark -maxdepth 1 -type f -print0 | sort -z)
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload phone-ready benchmark APK bundle
         uses: actions/upload-artifact@v7
         with:
@@ -467,3 +656,6 @@ jobs:
           path: phone-benchmark/
           if-no-files-found: error
           retention-days: 14
+          # APKs are already compressed; skipping deflate saves CPU and upload time.
+          compression-level: 0
+          overwrite: true
