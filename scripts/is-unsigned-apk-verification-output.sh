@@ -31,11 +31,11 @@ awk '
     unexpected++
   }
   END {
-    exit !(
-      does_not_verify == 1 &&
-      no_jar_signatures == 1 &&
-      other_errors == 0 &&
-      unexpected == 0
-    )
+    if (does_not_verify != 1 ||
+        no_jar_signatures != 1 ||
+        other_errors != 0 ||
+        unexpected != 0) {
+      exit 1
+    }
   }
 '
