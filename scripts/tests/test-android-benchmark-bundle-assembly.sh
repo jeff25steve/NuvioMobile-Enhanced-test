@@ -93,11 +93,14 @@ grep -Fq 'needs: [preflight, build]' "$WORKFLOW" || {
   exit 1
 }
 
-# Parallel matrix legs must not race to save the same immutable Cargo cache keys.
+# Parallel matrix legs use unique primary cache keys while restoring compatible prior caches.
 for required in \
-  'cargo-registry-${{ matrix.id }}' \
-  'ndk-28.2.13676358-${{ matrix.id }}' \
-  'cargo-ndk-4.1.2-${{ matrix.id }}'; do
+  'cargo-registry-${{ matrix.id }}-${{ hashFiles(' \
+  'cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-${{ matrix.id }}-${{ hashFiles(' \
+  'cargo-ndk-${{ matrix.id }}-4.1.2' \
+  '${{ runner.os }}-cargo-registry-${{ matrix.id }}-' \
+  '${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-${{ matrix.id }}-' \
+  '${{ runner.os }}-cargo-ndk-${{ matrix.id }}-'; do
   grep -Fq -- "$required" "$WORKFLOW" || {
     echo "FAIL: matrix-specific Cargo cache partition is missing '$required'." >&2
     exit 1
@@ -146,6 +149,10 @@ grep -Fq 'native/target/' "$WORKFLOW" || {
   echo "FAIL: native Rust build outputs must be cached across CI runs." >&2
   exit 1
 }
+grep -Fq "hashFiles('native/target/**') != ''" "$WORKFLOW" || {
+  echo "FAIL: native cache save must be skipped when Gradle did not produce target files." >&2
+  exit 1
+}
 grep -Fq 'id: rust-toolchain' "$WORKFLOW" &&
 grep -Fq '>> "$GITHUB_OUTPUT"' "$WORKFLOW" &&
 grep -Fq 'steps.rust-toolchain.outputs.cache-key' "$WORKFLOW" || {
@@ -158,7 +165,8 @@ for required in \
   '-Dorg.gradle.jvmargs=' \
   '-Xmx6g' \
   '-Pkotlin.daemon.jvmargs=' \
-  '--max-workers=2' \
+  "GRADLE_MAX_WORKERS: '2'" \
+  '--max-workers="${GRADLE_MAX_WORKERS:-2}"' \
   'record_runner_snapshot() {' \
   'free -h' \
   'df -hT' \
@@ -197,6 +205,17 @@ for task in \
 done
 grep -Fq -- '--profile' "$WORKFLOW" || {
   echo "FAIL: Gradle build profiling must remain enabled." >&2
+  exit 1
+}
+
+
+# The checked-in wrapper must never move below the workflow's supported minimum.
+WRAPPER_PROPERTIES="$ROOT_DIR/gradle/wrapper/gradle-wrapper.properties"
+[ -f "$WRAPPER_PROPERTIES" ] || { echo "FAIL: Gradle wrapper properties not found." >&2; exit 1; }
+wrapper_version="$(sed -nE 's#.*gradle-([0-9]+([.][0-9]+)*)-bin[.]zip.*#\\1#p' "$WRAPPER_PROPERTIES")"
+[ -n "$wrapper_version" ] || { echo "FAIL: could not read Gradle wrapper version." >&2; exit 1; }
+printf '%s\\n%s\\n' '9.9.2' "$wrapper_version" | sort -V -C || {
+  echo "FAIL: Gradle wrapper $wrapper_version is below the supported minimum 9.9.2." >&2
   exit 1
 }
 
