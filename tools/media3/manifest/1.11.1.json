@@ -470,7 +470,8 @@
     "Generate and review Gradle dependency verification metadata for the exact isolated source build.",
     "Verify every final APK (including AAB-generated APKs) with tools/media3/verify-apk-16k.sh and a 16 KiB runtime test.",
     "Complete device playback, decoder lifecycle, format-change, channel-layout and license/compliance review.",
-    "Compile and test the isolated source with Gradle 9.6.1 / AGP 9.1.1 / Kotlin 2.5.0 before generating or distributing AARs."
+    "Compile and test the isolated source with Gradle 9.6.1 / AGP 9.1.1 / Kotlin 2.5.0 before generating or distributing AARs.",
+    "Prove Gradle 9.6.1 / AGP 9.1.1 / Kotlin 2.5.0 compatibility through the isolated source compile and full seven-AAR build."
   ],
   "source_wrapper_integrity": {
     "patch": "0021-gradle-wrapper-checksum.patch",
