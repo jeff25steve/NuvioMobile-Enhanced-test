@@ -81,7 +81,7 @@ gradle_wrapper_pattern = f"gradle-{escaped_gradle_version}-all\\.zip"
 if gradle_wrapper_pattern not in builder:
     raise SystemExit(f"FAIL: AAR builder Gradle wrapper pin differs from manifest: {gradle_distribution}")
 for key in ("android_gradle_plugin", "kotlin"):
-    version = toolchain[key].replace(".", r"\.")
+    version = toolchain[key]
     if f'"{version}"' not in builder:
         raise SystemExit(f"FAIL: AAR builder {key} pin differs from manifest: {toolchain[key]}")
 if "EXPECTED_WRAPPER_JAR_GIT_BLOB_SHA1" not in builder or "git hash-object" not in builder:
