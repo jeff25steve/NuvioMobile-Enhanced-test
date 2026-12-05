@@ -1,0 +1,134 @@
+name: Build Media3 1.11.1 Custom AAR Family
+
+# Manual-only: this expensive native/Gradle build must never run on a push or PR.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: media3-1.11.1-custom-aar-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-custom-media3-aars:
+    name: Rebuild all seven Nuvio Media3 AARs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+
+    env:
+      MEDIA3_SOURCE_COMMIT: 7286492527b8db7116f56abe836cba62002e3029
+      ANDROID_NDK_VERSION: 29.0.14206865
+      ANDROID_CMAKE_VERSION: 3.31.6
+
+    steps:
+      - name: Checkout Nuvio migration branch
+        uses: actions/checkout@v6
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Python 3.12.8
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12.8'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install pinned Android SDK and NDK packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"
+          export ANDROID_SDK_ROOT="$SDK_ROOT"
+          export ANDROID_HOME="$SDK_ROOT"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;${ANDROID_NDK_VERSION}" \
+            "cmake;${ANDROID_CMAKE_VERSION}"
+          echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_ROOT=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOST=linux-x86_64" >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmake/${ANDROID_CMAKE_VERSION}/bin" >> "$GITHUB_PATH"
+
+      - name: Install pinned Meson and Ninja
+        shell: bash
+        run: |
+          set -euo pipefail
+          python -m pip install --user --disable-pip-version-check meson==1.6.1 ninja==1.11.1
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Install pinned NASM 2.16.03
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends build-essential curl xz-utils
+          curl --fail --silent --show-error --location \
+            https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/nasm-2.16.03.tar.xz \
+            --output "$RUNNER_TEMP/nasm-2.16.03.tar.xz"
+          tar -xJf "$RUNNER_TEMP/nasm-2.16.03.tar.xz" -C "$RUNNER_TEMP"
+          cd "$RUNNER_TEMP/nasm-2.16.03"
+          ./configure --prefix="$HOME/.local"
+          make -j2
+          make install
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Verify the isolated Media3 build toolchain
+        shell: bash
+        run: |
+          set -euo pipefail
+          java -version
+          python3 --version
+          cmake --version
+          meson --version
+          ninja --version
+          nasm -v
+          test "$(cmake --version | awk 'NR == 1 { print $3 }')" = "3.31.6"
+          test "$(meson --version)" = "1.6.1"
+          test "$(ninja --version)" = "1.11.1"
+          test "$(nasm -v | awk '{ print $3 }')" = "2.16.03"
+          test "$(python3 --version | awk '{ print $2 }')" = "3.12.8"
+          grep -Fq 'Pkg.Revision = 29.0.14206865' "$ANDROID_NDK_HOME/source.properties"
+
+      - name: Validate migration source and build contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/tests/test-media3-aar-provenance.sh
+          sh scripts/tests/test-media3-build-pipeline-contract.sh
+          sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
+
+      - name: Checkout pinned custom Media3 source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/moneytoo/media.git media3-source
+          git -C media3-source fetch --depth 1 origin "$MEDIA3_SOURCE_COMMIT"
+          git -C media3-source checkout --detach "$MEDIA3_SOURCE_COMMIT"
+          test "$(git -C media3-source rev-parse HEAD)" = "$MEDIA3_SOURCE_COMMIT"
+
+      - name: Build and verify the seven-AAR family
+        shell: bash
+        env:
+          MEDIA3_CONTRACTS_ALREADY_RUN: '1'
+        run: |
+          set -euo pipefail
+          sh tools/media3/build-aar-family.sh "$GITHUB_WORKSPACE/media3-source"
+
+      - name: Upload verified custom AAR family
+        uses: actions/upload-artifact@v7
+        with:
+          name: media3-1.11.1-custom-aar-family
+          path: build/media3-1.11.1-aars/
+          if-no-files-found: error
+          retention-days: 14

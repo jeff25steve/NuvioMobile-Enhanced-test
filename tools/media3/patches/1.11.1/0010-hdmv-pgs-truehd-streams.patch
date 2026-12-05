@@ -1,0 +1,21 @@
+diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsExtractor.java b/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsExtractor.java
+--- a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsExtractor.java
++++ b/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsExtractor.java
+@@ -132,2 +132,4 @@
+   public static final int TS_STREAM_TYPE_HDMV_DTS = 0x82;
++  public static final int TS_STREAM_TYPE_HDMV_TRUEHD = 0x83;
++  public static final int TS_STREAM_TYPE_HDMV_PGS = 0x90;
+   public static final int TS_STREAM_TYPE_E_AC3 = 0x87;
+diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java b/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java
+--- a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java
++++ b/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java
+@@ -171,3 +171,9 @@
+       case TsExtractor.TS_STREAM_TYPE_AC4:
+         return new PesReader(
+             new Ac4Reader(esInfo.language, esInfo.getRoleFlags(), MimeTypes.VIDEO_MP2T));
++      case TsExtractor.TS_STREAM_TYPE_HDMV_TRUEHD:
++        return new PesReader(
++            new HdmvTrueHdReader(esInfo.language, esInfo.getRoleFlags(), MimeTypes.VIDEO_MP2T));
++      case TsExtractor.TS_STREAM_TYPE_HDMV_PGS:
++        return new PesReader(
++            new HdmvPgsReader(esInfo.language, esInfo.getRoleFlags(), MimeTypes.VIDEO_MP2T));

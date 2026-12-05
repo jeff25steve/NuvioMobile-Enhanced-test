@@ -1,0 +1,484 @@
+{
+  "schema_version": 1,
+  "media3_version": "1.11.1",
+  "source": {
+    "repository": "https://github.com/moneytoo/media.git",
+    "ref_type": "branch",
+    "ref_name": "1.11.1",
+    "commit": "7286492527b8db7116f56abe836cba62002e3029",
+    "official_tag_commit": "8c6678b657ede1e7883fc164ef73ed483c7796c3",
+    "branch_tag_name_collision": true,
+    "checkout_command": "git checkout --detach 7286492527b8db7116f56abe836cba62002e3029",
+    "rationale": "The custom branch is nine commits ahead of the official tag and retains the Just Player DV7/UI APIs required by the current AAR lineage. Never resolve the ambiguous ref name without the commit SHA.",
+    "custom_patch_commits": [
+      "4a30f61123027bbfab6e596995cb789b2c58c7f4",
+      "a548e47dcd454f1f2b74f23147b98f8ee7018a15",
+      "c9c6e839d3b8440d47fb1aaa979cd6bfa73e2ca5",
+      "92286c91a42460eaa7df3403f6743046e2ac2550",
+      "e69080dbd6464094f822e1a7a7338bc23ef829c9",
+      "af2c3375d2c0be88a905c0798735f286531e722a",
+      "7e62fc90c5279efadec37b8a3eb87bbda737f568",
+      "aa6aeac030a57cff8d81b96dbd24ee99911ecb6c"
+    ]
+  },
+  "toolchain": {
+    "java": "17",
+    "gradle": "9.6.1",
+    "android_gradle_plugin": "9.1.1",
+    "kotlin": "2.5.0",
+    "compile_sdk": "36",
+    "media3_min_sdk": "23",
+    "app_min_sdk": "24",
+    "android_ndk": "29.0.14206865",
+    "cmake": "3.31.6",
+    "meson": "1.6.1",
+    "ninja": "1.11.1",
+    "nasm": "2.16.03",
+    "python": "3.12.8",
+    "note": "Isolated Media3 source-build toolchain upgrade: Gradle 9.6.1, AGP 9.1.1 and Kotlin Gradle/Compose compiler 2.5.0. These versions are intentionally newer than the pinned upstream fork baseline and must pass the source-build and AAR release gates before distribution."
+  },
+  "native_dependencies": {
+    "dav1d": {
+      "repository": "https://github.com/videolan/dav1d.git",
+      "ref": "1.5.5",
+      "commit": "6c7bee685677fd997a431302be4fea8ea4017606",
+      "resolved_as_of": "2026-12-04",
+      "license_source": "COPYING",
+      "license_asset": "assets/LICENSE-DAV1D.txt",
+      "note": "Pinned to the official dav1d 1.5.5 release tag (November 27, 2026), not a moving master branch. This is a maintenance update within the 1.5.x line; it includes decoder crash/error/leak fixes and ARM64 optimizations. Verify the four ABI outputs after an authorized native build."
+    },
+    "cpu_features": {
+      "repository": "https://github.com/google/cpu_features.git",
+      "ref": "v0.11.0",
+      "commit": "81d13c49649f0714dd41fb56bb246398b6584085",
+      "license_source": "LICENSE",
+      "license_asset": "assets/LICENSE-CPU_FEATURES.txt"
+    },
+    "mpeghdec": {
+      "repository": "https://github.com/Fraunhofer-IIS/mpeghdec.git",
+      "ref": "r3.0.2",
+      "commit": "335a2587fed4d769f8a21ae8816afd0aaa226b4f",
+      "license_source": "LICENSE.txt",
+      "license_asset": "assets/LICENSE-FRAUNHOFER-MPEGH.txt",
+      "patent_notice_required": true,
+      "license_note": "The redistributable source/binary license does not grant patent licenses; commercial product use requires appropriate patent authorization."
+    },
+    "ffmpeg": {
+      "repository": "https://github.com/FFmpeg/FFmpeg.git",
+      "ref": "n6.1.7",
+      "commit": "64f08760e20e4b48b5278f1cc1f8829f3c198f5c",
+      "version": "6.1.7",
+      "status": "explicit_candidate_pin",
+      "resolved_as_of": "2026-12-04",
+      "note": "Pinned to the signed FFmpeg n6.1.7 release tag (2026-12-02), replacing the 6.0.2 candidate. libavcodec major remains 60, libavutil major remains 58, and libswresample remains on major 4 versus the prior 6.0.2 pin; this is a same-ABI-major maintenance-line update, not a FFmpeg 7/8/9 jump. The exact original Nuvio FFmpeg AAR source commit is unrecorded, so this is a reproducible candidate pin, pending native compile and playback verification."
+    }
+  },
+  "ffmpeg": {
+    "source_repository": "https://github.com/NuvioMedia/NuvioTV.git",
+    "source_commit": "2da07543d93e8f2f27c72c5c980bd1613d41b6ca",
+    "source_path": "ffmpeg-decoder-downmix",
+    "required_apis": [
+      "setAudioOutputChannels(layoutName, channelCount)",
+      "setDownmixNormalizationEnabled(enabled)",
+      "setCenterMixLevelDb(db)",
+      "isCenterMixActive()",
+      "isAudioPathActive()"
+    ],
+    "enabled_decoders": [
+      "vorbis",
+      "opus",
+      "flac",
+      "alac",
+      "pcm_mulaw",
+      "pcm_alaw",
+      "mp3",
+      "amrnb",
+      "amrwb",
+      "aac",
+      "ac3",
+      "eac3",
+      "dca",
+      "mlp",
+      "truehd"
+    ],
+    "required_static_libraries": [
+      "avcodec",
+      "avutil",
+      "swresample"
+    ],
+    "license_notice": "Preserve AndroidX Media3 Apache-2.0 notices, Kodi GPL-2.0-or-later downmix attribution, project GPL-3.0-only notice, and FFmpeg 6.1.7 LGPL-2.1-or-later license text in the resulting AAR assets.",
+    "native_build": {
+      "source_commit": "64f08760e20e4b48b5278f1cc1f8829f3c198f5c",
+      "source_release_file": "6.1.7",
+      "ndk_version": "29.0.14206865",
+      "cmake_version": "3.31.6",
+      "min_sdk": 24,
+      "abis": [
+        "armeabi-v7a",
+        "arm64-v8a",
+        "x86",
+        "x86_64"
+      ],
+      "static_libraries": [
+        "avcodec",
+        "avutil",
+        "swresample"
+      ],
+      "enabled_decoders": [
+        "vorbis",
+        "opus",
+        "flac",
+        "alac",
+        "pcm_mulaw",
+        "pcm_alaw",
+        "mp3",
+        "amrnb",
+        "amrwb",
+        "aac",
+        "ac3",
+        "eac3",
+        "dca",
+        "mlp",
+        "truehd"
+      ],
+      "jni_elf_max_page_size": 16384,
+      "build_script": "tools/media3/build-ffmpeg-6.1.sh",
+      "output_manifest": "build/reports/media3-ffmpeg-native-build.txt",
+      "status": "authored_not_executed"
+    },
+    "source_files": [
+      "FfmpegAudioDecoder.java",
+      "FfmpegAudioRenderer.java",
+      "ffmpeg_jni.cc",
+      "downmix_math.h",
+      "FfmpegDownmixApiContractTest.java",
+      "ffmpeg_output_buffer.h",
+      "tools/media3/tests/ffmpeg_output_buffer_test.cc"
+    ],
+    "source_patch_file": "0012-ffmpeg-16k-page-alignment.patch",
+    "host_math_test": {
+      "source": "tools/media3/tests/downmix_math_test.cc",
+      "runner": "tools/media3/tests/test-downmix-math.sh",
+      "cases": 7,
+      "status": "authored_not_executed"
+    },
+    "host_output_buffer_test": {
+      "source": "tools/media3/tests/ffmpeg_output_buffer_test.cc",
+      "runner": "tools/media3/tests/test-downmix-math.sh",
+      "cases": 9,
+      "status": "authored_not_executed"
+    },
+    "native_risk_controls": [
+      "stable output-buffer base plus cumulative write offset after ByteBuffer growth",
+      "checked packed-PCM byte arithmetic and cumulative capacity",
+      "temporary output channel-layout cleanup on failed resolution"
+    ]
+  },
+  "nuvio_common_extractor": {
+    "source_repository": "https://github.com/halibiram/media.git",
+    "source_branch": "nuvio-mobile-exo-engine",
+    "source_commit": "87a95a878a2105c66f536f4ee5b78a594d0d3e5b",
+    "patches": [
+      "359711b60ff628b0d6c1076c070ee2087ecb2329",
+      "4a9018387011df21504fafa384a0a9218038f6e4",
+      "dd06860ad12deeabbe097884d4ab01e00c27d126",
+      "183a7716fab13ff549534ef8a029c17a845a6284",
+      "17048fca9713bb7d70a85c76b0550cad7bc4b337",
+      "7511d17682690c3373f824be5fec0247a0d747a2",
+      "361b06852b0adfa95423fbf5e06c3fb8c40d88fe",
+      "ae4b8a838ee6bbaf5fbb5348f5b27082a2b0a29e",
+      "6b0e73a18320e7139f3591b7234be75f73ad2692",
+      "1e456af938adf27917881328afccda68349aa6db",
+      "7fa921a80a37e72ffb427019ff0632141b461fc0",
+      "bdc085e0bc8a60af7f036a15b4703645315df3db",
+      "87a95a878a2105c66f536f4ee5b78a594d0d3e5b"
+    ],
+    "excluded_optional_commits": [
+      "53088a249d02553e12a681b78e8b576ea43e4bff",
+      "4624a20283aa5ce60dfbfc688561431d4af7d93a",
+      "7bd5d185eb3e1edac788e9dc88f2dd883d8f6dbd"
+    ],
+    "excluded_reason": "These add optional NuvioEngine zero-copy/native allocator behavior behind NuvioEngineConfig. No app call sites were found; the app retains stock byte-array/heap behavior.",
+    "ported_source_patch_files": [
+      "0001-mp4-out-of-band-text-prefetch.patch",
+      "0002-ebml-reader-unknown-element-reset.patch",
+      "0003-matroska-zlib-content-compression.patch",
+      "0004-matroska-truncated-tail-recovery.patch",
+      "0005-matroska-nested-seekhead.patch",
+      "0006-matroska-stale-dolby-vision-config.patch",
+      "0007-matroska-hevc-hlg-sei-detection.patch",
+      "0008-matroska-tracks-after-clusters.patch",
+      "0009-dts-uhd-detection-bounded-header-peek.patch",
+      "0010-hdmv-pgs-truehd-streams.patch",
+      "0011-bdav-m2ts-192-byte-packet-stride.patch"
+    ],
+    "hdmv_pgs_truehd": {
+      "source_commit": "1e456af938adf27917881328afccda68349aa6db",
+      "media3_1_11_1_lifecycle": "ElementaryStreamReader.packetFinished() and endOfInputReached()",
+      "legacy_packet_finished_boolean": false,
+      "stream_types": {
+        "truehd": "0x83",
+        "pgs": "0x90"
+      },
+      "source_fixtures": [
+        "HdmvPgsReader.java",
+        "HdmvTrueHdReader.java",
+        "HdmvPgsReaderTest.java",
+        "HdmvTrueHdReaderTest.java"
+      ],
+      "tests": {
+        "pgs": 3,
+        "truehd": 3
+      },
+      "verification_status": "authored_not_executed"
+    },
+    "bdav_m2ts": {
+      "source_commit": "7fa921a80a37e72ffb427019ff0632141b461fc0",
+      "source_patch_file": "0011-bdav-m2ts-192-byte-packet-stride.patch",
+      "packet_size_bytes": 192,
+      "arrival_timestamp_header_bytes": 4,
+      "duration_and_seek_aware": true,
+      "file_extensions": [
+        ".m2ts",
+        ".mts"
+      ],
+      "no_sniff_partial_read_buffer_bytes": 960,
+      "integration_test_fixture": "BdavM2tsExtractorTest.java",
+      "integration_tests": 5,
+      "file_type_tests": 1,
+      "verification_status": "authored_not_executed",
+      "porting_note": "Rebased onto the pinned Media3 1.11.1 TsDurationReader and TsBinarySearchSeeker APIs. No-sniff extraction buffers five 192-byte packet slots before determining packet cadence, so partial network reads cannot cause the first M2TS timestamp header to be parsed as a TS header."
+    }
+  },
+  "artifact_policy": {
+    "output_directory": "composeApp/libs",
+    "preserve_all_baseline_abis": true,
+    "baseline_abi_inventory_required": true,
+    "minimum_abis": [
+      "arm64-v8a"
+    ],
+    "same_source_commit_for_all": true,
+    "replace_all_seven_atomically": true,
+    "no_stock_ffmpeg_substitution": true,
+    "minimum_jni_elf_load_alignment_bytes": 16384
+  },
+  "artifacts": [
+    {
+      "file": "lib-common-release.aar",
+      "module": ":lib-common",
+      "build_task": ":lib-common:bundleReleaseAar",
+      "baseline_git_blob_sha1": "698c8940b9487ead519d0b4391b457514b1f4e14",
+      "reference_1_11_1_git_blob_sha1": null,
+      "target_sha256": null,
+      "source_commit": "7286492527b8db7116f56abe836cba62002e3029"
+    },
+    {
+      "file": "lib-extractor-release.aar",
+      "module": ":lib-extractor",
+      "build_task": ":lib-extractor:bundleReleaseAar",
+      "baseline_git_blob_sha1": "77f6cc09f13b291caf52b23ed3eb52dd111e93c8",
+      "reference_1_11_1_git_blob_sha1": null,
+      "target_sha256": null,
+      "source_commit": "7286492527b8db7116f56abe836cba62002e3029"
+    },
+    {
+      "file": "lib-exoplayer-release.aar",
+      "module": ":lib-exoplayer",
+      "build_task": ":lib-exoplayer:bundleReleaseAar",
+      "baseline_git_blob_sha1": "f55ad58cae1242d51036cf980a2332c50f620b50",
+      "reference_1_11_1_git_blob_sha1": "47f1f4c754b666c1facec5da458381e9fb14bb6a",
+      "target_sha256": null,
+      "source_commit": "7286492527b8db7116f56abe836cba62002e3029"
+    },
+    {
+      "file": "lib-ui-release.aar",
+      "module": ":lib-ui",
+      "build_task": ":lib-ui:bundleReleaseAar",
+      "baseline_git_blob_sha1": "073f9b6be8e8cc2f95a6934dfff5c232f61451af",
+      "reference_1_11_1_git_blob_sha1": "57e77a783fffaf3e1b4ee91bc5f4513b92e51be5",
+      "target_sha256": null,
+      "source_commit": "7286492527b8db7116f56abe836cba62002e3029"
+    },
+    {
+      "file": "lib-decoder-av1-release.aar",
+      "module": ":lib-decoder-av1",
+      "build_task": ":lib-decoder-av1:bundleReleaseAar",
+      "baseline_git_blob_sha1": "4caa18a79339cf5b0e7560b2c8068cffda478f01",
+      "reference_1_11_1_git_blob_sha1": "2663366d91bb30f949de210dd155cd6afe3de033",
+      "target_sha256": null,
+      "source_commit": "7286492527b8db7116f56abe836cba62002e3029"
+    },
+    {
+      "file": "lib-decoder-ffmpeg-release.aar",
+      "module": ":lib-decoder-ffmpeg",
+      "build_task": ":lib-decoder-ffmpeg:bundleReleaseAar",
+      "baseline_git_blob_sha1": "75ec0a868a99b87d3ee3e1ccd4d191c3a49560e4",
+      "reference_1_11_1_git_blob_sha1": "1dc7a67e84e38876fa358b2786b1a7641886bc1f",
+      "target_sha256": null,
+      "source_commit": "7286492527b8db7116f56abe836cba62002e3029",
+      "reference_role": "stock-comparison-only"
+    },
+    {
+      "file": "lib-decoder-mpegh-release.aar",
+      "module": ":lib-decoder-mpegh",
+      "build_task": ":lib-decoder-mpegh:bundleReleaseAar",
+      "baseline_git_blob_sha1": "e2b019207b80c838a4dbb73976d8120ff101d18f",
+      "reference_1_11_1_git_blob_sha1": "f35fd098b324bb27af3a47de26f2111968770d52",
+      "target_sha256": null,
+      "source_commit": "7286492527b8db7116f56abe836cba62002e3029"
+    }
+  ],
+  "source_patch_files": [
+    "0001-mp4-out-of-band-text-prefetch.patch",
+    "0002-ebml-reader-unknown-element-reset.patch",
+    "0003-matroska-zlib-content-compression.patch",
+    "0004-matroska-truncated-tail-recovery.patch",
+    "0005-matroska-nested-seekhead.patch",
+    "0006-matroska-stale-dolby-vision-config.patch",
+    "0007-matroska-hevc-hlg-sei-detection.patch",
+    "0008-matroska-tracks-after-clusters.patch",
+    "0009-dts-uhd-detection-bounded-header-peek.patch",
+    "0010-hdmv-pgs-truehd-streams.patch",
+    "0011-bdav-m2ts-192-byte-packet-stride.patch",
+    "0012-ffmpeg-16k-page-alignment.patch",
+    "0013-av1-16k-page-alignment.patch",
+    "0014-art-large-object-buffer-segment.patch",
+    "0015-truehd-mlpa-codec-string.patch",
+    "0016-id3-sniff-peek-buffer-hardening.patch",
+    "0017-mp4-aac-gapless-padding.patch",
+    "0018-fmp4-empty-trun-guard.patch",
+    "0019-adts-midframe-synchronization.patch",
+    "0020-matroska-legacy-muxingapp-id.patch",
+    "0021-gradle-wrapper-checksum.patch",
+    "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
+    "0023-exoplayer-ad-seek-ack-fix.patch"
+  ],
+  "source_backports": {
+    "source_line": "Post-1.11.1 AndroidX Media3 fixes selectively adapted to the pinned custom Media3 1.11.1 source tree",
+    "upstream_release_notes": "https://developer.android.com/jetpack/androidx/releases/media3",
+    "target_media3_version": "1.11.1",
+    "prerelease_artifacts_used": false,
+    "items": [
+      {
+        "patch": "0014-art-large-object-buffer-segment.patch",
+        "upstream_change": "Reduce C.DEFAULT_BUFFER_SEGMENT_SIZE from 65,536 to 65,520 so the byte array plus ART's 16-byte effective header/alignment allowance fits whole OS pages.",
+        "regression_test": "BufferSegmentSizeTest.java",
+        "rationale": "Avoid sample-buffer array allocations rounding up to an additional OS page in ART large-object space on 4 KiB and 16 KiB devices."
+      },
+      {
+        "patch": "0015-truehd-mlpa-codec-string.patch",
+        "upstream_change": "Recognize codec strings beginning with mlpa as MimeTypes.AUDIO_TRUEHD.",
+        "regression_test": "TrueHdCodecMimeTypeTest.java",
+        "rationale": "Preserve TrueHD track identification during MP4/HLS chunkless track preparation and allow the TrueHD decoder path to be selected."
+      },
+      {
+        "patch": "0016-id3-sniff-peek-buffer-hardening.patch",
+        "upstream_commit": "545659dc42c8f58e0885a3bb96010b4315ebce38",
+        "upstream_issue": "https://github.com/androidx/media/issues/3502",
+        "upstream_change": "Grow DefaultExtractorInput peek storage incrementally, validate ID3v2 minor versions and synchsafe tag-size bytes, skip ID3 frame allocation for NO_FRAMES_PREDICATE, and route ADTS/AC3/AC4 ID3 header skipping through Id3Peeker.",
+        "regression_tests": [
+          "DefaultExtractorInputTest.java",
+          "DefaultExtractorsFactoryTest.java",
+          "Id3PeekerTest.java"
+        ],
+        "rationale": "Prevent malformed or truncated files beginning with ID3 from causing a very large upfront peek-buffer allocation before the input is read; the upstream issue documents a ~222 MB allocation for a 176-byte input.",
+        "source_compatibility": "All eight affected source/test files in the exact custom moneytoo/media 1.11.1 commit were verified byte-for-byte identical to the official AndroidX Media3 1.11.1 tag before applying this patch."
+      },
+      {
+        "patch": "0017-mp4-aac-gapless-padding.patch",
+        "upstream_commit": "32194bff22f85fa9ec44f4cff0a7aea115a64b99",
+        "upstream_issue": "https://github.com/androidx/media/issues/3489",
+        "upstream_change": "When an AAC MP4 track has a shortened final stts entry and an elst edit list, detect only the well-formed shortened-final-frame pattern, restore the full decoded final-sample duration for edit eligibility, and derive sample-exact padding from stts when the edit ends at the shortened sample within movie-timescale precision.",
+        "regression_tests": [
+          "Mp4AacGaplessPaddingTest.java"
+        ],
+        "rationale": "Avoid audible excess AAC tail samples at track/playlist joins for MP4s authored by FFmpeg and other muxers that shorten the last stts duration while AAC decoders still emit a full frame.",
+        "source_compatibility": "BoxParser.java in the exact custom moneytoo/media 1.11.1 commit was verified byte-for-byte identical to the official AndroidX 1.11.1 tag before applying the upstream BoxParser change. The new synthetic test class is authored against 1.11.1 APIs; no upstream post-1.11.1 test fixtures are required."
+      },
+      {
+        "patch": "0018-fmp4-empty-trun-guard.patch",
+        "upstream_commit": "38c92ff6e746669712ef06bbfdb7c5421f2004d0",
+        "upstream_issue": "https://github.com/androidx/media/issues/3471",
+        "upstream_change": "Read the trun sample_count consistently in both passes of FragmentedMp4Extractor.parseTruns; skip zero-sample trun boxes when initializing and parsing run tables, preserving non-empty run indices and data offsets.",
+        "regression_tests": [
+          "FragmentedMp4ExtractorNonParameterizedTest.java"
+        ],
+        "rationale": "An ISO BMFF fragmented MP4 may legally contain a track run with sample_count=0. Media3 1.11.1 counts only non-empty trun boxes when sizing TrackFragment run tables but still parses empty boxes, causing ArrayIndexOutOfBoundsException before later valid fragments can play.",
+        "source_compatibility": "Both FragmentedMp4Extractor.java and FragmentedMp4ExtractorNonParameterizedTest.java in the exact custom moneytoo/media 1.11.1 commit were verified byte-for-byte identical to the official AndroidX 1.11.1 tag before applying the upstream fix."
+      },
+      {
+        "patch": "0019-adts-midframe-synchronization.patch",
+        "upstream_commit": "dc2632fbb764af22609efad2cf7c3a7f4816e17e",
+        "upstream_issue": "https://github.com/androidx/media/issues/3464",
+        "upstream_change": "Make AdtsExtractor sniff and read synchronize to a chain of four or more ADTS frames whose fixed header fields match. Record the first synchronized frame offset, skip partial leading frame data on first read and after each seek/reconnect, and preserve leading ID3 tags for AdtsReader.",
+        "regression_tests": [
+          "AdtsExtractorNonParameterizedTest.java"
+        ],
+        "rationale": "A live progressive HE-AAC ADTS connection commonly starts inside a frame. A false sync word in the partial frame payload can be accepted as the first frame and permanently latch an incorrect channel/sample-rate Format, causing a silent buffering stall, malformed-container exception or decoder failure. The upstream report reproduces on Media3 1.11.1.",
+        "source_compatibility": "AdtsExtractor.java and AdtsReader.java at the exact custom moneytoo/media 1.11.1 commit were verified byte-for-byte identical to official AndroidX 1.11.1 before porting. The merged patch is generated against the 0016 post-ID3-hardening state and retains Id3Peeker.peekId3Data(NO_FRAMES_PREDICATE, 0), while adding synchronization around it."
+      },
+      {
+        "patch": "0020-matroska-legacy-muxingapp-id.patch",
+        "upstream_commit": "006157d4203755e95895128f0011be3b4b458d8e",
+        "upstream_issue": "https://github.com/androidx/media/issues/3562",
+        "upstream_change": "Treat Matroska element ID 0x80 as unknown outside ChapterAtom, skipping its payload in legacy files where libmkv 0.6.4 / HandBrake 0.9.4 incorrectly writes MuxingApp as 0x80; preserve ChapterDisplay parsing inside ChapterAtom.",
+        "regression_tests": [
+          "MatroskaExtractorNonParameterizedTest.java"
+        ],
+        "rationale": "Older Matroska files authored by legacy HandBrake/libmkv can crash parsing when the non-standard 0x80 MuxingApp element appears in Segment/Info, because Media3 1.11.1 interprets that ID as ChapterDisplay outside the chapter parsing context.",
+        "source_compatibility": "MatroskaExtractor.java and MatroskaExtractorNonParameterizedTest.java in the exact custom Media3 1.11.1 commit were verified byte-for-byte identical to official AndroidX 1.11.1 before porting. The regression test mutates the existing sample.mkv fixture in memory; no newer binary test asset is imported."
+      },
+      {
+        "patch": "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
+        "upstream_issue": "https://github.com/androidx/media/issues/3467",
+        "upstream_pr": "https://github.com/androidx/media/pull/3473",
+        "upstream_release": "1.12.0-rc01",
+        "upstream_change": "Clear shouldContinueLoading on STATE_IDLE and STATE_ENDED, and prevent updateIsLoading from restoring isLoading while in either terminal state.",
+        "regression_test": "ExoPlayerTest.java#playbackEndsWhileMediaPeriodIsLoading_isLoadingBecomesFalse",
+        "rationale": "A period can continue reporting loading after playback has ended. Without the guard ExoPlayer can expose isLoading=true with STATE_ENDED/STATE_IDLE, violating SimpleBasePlayer.State invariants and crashing forwarding wrappers."
+      },
+      {
+        "patch": "0023-exoplayer-ad-seek-ack-fix.patch",
+        "upstream_issue": "https://github.com/androidx/media/issues/3512",
+        "upstream_release": "1.12.0-rc01",
+        "upstream_change": "Return immediately when a seek is ignored because an ad is playing, before notifying analytics, incrementing pending operation acknowledgements, or publishing a synthetic PlaybackInfoUpdate.",
+        "rationale": "Avoid a stale masked PlaybackInfo winning over a pending playback-thread acknowledgement and freezing getCurrentPosition during an ad seek."
+      }
+    ],
+    "policy": "All nine included changes are source-only backports onto the pinned custom Media3 1.11.1 checkout. No 1.12.0 beta/RC Maven dependency, source checkout, artifact, API surface or version metadata is introduced. HLS issue #3540 is recorded as deferred because the app consumes media3-exoplayer-hls from Maven and the seven-AAR custom build does not produce an HLS AAR; patching the source checkout alone would not affect the app's HLS implementation.",
+    "deferred_candidates": [
+      {
+        "issue": "https://github.com/androidx/media/issues/3540",
+        "upstream_commit": "88f57ffc91be5dea2e6c4074b0bf2deb02f0d459",
+        "topic": "Treat HLS FRAME-RATE values less than or equal to zero as Format.NO_VALUE.",
+        "reason": "The app declares libs.androidx.media3.exoplayer.hls as a Maven dependency in composeApp/build.gradle.kts. The custom AAR family currently contains seven artifacts and does not build lib-exoplayer-hls, so this source patch would not be shipped. Integrating it requires a deliberate HLS AAR/dependency migration and compile/test coverage.",
+        "status": "deferred_not_applied"
+      }
+    ]
+  },
+  "source_backport_summary": "Nine targeted post-1.11.1 source fixes are applied as source patches to the pinned 1.11.1 custom fork; the AAR and Maven dependency version remains 1.11.1. The source build wrapper/plugin versions are aligned separately with the official 1.12.0-rc01 source build.",
+  "dependency_verification": {
+    "status": "pending",
+    "metadata_file": null,
+    "reason": "The pinned Media3 source checkout does not contain gradle/verification-metadata.xml. Generate and review SHA-256 verification metadata only after resolving the exact trusted dependency/plugin set; do not bootstrap trust from an unreviewed build."
+  },
+  "release_gates": [
+    "Apply the complete 23-patch series to a disposable clean checkout and archive the patch hashes, tracked diff hash, and copied overlay hashes.",
+    "Run host regression tests, including the FFmpeg output-buffer growth test; status authored_not_executed.",
+    "Build and inspect all four native ABIs; record FFmpeg configure inputs, static archive hashes, and linker/toolchain provenance.",
+    "Complete codec EOS drain design and tests before release approval; currently not implemented.",
+    "Generate and review Gradle dependency verification metadata for the exact isolated source build.",
+    "Verify every final APK (including AAB-generated APKs) with tools/media3/verify-apk-16k.sh and a 16 KiB runtime test.",
+    "Complete device playback, decoder lifecycle, format-change, channel-layout and license/compliance review.",
+    "Compile and test the isolated source with Gradle 9.6.1 / AGP 9.1.1 / Kotlin 2.5.0 before generating or distributing AARs.",
+    "Prove Gradle 9.6.1 / AGP 9.1.1 / Kotlin 2.5.0 compatibility through the isolated source compile and full seven-AAR build."
+  ],
+  "source_wrapper_integrity": {
+    "patch": "0021-gradle-wrapper-checksum.patch",
+    "baseline_source_commit": "7286492527b8db7116f56abe836cba62002e3029",
+    "gradle": "9.6.1",
+    "gradle_distribution_sha256": "61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83",
+    "gradle_wrapper_jar_git_blob_sha1": "41d9927a4d4fb3f96a785543079b8df6723c946b",
+    "rationale": "Upgrade the isolated Media3 build to Gradle 9.6.1 / AGP 9.1.1 / Kotlin 2.5.0, while verifying the Gradle distribution SHA-256 and the wrapper JAR against the pinned source commit."
+  }
+}

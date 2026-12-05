@@ -1,0 +1,83 @@
+diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
+--- a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
++++ b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
+@@ -145,6 +145,9 @@
+ 
+   private static final String TAG = "MatroskaExtractor";
+ 
++  // Encoders repeat the alternative transfer SEI at random access points.
++  private static final int MAX_HEVC_ALTERNATIVE_TRANSFER_SAMPLES = 8;
++
+   private static final int UNSET_ENTRY_ID = -1;
+ 
+   private static final int BLOCK_STATE_START = 0;
+@@ -2004,6 +2007,17 @@
+       }
+     }
+ 
++    if (track.isHevc
++        && track.hevcAlternativeTransferSamplesToCheck > 0
++        && !sampleEncodingHandled
++        && sampleBytesRead == 0
++        && zlibSampleSource == null
++        && !track.hasContentEncryption
++        && track.sampleStrippedBytes == null) {
++      track.hevcAlternativeTransferSamplesToCheck--;
++      maybeApplyHevcAlternativeTransfer(input, track, size);
++    }
++
+     if (CODEC_ID_SUBRIP.equals(track.codecId)) {
+       writeSubtitleSampleData(input, SUBRIP_PREFIX, size);
+       return finishWriteSampleData();
+@@ -2210,6 +2224,34 @@
+     return sampleSize;
+   }
+ 
++  /**
++   * Applies the HDR transfer from an HEVC alternative transfer SEI when the container and SPS VUI
++   * declare none, so the decoder and display get HLG for SDR-compatible HLG streams.
++   */
++  private void maybeApplyHevcAlternativeTransfer(ExtractorInput input, Track track, int size)
++      throws IOException {
++    Format format = checkNotNull(track.format);
++    if (HevcAlternativeTransferSei.declaresHdrTransfer(format)) {
++      track.hevcAlternativeTransferSamplesToCheck = 0;
++      return;
++    }
++    int preferredTransfer =
++        HevcAlternativeTransferSei.peekPreferredTransfer(
++            input, size, track.nalUnitLengthFieldLength);
++    if (preferredTransfer == Format.NO_VALUE) {
++      return;
++    }
++    track.hevcAlternativeTransferSamplesToCheck = 0;
++    @C.ColorTransfer
++    int colorTransfer = ColorInfo.isoTransferCharacteristicsToColorTransfer(preferredTransfer);
++    if (!HevcAlternativeTransferSei.isHdrTransfer(colorTransfer)) {
++      return;
++    }
++    track.format = HevcAlternativeTransferSei.withColorTransfer(format, colorTransfer);
++    checkNotNull(track.output).format(track.format);
++    Log.i(TAG, "HEVC alternative transfer SEI: preferred transfer " + preferredTransfer);
++  }
++
+   /** Resets state used by {@link #writeSampleData(ExtractorInput, Track, int, boolean)}. */
+   private void resetWriteSampleData() {
+     sampleBytesRead = 0;
+@@ -2712,6 +2754,8 @@
+     public @MonotonicNonNull TrackOutput output;
+     public @MonotonicNonNull Format format;
+     public int nalUnitLengthFieldLength;
++    public boolean isHevc;
++    public int hevcAlternativeTransferSamplesToCheck = MAX_HEVC_ALTERNATIVE_TRANSFER_SAMPLES;
+ 
+     /** Builds the {@link Format} for the track. */
+     @RequiresNonNull("codecId")
+@@ -2774,6 +2818,7 @@
+           bitstreamChromaBitdepth = avcConfig.bitdepthChroma;
+           break;
+         case CODEC_ID_H265:
++          isHevc = true;
+           mimeType = MimeTypes.VIDEO_H265;
+           HevcConfig hevcConfig = HevcConfig.parse(new ParsableByteArray(getCodecPrivate(codecId)));
+           initializationData = hevcConfig.initializationData;

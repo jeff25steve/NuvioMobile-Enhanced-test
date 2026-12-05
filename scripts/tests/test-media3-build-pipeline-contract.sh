@@ -1,0 +1,355 @@
+#!/bin/sh
+set -eu
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+REPO_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
+MANIFEST="$REPO_DIR/tools/media3/manifest/1.11.1.json"
+VALIDATOR="$REPO_DIR/scripts/media3/validate-aar-provenance.py"
+PREPARE="$REPO_DIR/tools/media3/prepare-native-dependencies.sh"
+FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-6.1.sh"
+APK_VERIFIER="$REPO_DIR/tools/media3/verify-apk-16k.sh"
+BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
+WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
+SOURCE_TEST_WORKFLOW="$REPO_DIR/.github/workflows/test-media3-source-patches.yml"
+PATCH_APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
+PROVENANCE_TEST="$REPO_DIR/scripts/tests/test-media3-aar-provenance.sh"
+OUTPUT_BUFFER_HEADER="$REPO_DIR/tools/media3/patches/1.11.1/ffmpeg_output_buffer.h"
+OUTPUT_BUFFER_TEST="$REPO_DIR/tools/media3/tests/ffmpeg_output_buffer_test.cc"
+OUTPUT_BUFFER_RUNNER="$REPO_DIR/tools/media3/tests/test-downmix-math.sh"
+
+fail() {
+    printf 'FAIL: %s\n' "$1" >&2
+    exit 1
+}
+
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER"; do
+    [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
+done
+
+command -v python3 >/dev/null 2>&1 || fail "python3 is required."
+python3 "$VALIDATOR" "$MANIFEST" >/dev/null
+sh -n "$PREPARE" || fail "Native dependency preparation script has invalid POSIX shell syntax."
+sh -n "$FFMPEG_BUILDER" || fail "FFmpeg native build script has invalid POSIX shell syntax."
+sh -n "$BUILDER" || fail "AAR family build script has invalid POSIX shell syntax."
+sh -n "$APK_VERIFIER" || fail "Final APK 16 KiB verification script has invalid POSIX shell syntax."
+
+python3 - "$MANIFEST" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" <<'PY'
+import json
+import pathlib
+import re
+import sys
+
+manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path, patch_applier_path, provenance_test_path, apk_verifier_path, output_buffer_header_path, output_buffer_test_path, output_buffer_runner_path = map(pathlib.Path, sys.argv[1:])
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+prepare = prepare_path.read_text(encoding="utf-8")
+ffmpeg_builder = ffmpeg_builder_path.read_text(encoding="utf-8")
+builder = builder_path.read_text(encoding="utf-8")
+workflow = workflow_path.read_text(encoding="utf-8")
+source_test_workflow = source_test_workflow_path.read_text(encoding="utf-8")
+patch_applier = patch_applier_path.read_text(encoding="utf-8")
+provenance_test = provenance_test_path.read_text(encoding="utf-8")
+apk_verifier = apk_verifier_path.read_text(encoding="utf-8")
+output_buffer_header = output_buffer_header_path.read_text(encoding="utf-8")
+output_buffer_test = output_buffer_test_path.read_text(encoding="utf-8")
+output_buffer_runner = output_buffer_runner_path.read_text(encoding="utf-8")
+
+# Static and negative-fixture contracts must run before either workflow can start
+# a native build or patch/host-test stage.
+for test_name in (
+    "test-media3-aar-provenance.sh",
+    "test-media3-build-pipeline-contract.sh",
+):
+    for label, script in (
+        ("AAR orchestrator", builder),
+        ("AAR workflow preflight", workflow),
+        ("source-test workflow preflight", source_test_workflow),
+    ):
+        if test_name not in script:
+            raise SystemExit(f"FAIL: {label} does not run {test_name} before continuing.")
+
+source_commit = manifest["source"]["commit"]
+if source_commit not in builder:
+    raise SystemExit("FAIL: AAR builder does not pin the reviewed Media3 source commit.")
+
+# The build wrapper and plugin pins must stay aligned with the manifest and
+# the wrapper checksum patch; otherwise a clean build fails before
+# any Media3 source is compiled.
+toolchain = manifest["toolchain"]
+gradle_distribution = f"gradle-{toolchain['gradle']}-all.zip"
+if re.escape(gradle_distribution) not in builder:
+    raise SystemExit(f"FAIL: AAR builder Gradle pin differs from manifest: {gradle_distribution}")
+for key in ("android_gradle_plugin", "kotlin"):
+    version = toolchain[key].replace(".", r"\.")
+    if f'"{version}"' not in builder:
+        raise SystemExit(f"FAIL: AAR builder {key} pin differs from manifest: {toolchain[key]}")
+if "EXPECTED_WRAPPER_JAR_GIT_BLOB_SHA1" not in builder or "git hash-object" not in builder:
+    raise SystemExit("FAIL: pinned Media3 wrapper JAR provenance is not checked.")
+toolchain_patch = manifest["source_wrapper_integrity"]
+if toolchain_patch["gradle_wrapper_jar_git_blob_sha1"] not in builder:
+    raise SystemExit("FAIL: wrapper JAR source blob pin differs from the manifest.")
+if toolchain_patch["gradle_distribution_sha256"] not in patch_applier:
+    raise SystemExit("FAIL: Gradle distribution checksum differs from the manifest.")
+if "distributionSha256Sum=61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83" not in patch_applier:
+    raise SystemExit("FAIL: isolated Gradle 9.6.1 all-distribution checksum is not enforced.")
+if "zipalign -c -P 16 -v 4" not in apk_verifier:
+    raise SystemExit("FAIL: final APK verifier does not check 16 KiB ZIP alignment.")
+if "llvm-readelf" not in apk_verifier or "PT_LOAD" not in apk_verifier:
+    raise SystemExit("FAIL: final APK verifier does not inspect every packaged native ELF.")
+for marker in ("checkedPcmBufferBytes", "checkedOutputCapacity", "outputWritePointer"):
+    if marker not in output_buffer_header or marker not in output_buffer_test:
+        raise SystemExit(f"FAIL: FFmpeg output-buffer regression coverage is missing: {marker}")
+if "ffmpeg_output_buffer_test.cc" not in output_buffer_runner:
+    raise SystemExit("FAIL: host regression runner does not compile the FFmpeg output-buffer test.")
+
+if "trap cleanup EXIT" not in provenance_test or "trap 'exit 1' HUP INT TERM" not in provenance_test:
+    raise SystemExit("FAIL: provenance test cleanup must run on EXIT and terminate on HUP/INT/TERM.")
+if "trap 'rm -rf \"$TEMP_DIR\"' EXIT HUP INT TERM" in provenance_test:
+    raise SystemExit("FAIL: provenance test must not continue after a handled termination signal.")
+
+backports = manifest.get("source_backports", {})
+if backports.get("target_media3_version") != "1.11.1" or backports.get("prerelease_artifacts_used") is not False:
+    raise SystemExit("FAIL: source backports must remain source-only on Media3 1.11.1 stable.")
+if len(backports.get("items", [])) != 9:
+    raise SystemExit("FAIL: expected nine included source-only Media3 1.11.1 backports.")
+
+# Every patch in the fail-closed manifest must be preflighted and applied.
+if len(manifest["source_patch_files"]) != 23:
+    raise SystemExit("FAIL: expected twenty-three reviewed source/build patch files.")
+for patch_file in manifest["source_patch_files"]:
+    if patch_file not in patch_applier:
+        raise SystemExit(f"FAIL: patch applier omits manifest patch {patch_file}.")
+
+expected_patch_refs = (
+    '"$MP4_PATCH"', '"$EBML_PATCH"', '"$ZLIB_PATCH"', '"$TAIL_PATCH"',
+    '"$NESTED_PATCH"', '"$DV_PATCH"', '"$HEVC_PATCH"', '"$TRACKS_AFTER_CLUSTERS_PATCH"',
+    '"$DTS_PATCH"', '"$HDMV_PATCH"', '"$BDAV_PATCH"', '"$FFMPEG_PATCH"',
+    '"$AV1_PATCH"', '"$BUFFER_SEGMENT_PATCH"', '"$TRUEHD_CODEC_PATCH"',
+    '"$ID3_SNIFF_PATCH"', '"$AAC_GAPLESS_PATCH"', '"$EMPTY_TRUN_PATCH"',
+    '"$ADTS_MIDFRAME_PATCH"', '"$MATROSKA_LEGACY_PATCH"',
+    '"$WRAPPER_CHECKSUM_PATCH"', '"$ENDED_LOADING_PATCH"', '"$AD_SEEK_ACK_PATCH"',
+)
+patch_loop_start = patch_applier.find("for patch_file in ")
+patch_loop_end = patch_applier.find("; do", patch_loop_start)
+if patch_loop_start < 0 or patch_loop_end < 0:
+    raise SystemExit("FAIL: patch applier has no complete fail-closed patch loop.")
+patch_loop = patch_applier[patch_loop_start:patch_loop_end]
+for patch_ref in expected_patch_refs:
+    if patch_ref not in patch_loop:
+        raise SystemExit(f"FAIL: manifest patch is declared but not applied: {patch_ref}")
+
+# Validate all patches against a temporary index in order before touching the
+# source checkout. This protects the clean pinned checkout from a late patch
+# failure and preserves dependencies between patches in the series.
+preflight_index_init = patch_applier.find('GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD')
+preflight_apply = patch_applier.find('GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file"')
+working_tree_apply = patch_applier.find('git -C "$SOURCE_ROOT" apply "$patch_file"')
+if min(preflight_index_init, preflight_apply, working_tree_apply) < 0:
+    raise SystemExit("FAIL: ordered alternate-index patch preflight is missing.")
+if not (preflight_index_init < preflight_apply < working_tree_apply):
+    raise SystemExit("FAIL: all ordered patches must preflight before source checkout mutation.")
+second_patch_loop_start = patch_applier.find("for patch_file in ", patch_loop_end + 1)
+second_patch_loop_end = patch_applier.find("; do", second_patch_loop_start)
+if second_patch_loop_start < 0 or second_patch_loop_end < 0:
+    raise SystemExit("FAIL: patch applier must have a separate application loop after preflight.")
+apply_loop = patch_applier[second_patch_loop_start:second_patch_loop_end]
+for patch_ref in expected_patch_refs:
+    if patch_ref not in apply_loop:
+        raise SystemExit(f"FAIL: preflighted manifest patch is missing from apply loop: {patch_ref}")
+if 'HLS_FRAME_RATE_PATCH' in patch_applier:
+    raise SystemExit("FAIL: HLS source patch must remain deferred until a custom HLS AAR is integrated.")
+for legacy_marker in (
+    'OLDER_V19_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v19-applied"',
+    'OLDER_V18_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v18-applied"',
+    'OLDER_V17_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v17-applied"',
+):
+    if legacy_marker not in patch_applier:
+        raise SystemExit(f"FAIL: patch applier does not reject the prior marker: {legacy_marker}")
+if 'rm -f "$PREFLIGHT_INDEX"' not in patch_applier:
+    raise SystemExit("FAIL: temporary index must be removed before read-tree initialisation.")
+if 'trap cleanup EXIT' not in patch_applier or "trap 'exit 1' HUP INT TERM" not in patch_applier:
+    raise SystemExit("FAIL: patch preflight index cleanup must run on exit and signals.")
+
+for marker in (
+    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"',
+    'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v23-applied"',
+    'OLDER_V22_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v22-applied"',
+    'OLDER_V21_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v21-applied"',
+    'OLDER_V19_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v19-applied"',
+    'OLDER_V18_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v18-applied"',
+    'OLDER_V17_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v17-applied"',
+    'BUFFER_SEGMENT_PATCH="$PATCH_DIR/0014-art-large-object-buffer-segment.patch"',
+    'TRUEHD_CODEC_PATCH="$PATCH_DIR/0015-truehd-mlpa-codec-string.patch"',
+    'ID3_SNIFF_PATCH="$PATCH_DIR/0016-id3-sniff-peek-buffer-hardening.patch"',
+    'AAC_GAPLESS_PATCH="$PATCH_DIR/0017-mp4-aac-gapless-padding.patch"',
+    'EMPTY_TRUN_PATCH="$PATCH_DIR/0018-fmp4-empty-trun-guard.patch"',
+    'ADTS_MIDFRAME_PATCH="$PATCH_DIR/0019-adts-midframe-synchronization.patch"',
+    'MATROSKA_LEGACY_PATCH="$PATCH_DIR/0020-matroska-legacy-muxingapp-id.patch"',
+    'WRAPPER_CHECKSUM_PATCH="$PATCH_DIR/0021-gradle-wrapper-checksum.patch"',
+    'ENDED_LOADING_PATCH="$PATCH_DIR/0022-exoplayer-ended-loading-and-ad-seek-fixes.patch"',
+    'AD_SEEK_ACK_PATCH="$PATCH_DIR/0023-exoplayer-ad-seek-ack-fix.patch"',
+    'currentChapters.isEmpty()',
+    'read_withStray0x80InInfo_skipsElement',
+    'replaceMuxingAppWithLegacyElementId',
+    'FIXED_HEADER_MASK = 0xFFFEFDC0',
+    'private int findSyncOffset(ExtractorInput input, int startPosition)',
+    'currentFixedHeader != fixedHeader',
+    'synchronize(input);',
+    'id3Peeker.peekId3Data(input, Id3Decoder.NO_FRAMES_PREDICATE',
+    'copy_or_compare "$PATCH_DIR/AdtsExtractorNonParameterizedTest.java" "$ADTS_SYNC_TEST_TARGET"',
+    'readTrunSampleCount(trun.data) > 0',
+    'private static int readTrunSampleCount(ParsableByteArray trun)',
+    'read_withFragmentContainingEmptyTrun_outputsSamplesOfOtherFragments',
+    'read_withEmptyTrunBeforeNonEmptyTrunInSameFragment_outputsSamplesUnchanged',
+    'boolean isLastAacSampleShortened =',
+    'timestamps[timestamps.length - 1] + previousSampleDuration',
+    'paddingTimeUnits = decodedDuration - duration;',
+    'copy_or_compare "$PATCH_DIR/Mp4AacGaplessPaddingTest.java" "$AAC_GAPLESS_TEST_TARGET"',
+    'ensureSpaceForPeek(min(length, SCRATCH_SPACE_SIZE))',
+    'minorVersion < 0xFF',
+    '(scratch.peekInt() & 0x80808080) == 0',
+    'peekId3Data_withInvalidSynchSafeSize_returnsNull',
+    'createExtractors_corruptId3PrefixInShortInput_rejectsAllExtractors',
+    'copy_or_compare "$PATCH_DIR/BufferSegmentSizeTest.java" "$BUFFER_SEGMENT_TEST_TARGET"',
+    'copy_or_compare "$PATCH_DIR/TrueHdCodecMimeTypeTest.java" "$TRUEHD_CODEC_TEST_TARGET"',
+    'av_mallocz(paddedExtraDataSize)',
+    'if (env->ExceptionCheck())',
+    'char buffer[ERROR_STRING_BUFFER_LENGTH]',
+    'if (!copyChannelLayout(&inputLayout, &cachedInputLayout))',
+    'if (!copyChannelLayout(&outputLayout, &cachedOutputLayout))',
+    'playbackInfo.playbackState != Player.STATE_IDLE',
+    'playbackEndsWhileMediaPeriodIsLoading_isLoadingBecomesFalse',
+):
+    if marker not in patch_applier:
+        raise SystemExit(f"FAIL: Media3 patch applier is missing common-layer backport safeguard: {marker}")
+
+
+required_tasks = {artifact["build_task"] for artifact in manifest["artifacts"]}
+for task in required_tasks:
+    if task not in builder:
+        raise SystemExit(f"FAIL: AAR builder omits required Gradle task {task}.")
+if ":lib-decoder-ffmpeg:compileDebugAndroidTestJavaWithJavac" not in builder:
+    raise SystemExit("FAIL: FFmpeg Android API contract test source must compile before AAR publication.")
+
+# FFmpeg license assets must not silently overwrite divergent files in the pinned source tree.
+license_guard = [
+    'LICENSE_ASSET="$MODULE_PATH/assets/LICENSE-LGPL-2.1.txt"',
+    'if [ -L "$LICENSE_ASSET" ]; then',
+    'Refusing to overwrite a symlink at the FFmpeg LGPL license asset path',
+    'elif [ -e "$LICENSE_ASSET" ]; then',
+    '[ -f "$LICENSE_ASSET" ] || fail',
+    'cmp -s "$FFMPEG_DIR/COPYING.LGPLv2.1" "$LICENSE_ASSET"',
+    'Existing FFmpeg LGPL license asset differs from its pinned source',
+    'cp "$FFMPEG_DIR/COPYING.LGPLv2.1" "$LICENSE_ASSET"',
+]
+positions = [ffmpeg_builder.find(token) for token in license_guard]
+if any(position < 0 for position in positions) or positions != sorted(positions):
+    raise SystemExit("FAIL: FFmpeg LGPL asset must be copied only when absent or byte-identical to the pinned source.")
+
+for name, dependency in manifest["native_dependencies"].items():
+    source_text = ffmpeg_builder if name == "ffmpeg" else prepare
+    if dependency["commit"] not in source_text:
+        raise SystemExit(f"FAIL: native dependency {name} is not pinned in its build script.")
+
+for required in ("build_dav1d.sh", "build-ffmpeg-6.1.sh", "libmpegh", "git checkout --detach"):
+    if required not in prepare and required not in builder and required not in ffmpeg_builder:
+        raise SystemExit(f"FAIL: native build pipeline is missing required step: {required}")
+
+if "source-patch-provenance.txt" not in builder:
+    raise SystemExit("FAIL: AAR builder does not archive source-patch provenance.")
+for marker in ("ffmpeg_build_wrapper_sha256", "media3_upstream_ffmpeg_build_script_sha256", "ffmpeg_configure_script_sha256", "ndk_clang_version"):
+    if marker not in ffmpeg_builder:
+        raise SystemExit(f"FAIL: FFmpeg build provenance is missing: {marker}")
+
+if "composeApp/libs" in builder:
+    raise SystemExit("FAIL: AAR builder must not replace the app's committed AARs.")
+if "INVENTORY_SCRIPT" not in builder or "BASELINE_INVENTORY" not in builder:
+    raise SystemExit("FAIL: AAR builder must compare generated ABIs with the committed AAR baseline.")
+# FFmpeg's requested decoder list is not proof that the linked static archives
+# actually contain the decoder implementations for every ABI.
+for marker in (
+    'LLVM_NM="$NDK_PATH/toolchains/llvm/prebuilt/$HOST_PLATFORM/bin/llvm-nm"',
+    '"$LLVM_NM" --defined-only "$AV_CODEC_ARCHIVE"',
+    'ff_${decoder}_decoder',
+    'FFmpeg decoder symbol is missing for',
+):
+    if marker not in ffmpeg_builder:
+        raise SystemExit(f"FAIL: FFmpeg per-ABI decoder symbol audit is missing: {marker}")
+
+if "llvm-readelf" not in builder or '"$LLVM_READELF" -h -lW "$native_file"' not in builder:
+    raise SystemExit("FAIL: AAR builder must inspect the ELF machine type of every packaged native library.")
+for marker in (
+    '"$LLVM_READELF" -h -lW "$native_file"',
+    '"armeabi-v7a": {"ARM"}',
+    '"arm64-v8a": {"AArch64", "AArch64 (ILP32)"}',
+    '"x86": {"Intel 80386"}',
+    '"x86_64": {"Advanced Micro Devices X86-64"}',
+    'has no native library for ABI',
+):
+    if marker not in builder:
+        raise SystemExit(f"FAIL: AAR native ABI verification is missing: {marker}")
+if "prepare-native-dependencies.sh" not in builder or "build-ffmpeg-6.1.sh" not in builder:
+    raise SystemExit("FAIL: AAR builder must invoke the pinned AV1/MPEG-H and FFmpeg native preparation steps.")
+if 'mv "$STAGING_ROOT" "$OUTPUT_ROOT"' not in builder:
+    raise SystemExit("FAIL: AAR builder must publish its output directory atomically after verification.")
+for report in ("media3-native-dependencies.txt", "media3-ffmpeg-native-build.txt", "native-build/"):
+    if report not in builder:
+        raise SystemExit(f"FAIL: final AAR artifact bundle omits native build provenance: {report}")
+if 'validate-aar-provenance.py" "$STAGING_ROOT/build-result.json"' not in builder:
+    raise SystemExit("FAIL: generated build-result manifest must be revalidated before publication.")
+
+if "workflow_dispatch:" not in workflow:
+    raise SystemExit("FAIL: custom AAR workflow must be manually dispatchable.")
+if "android-actions/setup-android@v4" not in workflow:
+    raise SystemExit("FAIL: workflow must use the current Android SDK setup action.")
+if "SDK_ROOT=" not in workflow or "ANDROID_SDK_ROOT" not in workflow or "ANDROID_HOME" not in workflow:
+    raise SystemExit("FAIL: workflow must resolve the Android SDK root from the runner or setup action.")
+if "cmake;" not in workflow or "/cmake/" not in workflow or "/bin" not in workflow:
+    raise SystemExit("FAIL: installed Android CMake package must be added to PATH.")
+if "meson==1.6.1" not in workflow or "ninja==1.11.1" not in workflow:
+    raise SystemExit("FAIL: workflow must install the pinned Meson and Ninja versions.")
+if "python -m pip install" not in workflow or "--user" not in workflow:
+    raise SystemExit("FAIL: workflow must install Meson and Ninja into the user Python environment.")
+if re.search(r"^\s*(push|pull_request|schedule):", workflow, re.MULTILINE):
+    raise SystemExit("FAIL: custom AAR workflow must not have automatic triggers.")
+if "actions/upload-artifact" not in workflow:
+    raise SystemExit("FAIL: manual workflow must publish the staged AAR family as an artifact.")
+
+if "workflow_dispatch:" not in source_test_workflow or re.search(r"^\s*(push|pull_request|schedule):", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch test workflow must be manual-only.")
+if chr(92) + chr(36) + "{" in workflow or chr(92) + chr(36) + "{" in source_test_workflow:
+    raise SystemExit("FAIL: workflow shell expressions must not be escaped literally.")
+if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
+    raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor host tests.")
+if "cmake;" in source_test_workflow or "ndk;" in source_test_workflow:
+    raise SystemExit("FAIL: source-only workflow must not install native build toolchains.")
+if "build-aar-family.sh" in source_test_workflow or "build-ffmpeg-6.1.sh" in source_test_workflow:
+    raise SystemExit("FAIL: source-patch test workflow must not run native builds or package AARs.")
+
+
+# The upstream Media3 dav1d helper deletes nativelib before compiling. Keep an
+# external ownership marker so a failed/interrupted partial build is recoverable.
+progress_markers = (
+    'DAV1D_IN_PROGRESS_MARKER="$AV1_JNI/.nuvio-media3-dav1d-build-in-progress"',
+    'if [ -L "$DAV1D_OUTPUT" ]; then',
+    'Refusing to overwrite unowned AV1 nativelib outputs.',
+    'printf \'%s\\n\' "$DAV1D_COMMIT" > "$DAV1D_IN_PROGRESS_MARKER"',
+    'bash "$AV1_JNI/build_dav1d.sh"',
+    'printf \'%s\\n\' "$DAV1D_COMMIT" > "$DAV1D_MARKER"',
+    'rm -f "$DAV1D_IN_PROGRESS_MARKER"',
+)
+progress_positions = [prepare.find(token) for token in progress_markers]
+if any(position < 0 for position in progress_positions) or progress_positions != sorted(progress_positions):
+    raise SystemExit("FAIL: AV1 native build must safely own partial outputs and clear its recovery marker only after all ABI checks.")
+if 'if [ -L "$DAV1D_IN_PROGRESS_MARKER" ]; then' not in prepare or '[ -f "$DAV1D_IN_PROGRESS_MARKER" ]' not in prepare:
+    raise SystemExit("FAIL: AV1 in-progress marker must be a regular, non-symlink file.")
+if '[ "$(cat "$DAV1D_IN_PROGRESS_MARKER")" = "$DAV1D_COMMIT" ]' not in prepare:
+    raise SystemExit("FAIL: AV1 recovery marker must match the exact pinned dav1d commit.")
+if 'for abi in armeabi-v7a arm64-v8a x86 x86_64; do' not in prepare:
+    raise SystemExit("FAIL: AV1 finalization must cover every required ABI.")
+if '[ -s "$DAV1D_OUTPUT/$abi/libdav1d.a" ]' not in prepare:
+    raise SystemExit("FAIL: AV1 finalization must verify a nonempty libdav1d.a for each ABI.")
+
+print("PASS: seven-module source pins, native dependency pins, baseline ABI preservation, atomic output and manual-only workflows.")
+PY
+
+printf 'PASS: Media3 1.11.1 build-pipeline static contract. No Gradle task or native build was run.\n'

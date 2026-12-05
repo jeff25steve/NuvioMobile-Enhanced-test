@@ -1,0 +1,1112 @@
+diff --git a/libraries/common/src/main/java/androidx/media3/common/FileTypes.java b/libraries/common/src/main/java/androidx/media3/common/FileTypes.java
+--- a/libraries/common/src/main/java/androidx/media3/common/FileTypes.java
++++ b/libraries/common/src/main/java/androidx/media3/common/FileTypes.java
+@@ -167,6 +167,8 @@
+   private static final String EXTENSION_M2P = ".m2p";
+   private static final String EXTENSION_TS = ".ts";
+   private static final String EXTENSION_PREFIX_TS = ".ts";
++  private static final String EXTENSION_M2TS = ".m2ts";
++  private static final String EXTENSION_MTS = ".mts";
+   private static final String EXTENSION_WAV = ".wav";
+   private static final String EXTENSION_WAVE = ".wave";
+   private static final String EXTENSION_VTT = ".vtt";
+@@ -312,6 +314,8 @@
+         || filename.endsWith(EXTENSION_M2P)) {
+       return FileTypes.PS;
+     } else if (filename.endsWith(EXTENSION_TS)
++        || filename.endsWith(EXTENSION_M2TS)
++        || filename.endsWith(EXTENSION_MTS)
+         || filename.startsWith(
+             EXTENSION_PREFIX_TS,
+             /* toffset= */ filename.length() - (EXTENSION_PREFIX_TS.length() + 1))) {
+
+diff --git a/libraries/common/src/test/java/androidx/media3/common/FileTypesTest.java b/libraries/common/src/test/java/androidx/media3/common/FileTypesTest.java
+--- a/libraries/common/src/test/java/androidx/media3/common/FileTypesTest.java
++++ b/libraries/common/src/test/java/androidx/media3/common/FileTypesTest.java
+@@ -86,6 +86,14 @@
+   }
+ 
+   @Test
++  public void inferFileFormat_fromM2tsAndMtsUris_returnsTs() {
++    assertThat(inferFileTypeFromUri(Uri.parse("http://example.com/BDMV/STREAM/00001.m2ts")))
++        .isEqualTo(FileTypes.TS);
++    assertThat(inferFileTypeFromUri(Uri.parse("http://example.com/clip.mts?token=123")))
++        .isEqualTo(FileTypes.TS);
++  }
++
++  @Test
+   public void inferFileFormat_fromUriWithUnknownExtension_returnsUnknownFormat() {
+     assertThat(inferFileTypeFromUri(Uri.parse("filename.unknown"))).isEqualTo(FileTypes.UNKNOWN);
+   }
+
+diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsBinarySearchSeeker.java b/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsBinarySearchSeeker.java
+--- a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsBinarySearchSeeker.java
++++ b/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsBinarySearchSeeker.java
+@@ -44,16 +44,32 @@
+       long inputLength,
+       int pcrPid,
+       int timestampSearchBytes) {
++    this(
++        pcrTimestampAdjuster,
++        streamDurationUs,
++        inputLength,
++        pcrPid,
++        timestampSearchBytes,
++        TsExtractor.TS_PACKET_SIZE);
++  }
++
++  public TsBinarySearchSeeker(
++      TimestampAdjuster pcrTimestampAdjuster,
++      long streamDurationUs,
++      long inputLength,
++      int pcrPid,
++      int timestampSearchBytes,
++      int packetSize) {
+     super(
+         new DefaultSeekTimestampConverter(),
++        new TsPcrSeeker(pcrPid, pcrTimestampAdjuster, timestampSearchBytes, packetSize),
+-        new TsPcrSeeker(pcrPid, pcrTimestampAdjuster, timestampSearchBytes),
+         streamDurationUs,
+         /* floorTimePosition= */ 0,
+         /* ceilingTimePosition= */ streamDurationUs + 1,
+         /* floorBytePosition= */ 0,
+         /* ceilingBytePosition= */ inputLength,
++        /* approxBytesPerFrame= */ packetSize,
++        5 * packetSize);
+-        /* approxBytesPerFrame= */ TsExtractor.TS_PACKET_SIZE,
+-        MINIMUM_SEARCH_RANGE_BYTES);
+   }
+ 
+   /**
+@@ -71,12 +87,17 @@
+     private final ParsableByteArray packetBuffer;
+     private final int pcrPid;
+     private final int timestampSearchBytes;
++    private final int packetSize;
+ 
+     public TsPcrSeeker(
++        int pcrPid,
++        TimestampAdjuster pcrTimestampAdjuster,
++        int timestampSearchBytes,
++        int packetSize) {
+-        int pcrPid, TimestampAdjuster pcrTimestampAdjuster, int timestampSearchBytes) {
+       this.pcrPid = pcrPid;
+       this.pcrTimestampAdjuster = pcrTimestampAdjuster;
+       this.timestampSearchBytes = timestampSearchBytes;
++      this.packetSize = packetSize;
+       packetBuffer = new ParsableByteArray();
+     }
+ 
+@@ -102,7 +123,8 @@
+ 
+       while (packetBuffer.bytesLeft() >= TsExtractor.TS_PACKET_SIZE) {
+         int startOfPacket =
++            TsUtil.findSyncBytePosition(
++                packetBuffer.getData(), packetBuffer.getPosition(), limit, packetSize);
+-            TsUtil.findSyncBytePosition(packetBuffer.getData(), packetBuffer.getPosition(), limit);
+         int endOfPacket = startOfPacket + TsExtractor.TS_PACKET_SIZE;
+         if (endOfPacket > limit) {
+           break;
+@@ -127,8 +149,9 @@
+           lastPcrTimeUsInRange = pcrTimeUs;
+           startOfLastPacketPosition = startOfPacket;
+         }
++        int nextPacketStart = min(startOfPacket + packetSize, limit);
++        packetBuffer.setPosition(nextPacketStart);
++        endOfLastPacketPosition = nextPacketStart;
+-        packetBuffer.setPosition(endOfPacket);
+-        endOfLastPacketPosition = endOfPacket;
+       }
+ 
+       if (lastPcrTimeUsInRange != C.TIME_UNSET) {
+
+diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsDurationReader.java b/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsDurationReader.java
+--- a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsDurationReader.java
++++ b/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsDurationReader.java
+@@ -81,17 +81,28 @@
+    */
+   public @Extractor.ReadResult int readDuration(
+       ExtractorInput input, PositionHolder seekPositionHolder, int pcrPid) throws IOException {
++    return readDuration(
++        input, seekPositionHolder, pcrPid, TsExtractor.TS_PACKET_SIZE, timestampSearchBytes);
++  }
++
++  public @Extractor.ReadResult int readDuration(
++      ExtractorInput input,
++      PositionHolder seekPositionHolder,
++      int pcrPid,
++      int packetSize,
++      int searchBytes)
++      throws IOException {
+     if (pcrPid <= 0) {
+       return finishReadDuration(input);
+     }
+     if (!isLastPcrValueRead) {
++      return readLastPcrValue(input, seekPositionHolder, pcrPid, packetSize, searchBytes);
+-      return readLastPcrValue(input, seekPositionHolder, pcrPid);
+     }
+     if (lastPcrValue == C.TIME_UNSET) {
+       return finishReadDuration(input);
+     }
+     if (!isFirstPcrValueRead) {
++      return readFirstPcrValue(input, seekPositionHolder, pcrPid, packetSize, searchBytes);
+-      return readFirstPcrValue(input, seekPositionHolder, pcrPid);
+     }
+     if (firstPcrValue == C.TIME_UNSET) {
+       return finishReadDuration(input);
+@@ -126,9 +137,14 @@
+     return Extractor.RESULT_CONTINUE;
+   }
+ 
++  private int readFirstPcrValue(
++      ExtractorInput input,
++      PositionHolder seekPositionHolder,
++      int pcrPid,
++      int packetSize,
++      int searchBytes)
+-  private int readFirstPcrValue(ExtractorInput input, PositionHolder seekPositionHolder, int pcrPid)
+       throws IOException {
++    int bytesToSearch = (int) min(searchBytes, input.getLength());
+-    int bytesToSearch = (int) min(timestampSearchBytes, input.getLength());
+     int searchStartPosition = 0;
+     if (input.getPosition() != searchStartPosition) {
+       seekPositionHolder.position = searchStartPosition;
+@@ -139,14 +155,34 @@
+     input.resetPeekPosition();
+     input.peekFully(packetBuffer.getData(), /* offset= */ 0, bytesToSearch);
+ 
++    firstPcrValue = readFirstPcrValueFromBuffer(packetBuffer, pcrPid, packetSize);
+-    firstPcrValue = readFirstPcrValueFromBuffer(packetBuffer, pcrPid);
+     isFirstPcrValueRead = true;
+     return Extractor.RESULT_CONTINUE;
+   }
+ 
++  private long readFirstPcrValueFromBuffer(
++      ParsableByteArray packetBuffer, int pcrPid, int packetSize) {
+-  private long readFirstPcrValueFromBuffer(ParsableByteArray packetBuffer, int pcrPid) {
+     int searchStartPosition = packetBuffer.getPosition();
+     int searchEndPosition = packetBuffer.limit();
++    if (packetSize != TsExtractor.TS_PACKET_SIZE) {
++      int pos =
++          TsUtil.findSyncBytePosition(
++              packetBuffer.getData(), searchStartPosition, searchEndPosition, packetSize);
++      while (pos + TsExtractor.TS_PACKET_SIZE <= searchEndPosition) {
++        if (packetBuffer.getData()[pos] == TsExtractor.TS_SYNC_BYTE) {
++          long pcrValue = TsUtil.readPcrFromPacket(packetBuffer, pos, pcrPid);
++          if (pcrValue != C.TIME_UNSET) {
++            return pcrValue;
++          }
++          pos += packetSize;
++        } else {
++          pos =
++              TsUtil.findSyncBytePosition(
++                  packetBuffer.getData(), pos, searchEndPosition, packetSize);
++        }
++      }
++      return C.TIME_UNSET;
++    }
+     for (int searchPosition = searchStartPosition;
+         searchPosition < searchEndPosition;
+         searchPosition++) {
+@@ -161,10 +197,15 @@
+     return C.TIME_UNSET;
+   }
+ 
++  private int readLastPcrValue(
++      ExtractorInput input,
++      PositionHolder seekPositionHolder,
++      int pcrPid,
++      int packetSize,
++      int searchBytes)
+-  private int readLastPcrValue(ExtractorInput input, PositionHolder seekPositionHolder, int pcrPid)
+       throws IOException {
+     long inputLength = input.getLength();
++    int bytesToSearch = (int) min(searchBytes, inputLength);
+-    int bytesToSearch = (int) min(timestampSearchBytes, inputLength);
+     long searchStartPosition = inputLength - bytesToSearch;
+     if (input.getPosition() != searchStartPosition) {
+       seekPositionHolder.position = searchStartPosition;
+@@ -175,12 +216,13 @@
+     input.resetPeekPosition();
+     input.peekFully(packetBuffer.getData(), /* offset= */ 0, bytesToSearch);
+ 
++    lastPcrValue = readLastPcrValueFromBuffer(packetBuffer, pcrPid, packetSize);
+-    lastPcrValue = readLastPcrValueFromBuffer(packetBuffer, pcrPid);
+     isLastPcrValueRead = true;
+     return Extractor.RESULT_CONTINUE;
+   }
+ 
++  private long readLastPcrValueFromBuffer(
++      ParsableByteArray packetBuffer, int pcrPid, int packetSize) {
+-  private long readLastPcrValueFromBuffer(ParsableByteArray packetBuffer, int pcrPid) {
+     int searchStartPosition = packetBuffer.getPosition();
+     int searchEndPosition = packetBuffer.limit();
+     // We start searching 'TsExtractor.TS_PACKET_SIZE' bytes from the end to prevent trying to read
+@@ -189,7 +231,11 @@
+         searchPosition >= searchStartPosition;
+         searchPosition--) {
+       if (!TsUtil.isStartOfTsPacket(
++          packetBuffer.getData(),
++          searchStartPosition,
++          searchEndPosition,
++          searchPosition,
++          packetSize)) {
+-          packetBuffer.getData(), searchStartPosition, searchEndPosition, searchPosition)) {
+         continue;
+       }
+       long pcrValue = TsUtil.readPcrFromPacket(packetBuffer, searchPosition, pcrPid);
+
+diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsExtractor.java b/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsExtractor.java
+--- a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsExtractor.java
++++ b/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsExtractor.java
+@@ -121,7 +121,10 @@
+           };
+ 
+   public static final int TS_PACKET_SIZE = 188;
++  /** Packet size in bytes of Blu-ray BDAV M2TS streams (4-byte timestamp header + 188-byte TS). */
++  public static final int TS_BDAV_PACKET_SIZE = 192;
+   public static final int DEFAULT_TIMESTAMP_SEARCH_BYTES = 600 * TS_PACKET_SIZE;
++  private static final int BDAV_TIMESTAMP_SEARCH_BYTES = 10_000 * TS_BDAV_PACKET_SIZE;
+ 
+   public static final int TS_STREAM_TYPE_MPA = 0x03;
+   public static final int TS_STREAM_TYPE_MPA_LSF = 0x04;
+@@ -133,6 +136,9 @@
+   public static final int TS_STREAM_TYPE_HDMV_TRUEHD = 0x83;
+   public static final int TS_STREAM_TYPE_HDMV_PGS = 0x90;
+   public static final int TS_STREAM_TYPE_E_AC3 = 0x87;
++  private static final int TS_STREAM_TYPE_HDMV_EAC3 = 0x84;
++  private static final int TS_STREAM_TYPE_HDMV_DTS_HD_HR = 0x85;
++  private static final int TS_STREAM_TYPE_HDMV_DTS_HD_MA = 0x86;
+   public static final int TS_STREAM_TYPE_AC4 = 0xAC; // DVB/ATSC AC-4 Descriptor
+   public static final int TS_STREAM_TYPE_H262 = 0x02;
+   public static final int TS_STREAM_TYPE_H263 = 0x10; // MPEG-4 Part 2 and H.263
+@@ -158,8 +164,9 @@
+   private static final long E_AC3_FORMAT_IDENTIFIER = 0x45414333;
+   private static final long AC4_FORMAT_IDENTIFIER = 0x41432d34;
+   private static final long HEVC_FORMAT_IDENTIFIER = 0x48455643;
++  private static final long HDMV_FORMAT_IDENTIFIER = 0x48444D56;
+ 
++  private static final int BUFFER_SIZE = TS_BDAV_PACKET_SIZE * 50;
+-  private static final int BUFFER_SIZE = TS_PACKET_SIZE * 50;
+   private static final int SNIFF_TS_PACKET_COUNT = 5;
+ 
+   private final @Mode int mode;
+@@ -185,6 +192,9 @@
+   @Nullable private TsPayloadReader id3Reader;
+   private int bytesSinceLastSync;
+   private int pcrPid;
++  private int packetSize;
++  private boolean isBdavStream;
++  private boolean packetStrideDetected;
+ 
+   /**
+    * @deprecated Use {@link #TsExtractor(SubtitleParser.Factory)} instead.
+@@ -348,6 +358,8 @@
+     durationReader = new TsDurationReader(timestampSearchBytes);
+     output = ExtractorOutput.PLACEHOLDER;
+     pcrPid = -1;
++    packetSize = TS_PACKET_SIZE;
++    packetStrideDetected = (mode == MODE_HLS);
+     resetPayloadReaders();
+   }
+ 
+@@ -356,22 +368,48 @@
+   @Override
+   public boolean sniff(ExtractorInput input) throws IOException {
+     byte[] buffer = tsPacketBuffer.getData();
++    int tsSniffLength = TS_PACKET_SIZE * SNIFF_TS_PACKET_COUNT;
++    input.peekFully(buffer, 0, tsSniffLength);
++    int tsStartPos = findSniffStartPosition(buffer, tsSniffLength, TS_PACKET_SIZE);
++    if (tsStartPos != C.INDEX_UNSET) {
++      packetSize = TS_PACKET_SIZE;
++      isBdavStream = false;
++      packetStrideDetected = true;
++      input.skipFully(tsStartPos);
++      return true;
++    }
++
++    int bdavSniffLength = TS_BDAV_PACKET_SIZE * SNIFF_TS_PACKET_COUNT;
++    if (input.peekFully(
++        buffer, tsSniffLength, bdavSniffLength - tsSniffLength, /* allowEndOfInput= */ true)) {
++      int bdavStartPos = findSniffStartPosition(buffer, bdavSniffLength, TS_BDAV_PACKET_SIZE);
++      if (bdavStartPos != C.INDEX_UNSET) {
++        packetSize = TS_BDAV_PACKET_SIZE;
++        isBdavStream = true;
++        packetStrideDetected = true;
++        input.skipFully(bdavStartPos);
++        return true;
++      }
++    }
++    return false;
++  }
++
++  private static int findSniffStartPosition(byte[] buffer, int length, int candidatePacketSize) {
++    int maxStartPos = Math.min(candidatePacketSize, length);
++    for (int startPosCandidate = 0; startPosCandidate < maxStartPos; startPosCandidate++) {
+-    input.peekFully(buffer, 0, TS_PACKET_SIZE * SNIFF_TS_PACKET_COUNT);
+-    for (int startPosCandidate = 0; startPosCandidate < TS_PACKET_SIZE; startPosCandidate++) {
+-      // Try to identify at least SNIFF_TS_PACKET_COUNT packets starting with TS_SYNC_BYTE.
+       boolean isSyncBytePatternCorrect = true;
+       for (int i = 0; i < SNIFF_TS_PACKET_COUNT; i++) {
++        int pos = startPosCandidate + i * candidatePacketSize;
++        if (pos >= length || buffer[pos] != TS_SYNC_BYTE) {
+-        if (buffer[startPosCandidate + i * TS_PACKET_SIZE] != TS_SYNC_BYTE) {
+           isSyncBytePatternCorrect = false;
+           break;
+         }
+       }
+       if (isSyncBytePatternCorrect) {
++        return startPosCandidate;
+-        input.skipFully(startPosCandidate);
+-        return true;
+       }
+     }
++    return C.INDEX_UNSET;
+-    return false;
+   }
+ 
+   @Override
+@@ -430,11 +468,16 @@
+     long inputLength = input.getLength();
+     boolean isModeHls = mode == MODE_HLS;
+     if (tracksEnded) {
++      int effectiveTimestampSearchBytes =
++          isBdavStream
++              ? Math.max(timestampSearchBytes, BDAV_TIMESTAMP_SEARCH_BYTES)
++              : timestampSearchBytes;
+       boolean canReadDuration = inputLength != C.LENGTH_UNSET && !isModeHls;
+       if (canReadDuration && !durationReader.isDurationReadFinished()) {
++        return durationReader.readDuration(
++            input, seekPosition, pcrPid, packetSize, effectiveTimestampSearchBytes);
+-        return durationReader.readDuration(input, seekPosition, pcrPid);
+       }
++      maybeOutputSeekMap(inputLength, effectiveTimestampSearchBytes);
+-      maybeOutputSeekMap(inputLength);
+ 
+       if (pendingSeekToStart) {
+         pendingSeekToStart = false;
+@@ -464,11 +507,16 @@
+       return RESULT_END_OF_INPUT;
+     }
+ 
++    if (!packetStrideDetected) {
++      maybeDetectPacketStride();
++    }
++
+     int endOfPacket = findEndOfFirstTsPacketInBuffer();
+     int limit = tsPacketBuffer.limit();
+     if (endOfPacket > limit) {
+       return RESULT_CONTINUE;
+     }
++    int nextPacketPosition = Math.min(endOfPacket + (packetSize - TS_PACKET_SIZE), limit);
+ 
+     @TsPayloadReader.Flags int packetHeaderFlags = 0;
+ 
+@@ -476,7 +524,7 @@
+     int tsPacketHeader = tsPacketBuffer.readInt();
+     if ((tsPacketHeader & 0x800000) != 0) { // transport_error_indicator
+       // There are uncorrectable errors in this packet.
++      tsPacketBuffer.setPosition(nextPacketPosition);
+-      tsPacketBuffer.setPosition(endOfPacket);
+       return RESULT_CONTINUE;
+     }
+     packetHeaderFlags |= (tsPacketHeader & 0x400000) != 0 ? FLAG_PAYLOAD_UNIT_START_INDICATOR : 0;
+@@ -488,7 +536,7 @@
+ 
+     TsPayloadReader payloadReader = payloadExists ? tsPayloadReaders.get(pid) : null;
+     if (payloadReader == null) {
++      tsPacketBuffer.setPosition(nextPacketPosition);
+-      tsPacketBuffer.setPosition(endOfPacket);
+       return RESULT_CONTINUE;
+     }
+ 
+@@ -499,7 +547,7 @@
+       continuityCounters.put(pid, continuityCounter);
+       if (previousCounter == continuityCounter) {
+         // Duplicate packet found.
++        tsPacketBuffer.setPosition(nextPacketPosition);
+-        tsPacketBuffer.setPosition(endOfPacket);
+         return RESULT_CONTINUE;
+       } else if (continuityCounter != ((previousCounter + 1) & 0xF)) {
+         // Discontinuity found.
+@@ -533,13 +581,13 @@
+       pendingSeekToStart = true;
+     }
+ 
++    tsPacketBuffer.setPosition(nextPacketPosition);
+-    tsPacketBuffer.setPosition(endOfPacket);
+     return RESULT_CONTINUE;
+   }
+ 
+   // Internals.
+ 
++  private void maybeOutputSeekMap(long inputLength, int effectiveTimestampSearchBytes) {
+-  private void maybeOutputSeekMap(long inputLength) {
+     if (!hasOutputSeekMap) {
+       hasOutputSeekMap = true;
+       if (durationReader.getDurationUs() != C.TIME_UNSET) {
+@@ -549,7 +597,8 @@
+                 durationReader.getDurationUs(),
+                 inputLength,
+                 pcrPid,
++                effectiveTimestampSearchBytes,
++                packetSize);
+-                timestampSearchBytes);
+         output.seekMap(tsBinarySearchSeeker.getSeekMap());
+       } else {
+         output.seekMap(new SeekMap.Unseekable(durationReader.getDurationUs()));
+@@ -557,22 +606,65 @@
+     }
+   }
+ 
++  private void maybeDetectPacketStride() {
++    byte[] data = tsPacketBuffer.getData();
++    int start = tsPacketBuffer.getPosition();
++    int limit = tsPacketBuffer.limit();
++    int available = limit - start;
++    if (available < TS_BDAV_PACKET_SIZE * 2) {
++      return;
++    }
++    int requiredSyncs = Math.min(SNIFF_TS_PACKET_COUNT, available / TS_BDAV_PACKET_SIZE);
++    if (hasSyncCadence(data, start, limit, TS_PACKET_SIZE, requiredSyncs)) {
++      packetSize = TS_PACKET_SIZE;
++      isBdavStream = false;
++      packetStrideDetected = true;
++    } else if (hasSyncCadence(data, start, limit, TS_BDAV_PACKET_SIZE, requiredSyncs)) {
++      packetSize = TS_BDAV_PACKET_SIZE;
++      isBdavStream = true;
++      packetStrideDetected = true;
++    }
++  }
++
++  private static boolean hasSyncCadence(
++      byte[] data, int start, int limit, int candidatePacketSize, int requiredSyncs) {
++    int maxOffset = Math.min(candidatePacketSize, limit - start);
++    for (int offset = 0; offset < maxOffset; offset++) {
++      boolean allMatch = true;
++      for (int i = 0; i < requiredSyncs; i++) {
++        int pos = start + offset + i * candidatePacketSize;
++        if (pos >= limit || data[pos] != TS_SYNC_BYTE) {
++          allMatch = false;
++          break;
++        }
++      }
++      if (allMatch) {
++        return true;
++      }
++    }
++    return false;
++  }
++
+   private boolean fillBufferWithAtLeastOnePacket(ExtractorInput input) throws IOException {
+     byte[] data = tsPacketBuffer.getData();
++    // Buffer enough data to establish a reliable packet stride when sniff() was not called.
++    // Five 192-byte slots cover the longest supported packet cadence.
++    int requiredBytes =
++        packetStrideDetected ? packetSize : TS_BDAV_PACKET_SIZE * SNIFF_TS_PACKET_COUNT;
+     // Shift bytes to the start of the buffer if there isn't enough space left at the end.
++    if (BUFFER_SIZE - tsPacketBuffer.getPosition() < requiredBytes) {
+-    if (BUFFER_SIZE - tsPacketBuffer.getPosition() < TS_PACKET_SIZE) {
+       int bytesLeft = tsPacketBuffer.bytesLeft();
+       if (bytesLeft > 0) {
+         System.arraycopy(data, tsPacketBuffer.getPosition(), data, 0, bytesLeft);
+       }
+       tsPacketBuffer.reset(data, bytesLeft);
+     }
++    // Read more bytes until we have enough evidence to identify 188/192-byte packet cadence.
++    while (tsPacketBuffer.bytesLeft() < requiredBytes) {
+-    // Read more bytes until we have at least one packet.
+-    while (tsPacketBuffer.bytesLeft() < TS_PACKET_SIZE) {
+       int limit = tsPacketBuffer.limit();
+       int read = input.read(data, limit, BUFFER_SIZE - limit);
+       if (read == C.RESULT_END_OF_INPUT) {
++        return tsPacketBuffer.bytesLeft() >= TS_PACKET_SIZE;
+-        return false;
+       }
+       tsPacketBuffer.setLimit(limit + read);
+     }
+@@ -589,7 +681,7 @@
+     int searchStart = tsPacketBuffer.getPosition();
+     int limit = tsPacketBuffer.limit();
+     int syncBytePosition =
++        TsUtil.findSyncBytePosition(tsPacketBuffer.getData(), searchStart, limit, packetSize);
+-        TsUtil.findSyncBytePosition(tsPacketBuffer.getData(), searchStart, limit);
+     // Discard all bytes before the sync byte.
+     // If sync byte is not found, this means discard the whole buffer.
+     tsPacketBuffer.setPosition(syncBytePosition);
+@@ -759,8 +851,24 @@
+       pmtScratch.skipBits(4);
+       int programInfoLength = pmtScratch.readBits(12);
+ 
++      boolean hasHdmvRegistration = false;
++      int programInfoEndPosition = sectionData.getPosition() + programInfoLength;
++      while (sectionData.getPosition() + 2 <= programInfoEndPosition) {
++        int descriptorTag = sectionData.readUnsignedByte();
++        int descriptorLength = sectionData.readUnsignedByte();
++        int nextDescriptorPos = sectionData.getPosition() + descriptorLength;
++        if (nextDescriptorPos > programInfoEndPosition) {
++          break;
++        }
++        if (descriptorTag == TS_PMT_DESC_REGISTRATION
++            && descriptorLength >= 4
++            && sectionData.readUnsignedInt() == HDMV_FORMAT_IDENTIFIER) {
++          hasHdmvRegistration = true;
++        }
++        sectionData.setPosition(nextDescriptorPos);
++      }
++      sectionData.setPosition(programInfoEndPosition);
++      boolean isHdmvProgram = isBdavStream || hasHdmvRegistration;
+-      // Skip the descriptors.
+-      sectionData.skipBytes(programInfoLength);
+ 
+       if (mode == MODE_HLS && id3Reader == null) {
+         // Setup an ID3 track regardless of whether there's a corresponding entry, in case one
+@@ -789,6 +897,16 @@
+         EsInfo esInfo = readEsInfo(sectionData, esInfoLength);
+         if (streamType == 0x06 || streamType == 0x05) {
+           streamType = esInfo.streamType;
++        } else if (isHdmvProgram) {
++          if (streamType == TS_STREAM_TYPE_HDMV_DTS) {
++            streamType = TS_STREAM_TYPE_DTS;
++          } else if (streamType == TS_STREAM_TYPE_HDMV_EAC3) {
++            streamType = TS_STREAM_TYPE_E_AC3;
++          } else if (streamType == TS_STREAM_TYPE_HDMV_DTS_HD_HR
++              || streamType == TS_STREAM_TYPE_HDMV_DTS_HD_MA) {
++            // In Blu-ray HDMV, 0x86 is DTS-HD Master Audio rather than SCTE-35 splice info.
++            streamType = TS_STREAM_TYPE_DTS_HD;
++          }
+         }
+         remainingEntriesLength -= esInfoLength + 5;
+ 
+
+diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsUtil.java b/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsUtil.java
+--- a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsUtil.java
++++ b/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsUtil.java
+@@ -41,9 +41,18 @@
+    * @return Whether a TS packet starts at {@code searchPosition}.
+    */
+   public static boolean isStartOfTsPacket(byte[] data, int start, int limit, int searchPosition) {
++    return isStartOfTsPacket(data, start, limit, searchPosition, TsExtractor.TS_PACKET_SIZE);
++  }
++
++  /**
++   * Returns whether a transport stream packet of size {@code packetSize} starts at {@code
++   * searchPosition} by verifying five consecutive sync bytes separated by {@code packetSize}.
++   */
++  public static boolean isStartOfTsPacket(
++      byte[] data, int start, int limit, int searchPosition, int packetSize) {
+     int consecutiveSyncByteCount = 0;
+     for (int i = -4; i <= 4; i++) {
++      int currentPosition = searchPosition + i * packetSize;
+-      int currentPosition = searchPosition + i * TsExtractor.TS_PACKET_SIZE;
+       if (currentPosition < start
+           || currentPosition >= limit
+           || data[currentPosition] != TsExtractor.TS_SYNC_BYTE) {
+@@ -68,6 +77,32 @@
+   }
+ 
+   /**
++   * Returns the position of the first valid TS_SYNC_BYTE for packets spaced by {@code packetSize}
++   * within {@code [startPosition, limitPosition)}, or {@code limitPosition} if none could be found.
++   *
++   * <p>For 192-byte BDAV M2TS streams, verifies that a matching sync byte also appears {@code
++   * packetSize} bytes ahead (when enough bytes are available) so stray {@code 0x47} bytes inside
++   * 4-byte arrival-timestamp headers are not mistaken for packet starts.
++   */
++  public static int findSyncBytePosition(
++      byte[] data, int startPosition, int limitPosition, int packetSize) {
++    if (packetSize == TsExtractor.TS_PACKET_SIZE || limitPosition - startPosition <= packetSize) {
++      return findSyncBytePosition(data, startPosition, limitPosition);
++    }
++    int position = startPosition;
++    while (position + packetSize < limitPosition) {
++      if (data[position] == TsExtractor.TS_SYNC_BYTE
++          && data[position + packetSize] == TsExtractor.TS_SYNC_BYTE
++          && (position + 2 * packetSize >= limitPosition
++              || data[position + 2 * packetSize] == TsExtractor.TS_SYNC_BYTE)) {
++        return position;
++      }
++      position++;
++    }
++    return limitPosition;
++  }
++
++  /**
+    * Returns the PCR value read from a given TS packet.
+    *
+    * @param packetBuffer The buffer that holds the packet.
+
+diff --git a/libraries/common/src/test/java/androidx/media3/common/FileTypesTest.java b/libraries/common/src/test/java/androidx/media3/common/FileTypesTest.java
+--- a/libraries/common/src/test/java/androidx/media3/common/FileTypesTest.java
++++ b/libraries/common/src/test/java/androidx/media3/common/FileTypesTest.java
+@@ -86,6 +86,14 @@
+   }
+ 
+   @Test
++  public void inferFileFormat_fromM2tsAndMtsUris_returnsTs() {
++    assertThat(inferFileTypeFromUri(Uri.parse("http://example.com/BDMV/STREAM/00001.m2ts")))
++        .isEqualTo(FileTypes.TS);
++    assertThat(inferFileTypeFromUri(Uri.parse("http://example.com/clip.mts?token=123")))
++        .isEqualTo(FileTypes.TS);
++  }
++
++  @Test
+   public void inferFileFormat_fromUriWithUnknownExtension_returnsUnknownFormat() {
+     assertThat(inferFileTypeFromUri(Uri.parse("filename.unknown"))).isEqualTo(FileTypes.UNKNOWN);
+   }
+
+diff --git a/libraries/extractor/src/test/java/androidx/media3/extractor/ts/BdavM2tsExtractorTest.java b/libraries/extractor/src/test/java/androidx/media3/extractor/ts/BdavM2tsExtractorTest.java
+new file mode 100644
+--- /dev/null
++++ b/libraries/extractor/src/test/java/androidx/media3/extractor/ts/BdavM2tsExtractorTest.java
+@@ -0,0 +1,450 @@
++/*
++ * Copyright (C) 2026 The Android Open Source Project
++ *
++ * Licensed under the Apache License, Version 2.0 (the "License");
++ * you may not use this file except in compliance with the License.
++ * You may obtain a copy of the License at
++ *
++ *      http://www.apache.org/licenses/LICENSE-2.0
++ *
++ * Unless required by applicable law or agreed to in writing, software
++ * distributed under the License is distributed on an "AS IS" BASIS,
++ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
++ * See the License for the specific language governing permissions and
++ * limitations under the License.
++ */
++package androidx.media3.extractor.ts;
++
++import static com.google.common.truth.Truth.assertThat;
++
++import androidx.media3.common.Format;
++import androidx.media3.common.MimeTypes;
++import androidx.media3.common.util.Util;
++import androidx.media3.extractor.Extractor;
++import androidx.media3.extractor.PositionHolder;
++import androidx.media3.extractor.SeekMap;
++import androidx.media3.extractor.text.SubtitleParser;
++import androidx.media3.test.utils.FakeExtractorInput;
++import androidx.media3.test.utils.FakeExtractorOutput;
++import androidx.media3.test.utils.FakeTrackOutput;
++import androidx.test.ext.junit.runners.AndroidJUnit4;
++import java.io.ByteArrayOutputStream;
++import java.util.Arrays;
++import org.junit.Test;
++import org.junit.runner.RunWith;
++
++/** Tests for Blu-ray BDAV 192-byte M2TS extraction in {@link TsExtractor}. */
++@RunWith(AndroidJUnit4.class)
++public final class BdavM2tsExtractorTest {
++
++  private static final int PMT_PID = 0x0100;
++  private static final int PCR_PID = 0x1001;
++  private static final int TRUEHD_PID = 0x1100;
++  private static final int DTS_HD_MA_PID = 0x1101;
++  private static final int PGS_PID = 0x1200;
++
++  @Test
++  public void sniff_recognizes192ByteBdavAnd188ByteTs() throws Exception {
++    byte[] bdav = buildSyntheticBdavM2ts();
++    TsExtractor bdavExtractor = createExtractor();
++    FakeExtractorInput bdavInput = new FakeExtractorInput.Builder().setData(bdav).build();
++    assertThat(bdavExtractor.sniff(bdavInput)).isTrue();
++    // Skipped the initial 4-byte BDAV arrival-timestamp header to land on the first 0x47.
++    assertThat(bdavInput.getPosition()).isEqualTo(4L);
++
++    byte[] standardTs = new byte[TsExtractor.TS_PACKET_SIZE * 5];
++    for (int i = 0; i < 5; i++) {
++      standardTs[i * TsExtractor.TS_PACKET_SIZE] = TsExtractor.TS_SYNC_BYTE;
++    }
++    TsExtractor tsExtractor = createExtractor();
++    FakeExtractorInput tsInput = new FakeExtractorInput.Builder().setData(standardTs).build();
++    assertThat(tsExtractor.sniff(tsInput)).isTrue();
++    assertThat(tsInput.getPosition()).isEqualTo(0L);
++
++    byte[] randomData = new byte[TsExtractor.TS_BDAV_PACKET_SIZE * 5];
++    Arrays.fill(randomData, (byte) 0x55);
++    TsExtractor nonTsExtractor = createExtractor();
++    FakeExtractorInput nonTsInput = new FakeExtractorInput.Builder().setData(randomData).build();
++    assertThat(nonTsExtractor.sniff(nonTsInput)).isFalse();
++  }
++
++  @Test
++  public void read_withSniff_extractsTrueHdPgsDtsHdAndSeekMapDespite0x47InHeaders()
++      throws Exception {
++    byte[] bdav = buildSyntheticBdavM2ts();
++    FakeExtractorOutput output = extractAll(bdav, /* callSniff= */ true);
++
++    assertBdavExtractionResult(output);
++  }
++
++  @Test
++  public void read_withoutSniff_autoDetects192ByteStrideAndExtractsAllTracks() throws Exception {
++    byte[] bdav = buildSyntheticBdavM2ts();
++    FakeExtractorOutput output = extractAll(bdav, /* callSniff= */ false);
++
++    assertBdavExtractionResult(output);
++  }
++
++  @Test
++  public void read_withoutSniff_withPartialReads_detectsPacketStrideBeforeParsing()
++      throws Exception {
++    byte[] bdav = buildSyntheticBdavM2ts();
++    FakeExtractorOutput output =
++        extractAll(bdav, /* callSniff= */ false, /* simulatePartialReads= */ true);
++
++    assertBdavExtractionResult(output);
++  }
++
++  @Test
++  public void seek_on192ByteBdavStream_positionsAtSyncByteAndExtractsSubsequentSamples()
++      throws Exception {
++    byte[] bdav = buildSyntheticBdavM2ts();
++    TsExtractor extractor = createExtractor();
++    FakeExtractorOutput output = new FakeExtractorOutput();
++    extractor.init(output);
++    FakeExtractorInput input = new FakeExtractorInput.Builder().setData(bdav).build();
++    PositionHolder positionHolder = new PositionHolder();
++
++    assertThat(extractor.sniff(input)).isTrue();
++    // Read until SeekMap is published.
++    while (output.seekMap == null) {
++      int result = extractor.read(input, positionHolder);
++      assertThat(result).isNotEqualTo(Extractor.RESULT_END_OF_INPUT);
++      if (result == Extractor.RESULT_SEEK) {
++        input.setPosition((int) positionHolder.position);
++      }
++    }
++    assertThat(output.seekMap.isSeekable()).isTrue();
++    assertThat(output.seekMap.getDurationUs()).isEqualTo(5_000_000L);
++
++    // Seek to 2.5s via SeekMap and verify TsBinarySearchSeeker converges cleanly.
++    SeekMap.SeekPoints seekPoints = output.seekMap.getSeekPoints(2_500_000L);
++    extractor.seek(seekPoints.first.position, 2_500_000L);
++    input.setPosition((int) seekPoints.first.position);
++
++    while (true) {
++      int result = extractor.read(input, positionHolder);
++      if (result == Extractor.RESULT_END_OF_INPUT) {
++        break;
++      }
++      if (result == Extractor.RESULT_SEEK) {
++        input.setPosition((int) positionHolder.position);
++      }
++    }
++    assertThat(output.trackOutputs.get(TRUEHD_PID)).isNotNull();
++  }
++
++  private static void assertBdavExtractionResult(FakeExtractorOutput output) {
++    assertThat(output.tracksEnded).isTrue();
++    assertThat(output.seekMap).isNotNull();
++    assertThat(output.seekMap.isSeekable()).isTrue();
++    assertThat(output.seekMap.getDurationUs()).isEqualTo(5_000_000L);
++
++    // HDMV TrueHD (0x83) extracted and flushed at EOF.
++    FakeTrackOutput trueHdTrack = output.trackOutputs.get(TRUEHD_PID);
++    assertThat(trueHdTrack).isNotNull();
++    Format trueHdFormat = trueHdTrack.lastFormat;
++    assertThat(trueHdFormat).isNotNull();
++    assertThat(trueHdFormat.sampleMimeType).isEqualTo(MimeTypes.AUDIO_TRUEHD);
++    assertThat(trueHdFormat.sampleRate).isEqualTo(48_000);
++    assertThat(trueHdFormat.channelCount).isEqualTo(8);
++    assertThat(trueHdTrack.getSampleCount()).isEqualTo(1);
++
++    // HDMV PGS (0x90) extracted as complete display set.
++    FakeTrackOutput pgsTrack = output.trackOutputs.get(PGS_PID);
++    assertThat(pgsTrack).isNotNull();
++    assertThat(pgsTrack.lastFormat).isNotNull();
++    assertThat(pgsTrack.lastFormat.sampleMimeType).isEqualTo(MimeTypes.APPLICATION_PGS);
++    assertThat(pgsTrack.getSampleCount()).isEqualTo(1);
++
++    // HDMV DTS-HD MA (0x86) must NOT be routed to SCTE-35 splice info.
++    FakeTrackOutput dtsTrack = output.trackOutputs.get(DTS_HD_MA_PID);
++    assertThat(dtsTrack).isNotNull();
++    if (dtsTrack.lastFormat != null) {
++      assertThat(dtsTrack.lastFormat.sampleMimeType).isNotEqualTo(MimeTypes.APPLICATION_SCTE35);
++    }
++  }
++
++  private static TsExtractor createExtractor() {
++    return new TsExtractor(
++        TsExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA, SubtitleParser.Factory.UNSUPPORTED);
++  }
++
++  private static FakeExtractorOutput extractAll(byte[] data, boolean callSniff) throws Exception {
++    return extractAll(data, callSniff, /* simulatePartialReads= */ false);
++  }
++
++  private static FakeExtractorOutput extractAll(
++      byte[] data, boolean callSniff, boolean simulatePartialReads) throws Exception {
++    TsExtractor extractor = createExtractor();
++    FakeExtractorOutput output = new FakeExtractorOutput();
++    extractor.init(output);
++    FakeExtractorInput input =
++        new FakeExtractorInput.Builder()
++            .setData(data)
++            .setSimulatePartialReads(simulatePartialReads)
++            .build();
++    PositionHolder positionHolder = new PositionHolder();
++    if (callSniff) {
++      assertThat(extractor.sniff(input)).isTrue();
++    }
++    try {
++      while (true) {
++        int result = extractor.read(input, positionHolder);
++        if (result == Extractor.RESULT_END_OF_INPUT) {
++          break;
++        }
++        if (result == Extractor.RESULT_SEEK) {
++          input.setPosition((int) positionHolder.position);
++        }
++      }
++    } finally {
++      extractor.release();
++    }
++    return output;
++  }
++
++  /**
++   * Builds a valid 192-byte BDAV M2TS clip with PAT, PMT (HDMV TrueHD 0x83, HDMV DTS-HD MA 0x86,
++   * HDMV PGS 0x90), PCR packets spanning 5 seconds, and deliberate 0x47 bytes inside 4-byte BDAV
++   * arrival-timestamp headers to verify header-resilient sync.
++   */
++  private static byte[] buildSyntheticBdavM2ts() {
++    ByteArrayOutputStream out = new ByteArrayOutputStream();
++    int[] cc = new int[0x2000];
++
++    // Packet 0: PAT (with 0x47 planted in 4-byte BDAV header!)
++    writeBdavPacket(out, /* headerByte0= */ 0x47, buildPatPacket(cc[0]++));
++    // Packet 1: PMT declaring TrueHD (0x83), DTS-HD MA (0x86), PGS (0x90)
++    writeBdavPacket(out, /* headerByte0= */ 0x47, buildPmtPacket(cc[PMT_PID]++));
++    // Packet 2: First PCR = 0 ticks (0s)
++    writeBdavPacket(out, /* headerByte0= */ 0x01, buildPcrPacket(PCR_PID, cc[PCR_PID]++, 0L));
++    // Packet 3: Interleaved AC-3 core on TrueHD PID (must be skipped by HdmvTrueHdReader)
++    writeBdavPacket(
++        out,
++        /* headerByte0= */ 0x47,
++        buildPesPacket(
++            TRUEHD_PID,
++            cc[TRUEHD_PID]++,
++            /* pts90k= */ 9_000L,
++            new byte[] {0x0B, 0x77, 0x00, 0x01, 0x02, 0x03}));
++    // Packet 4: TrueHD major sync access unit on TrueHD PID
++    writeBdavPacket(
++        out,
++        /* headerByte0= */ 0x02,
++        buildPesPacket(
++            TRUEHD_PID,
++            cc[TRUEHD_PID]++,
++            /* pts90k= */ 90_000L,
++            buildTrueHdMajorSyncUnit()));
++    // Packet 5: PGS display set (PCS + END) on PGS PID
++    byte[] pgsDisplaySet =
++        new byte[] {
++          (byte) HdmvPgsReader.SEGMENT_PRESENTATION_COMPOSITION, 0x00, 0x02, 0x01, 0x02,
++          (byte) HdmvPgsReader.SEGMENT_END, 0x00, 0x00
++        };
++    writeBdavPacket(
++        out,
++        /* headerByte0= */ 0x47,
++        buildPesPacket(PGS_PID, cc[PGS_PID]++, /* pts90k= */ 180_000L, pgsDisplaySet));
++    // Packet 6: Midpoint PCR = 2.5s (225_000 ticks at 90kHz)
++    writeBdavPacket(out, /* headerByte0= */ 0x03, buildPcrPacket(PCR_PID, cc[PCR_PID]++, 225_000L));
++    // Packets 7-10: Padding null packets (PID 0x1FFF) so >= 5 consecutive packets exist at tail
++    for (int i = 0; i < 4; i++) {
++      writeBdavPacket(out, /* headerByte0= */ 0x47, buildNullPacket());
++    }
++    // Packet 11: Final PCR = 5.0s (450_000 ticks at 90kHz)
++    writeBdavPacket(out, /* headerByte0= */ 0x04, buildPcrPacket(PCR_PID, cc[PCR_PID]++, 450_000L));
++    // Packets 12-15: Trailing null packets so last PCR packet is surrounded by 5-packet cadence
++    for (int i = 0; i < 4; i++) {
++      writeBdavPacket(out, /* headerByte0= */ 0x05, buildNullPacket());
++    }
++
++    return out.toByteArray();
++  }
++
++  private static void writeBdavPacket(
++      ByteArrayOutputStream out, int headerByte0, byte[] tsPacket188) {
++    assertThat(tsPacket188.length).isEqualTo(TsExtractor.TS_PACKET_SIZE);
++    out.write(headerByte0 & 0xFF);
++    out.write(0x12);
++    out.write(0x34);
++    out.write(0x56);
++    out.write(tsPacket188, 0, tsPacket188.length);
++  }
++
++  private static byte[] buildNullPacket() {
++    byte[] packet = new byte[TsExtractor.TS_PACKET_SIZE];
++    packet[0] = TsExtractor.TS_SYNC_BYTE;
++    packet[1] = 0x1F;
++    packet[2] = (byte) 0xFF;
++    packet[3] = 0x10;
++    return packet;
++  }
++
++  private static byte[] buildPatPacket(int continuityCounter) {
++    // PAT section without CRC: table_id=0x00, section_length=13 (5 header + 4 program + 4 CRC)
++    byte[] sectionWithoutCrc =
++        new byte[] {
++          0x00, // table_id = PAT
++          (byte) 0xB0,
++          0x0D, // section_length = 13
++          0x00,
++          0x01, // transport_stream_id
++          (byte) 0xC1, // version 0, current_next=1
++          0x00, // section_number
++          0x00, // last_section_number
++          0x00,
++          0x01, // program_number = 1
++          (byte) (0xE0 | ((PMT_PID >>> 8) & 0x1F)),
++          (byte) (PMT_PID & 0xFF)
++        };
++    return wrapSectionInTsPacket(0, continuityCounter, withPointerAndCrc32(sectionWithoutCrc));
++  }
++
++  private static byte[] buildPmtPacket(int continuityCounter) {
++    ByteArrayOutputStream body = new ByteArrayOutputStream();
++    body.write(0x00);
++    body.write(0x01); // program_number = 1
++    body.write(0xC1); // version 0, current_next = 1
++    body.write(0x00); // section_number
++    body.write(0x00); // last_section_number
++    body.write(0xE0 | ((PCR_PID >>> 8) & 0x1F));
++    body.write(PCR_PID & 0xFF);
++    // program_info_length = 6 (HDMV registration descriptor: 0x05, 0x04, 'H', 'D', 'M', 'V')
++    body.write(0xF0);
++    body.write(0x06);
++    body.write(0x05);
++    body.write(0x04);
++    body.write('H');
++    body.write('D');
++    body.write('M');
++    body.write('V');
++
++    // ES 1: HDMV TrueHD (0x83)
++    writePmtEsEntry(body, TsExtractor.TS_STREAM_TYPE_HDMV_TRUEHD, TRUEHD_PID);
++    // ES 2: HDMV DTS-HD MA (0x86)
++    writePmtEsEntry(body, 0x86, DTS_HD_MA_PID);
++    // ES 3: HDMV PGS (0x90)
++    writePmtEsEntry(body, TsExtractor.TS_STREAM_TYPE_HDMV_PGS, PGS_PID);
++
++    byte[] bodyBytes = body.toByteArray();
++    int sectionLength = bodyBytes.length + 4; // body + CRC32
++    ByteArrayOutputStream section = new ByteArrayOutputStream();
++    section.write(0x02); // table_id = PMT
++    section.write(0xB0 | ((sectionLength >>> 8) & 0x0F));
++    section.write(sectionLength & 0xFF);
++    section.write(bodyBytes, 0, bodyBytes.length);
++    return wrapSectionInTsPacket(
++        PMT_PID, continuityCounter, withPointerAndCrc32(section.toByteArray()));
++  }
++
++  private static byte[] withPointerAndCrc32(byte[] sectionWithoutCrc) {
++    int crc = Util.crc32(sectionWithoutCrc, 0, sectionWithoutCrc.length, 0xFFFFFFFF);
++    byte[] out = new byte[1 + sectionWithoutCrc.length + 4];
++    out[0] = 0x00; // pointer_field
++    System.arraycopy(sectionWithoutCrc, 0, out, 1, sectionWithoutCrc.length);
++    int crcOffset = 1 + sectionWithoutCrc.length;
++    out[crcOffset] = (byte) ((crc >>> 24) & 0xFF);
++    out[crcOffset + 1] = (byte) ((crc >>> 16) & 0xFF);
++    out[crcOffset + 2] = (byte) ((crc >>> 8) & 0xFF);
++    out[crcOffset + 3] = (byte) (crc & 0xFF);
++    return out;
++  }
++
++  private static void writePmtEsEntry(ByteArrayOutputStream out, int streamType, int pid) {
++    out.write(streamType & 0xFF);
++    out.write(0xE0 | ((pid >>> 8) & 0x1F));
++    out.write(pid & 0xFF);
++    out.write(0xF0);
++    out.write(0x00); // es_info_length = 0
++  }
++
++  private static byte[] wrapSectionInTsPacket(int pid, int continuityCounter, byte[] section) {
++    byte[] packet = new byte[TsExtractor.TS_PACKET_SIZE];
++    Arrays.fill(packet, (byte) 0xFF);
++    packet[0] = TsExtractor.TS_SYNC_BYTE;
++    packet[1] = (byte) (0x40 | ((pid >>> 8) & 0x1F)); // PUSI = 1
++    packet[2] = (byte) (pid & 0xFF);
++    packet[3] = (byte) (0x10 | (continuityCounter & 0x0F)); // payload only
++    System.arraycopy(section, 0, packet, 4, section.length);
++    return packet;
++  }
++
++  private static byte[] buildPcrPacket(int pid, int continuityCounter, long pcrBase90k) {
++    byte[] packet = new byte[TsExtractor.TS_PACKET_SIZE];
++    Arrays.fill(packet, (byte) 0xFF);
++    packet[0] = TsExtractor.TS_SYNC_BYTE;
++    packet[1] = (byte) ((pid >>> 8) & 0x1F);
++    packet[2] = (byte) (pid & 0xFF);
++    packet[3] = (byte) (0x20 | (continuityCounter & 0x0F)); // adaptation field only
++    packet[4] = (byte) 183; // adaptation_field_length fills rest of packet
++    packet[5] = 0x10; // PCR_flag = 1
++    packet[6] = (byte) ((pcrBase90k >>> 25) & 0xFF);
++    packet[7] = (byte) ((pcrBase90k >>> 17) & 0xFF);
++    packet[8] = (byte) ((pcrBase90k >>> 9) & 0xFF);
++    packet[9] = (byte) ((pcrBase90k >>> 1) & 0xFF);
++    packet[10] = (byte) (((pcrBase90k & 0x01) << 7) | 0x7E);
++    packet[11] = 0x00;
++    return packet;
++  }
++
++  private static byte[] buildPesPacket(
++      int pid, int continuityCounter, long pts90k, byte[] payload) {
++    int pesPacketLength = 3 + 5 + payload.length;
++    ByteArrayOutputStream pes = new ByteArrayOutputStream();
++    pes.write(0x00);
++    pes.write(0x00);
++    pes.write(0x01);
++    pes.write(0xBD); // private_stream_1
++    pes.write((pesPacketLength >>> 8) & 0xFF);
++    pes.write(pesPacketLength & 0xFF);
++    pes.write(0x80);
++    pes.write(0x80); // PTS flag
++    pes.write(0x05); // PES header data length = 5
++    pes.write((int) (0x21 | (((pts90k >>> 30) & 0x07) << 1)));
++    pes.write((int) ((pts90k >>> 22) & 0xFF));
++    pes.write((int) (0x01 | (((pts90k >>> 15) & 0x7F) << 1)));
++    pes.write((int) ((pts90k >>> 7) & 0xFF));
++    pes.write((int) (0x01 | ((pts90k & 0x7F) << 1)));
++    pes.write(payload, 0, payload.length);
++
++    byte[] pesBytes = pes.toByteArray();
++    byte[] packet = new byte[TsExtractor.TS_PACKET_SIZE];
++    packet[0] = TsExtractor.TS_SYNC_BYTE;
++    packet[1] = (byte) (0x40 | ((pid >>> 8) & 0x1F)); // PUSI = 1
++    packet[2] = (byte) (pid & 0xFF);
++    int stuffing = TsExtractor.TS_PACKET_SIZE - 4 - pesBytes.length;
++    if (stuffing > 0) {
++      packet[3] = (byte) (0x30 | (continuityCounter & 0x0F)); // adaptation + payload
++      packet[4] = (byte) (stuffing - 1);
++      if (stuffing > 1) {
++        packet[5] = 0x00;
++        Arrays.fill(packet, 6, 4 + stuffing, (byte) 0xFF);
++      }
++      System.arraycopy(pesBytes, 0, packet, 4 + stuffing, pesBytes.length);
++    } else {
++      packet[3] = (byte) (0x10 | (continuityCounter & 0x0F));
++      System.arraycopy(pesBytes, 0, packet, 4, pesBytes.length);
++    }
++    return packet;
++  }
++
++  private static byte[] buildTrueHdMajorSyncUnit() {
++    byte[] unit = new byte[16];
++    int words = unit.length / 2;
++    unit[0] = (byte) ((words >>> 8) & 0x0F);
++    unit[1] = (byte) (words & 0xFF);
++    unit[4] = (byte) 0xF8;
++    unit[5] = 0x72;
++    unit[6] = 0x6F;
++    unit[7] = (byte) 0xBA;
++    // 48 kHz (rateCode=0), 8ch arrangement (0x1F)
++    long info = (0x0FL << 15) | 0x1FL;
++    unit[8] = (byte) ((info >>> 24) & 0xFF);
++    unit[9] = (byte) ((info >>> 16) & 0xFF);
++    unit[10] = (byte) ((info >>> 8) & 0xFF);
++    unit[11] = (byte) (info & 0xFF);
++    return unit;
++  }
++}
