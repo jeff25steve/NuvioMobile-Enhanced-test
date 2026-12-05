@@ -472,6 +472,12 @@ jobs:
           merge-multiple: true
           path: .
 
+      - name: Download shared benchmark signing key
+        uses: actions/download-artifact@v8
+        with:
+          name: nuvio-benchmark-signing-key
+          path: ${{ runner.temp }}/signing-key
+
       - name: Assemble phone-ready benchmark bundle
         run: |
           set -euo pipefail
@@ -497,6 +503,19 @@ jobs:
           }
           [[ "$EXPECTED_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]] || {
             echo "Missing expected signing certificate digest from the preflight job." >&2
+            exit 1
+          }
+
+          benchmark_keystore="$RUNNER_TEMP/signing-key/debug.keystore"
+          [[ -s "$benchmark_keystore" ]] || {
+            echo "The shared benchmark signing keystore was not downloaded." >&2
+            exit 1
+          }
+          keystore_cert="$(keytool -list -v -keystore "$benchmark_keystore" -storetype PKCS12 \
+            -storepass android -alias AndroidDebugKey |
+            awk -F': ' '/SHA256:/ { gsub(":", "", $2); print tolower($2); exit }')"
+          [[ "$keystore_cert" == "$EXPECTED_CERT_SHA256" ]] || {
+            echo "Downloaded benchmark keystore does not match the preflight certificate." >&2
             exit 1
           }
 
@@ -534,6 +553,25 @@ jobs:
                 exit 1
               }
 
+              # Some AGP packaging paths can leave the app APK unsigned even though
+              # the variant's signing validation task succeeds. Recover only that case
+              # using the exact shared ephemeral key; never overwrite another signer.
+              app_certs_output="$("$apksigner_bin" verify --print-certs "$app_apk" 2>&1 || true)"
+              app_cert="$(awk '/^Signer #1 certificate SHA-256 digest:/ { print tolower($NF); exit }' <<<"$app_certs_output")"
+              if [[ -z "$app_cert" ]]; then
+                echo "Signing unsigned app APK with the shared benchmark certificate: $app_apk"
+                "$apksigner_bin" sign \
+                  --ks "$benchmark_keystore" \
+                  --ks-type PKCS12 \
+                  --ks-key-alias AndroidDebugKey \
+                  --ks-pass pass:android \
+                  --key-pass pass:android \
+                  "$app_apk"
+              elif [[ "$app_cert" != "$EXPECTED_CERT_SHA256" ]]; then
+                echo "$app_apk is already signed with an unexpected certificate ($app_cert); refusing to replace its signer." >&2
+                exit 1
+              fi
+
               # Every APK must carry the single shared signing certificate, otherwise
               # on-device upgrades between profile and benchmark builds would fail or
               # force a reinstall that wipes the signed-in state.
@@ -542,7 +580,6 @@ jobs:
                 actual_cert="$(awk '/^Signer #1 certificate SHA-256 digest:/ { print tolower($NF); exit }' <<<"$certs_output")"
                 [[ "$actual_cert" == "$EXPECTED_CERT_SHA256" ]] || {
                   echo "$signed_apk is not signed with the shared benchmark key (found '${actual_cert:-none}')." >&2
-                  echo "The Gradle build is using a different signing configuration than ~/.android/debug.keystore." >&2
                   exit 1
                 }
               done
