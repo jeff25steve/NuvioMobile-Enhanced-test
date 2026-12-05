@@ -14,7 +14,7 @@ explicit output channel layout selection, and downmix normalization.
 - The modified Nuvio decoder module is distributed under GPL-3.0-only.
 
 The FFmpeg static libraries are built from FFmpeg commit
-`573f2b81ebd97da81def2ba762e81b0328547004` (the pinned `release/6.0` branch
+`64f08760e20e4b48b5278f1cc1f8829f3c198f5c` (the pinned `n6.1.7` release tag
 snapshot) with GPL and nonfree components disabled. FFmpeg's LGPL license
 notice is copied into the resulting AAR assets by the pinned build script.
 
