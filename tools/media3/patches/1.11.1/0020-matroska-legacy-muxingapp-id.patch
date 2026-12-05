@@ -17,7 +17,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/Mat
 +        // with a UTF-8 string payload
 +        // (https://github.com/saintdev/libmkv/issues/5#issuecomment-3146904494). Treat 0x80 as
 +        // unknown outside ChapterAtom so its bytes are skipped.
-+        return currentChapters.isEmpty()
++        return currentChapter == null
 +            ? EbmlProcessor.ELEMENT_TYPE_UNKNOWN
 +            : EbmlProcessor.ELEMENT_TYPE_MASTER;
        case ID_EBML:
