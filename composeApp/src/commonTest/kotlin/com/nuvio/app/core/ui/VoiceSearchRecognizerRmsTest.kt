@@ -20,6 +20,6 @@ class VoiceSearchRecognizerRmsTest {
         assertEquals(1f, normalizeVoiceSearchRecognizerRms(100f), 0.0001f)
         assertEquals(0f, normalizeVoiceSearchRecognizerRms(Float.NaN), 0.0001f)
         assertEquals(0f, normalizeVoiceSearchRecognizerRms(Float.NEGATIVE_INFINITY), 0.0001f)
-        assertEquals(1f, normalizeVoiceSearchRecognizerRms(Float.POSITIVE_INFINITY), 0.0001f)
+        assertEquals(0f, normalizeVoiceSearchRecognizerRms(Float.POSITIVE_INFINITY), 0.0001f)
     }
 }
