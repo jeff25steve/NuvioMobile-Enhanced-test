@@ -90,6 +90,7 @@ internal fun DetailsDestination(
         id = route.id,
         preferredMetaProviderKey = route.preferredMetaProviderKey,
         initialArtworkUrl = route.initialArtworkUrl,
+        initialArtworkFallbackUrls = route.initialArtworkFallbackUrls,
         initialTitle = route.title,
         initialSeasonNumber = route.initialSeasonNumber,
         initialEpisodeNumber = route.initialEpisodeNumber,

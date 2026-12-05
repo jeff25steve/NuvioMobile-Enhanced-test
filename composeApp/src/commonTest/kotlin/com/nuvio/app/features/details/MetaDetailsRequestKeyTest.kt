@@ -3,8 +3,19 @@ package com.nuvio.app.features.details
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class MetaDetailsRequestKeyTest {
+    @Test
+    fun `metadata response must match the requested item identity`() {
+        val response = MetaDetails(id = "tt123", type = "movie", name = "Example Movie")
+
+        assertTrue(isMetaForRequestedItem(response, "movie", "tt123"))
+        assertFalse(isMetaForRequestedItem(response, "series", "tt123"))
+        assertFalse(isMetaForRequestedItem(response, "movie", "tt456"))
+    }
+
     @Test
     fun providerPinsIsolateMetadataCacheEntriesWithoutChangingUnpinnedKeys() {
         assertEquals("movie:tt123", metaDetailsRequestKey("movie", "tt123", null))

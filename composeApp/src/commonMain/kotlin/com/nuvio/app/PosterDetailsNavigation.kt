@@ -20,6 +20,11 @@ internal fun MetaPreview.withPreferredDetailsProvider(providerKey: String?): Met
     }
 }
 
+internal fun MetaPreview.withDisplayedArtworkForDetails(artworkUrl: String?): MetaPreview {
+    val resolvedArtworkUrl = artworkUrl?.trim()?.takeIf(String::isNotEmpty) ?: return this
+    return if (detailArtworkUrl == resolvedArtworkUrl) this else copy(detailArtworkUrl = resolvedArtworkUrl)
+}
+
 internal fun MetaPreview.withCatalogDetailsProvider(target: CatalogTarget?): MetaPreview {
     val providerKey = (target as? CatalogTarget.Addon)
         ?.manifestUrl
@@ -28,11 +33,19 @@ internal fun MetaPreview.withCatalogDetailsProvider(target: CatalogTarget?): Met
     return withPreferredDetailsProvider(providerKey)
 }
 
-/** The same detail destination and first-artwork handoff are shared by voice and poster opens. */
-internal fun MetaPreview.toDetailRoute(): DetailRoute = DetailRoute(
-    type = type,
-    id = id,
-    title = name,
-    preferredMetaProviderKey = preferredMetaProviderKey,
-    initialArtworkUrl = voiceSearchArtworkUrls().firstOrNull(),
-)
+/** The same detail destination and artwork handoff are shared by voice and poster opens. */
+internal fun MetaPreview.toDetailRoute(): DetailRoute {
+    val artworkCandidates = voiceSearchArtworkUrls()
+    val primaryArtwork = detailArtworkUrl
+        ?.trim()
+        ?.takeIf(String::isNotEmpty)
+        ?: artworkCandidates.firstOrNull()
+    return DetailRoute(
+        type = type,
+        id = id,
+        title = name,
+        preferredMetaProviderKey = preferredMetaProviderKey,
+        initialArtworkUrl = primaryArtwork,
+        initialArtworkFallbackUrls = artworkCandidates.filterNot { it == primaryArtwork },
+    )
+}

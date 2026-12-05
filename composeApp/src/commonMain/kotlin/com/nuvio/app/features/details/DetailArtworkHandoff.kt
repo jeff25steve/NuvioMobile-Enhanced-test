@@ -13,3 +13,19 @@ internal fun detailInitialArtworkAlpha(
     !primaryArtworkLoaded -> 1f
     else -> 1f - primaryArtworkReveal.coerceIn(0f, 1f)
 }
+
+/**
+ * Returns the next distinct, non-blank artwork URL after a failed image request.
+ * Candidates retain source order so the selected poster remains preferred over alternates.
+ */
+internal fun nextDetailArtworkFallback(
+    artworkUrls: List<String>,
+    failedArtworkUrl: String?,
+): String? {
+    val candidates = artworkUrls
+        .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+        .distinct()
+    val failed = failedArtworkUrl?.trim()?.takeIf(String::isNotEmpty)
+    val nextIndex = if (failed == null) 0 else candidates.indexOf(failed) + 1
+    return candidates.getOrNull(nextIndex)
+}

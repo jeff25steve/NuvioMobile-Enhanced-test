@@ -35,6 +35,8 @@ data class MetaPreview(
     val alternateTitles: List<String> = emptyList(),
     /** Non-secret provider pin retained in local home snapshots so voice-search results reopen from the same source. */
     val preferredMetaProviderKey: String? = null,
+    /** Exact artwork selected by the card; kept separate from poster metadata for reliable fallbacks. */
+    val detailArtworkUrl: String? = null,
 )
 
 fun MetaPreview.stableKey(): String = "$type:$id"

@@ -97,6 +97,7 @@ fun TabletDetailBackdrop(
     onHeroTrailerFinished: () -> Unit,
     initialArtworkUrl: String? = null,
     onArtworkResolved: () -> Unit = {},
+    onInitialArtworkError: (String?) -> Unit = {},
 ) {
     val backgroundColor = heroGradientColor ?: MaterialTheme.colorScheme.background
     val scrollProgress = {
@@ -130,6 +131,7 @@ fun TabletDetailBackdrop(
             onHeroTrailerFinished = onHeroTrailerFinished,
             initialArtworkUrl = initialArtworkUrl,
             onArtworkResolved = onArtworkResolved,
+            onInitialArtworkError = onInitialArtworkError,
         )
         Box(
             modifier = Modifier
@@ -156,6 +158,7 @@ private fun BackdropArtwork(
     onHeroTrailerFinished: () -> Unit = {},
     initialArtworkUrl: String? = null,
     onArtworkResolved: () -> Unit = {},
+    onInitialArtworkError: (String?) -> Unit = {},
 ) {
     val colorScheme = MaterialTheme.colorScheme
     val opacity = NuvioTokens.Opacity
@@ -204,6 +207,7 @@ private fun BackdropArtwork(
                     )
                 },
                 contentScale = ContentScale.Crop,
+                onError = { onInitialArtworkError(initialArtworkUrl) },
             )
         }
         if (imageUrl != null) {

@@ -10,4 +10,23 @@ class DetailArtworkHandoffTest {
     @Test fun initialArtworkDisappearsAfterDestinationArtworkIsRevealed() = assertEquals(0f, detailInitialArtworkAlpha("poster.jpg", 1f))
     @Test fun destinationRevealProgressIsClamped() = assertEquals(0f, detailInitialArtworkAlpha("poster.jpg", 1.5f))
     @Test fun failedDestinationArtworkKeepsInitialArtworkVisible() = assertEquals(1f, detailInitialArtworkAlpha("poster.jpg", 1f, primaryArtworkLoaded = false))
+
+    @Test
+    fun failedInitialArtworkAdvancesToTheNextDistinctAvailableUrl() {
+        assertEquals(
+            "raw-poster.jpg",
+            nextDetailArtworkFallback(
+                listOf("poster.jpg", " ", "raw-poster.jpg", "raw-poster.jpg", "backdrop.jpg"),
+                "poster.jpg",
+            ),
+        )
+    }
+
+    @Test
+    fun failedInitialArtworkReturnsNullAfterAllAlternatesAreExhausted() {
+        assertEquals(
+            null,
+            nextDetailArtworkFallback(listOf("poster.jpg", "backdrop.jpg"), "backdrop.jpg"),
+        )
+    }
 }

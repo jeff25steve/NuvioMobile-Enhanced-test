@@ -214,9 +214,24 @@ fun MetaDetailsScreen(
     modifier: Modifier = Modifier,
     preferredMetaProviderKey: String? = null,
     initialArtworkUrl: String? = null,
+    initialArtworkFallbackUrls: List<String> = emptyList(),
     initialTitle: String? = null,
 ) {
     val playbackAvailability = rememberPlaybackAvailability()
+    val initialArtworkCandidates = remember(type, id, initialArtworkUrl, initialArtworkFallbackUrls) {
+        (listOfNotNull(initialArtworkUrl) + initialArtworkFallbackUrls)
+            .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+            .distinct()
+    }
+    var activeInitialArtworkUrl by remember(type, id, initialArtworkCandidates) {
+        mutableStateOf(initialArtworkCandidates.firstOrNull())
+    }
+    val onInitialArtworkError: (String?) -> Unit = { failedArtworkUrl ->
+        // Ignore late errors from a request that was already replaced by a newer fallback URL.
+        if (failedArtworkUrl == activeInitialArtworkUrl) {
+            activeInitialArtworkUrl = nextDetailArtworkFallback(initialArtworkCandidates, failedArtworkUrl)
+        }
+    }
     val shuffleProfile by remember {
         EpisodeShuffleRepository.ensureLoaded()
         EpisodeShuffleRepository.uiState
@@ -465,15 +480,16 @@ fun MetaDetailsScreen(
         ) {
             when {
             displayedMeta == null && uiState.isLoading -> {
-                if (initialArtworkUrl.isNullOrBlank()) {
+                if (activeInitialArtworkUrl.isNullOrBlank()) {
                     NuvioLoadingIndicator(modifier = Modifier.align(Alignment.Center))
                 } else {
                     Box(modifier = Modifier.fillMaxSize()) {
                         AsyncImage(
-                            model = initialArtworkUrl,
+                            model = activeInitialArtworkUrl,
                             contentDescription = initialTitle,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,
+                            onError = { onInitialArtworkError(activeInitialArtworkUrl) },
                         )
                         Box(
                             modifier = Modifier
@@ -506,35 +522,79 @@ fun MetaDetailsScreen(
             }
 
             displayedMeta == null && uiState.errorMessage != null -> {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .padding(32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        text = stringResource(Res.string.details_failed_to_load),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onBackground,
-                    )
-                    Text(
-                        text = when (networkStatusUiState.condition) {
-                            NetworkCondition.NoInternet -> stringResource(Res.string.details_check_connection)
-                            NetworkCondition.ServersUnreachable -> stringResource(Res.string.details_servers_unreachable)
-                            else -> uiState.errorMessage.orEmpty()
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Button(
-                        onClick = {
-                            NetworkStatusRepository.requestRefresh(force = true)
-                            MetaDetailsRepository.load(type, id, preferredMetaProviderKey)
-                        },
+                Box(modifier = Modifier.fillMaxSize()) {
+                    if (!activeInitialArtworkUrl.isNullOrBlank()) {
+                        AsyncImage(
+                            model = activeInitialArtworkUrl,
+                            contentDescription = initialTitle,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            onError = { onInitialArtworkError(activeInitialArtworkUrl) },
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Black.copy(alpha = 0.18f),
+                                            Color.Black.copy(alpha = 0.58f),
+                                            MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
+                                        ),
+                                    ),
+                                ),
+                        )
+                        initialTitle?.takeIf(String::isNotBlank)?.let { title ->
+                            Text(
+                                text = title,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 28.dp, vertical = 42.dp),
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = Color.White,
+                                maxLines = 2,
+                            )
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(32.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Text(stringResource(Res.string.action_retry))
+                        Text(
+                            text = stringResource(Res.string.details_failed_to_load),
+                            style = MaterialTheme.typography.titleLarge,
+                            color = if (activeInitialArtworkUrl.isNullOrBlank()) {
+                                MaterialTheme.colorScheme.onBackground
+                            } else {
+                                Color.White
+                            },
+                        )
+                        Text(
+                            text = when (networkStatusUiState.condition) {
+                                NetworkCondition.NoInternet -> stringResource(Res.string.details_check_connection)
+                                NetworkCondition.ServersUnreachable -> stringResource(Res.string.details_servers_unreachable)
+                                else -> uiState.errorMessage.orEmpty()
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (activeInitialArtworkUrl.isNullOrBlank()) {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            } else {
+                                Color.White.copy(alpha = 0.86f)
+                            },
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Button(
+                            onClick = {
+                                NetworkStatusRepository.requestRefresh(force = true)
+                                MetaDetailsRepository.load(type, id, preferredMetaProviderKey)
+                            },
+                        ) {
+                            Text(stringResource(Res.string.action_retry))
+                        }
                     }
                 }
             }
@@ -1257,7 +1317,7 @@ fun MetaDetailsScreen(
                                     ) {
                                         TabletDetailBackdrop(
                                             meta = meta,
-                                            initialArtworkUrl = initialArtworkUrl,
+                                            initialArtworkUrl = activeInitialArtworkUrl,
                                             cinematic = cinematicBackground,
                                             backdropImage = cinematicBackdrop,
                                             scrollOffsetPx = detailScrollOffsetPx,
@@ -1272,6 +1332,7 @@ fun MetaDetailsScreen(
                                             onHeroTrailerReady = onHeroTrailerReady,
                                             onHeroTrailerFinished = onHeroTrailerFinished,
                                             onArtworkResolved = { heroContentArtworkResolved = true },
+                                            onInitialArtworkError = onInitialArtworkError,
                                         )
                                     }
                                 } else when (backgroundMode) {
@@ -1342,7 +1403,7 @@ fun MetaDetailsScreen(
                                         } else {
                                             DetailHero(
                                                 meta = meta,
-                                                initialArtworkUrl = initialArtworkUrl,
+                                                initialArtworkUrl = activeInitialArtworkUrl,
                                                 isTablet = isTablet,
                                                 contentMaxWidth = contentMaxWidth,
                                                 scrollOffset = heroScrollOffset,
@@ -1360,6 +1421,7 @@ fun MetaDetailsScreen(
                                                 onHeroTrailerReady = onHeroTrailerReady,
                                                 onHeroTrailerEnded = onHeroTrailerFinished,
                                                 onHeroTrailerError = onHeroTrailerFinished,
+                                                onInitialArtworkError = onInitialArtworkError,
                                             )
                                         }
                                     }
