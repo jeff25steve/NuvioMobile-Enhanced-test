@@ -140,6 +140,13 @@ for required in \
   }
 done
 
+# Both legacy and v3.1 signer labels must use the shared parser in the
+# unsigned-only decision and the final certificate verification.
+[ "$(grep -Fc 'sh scripts/extract-apk-signer-certificate-sha256.sh' "$WORKFLOW")" -eq 2 ] || {
+  echo "FAIL: both APK signer checks must use the tested signer-label parser." >&2
+  exit 1
+}
+
 # apksigner output differs for ordinary signers and v3.1 rotated signers.
 # Both labels must resolve to the SHA-256 of the signer; Source Stamp labels
 # must never be mistaken for the APK package signer.
@@ -154,7 +161,7 @@ Signer #1 certificate SHA-256 digest: $expected_test_cert"
 v31_output="Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate DN: CN=Android Debug
 Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: $expected_test_cert"
 for output in "$legacy_output" "$v31_output"; do
-  parsed_cert="$(printf '%s\\n' "$output" | sh "$CERTIFICATE_PARSER")" || {
+  parsed_cert="$(printf '%s\n' "$output" | sh "$CERTIFICATE_PARSER")" || {
     echo "FAIL: APK signer SHA-256 parser rejected a supported apksigner signer label." >&2
     exit 1
   }
@@ -163,7 +170,7 @@ for output in "$legacy_output" "$v31_output"; do
     exit 1
   }
 done
-if printf '%s\\n' 'Source Stamp Signer certificate SHA-256 digest: db5027be7032684b12d989375025c16b3407fd679bad546250cf88f815177b59' | sh "$CERTIFICATE_PARSER" >/dev/null 2>&1; then
+if printf '%s\n' 'Source Stamp Signer certificate SHA-256 digest: db5027be7032684b12d989375025c16b3407fd679bad546250cf88f815177b59' | sh "$CERTIFICATE_PARSER" >/dev/null 2>&1; then
   echo "FAIL: APK signer parser must not treat a Source Stamp as the package signer." >&2
   exit 1
 fi
