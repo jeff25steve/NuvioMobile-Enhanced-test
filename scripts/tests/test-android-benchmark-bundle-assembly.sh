@@ -132,6 +132,7 @@ for required in \
   'unsigned app APK' \
   'already signed with an unexpected certificate' \
   'extract-apk-signer-certificate-sha256.sh' \
+  'is-unsigned-apk-verification-output.sh' \
   'apksigner_bin="$(command -v apksigner || true)"' \
   'verify --print-certs "$signed_apk"'; do
   grep -Fq -- "$required" "$WORKFLOW" || {
@@ -174,6 +175,37 @@ if printf '%s\n' 'Source Stamp Signer certificate SHA-256 digest: db5027be703268
   echo "FAIL: APK signer parser must not treat a Source Stamp as the package signer." >&2
   exit 1
 fi
+
+# AOSP apksigner reports a genuinely unsigned ZIP/APK with this exact pair:
+# a failed verification plus the single "No JAR signatures" issue. Only this
+# case is eligible for the recovery signing step; corrupt or invalidly signed
+# APKs must remain hard failures.
+UNSIGNED_CLASSIFIER="$ROOT_DIR/scripts/is-unsigned-apk-verification-output.sh"
+[ -f "$UNSIGNED_CLASSIFIER" ] || {
+  echo "FAIL: unsigned APK verification-output classifier is missing." >&2
+  exit 1
+}
+unsigned_output='DOES NOT VERIFY
+ERROR: No JAR signatures'
+printf '%s\n' "$unsigned_output" | sh "$UNSIGNED_CLASSIFIER" || {
+  echo "FAIL: exact unsigned APK apksigner output was not accepted." >&2
+  exit 1
+}
+for invalid_output in \
+  'DOES NOT VERIFY' \
+  'ERROR: No JAR signatures' \
+  'DOES NOT VERIFY
+ERROR: Failed to verify APK Signature Scheme v2 signature' \
+  'DOES NOT VERIFY
+ERROR: No JAR signatures
+ERROR: Unexpected verifier error' \
+  'Verifies
+WARNING: No signer warnings'; do
+  if printf '%s\n' "$invalid_output" | sh "$UNSIGNED_CLASSIFIER" >/dev/null 2>&1; then
+    echo "FAIL: non-canonical or invalid apksigner output was treated as unsigned." >&2
+    exit 1
+  fi
+done
 
 if grep -Fq 'androiddebugkey' "$WORKFLOW"; then
   echo "FAIL: debug keystore alias must match AGP's case-sensitive AndroidDebugKey alias." >&2
