@@ -71,6 +71,14 @@ awk '
   }
 ' "$LEGACY_WORKFLOW"
 
+# The PR contract gate must mirror all build-input families watched by the push pipeline.
+for path in 'androidApp/**' 'baselineProfile/**' 'buildSrc/**' 'composeApp/**' 'native/**' 'gradle/**' 'gradle.properties' 'settings.gradle.kts' 'build.gradle.kts' 'scripts/**'; do
+  grep -Fq "      - '$path'" "$CONTRACT_WORKFLOW" || {
+    echo "FAIL: PR contract workflow must run when $path changes." >&2
+    exit 1
+  }
+done
+
 # Wrapper launcher edits are build inputs and must trigger both the branch pipeline and PR gate.
 for launcher in gradlew gradlew.bat; do
   grep -Fq "      - '$launcher'" "$WORKFLOW" || {
