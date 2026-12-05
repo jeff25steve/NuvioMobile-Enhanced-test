@@ -264,11 +264,11 @@ The native dependency preparation step copies the exact pinned source license fi
 
 The MPEG-H license does not grant patent rights. The full license is included in the AAR, and the manifest explicitly records that a separate patent authorization may be required for commercial product/service use. Packaging the license is not patent clearance.
 
-## 0021 — Verify the pinned Gradle wrapper distribution
+## 0021 — Upgrade the isolated Media3 source-build toolchain
 
-This patch leaves the pinned Media3 source toolchain unchanged: Gradle 9.1.0, Android Gradle Plugin 9.0.1, and Kotlin Gradle/Compose compiler 2.2.0. It adds only Gradle's independently published SHA-256 for the complete Gradle 9.1.0 distribution. The build pipeline also verifies the wrapper JAR against the exact Git blob in the reviewed source commit.
+This patch updates only the isolated Media3 source build from Gradle 9.1.0 to 9.6.1, Android Gradle Plugin 9.0.1 to 9.1.1, and Kotlin Gradle/Compose compiler 2.2.0 to 2.5.0. The official Gradle 9.6.1 all-distribution SHA-256 is recorded in `gradle-wrapper.properties`.
 
-No app-level Gradle, AGP, Kotlin, or dependency version is changed by this patch.
+The Media3 source/artifact version remains 1.11.1. The Nuvio application Gradle wrapper and dependency catalog are not changed. The upgraded toolchain must pass the isolated source compile and AAR release gates before distribution.
 
 ## 0022 — Clear ExoPlayer loading state after terminal playback
 
