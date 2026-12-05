@@ -154,6 +154,12 @@ jobs:
           sh scripts/tests/test-android-startup-readiness.sh
           sh scripts/tests/test-android-startup-metric-contract.sh
 
+      - name: Validate Media3 1.11.1 app integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/tests/test-media3-custom-aar-compatibility.sh
+
       - name: Prepare benchmark build diagnostics
         shell: bash
         run: |
