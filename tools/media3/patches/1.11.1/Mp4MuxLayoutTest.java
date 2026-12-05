@@ -69,7 +69,7 @@ public final class Mp4MuxLayoutTest {
     assertThat(play.playbackReloads).isGreaterThan(0);
     assertThat(play.videoSamples).isEqualTo(4);
     assertThat(play.audioSamples).isEqualTo(4);
-    // All forty empty two-byte tx3g samples are cue-clear events, not disposable padding.
+    // Empty tx3g samples clear a prior cue and must be emitted at their own timestamps.
     assertThat(play.textSamples).isEqualTo(44);
   }
 
@@ -389,7 +389,7 @@ public final class Mp4MuxLayoutTest {
     assertThat(play.playbackReloads).isEqualTo(0);
     assertThat(play.videoSamples).isEqualTo(4);
     assertThat(play.audioSamples).isEqualTo(4);
-    assertThat(play.textSamples).isEqualTo(4);
+    assertThat(play.textSamples).isEqualTo(44);
   }
 
   private static byte[] scatteredText(int runs, boolean empty) {
