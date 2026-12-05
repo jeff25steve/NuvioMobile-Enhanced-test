@@ -34,6 +34,10 @@ fi
 
 grep -Fq 'fileTree(mapOf("dir" to "libs", "include" to listOf("lib-*.aar")))' "$ANDROID_BUILD" \
     || fail "The local custom Media3 AARs are not wired into composeApp."
+grep -Fq 'exclude(group = "androidx.media3", module = "media3-exoplayer")' "$ANDROID_BUILD" \
+    || fail "The Maven Media3 ExoPlayer module must be excluded when the custom ExoPlayer AAR is present."
+grep -Fq 'exclude(group = "androidx.media3", module = "media3-ui")' "$ANDROID_BUILD" \
+    || fail "The Maven Media3 UI module must be excluded when the custom UI AAR is present."
 grep -Fq 'exclude(group = "androidx.media3", module = "media3-common")' "$ANDROID_BUILD" \
     || fail "The Maven Media3 common module must be excluded when the custom common AAR is present."
 grep -Fq 'exclude(group = "androidx.media3", module = "media3-extractor")' "$ANDROID_BUILD" \
