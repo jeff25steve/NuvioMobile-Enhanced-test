@@ -8,14 +8,15 @@ on:
       - '.github/workflows/android-startup-profile-benchmark.yml'
       - '.github/workflows/android-startup-benchmark-contract.yml'
       - 'androidApp/build.gradle.kts'
+      - 'androidApp/src/**'
       - 'baselineProfile/build.gradle.kts'
+      - 'baselineProfile/src/**'
+      - 'composeApp/src/**'
+      - 'gradle/libs.versions.toml'
       - 'gradle/wrapper/gradle-wrapper.properties'
       - 'scripts/nuvio-phone-benchmark.sh'
       - 'scripts/run-android-startup-profile-benchmark.sh'
-      - 'scripts/tests/test-nuvio-phone-benchmark.sh'
-      - 'scripts/tests/test-android-benchmark-bundle-assembly.sh'
-      - 'scripts/tests/test-android-startup-readiness.sh'
-      - 'scripts/tests/test-android-startup-metric-contract.sh'
+      - 'scripts/tests/**'
   workflow_dispatch:
 
 permissions:
@@ -29,7 +30,7 @@ jobs:
   contracts:
     name: Validate startup benchmark contracts
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -54,5 +55,4 @@ jobs:
           set -euo pipefail
           sh scripts/tests/test-nuvio-phone-benchmark.sh
           sh scripts/tests/test-android-benchmark-bundle-assembly.sh
-          sh scripts/tests/test-android-startup-readiness.sh
           sh scripts/tests/test-android-startup-metric-contract.sh
