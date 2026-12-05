@@ -518,14 +518,14 @@ int decodePacket(DecoderContext* decoderContext, AVPacket* packet,
         av_get_bytes_per_sample(decoderContext->output_sample_format);
     if (outSampleSize <= 0 || outputChannelCount <= 0) {
       LOGE("Invalid output sample size or channel count.");
-      av_frame_free(&frame);
+      av_frame_unref(frame);
       return AUDIO_DECODER_ERROR_OTHER;
     }
     int outSamples =
         swr_get_out_samples(decoderContext->resample_context, frame->nb_samples);
     if (outSamples < 0) {
       logError("swr_get_out_samples", outSamples);
-      av_frame_free(&frame);
+      av_frame_unref(frame);
       return transformError(outSamples);
     }
 
@@ -542,7 +542,7 @@ int decodePacket(DecoderContext* decoderContext, AVPacket* packet,
             static_cast<size_t>(MAX_OUTPUT_BUFFER_SIZE),
             &requiredOutputSize)) {
       LOGE("Decoded audio frame exceeds the output buffer safety limit.");
-      av_frame_free(&frame);
+      av_frame_unref(frame);
       return AUDIO_DECODER_ERROR_INVALID_DATA;
     }
 
@@ -554,7 +554,7 @@ int decodePacket(DecoderContext* decoderContext, AVPacket* packet,
       outputBufferBase = growBuffer(static_cast<int>(requiredOutputSize));
       if (!outputBufferBase) {
         LOGE("Failed to reallocate output buffer.");
-        av_frame_free(&frame);
+        av_frame_unref(frame);
         return AUDIO_DECODER_ERROR_OTHER;
       }
       outputSize = static_cast<int>(requiredOutputSize);
@@ -568,7 +568,7 @@ int decodePacket(DecoderContext* decoderContext, AVPacket* packet,
     int convertedSamples =
         swr_convert(decoderContext->resample_context, &outputCursor, outSamples,
                     (const uint8_t**)frame->data, frame->nb_samples);
-    av_frame_free(&frame);
+    av_frame_unref(frame);
     if (convertedSamples < 0) {
       logError("swr_convert", convertedSamples);
       return transformError(convertedSamples);
