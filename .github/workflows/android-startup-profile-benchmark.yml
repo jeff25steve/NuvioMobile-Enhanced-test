@@ -254,7 +254,12 @@ jobs:
             (
               while [[ -e "$monitor_marker" ]]; do
                 record_runner_snapshot "$group_name" "during-gradle"
-                sleep 45
+                # Preserve the 45-second sampling cadence without making shutdown
+                # wait for the full sleep after Gradle completes.
+                for _ in {1..45}; do
+                  [[ -e "$monitor_marker" ]] || break
+                  sleep 1
+                done
               done
             ) &
             local monitor_pid=$!
@@ -266,7 +271,6 @@ jobs:
               -Dorg.gradle.jvmargs='-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
               -Dorg.gradle.vfs.watch=false \
               -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
-              -Pkotlin.incremental=false \
               --max-workers="${GRADLE_MAX_WORKERS:-2}" \
               --stacktrace --profile --console=plain 2>&1 | tee "$log_file"
             gradle_status=${PIPESTATUS[0]}
@@ -294,9 +298,10 @@ jobs:
             ~/.cargo/registry/index/
             ~/.cargo/registry/cache/
             ~/.cargo/git/db/
-          key: ${{ runner.os }}-cargo-registry-${{ hashFiles('native/Cargo.lock') }}-cargo-ndk-4.1.2-${{ matrix.id }}
+          key: ${{ runner.os }}-cargo-registry-${{ matrix.id }}-${{ hashFiles('native/Cargo.lock') }}-cargo-ndk-4.1.2
           restore-keys: |
             ${{ runner.os }}-cargo-registry-${{ matrix.id }}-
+            ${{ runner.os }}-cargo-registry-
 
       # Restore/save are split so the compiled native target is saved even when a
       # later Gradle step fails (the combined cache action saves on success only).
@@ -305,19 +310,21 @@ jobs:
         uses: actions/cache/restore@v6
         with:
           path: native/target/
-          key: ${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-${{ hashFiles('native/Cargo.lock', 'native/Cargo.toml', 'native/**/*.toml', 'native/**/*.rs') }}-${{ matrix.id }}
+          key: ${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-${{ matrix.id }}-${{ hashFiles('native/Cargo.lock', 'native/Cargo.toml', 'native/**/*.toml', 'native/**/*.rs') }}
           restore-keys: |
             ${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-${{ matrix.id }}-
-            ${{ runner.os }}-cargo-android-arm64--ndk-28.2.13676358-${{ matrix.id }}-
+            ${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-
+            ${{ runner.os }}-cargo-android-arm64--ndk-28.2.13676358-
 
       - name: Cache cargo-ndk
         id: cargo-ndk
         uses: actions/cache@v6
         with:
           path: ~/.cargo/bin/cargo-ndk
-          key: ${{ runner.os }}-cargo-ndk-4.1.2-${{ matrix.id }}
+          key: ${{ runner.os }}-cargo-ndk-${{ matrix.id }}-4.1.2
           restore-keys: |
-            ${{ runner.os }}-cargo-ndk-4.1.2-${{ matrix.id }}-
+            ${{ runner.os }}-cargo-ndk-${{ matrix.id }}-
+            ${{ runner.os }}-cargo-ndk-
 
       - name: Install cargo-ndk
         if: steps.cargo-ndk.outputs.cache-hit != 'true'
@@ -341,7 +348,7 @@ jobs:
             -Pnuvio.ios.distribution=appstore
 
       - name: Save native Android Cargo target
-        if: always() && steps.cargo-target.outputs.cache-hit != 'true' && steps.gradle.outcome != 'skipped'
+        if: always() && steps.cargo-target.outputs.cache-hit != 'true' && steps.gradle.outcome != 'skipped' && hashFiles('native/target/**') != ''
         uses: actions/cache/save@v6
         with:
           path: native/target/
