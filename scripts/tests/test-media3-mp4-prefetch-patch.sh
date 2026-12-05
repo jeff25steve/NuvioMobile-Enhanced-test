@@ -219,6 +219,12 @@ grep -Fq 'nuvio_media3::applyCenterMixDbOffset' "$FFMPEG_JNI" || fail "FFmpeg JN
 grep -Fq 'MAX_OUTPUT_BUFFER_SIZE = 64 * 1024 * 1024' "$FFMPEG_JNI" || fail "FFmpeg native output buffer limit is missing."
 grep -Fq 'GetDirectBufferCapacity(outputData)' "$FFMPEG_JNI" || fail "FFmpeg JNI direct-buffer capacity check is missing."
 grep -Fq 'AV_FRAME_DATA_DOWNMIX_INFO' "$FFMPEG_JNI" || fail "FFmpeg downmix metadata is not consumed."
+grep -Fq 'AVPacket* packet = decoderContext->packet' "$FFMPEG_JNI" || fail "FFmpeg must reuse one packet per decoder context."
+grep -Fq 'AVFrame* frame = decoderContext->frame' "$FFMPEG_JNI" || fail "FFmpeg must reuse one frame per decoder context."
+grep -Fq 'av_packet_unref(packet)' "$FFMPEG_JNI" || fail "FFmpeg must unreference reusable packet data."
+grep -Fq 'av_frame_unref(frame)' "$FFMPEG_JNI" || fail "FFmpeg must unreference reusable frame data."
+grep -Fq 'getGeometricOutputBufferCapacity' "$FFMPEG_DECODER" || fail "FFmpeg output buffer growth must be geometric."
+grep -Fq 'scatteredEmptyTx3g_preservesCueClearSamplesAndRealCues' "$MP4_TEST" || fail "MP4 zero-length cue-clear coverage is missing."
 check_count "$FFMPEG_API_TEST" 2
 grep -Fq '64f08760e20e4b48b5278f1cc1f8829f3c198f5c' "$BUILD_FFMPEG" || fail "FFmpeg source commit is not pinned."
 grep -Fq '29.0.14206865' "$BUILD_FFMPEG" || fail "FFmpeg NDK revision is not pinned."
@@ -235,7 +241,7 @@ grep -Fq 'SPDX-License-Identifier: GPL-3.0-only' "$FFMPEG_JNI" || fail "FFmpeg J
 grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD' "$APPLIER" || fail "Applier does not initialise the ordered alternate-index preflight."
 grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file"' "$APPLIER" || fail "Applier does not preflight the complete ordered patch series."
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" || fail "Applier does not pin the exact Media3 source commit."
-grep -Fq 'nuvio-media3-1.11.1-patches-v25-applied' "$APPLIER" || fail "Applier does not record the v15 completion marker."
+grep -Fq 'nuvio-media3-1.11.1-patches-v26-applied' "$APPLIER" || fail "Applier does not record the v15 completion marker."
 grep -Fq 'LEGACY_STATE_FILE' "$APPLIER" || fail "Applier does not reject stale patch-set markers."
 for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_PATCH DTS_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH BUFFER_SEGMENT_PATCH TRUEHD_CODEC_PATCH ID3_SNIFF_PATCH AAC_GAPLESS_PATCH EMPTY_TRUN_PATCH ADTS_MIDFRAME_PATCH MATROSKA_LEGACY_PATCH WRAPPER_CHECKSUM_PATCH ENDED_LOADING_PATCH AD_SEEK_ACK_PATCH; do
     grep -Fq "$patch_name=" "$APPLIER" || fail "Applier is missing $patch_name."
