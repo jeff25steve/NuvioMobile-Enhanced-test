@@ -376,7 +376,7 @@ verify_patched_tree() {
     grep -Fq 'AVFrame* frame = decoderContext->frame' "$FFMPEG_JNI_TARGET" \
         || fail "FFmpeg must reuse its decoder-context frame."
     grep -Fq 'av_frame_unref(frame)' "$FFMPEG_JNI_TARGET" \
-        || fail "FFmpeg must release frame references between receives.
+        || fail "FFmpeg must release frame references between receives."
     grep -Fq 'checkedPcmBufferBytes' "$FFMPEG_OUTPUT_BUFFER_HEADER_TARGET" \
         || fail "FFmpeg packed PCM capacity arithmetic helper is missing."
     grep -Fq 'checkedOutputCapacity' "$FFMPEG_OUTPUT_BUFFER_HEADER_TARGET" \
