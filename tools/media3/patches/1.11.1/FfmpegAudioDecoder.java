@@ -43,6 +43,7 @@ public final class FfmpegAudioDecoder
 
   private static final int INITIAL_OUTPUT_BUFFER_SIZE_16BIT = 65535;
   private static final int INITIAL_OUTPUT_BUFFER_SIZE_32BIT = INITIAL_OUTPUT_BUFFER_SIZE_16BIT * 2;
+  private static final int MAX_OUTPUT_BUFFER_SIZE = 64 * 1024 * 1024;
 
   private static final int AUDIO_DECODER_ERROR_INVALID_DATA = -1;
   private static final int AUDIO_DECODER_ERROR_OTHER = -2;
@@ -199,9 +200,25 @@ public final class FfmpegAudioDecoder
   // Called from native code
   @SuppressWarnings("unused")
   private ByteBuffer growOutputBuffer(SimpleDecoderOutputBuffer outputBuffer, int requiredSize) {
-    // Use it for new buffer so that hopefully we won't need to reallocate again
-    outputBufferSize = requiredSize;
-    return outputBuffer.grow(requiredSize);
+    int currentCapacity = outputBuffer.data == null ? 0 : outputBuffer.data.capacity();
+    int targetCapacity = getGeometricOutputBufferCapacity(currentCapacity, requiredSize);
+    outputBufferSize = targetCapacity;
+    return outputBuffer.grow(targetCapacity);
+  }
+
+  @VisibleForTesting
+  static int getGeometricOutputBufferCapacity(int currentCapacity, int requiredSize) {
+    if (currentCapacity < 0
+        || currentCapacity > MAX_OUTPUT_BUFFER_SIZE
+        || requiredSize <= 0
+        || requiredSize > MAX_OUTPUT_BUFFER_SIZE) {
+      throw new IllegalArgumentException("Invalid FFmpeg output buffer capacity");
+    }
+    long grownCapacity =
+        currentCapacity == 0
+            ? requiredSize
+            : (long) currentCapacity + Math.max(1, currentCapacity / 2);
+    return (int) Math.min(MAX_OUTPUT_BUFFER_SIZE, Math.max(requiredSize, grownCapacity));
   }
 
   @Override
