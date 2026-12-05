@@ -312,9 +312,19 @@ internal object LocalTitleMatcher {
         if (best.second < 820) return LocalTitleMatch.NoMatch
         val nearMatches = scored.takeWhile { best.second - it.second < 35 }
         if (nearMatches.size > 1) {
-            return LocalTitleMatch.Ambiguous(
-                nearMatches.map { (candidate, score) -> ScoredLocalTitleCandidate(candidate, score) },
-            )
+            // Multiple releases of the same canonical title are not a genuine title ambiguity
+            // when the catalogue supplies distinct release years. The stable ranking above
+            // already prefers complete metadata and then the newest verified release year.
+            // Keep same-title entries ambiguous when no distinct release-year evidence exists.
+            val sameTitleReleaseVersions = nearMatches.all { (candidate, _) ->
+                candidate.normalizedMediaType == best.first.normalizedMediaType &&
+                    normalizeForSearch(candidate.title) == normalizeForSearch(best.first.title)
+            } && nearMatches.mapNotNull { it.first.releaseYear }.distinct().size > 1
+            if (!sameTitleReleaseVersions) {
+                return LocalTitleMatch.Ambiguous(
+                    nearMatches.map { (candidate, score) -> ScoredLocalTitleCandidate(candidate, score) },
+                )
+            }
         }
         return LocalTitleMatch.Found(best.first, best.second)
     }
