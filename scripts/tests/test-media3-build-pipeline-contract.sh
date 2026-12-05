@@ -84,7 +84,7 @@ for key in ("android_gradle_plugin", "kotlin"):
     version = toolchain[key]
     if f'"{version}"' not in builder:
         raise SystemExit(f"FAIL: AAR builder {key} pin differs from manifest: {toolchain[key]}")
-if "EXPECTED_WRAPPER_JAR_GIT_BLOB_SHA1" not in builder or "git hash-object" not in builder:
+if "EXPECTED_WRAPPER_JAR_GIT_BLOB_SHA1" not in builder or 'git -C "$SOURCE_ROOT" hash-object' not in builder:
     raise SystemExit("FAIL: pinned Media3 wrapper JAR provenance is not checked.")
 toolchain_patch = manifest["source_wrapper_integrity"]
 if toolchain_patch["gradle_wrapper_jar_git_blob_sha1"] not in builder:
@@ -322,6 +322,10 @@ for required_path in (
 ):
     if required_path not in workflow:
         raise SystemExit(f"FAIL: custom AAR workflow push trigger is missing its path filter: {required_path}")
+if "!tools/media3/generated-aars/**" not in workflow:
+    raise SystemExit("FAIL: generated AAR staging commits must not retrigger the custom source build.")
+if "tools/media3/generated-aars/" not in workflow or "composeApp/libs/" in workflow:
+    raise SystemExit("FAIL: verified AARs must be staged outside the app until the dependency/API integration is ready.")
 if 'case "$NINJA_VERSION" in' not in builder or 'PIP_NINJA_VERSION=' not in builder:
     raise SystemExit("FAIL: AAR builder must validate the pinned Ninja package version while allowing Kitware binary suffixes.")
 if "actions/upload-artifact" not in workflow:
