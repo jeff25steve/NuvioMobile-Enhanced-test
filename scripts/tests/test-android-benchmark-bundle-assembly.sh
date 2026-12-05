@@ -212,9 +212,9 @@ grep -Fq -- '--profile' "$WORKFLOW" || {
 # The checked-in wrapper must never move below the workflow's supported minimum.
 WRAPPER_PROPERTIES="$ROOT_DIR/gradle/wrapper/gradle-wrapper.properties"
 [ -f "$WRAPPER_PROPERTIES" ] || { echo "FAIL: Gradle wrapper properties not found." >&2; exit 1; }
-wrapper_version="$(sed -nE 's#.*gradle-([0-9]+([.][0-9]+)*)-bin[.]zip.*#\\1#p' "$WRAPPER_PROPERTIES")"
+wrapper_version="$(sed -nE 's#.*gradle-([0-9]+([.][0-9]+)*)-bin[.]zip.*#\1#p' "$WRAPPER_PROPERTIES")"
 [ -n "$wrapper_version" ] || { echo "FAIL: could not read Gradle wrapper version." >&2; exit 1; }
-printf '%s\\n%s\\n' '9.9.2' "$wrapper_version" | sort -V -C || {
+printf '%s\n%s\n' '9.9.2' "$wrapper_version" | sort -V -C || {
   echo "FAIL: Gradle wrapper $wrapper_version is below the supported minimum 9.9.2." >&2
   exit 1
 }
