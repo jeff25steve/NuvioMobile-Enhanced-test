@@ -79,7 +79,7 @@ for id in full-profile-capture playstore-profile-capture full-r8-benchmark plays
     echo "FAIL: matrix build is missing '$id'." >&2
     exit 1
   }
-  grep -Fq "nuvio-android-startup-outputs-$" "$WORKFLOW" || {
+  grep -Fq 'name: nuvio-android-startup-outputs-${{ matrix.id }}' "$WORKFLOW" || {
     echo "FAIL: matrix output artifact naming is missing." >&2
     exit 1
   }
@@ -96,7 +96,7 @@ grep -Fq 'needs: [preflight, build]' "$WORKFLOW" || {
 # Parallel matrix legs must not race to save the same immutable Cargo cache keys.
 for required in \
   'cargo-registry-${{ matrix.id }}' \
-  'cargo-android-arm64-' \
+  'ndk-28.2.13676358-${{ matrix.id }}' \
   'cargo-ndk-4.1.2-${{ matrix.id }}'; do
   grep -Fq -- "$required" "$WORKFLOW" || {
     echo "FAIL: matrix-specific Cargo cache partition is missing '$required'." >&2
