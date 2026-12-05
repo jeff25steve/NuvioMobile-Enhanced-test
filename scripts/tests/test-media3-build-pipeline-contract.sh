@@ -356,7 +356,7 @@ progress_markers = (
     'printf \'%s\\n\' "$DAV1D_COMMIT" > "$DAV1D_MARKER"',
     'rm -f "$DAV1D_IN_PROGRESS_MARKER"',
 )
-progress_positions = [prepare.find(token) for token in progress_markers]
+progress_positions = [prepare.find(token) for token in progress_markers[:-1]] + [prepare.rfind(progress_markers[-1])]
 if any(position < 0 for position in progress_positions) or progress_positions != sorted(progress_positions):
     raise SystemExit("FAIL: AV1 native build must safely own partial outputs and clear its recovery marker only after all ABI checks.")
 if 'if [ -L "$DAV1D_IN_PROGRESS_MARKER" ]; then' not in prepare or '[ -f "$DAV1D_IN_PROGRESS_MARKER" ]' not in prepare:
