@@ -15,8 +15,9 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 EXPECTED_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
-STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"
-LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v23-applied"
+STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v25-applied"
+LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"
+OLDER_V23_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v23-applied"
 OLDER_V22_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v22-applied"
 OLDER_V21_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v21-applied"
 OLDER_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v20-applied"
@@ -396,12 +397,14 @@ verify_patched_tree() {
     grep -Fq 'av_channel_layout_uninit(&outputLayout)' "$FFMPEG_JNI_TARGET" \
         || fail "FFmpeg failed output-layout resolution must release temporary layout ownership."
 
-    grep -Fq 'androidGradlePlugin = "9.1.1"' "$GRADLE_VERSIONS_SOURCE" \
-        || fail "Isolated Media3 source build must use the reviewed AGP 9.1.1 pin."
-    grep -Fq 'gradle-9.6.1-all.zip' "$GRADLE_WRAPPER_PROPERTIES" \
-        || fail "Isolated Media3 source build must use the reviewed Gradle 9.6.1 wrapper."
-    grep -Fq 'distributionSha256Sum=61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83' "$GRADLE_WRAPPER_PROPERTIES" \
-        || fail "Isolated Gradle 9.6.1 all-distribution checksum is missing or incorrect."
+    grep -Fq 'androidGradlePlugin = "9.0.1"' "$GRADLE_VERSIONS_SOURCE" \
+        || fail "Isolated Media3 source build must retain the pinned AGP 9.0.1 baseline."
+    grep -Fq 'kotlinGradlePlugin = "2.2.0"' "$GRADLE_VERSIONS_SOURCE" \
+        || fail "Isolated Media3 source build must retain the pinned Kotlin 2.2.0 baseline."
+    grep -Fq 'gradle-9.1.0-all.zip' "$GRADLE_WRAPPER_PROPERTIES" \
+        || fail "Isolated Media3 source build must retain the pinned Gradle 9.1.0 baseline."
+    grep -Fq 'distributionSha256Sum=b84e04fa845fecba48551f425957641074fcc00a88a84d2aae5808743b35fc85' "$GRADLE_WRAPPER_PROPERTIES" \
+        || fail "Isolated Gradle 9.1.0 all-distribution checksum is missing or incorrect."
 
     grep -Fq 'state == Player.STATE_IDLE || state == Player.STATE_ENDED' "$EXOPLAYER_INTERNAL_SOURCE" \
         || fail "ExoPlayer terminal states must clear continued loading."
@@ -419,7 +422,7 @@ verify_patched_tree() {
         || fail "Ignored ad seeks must return before analytics notifications and pending operation acknowledgements."
 }
 
-if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_V22_STATE_FILE" ] || [ -f "$OLDER_V21_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V19_STATE_FILE" ] || [ -f "$OLDER_V18_STATE_FILE" ] || [ -f "$OLDER_V17_STATE_FILE" ] || [ -f "$OLDER_V16_STATE_FILE" ] || [ -f "$OLDER_V15_STATE_FILE" ] || [ -f "$OLDER_V14_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
+if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_V23_STATE_FILE" ] || [ -f "$OLDER_V22_STATE_FILE" ] || [ -f "$OLDER_V21_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V19_STATE_FILE" ] || [ -f "$OLDER_V18_STATE_FILE" ] || [ -f "$OLDER_V17_STATE_FILE" ] || [ -f "$OLDER_V16_STATE_FILE" ] || [ -f "$OLDER_V15_STATE_FILE" ] || [ -f "$OLDER_V14_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
     fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v23."
 fi
 
@@ -454,7 +457,7 @@ AAC_GAPLESS_PATCH="$PATCH_DIR/0017-mp4-aac-gapless-padding.patch"
 EMPTY_TRUN_PATCH="$PATCH_DIR/0018-fmp4-empty-trun-guard.patch"
 ADTS_MIDFRAME_PATCH="$PATCH_DIR/0019-adts-midframe-synchronization.patch"
 MATROSKA_LEGACY_PATCH="$PATCH_DIR/0020-matroska-legacy-muxingapp-id.patch"
-BUILD_TOOLCHAIN_PATCH="$PATCH_DIR/0021-media3-build-toolchain-sync.patch"
+WRAPPER_CHECKSUM_PATCH="$PATCH_DIR/0021-gradle-wrapper-checksum.patch"
 ENDED_LOADING_PATCH="$PATCH_DIR/0022-exoplayer-ended-loading-and-ad-seek-fixes.patch"
 AD_SEEK_ACK_PATCH="$PATCH_DIR/0023-exoplayer-ad-seek-ack-fix.patch"
 
@@ -468,7 +471,7 @@ rm -f "$PREFLIGHT_INDEX"
 GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD \
     || fail "Could not initialise the temporary Media3 patch preflight index."
 
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$BUILD_TOOLCHAIN_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$WRAPPER_CHECKSUM_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
     GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file" \
         || fail "Ordered patch preflight failed for pinned Media3 1.11.1: $(basename -- "$patch_file")"
