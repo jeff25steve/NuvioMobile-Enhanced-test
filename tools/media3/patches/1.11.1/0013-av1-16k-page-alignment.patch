@@ -1,7 +1,7 @@
 diff --git a/libraries/decoder_av1/src/main/jni/CMakeLists.txt b/libraries/decoder_av1/src/main/jni/CMakeLists.txt
 --- a/libraries/decoder_av1/src/main/jni/CMakeLists.txt
 +++ b/libraries/decoder_av1/src/main/jni/CMakeLists.txt
-@@ -70,1 +70,4 @@
+@@ -70,1 +70,3 @@
                        PRIVATE ${android_log_lib})
 +# Enable 16 KB ELF alignment.
 +target_link_options(dav1dJNI PRIVATE "-Wl,-z,max-page-size=16384")
