@@ -9,12 +9,12 @@ PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 # hunk framing and line-count errors independently of whether a patch happens to apply.
 for patch in "$PATCH_DIR"/*.patch; do
     if ! git apply --numstat "$patch" >/dev/null 2>&1; then
-        printf 'FAIL: malformed Media3 source patch: %s\\n' "$(basename -- "$patch")" >&2
+        printf 'FAIL: malformed Media3 source patch: %s\n' "$(basename -- "$patch")" >&2
         exit 1
     fi
 done
 
-printf 'PASS: all Media3 1.11.1 patch files parse as valid unified diffs.\\n'
+printf 'PASS: all Media3 1.11.1 patch files parse as valid unified diffs.\n'
 
 sh "$SCRIPT_DIR/test-media3-aar-provenance.sh"
 sh "$SCRIPT_DIR/test-media3-mp4-prefetch-patch.sh"
