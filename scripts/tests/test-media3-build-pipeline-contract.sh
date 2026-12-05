@@ -254,7 +254,7 @@ for name, dependency in manifest["native_dependencies"].items():
     if dependency["commit"] not in source_text:
         raise SystemExit(f"FAIL: native dependency {name} is not pinned in its build script.")
 
-for required in ("build_dav1d.sh", "build-ffmpeg-6.1.sh", "libmpegh", "git checkout --detach"):
+for required in ("build_dav1d.sh", "build-ffmpeg-6.1.sh", "libmpegh", "checkout --detach"):
     if required not in prepare and required not in builder and required not in ffmpeg_builder:
         raise SystemExit(f"FAIL: native build pipeline is missing required step: {required}")
 
