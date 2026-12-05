@@ -1,6 +1,7 @@
 name: Android Startup Profile Benchmark CI Branch Runner
 
-# The CI branch is kept in sync with main-build-testing; the freshness guard runs before Gradle.
+# The legacy sequential runner remains for the old ci/* branches and manual dispatch.
+# main-build-testing is now routed through the parallel android-startup-profile-benchmark workflow.
 # Phone-runner contracts and Android host regression tests run before native/release APK builds.
 # Negative AndroidJUnitRunner status codes retain explicit test-failure diagnostics.
 on:
@@ -8,7 +9,6 @@ on:
     branches:
       - ci/main-build-testing-20261124
       - ci/main-build-testing-preflight-20261126
-      - main-build-testing
     paths:
       - '.github/workflows/android-startup-profile-benchmark-ci.yml'
       - '.github/workflows/ios-test-build.yml'
@@ -28,7 +28,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: android-startup-profile-benchmark-${{ github.ref }}
+  group: android-startup-profile-benchmark-legacy-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'push' }}
 
 jobs:

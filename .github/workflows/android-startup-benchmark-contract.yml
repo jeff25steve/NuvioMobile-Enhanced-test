@@ -6,7 +6,10 @@ on:
       - main-build-testing
     paths:
       - '.github/workflows/android-startup-profile-benchmark.yml'
+      - '.github/workflows/android-startup-profile-benchmark-ci.yml'
+      - '.github/workflows/android-host-regression.yml'
       - '.github/workflows/android-startup-benchmark-contract.yml'
+      - 'docs/superpowers/specs/2026-12-05-android-startup-benchmark-parallel-workflow.md'
       - 'androidApp/build.gradle.kts'
       - 'androidApp/src/**'
       - 'baselineProfile/build.gradle.kts'
@@ -14,6 +17,18 @@ on:
       - 'composeApp/src/**'
       - 'gradle/libs.versions.toml'
       - 'gradle/wrapper/gradle-wrapper.properties'
+      - 'gradlew'
+      - 'gradlew.bat'
+      - 'androidApp/**'
+      - 'baselineProfile/**'
+      - 'buildSrc/**'
+      - 'composeApp/**'
+      - 'native/**'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - 'scripts/**'
       - 'scripts/nuvio-phone-benchmark.sh'
       - 'scripts/run-android-startup-profile-benchmark.sh'
       - 'scripts/tests/**'
@@ -42,6 +57,8 @@ jobs:
           set -euo pipefail
           ruby -e 'require "psych"; ARGV.each { |path| Psych.parse_file(path); puts "PASS: YAML syntax #{path}" }' \
             .github/workflows/android-startup-profile-benchmark.yml \
+            .github/workflows/android-startup-profile-benchmark-ci.yml \
+            .github/workflows/android-host-regression.yml \
             .github/workflows/android-startup-benchmark-contract.yml
 
       - name: Validate runner script syntax
@@ -56,3 +73,10 @@ jobs:
           sh scripts/tests/test-nuvio-phone-benchmark.sh
           sh scripts/tests/test-android-benchmark-bundle-assembly.sh
           sh scripts/tests/test-android-startup-metric-contract.sh
+
+  # Reuse the exact same Android host gate that blocks the automatic main-branch
+  # benchmark pipeline. Pull requests cannot merge with these regressions red.
+  host-regression:
+    name: Run Android host regression suite
+    uses: ./.github/workflows/android-host-regression.yml
+    secrets: inherit

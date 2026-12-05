@@ -2,6 +2,7 @@ package com.nuvio.app.features.settings
 
 import android.app.Application
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -11,7 +12,7 @@ import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.StateRestorationTester
-import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -26,6 +27,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -35,39 +37,53 @@ class LiquidGlassLibraryPreviewHostTest {
 
     @Test
     fun completedCloudPreviewRefreshDoesNotReplayAfterStateRestoration() {
-        compose.mainClock.autoAdvance = false
         val restorationTester = StateRestorationTester(compose)
+        var selectedSurfaceFromToolbar: LiquidGlassSurface? = null
 
         restorationTester.setContent {
             NuvioTheme {
                 LiquidGlassLibraryPreview(
                     settings = LiquidGlassSurfacesSettings(),
                     selectedSurface = LiquidGlassSurface.LIBRARY,
-                    onSelectSurface = {},
+                    onSelectSurface = { selectedSurfaceFromToolbar = it },
                 )
             }
         }
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
 
-        compose.onNodeWithTag("library_source_tab_cloud").performClick()
+        // Keep automatic synchronization enabled while changing Library destinations.
+        // The Cloud tab and its lazy content must settle before the refresh animation
+        // switches to deterministic manual-clock control.
+        val cloudTab = compose.onNodeWithTag("library_source_tab_cloud")
+        cloudTab.assertHasClickAction().performClick()
+        cloudTab.assertIsSelected()
+        compose.runOnIdle { selectedSurfaceFromToolbar = null }
+
+        compose.mainClock.autoAdvance = false
+        val refreshButton = compose.onNodeWithTag("cloud_library_refresh_button")
+        refreshButton.assertHasClickAction().performClick()
+        compose.runOnIdle {
+            assertEquals(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS, selectedSurfaceFromToolbar)
+        }
+        // The refresh callback sets loading synchronously. One frame publishes the
+        // disabled state; the keyed effect then owns only the 420 ms completion delay.
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
-        compose.onNodeWithTag("cloud_library_refresh_button").performClick()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
-        compose.onNodeWithTag("cloud_library_refresh_button").assertIsNotEnabled()
+        refreshButton.assertIsNotEnabled()
 
         compose.mainClock.advanceTimeBy(420 + 16)
         compose.mainClock.scheduler.runCurrent()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
-        compose.onNodeWithTag("cloud_library_refresh_button").assertIsEnabled()
+        refreshButton.assertIsEnabled()
 
         restorationTester.emulateSavedInstanceStateRestore()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
-        compose.onNodeWithTag("cloud_library_refresh_button").assertIsEnabled()
+        refreshButton.assertIsEnabled()
     }
 
     @Test

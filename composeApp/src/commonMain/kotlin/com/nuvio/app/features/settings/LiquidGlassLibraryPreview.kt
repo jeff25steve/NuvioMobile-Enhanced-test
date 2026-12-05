@@ -141,7 +141,6 @@ import com.nuvio.app.core.ui.glass.nuvioBackdropSource
 import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import com.nuvio.app.core.ui.isNativeLiquidGlassControlsAvailable
 import com.nuvio.app.core.ui.nuvio
-import com.nuvio.app.core.ui.nuvioConsumePointerEvents
 import com.nuvio.app.core.ui.nuvioSheetSurface
 import com.nuvio.app.core.ui.shouldDrawNuvioInputFieldOutline
 import com.nuvio.app.core.ui.usesNativeNuvioBottomSheet
@@ -470,12 +469,10 @@ internal fun LiquidGlassLibraryPreview(
     // changes and when the preview leaves composition.
     LaunchedEffect(cloudRefreshGeneration) {
         if (cloudRefreshGeneration > 0) {
-            cloudPreviewRefreshing = true
-            try {
-                delay(420)
-            } finally {
-                cloudPreviewRefreshing = false
-            }
+            // The refresh callback sets the loading state synchronously so the
+            // toolbar disables immediately; this effect only completes the preview.
+            delay(420)
+            cloudPreviewRefreshing = false
         }
     }
     var selectedCloudItemKey by rememberSaveable { mutableStateOf<String?>(null) }
@@ -795,8 +792,7 @@ internal fun LiquidGlassLibraryPreview(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(libraryCloudToolbarBackgroundColor(artworkBackgroundActive = viewMode == LibraryViewMode.Cloud))
-                                    .nuvioConsumePointerEvents(),
+                                    .background(libraryCloudToolbarBackgroundColor(artworkBackgroundActive = viewMode == LibraryViewMode.Cloud)),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 val allProvidersLabel = stringResource(Res.string.cloud_library_provider_all)
@@ -830,6 +826,7 @@ internal fun LiquidGlassLibraryPreview(
                                     onRefresh = {
                                         selectedCloudItemKey = null
                                         selectedCloudFileName = null
+                                        cloudPreviewRefreshing = true
                                         cloudRefreshGeneration++
                                     },
                                     modifier = Modifier.padding(horizontal = 8.dp),

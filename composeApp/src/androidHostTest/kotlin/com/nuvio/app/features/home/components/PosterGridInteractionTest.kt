@@ -1,9 +1,10 @@
 package com.nuvio.app.features.home.components
 
 import android.app.Application
-import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.features.home.MetaPreview
@@ -21,7 +22,7 @@ class PosterGridInteractionTest {
     val compose = createComposeRule()
 
     @Test
-    fun tappingTitleBelowPosterOpensTheSameMediaItem() {
+    fun activatingTitleBelowPosterOpensTheSameMediaItem() {
         val item = MetaPreview(
             id = "tt-title-tap",
             type = "movie",
@@ -40,8 +41,11 @@ class PosterGridInteractionTest {
             }
         }
 
+        // Assert the title exposes a real click action, then invoke that action directly.
+        // This verifies the app callback without depending on Robolectric's touch injection.
         compose.onNodeWithTag("poster_grid_title_${item.id}")
-            .performClick()
+            .assertHasClickAction()
+            .performSemanticsAction(SemanticsActions.OnClick)
 
         compose.runOnIdle {
             assertEquals(item.id, openedId)
