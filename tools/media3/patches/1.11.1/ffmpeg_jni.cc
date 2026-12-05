@@ -601,6 +601,8 @@ int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
   AVCodecContext* codecContext = decoderContext->codec_context;
   AVChannelLayout inputLayout = {};
   if (!getInputChannelLayout(codecContext, frame, &inputLayout)) {
+    // av_channel_layout_copy() can fail after partially initializing a custom layout.
+    av_channel_layout_uninit(&inputLayout);
     LOGE("Unable to resolve input channel layout.");
     return AUDIO_DECODER_ERROR_OTHER;
   }
