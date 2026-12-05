@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
@@ -268,7 +269,7 @@ private fun PosterGridTile(
                     letterSpacing = 0.sp,
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.fillMaxWidth().then(
+                modifier = Modifier.fillMaxWidth().testTag("poster_grid_title_${item.id}").then(
                     if (onTitleClick != null) {
                         Modifier.clickable(role = Role.Button, onClick = onTitleClick)
                     } else {

@@ -603,6 +603,7 @@ internal fun CloudLibraryToolbar(
                 },
                 modifier = Modifier
                     .size(40.dp)
+                    .testTag("cloud_library_refresh_button")
                     .semantics { contentDescription = refreshLabel }
                     .then(
                         if (selectedPreviewSurface == LiquidGlassSurface.LIBRARY_CLOUD_FILTERS && previewGlass) {

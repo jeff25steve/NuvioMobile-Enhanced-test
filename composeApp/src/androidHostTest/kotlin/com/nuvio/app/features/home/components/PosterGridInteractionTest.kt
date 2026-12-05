@@ -2,7 +2,7 @@ package com.nuvio.app.features.home.components
 
 import android.app.Application
 import androidx.compose.ui.test.onAllNodesWithText
-import androidx.compose.ui.test.onLast
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.nuvio.app.core.ui.NuvioTheme
@@ -40,8 +40,7 @@ class PosterGridInteractionTest {
             }
         }
 
-        compose.onAllNodesWithText(item.name)
-            .onLast()
+        compose.onNodeWithTag("poster_grid_title_${item.id}")
             .performClick()
 
         compose.runOnIdle {
