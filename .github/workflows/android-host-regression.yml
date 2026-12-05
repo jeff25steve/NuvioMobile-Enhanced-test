@@ -1,0 +1,157 @@
+name: Android Host Regression Tests
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  CONTRIBUTIONS_URL: https://api.github.com/repos/luqmanfadlli/NuvioMobile-Enhanced/contributors?per_page=100
+  MIN_GRADLE_VERSION: '9.9.3'
+  GRADLE_MAX_WORKERS: '2'
+
+jobs:
+  host-tests:
+    name: Android host regression suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: \${{ github.event_name == 'pull_request' }}
+          cache-encryption-key: \${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Verify Java and Gradle toolchains
+        run: |
+          set -euo pipefail
+          java_properties="$(java -XshowSettings:properties -version 2>&1)"
+          printf '%s\n' "$java_properties"
+          grep -Fq 'java.specification.version = 17' <<< "$java_properties"
+          grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$java_properties"
+
+          gradle_output="$(./gradlew --version)"
+          printf '%s\n' "$gradle_output"
+          actual_gradle="$(awk '/^Gradle [0-9]/ { print $2; exit }' <<< "$gradle_output")"
+          [[ -n "$actual_gradle" ]] || { echo 'Could not read the Gradle version.' >&2; exit 1; }
+          printf '%s\n%s\n' "$MIN_GRADLE_VERSION" "$actual_gradle" | sort -V -C || {
+            echo "Gradle $actual_gradle is older than minimum $MIN_GRADLE_VERSION." >&2
+            exit 1
+          }
+          grep -Eq '^Launcher JVM:[[:space:]]+17([.]|[[:space:]])' <<< "$gradle_output"
+          echo "Temurin 17 and Gradle $actual_gradle (>= $MIN_GRADLE_VERSION) verified."
+
+      - name: Prepare runtime properties
+        env:
+          LOCAL_PROPERTIES_BASE64: \${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$LOCAL_PROPERTIES_BASE64" ]]; then
+            printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
+          else
+            touch local.properties
+          fi
+
+          while IFS='=' read -r key value; do
+            case "$key" in
+              *KEY*|*PASSWORD*|*SECRET*|*TOKEN*)
+                [[ -z "\${value//[[:space:]]/}" ]] || echo "::add-mask::\${value%$'\r'}"
+                ;;
+            esac
+          done < local.properties
+
+          sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE|NUVIO_SUPABASE_URL|NUVIO_SUPABASE_ANON_KEY|NUVIO_SUPABASE_FALLBACK_URL)[[:space:]]*=/d' local.properties
+
+          discovery_json="$(curl --fail --silent --show-error --location \
+            --proto '=https' --tlsv1.2 \
+            --retry 3 --retry-all-errors --connect-timeout 10 --max-time 30 \
+            https://api.nuvio.tv/.well-known/nuvio)"
+          nuvio_backend_url="$(jq -er '.backend_url' <<< "$discovery_json")"
+          nuvio_publishable_key="$(jq -er '.publishable_key' <<< "$discovery_json")"
+          [[ "$nuvio_backend_url" == https://* ]] || { echo 'Discovery returned a non-HTTPS backend URL.' >&2; exit 1; }
+          test -n "$nuvio_publishable_key"
+
+          {
+            printf 'NUVIO_SUPABASE_URL=%s\n' "$nuvio_backend_url"
+            printf 'NUVIO_SUPABASE_ANON_KEY=%s\n' "$nuvio_publishable_key"
+            printf 'NUVIO_SUPABASE_FALLBACK_URL=\n'
+            printf 'CONTRIBUTIONS_URL=%s\n' "$CONTRIBUTIONS_URL"
+          } >> local.properties
+
+      - name: Test Gradle build logic
+        run: |
+          set -euo pipefail
+          ./gradlew -p buildSrc test \
+            --build-cache \
+            -Dorg.gradle.jvmargs='-Xmx3g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=768m -XX:+UseParallelGC' \
+            -Dorg.gradle.vfs.watch=false \
+            --max-workers="$GRADLE_MAX_WORKERS" \
+            --stacktrace --console=plain
+
+      - name: Run Android host regression tests
+        id: host-tests
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-diagnostics/host-tests
+          set +e
+          ./gradlew :composeApp:testAndroidHostTest \
+            --build-cache \
+            -Dorg.gradle.jvmargs='-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            -Dorg.gradle.vfs.watch=false \
+            -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
+            --max-workers="$GRADLE_MAX_WORKERS" \
+            --stacktrace --profile --console=plain \
+            2>&1 | tee benchmark-diagnostics/host-tests/gradle.log
+          status=\${PIPESTATUS[0]}
+          set -e
+          printf 'Android host test exit status: %s\n' "$status"
+          exit "$status"
+
+      - name: Collect Android host test reports
+        if: always()
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-diagnostics/host-tests
+          if [[ -d composeApp/build/test-results ]]; then
+            cp -R composeApp/build/test-results benchmark-diagnostics/host-tests/
+          else
+            printf 'Not generated: composeApp/build/test-results\n' >> benchmark-diagnostics/report-status.txt
+          fi
+          if [[ -d composeApp/build/reports/tests ]]; then
+            cp -R composeApp/build/reports/tests benchmark-diagnostics/host-tests/
+          else
+            printf 'Not generated: composeApp/build/reports/tests\n' >> benchmark-diagnostics/report-status.txt
+          fi
+          if [[ -d buildSrc/build/reports/tests ]]; then
+            cp -R buildSrc/build/reports/tests benchmark-diagnostics/host-tests/buildSrc-reports
+          fi
+          if [[ -d build/reports/profile ]]; then
+            cp -R build/reports/profile benchmark-diagnostics/host-tests/gradle-profiles
+          fi
+          find benchmark-diagnostics -type f -printf '%P (%s bytes)\n' | sort
+
+      - name: Upload Android host regression diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: nuvio-android-host-regression-\${{ github.sha }}-\${{ github.run_attempt }}
+          path: benchmark-diagnostics/
+          if-no-files-found: warn
+          retention-days: 14

@@ -8,6 +8,12 @@ WORKFLOW="$ROOT_DIR/.github/workflows/android-startup-profile-benchmark.yml"
 APP_BUILD_FILE="$ROOT_DIR/androidApp/build.gradle.kts"
 [ -f "$APP_BUILD_FILE" ] || { echo "FAIL: Android app build configuration not found: $APP_BUILD_FILE" >&2; exit 1; }
 
+HOST_WORKFLOW="$ROOT_DIR/.github/workflows/android-host-regression.yml"
+[ -f "$HOST_WORKFLOW" ] || { echo "FAIL: shared Android host regression workflow not found: $HOST_WORKFLOW" >&2; exit 1; }
+
+LEGACY_WORKFLOW="$ROOT_DIR/.github/workflows/android-startup-profile-benchmark-ci.yml"
+[ -f "$LEGACY_WORKFLOW" ] || { echo "FAIL: legacy benchmark workflow not found: $LEGACY_WORKFLOW" >&2; exit 1; }
+
 require_build_type_setting() {
   build_type="$1"
   expected="$2"
@@ -31,23 +37,57 @@ require_build_type_setting nonMinifiedRelease 'initWith(getByName("release"))'
 require_build_type_setting nonMinifiedRelease 'applicationIdSuffix = ".benchmark"'
 require_build_type_setting nonMinifiedRelease 'signingConfig = signingConfigs.getByName("debug")'
 
-# Manual-only workflow: expensive phone APK builds must never start on pushes or PRs.
+# The parallel APK pipeline runs on relevant main-build-testing pushes and remains
+# manually dispatchable. The old sequential runner must not also run on that branch.
 awk '
   /^on:[[:space:]]*$/ { in_on=1; seen_on=1; next }
   in_on && /^[^[:space:]#][^:]*:/ { in_on=0 }
-  in_on && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ {
-    trigger=$1
-    sub(/:$/, "", trigger)
-    if (trigger == "workflow_dispatch") manual=1
-    else unexpected=1
-  }
+  in_on && /^  push:[[:space:]]*$/ { push=1; in_push=1; next }
+  in_on && /^  workflow_dispatch:[[:space:]]*$/ { manual=1; in_push=0; next }
+  in_on && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { unexpected=1; in_push=0 }
+  in_push && /^      - main-build-testing[[:space:]]*$/ { main_branch=1 }
   END {
-    if (!seen_on || !manual || unexpected) {
-      print "FAIL: benchmark workflow must use workflow_dispatch only." > "/dev/stderr"
+    if (!seen_on || !manual || !push || !main_branch || unexpected) {
+      print "FAIL: parallel benchmark workflow must use push(main-build-testing) and workflow_dispatch only." > "/dev/stderr"
       exit 1
     }
   }
 ' "$WORKFLOW"
+
+awk '
+  /^on:[[:space:]]*$/ { in_on=1; next }
+  in_on && /^  push:[[:space:]]*$/ { in_push=1; next }
+  in_on && /^  workflow_dispatch:[[:space:]]*$/ { in_push=0 }
+  in_push && /^    paths:[[:space:]]*$/ { in_push=0 }
+  in_push && /^      - main-build-testing[[:space:]]*$/ { routed_to_main=1 }
+  END {
+    if (routed_to_main) {
+      print "FAIL: legacy sequential runner must not push-trigger on main-build-testing." > "/dev/stderr"
+      exit 1
+    }
+  }
+' "$LEGACY_WORKFLOW"
+
+grep -Fq 'workflow_call:' "$HOST_WORKFLOW" || {
+  echo "FAIL: shared Android host workflow must be callable by the PR and push workflows." >&2
+  exit 1
+}
+grep -Fq ':composeApp:testAndroidHostTest' "$HOST_WORKFLOW" || {
+  echo "FAIL: shared Android host workflow must run the full Android host regression suite." >&2
+  exit 1
+}
+grep -Fq './gradlew -p buildSrc test' "$HOST_WORKFLOW" || {
+  echo "FAIL: shared Android host workflow must also test build logic." >&2
+  exit 1
+}
+grep -Fq 'uses: ./.github/workflows/android-host-regression.yml' "$WORKFLOW" || {
+  echo "FAIL: parallel APK workflow must use the shared host regression workflow." >&2
+  exit 1
+}
+grep -Fq 'needs: [preflight, host-tests]' "$WORKFLOW" || {
+  echo "FAIL: no APK matrix leg may start before preflight and host tests pass." >&2
+  exit 1
+}
 
 line_of() {
   grep -n -F -- "$1" "$WORKFLOW" | head -n 1 | cut -d: -f1

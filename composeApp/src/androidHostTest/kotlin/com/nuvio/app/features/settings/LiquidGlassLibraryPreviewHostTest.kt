@@ -2,6 +2,7 @@ package com.nuvio.app.features.settings
 
 import android.app.Application
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
@@ -16,6 +17,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
@@ -50,24 +53,30 @@ class LiquidGlassLibraryPreviewHostTest {
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
 
-        compose.onNodeWithTag("library_source_tab_cloud").performClick()
+        val cloudTab = compose.onNodeWithTag("library_source_tab_cloud")
+        cloudTab.assertHasClickAction()
+            .performSemanticsAction(SemanticsActions.OnClick)
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
-        compose.onNodeWithTag("cloud_library_refresh_button").performClick()
+        cloudTab.assertIsSelected()
+
+        val refreshButton = compose.onNodeWithTag("cloud_library_refresh_button")
+        refreshButton.assertHasClickAction()
+            .performSemanticsAction(SemanticsActions.OnClick)
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
-        compose.onNodeWithTag("cloud_library_refresh_button").assertIsNotEnabled()
+        refreshButton.assertIsNotEnabled()
 
         compose.mainClock.advanceTimeBy(420 + 16)
         compose.mainClock.scheduler.runCurrent()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
-        compose.onNodeWithTag("cloud_library_refresh_button").assertIsEnabled()
+        refreshButton.assertIsEnabled()
 
         restorationTester.emulateSavedInstanceStateRestore()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
-        compose.onNodeWithTag("cloud_library_refresh_button").assertIsEnabled()
+        refreshButton.assertIsEnabled()
     }
 
     @Test
