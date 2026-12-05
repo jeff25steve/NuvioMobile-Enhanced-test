@@ -72,7 +72,7 @@ if source_commit not in builder:
     raise SystemExit("FAIL: AAR builder does not pin the reviewed Media3 source commit.")
 
 # The build wrapper and plugin pins must stay aligned with the manifest and
-# the source-build synchronization patch; otherwise a clean build fails before
+# the wrapper checksum patch; otherwise a clean build fails before
 # any Media3 source is compiled.
 toolchain = manifest["toolchain"]
 gradle_distribution = f"gradle-{toolchain['gradle']}-all.zip"
@@ -184,7 +184,7 @@ for marker in (
     'EMPTY_TRUN_PATCH="$PATCH_DIR/0018-fmp4-empty-trun-guard.patch"',
     'ADTS_MIDFRAME_PATCH="$PATCH_DIR/0019-adts-midframe-synchronization.patch"',
     'MATROSKA_LEGACY_PATCH="$PATCH_DIR/0020-matroska-legacy-muxingapp-id.patch"',
-    'BUILD_TOOLCHAIN_PATCH="$PATCH_DIR/0021-gradle-wrapper-checksum.patch"',
+    'WRAPPER_CHECKSUM_PATCH="$PATCH_DIR/0021-gradle-wrapper-checksum.patch"',
     'ENDED_LOADING_PATCH="$PATCH_DIR/0022-exoplayer-ended-loading-and-ad-seek-fixes.patch"',
     'AD_SEEK_ACK_PATCH="$PATCH_DIR/0023-exoplayer-ad-seek-ack-fix.patch"',
     'currentChapters.isEmpty()',
