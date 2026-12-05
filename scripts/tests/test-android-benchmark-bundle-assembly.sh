@@ -135,7 +135,7 @@ for required in \
   'is-unsigned-apk-verification-output.sh' \
   'sh scripts/is-unsigned-apk-verification-output.sh' \
   'apksigner_bin="$(command -v apksigner || true)"' \
-  'verify --print-certs "$signed_apk"'; do
+  'verify --verbose --print-certs "$signed_apk"'; do
   grep -Fq -- "$required" "$WORKFLOW" || {
     echo "FAIL: shared Android debug signing contract is missing '$required'." >&2
     exit 1
