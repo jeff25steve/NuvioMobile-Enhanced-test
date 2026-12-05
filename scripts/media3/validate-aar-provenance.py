@@ -109,9 +109,9 @@ def validate(path: Path) -> None:
     require(isinstance(toolchain, dict), "toolchain section is missing")
     expected_toolchain = {
         "java": "17",
-        "gradle": "9.1.0",
-        "android_gradle_plugin": "9.0.1",
-        "kotlin": "2.2.0",
+        "gradle": "9.6.1",
+        "android_gradle_plugin": "9.1.1",
+        "kotlin": "2.5.0",
         "compile_sdk": "36",
         "media3_min_sdk": "23",
         "app_min_sdk": "24",
@@ -136,8 +136,8 @@ def validate(path: Path) -> None:
     require_sha(wrapper_integrity.get("gradle_distribution_sha256"), SHA256,
                 "source_wrapper_integrity.gradle_distribution_sha256")
     require(wrapper_integrity.get("gradle_distribution_sha256")
-            == "b84e04fa845fecba48551f425957641074fcc00a88a84d2aae5808743b35fc85",
-            "Gradle 9.1.0 all-distribution checksum differs from the official release checksum")
+            == "61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83",
+            "Gradle 9.6.1 all-distribution checksum differs from the official release checksum")
     require_sha(wrapper_integrity.get("gradle_wrapper_jar_git_blob_sha1"), SHA1,
                 "source_wrapper_integrity.gradle_wrapper_jar_git_blob_sha1")
     require(wrapper_integrity.get("gradle_wrapper_jar_git_blob_sha1")
