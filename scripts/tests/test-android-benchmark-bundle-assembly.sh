@@ -123,8 +123,13 @@ for required in \
   'keytool -list -v' \
   'debug_cert_sha256:' \
   'nuvio-benchmark-signing-key' \
-  'actions/download-artifact@v8' \
+  'name: Download shared benchmark signing key' \
+  'path: ${{ runner.temp }}/signing-key' \
   'EXPECTED_CERT_SHA256' \
+  'apksigner sign --ks' \
+  '--ks-type PKCS12' \
+  'unsigned app APK' \
+  'already signed with an unexpected certificate' \
   'apksigner_bin="$(command -v apksigner || true)"' \
   'verify --print-certs "$signed_apk"'; do
   grep -Fq -- "$required" "$WORKFLOW" || {
