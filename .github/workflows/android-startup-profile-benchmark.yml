@@ -64,7 +64,7 @@ jobs:
           keystore="$RUNNER_TEMP/debug.keystore"
           # Same parameters the Android Gradle Plugin uses for its debug keystore.
           keytool -genkeypair -noprompt \
-            -keystore "$keystore" -storetype JKS \
+            -keystore "$keystore" -storetype PKCS12 \
             -storepass android -keypass android -alias AndroidDebugKey \
             -keyalg RSA -keysize 2048 -validity 10000 \
             -dname 'CN=Android Debug,O=Android,C=US'

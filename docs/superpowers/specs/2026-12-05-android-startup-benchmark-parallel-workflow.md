@@ -12,7 +12,7 @@ The app's existing `nonMinifiedRelease` and `benchmarkRelease` build types, isol
 
 ## Changes required before adoption
 
-1. **Match Android Gradle Plugin's debug keystore contract.** The app build explicitly sets both benchmark build types to `signingConfigs.debug`. The shared temporary key therefore uses the default case-sensitive `AndroidDebugKey` alias, the `android` passwords and JKS format. The certificate SHA-256 is passed from preflight to the final bundle audit, which checks every app and instrumentation APK.
+1. **Match Android Gradle Plugin's debug keystore contract.** The app build explicitly sets both benchmark build types to `signingConfigs.debug`. The shared temporary key therefore uses the default case-sensitive `AndroidDebugKey` alias, the `android` passwords and the JDK 17 default keystore type (PKCS12). The certificate SHA-256 is passed from preflight to the final bundle audit, which checks every app and instrumentation APK.
 2. **Prevent parallel Cargo cache save races.** Four matrix legs are independent GitHub-hosted jobs. Their Gradle cache is already partitioned by Gradle Actions using job/matrix context. The three explicit Cargo cache domains are also keyed with `matrix.id`; otherwise concurrent misses can race to save the same immutable cache key.
 3. **Fail closed on ambiguous outputs.** The bundle job requires exactly one app APK and exactly one instrumentation APK for every flavor/variant pair. It does not warn and select the first file.
 4. **Preserve version-forward compatibility.** The wrapper is currently Gradle 9.9.3. The workflow checks a minimum of 9.9.2 using version-aware ordering, rather than requiring exact equality and rejecting a newer wrapper.

@@ -55,7 +55,7 @@ line_of() {
 
 # One signing certificate must be used for all four isolated runners and all eight APKs.
 for required in \
-  '-storetype JKS' \
+  '-storetype PKCS12' \
   '-alias AndroidDebugKey' \
   'keytool -list -v' \
   'debug_cert_sha256:' \
