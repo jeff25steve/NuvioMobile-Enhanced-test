@@ -61,70 +61,28 @@ check_count() {
     [ "$actual" -eq "$2" ] || fail "Expected $2 tests in $1; found $actual."
 }
 
-# Validate unified-diff hunk counts before handing patches to git apply.
-# This catches malformed patch files even when their source markers look correct.
-command -v python3 >/dev/null 2>&1 || fail "python3 is required for unified-diff validation."
-python3 - "$PATCH_DIR" <<'PY'
+# Validate the complete patch inventory against the manifest. Patch syntax and
+# application are proven against the pinned source by apply-patches.sh's ordered
+# alternate-index git apply --cached preflight, not by a hand-written hunk counter.
+command -v python3 >/dev/null 2>&1 || fail "python3 is required for manifest validation."
+python3 - "$REPO_DIR/tools/media3/manifest/1.11.1.json" "$PATCH_DIR" <<'PY'
+import json
 import pathlib
-import re
 import sys
 
-HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@")
-
-def validate_patch_text(text, label):
-    active = False
-    expected_old = expected_new = old_count = new_count = 0
-
-    def finish():
-        if active and (old_count != expected_old or new_count != expected_new):
-            raise ValueError(
-                f"{label}: hunk expected -{expected_old}/+{expected_new} lines, "
-                f"found -{old_count}/+{new_count}"
-            )
-
-    for line_number, line in enumerate(text.splitlines(), start=1):
-        if line.startswith("diff --git "):
-            finish()
-            active = False
-        elif line.startswith("@@ "):
-            finish()
-            match = HEADER.match(line)
-            if not match:
-                raise ValueError(f"{label}:{line_number}: malformed hunk header: {line}")
-            expected_old = int(match.group(2) or 1)
-            expected_new = int(match.group(4) or 1)
-            old_count = new_count = 0
-            active = True
-        elif active:
-            if line.startswith("\\"):
-                continue
-            if line.startswith("-"):
-                old_count += 1
-            elif line.startswith("+"):
-                new_count += 1
-            elif line.startswith(" "):
-                old_count += 1
-                new_count += 1
-            else:
-                raise ValueError(f"{label}:{line_number}: invalid hunk line: {line!r}")
-    finish()
-
-# Prove the validator rejects a deliberately malformed hunk before checking real patches.
-invalid_fixture = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1,2 +1,2 @@\n old\n+new\n"
-try:
-    validate_patch_text(invalid_fixture, "invalid-fixture")
-except ValueError:
-    pass
-else:
-    raise SystemExit("FAIL: unified-diff validator accepted a malformed fixture")
-
-patch_dir = pathlib.Path(sys.argv[1])
-patches = sorted(patch_dir.glob("*.patch"))
-if len(patches) != 13:
-    raise SystemExit(f"FAIL: expected 13 Media3 patches, found {len(patches)}")
-for patch in patches:
-    validate_patch_text(patch.read_text(encoding="utf-8"), patch.name)
-print(f"PASS: unified-diff hunk counts validated for {len(patches)} Media3 patches.")
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+patch_dir = pathlib.Path(sys.argv[2])
+patches = manifest.get("source_patch_files", [])
+if len(patches) != 23 or len(set(patches)) != 23:
+    raise SystemExit(f"FAIL: expected 23 unique source patches, found {len(patches)}")
+for name in patches:
+    path = patch_dir / name
+    if not path.is_file() or path.stat().st_size == 0:
+        raise SystemExit(f"FAIL: manifest patch is missing or empty: {name}")
+    content = path.read_text(encoding="utf-8")
+    if "diff --git " not in content or "--- " not in content or "+++ " not in content:
+        raise SystemExit(f"FAIL: not a Git unified patch: {name}")
+print("PASS: all 23 manifest patches exist and have Git diff structure.")
 PY
 
 for file in \
@@ -149,7 +107,7 @@ grep -Fq 'minIt35TimestampUs <= minVideoTimestampUs' "$MP4_PATCH" || fail "MP4 I
 grep -Fq 'clusteredTx3gAtEndOfFile_isPrefetchedAndDoesNotReloadDuringPlayback' "$MP4_TEST" || fail "MP4 clustered tx3g regression test is missing."
 grep -Fq 'thirtyThreeOutOfBandTextRuns_areNotPrefetchedButStillPlayed' "$MP4_TEST" || fail "MP4 run-limit regression test is missing."
 grep -Fq 'oversizedOutOfBandTextSampleTable_isNotPrefetchedButStillPlayed' "$MP4_TEST" || fail "MP4 oversized sample-table regression test is missing."
-grep -Fq 'scatteredEmptyTx3g_doesNotPrefetchOrReloadAndKeepsRealCues' "$MP4_TEST" || fail "MP4 empty-cue regression test is missing."
+grep -Fq 'scatteredEmptyTx3g_preservesCueClearSamplesAndRealCues' "$MP4_TEST" || fail "MP4 empty-cue regression test is missing."
 check_count "$MP4_TEST" 21
 if grep -Eq 'acceptHeic|compressedMoov_endsWithoutASeekMap' "$MP4_TEST"; then
     fail "MP4 tests contain APIs or behavior unavailable in Media3 1.11.1."
@@ -167,12 +125,14 @@ fi
 # Matroska zlib content compression with bounded output and malformed-stream handling.
 grep -Fq 'CONTENT_COMPRESSION_ZLIB' "$ZLIB_PATCH" || fail "Matroska zlib support is missing."
 grep -Fq 'zlibSampleDecompressor.decompress(input, size)' "$ZLIB_PATCH" || fail "Matroska samples are not routed through the zlib decompressor."
-grep -Fq 'MAXIMUM_DECOMPRESSED_SAMPLE_SIZE = 64 * 1024 * 1024' "$ZLIB_CLASS" || fail "Zlib output limit is missing."
+grep -Fq 'MAXIMUM_COMPRESSED_SAMPLE_SIZE = 1 * 1024 * 1024' "$ZLIB_CLASS" || fail "Zlib compressed-input limit is missing."
+grep -Fq 'MAXIMUM_DECOMPRESSED_SAMPLE_SIZE = 4 * 1024 * 1024' "$ZLIB_CLASS" || fail "Zlib output limit is missing."
+grep -Fq 'inputLength - inputPosition' "$ZLIB_CLASS" || fail "Zlib input size is not checked against remaining source length."
 grep -Fq 'Zlib inflater made no progress' "$ZLIB_CLASS" || fail "Zlib no-progress protection is missing."
 grep -Fq 'decompress_rejectsOutputBeyondConfiguredLimit' "$ZLIB_TEST" || fail "Zlib output-limit test is missing."
 grep -Fq 'decompress_rejectsTruncatedZlibStream' "$ZLIB_TEST" || fail "Zlib truncated-stream test is missing."
 grep -Fq 'decompress_rejectsTrailingBytes' "$ZLIB_TEST" || fail "Zlib trailing-data test is missing."
-check_count "$ZLIB_TEST" 10
+check_count "$ZLIB_TEST" 12
 
 # Conservative truncated-tail recovery.
 grep -Fq 'trailingZerosAfterCompleteElement' "$TAIL_TEST" || fail "Truncated-tail zero-padding test is missing."
@@ -260,7 +220,7 @@ grep -Fq 'MAX_OUTPUT_BUFFER_SIZE = 64 * 1024 * 1024' "$FFMPEG_JNI" || fail "FFmp
 grep -Fq 'GetDirectBufferCapacity(outputData)' "$FFMPEG_JNI" || fail "FFmpeg JNI direct-buffer capacity check is missing."
 grep -Fq 'AV_FRAME_DATA_DOWNMIX_INFO' "$FFMPEG_JNI" || fail "FFmpeg downmix metadata is not consumed."
 check_count "$FFMPEG_API_TEST" 2
-grep -Fq '573f2b81ebd97da81def2ba762e81b0328547004' "$BUILD_FFMPEG" || fail "FFmpeg source commit is not pinned."
+grep -Fq '64f08760e20e4b48b5278f1cc1f8829f3c198f5c' "$BUILD_FFMPEG" || fail "FFmpeg source commit is not pinned."
 grep -Fq '29.0.14206865' "$BUILD_FFMPEG" || fail "FFmpeg NDK revision is not pinned."
 grep -Fq 'MIN_SDK=24' "$BUILD_FFMPEG" || fail "FFmpeg build does not preserve the app minimum SDK."
 grep -Fq 'truehd' "$BUILD_FFMPEG" || fail "FFmpeg TrueHD decoder is missing from the enabled decoder set."
@@ -272,12 +232,13 @@ grep -Fq 'LICENSE-GPL-3.0.txt' "$FFMPEG_NOTICE" || fail "GPL-3.0 license asset i
 grep -Fq 'SPDX-License-Identifier: GPL-3.0-only' "$FFMPEG_JNI" || fail "FFmpeg JNI GPL license marker is missing."
 
 # The source applier must validate and apply the exact pinned 1.11.1 source in a clean checkout.
-grep -Fq 'git -C "$SOURCE_ROOT" apply --check "$patch_file"' "$APPLIER" || fail "Applier does not preflight patch application."
+grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD' "$APPLIER" || fail "Applier does not initialise the ordered alternate-index preflight."
+grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file"' "$APPLIER" || fail "Applier does not preflight the complete ordered patch series."
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" || fail "Applier does not pin the exact Media3 source commit."
-grep -Fq 'nuvio-media3-1.11.1-patches-v15-applied' "$APPLIER" || fail "Applier does not record the v15 completion marker."
+grep -Fq 'nuvio-media3-1.11.1-patches-v25-applied' "$APPLIER" || fail "Applier does not record the v15 completion marker."
 grep -Fq 'LEGACY_STATE_FILE' "$APPLIER" || fail "Applier does not reject stale patch-set markers."
-for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_PATCH DTS_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH; do
+for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_PATCH DTS_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH BUFFER_SEGMENT_PATCH TRUEHD_CODEC_PATCH ID3_SNIFF_PATCH AAC_GAPLESS_PATCH EMPTY_TRUN_PATCH ADTS_MIDFRAME_PATCH MATROSKA_LEGACY_PATCH WRAPPER_CHECKSUM_PATCH ENDED_LOADING_PATCH AD_SEEK_ACK_PATCH; do
     grep -Fq "$patch_name=" "$APPLIER" || fail "Applier is missing $patch_name."
 done
 
-printf 'PASS: all thirteen Media3 1.11.1 source/build patches, FFmpeg downmix source fixtures, unified-diff hunk counts and pinned-source applier checks are present. No Media3 build was run.\n'
+printf 'PASS: all twenty-three Media3 1.11.1 source/build patches, FFmpeg downmix source fixtures and pinned-source applier checks are present. No Media3 build was run.\n'
