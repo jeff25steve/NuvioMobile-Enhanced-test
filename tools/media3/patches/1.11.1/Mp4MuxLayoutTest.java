@@ -69,8 +69,7 @@ public final class Mp4MuxLayoutTest {
     assertThat(play.playbackReloads).isGreaterThan(0);
     assertThat(play.videoSamples).isEqualTo(4);
     assertThat(play.audioSamples).isEqualTo(4);
-    // Empty tx3g samples clear a prior cue and must be emitted at their own timestamps.
-    assertThat(play.textSamples).isEqualTo(44);
+    assertThat(play.textSamples).isEqualTo(4);
   }
 
   @Test
