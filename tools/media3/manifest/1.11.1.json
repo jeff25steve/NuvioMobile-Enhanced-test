@@ -23,9 +23,9 @@
   },
   "toolchain": {
     "java": "17",
-    "gradle": "9.1.0",
-    "android_gradle_plugin": "9.0.1",
-    "kotlin": "2.2.0",
+    "gradle": "9.6.1",
+    "android_gradle_plugin": "9.1.1",
+    "kotlin": "2.5.0",
     "compile_sdk": "36",
     "media3_min_sdk": "23",
     "app_min_sdk": "24",
@@ -35,7 +35,7 @@
     "ninja": "1.11.1",
     "nasm": "2.16.03",
     "python": "3.12.8",
-    "note": "Retain the exact Gradle 9.1.0, Android Gradle Plugin 9.0.1 and Kotlin/Compose compiler 2.2.0 versions already pinned by the selected moneytoo/media 1.11.1 source commit. The only patch to this baseline is an official Gradle 9.1.0 distribution SHA-256 verification; no speculative toolchain upgrade is applied. These pins apply only to the isolated Media3 AAR source build."
+    "note": "Isolated Media3 source-build toolchain upgrade: Gradle 9.6.1, AGP 9.1.1 and Kotlin Gradle/Compose compiler 2.5.0. These versions are intentionally newer than the pinned upstream fork baseline and must pass the source-build and AAR release gates before distribution."
   },
   "native_dependencies": {
     "dav1d": {
@@ -470,14 +470,14 @@
     "Generate and review Gradle dependency verification metadata for the exact isolated source build.",
     "Verify every final APK (including AAB-generated APKs) with tools/media3/verify-apk-16k.sh and a 16 KiB runtime test.",
     "Complete device playback, decoder lifecycle, format-change, channel-layout and license/compliance review.",
-    "Compile using the source-pinned Gradle 9.1.0 / AGP 9.0.1 / Kotlin 2.2.0 tuple before any separate toolchain upgrade is proposed."
+    "Compile and test the isolated source with Gradle 9.6.1 / AGP 9.1.1 / Kotlin 2.5.0 before generating or distributing AARs."
   ],
   "source_wrapper_integrity": {
     "patch": "0021-gradle-wrapper-checksum.patch",
     "baseline_source_commit": "7286492527b8db7116f56abe836cba62002e3029",
-    "gradle": "9.1.0",
-    "gradle_distribution_sha256": "b84e04fa845fecba48551f425957641074fcc00a88a84d2aae5808743b35fc85",
-    "gradle_wrapper_jar_git_blob_sha1": "41d9927a4d4fb3f96b785543079b8df6723c946b",
-    "rationale": "Keep the pinned Media3 fork's exact wrapper/toolchain tuple. Add only the independently published SHA-256 for the Gradle 9.1.0 all distribution; verify the wrapper JAR against its exact Git blob in the pinned source commit."
+    "gradle": "9.6.1",
+    "gradle_distribution_sha256": "61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83",
+    "gradle_wrapper_jar_git_blob_sha1": "41d9927a4d4fb3f96a785543079b8df6723c946b",
+    "rationale": "Upgrade the isolated Media3 build to Gradle 9.6.1 / AGP 9.1.1 / Kotlin 2.5.0, while verifying the Gradle distribution SHA-256 and the wrapper JAR against the pinned source commit."
   }
 }
