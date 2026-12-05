@@ -309,8 +309,19 @@ if "meson==1.6.1" not in workflow or "ninja==1.11.1" not in workflow:
     raise SystemExit("FAIL: workflow must install the pinned Meson and Ninja versions.")
 if "python -m pip install" not in workflow or "--user" not in workflow:
     raise SystemExit("FAIL: workflow must install Meson and Ninja into the user Python environment.")
-if re.search(r"^\s*(push|pull_request|schedule):", workflow, re.MULTILINE):
-    raise SystemExit("FAIL: custom AAR workflow must not have automatic triggers.")
+if re.search(r"^\s*(pull_request|schedule):", workflow, re.MULTILINE):
+    raise SystemExit("FAIL: custom AAR workflow must not run for pull requests or schedules.")
+if not re.search(r"^\s*push:\s*\n\s*branches:\s*\n\s*- main-build-testing\s*$", workflow, re.MULTILINE):
+    raise SystemExit("FAIL: custom AAR workflow push trigger must be restricted to main-build-testing.")
+for required_path in (
+    "tools/media3/**",
+    "scripts/media3/**",
+    "scripts/tests/test-media3-*",
+):
+    if required_path not in workflow:
+        raise SystemExit(f"FAIL: custom AAR workflow push trigger is missing its path filter: {required_path}")
+if 'case "$NINJA_VERSION" in' not in builder or 'PIP_NINJA_VERSION=' not in builder:
+    raise SystemExit("FAIL: AAR builder must validate the pinned Ninja package version while allowing Kitware binary suffixes.")
 if "actions/upload-artifact" not in workflow:
     raise SystemExit("FAIL: manual workflow must publish the staged AAR family as an artifact.")
 

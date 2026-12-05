@@ -105,7 +105,12 @@ jobs:
           nasm -v
           test "$(cmake --version | awk 'NR == 1 { print $3 }')" = "3.31.6"
           test "$(meson --version)" = "1.6.1"
-          test "$(ninja --version)" = "1.11.1"
+          ninja_version="$(ninja --version)"
+          case "$ninja_version" in
+            1.11.1|1.11.1.*) ;;
+            *) echo "Ninja executable must be 1.11.1; found $ninja_version" >&2; exit 1 ;;
+          esac
+          test "$(python3 -m pip show ninja | sed -n 's/^Version: //p')" = "1.11.1"
           test "$(nasm -v | awk '{ print $3 }')" = "2.16.03"
           test "$(python3 --version | awk '{ print $2 }')" = "3.12.8"
           grep -Fq 'Pkg.Revision = 29.0.14206865' "$ANDROID_NDK_HOME/source.properties"
