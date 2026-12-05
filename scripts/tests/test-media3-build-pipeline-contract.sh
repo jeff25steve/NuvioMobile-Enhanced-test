@@ -76,8 +76,10 @@ if source_commit not in builder:
 # any Media3 source is compiled.
 toolchain = manifest["toolchain"]
 gradle_distribution = f"gradle-{toolchain['gradle']}-all.zip"
-if re.escape(gradle_distribution) not in builder:
-    raise SystemExit(f"FAIL: AAR builder Gradle pin differs from manifest: {gradle_distribution}")
+escaped_gradle_version = toolchain["gradle"].replace(".", r"\\.")
+gradle_wrapper_pattern = f"gradle-{escaped_gradle_version}-all\\.zip"
+if gradle_wrapper_pattern not in builder:
+    raise SystemExit(f"FAIL: AAR builder Gradle wrapper pin differs from manifest: {gradle_distribution}")
 for key in ("android_gradle_plugin", "kotlin"):
     version = toolchain[key].replace(".", r"\.")
     if f'"{version}"' not in builder:
