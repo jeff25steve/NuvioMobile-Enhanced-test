@@ -16,6 +16,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
@@ -49,7 +50,7 @@ class LiquidGlassLibraryPreviewHostTest {
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
 
-        compose.onNodeWithText("Cloud").performClick()
+        compose.onNodeWithTag("library_source_tab_cloud").performClick()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
         compose.onNodeWithTag("cloud_library_refresh_button").performClick()
@@ -115,17 +116,17 @@ class LiquidGlassLibraryPreviewHostTest {
             }
         }
 
-        compose.onNodeWithText("Downloaded").performClick()
+        compose.onNodeWithTag("library_source_tab_downloaded").performClick()
         compose.onAllNodesWithText("Dune: Part Two").onFirst().assertIsDisplayed()
 
         compose.onNodeWithText("Cloud").performClick()
         compose.onNodeWithText("Torrentio").assertIsDisplayed()
 
-        compose.onNodeWithText("Servers").performClick()
+        compose.onNodeWithTag("library_source_tab_servers").performClick()
         compose.onNodeWithText("Living Room · Movies").assertIsDisplayed()
 
-        compose.onNodeWithText("Saved").performClick()
-        compose.onNodeWithText("Arrival").assertIsDisplayed()
+        compose.onNodeWithTag("library_source_tab_saved").performClick()
+        compose.onNodeWithText("Arrival").performScrollTo().assertIsDisplayed()
     }
 
     @Test
