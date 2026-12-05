@@ -84,12 +84,15 @@ internal class BdavTrueHdReader(
         packetLength += length
     }
 
-    override fun packetFinished(isEndOfInput: Boolean) {
+    override fun packetFinished() {
         if (packetLength > 0) {
             readPacket()
             packetLength = 0
         }
-        if (isEndOfInput) flushChunk()
+    }
+
+    override fun endOfInputReached() {
+        flushChunk()
     }
 
     private fun readPacket() {
