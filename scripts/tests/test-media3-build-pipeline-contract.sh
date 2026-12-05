@@ -305,8 +305,10 @@ if "SDK_ROOT=" not in workflow or "ANDROID_SDK_ROOT" not in workflow or "ANDROID
     raise SystemExit("FAIL: workflow must resolve the Android SDK root from the runner or setup action.")
 if "cmake;" not in workflow or "/cmake/" not in workflow or "/bin" not in workflow:
     raise SystemExit("FAIL: installed Android CMake package must be added to PATH.")
-if "pip install --user meson==1.6.1 ninja==1.11.1" not in workflow:
-    raise SystemExit("FAIL: pinned Meson/Ninja tools must be installed into the user PATH.")
+if "meson==1.6.1" not in workflow or "ninja==1.11.1" not in workflow:
+    raise SystemExit("FAIL: workflow must install the pinned Meson and Ninja versions.")
+if "python -m pip install" not in workflow or "--user" not in workflow:
+    raise SystemExit("FAIL: workflow must install Meson and Ninja into the user Python environment.")
 if re.search(r"^\s*(push|pull_request|schedule):", workflow, re.MULTILINE):
     raise SystemExit("FAIL: custom AAR workflow must not have automatic triggers.")
 if "actions/upload-artifact" not in workflow:
