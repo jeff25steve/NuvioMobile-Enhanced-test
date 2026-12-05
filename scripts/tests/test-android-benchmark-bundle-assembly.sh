@@ -62,7 +62,8 @@ for required in \
   'nuvio-benchmark-signing-key' \
   'actions/download-artifact@v8' \
   'EXPECTED_CERT_SHA256' \
-  'apksigner verify --print-certs'; do
+  'apksigner_bin="$(command -v apksigner || true)"' \
+  'verify --print-certs "$signed_apk"'; do
   grep -Fq -- "$required" "$WORKFLOW" || {
     echo "FAIL: shared Android debug signing contract is missing '$required'." >&2
     exit 1
