@@ -90,6 +90,8 @@ static const int AUDIO_DECODER_ERROR_OTHER = -2;
 
 struct DecoderContext {
   AVCodecContext* codec_context;
+  AVPacket* packet;
+  AVFrame* frame;
   SwrContext* resample_context;
   AVSampleFormat output_sample_format;
   AVChannelLayout input_layout;
@@ -261,19 +263,21 @@ AUDIO_DECODER_FUNC(jint, ffmpegDecode, jlong context, jobject inputData,
     LOGE("Input/output buffers must be direct and large enough.");
     return AUDIO_DECODER_ERROR_OTHER;
   }
-  AVPacket* packet = av_packet_alloc();
-  if (!packet) {
-    LOGE("Failed to allocate packet.");
-    return -1;
+  DecoderContext* decoderContext = (DecoderContext*)context;
+  if (!decoderContext->packet || !decoderContext->frame) {
+    LOGE("Reusable FFmpeg packet/frame are unavailable.");
+    return AUDIO_DECODER_ERROR_OTHER;
   }
+  AVPacket* packet = decoderContext->packet;
+  av_packet_unref(packet);
   packet->data = inputBuffer;
   packet->size = inputSize;
   const int ret =
-      decodePacket((DecoderContext*)context, packet, outputBuffer, outputSize,
+      decodePacket(decoderContext, packet, outputBuffer, outputSize,
                    userCenterMixLevelDb,
                    downmixNormalizationEnabled,
                    GrowOutputBufferCallback{env, thiz, decoderOutputBuffer});
-  av_packet_free(&packet);
+  av_packet_unref(packet);
   return ret;
 }
 
@@ -407,6 +411,15 @@ DecoderContext* createContext(JNIEnv* env, const AVCodec* codec,
   }
 
   decoderContext->codec_context = codecContext;
+  // DecoderContext is confined to Media3's decoder worker thread. Reuse its
+  // packet/frame allocations and release their references between decode calls.
+  decoderContext->packet = av_packet_alloc();
+  decoderContext->frame = av_frame_alloc();
+  if (!decoderContext->packet || !decoderContext->frame) {
+    LOGE("Failed to allocate reusable FFmpeg packet/frame.");
+    releaseContext(decoderContext);
+    return NULL;
+  }
   decoderContext->output_sample_format =
       outputFloat ? OUTPUT_FORMAT_PCM_FLOAT : OUTPUT_FORMAT_PCM_16BIT;
   decoderContext->requested_output_channel_count = outputChannelCount;
@@ -478,15 +491,11 @@ int decodePacket(DecoderContext* decoderContext, AVPacket* packet,
   // written. Never use a post-growth base without restoring that offset.
   size_t outSize = 0;
   uint8_t* outputBufferBase = outputBuffer;
+  AVFrame* frame = decoderContext->frame;
   while (true) {
-    AVFrame* frame = av_frame_alloc();
-    if (!frame) {
-      LOGE("Failed to allocate output frame.");
-      return AUDIO_DECODER_ERROR_INVALID_DATA;
-    }
+    av_frame_unref(frame);
     result = avcodec_receive_frame(codecContext, frame);
     if (result) {
-      av_frame_free(&frame);
       if (result == AVERROR(EAGAIN)) {
         break;
       }
@@ -498,7 +507,7 @@ int decodePacket(DecoderContext* decoderContext, AVPacket* packet,
         configureResampler(decoderContext, frame, userCenterMixLevelDb,
                            downmixNormalizationEnabled);
     if (result < 0) {
-      av_frame_free(&frame);
+      av_frame_unref(frame);
       return transformError(result);
     }
 
@@ -770,6 +779,12 @@ void releaseContext(DecoderContext* decoderContext) {
   if (decoderContext->requested_output_layout_name) {
     free(decoderContext->requested_output_layout_name);
     decoderContext->requested_output_layout_name = NULL;
+  }
+  if (decoderContext->packet) {
+    av_packet_free(&decoderContext->packet);
+  }
+  if (decoderContext->frame) {
+    av_frame_free(&decoderContext->frame);
   }
   if (decoderContext->codec_context) {
     avcodec_free_context(&decoderContext->codec_context);
