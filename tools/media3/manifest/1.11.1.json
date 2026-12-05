@@ -451,7 +451,7 @@
         "issue": "https://github.com/androidx/media/issues/3540",
         "upstream_commit": "88f57ffc91be5dea2e6c4074b0bf2deb02f0d459",
         "topic": "Treat HLS FRAME-RATE values less than or equal to zero as Format.NO_VALUE.",
-        "reason": "The app declares libs.androidx.media3.exoplayer.hls as a Maven dependency in composeApp/build.gradle.kts. The custom AAR family currently contains seven artifacts and does not build lib-exoplayer-hls, so this source patch would not be shipped. Integrating it requires a deliberate HLS AAR/dependency migration and compile/test coverage.",
+        "reason": "The app declares libs.androidx.media3.exoplayer.hls (Maven artifact androidx.media3:media3-exoplayer-hls) in composeApp/build.gradle.kts. The custom AAR family currently contains seven artifacts and does not build lib-exoplayer-hls, so this source patch would not be shipped. Integrating it requires a deliberate HLS AAR/dependency migration and compile/test coverage.",
         "status": "deferred_not_applied"
       }
     ]
