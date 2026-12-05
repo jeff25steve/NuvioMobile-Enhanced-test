@@ -131,6 +131,7 @@ for required in \
   '--ks-type PKCS12' \
   'unsigned app APK' \
   'already signed with an unexpected certificate' \
+  'extract-apk-signer-certificate-sha256.sh' \
   'apksigner_bin="$(command -v apksigner || true)"' \
   'verify --print-certs "$signed_apk"'; do
   grep -Fq -- "$required" "$WORKFLOW" || {
@@ -138,6 +139,35 @@ for required in \
     exit 1
   }
 done
+
+# apksigner output differs for ordinary signers and v3.1 rotated signers.
+# Both labels must resolve to the SHA-256 of the signer; Source Stamp labels
+# must never be mistaken for the APK package signer.
+CERTIFICATE_PARSER="$ROOT_DIR/scripts/extract-apk-signer-certificate-sha256.sh"
+[ -f "$CERTIFICATE_PARSER" ] || {
+  echo "FAIL: APK signer certificate parser helper is missing." >&2
+  exit 1
+}
+expected_test_cert='db5027be7032684b12d989375025c16b3407fd679bad546250cf88f815177b59'
+legacy_output="Signer #1 certificate DN: CN=Android Debug
+Signer #1 certificate SHA-256 digest: $expected_test_cert"
+v31_output="Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate DN: CN=Android Debug
+Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: $expected_test_cert"
+for output in "$legacy_output" "$v31_output"; do
+  parsed_cert="$(printf '%s\\n' "$output" | sh "$CERTIFICATE_PARSER")" || {
+    echo "FAIL: APK signer SHA-256 parser rejected a supported apksigner signer label." >&2
+    exit 1
+  }
+  [ "$parsed_cert" = "$expected_test_cert" ] || {
+    echo "FAIL: APK signer SHA-256 parser returned '$parsed_cert' instead of '$expected_test_cert'." >&2
+    exit 1
+  }
+done
+if printf '%s\\n' 'Source Stamp Signer certificate SHA-256 digest: db5027be7032684b12d989375025c16b3407fd679bad546250cf88f815177b59' | sh "$CERTIFICATE_PARSER" >/dev/null 2>&1; then
+  echo "FAIL: APK signer parser must not treat a Source Stamp as the package signer." >&2
+  exit 1
+fi
+
 if grep -Fq 'androiddebugkey' "$WORKFLOW"; then
   echo "FAIL: debug keystore alias must match AGP's case-sensitive AndroidDebugKey alias." >&2
   exit 1
