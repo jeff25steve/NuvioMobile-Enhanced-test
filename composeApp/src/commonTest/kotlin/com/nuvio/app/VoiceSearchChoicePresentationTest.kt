@@ -17,6 +17,18 @@ class VoiceSearchChoicePresentationTest {
     }
 
     @Test
+    fun singleConfirmationSuggestionIsRenderedAsAResult() {
+        assertEquals(
+            VoiceSearchChoiceContentState.Results,
+            voiceSearchChoiceContentState(
+                visibleChoiceCount = 1,
+                isSearchingLocalCatalogue = false,
+                isSearchingConnectedSources = false,
+            ),
+        )
+    }
+
+    @Test
     fun localSearchWithoutResultsShowsInitialLoading() {
         assertEquals(
             VoiceSearchChoiceContentState.InitialLoading,

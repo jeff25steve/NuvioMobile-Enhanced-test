@@ -75,7 +75,7 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
 
     const float kVoicePi = 3.14159265358979323846;
 
-    float voicePacketEnvelope(float x) {
+    float voicePacketPeak(float x) {
         float packetPeak = 0.0;
         float phaseCycle = phase / (2.0 * kVoicePi);
         for (int packet = 0; packet < 3; ++packet) {
@@ -86,12 +86,15 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
                 exp(-packetDistance * packetDistance)
             );
         }
-        float edgeTaper = max(0.0, sin(kVoicePi * x));
-        return (0.12 + packetPeak * 0.88) * edgeTaper;
+        return packetPeak;
     }
 
-    float voiceShapeEnvelope(float envelope) {
-        return envelope * (2.0 - envelope);
+    // Match the native iOS spindle envelope: broad enough to keep the travelling packets
+    // visually connected, while still tapering cleanly to the horizontal beam at both ends.
+    float voicePacketEnvelope(float x) {
+        float packetPeak = voicePacketPeak(x);
+        float edgeTaper = pow(max(0.0, sin(kVoicePi * x)), 0.72);
+        return (0.12 + packetPeak * 0.88) * edgeTaper;
     }
 
     float voiceLayerDepth(float x, float layer) {
@@ -103,16 +106,18 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
     }
 
     float3 voiceLayerColor(int layer, float3 accentTint) {
+        float3 palette;
         if (layer == 0) {
-            return mix(float3(0.28, 0.62, 1.00), accentTint, 0.42);
+            palette = float3(0.28, 0.62, 1.00);
+        } else if (layer == 1) {
+            palette = float3(0.30, 0.88, 1.00);
+        } else if (layer == 2) {
+            palette = float3(0.59, 0.50, 1.00);
+        } else {
+            palette = float3(0.94, 0.53, 0.86);
         }
-        if (layer == 1) {
-            return float3(0.30, 0.88, 1.00);
-        }
-        if (layer == 2) {
-            return float3(0.59, 0.50, 1.00);
-        }
-        return float3(0.94, 0.53, 0.86);
+        float accentWeight = layer == 0 ? 0.42 : 0.08;
+        return mix(palette, accentTint, accentWeight);
     }
 
     float voiceParticleCenter(
@@ -131,29 +136,30 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
         float fold = 0.62 + 0.38 * sin(
             particleX * kVoicePi * 2.4 + phase + particleLayer * 0.72
         );
-        float amplitude = 0.058 + activity * 0.245;
-        float laneOffset = (particleLayer - 1.5) * 0.045 *
-            (0.28 + activity * 0.72);
-        float shapeEnvelope = voiceShapeEnvelope(envelope);
-        return 0.5 + (carrier + detail) * amplitude * shapeEnvelope * fold +
-            laneOffset * shapeEnvelope;
+        float amplitude = 0.052 + activity * 0.245;
+        float laneOffset = (particleLayer - 1.5) * 0.032 * activity;
+        return 0.5 + (carrier + detail) * amplitude * envelope * fold +
+            laneOffset * envelope;
     }
 
     half4 main(float2 position) {
         float2 safeResolution = max(resolution, float2(1.0, 1.0));
         float x = clamp(position.x / safeResolution.x, 0.0, 1.0);
+        // Pixel y and ribbon centrelines both use a coordinate space centred on zero.
+        // Do not add 0.5 to the ribbon centre: that moves all four layers to the pill edge.
         float y = position.y / safeResolution.y - 0.5;
         float microphone = clamp(audioLevel, 0.0, 1.0);
         float activity = 0.16 + pow(microphone, 0.58) * 0.84;
         float envelope = voicePacketEnvelope(x);
-        float shapeEnvelope = voiceShapeEnvelope(envelope);
+        float packetPeak = voicePacketPeak(x);
+        float taper = pow(max(0.0, sin(kVoicePi * x)), 0.72);
 
         float3 accumulatedColor = float3(0.0);
         float totalDensity = 0.0;
         float3 accentTint = float3(tint.rgb);
 
-        // Independent harmonics share the true speech envelope but retain their own phase,
-        // colour and depth so crossings read as separate translucent silk ribbons.
+        // Keep the Android light field in parity with the native iOS Metal renderer:
+        // four independent ribbon layers, the same folds, width pulse and underside shading.
         for (int layer = 0; layer < 4; ++layer) {
             float index = float(layer);
             float carrier = sin(
@@ -165,55 +171,50 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
             float fold = 0.62 + 0.38 * sin(
                 x * kVoicePi * 2.4 + phase + index * 0.72
             );
-            float amplitude = 0.058 + activity * 0.245;
-            float layerOffset = (index - 1.5) * 0.045 *
-                (0.28 + activity * 0.72);
-            float center = 0.5 + (carrier + detail) * amplitude *
-                shapeEnvelope * fold + layerOffset * shapeEnvelope;
+            float amplitude = 0.052 + activity * 0.245;
+            float layerOffset = (index - 1.5) * 0.032 * activity;
+            // y is already centred around 0.0, so the ribbon centre must be too.
+            float center = (carrier + detail) * amplitude * envelope * fold +
+                layerOffset * envelope;
 
             float depth = voiceLayerDepth(x, index);
             float perspective = voiceLayerPerspective(depth);
-            float thicknessPulse = 0.68 + 0.32 *
-                (0.5 + 0.5 * sin(phase * 2.0 + index * 1.7));
-            float layerThickness = 0.82 + 0.18 * mod(index, 2.0);
-            float width = (0.025 + activity * 0.094) * envelope *
-                thicknessPulse * layerThickness * perspective;
-            width = max(width, 0.0005);
+            float elapsedSeconds = phase * (4.8 / (2.0 * kVoicePi));
+            float thicknessPulse = 0.80 +
+                0.20 * sin(elapsedSeconds * 1.7 + index * 1.6);
+            float width = (0.019 + activity * 0.088) * envelope *
+                thicknessPulse * perspective;
+            width = max(width, 0.0012);
 
-            float normalizedDistance = (y - center) / width;
-            float squaredDistance = normalizedDistance * normalizedDistance;
-            float surfaceCore = exp(-squaredDistance * 1.25);
-            float softBloom = exp(-squaredDistance * 0.16);
-            float upperRim = exp(-pow((normalizedDistance + 0.42) / 0.30, 2.0));
-            float underside = exp(-pow((normalizedDistance - 0.54) / 1.10, 2.0));
-
-            float facing = 0.48 + 0.52 * max(depth, 0.0);
-            float specular = pow(surfaceCore, 2.4) *
-                (0.48 + 0.52 * perspective) * facing;
-            float density = softBloom * (0.10 + activity * 0.13) +
-                surfaceCore * (0.30 + activity * 0.42) +
-                underside * 0.035 * (1.0 - depth * 0.25);
+            float distanceFromSurface = abs(y - center);
+            float normalizedDistance = distanceFromSurface / width;
+            float surfaceCore = exp(-normalizedDistance * normalizedDistance * 1.25);
+            float softBloom = exp(-normalizedDistance * normalizedDistance * 0.16);
+            float underside = exp(
+                -pow((y - center + width * 0.42) / (width * 2.5), 2.0)
+            );
 
             float3 layerColor = voiceLayerColor(layer, accentTint);
+            float specular = pow(surfaceCore, 2.4) * (0.48 + 0.52 * perspective);
+            float density = softBloom * (0.10 + activity * 0.13) +
+                surfaceCore * (0.30 + activity * 0.42);
+            density += underside * 0.035 * (1.0 - depth * 0.25);
             accumulatedColor += layerColor *
                 (softBloom * 0.13 + surfaceCore * 0.48 + specular * 0.36);
-            accumulatedColor += float3(0.48, 0.76, 1.0) *
-                upperRim * (0.018 + activity * 0.055);
-            accumulatedColor += float3(0.025, 0.055, 0.12) *
-                underside * 0.035;
+            accumulatedColor += float3(0.40, 0.68, 1.0) * underside * 0.035;
             totalDensity += density;
         }
 
-        // A small local packet halo and a narrow anchor line give the surface a clear silhouette
-        // without the broad white centre ignition used by some web recreations.
+        // Keep the same restrained moving packet bloom and central anchor filament as Metal.
         float packetVerticalGlow = exp(
             -pow(y / (0.075 + activity * 0.045), 2.0)
         );
-        float packetBloom = envelope * packetVerticalGlow *
+        float packetBloom = packetPeak * taper * packetVerticalGlow *
             (0.025 + activity * 0.12);
         float filament = exp(-pow(y / 0.0065, 2.0));
 
-        float3 finalColor = accumulatedColor / max(totalDensity, 0.0001);
+        // Composite ribbon light additively. Density controls alpha, not RGB normalization.
+        float3 finalColor = accumulatedColor * (0.78 + activity * 0.30);
         finalColor += float3(0.16, 0.58, 1.0) * packetBloom;
         finalColor += float3(0.20, 0.68, 1.0) *
             filament * (0.18 + activity * 0.18);
@@ -232,15 +233,18 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
         float particleX = (particleSlot + 0.5) / 137.0;
         float particleLayer = mod(sourceParticleIndex, 4.0);
         float particleRow = mod(sourceParticleIndex, 7.0) - 3.0;
-        float particleEnvelope = voicePacketEnvelope(particleX);
+        float particlePacketPeak = voicePacketPeak(particleX);
         float particleEdgeTaper = max(0.0, sin(kVoicePi * particleX));
+        // The particle veil intentionally keeps the native seven-row sine taper.
+        float particleRibbonEnvelope =
+            (0.12 + particlePacketPeak * 0.88) * particleEdgeTaper;
         float particleBeamEnvelope =
             exp(-pow((particleX - 0.5) / 0.37, 2.0)) * particleEdgeTaper;
         float particleCenter = voiceParticleCenter(
             particleX,
             particleLayer,
             activity,
-            particleEnvelope
+            particleRibbonEnvelope
         );
         float particleRipple = sin(phase * 2.0 + particleIndex * 2.31);
         float particleY = particleCenter +

@@ -143,6 +143,7 @@ internal sealed interface LocalTitleMatch {
  * Deterministic title matching only. No model, embedding, web search or remote metadata lookup.
  */
 internal object LocalTitleMatcher {
+    private const val MAX_TITLE_PREFIX_SUGGESTIONS = 8
     private val punctuationRegex = Regex("[^\\p{L}\\p{N}\\p{M}]+")
     private val whitespaceRegex = Regex("\\s+")
 
@@ -153,6 +154,19 @@ internal object LocalTitleMatcher {
         val spokenYear: Int?,
         val yearlessTitle: String?,
         val yearlessWords: List<String>,
+    )
+
+    private data class CandidateEvidence(
+        val candidate: LocalTitleCandidate,
+        val titleScore: Int,
+        val confidence: Float?,
+        val requiresConfirmation: Boolean,
+    )
+
+    private data class RankedCandidate(
+        val candidate: LocalTitleCandidate,
+        val score: Int,
+        val requiresConfirmation: Boolean,
     )
 
     internal fun prepareQuery(normalized: String, confidence: Float? = null): PreparedQuery {
@@ -259,14 +273,23 @@ internal object LocalTitleMatcher {
             .mapNotNull { candidate ->
                 var bestTitleScore = Int.MIN_VALUE
                 var bestConfidence: Float? = null
+                var bestRequiresConfirmation = false
                 candidate.normalizedSearchTitleVariants.forEachIndexed { variantIndex, normalized ->
                     checkCancellation()
                     val titleWords = candidate.normalizedSearchTitleVariantWords[variantIndex]
                     queries.forEach { query ->
+                        // A distinctive incomplete franchise title is useful as a suggestion,
+                        // but is not enough evidence to open a sequel silently. Generic short
+                        // prefixes such as "King" are intentionally excluded.
+                        val canOfferPrefix = canOfferTitlePrefixSuggestion(query)
+                        val isPrefixSuggestion = canOfferPrefix &&
+                            titleWords.size > query.words.size &&
+                            titleWords.take(query.words.size) == query.words
                         val titleScore = scorePreparedTitle(
                             query = query,
                             normalizedCandidateTitle = normalized,
                             candidateWords = titleWords,
+                            allowPrefixSuggestions = canOfferPrefix,
                             releaseYear = candidate.releaseYear,
                         ) ?: Int.MIN_VALUE
                         if (
@@ -276,31 +299,44 @@ internal object LocalTitleMatcher {
                         ) {
                             bestTitleScore = titleScore
                             bestConfidence = query.confidence
+                            bestRequiresConfirmation = isPrefixSuggestion
                         }
                     }
                 }
-                if (bestTitleScore == Int.MIN_VALUE) null
-                else Triple(candidate, bestTitleScore, bestConfidence)
+                if (bestTitleScore == Int.MIN_VALUE) {
+                    null
+                } else {
+                    CandidateEvidence(
+                        candidate = candidate,
+                        titleScore = bestTitleScore,
+                        confidence = bestConfidence,
+                        requiresConfirmation = bestRequiresConfirmation,
+                    )
+                }
             }
             .toList()
 
-        val strongestTitleEvidence = evidence.maxOfOrNull { it.second }
+        val strongestTitleEvidence = evidence.maxOfOrNull { it.titleScore }
             ?: return LocalTitleMatch.NoMatch
-        val scored = evidence.map { (candidate, titleScore, confidence) ->
+        val scored = evidence.map { item ->
             // Confidence may separate near-identical title candidates, but is ignored when the
             // underlying title evidence differs by 35 points or more.
-            val confidenceTieBreak = if (strongestTitleEvidence - titleScore < 35) {
-                ((confidence ?: 0f) * TRANSCRIPT_CONFIDENCE_TIE_BREAK_POINTS).toInt()
+            val confidenceTieBreak = if (strongestTitleEvidence - item.titleScore < 35) {
+                ((item.confidence ?: 0f) * TRANSCRIPT_CONFIDENCE_TIE_BREAK_POINTS).toInt()
             } else {
                 0
             }
-            candidate to (titleScore + confidenceTieBreak)
+            RankedCandidate(
+                candidate = item.candidate,
+                score = item.titleScore + confidenceTieBreak,
+                requiresConfirmation = item.requiresConfirmation,
+            )
         }.sortedWith(
-            compareByDescending<Pair<LocalTitleCandidate, Int>> { it.second }
-                .thenByDescending { localTitleMetadataCompleteness(it.first) }
-                .thenByDescending { it.first.releaseYear ?: Int.MIN_VALUE }
+            compareByDescending<RankedCandidate> { it.score }
+                .thenByDescending { localTitleMetadataCompleteness(it.candidate) }
+                .thenByDescending { it.candidate.releaseYear ?: Int.MIN_VALUE }
                 .thenByDescending {
-                    formatVoiceSearchImdbRating(it.first.imdbRating)?.toDoubleOrNull() ?: -1.0
+                    formatVoiceSearchImdbRating(it.candidate.imdbRating)?.toDoubleOrNull() ?: -1.0
                 },
         )
 
@@ -309,25 +345,39 @@ internal object LocalTitleMatcher {
         val best = scored.firstOrNull() ?: return LocalTitleMatch.NoMatch
         // Reject weak evidence before considering ambiguity. Otherwise two equally weak
         // candidates can open a chooser even though neither reaches the acceptance threshold.
-        if (best.second < 820) return LocalTitleMatch.NoMatch
-        val nearMatches = scored.takeWhile { best.second - it.second < 35 }
+        if (best.score < 820) return LocalTitleMatch.NoMatch
+        val nearMatches = scored.takeWhile { best.score - it.score < 35 }
+
+        // Prefix-only evidence is never auto-opened. Even a single result is shown as a choice,
+        // so "Spider-Man" can suggest "Spider-Man: Brand New Day" without guessing a sequel.
+        if (best.requiresConfirmation) {
+            return LocalTitleMatch.Ambiguous(
+                nearMatches.take(MAX_TITLE_PREFIX_SUGGESTIONS).map { item ->
+                    ScoredLocalTitleCandidate(item.candidate, item.score)
+                },
+            )
+        }
+
         if (nearMatches.size > 1) {
             // Multiple releases of the same canonical title are not a genuine title ambiguity
             // when the catalogue supplies distinct release years. The stable ranking above
             // already prefers complete metadata and then the newest verified release year.
             // Keep same-title entries ambiguous when no distinct release-year evidence exists.
-            val sameTitleReleaseVersions = nearMatches.all { (candidate, _) ->
-                candidate.normalizedMediaType == best.first.normalizedMediaType &&
-                    normalizeForSearch(candidate.title) == normalizeForSearch(best.first.title)
-            } && nearMatches.mapNotNull { it.first.releaseYear }.distinct().size > 1
+            val sameTitleReleaseVersions = nearMatches.all { item ->
+                item.candidate.normalizedMediaType == best.candidate.normalizedMediaType &&
+                    normalizeForSearch(item.candidate.title) == normalizeForSearch(best.candidate.title)
+            } && nearMatches.mapNotNull { it.candidate.releaseYear }.distinct().size > 1
             if (!sameTitleReleaseVersions) {
                 return LocalTitleMatch.Ambiguous(
-                    nearMatches.map { (candidate, score) -> ScoredLocalTitleCandidate(candidate, score) },
+                    nearMatches.map { item -> ScoredLocalTitleCandidate(item.candidate, item.score) },
                 )
             }
         }
-        return LocalTitleMatch.Found(best.first, best.second)
+        return LocalTitleMatch.Found(best.candidate, best.score)
     }
+
+    private fun canOfferTitlePrefixSuggestion(query: PreparedQuery): Boolean =
+        query.normalized.length >= 5 && query.words.any { it.length >= 4 }
 
     private fun localTitleMetadataCompleteness(candidate: LocalTitleCandidate): Int = listOf(
         candidate.releaseYear != null,

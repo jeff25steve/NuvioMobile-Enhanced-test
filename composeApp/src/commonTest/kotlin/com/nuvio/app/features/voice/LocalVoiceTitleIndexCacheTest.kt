@@ -1,7 +1,13 @@
 package com.nuvio.app.features.voice
 
 import kotlin.test.Test
+import com.nuvio.app.features.addons.voiceSearchProviderKey
+import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.home.HomeCatalogSection
+import com.nuvio.app.features.home.HomeUiState
+import com.nuvio.app.features.home.MetaPreview
 import kotlin.test.assertEquals
+import kotlin.test.assertNotEquals
 
 class LocalVoiceTitleIndexCacheTest {
     @Test
@@ -107,6 +113,93 @@ class LocalVoiceTitleIndexCacheTest {
             sorted.map { it.id },
         )
         assertEquals("Arrival", sorted[1].title)
+    }
+
+    @Test
+    fun `currently visible Home poster is indexed before the snapshot is saved`() {
+        val manifestUrl = "https://catalog.example/manifest.json"
+        val state = HomeUiState(
+            sections = listOf(
+                HomeCatalogSection(
+                    key = "popular",
+                    title = "Popular",
+                    subtitle = "Example Addon",
+                    addonName = "Example Addon",
+                    target = CatalogTarget.Addon(
+                        manifestUrl = manifestUrl,
+                        contentType = "movie",
+                        catalogId = "popular",
+                    ),
+                    items = listOf(
+                        MetaPreview(
+                            id = "tt-brand-new-day",
+                            type = "movie",
+                            name = "Spider-Man: Brand New Day",
+                            poster = "https://images.example/poster.jpg",
+                            landscapePoster = "https://images.example/landscape.jpg",
+                        ),
+                    ),
+                ),
+            ),
+        )
+
+        val candidate = homeStateVoiceSearchCandidates(state).single()
+
+        assertEquals("Spider-Man: Brand New Day", candidate.title)
+        assertEquals("tt-brand-new-day", candidate.id)
+        assertEquals(voiceSearchProviderKey(manifestUrl), candidate.preferredMetaProviderKey)
+        assertEquals("https://images.example/poster.jpg", candidate.artworkUrl)
+        assertEquals(
+            listOf("https://images.example/landscape.jpg"),
+            candidate.artworkFallbackUrls,
+        )
+
+        val heroCandidate = homeStateVoiceSearchCandidates(
+            HomeUiState(
+                heroItems = listOf(
+                    MetaPreview(
+                        id = "tt-home-hero",
+                        type = "movie",
+                        name = "Home Hero Title",
+                        poster = "https://images.example/hero-poster.jpg",
+                    ),
+                ),
+            ),
+        ).single()
+        assertEquals("Home Hero Title", heroCandidate.title)
+        assertEquals("https://images.example/hero-poster.jpg", heroCandidate.artworkUrl)
+    }
+
+    @Test
+    fun `unsaved live Home content changes the local voice index revision`() {
+        val emptyHomeRevision = homeVoiceSearchContentRevision(HomeUiState())
+        val visibleHomeRevision = homeVoiceSearchContentRevision(
+            HomeUiState(
+                heroItems = listOf(
+                    MetaPreview(
+                        id = "tt-brand-new-day",
+                        type = "movie",
+                        name = "Spider-Man: Brand New Day",
+                    ),
+                ),
+            ),
+        )
+
+        assertNotEquals(emptyHomeRevision, visibleHomeRevision)
+        assertEquals(
+            visibleHomeRevision,
+            homeVoiceSearchContentRevision(
+                HomeUiState(
+                    heroItems = listOf(
+                        MetaPreview(
+                            id = "tt-brand-new-day",
+                            type = "movie",
+                            name = "Spider-Man: Brand New Day",
+                        ),
+                    ),
+                ),
+            ),
+        )
     }
 
     @Test

@@ -218,6 +218,22 @@ class LocalTitleMatcherTest {
     }
 
     @Test
+    fun `distinctive sequel prefix is offered for confirmation instead of rejected`() {
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "Spider-Man",
+            candidates = listOf(
+                candidate("brand-new-day", "movie", "Spider-Man: Brand New Day"),
+            ),
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        val choices = assertIs<LocalTitleMatch.Ambiguous>(result)
+        assertEquals(1, choices.candidates.size)
+        assertEquals("brand-new-day", choices.candidates.single().candidate.id)
+    }
+
+    @Test
     fun shortQueriesNeverGuess() {
         val result = LocalTitleMatcher.match(
             spokenTitle = "it",
@@ -290,7 +306,28 @@ class LocalTitleMatcherTest {
     }
 
     @Test
-    fun shortReorderedAndIncompleteTitlesDoNotMatchDistinctiveSequels() {
+    fun `prefix suggestions are bounded to a manageable chooser size`() {
+        val candidates = (1..12).map { number ->
+            candidate(
+                id = "spider-man-$number",
+                type = "movie",
+                title = "Spider-Man: Chapter $number",
+            )
+        }
+
+        val result = LocalTitleMatcher.match(
+            spokenTitle = "Spider-Man",
+            candidates = candidates,
+            includeMovies = true,
+            includeTvShows = false,
+        )
+
+        val choices = assertIs<LocalTitleMatch.Ambiguous>(result)
+        assertEquals(8, choices.candidates.size)
+    }
+
+    @Test
+    fun `short prefixes require confirmation while weak and reordered queries stay rejected`() {
         val cases = listOf(
             "Dune" to LocalTitleCandidate("dune-two", "movie", "Dune Part Two"),
             "The Matrix" to LocalTitleCandidate("matrix-reloaded", "movie", "The Matrix Reloaded"),
@@ -299,16 +336,18 @@ class LocalTitleMatcherTest {
         )
 
         cases.forEach { (spokenTitle, candidate) ->
-            assertEquals(
-                LocalTitleMatch.NoMatch,
-                LocalTitleMatcher.match(
-                    spokenTitle = spokenTitle,
-                    candidates = listOf(candidate),
-                    includeMovies = true,
-                    includeTvShows = true,
-                ),
-                "Unexpected match for $spokenTitle",
+            val result = LocalTitleMatcher.match(
+                spokenTitle = spokenTitle,
+                candidates = listOf(candidate),
+                includeMovies = true,
+                includeTvShows = true,
             )
+            if (spokenTitle == "The Matrix") {
+                val choices = assertIs<LocalTitleMatch.Ambiguous>(result)
+                assertEquals("matrix-reloaded", choices.candidates.single().candidate.id)
+            } else {
+                assertEquals(LocalTitleMatch.NoMatch, result, "Unexpected match for $spokenTitle")
+            }
         }
     }
 
