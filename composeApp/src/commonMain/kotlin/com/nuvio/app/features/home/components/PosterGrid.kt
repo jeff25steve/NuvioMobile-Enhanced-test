@@ -134,6 +134,7 @@ internal fun PosterGridRow(
     ) {
         items.forEachIndexed { index, item ->
             val cellModifier = Modifier.weight(1f)
+            val onItemClick = onPosterClick?.let { callback -> { callback(item) } }
             val overrideContent = cellOverride?.invoke(index, cellModifier)
             if (overrideContent != null) {
                 overrideContent()
@@ -147,8 +148,8 @@ internal fun PosterGridRow(
                     item = item,
                     fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                 ),
-                onClick = onPosterClick?.let { { it(item) } },
-                onTitleClick = onPosterClick?.let { { it(item) } },
+                onClick = onItemClick,
+                onTitleClick = onItemClick,
                 onLongClick = onPosterLongClick?.let { { it(item) } },
             )
         }
@@ -269,13 +270,13 @@ private fun PosterGridTile(
                     letterSpacing = 0.sp,
                 ),
                 color = MaterialTheme.colorScheme.onBackground,
-                modifier = Modifier.fillMaxWidth().testTag("poster_grid_title_${item.id}").then(
+                modifier = Modifier.fillMaxWidth().then(
                     if (onTitleClick != null) {
                         Modifier.clickable(role = Role.Button, onClick = onTitleClick)
                     } else {
                         Modifier
                     },
-                ),
+                ).testTag("poster_grid_title_${item.id}"),
                 minLines = 2,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
