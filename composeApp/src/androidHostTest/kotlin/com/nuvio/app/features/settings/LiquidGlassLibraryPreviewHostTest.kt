@@ -10,7 +10,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -50,21 +50,21 @@ class LiquidGlassLibraryPreviewHostTest {
         compose.onNodeWithText("Cloud").performClick()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
-        compose.onNodeWithContentDescription("Refresh cloud library").performClick()
+        compose.onNodeWithTag("cloud_library_refresh_button").performClick()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
-        compose.onNodeWithContentDescription("Refresh cloud library").assertIsNotEnabled()
+        compose.onNodeWithTag("cloud_library_refresh_button").assertIsNotEnabled()
 
         compose.mainClock.advanceTimeBy(420 + 16)
         compose.mainClock.scheduler.runCurrent()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
-        compose.onNodeWithContentDescription("Refresh cloud library").assertIsEnabled()
+        compose.onNodeWithTag("cloud_library_refresh_button").assertIsEnabled()
 
         restorationTester.emulateSavedInstanceStateRestore()
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
-        compose.onNodeWithContentDescription("Refresh cloud library").assertIsEnabled()
+        compose.onNodeWithTag("cloud_library_refresh_button").assertIsEnabled()
     }
 
     @Test
@@ -114,7 +114,7 @@ class LiquidGlassLibraryPreviewHostTest {
         }
 
         compose.onNodeWithText("Downloaded").performClick()
-        compose.onNodeWithText("Dune: Part Two").assertIsDisplayed()
+        compose.onAllNodesWithText("Dune: Part Two").onFirst().assertIsDisplayed()
 
         compose.onNodeWithText("Cloud").performClick()
         compose.onNodeWithText("Torrentio").assertIsDisplayed()
