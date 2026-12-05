@@ -6,8 +6,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 
 /**
- * Draws the Android native shader waveform when supported. Other platforms keep their
- * established native renderer or the shared Compose Canvas fallback.
+ * Optional platform-specific waveform overlay. The shared Compose Canvas remains the
+ * authoritative path renderer; platform actuals may return an overlay only when it preserves
+ * the approved geometry and visual behaviour.
  */
 @Composable
 internal expect fun rememberVoiceSearchGpuWaveformModifier(

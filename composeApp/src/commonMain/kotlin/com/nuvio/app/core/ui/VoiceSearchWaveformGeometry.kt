@@ -106,12 +106,16 @@ internal fun normalizeVoiceSearchPcmRms(rms: Float): Float {
 }
 
 /**
- * Fallback for Android recognisers that do not deliver onBufferReceived. Android does not
- * promise a calibrated PCM/dBFS unit for rmsdB, so this keeps the existing 1..10 meter mapping.
+ * Fallback for Android recognisers that do not deliver onBufferReceived.
+ *
+ * RecognitionListener documents an RMS dB value but does not guarantee a calibrated range.
+ * Use the -2..10 dB window used by Chromium's Android SpeechRecognizer client as a practical
+ * visual-meter scale, with 0 dB as its ambient-noise floor. This is feedback only; it is not
+ * used for speech detection or recognition decisions.
  */
 internal fun normalizeVoiceSearchRecognizerRms(rmsDb: Float): Float {
-    val safeRmsDb = if (rmsDb.isFinite()) rmsDb else 1f
-    return ((safeRmsDb - 1f) / 9f).coerceIn(0f, 1f)
+    val safeRmsDb = if (rmsDb.isFinite()) rmsDb else -2f
+    return ((safeRmsDb + 2f) / 12f).coerceIn(0f, 1f)
 }
 
 /**
