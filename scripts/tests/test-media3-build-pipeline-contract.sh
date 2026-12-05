@@ -84,13 +84,13 @@ for key in ("android_gradle_plugin", "kotlin"):
         raise SystemExit(f"FAIL: AAR builder {key} pin differs from manifest: {toolchain[key]}")
 if "EXPECTED_WRAPPER_JAR_GIT_BLOB_SHA1" not in builder or "git hash-object" not in builder:
     raise SystemExit("FAIL: pinned Media3 wrapper JAR provenance is not checked.")
-toolchain_patch = manifest["source_build_toolchain_patch"]
+toolchain_patch = manifest["source_wrapper_integrity"]
 if toolchain_patch["gradle_wrapper_jar_git_blob_sha1"] not in builder:
     raise SystemExit("FAIL: wrapper JAR source blob pin differs from the manifest.")
 if toolchain_patch["gradle_distribution_sha256"] not in patch_applier:
     raise SystemExit("FAIL: Gradle distribution checksum differs from the manifest.")
-if "distributionSha256Sum=61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83" not in patch_applier:
-    raise SystemExit("FAIL: isolated Gradle 9.6.1 all-distribution checksum is not enforced.")
+if "distributionSha256Sum=b84e04fa845fecba48551f425957641074fcc00a88a84d2aae5808743b35fc85" not in patch_applier:
+    raise SystemExit("FAIL: isolated Gradle 9.1.0 all-distribution checksum is not enforced.")
 if "zipalign -c -P 16 -v 4" not in apk_verifier:
     raise SystemExit("FAIL: final APK verifier does not check 16 KiB ZIP alignment.")
 if "llvm-readelf" not in apk_verifier or "PT_LOAD" not in apk_verifier:
@@ -126,7 +126,7 @@ expected_patch_refs = (
     '"$AV1_PATCH"', '"$BUFFER_SEGMENT_PATCH"', '"$TRUEHD_CODEC_PATCH"',
     '"$ID3_SNIFF_PATCH"', '"$AAC_GAPLESS_PATCH"', '"$EMPTY_TRUN_PATCH"',
     '"$ADTS_MIDFRAME_PATCH"', '"$MATROSKA_LEGACY_PATCH"',
-    '"$BUILD_TOOLCHAIN_PATCH"', '"$ENDED_LOADING_PATCH"', '"$AD_SEEK_ACK_PATCH"',
+    '"$WRAPPER_CHECKSUM_PATCH"', '"$ENDED_LOADING_PATCH"', '"$AD_SEEK_ACK_PATCH"',
 )
 patch_loop_start = patch_applier.find("for patch_file in ")
 patch_loop_end = patch_applier.find("; do", patch_loop_start)
@@ -184,7 +184,7 @@ for marker in (
     'EMPTY_TRUN_PATCH="$PATCH_DIR/0018-fmp4-empty-trun-guard.patch"',
     'ADTS_MIDFRAME_PATCH="$PATCH_DIR/0019-adts-midframe-synchronization.patch"',
     'MATROSKA_LEGACY_PATCH="$PATCH_DIR/0020-matroska-legacy-muxingapp-id.patch"',
-    'BUILD_TOOLCHAIN_PATCH="$PATCH_DIR/0021-media3-build-toolchain-sync.patch"',
+    'BUILD_TOOLCHAIN_PATCH="$PATCH_DIR/0021-gradle-wrapper-checksum.patch"',
     'ENDED_LOADING_PATCH="$PATCH_DIR/0022-exoplayer-ended-loading-and-ad-seek-fixes.patch"',
     'AD_SEEK_ACK_PATCH="$PATCH_DIR/0023-exoplayer-ad-seek-ack-fix.patch"',
     'currentChapters.isEmpty()',
