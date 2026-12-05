@@ -16,6 +16,7 @@
 package androidx.media3.extractor.mkv;
 
 import androidx.annotation.Nullable;
+import androidx.media3.common.C;
 import androidx.media3.common.ParserException;
 import androidx.media3.common.util.ParsableByteArray;
 import androidx.media3.common.util.Util;
@@ -35,9 +36,10 @@ import java.util.zip.Inflater;
 /* package */ final class MatroskaZlibSampleDecompressor {
 
   private static final int INITIAL_DECOMPRESSED_CAPACITY = 512;
-  private static final int MAXIMUM_COMPRESSED_SAMPLE_SIZE = 64 * 1024 * 1024;
-  private static final int MAXIMUM_DECOMPRESSED_SAMPLE_SIZE = 64 * 1024 * 1024;
+  private static final int MAXIMUM_COMPRESSED_SAMPLE_SIZE = 1 * 1024 * 1024;
+  private static final int MAXIMUM_DECOMPRESSED_SAMPLE_SIZE = 4 * 1024 * 1024;
 
+  private final int maximumCompressedSampleSize;
   private final int maximumDecompressedSampleSize;
   private byte[] compressedBuffer = Util.EMPTY_BYTE_ARRAY;
   private byte[] decompressedBuffer;
@@ -46,15 +48,24 @@ import java.util.zip.Inflater;
   @Nullable private Inflater inflater;
 
   MatroskaZlibSampleDecompressor() {
-    this(MAXIMUM_DECOMPRESSED_SAMPLE_SIZE);
+    this(MAXIMUM_COMPRESSED_SAMPLE_SIZE, MAXIMUM_DECOMPRESSED_SAMPLE_SIZE);
   }
 
   /** Package-private limit override keeps expansion-limit tests small and deterministic. */
   MatroskaZlibSampleDecompressor(int maximumDecompressedSampleSize) {
-    if (maximumDecompressedSampleSize <= 0
+    this(MAXIMUM_COMPRESSED_SAMPLE_SIZE, maximumDecompressedSampleSize);
+  }
+
+  /** Package-private compressed/decompressed limits allow deterministic boundary tests. */
+  MatroskaZlibSampleDecompressor(
+      int maximumCompressedSampleSize, int maximumDecompressedSampleSize) {
+    if (maximumCompressedSampleSize <= 0
+        || maximumCompressedSampleSize > MAXIMUM_COMPRESSED_SAMPLE_SIZE
+        || maximumDecompressedSampleSize <= 0
         || maximumDecompressedSampleSize > MAXIMUM_DECOMPRESSED_SAMPLE_SIZE) {
-      throw new IllegalArgumentException("Invalid maximum decompressed sample size");
+      throw new IllegalArgumentException("Invalid zlib sample size limits");
     }
+    this.maximumCompressedSampleSize = maximumCompressedSampleSize;
     this.maximumDecompressedSampleSize = maximumDecompressedSampleSize;
     decompressedBuffer =
         new byte[Math.min(INITIAL_DECOMPRESSED_CAPACITY, maximumDecompressedSampleSize)];
@@ -68,6 +79,17 @@ import java.util.zip.Inflater;
   }
 
   public ParsableByteArray decompress(ExtractorInput input, int compressedSize) throws IOException {
+    if (compressedSize <= 0 || compressedSize > maximumCompressedSampleSize) {
+      throw malformed("Zlib-compressed Matroska sample exceeds the input size limit", null);
+    }
+    long inputPosition = input.getPosition();
+    long inputLength = input.getLength();
+    if (inputPosition < 0
+        || (inputLength != C.LENGTH_UNSET
+            && (inputPosition > inputLength || compressedSize > inputLength - inputPosition))) {
+      throw malformed("Zlib-compressed Matroska sample exceeds the remaining input", null);
+    }
+    // Validate the declared sample length against the actual remaining source before allocating.
     ensureCompressedCapacity(compressedSize);
     input.readFully(compressedBuffer, /* offset= */ 0, compressedSize);
     return inflate(compressedBuffer, /* offset= */ 0, compressedSize);
@@ -80,7 +102,7 @@ import java.util.zip.Inflater;
         || offset < 0
         || length <= 0
         || offset > compressed.length - length
-        || length > MAXIMUM_COMPRESSED_SAMPLE_SIZE) {
+        || length > maximumCompressedSampleSize) {
       throw malformed("Invalid or oversized zlib-compressed Matroska sample", /* cause= */ null);
     }
     return inflate(compressed, offset, length);
@@ -96,13 +118,6 @@ import java.util.zip.Inflater;
       activeInflater.reset();
     }
     activeInflater.setInput(compressed, offset, length);
-
-    int initialCapacity =
-        (int)
-            Math.min(
-                maximumDecompressedSampleSize,
-                Math.max((long) length * 4, INITIAL_DECOMPRESSED_CAPACITY));
-    ensureDecompressedCapacity(initialCapacity);
 
     int totalOut = 0;
     try {
@@ -128,6 +143,7 @@ import java.util.zip.Inflater;
           ensureDecompressedCapacity(nextCapacity);
         }
 
+        int remainingBeforeInflate = activeInflater.getRemaining();
         int count =
             activeInflater.inflate(
                 decompressedBuffer, totalOut, decompressedBuffer.length - totalOut);
@@ -138,7 +154,8 @@ import java.util.zip.Inflater;
               "Zlib sample uses an unsupported preset dictionary", /* cause= */ null);
         } else if (activeInflater.needsInput()) {
           break;
-        } else if (!activeInflater.finished()) {
+        } else if (!activeInflater.finished()
+            && activeInflater.getRemaining() == remainingBeforeInflate) {
           throw malformed("Zlib inflater made no progress", /* cause= */ null);
         }
       }
@@ -159,14 +176,14 @@ import java.util.zip.Inflater;
   }
 
   private void ensureCompressedCapacity(int requiredLength) throws ParserException {
-    if (requiredLength < 0 || requiredLength > MAXIMUM_COMPRESSED_SAMPLE_SIZE) {
+    if (requiredLength < 0 || requiredLength > maximumCompressedSampleSize) {
       throw malformed("Zlib-compressed Matroska sample exceeds the input size limit", null);
     }
     if (compressedBuffer.length < requiredLength) {
       int doubledCapacity =
           compressedBuffer.length == 0
               ? requiredLength
-              : Math.min(MAXIMUM_COMPRESSED_SAMPLE_SIZE, compressedBuffer.length * 2);
+              : Math.min(maximumCompressedSampleSize, compressedBuffer.length * 2);
       compressedBuffer = Arrays.copyOf(compressedBuffer, Math.max(requiredLength, doubledCapacity));
     }
   }
