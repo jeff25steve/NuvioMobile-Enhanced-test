@@ -133,6 +133,7 @@ for required in \
   'already signed with an unexpected certificate' \
   'extract-apk-signer-certificate-sha256.sh' \
   'is-unsigned-apk-verification-output.sh' \
+  'sh scripts/is-unsigned-apk-verification-output.sh' \
   'apksigner_bin="$(command -v apksigner || true)"' \
   'verify --print-certs "$signed_apk"'; do
   grep -Fq -- "$required" "$WORKFLOW" || {
