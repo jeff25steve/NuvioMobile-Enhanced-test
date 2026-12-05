@@ -38,7 +38,6 @@ class LiquidGlassLibraryPreviewHostTest {
 
     @Test
     fun completedCloudPreviewRefreshDoesNotReplayAfterStateRestoration() {
-        compose.mainClock.autoAdvance = false
         val restorationTester = StateRestorationTester(compose)
 
         restorationTester.setContent {
@@ -53,13 +52,14 @@ class LiquidGlassLibraryPreviewHostTest {
         compose.mainClock.advanceTimeByFrame()
         compose.mainClock.scheduler.runCurrent()
 
+        // Keep automatic synchronization enabled while changing Library destinations.
+        // The Cloud tab and its lazy content must settle before the refresh animation
+        // switches to deterministic manual-clock control.
         val cloudTab = compose.onNodeWithTag("library_source_tab_cloud")
-        cloudTab.assertHasClickAction()
-            .performSemanticsAction(SemanticsActions.OnClick)
-        compose.mainClock.advanceTimeByFrame()
-        compose.mainClock.scheduler.runCurrent()
+        cloudTab.assertHasClickAction().performClick()
         cloudTab.assertIsSelected()
 
+        compose.mainClock.autoAdvance = false
         val refreshButton = compose.onNodeWithTag("cloud_library_refresh_button")
         refreshButton.assertHasClickAction()
             .performSemanticsAction(SemanticsActions.OnClick)
