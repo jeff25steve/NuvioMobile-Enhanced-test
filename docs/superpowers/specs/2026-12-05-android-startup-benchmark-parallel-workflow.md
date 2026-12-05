@@ -13,10 +13,10 @@ The app's existing `nonMinifiedRelease` and `benchmarkRelease` build types, isol
 ## Changes required before adoption
 
 1. **Match Android Gradle Plugin's debug keystore contract.** The app build explicitly sets both benchmark build types to `signingConfigs.debug`. The shared temporary key therefore uses the default case-sensitive `AndroidDebugKey` alias, the `android` passwords and the JDK 17 default keystore type (PKCS12). The certificate SHA-256 is passed from preflight to the final bundle audit, which checks every app and instrumentation APK.
-2. **Prevent parallel Cargo cache save races.** Four matrix legs are independent GitHub-hosted jobs. Their Gradle cache is already partitioned by Gradle Actions using job/matrix context. The three explicit Cargo cache domains are also keyed with `matrix.id`; otherwise concurrent misses can race to save the same immutable cache key.
+2. **Prevent parallel Cargo cache save races without losing cache reuse.** The three explicit Cargo cache domains use `matrix.id` before the content fingerprint so each matrix leg owns its immutable save key and its restore prefix actually matches. Compatible older/cross-matrix caches remain eligible as restore fallbacks. The compiled native target cache is saved only when Gradle created files, avoiding empty-cache save failures.
 3. **Fail closed on ambiguous outputs.** The bundle job requires exactly one app APK and exactly one instrumentation APK for every flavor/variant pair. It does not warn and select the first file.
 4. **Preserve version-forward compatibility.** The wrapper is currently Gradle 9.9.3. The workflow checks a minimum of 9.9.2 using version-aware ordering, rather than requiring exact equality and rejecting a newer wrapper.
-5. **Keep the four build tasks separate.** Each matrix leg invokes one of the four existing task pairs with two Gradle workers. Per-runner CPU, memory, cgroup, disk, process, Gradle and R8 diagnostics are retained and uploaded even when a build fails.
+5. **Keep the four build tasks separate.** Each matrix leg invokes one of the four existing task pairs with two Gradle workers. Kotlin incremental compilation remains at its default enabled setting because JetBrains documents that it works with Gradle build cache and compilation avoidance; disabling it invalidates incremental caches and has no measured benefit here. Gradle VFS watching is disabled on disposable single-build runners to avoid watcher overhead. The resource monitor keeps its 45-second sampling cadence but exits promptly after Gradle finishes. Per-runner CPU, memory, cgroup, disk, process, Gradle and R8 diagnostics are retained and uploaded even when a build fails.
 
 ## Artifact and device safety
 
@@ -30,4 +30,4 @@ The physical-device benchmark remains the source of startup-performance conclusi
 
 ## Verification status
 
-This change updates workflow and shell-contract coverage. It does not claim that a GitHub-hosted Android build or a physical-device benchmark has passed. Those require an authorized workflow dispatch and a run on the target phone. The repository's existing CI build workflow is separate from this manual phone-bundle workflow.
+The PR includes a lightweight pull-request contract workflow that parses the YAML and runs the existing shell contracts without starting Android or Gradle compilation. It does not claim that a GitHub-hosted Android build or a physical-device benchmark has passed. Those require an authorized manual workflow dispatch and a run on the target phone. The repository's existing CI build workflow is separate from this manual phone-bundle workflow.
