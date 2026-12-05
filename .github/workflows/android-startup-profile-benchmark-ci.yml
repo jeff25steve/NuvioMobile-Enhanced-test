@@ -25,7 +25,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: android-startup-profile-benchmark-${{ github.ref }}
@@ -154,6 +154,25 @@ jobs:
           sh scripts/tests/test-android-startup-readiness.sh
           sh scripts/tests/test-android-startup-metric-contract.sh
 
+      - name: Stage verified Media3 1.11.1 AARs for app verification
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fqx 'androidx-media3 = "1.11.1"' gradle/libs.versions.toml; then
+            echo "Media3 1.11.1 is not enabled; leaving the current app AAR family untouched."
+            exit 0
+          fi
+          staging="tools/media3/generated-aars"
+          for name in lib-common-release.aar lib-extractor-release.aar lib-exoplayer-release.aar lib-ui-release.aar lib-decoder-av1-release.aar lib-decoder-ffmpeg-release.aar lib-decoder-mpegh-release.aar; do
+            test -s "$staging/$name" || { echo "Missing validated staged Media3 1.11.1 artifact: $name" >&2; exit 1; }
+            install -m 0644 "$staging/$name" "composeApp/libs/$name"
+          done
+
+      - name: Validate Media3 1.11.1 app integration
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/tests/test-media3-custom-aar-compatibility.sh
       - name: Prepare benchmark build diagnostics
         shell: bash
         run: |
@@ -564,3 +583,25 @@ jobs:
           path: phone-benchmark/
           if-no-files-found: error
           retention-days: 14
+
+      - name: Publish validated Media3 1.11.1 AARs after app CI succeeds
+        if: success() && github.ref == 'refs/heads/main-build-testing'
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! grep -Fqx 'androidx-media3 = "1.11.1"' gradle/libs.versions.toml; then
+            echo "Media3 1.11.1 is not enabled; no AAR publication is required."
+            exit 0
+          fi
+          for name in lib-common-release.aar lib-extractor-release.aar lib-exoplayer-release.aar lib-ui-release.aar lib-decoder-av1-release.aar lib-decoder-ffmpeg-release.aar lib-decoder-mpegh-release.aar; do
+            test -s "composeApp/libs/$name"
+            git add "composeApp/libs/$name"
+          done
+          if git diff --cached --quiet; then
+            echo "Validated Media3 1.11.1 AARs are already committed."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "build(media3): publish verified 1.11.1 AARs after app CI"
+          git push origin "HEAD:$GITHUB_REF_NAME"
