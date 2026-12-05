@@ -1,0 +1,58 @@
+name: Android Startup Benchmark Contract
+
+on:
+  pull_request:
+    branches:
+      - main-build-testing
+    paths:
+      - '.github/workflows/android-startup-profile-benchmark.yml'
+      - '.github/workflows/android-startup-benchmark-contract.yml'
+      - 'androidApp/build.gradle.kts'
+      - 'androidApp/src/**'
+      - 'baselineProfile/build.gradle.kts'
+      - 'baselineProfile/src/**'
+      - 'composeApp/src/**'
+      - 'gradle/libs.versions.toml'
+      - 'gradle/wrapper/gradle-wrapper.properties'
+      - 'scripts/nuvio-phone-benchmark.sh'
+      - 'scripts/run-android-startup-profile-benchmark.sh'
+      - 'scripts/tests/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-startup-benchmark-contract-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Validate startup benchmark contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Parse workflow YAML
+        run: |
+          set -euo pipefail
+          ruby -e 'require "psych"; ARGV.each { |path| Psych.parse_file(path); puts "PASS: YAML syntax #{path}" }' \
+            .github/workflows/android-startup-profile-benchmark.yml \
+            .github/workflows/android-startup-benchmark-contract.yml
+
+      - name: Validate runner script syntax
+        run: |
+          set -euo pipefail
+          bash -n scripts/run-android-startup-profile-benchmark.sh
+          sh -n scripts/nuvio-phone-benchmark.sh
+
+      - name: Run phone and benchmark contract tests
+        run: |
+          set -euo pipefail
+          sh scripts/tests/test-nuvio-phone-benchmark.sh
+          sh scripts/tests/test-android-benchmark-bundle-assembly.sh
+          sh scripts/tests/test-android-startup-metric-contract.sh

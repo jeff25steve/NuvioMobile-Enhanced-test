@@ -22,16 +22,16 @@ require_build_type_setting() {
   }
 }
 
-# The Baseline Profile plugin preserves minification settings on pre-existing
-# custom benchmarkRelease build types. Guard the release inheritance and R8
-# settings so an apparently successful APK build cannot silently become unminified.
 require_build_type_setting benchmarkRelease 'initWith(getByName("release"))'
 require_build_type_setting benchmarkRelease 'isMinifyEnabled = true'
 require_build_type_setting benchmarkRelease 'isShrinkResources = true'
+require_build_type_setting benchmarkRelease 'applicationIdSuffix = ".benchmark"'
+require_build_type_setting benchmarkRelease 'signingConfig = signingConfigs.getByName("debug")'
 require_build_type_setting nonMinifiedRelease 'initWith(getByName("release"))'
+require_build_type_setting nonMinifiedRelease 'applicationIdSuffix = ".benchmark"'
+require_build_type_setting nonMinifiedRelease 'signingConfig = signingConfigs.getByName("debug")'
 
-# This APK workflow must remain explicit/manual; an accidental push or PR
-# trigger can start an expensive Android build without an authorized dispatch.
+# Manual-only workflow: expensive phone APK builds must never start on pushes or PRs.
 awk '
   /^on:[[:space:]]*$/ { in_on=1; seen_on=1; next }
   in_on && /^[^[:space:]#][^:]*:/ { in_on=0 }
@@ -43,67 +43,95 @@ awk '
   }
   END {
     if (!seen_on || !manual || unexpected) {
-      print "FAIL: benchmark workflow must use workflow_dispatch only; automatic triggers are not allowed." > "/dev/stderr"
+      print "FAIL: benchmark workflow must use workflow_dispatch only." > "/dev/stderr"
       exit 1
     }
   }
-' "$WORKFLOW" || exit 1
+' "$WORKFLOW"
 
 line_of() {
   grep -n -F -- "$1" "$WORKFLOW" | head -n 1 | cut -d: -f1
 }
 
-instructions_create="$(line_of "cat > phone-benchmark/START-HERE.txt <<'EOF'")"
-instructions_check="$(line_of 'test -s phone-benchmark/START-HERE.txt')"
-instructions_end="$(awk 'found && $0 == "          EOF" { print NR; exit } /cat > phone-benchmark\/START-HERE.txt <<.EOF./ { found=1 }' "$WORKFLOW")"
-checksum_create="$(line_of 'xargs -0 sha256sum > SHA256SUMS.txt')"
-checksum_verify="$(line_of 'sha256sum --check SHA256SUMS.txt')"
-bundle_count_check="$(line_of 'Phone bundle must contain eight APKs, two scripts, START-HERE.txt and SHA256SUMS.txt.')"
-upload_step="$(line_of '- name: Upload phone-ready benchmark APK bundle')"
-
-for value in "$instructions_create" "$instructions_check" "$instructions_end" "$checksum_create" "$checksum_verify" "$bundle_count_check" "$upload_step"; do
-  [ -n "$value" ] || { echo "FAIL: bundle workflow is missing a required assembly/checksum/upload operation." >&2; exit 1; }
-done
-
-[ "$instructions_create" -lt "$instructions_end" ] || {
-  echo "FAIL: START-HERE.txt heredoc must have a closing delimiter after its creation." >&2
-  exit 1
-}
-[ "$instructions_end" -lt "$instructions_check" ] || {
-  echo "FAIL: START-HERE.txt must be created before it is checked for non-empty content." >&2
-  exit 1
-}
-[ "$instructions_check" -lt "$checksum_create" ] && [ "$checksum_create" -lt "$checksum_verify" ] || {
-  echo "FAIL: all bundle files must exist before checksums are generated and verified." >&2
-  exit 1
-}
-[ "$checksum_verify" -lt "$bundle_count_check" ] && [ "$bundle_count_check" -lt "$upload_step" ] || {
-  echo "FAIL: bundle integrity checks must complete before artifact upload." >&2
-  exit 1
-}
-
-# The actual packaged R8 APKs must be audited, not inferred from variant names.
+# One signing certificate must be used for all four isolated runners and all eight APKs.
 for required in \
-  'manifest application-id' \
-  'manifest debuggable' \
-  'manifest print' \
-  'android:shell="true"' \
-  'outputs/mapping/' \
-  'mapping.txt'; do
+  '-storetype PKCS12' \
+  '-alias AndroidDebugKey' \
+  'keytool -list -v' \
+  'debug_cert_sha256:' \
+  'nuvio-benchmark-signing-key' \
+  'actions/download-artifact@v8' \
+  'EXPECTED_CERT_SHA256' \
+  'apksigner_bin="$(command -v apksigner || true)"' \
+  'verify --print-certs "$signed_apk"'; do
   grep -Fq -- "$required" "$WORKFLOW" || {
-    echo "FAIL: benchmark APK contract audit is missing '$required'." >&2
+    echo "FAIL: shared Android debug signing contract is missing '$required'." >&2
     exit 1
   }
 done
+if grep -Fq 'androiddebugkey' "$WORKFLOW"; then
+  echo "FAIL: debug keystore alias must match AGP's case-sensitive AndroidDebugKey alias." >&2
+  exit 1
+fi
 
-
-# CI build efficiency and recoverability are part of the phone-bundle contract.
-grep -Fq 'cancel-in-progress: false' "$WORKFLOW" || {
-  echo "FAIL: a newer push must not cancel a long-running authorized benchmark build." >&2
+# All four independent builds must be represented explicitly and remain non-fail-fast.
+for id in full-profile-capture playstore-profile-capture full-r8-benchmark playstore-r8-benchmark; do
+  grep -Fq "id: $id" "$WORKFLOW" || {
+    echo "FAIL: matrix build is missing '$id'." >&2
+    exit 1
+  }
+  grep -Fq 'name: nuvio-android-startup-outputs-${{ matrix.id }}' "$WORKFLOW" || {
+    echo "FAIL: matrix output artifact naming is missing." >&2
+    exit 1
+  }
+done
+grep -Fq 'fail-fast: false' "$WORKFLOW" || {
+  echo "FAIL: a failed matrix leg must not cancel diagnostics from other build legs." >&2
   exit 1
 }
-[ "$(grep -Fc 'uses: actions/cache@v6' "$WORKFLOW")" -eq 3 ] || {
-  echo "FAIL: benchmark CI must cache the Cargo registry, native target directory and cargo-ndk binary." >&2
+grep -Fq 'needs: [preflight, build]' "$WORKFLOW" || {
+  echo "FAIL: bundle assembly must wait for preflight and all four build legs." >&2
+  exit 1
+}
+
+# Parallel matrix legs use unique primary cache keys while restoring compatible prior caches.
+for required in \
+  'cargo-registry-${{ matrix.id }}-${{ hashFiles(' \
+  'cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-${{ matrix.id }}-${{ hashFiles(' \
+  'cargo-ndk-${{ matrix.id }}-4.1.2' \
+  '${{ runner.os }}-cargo-registry-${{ matrix.id }}-' \
+  '${{ runner.os }}-cargo-android-arm64-${{ steps.rust-toolchain.outputs.cache-key }}-ndk-28.2.13676358-${{ matrix.id }}-' \
+  '${{ runner.os }}-cargo-ndk-${{ matrix.id }}-'; do
+  grep -Fq -- "$required" "$WORKFLOW" || {
+    echo "FAIL: matrix-specific Cargo cache partition is missing '$required'." >&2
+    exit 1
+  }
+done
+grep -Fq 'cache-read-only: false' "$WORKFLOW" || {
+  echo "FAIL: main-build-testing must be able to maintain its branch-scoped Gradle cache." >&2
+  exit 1
+}
+grep -Fq 'validate-wrappers: true' "$WORKFLOW" || {
+  echo "FAIL: Gradle wrapper checksum validation must remain enabled." >&2
+  exit 1
+}
+grep -Fq "MIN_GRADLE_VERSION: '9.9.3'" "$WORKFLOW" || {
+  echo "FAIL: workflow must not allow the checked-in Gradle 9.9.3 wrapper to be downgraded." >&2
+  exit 1
+}
+grep -Fq 'sort -V -C' "$WORKFLOW" || {
+  echo "FAIL: Gradle version comparison must be semantic/version-aware, not string equality." >&2
+  exit 1
+}
+
+# Preserve all three cache domains: registry, compiled target and cargo-ndk tool.
+[ "$(grep -Fc 'uses: actions/cache@v6' "$WORKFLOW")" -eq 2 ] || {
+  echo "FAIL: expected separate Cargo registry and cargo-ndk caches." >&2
+  exit 1
+}
+grep -Fq 'uses: actions/cache/restore@v6' "$WORKFLOW" &&
+grep -Fq 'uses: actions/cache/save@v6' "$WORKFLOW" || {
+  echo "FAIL: native Cargo target must use explicit restore/save so it is saved after a failed Gradle phase." >&2
   exit 1
 }
 grep -Fq 'rustup target add aarch64-linux-android' "$WORKFLOW" || {
@@ -115,65 +143,51 @@ if grep -Eq 'rustup target add .* (armv7-linux-androideabi|i686-linux-android|x8
   exit 1
 fi
 grep -Fq 'cargo install cargo-ndk --version 4.1.2 --locked' "$WORKFLOW" || {
-  echo "FAIL: cargo-ndk must be version-pinned and skipped on a cache hit." >&2
+  echo "FAIL: cargo-ndk must be version-pinned and installed only on a cache miss." >&2
   exit 1
 }
 grep -Fq 'native/target/' "$WORKFLOW" || {
   echo "FAIL: native Rust build outputs must be cached across CI runs." >&2
   exit 1
 }
+grep -Fq "hashFiles('native/target/**') != ''" "$WORKFLOW" || {
+  echo "FAIL: native cache save must be skipped when Gradle did not produce target files." >&2
+  exit 1
+}
 grep -Fq 'id: rust-toolchain' "$WORKFLOW" &&
 grep -Fq '>> "$GITHUB_OUTPUT"' "$WORKFLOW" &&
 grep -Fq 'steps.rust-toolchain.outputs.cache-key' "$WORKFLOW" || {
-  echo "FAIL: the Rust toolchain fingerprint must be passed as a step output into cache keys." >&2
+  echo "FAIL: Rust toolchain fingerprint must feed the cache keys." >&2
   exit 1
 }
-if grep -Fq 'env.RUSTC_CACHE_KEY' "$WORKFLOW"; then
-  echo "FAIL: cache expressions must not depend on a shell-only GITHUB_ENV variable." >&2
-  exit 1
-fi
 
-# Protect the hosted-runner resource budget and preserve a first-phase checkpoint.
+# Resource telemetry and the bounded Gradle/Kotlin worker budget are retained per matrix runner.
 for required in \
   '-Dorg.gradle.jvmargs=' \
   '-Xmx6g' \
   '-Pkotlin.daemon.jvmargs=' \
-  '-Xmx6g' \
-  '--max-workers=2' \
+  "GRADLE_MAX_WORKERS: '2'" \
+  '--max-workers="${GRADLE_MAX_WORKERS:-2}"' \
   'record_runner_snapshot() {' \
   'free -h' \
   'df -hT' \
   'memory.events' \
   'ps -eo pid,ppid,rss,%cpu,etime,comm' \
   'benchmark-diagnostics/runner-resources/' \
-  '- name: Upload full profile-capture checkpoint'; do
+  'benchmark-diagnostics/gradle-logs/' \
+  'benchmark-diagnostics/gradle-profiles/' \
+  'configanalyzer.html'; do
   grep -Fq -- "$required" "$WORKFLOW" || {
-    echo "FAIL: benchmark runner resource control/telemetry is missing '$required'." >&2
+    echo "FAIL: per-runner resource/build diagnostics are missing '$required'." >&2
     exit 1
   }
 done
-
-full_profile_step="$(line_of '- name: Build full profile-capture APK pair')"
-full_checkpoint_step="$(line_of '- name: Upload full profile-capture checkpoint')"
-playstore_profile_step="$(line_of '- name: Build Play Store profile-capture APK pair')"
-full_r8_step="$(line_of '- name: Build full R8 benchmark APK pair')"
-playstore_r8_step="$(line_of '- name: Build Play Store R8 benchmark APK pair')"
-[ -n "$full_profile_step" ] && [ -n "$full_checkpoint_step" ] &&
-[ -n "$playstore_profile_step" ] && [ -n "$full_r8_step" ] && [ -n "$playstore_r8_step" ] &&
-[ "$full_profile_step" -lt "$full_checkpoint_step" ] &&
-[ "$full_checkpoint_step" -lt "$playstore_profile_step" ] &&
-[ "$playstore_profile_step" -lt "$full_r8_step" ] &&
-[ "$full_r8_step" -lt "$playstore_r8_step" ] || {
-  echo "FAIL: four isolated profile/R8 build phases and the early checkpoint must remain ordered." >&2
+grep -Fq 'run_gradle_group "$BUILD_GROUP"' "$WORKFLOW" || {
+  echo "FAIL: each matrix leg must invoke the isolated Gradle task group." >&2
   exit 1
 }
-
 [ "$(grep -Fc './gradlew "$@"' "$WORKFLOW")" -eq 1 ] || {
-  echo "FAIL: measured Gradle helper must have one entry point." >&2
-  exit 1
-}
-[ "$(grep -Fc 'run_gradle_group "' "$WORKFLOW")" -eq 4 ] || {
-  echo "FAIL: each flavor/build-type pair must retain its own Gradle invocation to bound Kotlin compiler memory." >&2
+  echo "FAIL: the Gradle helper must retain one controlled entry point." >&2
   exit 1
 }
 for task in \
@@ -186,34 +200,80 @@ for task in \
   :androidApp:assemblePlaystoreBenchmarkRelease \
   :baselineProfile:assemblePlaystoreBenchmarkRelease; do
   grep -Fq "$task" "$WORKFLOW" || {
-    echo "FAIL: grouped Gradle build is missing required task $task." >&2
+    echo "FAIL: matrix build is missing required Gradle task $task." >&2
     exit 1
   }
 done
 grep -Fq -- '--profile' "$WORKFLOW" || {
-  echo "FAIL: Gradle build profiling must be enabled for actionable CI timing evidence." >&2
+  echo "FAIL: Gradle build profiling must remain enabled." >&2
   exit 1
 }
+
+
+# The checked-in wrapper must never move below the workflow's supported minimum.
+WRAPPER_PROPERTIES="$ROOT_DIR/gradle/wrapper/gradle-wrapper.properties"
+[ -f "$WRAPPER_PROPERTIES" ] || { echo "FAIL: Gradle wrapper properties not found." >&2; exit 1; }
+minimum_gradle_version="$(sed -nE "s/^[[:space:]]*MIN_GRADLE_VERSION: '([^']+)'$/\1/p" "$WORKFLOW")"
+wrapper_version="$(sed -nE 's#.*gradle-([0-9]+([.][0-9]+)*)-bin[.]zip.*#\1#p' "$WRAPPER_PROPERTIES")"
+[ -n "$minimum_gradle_version" ] || { echo "FAIL: could not read workflow Gradle minimum." >&2; exit 1; }
+[ -n "$wrapper_version" ] || { echo "FAIL: could not read Gradle wrapper version." >&2; exit 1; }
+printf '%s\n%s\n' "$minimum_gradle_version" "$wrapper_version" | sort -V -C || {
+  echo "FAIL: Gradle wrapper $wrapper_version is below workflow minimum $minimum_gradle_version." >&2
+  exit 1
+}
+
+# The final job must fail closed on missing/ambiguous APKs and verify actual APK metadata.
 for required in \
-  'androidApp/build/outputs/mapping/' \
-  'configanalyzer.html' \
-  'benchmark-diagnostics/gradle-logs/' \
-  'benchmark-diagnostics/gradle-profiles/' \
-  'nuvio-android-startup-build-diagnostics-'; do
+  'manifest application-id' \
+  'manifest debuggable' \
+  'manifest print' \
+  'android:shell="true"' \
+  'outputs/mapping/' \
+  'mapping.txt' \
+  'must produce exactly one app APK' \
+  'must produce exactly one test APK' \
+  'baseline.prof' \
+  'arm64-v8a' \
+  'SHA256SUMS.txt'; do
   grep -Fq -- "$required" "$WORKFLOW" || {
-    echo "FAIL: build diagnostics are missing '$required'." >&2
+    echo "FAIL: phone bundle audit is missing '$required'." >&2
+    exit 1
+  }
+done
+if grep -Fq 'using the first' "$WORKFLOW"; then
+  echo "FAIL: ambiguous APK matches must never be silently accepted." >&2
+  exit 1
+fi
+
+# The phone instructions and checksums must be created and verified before upload.
+instructions_create="$(line_of "cat > phone-benchmark/START-HERE.txt <<'EOF'")"
+instructions_check="$(line_of 'test -s phone-benchmark/START-HERE.txt')"
+checksum_create="$(line_of 'xargs -0 sha256sum > SHA256SUMS.txt')"
+checksum_verify="$(line_of 'sha256sum --check SHA256SUMS.txt')"
+bundle_count_check="$(line_of 'Phone bundle must contain eight APKs, two scripts, START-HERE.txt and SHA256SUMS.txt.')"
+upload_step="$(line_of '- name: Upload phone-ready benchmark APK bundle')"
+for value in "$instructions_create" "$instructions_check" "$checksum_create" "$checksum_verify" "$bundle_count_check" "$upload_step"; do
+  [ -n "$value" ] || { echo "FAIL: phone bundle assembly/checksum/upload operation is missing." >&2; exit 1; }
+done
+[ "$instructions_create" -lt "$instructions_check" ] &&
+[ "$instructions_check" -lt "$checksum_create" ] &&
+[ "$checksum_create" -lt "$checksum_verify" ] &&
+[ "$checksum_verify" -lt "$bundle_count_check" ] &&
+[ "$bundle_count_check" -lt "$upload_step" ] || {
+  echo "FAIL: bundle creation, checksum validation and exact file-count checks must precede upload." >&2
+  exit 1
+}
+
+# Every script contract remains in preflight exactly once.
+for script in \
+  test-nuvio-phone-benchmark.sh \
+  test-android-benchmark-bundle-assembly.sh \
+  test-android-startup-readiness.sh \
+  test-android-startup-metric-contract.sh; do
+  [ "$(grep -Fc "sh scripts/tests/$script" "$WORKFLOW")" -eq 1 ] || {
+    echo "FAIL: preflight must invoke sh scripts/tests/$script exactly once." >&2
     exit 1
   }
 done
 
-diagnostics_collect="$(line_of '- name: Collect R8 Configuration Analyzer and Gradle profiles')"
-diagnostics_upload="$(line_of '- name: Upload benchmark build diagnostics')"
-assembly_step="$(line_of '- name: Assemble phone-ready benchmark bundle')"
-[ -n "$diagnostics_collect" ] && [ -n "$diagnostics_upload" ] && [ -n "$assembly_step" ] &&
-[ "$diagnostics_collect" -lt "$diagnostics_upload" ] &&
-[ "$diagnostics_upload" -lt "$assembly_step" ] || {
-  echo "FAIL: diagnostics must be collected and uploaded before phone-bundle assembly." >&2
-  exit 1
-}
-
-printf 'PASS: START-HERE creation precedes validation; checksum and bundle-count checks precede upload.\n'
+printf 'PASS: four-way matrix, signing, cache isolation, APK provenance and bundle integrity contracts are present.\n'
