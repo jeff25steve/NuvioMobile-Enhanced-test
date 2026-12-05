@@ -224,6 +224,8 @@ grep -Fq 'AVFrame* frame = decoderContext->frame' "$FFMPEG_JNI" || fail "FFmpeg 
 grep -Fq 'av_packet_unref(packet)' "$FFMPEG_JNI" || fail "FFmpeg must unreference reusable packet data."
 grep -Fq 'av_frame_unref(frame)' "$FFMPEG_JNI" || fail "FFmpeg must unreference reusable frame data."
 grep -Fq 'getGeometricOutputBufferCapacity' "$FFMPEG_DECODER" || fail "FFmpeg output buffer growth must be geometric."
+grep -Fq 'return currentChapter == null' "$REPO_DIR/tools/media3/patches/1.11.1/0020-matroska-legacy-muxingapp-id.patch" || fail "Matroska legacy 0x80 classification must use the active ChapterAtom state."
+grep -Fq 'av_channel_layout_uninit(&inputLayout)' "$FFMPEG_JNI" || fail "FFmpeg input layout failure must release partial layout ownership."
 grep -Fq 'scatteredEmptyTx3g_preservesCueClearSamplesAndRealCues' "$MP4_TEST" || fail "MP4 zero-length cue-clear coverage is missing."
 check_count "$FFMPEG_API_TEST" 2
 grep -Fq '64f08760e20e4b48b5278f1cc1f8829f3c198f5c' "$BUILD_FFMPEG" || fail "FFmpeg source commit is not pinned."
