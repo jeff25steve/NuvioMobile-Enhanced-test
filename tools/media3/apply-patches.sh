@@ -15,7 +15,7 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 EXPECTED_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
-STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v25-applied"
+STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v26-applied"
 LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"
 OLDER_V23_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v23-applied"
 OLDER_V22_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v22-applied"
@@ -397,13 +397,13 @@ verify_patched_tree() {
     grep -Fq 'av_channel_layout_uninit(&outputLayout)' "$FFMPEG_JNI_TARGET" \
         || fail "FFmpeg failed output-layout resolution must release temporary layout ownership."
 
-    grep -Fq 'androidGradlePlugin = "9.0.1"' "$GRADLE_VERSIONS_SOURCE" \
+    grep -Fq 'androidGradlePlugin = "9.1.1"' "$GRADLE_VERSIONS_SOURCE" \
         || fail "Isolated Media3 source build must retain the pinned AGP 9.0.1 baseline."
-    grep -Fq 'kotlinGradlePlugin = "2.2.0"' "$GRADLE_VERSIONS_SOURCE" \
+    grep -Fq 'kotlinGradlePlugin = "2.5.0"' "$GRADLE_VERSIONS_SOURCE" \
         || fail "Isolated Media3 source build must retain the pinned Kotlin 2.2.0 baseline."
-    grep -Fq 'gradle-9.1.0-all.zip' "$GRADLE_WRAPPER_PROPERTIES" \
+    grep -Fq 'gradle-9.6.1-all.zip' "$GRADLE_WRAPPER_PROPERTIES" \
         || fail "Isolated Media3 source build must retain the pinned Gradle 9.1.0 baseline."
-    grep -Fq 'distributionSha256Sum=b84e04fa845fecba48551f425957641074fcc00a88a84d2aae5808743b35fc85' "$GRADLE_WRAPPER_PROPERTIES" \
+    grep -Fq 'distributionSha256Sum=61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83' "$GRADLE_WRAPPER_PROPERTIES" \
         || fail "Isolated Gradle 9.1.0 all-distribution checksum is missing or incorrect."
 
     grep -Fq 'state == Player.STATE_IDLE || state == Player.STATE_ENDED' "$EXOPLAYER_INTERNAL_SOURCE" \
