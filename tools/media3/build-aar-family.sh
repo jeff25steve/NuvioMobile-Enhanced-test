@@ -70,6 +70,39 @@ ACTUAL_SOURCE_COMMIT="$(git -C "$SOURCE_ROOT" rev-parse HEAD)"
     || fail "Expected custom Media3 source commit $EXPECTED_SOURCE_COMMIT; found $ACTUAL_SOURCE_COMMIT."
 grep -Eq '^releaseVersion = "1\.11\.1"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
     || fail "Pinned Media3 checkout does not declare releaseVersion 1.11.1."
+
+NDK_PATH="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+[ -n "$NDK_PATH" ] || fail "Set ANDROID_NDK_HOME or ANDROID_NDK_ROOT to the pinned Android NDK."
+[ -f "$NDK_PATH/source.properties" ] || fail "Android NDK source.properties is missing."
+NDK_VERSION="$(sed -n 's/^Pkg.Revision = //p' "$NDK_PATH/source.properties" | tr -d '\r')"
+version_equals "$NDK_VERSION" "$EXPECTED_NDK_VERSION" "Android NDK version"
+export ANDROID_NDK_HOME="$NDK_PATH"
+export ANDROID_NDK_ROOT="$NDK_PATH"
+
+ANDROID_SDK_PATH="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+[ -n "$ANDROID_SDK_PATH" ] || fail "Set ANDROID_SDK_ROOT or ANDROID_HOME to the Android SDK."
+[ -d "$ANDROID_SDK_PATH/platforms/android-36" ] \
+    || fail "Android SDK platform android-36 is required by the pinned Media3 source."
+export ANDROID_SDK_ROOT="$ANDROID_SDK_PATH"
+export ANDROID_HOME="$ANDROID_SDK_PATH"
+
+HOST_PLATFORM="${ANDROID_NDK_HOST:-}"
+if [ -z "$HOST_PLATFORM" ]; then
+    case "$(uname -s):$(uname -m)" in
+        Linux:x86_64) HOST_PLATFORM="linux-x86_64" ;;
+        Darwin:arm64) HOST_PLATFORM="darwin-arm64" ;;
+        Darwin:x86_64) HOST_PLATFORM="darwin-x86_64" ;;
+        *) fail "Unsupported NDK host platform; set ANDROID_NDK_HOST explicitly." ;;
+    esac
+fi
+export ANDROID_NDK_HOST="$HOST_PLATFORM"
+LLVM_READELF="$NDK_PATH/toolchains/llvm/prebuilt/$HOST_PLATFORM/bin/llvm-readelf"
+[ -x "$LLVM_READELF" ] || fail "Pinned NDK llvm-readelf is missing: $LLVM_READELF"
+
+# Patch the clean source checkout before adding untracked native dependency trees.
+sh "$REPO_ROOT/tools/media3/apply-patches.sh" "$SOURCE_ROOT"
+
+# Verify the toolchain only after patch 0021 has upgraded the clean pinned checkout.
 grep -Eq '^distributionUrl=.*gradle-9\.6\.1-all\.zip$' "$SOURCE_ROOT/gradle/wrapper/gradle-wrapper.properties" \
     || fail "Pinned Media3 checkout does not use its isolated Gradle 9.6.1 wrapper."
 grep -Fqx "distributionSha256Sum=$EXPECTED_GRADLE_DISTRIBUTION_SHA256" "$SOURCE_ROOT/gradle/wrapper/gradle-wrapper.properties" \
@@ -104,36 +137,6 @@ version_equals "$PIP_NINJA_VERSION" "$EXPECTED_NINJA_VERSION" "Pinned pip Ninja 
 version_equals "$(nasm -v | awk '{ print $3 }')" "$EXPECTED_NASM_VERSION" "NASM version"
 version_equals "$(python3 --version | awk '{ print $2 }')" "3.12.8" "Python version"
 
-NDK_PATH="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
-[ -n "$NDK_PATH" ] || fail "Set ANDROID_NDK_HOME or ANDROID_NDK_ROOT to the pinned Android NDK."
-[ -f "$NDK_PATH/source.properties" ] || fail "Android NDK source.properties is missing."
-NDK_VERSION="$(sed -n 's/^Pkg.Revision = //p' "$NDK_PATH/source.properties" | tr -d '\r')"
-version_equals "$NDK_VERSION" "$EXPECTED_NDK_VERSION" "Android NDK version"
-export ANDROID_NDK_HOME="$NDK_PATH"
-export ANDROID_NDK_ROOT="$NDK_PATH"
-
-ANDROID_SDK_PATH="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
-[ -n "$ANDROID_SDK_PATH" ] || fail "Set ANDROID_SDK_ROOT or ANDROID_HOME to the Android SDK."
-[ -d "$ANDROID_SDK_PATH/platforms/android-36" ] \
-    || fail "Android SDK platform android-36 is required by the pinned Media3 source."
-export ANDROID_SDK_ROOT="$ANDROID_SDK_PATH"
-export ANDROID_HOME="$ANDROID_SDK_PATH"
-
-HOST_PLATFORM="${ANDROID_NDK_HOST:-}"
-if [ -z "$HOST_PLATFORM" ]; then
-    case "$(uname -s):$(uname -m)" in
-        Linux:x86_64) HOST_PLATFORM="linux-x86_64" ;;
-        Darwin:arm64) HOST_PLATFORM="darwin-arm64" ;;
-        Darwin:x86_64) HOST_PLATFORM="darwin-x86_64" ;;
-        *) fail "Unsupported NDK host platform; set ANDROID_NDK_HOST explicitly." ;;
-    esac
-fi
-export ANDROID_NDK_HOST="$HOST_PLATFORM"
-LLVM_READELF="$NDK_PATH/toolchains/llvm/prebuilt/$HOST_PLATFORM/bin/llvm-readelf"
-[ -x "$LLVM_READELF" ] || fail "Pinned NDK llvm-readelf is missing: $LLVM_READELF"
-
-# Patch the clean source checkout before adding untracked native dependency trees.
-sh "$REPO_ROOT/tools/media3/apply-patches.sh" "$SOURCE_ROOT"
 
 # Record the exact patch-series inputs, tracked source diff, and copied overlay
 # files so every generated AAR can be traced to the reviewed source state.
