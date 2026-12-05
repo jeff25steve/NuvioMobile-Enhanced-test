@@ -89,7 +89,16 @@ JAVA_VERSION="$(java -version 2>&1 | sed -n '1s/.*version "\([0-9]*\).*/\1/p')"
 version_equals "$JAVA_VERSION" "$EXPECTED_JAVA_MAJOR" "Java major version"
 version_equals "$(cmake --version | awk 'NR == 1 { print $3 }')" "$EXPECTED_CMAKE_VERSION" "CMake version"
 version_equals "$(meson --version)" "$EXPECTED_MESON_VERSION" "Meson version"
-version_equals "$(ninja --version)" "$EXPECTED_NINJA_VERSION" "Ninja version"
+NINJA_VERSION="$(ninja --version)"
+case "$NINJA_VERSION" in
+    "$EXPECTED_NINJA_VERSION"|"$EXPECTED_NINJA_VERSION".*)
+        ;;
+    *)
+        fail "Ninja version must be $EXPECTED_NINJA_VERSION (Kitware build suffixes are allowed); found $NINJA_VERSION."
+        ;;
+esac
+PIP_NINJA_VERSION="$(python3 -m pip show ninja | sed -n 's/^Version: //p')"
+version_equals "$PIP_NINJA_VERSION" "$EXPECTED_NINJA_VERSION" "Pinned pip Ninja package version"
 version_equals "$(nasm -v | awk '{ print $3 }')" "$EXPECTED_NASM_VERSION" "NASM version"
 version_equals "$(python3 --version | awk '{ print $2 }')" "3.12.8" "Python version"
 
