@@ -6120,7 +6120,7 @@ private class DolbyVisionSoftMatchVideoRenderer(
         ).any {
                 isFunctionallySupportedNativeDolbyVisionDecoder(
                     codecMimeType = it.codecMimeType,
-                    functionallySupportsFormat = it.isFormatFunctionallySupported(format),
+                    functionallySupportsFormat = it.isFormatFunctionallySupported(context, format),
                 )
             }
         return promoteDolbyVisionSoftMatchCapabilities(
@@ -6150,7 +6150,7 @@ private class DolbyVisionSoftMatchVideoRenderer(
         return if (decoderInfos.isEmpty()) {
             super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder)
         } else {
-            MediaCodecUtil.getDecoderInfosSortedByFormatSupport(decoderInfos, format)
+            MediaCodecUtil.getDecoderInfosSortedByFormatSupport(context, decoderInfos, format)
         }
     }
 }
