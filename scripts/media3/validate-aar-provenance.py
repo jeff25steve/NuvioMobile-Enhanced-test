@@ -52,7 +52,7 @@ EXPECTED_SOURCE_PATCH_FILES = {
     "0018-fmp4-empty-trun-guard.patch",
     "0019-adts-midframe-synchronization.patch",
     "0020-matroska-legacy-muxingapp-id.patch",
-    "0021-media3-build-toolchain-sync.patch",
+    "0021-gradle-wrapper-checksum.patch",
     "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
     "0023-exoplayer-ad-seek-ack-fix.patch",
 }
@@ -109,9 +109,9 @@ def validate(path: Path) -> None:
     require(isinstance(toolchain, dict), "toolchain section is missing")
     expected_toolchain = {
         "java": "17",
-        "gradle": "9.6.1",
-        "android_gradle_plugin": "9.1.1",
-        "kotlin": "2.5.0",
+        "gradle": "9.1.0",
+        "android_gradle_plugin": "9.0.1",
+        "kotlin": "2.2.0",
         "compile_sdk": "36",
         "media3_min_sdk": "23",
         "app_min_sdk": "24",
@@ -126,22 +126,21 @@ def validate(path: Path) -> None:
         require(str(toolchain.get(key)) == expected,
                 f"toolchain.{key} must be pinned to {expected}")
 
-    build_toolchain_patch = manifest.get("source_build_toolchain_patch")
-    require(isinstance(build_toolchain_patch, dict),
-            "source_build_toolchain_patch section is missing")
-    require(build_toolchain_patch.get("patch") == "0021-media3-build-toolchain-sync.patch"
-            and build_toolchain_patch.get("gradle") == toolchain["gradle"]
-            and build_toolchain_patch.get("android_gradle_plugin") == toolchain["android_gradle_plugin"]
-            and build_toolchain_patch.get("kotlin") == toolchain["kotlin"],
-            "Media3 source build toolchain patch does not match the manifest pins")
-    require_sha(build_toolchain_patch.get("gradle_distribution_sha256"), SHA256,
-                "source_build_toolchain_patch.gradle_distribution_sha256")
-    require(build_toolchain_patch.get("gradle_distribution_sha256")
-            == "61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83",
-            "Gradle 9.6.1 all-distribution checksum differs from the official release checksum")
-    require_sha(build_toolchain_patch.get("gradle_wrapper_jar_git_blob_sha1"), SHA1,
-                "source_build_toolchain_patch.gradle_wrapper_jar_git_blob_sha1")
-    require(build_toolchain_patch.get("gradle_wrapper_jar_git_blob_sha1")
+    wrapper_integrity = manifest.get("source_wrapper_integrity")
+    require(isinstance(wrapper_integrity, dict),
+            "source_wrapper_integrity section is missing")
+    require(wrapper_integrity.get("patch") == "0021-gradle-wrapper-checksum.patch"
+            and wrapper_integrity.get("baseline_source_commit") == source["commit"]
+            and wrapper_integrity.get("gradle") == toolchain["gradle"],
+            "Gradle wrapper integrity patch does not match the pinned source baseline")
+    require_sha(wrapper_integrity.get("gradle_distribution_sha256"), SHA256,
+                "source_wrapper_integrity.gradle_distribution_sha256")
+    require(wrapper_integrity.get("gradle_distribution_sha256")
+            == "b84e04fa845fecba48551f425957641074fcc00a88a84d2aae5808743b35fc85",
+            "Gradle 9.1.0 all-distribution checksum differs from the official release checksum")
+    require_sha(wrapper_integrity.get("gradle_wrapper_jar_git_blob_sha1"), SHA1,
+                "source_wrapper_integrity.gradle_wrapper_jar_git_blob_sha1")
+    require(wrapper_integrity.get("gradle_wrapper_jar_git_blob_sha1")
             == "41d9927a4d4fb3f96a785543079b8df6723c946b",
             "Gradle wrapper JAR blob must match the pinned Media3 source commit")
 
