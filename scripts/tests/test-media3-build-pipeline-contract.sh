@@ -95,7 +95,7 @@ if "distributionSha256Sum=61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade
     raise SystemExit("FAIL: isolated Gradle 9.6.1 all-distribution checksum is not enforced.")
 patch_apply_pos = builder.index('sh "$REPO_ROOT/tools/media3/apply-patches.sh" "$SOURCE_ROOT"')
 wrapper_check_pos = builder.index("distributionUrl=.*gradle-9")
-agp_check_pos = builder.index("androidGradlePlugin = \\"9.1.1\\"")
+agp_check_pos = builder.index('androidGradlePlugin = "9.1.1"')
 if wrapper_check_pos < patch_apply_pos or agp_check_pos < patch_apply_pos:
     raise SystemExit("FAIL: the isolated Gradle/AGP/Kotlin pins must be validated after patch 0021 is applied.")
 if "zipalign -c -P 16 -v 4" not in apk_verifier:
