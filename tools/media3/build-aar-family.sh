@@ -82,6 +82,8 @@ ACTUAL_WRAPPER_JAR_GIT_BLOB_SHA1="$(git -C "$SOURCE_ROOT" hash-object "$WRAPPER_
 
 grep -Fqx 'androidGradlePlugin = "9.1.1"' "$SOURCE_ROOT/gradle/libs.versions.toml" \
     || fail "Pinned Media3 checkout must use Android Gradle Plugin 9.1.1."
+grep -Fqx 'kotlinComposeCompiler = "2.5.0"' "$SOURCE_ROOT/gradle/libs.versions.toml" \
+    || fail "Pinned Media3 checkout must use Kotlin Compose compiler 2.5.0."
 grep -Fqx 'kotlinGradlePlugin = "2.5.0"' "$SOURCE_ROOT/gradle/libs.versions.toml" \
     || fail "Pinned Media3 checkout must use Kotlin Gradle Plugin 2.5.0."
 
