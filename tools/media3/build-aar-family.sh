@@ -69,12 +69,19 @@ ACTUAL_SOURCE_COMMIT="$(git -C "$SOURCE_ROOT" rev-parse HEAD)"
 grep -Eq '^releaseVersion = "1\.11\.1"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
     || fail "Pinned Media3 checkout does not declare releaseVersion 1.11.1."
 grep -Eq '^distributionUrl=.*gradle-9\.6\.1-all\.zip$' "$SOURCE_ROOT/gradle/wrapper/gradle-wrapper.properties" \
-    || fail "Pinned Media3 checkout does not use its isolated Gradle 9.6.1 wrapper."
+    || fail "Pinned Media3 checkout does not use its isolated Gradle 9.1.0 wrapper."
+grep -Fqx "distributionSha256Sum=$EXPECTED_GRADLE_DISTRIBUTION_SHA256" "$SOURCE_ROOT/gradle/wrapper/gradle-wrapper.properties" \
+    || fail "Pinned Media3 checkout does not verify the official Gradle 9.1.0 all-distribution checksum."
+WRAPPER_JAR="$SOURCE_ROOT/gradle/wrapper/gradle-wrapper.jar"
+[ -s "$WRAPPER_JAR" ] || fail "Pinned Media3 Gradle wrapper JAR is missing."
+ACTUAL_WRAPPER_JAR_GIT_BLOB_SHA1="$(git -C "$SOURCE_ROOT" hash-object "$WRAPPER_JAR")"
+[ "$ACTUAL_WRAPPER_JAR_GIT_BLOB_SHA1" = "$EXPECTED_WRAPPER_JAR_GIT_BLOB_SHA1" ] \
+    || fail "Pinned Media3 wrapper JAR differs from the exact reviewed source commit."
 
-grep -Fqx 'androidGradlePlugin = "9.1.1"' "$SOURCE_ROOT/gradle/libs.versions.toml" \
-    || fail "Pinned Media3 checkout must use Android Gradle Plugin 9.1.1."
-grep -Fqx 'kotlinGradlePlugin = "2.5.0"' "$SOURCE_ROOT/gradle/libs.versions.toml" \
-    || fail "Pinned Media3 checkout must use Kotlin Gradle Plugin 2.5.0."
+grep -Fqx 'androidGradlePlugin = "9.0.1"' "$SOURCE_ROOT/gradle/libs.versions.toml" \
+    || fail "Pinned Media3 checkout must use Android Gradle Plugin 9.0.1."
+grep -Fqx 'kotlinGradlePlugin = "2.2.0"' "$SOURCE_ROOT/gradle/libs.versions.toml" \
+    || fail "Pinned Media3 checkout must use Kotlin Gradle Plugin 2.2.0."
 
 JAVA_VERSION="$(java -version 2>&1 | sed -n '1s/.*version "\([0-9]*\).*/\1/p')"
 version_equals "$JAVA_VERSION" "$EXPECTED_JAVA_MAJOR" "Java major version"
