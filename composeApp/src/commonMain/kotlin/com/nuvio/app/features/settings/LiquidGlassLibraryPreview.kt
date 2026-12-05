@@ -141,7 +141,6 @@ import com.nuvio.app.core.ui.glass.nuvioBackdropSource
 import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import com.nuvio.app.core.ui.isNativeLiquidGlassControlsAvailable
 import com.nuvio.app.core.ui.nuvio
-import com.nuvio.app.core.ui.nuvioConsumePointerEvents
 import com.nuvio.app.core.ui.nuvioSheetSurface
 import com.nuvio.app.core.ui.shouldDrawNuvioInputFieldOutline
 import com.nuvio.app.core.ui.usesNativeNuvioBottomSheet
@@ -793,8 +792,7 @@ internal fun LiquidGlassLibraryPreview(
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .background(libraryCloudToolbarBackgroundColor(artworkBackgroundActive = viewMode == LibraryViewMode.Cloud))
-                                    .nuvioConsumePointerEvents(),
+                                    .background(libraryCloudToolbarBackgroundColor(artworkBackgroundActive = viewMode == LibraryViewMode.Cloud)),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 val allProvidersLabel = stringResource(Res.string.cloud_library_provider_all)
