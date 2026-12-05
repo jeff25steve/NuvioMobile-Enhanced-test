@@ -126,7 +126,8 @@ for required in \
   'name: Download shared benchmark signing key' \
   'path: ${{ runner.temp }}/signing-key' \
   'EXPECTED_CERT_SHA256' \
-  'apksigner sign --ks' \
+  '"$apksigner_bin" sign' \
+  '--ks "$benchmark_keystore"' \
   '--ks-type PKCS12' \
   'unsigned app APK' \
   'already signed with an unexpected certificate' \
