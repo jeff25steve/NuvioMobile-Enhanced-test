@@ -501,6 +501,8 @@ jobs:
             echo "Android SDK apksigner was not found; cannot verify the shared signing certificate." >&2
             exit 1
           }
+          echo "Using Android SDK apksigner: $apksigner_bin"
+          "$apksigner_bin" version
           [[ "$EXPECTED_CERT_SHA256" =~ ^[0-9a-f]{64}$ ]] || {
             echo "Missing expected signing certificate digest from the preflight job." >&2
             exit 1
@@ -557,8 +559,16 @@ jobs:
               # the variant's signing validation task succeeds. Recover only that case
               # using the exact shared ephemeral key; never overwrite another signer.
               app_certs_output="$("$apksigner_bin" verify --print-certs "$app_apk" 2>&1 || true)"
-              app_cert="$(awk '/^Signer #1 certificate SHA-256 digest:/ { print tolower($NF); exit }' <<<"$app_certs_output")"
+              app_cert="$(printf '%s\n' "$app_certs_output" | sh scripts/extract-apk-signer-certificate-sha256.sh 2>/dev/null || true)"
               if [[ -z "$app_cert" ]]; then
+                # A non-zero verification is recoverable only when apksigner
+                # explicitly identifies an unsigned APK. Do not mask malformed or
+                # invalidly-signed APKs by replacing their existing signature.
+                if ! printf '%s\n' "$app_certs_output" | sh scripts/is-unsigned-apk-verification-output.sh; then
+                  echo "Could not safely classify $app_apk as genuinely unsigned; refusing to re-sign it." >&2
+                  printf '%s\n' "$app_certs_output" >&2
+                  exit 1
+                fi
                 echo "Signing unsigned app APK with the shared benchmark certificate: $app_apk"
                 "$apksigner_bin" sign \
                   --ks "$benchmark_keystore" \
@@ -576,10 +586,19 @@ jobs:
               # on-device upgrades between profile and benchmark builds would fail or
               # force a reinstall that wipes the signed-in state.
               for signed_apk in "$app_apk" "$test_apk"; do
-                certs_output="$("$apksigner_bin" verify --print-certs "$signed_apk")"
-                actual_cert="$(awk '/^Signer #1 certificate SHA-256 digest:/ { print tolower($NF); exit }' <<<"$certs_output")"
+                if ! certs_output="$("$apksigner_bin" verify --verbose --print-certs "$signed_apk" 2>&1)"; then
+                  echo "$signed_apk failed apksigner verification." >&2
+                  printf '%s\n' "$certs_output" >&2
+                  exit 1
+                fi
+                actual_cert="$(printf '%s\n' "$certs_output" | sh scripts/extract-apk-signer-certificate-sha256.sh 2>/dev/null || true)"
+                [[ -n "$actual_cert" ]] || {
+                  echo "Could not extract an APK signer certificate SHA-256 from $signed_apk; apksigner output follows." >&2
+                  printf '%s\n' "$certs_output" >&2
+                  exit 1
+                }
                 [[ "$actual_cert" == "$EXPECTED_CERT_SHA256" ]] || {
-                  echo "$signed_apk is not signed with the shared benchmark key (found '${actual_cert:-none}')." >&2
+                  echo "$signed_apk is not signed with the shared benchmark key (found '$actual_cert')." >&2
                   exit 1
                 }
               done
