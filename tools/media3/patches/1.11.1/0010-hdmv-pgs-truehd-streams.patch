@@ -9,13 +9,11 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsEx
 diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java b/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java
 --- a/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java
 +++ b/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java
-@@ -171,3 +171,9 @@
-       case TsExtractor.TS_STREAM_TYPE_AC4:
-         return new PesReader(
-             new Ac4Reader(esInfo.language, esInfo.getRoleFlags(), MimeTypes.VIDEO_MP2T));
+@@ -174,1 +174,7 @@
 +      case TsExtractor.TS_STREAM_TYPE_HDMV_TRUEHD:
 +        return new PesReader(
 +            new HdmvTrueHdReader(esInfo.language, esInfo.getRoleFlags(), MimeTypes.VIDEO_MP2T));
 +      case TsExtractor.TS_STREAM_TYPE_HDMV_PGS:
 +        return new PesReader(
 +            new HdmvPgsReader(esInfo.language, esInfo.getRoleFlags(), MimeTypes.VIDEO_MP2T));
+       case TsExtractor.TS_STREAM_TYPE_HDMV_DTS:
