@@ -398,13 +398,13 @@ verify_patched_tree() {
         || fail "FFmpeg failed output-layout resolution must release temporary layout ownership."
 
     grep -Fq 'androidGradlePlugin = "9.1.1"' "$GRADLE_VERSIONS_SOURCE" \
-        || fail "Isolated Media3 source build must retain the pinned AGP 9.0.1 baseline."
+        || fail "Isolated Media3 source build must use the upgraded AGP 9.1.1 pin."
     grep -Fq 'kotlinGradlePlugin = "2.5.0"' "$GRADLE_VERSIONS_SOURCE" \
-        || fail "Isolated Media3 source build must retain the pinned Kotlin 2.2.0 baseline."
+        || fail "Isolated Media3 source build must use the upgraded Kotlin 2.5.0 pin."
     grep -Fq 'gradle-9.6.1-all.zip' "$GRADLE_WRAPPER_PROPERTIES" \
-        || fail "Isolated Media3 source build must retain the pinned Gradle 9.1.0 baseline."
+        || fail "Isolated Media3 source build must use the upgraded Gradle 9.6.1 wrapper."
     grep -Fq 'distributionSha256Sum=61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83' "$GRADLE_WRAPPER_PROPERTIES" \
-        || fail "Isolated Gradle 9.1.0 all-distribution checksum is missing or incorrect."
+        || fail "Isolated Gradle 9.6.1 all-distribution checksum is missing or incorrect."
 
     grep -Fq 'state == Player.STATE_IDLE || state == Player.STATE_ENDED' "$EXOPLAYER_INTERNAL_SOURCE" \
         || fail "ExoPlayer terminal states must clear continued loading."
@@ -478,7 +478,7 @@ for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTE
 done
 
 # Only mutate the clean source checkout after the entire ordered series passed.
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$BUILD_TOOLCHAIN_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$WRAPPER_CHECKSUM_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH"; do
     git -C "$SOURCE_ROOT" apply "$patch_file" \
         || fail "Patch application failed after successful preflight: $(basename -- "$patch_file")"
 done
