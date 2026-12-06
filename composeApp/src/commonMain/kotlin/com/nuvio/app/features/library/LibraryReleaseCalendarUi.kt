@@ -371,24 +371,27 @@ internal fun LibraryReleaseCalendarPanel(
             usePlatformDefaultWidth = false,
         ),
     ) {
-        BoxWithConstraints(
+        Surface(
             modifier = Modifier.fillMaxSize(),
+            shape = RoundedCornerShape(0.dp),
+            color = MaterialTheme.colorScheme.background,
+            contentColor = MaterialTheme.colorScheme.onSurface,
         ) {
-            val useHorizontalLayout = libraryCalendarUsesTwoPaneLayout(maxWidth, maxHeight)
-            val keepMonthGridPinned = libraryCalendarKeepsMonthGridPinned(maxHeight)
-            val contentPadding = if (maxWidth >= 600.dp) 24.dp else 16.dp
-
-            Surface(
-                modifier = Modifier.fillMaxSize(),
-                shape = RoundedCornerShape(0.dp),
-                color = MaterialTheme.colorScheme.background,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.safeDrawing),
             ) {
+                // Breakpoints use the safe content viewport, not the larger window size
+                // underneath status/navigation bars or display cutouts.
+                val useHorizontalLayout = libraryCalendarUsesTwoPaneLayout(maxWidth, maxHeight)
+                val keepMonthGridPinned = libraryCalendarKeepsMonthGridPinned(maxHeight)
+                val contentPadding = if (maxWidth >= 600.dp) 24.dp else 16.dp
+
                 val glassEnabled = false
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .windowInsetsPadding(WindowInsets.safeDrawing)
                         .padding(contentPadding),
                 ) {
                     LibraryCalendarTopBar(
