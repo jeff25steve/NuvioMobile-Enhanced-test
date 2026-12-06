@@ -303,7 +303,7 @@ internal object LibraryReleaseCalendarCache {
             awaitLibraryAddonsSettled()
             if (profileId != ProfileRepository.activeProfileId) return@launch
             val today = CurrentDateProvider.todayIsoDate()
-            val now = WatchProgressClock.nowEpochMs()
+            val now = WatchedClock.nowEpochMs()
             val signature = currentLibraryAddonSignature(AddonRepository.uiState.value)
             val previous = _premiereState.value.takeIf { it.profileId == profileId }
                 ?: LibraryReleaseCalendarPremiereState(profileId = profileId)
