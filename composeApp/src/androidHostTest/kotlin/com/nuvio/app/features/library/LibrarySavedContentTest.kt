@@ -345,6 +345,7 @@ class LibrarySavedContentTest {
         }
 
         compose.onNodeWithText("Dune").assertIsDisplayed()
+        compose.onNodeWithText("Clear filters").assertDoesNotExist()
         compose.onNodeWithContentDescription("Clear search").performClick()
         compose.runOnIdle { assertEquals("", query.value) }
         compose.onNodeWithText("Search saved library").assertIsDisplayed()
