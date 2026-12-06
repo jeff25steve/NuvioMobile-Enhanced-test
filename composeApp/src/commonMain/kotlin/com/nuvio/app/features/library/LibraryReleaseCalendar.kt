@@ -249,6 +249,14 @@ internal object LibraryReleaseCalendarCache {
         requestWarm(targets)?.join()
     }
 
+    suspend fun expireAll() {
+        val items = lastLibraryItems.takeIf { it.isNotEmpty() } ?: return
+        lastForcedRefreshAtEpochMs = 0L
+        lastRetryAtEpochMs = 0L
+        seriesRefetchedAtEpochMs.clear()
+        forceRefresh(items)
+    }
+
     suspend fun forceRefresh(items: List<LibraryItem>) {
         lastLibraryItems = items
         val targets = resolveTargetItems(items)
@@ -676,6 +684,10 @@ internal fun refreshLibraryReleaseScheduleIfStale() {
 
 internal suspend fun clearLibraryReleaseScheduleCache() {
     LibraryReleaseCalendarCache.clearAndRebuild()
+}
+
+internal suspend fun expireLibraryReleaseSchedule() {
+    LibraryReleaseCalendarCache.expireAll()
 }
 
 internal suspend fun forceRefreshLibraryReleaseSchedule(items: List<LibraryItem>) {
