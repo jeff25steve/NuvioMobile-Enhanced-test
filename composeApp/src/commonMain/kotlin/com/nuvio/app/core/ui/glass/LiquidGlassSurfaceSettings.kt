@@ -59,9 +59,12 @@ enum class LiquidGlassSurface {
     val defaultWithHighlight: Boolean
         get() = this != DETAIL_HEADER
 
-    /** Keep the one existing shadowed card recipe consistent between Studio and runtime. */
+    /**
+     * Legacy Cloud-card overrides remain decodable, but media rows now use standard content
+     * surfaces and never receive a default Liquid Glass shadow.
+     */
     val defaultWithShadow: Boolean
-        get() = this == LIBRARY_CLOUD_CARDS
+        get() = false
 
     /**
      * Use refraction only where it adds value without competing with text or dense content.
@@ -309,7 +312,6 @@ internal enum class LiquidGlassSurfaceGroup(val surfaces: List<LiquidGlassSurfac
             LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
             LiquidGlassSurface.LIBRARY_CLOUD_FILTERS,
             LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
-            LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
             LiquidGlassSurface.LIBRARY_CALENDAR,
         ),
     ),

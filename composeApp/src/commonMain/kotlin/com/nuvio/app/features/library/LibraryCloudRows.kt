@@ -16,12 +16,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
@@ -44,7 +42,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -52,15 +49,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.nuvio.app.core.ui.glass.LiquidGlassSurface
-import com.nuvio.app.core.ui.glass.LiquidGlassTextContrastScope
-import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
-import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
-import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
-import com.nuvio.app.core.ui.glass.liquidGlassForSurface
-import com.nuvio.app.core.ui.glass.liquidGlassShape
 import com.nuvio.app.core.i18n.localizedByteUnit
-import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.cloud.CloudLibraryFile
 import com.nuvio.app.features.cloud.CloudLibraryItem
 import com.nuvio.app.features.cloud.CloudLibraryItemType
@@ -75,28 +64,10 @@ internal fun CloudLibraryRow(
     item: CloudLibraryItem,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    glassEnabled: Boolean = false,
-    previewGlass: Boolean = false,
-    selectedPreviewSurface: LiquidGlassSurface? = null,
-    onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
 ) {
     val playableCount = item.playableFiles.size
     val colorScheme = MaterialTheme.colorScheme
-    val tokens = MaterialTheme.nuvio
-    val glassShape = liquidGlassShape(
-        surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-        defaultShape = RoundedCornerShape(20.dp),
-        preview = previewGlass,
-    )
-    val renderGlass = glassEnabled && isLiquidGlassSurfaceEffectivelyEnabled(
-        surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-        preview = previewGlass,
-        platformSupported = if (previewGlass) isLiquidGlassAvailable() else isLiquidGlassSupported(),
-    )
-    val openItem = {
-        onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
-        onClick()
-    }
+    val cardShape = RoundedCornerShape(18.dp)
     val cloudActionDescription = if (playableCount > 1) {
         stringResource(Res.string.cloud_library_choose_file_for, item.name)
     } else {
@@ -107,42 +78,18 @@ internal fun CloudLibraryRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)
-            .then(
-                if (renderGlass) {
-                    Modifier.liquidGlassForSurface(
-                        surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-                        shape = glassShape,
-                        tint = colorScheme.surface.copy(alpha = 0.18f),
-                        fallback = tokens.colors.surfaceCard,
-                        blurRadius = 12.dp,
-                        refractionHeight = 6.dp,
-                        refractionAmount = 9.dp,
-                        withShadow = true,
-                        preview = previewGlass,
-                    )
-                } else {
-                    Modifier
-                },
-            )
-            .then(
-                if (selectedPreviewSurface == LiquidGlassSurface.LIBRARY_CLOUD_CARDS) {
-                    Modifier.border(2.dp, colorScheme.primary, glassShape)
-                } else {
-                    Modifier
-                },
-            )
             .semantics(mergeDescendants = true) {
                 if (playableCount > 0) contentDescription = cloudActionDescription
             }
             .clickable(
                 enabled = playableCount > 0,
                 role = Role.Button,
-                onClick = openItem,
+                onClick = onClick,
             ),
-        shape = glassShape,
-        color = if (renderGlass) Color.Transparent else colorScheme.surfaceContainerLow,
-        contentColor = if (renderGlass) tokens.colors.textPrimary else colorScheme.onSurface,
-        border = if (renderGlass) null else BorderStroke(
+        shape = cardShape,
+        color = colorScheme.surfaceContainerLow,
+        contentColor = colorScheme.onSurface,
+        border = BorderStroke(
             1.dp,
             colorScheme.outlineVariant.copy(alpha = 0.38f),
         ),
@@ -150,8 +97,8 @@ internal fun CloudLibraryRow(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -165,7 +112,7 @@ internal fun CloudLibraryRow(
                     Text(
                         text = item.name,
                         style = MaterialTheme.typography.titleMedium,
-                        color = if (renderGlass) tokens.colors.textPrimary else colorScheme.onSurface,
+                        color = colorScheme.onSurface,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
@@ -173,14 +120,14 @@ internal fun CloudLibraryRow(
                     Text(
                         text = cloudLibrarySubtitle(item),
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (renderGlass) tokens.colors.textSecondary else colorScheme.onSurfaceVariant,
+                        color = colorScheme.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
                 if (playableCount > 0) {
                     Surface(
-                        modifier = Modifier.size(48.dp),
+                        modifier = Modifier.size(44.dp),
                         shape = CircleShape,
                         color = colorScheme.primaryContainer,
                         contentColor = colorScheme.onPrimaryContainer,
@@ -193,7 +140,7 @@ internal fun CloudLibraryRow(
                                     Icons.Rounded.PlayArrow
                                 },
                                 contentDescription = null,
-                                modifier = Modifier.size(24.dp),
+                                modifier = Modifier.size(22.dp),
                             )
                         }
                     }
@@ -214,7 +161,7 @@ internal fun CloudLibraryRow(
             Text(
                 text = cloudLibraryStatusLine(item),
                 style = MaterialTheme.typography.labelMedium,
-                color = if (renderGlass) tokens.colors.textMuted else colorScheme.onSurfaceVariant,
+                color = colorScheme.onSurfaceVariant,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -259,27 +206,18 @@ internal fun LazyListScope.cloudLibraryFilePickerContent(
     onBack: () -> Unit,
     onFileSelected: (CloudLibraryFile) -> Unit,
     modifier: Modifier = Modifier,
-    glassEnabled: Boolean = false,
-    previewGlass: Boolean = false,
-    selectedPreviewSurface: LiquidGlassSurface? = null,
-    onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
 ) {
-    item(key = "$keyPrefix-header", contentType = "cloud_file_picker_header") {
-        LiquidGlassTextContrastScope(enabled = glassEnabled) {
-            CloudLibraryFilePickerHeader(
-                item = cloudItem,
-                onBack = onBack,
-                modifier = modifier,
-                glassEnabled = glassEnabled,
-                previewGlass = previewGlass,
-                selectedPreviewSurface = selectedPreviewSurface,
-            )
-        }
+    item(key = "${keyPrefix}-header", contentType = "cloud_file_picker_header") {
+        CloudLibraryFilePickerHeader(
+            item = cloudItem,
+            onBack = onBack,
+            modifier = modifier,
+        )
     }
 
     val files = cloudItem.playableFiles
     if (files.isEmpty()) {
-        item(key = "$keyPrefix-empty", contentType = "cloud_file_picker_empty") {
+        item(key = "${keyPrefix}-empty", contentType = "cloud_file_picker_empty") {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -301,19 +239,14 @@ internal fun LazyListScope.cloudLibraryFilePickerContent(
     } else {
         items(
             items = files,
-            key = { file -> "$keyPrefix-file-${file.stableKey}" },
+            key = { file -> "${keyPrefix}-file-${file.stableKey}" },
             contentType = { "cloud_library_file_row" },
         ) { file ->
-            LiquidGlassTextContrastScope(enabled = glassEnabled) {
-                CloudLibraryFileRow(
-                    file = file,
-                    onClick = { onFileSelected(file) },
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-                    glassEnabled = glassEnabled,
-                    previewGlass = previewGlass,
-                    onPreviewSurfaceSelected = onPreviewSurfaceSelected,
-                )
-            }
+            CloudLibraryFileRow(
+                file = file,
+                onClick = { onFileSelected(file) },
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            )
         }
     }
 }
@@ -323,53 +256,24 @@ private fun CloudLibraryFilePickerHeader(
     item: CloudLibraryItem,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    glassEnabled: Boolean = false,
-    previewGlass: Boolean = false,
-    selectedPreviewSurface: LiquidGlassSurface? = null,
 ) {
-    val tokens = MaterialTheme.nuvio
     val colorScheme = MaterialTheme.colorScheme
-    val glassShape = liquidGlassShape(
-        surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-        defaultShape = MaterialTheme.shapes.medium,
-        preview = previewGlass,
-    )
-    val renderGlass = glassEnabled && isLiquidGlassSurfaceEffectivelyEnabled(
-        surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-        preview = previewGlass,
-        platformSupported = if (previewGlass) isLiquidGlassAvailable() else isLiquidGlassSupported(),
-    )
+    val cardShape = RoundedCornerShape(16.dp)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 6.dp)
-            .then(
-                if (renderGlass) {
-                    Modifier.liquidGlassForSurface(
-                        surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-                        shape = glassShape,
-                        tint = colorScheme.surface.copy(alpha = 0.18f),
-                        fallback = tokens.colors.surfaceCard,
-                        blurRadius = 12.dp,
-                        refractionHeight = 6.dp,
-                        refractionAmount = 9.dp,
-                        withShadow = true,
-                        preview = previewGlass,
-                    )
-                } else Modifier,
-            )
-            .then(
-                if (selectedPreviewSurface == LiquidGlassSurface.LIBRARY_CLOUD_CARDS) {
-                    Modifier.border(2.dp, colorScheme.primary, glassShape)
-                } else Modifier,
-            ),
-        shape = glassShape,
-        color = if (renderGlass) Color.Transparent else colorScheme.surfaceContainerLow,
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        shape = cardShape,
+        color = colorScheme.surfaceContainerLow,
+        border = BorderStroke(
+            1.dp,
+            colorScheme.outlineVariant.copy(alpha = 0.38f),
+        ),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -379,7 +283,10 @@ private fun CloudLibraryFilePickerHeader(
                     contentDescription = stringResource(Res.string.action_back),
                 )
             }
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
                 Text(
                     text = item.name,
                     style = MaterialTheme.typography.titleSmall,
@@ -390,7 +297,7 @@ private fun CloudLibraryFilePickerHeader(
                 )
                 Text(
                     text = stringResource(Res.string.cloud_library_file_picker_title),
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.bodySmall,
                     color = colorScheme.onSurfaceVariant,
                 )
                 Row(
@@ -410,57 +317,24 @@ private fun CloudLibraryFileRow(
     file: CloudLibraryFile,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
-    glassEnabled: Boolean = false,
-    previewGlass: Boolean = false,
-    onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
 ) {
-    val tokens = MaterialTheme.nuvio
     val colorScheme = MaterialTheme.colorScheme
-    val glassShape = liquidGlassShape(
-        surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-        defaultShape = RoundedCornerShape(16.dp),
-        preview = previewGlass,
-    )
-    val renderGlass = glassEnabled && isLiquidGlassSurfaceEffectivelyEnabled(
-        surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-        preview = previewGlass,
-        platformSupported = if (previewGlass) isLiquidGlassAvailable() else isLiquidGlassSupported(),
-    )
+    val rowShape = RoundedCornerShape(16.dp)
     val fileActionDescription = stringResource(Res.string.cloud_library_play_file_named, file.name)
     Surface(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 80.dp)
-            .then(
-                if (renderGlass) {
-                    Modifier.liquidGlassForSurface(
-                        surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-                        shape = glassShape,
-                        tint = colorScheme.surface.copy(alpha = 0.16f),
-                        fallback = tokens.colors.surfaceCard,
-                        blurRadius = 12.dp,
-                        refractionHeight = 6.dp,
-                        refractionAmount = 9.dp,
-                        withShadow = true,
-                        preview = previewGlass,
-                    )
-                } else {
-                    Modifier
-                },
-            )
+            .heightIn(min = 76.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = fileActionDescription
             }
             .clickable(
                 role = Role.Button,
-                onClick = {
-                    onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
-                    onClick()
-                },
+                onClick = onClick,
             ),
-        shape = glassShape,
-        color = if (renderGlass) Color.Transparent else colorScheme.surfaceContainerLow,
-        border = if (renderGlass) null else BorderStroke(
+        shape = rowShape,
+        color = colorScheme.surfaceContainerLow,
+        border = BorderStroke(
             1.dp,
             colorScheme.outlineVariant.copy(alpha = 0.32f),
         ),
@@ -468,13 +342,13 @@ private fun CloudLibraryFileRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Surface(
-                modifier = Modifier.size(48.dp),
-                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.size(44.dp),
+                shape = RoundedCornerShape(12.dp),
                 color = colorScheme.secondaryContainer,
                 contentColor = colorScheme.onSecondaryContainer,
             ) {
@@ -494,7 +368,7 @@ private fun CloudLibraryFileRow(
                 Text(
                     text = file.name,
                     style = MaterialTheme.typography.titleSmall,
-                    color = if (renderGlass) tokens.colors.textPrimary else colorScheme.onSurface,
+                    color = colorScheme.onSurface,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -505,7 +379,7 @@ private fun CloudLibraryFileRow(
                     Text(
                         text = fileDetail,
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (renderGlass) tokens.colors.textSecondary else colorScheme.onSurfaceVariant,
+                        color = colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -513,7 +387,7 @@ private fun CloudLibraryFileRow(
             }
 
             Surface(
-                modifier = Modifier.size(48.dp),
+                modifier = Modifier.size(40.dp),
                 shape = CircleShape,
                 color = colorScheme.primaryContainer,
                 contentColor = colorScheme.onPrimaryContainer,

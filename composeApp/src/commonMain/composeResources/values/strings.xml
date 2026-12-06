@@ -2394,6 +2394,8 @@
     <string name="library_calendar_open">Open calendar</string>
     <string name="library_calendar_previous_month">Previous month</string>
     <string name="library_calendar_refresh">Refresh calendar</string>
+    <string name="library_calendar_show_agenda">Show release agenda</string>
+    <string name="library_calendar_show_month">Show month calendar</string>
     <string name="library_calendar_release_count">%1$d releases</string>
     <string name="library_calendar_release_count_single">1 release</string>
     <string name="library_calendar_retry">Retry</string>

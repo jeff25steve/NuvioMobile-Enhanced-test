@@ -17,7 +17,7 @@ class LibraryDestinationLayoutTest {
     @Test
     fun savedControlsFallbackInsetAccountsForTheOptionalSearchField() {
         assertEquals(
-            112.dp,
+            72.dp,
             librarySavedControlsInset(
                 advancedFiltersExpanded = false,
                 layoutMode = LibraryLayoutMode.VERTICAL,
@@ -25,7 +25,7 @@ class LibraryDestinationLayoutTest {
             ),
         )
         assertEquals(
-            160.dp,
+            120.dp,
             librarySavedControlsInset(
                 advancedFiltersExpanded = true,
                 layoutMode = LibraryLayoutMode.VERTICAL,

@@ -132,12 +132,32 @@ class LibrarySavedContentTest {
 
     @Test
     fun savedFilterInsetAndScrollCompensationFollowDisclosureState() {
-        assertEquals(172.dp, librarySavedControlsInset(false, LibraryLayoutMode.VERTICAL))
-        assertEquals(220.dp, librarySavedControlsInset(true, LibraryLayoutMode.VERTICAL))
-        assertEquals(172.dp, librarySavedControlsInset(true, LibraryLayoutMode.HORIZONTAL))
+        assertEquals(132.dp, librarySavedControlsInset(false, LibraryLayoutMode.VERTICAL))
+        assertEquals(180.dp, librarySavedControlsInset(true, LibraryLayoutMode.VERTICAL))
+        assertEquals(132.dp, librarySavedControlsInset(true, LibraryLayoutMode.HORIZONTAL))
         assertEquals(52, librarySavedControlsScrollOffset(12, 40))
         assertEquals(12, librarySavedControlsScrollOffset(52, -40))
         assertEquals(0, librarySavedControlsScrollOffset(8, -40))
+    }
+
+    @Test
+    fun displayPreferencesAreAvailableTogetherInTheirOwnSheet() {
+        compose.setContent {
+            NuvioTheme {
+                LibraryDisplayOptionsSheet(
+                    layoutMode = LibraryLayoutMode.VERTICAL,
+                    onLayoutModeSelected = {},
+                    listDensity = LibraryListDensity.COMFORTABLE,
+                    onListDensitySelected = {},
+                    gridDensity = LibraryGridDensity.READABLE,
+                    onGridDensitySelected = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Layout").assertIsDisplayed()
+        compose.onNodeWithTag("library_saved_density_controls").assertIsDisplayed()
     }
 
     @Test

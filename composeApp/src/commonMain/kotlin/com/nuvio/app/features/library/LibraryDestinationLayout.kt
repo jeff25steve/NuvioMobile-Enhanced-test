@@ -58,11 +58,12 @@ internal fun librarySavedControlsInset(
     searchFieldVisible: Boolean = true,
 ): Dp {
     val controlsInset = if (advancedFiltersExpanded && libraryLayoutUsesFacetedControls(layoutMode)) {
-        220.dp
+        180.dp
     } else {
-        172.dp
+        132.dp
     }
-    // The row consumes 56 dp plus the 4 dp vertical gap in Saved controls.
+    // Density is now in Display options, not in the pinned filter stack. Removing its
+    // ~36 dp chip row and the adjacent 4 dp Column gap reduces the fallback by 40 dp.
     return if (searchFieldVisible) controlsInset else (controlsInset - 60.dp).coerceAtLeast(0.dp)
 }
 

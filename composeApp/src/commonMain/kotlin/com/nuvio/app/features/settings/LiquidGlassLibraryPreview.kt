@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.Movie
+import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlayCircle
 import androidx.compose.material.icons.rounded.Schedule
@@ -55,6 +56,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -183,6 +186,7 @@ import com.nuvio.app.features.library.cloudLibraryFilePickerContent
 import com.nuvio.app.features.library.CloudLibraryRow
 import com.nuvio.app.features.library.CloudLibraryToolbar
 import com.nuvio.app.features.library.LibraryCalendarGlassPreview
+import com.nuvio.app.features.library.LibraryDisplayOptionsSheet
 import com.nuvio.app.features.library.LibraryLayoutMode
 import com.nuvio.app.features.library.LibraryGridDensity
 import com.nuvio.app.features.library.LibraryListDensity
@@ -477,6 +481,9 @@ internal fun LiquidGlassLibraryPreview(
     }
     var selectedCloudItemKey by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCloudFileName by rememberSaveable { mutableStateOf<String?>(null) }
+    var showLibraryActionsMenu by rememberSaveable { mutableStateOf(false) }
+    var showDisplayOptionsSheet by rememberSaveable { mutableStateOf(false) }
+    var showDownloadedActionsMenu by rememberSaveable { mutableStateOf(false) }
     var showCalendarPreview by rememberSaveable(selectedSurface) {
         mutableStateOf(selectedSurface == LiquidGlassSurface.LIBRARY_CALENDAR)
     }
@@ -643,8 +650,6 @@ internal fun LiquidGlassLibraryPreview(
         mode = viewMode,
         calendarVisible = showCalendarPreview,
         cloudToolbarVisible = selectedCloudPreviewItem == null,
-        // The file picker reuses the Cloud Cards surface even when the results grid is replaced.
-        cloudCardsVisible = visibleCloudPreviewItems.isNotEmpty(),
     )
     LaunchedEffect(viewMode, selectedSurface, previewSelectableSurfaces) {
         val visibleSelection = libraryStudioResolvedPreviewSurface(
@@ -728,11 +733,6 @@ internal fun LiquidGlassLibraryPreview(
         )
     }
     val rendererAvailable = isLiquidGlassAvailable()
-    val cloudCardsGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
-        surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-        preview = true,
-        platformSupported = rendererAvailable,
-    )
     val baseBackground = MaterialTheme.colorScheme.background
     var measuredHeaderHeightPx by remember(viewMode) { mutableStateOf(0) }
     val density = LocalDensity.current
@@ -908,20 +908,14 @@ internal fun LiquidGlassLibraryPreview(
                             items = visibleCloudPreviewItems,
                             key = { item -> item.stableKey },
                         ) { item ->
-                            LiquidGlassTextContrastScope(enabled = cloudCardsGlassEnabled) {
-                                CloudLibraryRow(
-                                    item = item,
-                                    onClick = {
-                                        selectedCloudItemKey = item.stableKey
-                                        selectedCloudFileName = null
-                                    },
-                                    modifier = Modifier.padding(horizontal = 4.dp),
-                                    glassEnabled = cloudCardsGlassEnabled,
-                                    previewGlass = true,
-                                    selectedPreviewSurface = selectedSurface,
-                                    onPreviewSurfaceSelected = selectPreviewSurface,
-                                )
-                            }
+                            CloudLibraryRow(
+                                item = item,
+                                onClick = {
+                                    selectedCloudItemKey = item.stableKey
+                                    selectedCloudFileName = null
+                                },
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
                         }
                     } else {
                         cloudLibraryFilePickerContent(
@@ -933,13 +927,8 @@ internal fun LiquidGlassLibraryPreview(
                             },
                             onFileSelected = { file ->
                                 selectedCloudFileName = file.name
-                                selectPreviewSurface(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
                             },
                             modifier = Modifier.padding(horizontal = 4.dp),
-                            glassEnabled = cloudCardsGlassEnabled,
-                            previewGlass = true,
-                            selectedPreviewSurface = selectedSurface,
-                            onPreviewSurfaceSelected = selectPreviewSurface,
                         )
                         selectedCloudFileName?.let { fileName ->
                             item(key = "studio-cloud-file-selected") {
@@ -1099,16 +1088,174 @@ internal fun LiquidGlassLibraryPreview(
                     .padding(horizontal = 8.dp, vertical = 6.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Text(
-                    text = stringResource(Res.string.library_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.nuvio.colors.textPrimary,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .padding(horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = stringResource(Res.string.library_title),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = MaterialTheme.nuvio.colors.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    when (viewMode) {
+                        LibraryViewMode.Saved -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                LibrarySavedSearchToggle(
+                                    isExpanded = savedSearchExpanded,
+                                    query = savedSearchQuery,
+                                    onExpandedChange = { savedSearchExpanded = it },
+                                )
+                                Box {
+                                    IconButton(
+                                        onClick = { showLibraryActionsMenu = true },
+                                        modifier = Modifier.size(40.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = stringResource(Res.string.compose_player_more_actions),
+                                            tint = MaterialTheme.nuvio.colors.textMuted,
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = showLibraryActionsMenu,
+                                        onDismissRequest = { showLibraryActionsMenu = false },
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(Res.string.library_calendar_open)) },
+                                            leadingIcon = {
+                                                Icon(
+                                                    Icons.Rounded.CalendarMonth,
+                                                    contentDescription = null,
+                                                )
+                                            },
+                                            onClick = {
+                                                showLibraryActionsMenu = false
+                                                showCalendarPreview = true
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = { Text(stringResource(Res.string.library_layout_display)) },
+                                            leadingIcon = {
+                                                Icon(Icons.Rounded.GridView, contentDescription = null)
+                                            },
+                                            onClick = {
+                                                showLibraryActionsMenu = false
+                                                showDisplayOptionsSheet = true
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        LibraryViewMode.Downloaded -> {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                val downloadLocationLabel = stringResource(
+                                    Res.string.settings_liquid_glass_preview_download_location,
+                                )
+                                val downloadLocationStateDescription = stringResource(
+                                    if (previewFolderLocationExpanded) {
+                                        Res.string.settings_liquid_glass_preview_download_location_visible
+                                    } else {
+                                        Res.string.settings_liquid_glass_preview_download_location_hidden
+                                    },
+                                )
+                                IconButton(
+                                    onClick = { previewFolderLocationExpanded = !previewFolderLocationExpanded },
+                                    modifier = Modifier
+                                        .size(40.dp)
+                                        .semantics {
+                                            stateDescription = downloadLocationStateDescription
+                                            if (previewFolderLocationExpanded) {
+                                                collapse(label = downloadLocationLabel) {
+                                                    previewFolderLocationExpanded = false
+                                                    true
+                                                }
+                                            } else {
+                                                expand(label = downloadLocationLabel) {
+                                                    previewFolderLocationExpanded = true
+                                                    true
+                                                }
+                                            }
+                                        },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = downloadLocationLabel,
+                                        tint = MaterialTheme.nuvio.colors.textMuted,
+                                    )
+                                }
+                                Box {
+                                    IconButton(
+                                        onClick = { showDownloadedActionsMenu = true },
+                                        modifier = Modifier.size(40.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MoreVert,
+                                            contentDescription = stringResource(Res.string.compose_player_more_actions),
+                                            tint = MaterialTheme.nuvio.colors.textMuted,
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = showDownloadedActionsMenu,
+                                        onDismissRequest = { showDownloadedActionsMenu = false },
+                                    ) {
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    stringResource(Res.string.library_layout_display),
+                                                )
+                                            },
+                                            leadingIcon = {
+                                                Icon(Icons.Rounded.GridView, contentDescription = null)
+                                            },
+                                            onClick = {
+                                                showDownloadedActionsMenu = false
+                                                showDisplayOptionsSheet = true
+                                            },
+                                        )
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(stringResource(Res.string.downloads_show_active_queued))
+                                            },
+                                            leadingIcon = {
+                                                Icon(Icons.Rounded.Schedule, contentDescription = null)
+                                            },
+                                            onClick = {
+                                                showDownloadedActionsMenu = false
+                                                previewActiveQueueVisible = !previewActiveQueueVisible
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        LibraryViewMode.Servers -> {
+                            TextButton(
+                                onClick = { previewServerFailureVisible = !previewServerFailureVisible },
+                            ) {
+                                Text(
+                                    stringResource(
+                                        if (previewServerFailureVisible) {
+                                            Res.string.settings_liquid_glass_preview_server_restore
+                                        } else {
+                                            Res.string.settings_liquid_glass_preview_server_failure
+                                        },
+                                    ),
+                                )
+                            }
+                        }
+                        LibraryViewMode.Cloud -> Unit
+                    }
+                }
 
                 val sourceSwitchShape = liquidGlassShape(
                     surface = LiquidGlassSurface.LIBRARY,
-                    defaultShape = RoundedCornerShape(20.dp),
+                    defaultShape = RoundedCornerShape(50.dp),
                     preview = true,
                 )
                 val sourceSwitchGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
@@ -1161,116 +1308,7 @@ internal fun LiquidGlassLibraryPreview(
                     )
                 }
 
-                if (viewMode == LibraryViewMode.Downloaded) {
-                    val activeQueueStateDescription = stringResource(
-                        if (previewActiveQueueVisible) {
-                            Res.string.settings_liquid_glass_preview_active_queued_visible
-                        } else {
-                            Res.string.settings_liquid_glass_preview_active_queued_hidden
-                        },
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        val downloadLocationLabel = stringResource(Res.string.settings_liquid_glass_preview_download_location)
-                        val downloadLocationStateDescription = stringResource(
-                            if (previewFolderLocationExpanded) {
-                                Res.string.settings_liquid_glass_preview_download_location_visible
-                            } else {
-                                Res.string.settings_liquid_glass_preview_download_location_hidden
-                            },
-                        )
-                        IconButton(
-                            onClick = { previewFolderLocationExpanded = !previewFolderLocationExpanded },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .semantics {
-                                    stateDescription = downloadLocationStateDescription
-                                    if (previewFolderLocationExpanded) {
-                                        collapse(label = downloadLocationLabel) {
-                                            previewFolderLocationExpanded = false
-                                            true
-                                        }
-                                    } else {
-                                        expand(label = downloadLocationLabel) {
-                                            previewFolderLocationExpanded = true
-                                            true
-                                        }
-                                    }
-                                },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Download,
-                                contentDescription = stringResource(Res.string.settings_liquid_glass_preview_download_location),
-                            )
-                        }
-                        IconToggleButton(
-                            checked = previewActiveQueueVisible,
-                            onCheckedChange = { previewActiveQueueVisible = it },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .semantics { stateDescription = activeQueueStateDescription },
-                            colors = IconButtonDefaults.iconToggleButtonColors(
-                                containerColor = Color.Transparent,
-                                checkedContainerColor = Color.Transparent,
-                                checkedContentColor = MaterialTheme.nuvio.colors.textMuted,
-                            ),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Schedule,
-                                contentDescription = stringResource(Res.string.downloads_show_active_queued),
-                                tint = MaterialTheme.nuvio.colors.textMuted,
-                            )
-                        }
-                    }
-                }
-                if (viewMode == LibraryViewMode.Servers) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                        horizontalArrangement = Arrangement.End,
-                    ) {
-                        TextButton(onClick = { previewServerFailureVisible = !previewServerFailureVisible }) {
-                            Text(
-                                stringResource(
-                                    if (previewServerFailureVisible) {
-                                        Res.string.settings_liquid_glass_preview_server_restore
-                                    } else {
-                                        Res.string.settings_liquid_glass_preview_server_failure
-                                    },
-                                ),
-                            )
-                        }
-                    }
-                }
                 if (viewMode == LibraryViewMode.Saved) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 8.dp)
-                            .height(40.dp),
-                        horizontalArrangement = Arrangement.End,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        LibrarySavedSearchToggle(
-                            isExpanded = savedSearchExpanded,
-                            query = savedSearchQuery,
-                            onExpandedChange = { savedSearchExpanded = it },
-                        )
-                        IconButton(
-                            onClick = { showCalendarPreview = true },
-                            modifier = Modifier
-                                .size(40.dp)
-                                .semantics { selected = showCalendarPreview },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.CalendarMonth,
-                                contentDescription = stringResource(Res.string.settings_liquid_glass_surface_library_calendar),
-                                tint = MaterialTheme.nuvio.colors.textMuted,
-                            )
-                        }
-                    }
                     val savedTypeGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
                         surface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
                         preview = true,
@@ -1284,27 +1322,6 @@ internal fun LiquidGlassLibraryPreview(
                     LiquidGlassTextContrastScope(
                         enabled = savedTypeGlassEnabled || savedSortGlassEnabled,
                     ) {
-                    NuvioDropdownChip(
-                        title = stringResource(Res.string.library_layout_display),
-                        label = stringResource(
-                            if (savedLayoutMode == LibraryLayoutMode.LIST) {
-                                Res.string.library_layout_show_list
-                            } else {
-                                Res.string.library_layout_show_vertical
-                            },
-                        ),
-                        selectedKey = savedLayoutMode.name,
-                        options = listOf(
-                            NuvioDropdownOption(LibraryLayoutMode.VERTICAL.name, stringResource(Res.string.library_layout_show_vertical)),
-                            NuvioDropdownOption(LibraryLayoutMode.LIST.name, stringResource(Res.string.library_layout_show_list)),
-                        ),
-                        onSelected = { option ->
-                            savedLayoutModeName = LibraryLayoutMode.entries
-                                .firstOrNull { it.name == option.key }
-                                ?.name ?: LibraryLayoutMode.VERTICAL.name
-                        },
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
                     LibrarySavedControls(
                         layoutMode = savedLayoutMode,
                         sourceMode = LibrarySourceMode.TRAKT,
@@ -1320,10 +1337,6 @@ internal fun LiquidGlassLibraryPreview(
                         onYearSelected = { savedYear = it },
                         onWatchedFilterSelected = { savedWatchedFilterName = it.name },
                         onSortSelected = { savedSort = it.name },
-                        gridDensity = savedGridDensity,
-                        onGridDensitySelected = { savedGridDensityName = it.name },
-                        listDensity = savedListDensity,
-                        onListDensitySelected = { savedListDensityName = it.name },
                         showClearFilters = libraryHasActiveSavedFilters(
                             selectedSectionKey = savedSectionKey,
                             selectedType = savedType,
@@ -1352,6 +1365,17 @@ internal fun LiquidGlassLibraryPreview(
                     )
                     }
                 }
+            }
+            if (showDisplayOptionsSheet) {
+                LibraryDisplayOptionsSheet(
+                    layoutMode = savedLayoutMode,
+                    onLayoutModeSelected = { savedLayoutModeName = it.name },
+                    listDensity = savedListDensity,
+                    onListDensitySelected = { savedListDensityName = it.name },
+                    gridDensity = savedGridDensity,
+                    onGridDensitySelected = { savedGridDensityName = it.name },
+                    onDismiss = { showDisplayOptionsSheet = false },
+                )
             }
             if (showCalendarPreview) {
                 Box(

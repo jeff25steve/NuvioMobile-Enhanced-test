@@ -92,7 +92,6 @@ internal fun LazyListScope.cloudLibraryContent(
     artworkBackgroundActive: Boolean,
     cloudFiltersGlassEnabled: Boolean,
     cloudSearchGlassEnabled: Boolean,
-    cloudCardsGlassEnabled: Boolean,
     selectedProviderId: String?,
     selectedType: CloudLibraryItemType?,
     selectedCloudItemKey: String?,
@@ -173,7 +172,6 @@ internal fun LazyListScope.cloudLibraryContent(
                     keyPrefix = "cloud-library-picker-${selectedItem.stableKey}",
                     onBack = onBackToItems,
                     onFileSelected = { file -> onFileSelected(selectedItem, file) },
-                    glassEnabled = cloudCardsGlassEnabled,
                 )
             } else {
                 stickyHeader(key = "cloud-library-search") {
@@ -326,13 +324,10 @@ internal fun LazyListScope.cloudLibraryContent(
                         items = filteredItems,
                         key = { item -> item.stableKey },
                     ) { item ->
-                        LiquidGlassTextContrastScope(enabled = cloudCardsGlassEnabled) {
-                            CloudLibraryRow(
-                                item = item,
-                                onClick = { onItemSelected(item) },
-                                glassEnabled = cloudCardsGlassEnabled,
-                            )
-                        }
+                        CloudLibraryRow(
+                            item = item,
+                            onClick = { onItemSelected(item) },
+                        )
                     }
                 }
             }

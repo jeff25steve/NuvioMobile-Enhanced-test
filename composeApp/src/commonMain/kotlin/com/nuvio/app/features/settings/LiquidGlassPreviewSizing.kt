@@ -68,7 +68,6 @@ internal fun libraryStudioSelectableSurfaces(
     mode: LibraryViewMode,
     calendarVisible: Boolean,
     cloudToolbarVisible: Boolean = true,
-    cloudCardsVisible: Boolean = true,
 ): Set<LiquidGlassSurface> = when (mode) {
     LibraryViewMode.Saved -> buildSet {
         add(LiquidGlassSurface.LIBRARY)
@@ -83,7 +82,6 @@ internal fun libraryStudioSelectableSurfaces(
             add(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS)
             add(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH)
         }
-        if (cloudCardsVisible) add(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
     }
     LibraryViewMode.Servers -> setOf(LiquidGlassSurface.LIBRARY)
 }
@@ -102,4 +100,6 @@ internal fun libraryStudioResolvedPreviewSurface(
     selectedSurface: LiquidGlassSurface,
     selectableSurfaces: Set<LiquidGlassSurface>,
 ): LiquidGlassSurface =
-    selectedSurface.takeIf { it in selectableSurfaces } ?: libraryStudioPrimarySurface(mode)
+    selectedSurface.takeIf { it in selectableSurfaces }
+        ?: libraryStudioPrimarySurface(mode).takeIf { it in selectableSurfaces }
+        ?: LiquidGlassSurface.LIBRARY

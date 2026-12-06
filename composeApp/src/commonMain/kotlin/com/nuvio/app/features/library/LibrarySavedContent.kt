@@ -11,8 +11,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -22,7 +20,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,10 +28,7 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -53,8 +47,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
@@ -86,6 +78,10 @@ import nuvio.composeapp.generated.resources.library_density_comfortable
 import nuvio.composeapp.generated.resources.library_density_compact
 import nuvio.composeapp.generated.resources.library_density_readable
 import nuvio.composeapp.generated.resources.library_density_dense
+import nuvio.composeapp.generated.resources.library_layout_display
+import nuvio.composeapp.generated.resources.library_layout_show_horizontal
+import nuvio.composeapp.generated.resources.library_layout_show_vertical
+import nuvio.composeapp.generated.resources.library_layout_show_list
 import nuvio.composeapp.generated.resources.library_filter_all_types
 import nuvio.composeapp.generated.resources.library_filter_genre
 import nuvio.composeapp.generated.resources.library_filter_list
@@ -155,10 +151,6 @@ internal fun LibrarySavedControls(
     onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
     showClearFilters: Boolean = false,
     onClearFilters: () -> Unit = {},
-    listDensity: LibraryListDensity = LibraryListDensity.COMFORTABLE,
-    onListDensitySelected: (LibraryListDensity) -> Unit = {},
-    gridDensity: LibraryGridDensity = LibraryGridDensity.READABLE,
-    onGridDensitySelected: (LibraryGridDensity) -> Unit = {},
 ) {
     val sortOptions = availableLibrarySortOptions(sourceMode)
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -355,14 +347,6 @@ internal fun LibrarySavedControls(
                     leadingChips(false)
                 }
             }
-
-            LibraryDensityControls(
-                layoutMode = layoutMode,
-                listDensity = listDensity,
-                onListDensitySelected = onListDensitySelected,
-                gridDensity = gridDensity,
-                onGridDensitySelected = onGridDensitySelected,
-            )
 
             if (libraryLayoutUsesFacetedControls(layoutMode) || showClearFilters) {
                 Row(
@@ -843,3 +827,75 @@ internal fun LibraryDensityControls(
     }
 }
 
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun LibraryDisplayOptionsSheet(
+    layoutMode: LibraryLayoutMode,
+    onLayoutModeSelected: (LibraryLayoutMode) -> Unit,
+    listDensity: LibraryListDensity,
+    onListDensitySelected: (LibraryListDensity) -> Unit,
+    gridDensity: LibraryGridDensity,
+    onGridDensitySelected: (LibraryGridDensity) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val layoutTitle = stringResource(Res.string.library_layout_display)
+    val layoutLabel = stringResource(
+        when (layoutMode) {
+            LibraryLayoutMode.HORIZONTAL -> Res.string.library_layout_show_horizontal
+            LibraryLayoutMode.VERTICAL -> Res.string.library_layout_show_vertical
+            LibraryLayoutMode.LIST -> Res.string.library_layout_show_list
+        },
+    )
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = layoutTitle,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            NuvioDropdownChip(
+                title = layoutTitle,
+                label = layoutLabel,
+                selectedKey = layoutMode.name,
+                options = listOf(
+                    NuvioDropdownOption(
+                        LibraryLayoutMode.HORIZONTAL.name,
+                        stringResource(Res.string.library_layout_show_horizontal),
+                    ),
+                    NuvioDropdownOption(
+                        LibraryLayoutMode.VERTICAL.name,
+                        stringResource(Res.string.library_layout_show_vertical),
+                    ),
+                    NuvioDropdownOption(
+                        LibraryLayoutMode.LIST.name,
+                        stringResource(Res.string.library_layout_show_list),
+                    ),
+                ),
+                onSelected = { option ->
+                    LibraryLayoutMode.entries.firstOrNull { it.name == option.key }
+                        ?.let(onLayoutModeSelected)
+                },
+                fillWidth = true,
+            )
+            LibraryDensityControls(
+                layoutMode = layoutMode,
+                listDensity = listDensity,
+                onListDensitySelected = onListDensitySelected,
+                gridDensity = gridDensity,
+                onGridDensitySelected = onGridDensitySelected,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}
