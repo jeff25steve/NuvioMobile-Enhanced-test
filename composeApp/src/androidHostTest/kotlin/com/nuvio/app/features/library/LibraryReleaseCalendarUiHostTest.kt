@@ -2,10 +2,11 @@ package com.nuvio.app.features.library
 
 import android.app.Application
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -153,6 +154,6 @@ class LibraryReleaseCalendarUiHostTest {
         compose.onNodeWithText("Accessible episode")
             .performScrollTo()
             .assertIsDisplayed()
-        compose.onNodeWithContentDescription("Accessible episode").assertDoesNotExist()
+        compose.onAllNodesWithContentDescription("Accessible episode").assertCountEquals(0)
     }
 }
