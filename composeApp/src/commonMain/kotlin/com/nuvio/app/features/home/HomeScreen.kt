@@ -66,6 +66,8 @@ import com.nuvio.app.features.home.components.HomeHeroSection
 import com.nuvio.app.features.home.components.HomeSkeletonHero
 import com.nuvio.app.features.home.components.HomeSkeletonRow
 import com.nuvio.app.features.home.components.HomeContinueWatchingSectionBottomPadding
+import com.nuvio.app.features.library.LibraryReleaseCalendarCache
+import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.home.components.ContinueWatchingLayout
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.features.tracking.WatchProgressSource
@@ -92,6 +94,7 @@ import com.nuvio.app.features.watchprogress.resolvedProgressKey
 import com.nuvio.app.features.watchprogress.shouldTreatAsInProgressForContinueWatching
 import com.nuvio.app.features.watchprogress.shouldUseAsCompletedSeedForContinueWatching
 import com.nuvio.app.features.watchprogress.WatchProgressClock
+import com.nuvio.app.features.watched.WatchedClock
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
@@ -178,6 +181,7 @@ fun HomeScreen(
     val watchedUiState by WatchedRepository.uiState.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val watchProgressUiState by WatchProgressRepository.uiState.collectAsStateWithLifecycle()
+    val libraryPremiereState by LibraryReleaseCalendarCache.premiereState.collectAsStateWithLifecycle()
     val effectiveWatchProgressSource = watchProgressUiState.source
     val cloudLibraryUiState by CloudLibraryRepository.uiState.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
@@ -344,6 +348,86 @@ fun HomeScreen(
     val profileState by ProfileRepository.state.collectAsStateWithLifecycle()
     val activeProfileId = profileState.activeProfile?.profileIndex ?: 1
     val cwCacheGeneration by ContinueWatchingEnrichmentCache.generation.collectAsStateWithLifecycle()
+    val cwCacheSavedVersion by ContinueWatchingEnrichmentCache.savedVersion.collectAsStateWithLifecycle()
+    val visibleLibraryPremiereEvents = remember(libraryPremiereState.profileId, activeProfileId, libraryPremiereState.events) {
+        if (libraryPremiereState.profileId == activeProfileId) libraryPremiereState.events else emptyList()
+    }
+    var libraryPremiereNowMs by remember(activeProfileId) {
+        mutableStateOf(WatchProgressClock.nowEpochMs())
+    }
+    LaunchedEffect(visibleLibraryPremiereEvents) {
+        while (true) {
+            val nextChange = nextLibraryPremiereChangeMs(visibleLibraryPremiereEvents, libraryPremiereNowMs)
+            val waitMs = nextChange?.minus(libraryPremiereNowMs)
+                ?.plus(LIBRARY_PREMIERE_RECHECK_MARGIN_MS)
+                ?.coerceIn(1_000L, LIBRARY_PREMIERE_RECHECK_MAX_WAIT_MS)
+                ?: LIBRARY_PREMIERE_RECHECK_MAX_WAIT_MS
+            delay(waitMs)
+            libraryPremiereNowMs = WatchProgressClock.nowEpochMs()
+        }
+    }
+    val libraryPremiereNextUpItems = remember(
+        visibleLibraryPremiereEvents,
+        libraryPremiereNowMs,
+        continueWatchingPreferences.dismissedNextUpKeys,
+        continueWatchingPreferences.showUnairedNextUp,
+    ) {
+        libraryPremiereItems(
+            events = visibleLibraryPremiereEvents,
+            nowMs = libraryPremiereNowMs,
+            dismissedNextUpKeys = continueWatchingPreferences.dismissedNextUpKeys,
+            showUnairedNextUp = continueWatchingPreferences.showUnairedNextUp,
+        )
+    }
+
+    LaunchedEffect(
+        activeProfileId,
+        libraryPremiereState.retryAtEpochMs,
+        watchProgressUiState.entries,
+        watchProgressUiState.hiddenContentIds,
+        watchedUiState.items,
+    ) {
+        val retryAt = libraryPremiereState
+            .takeIf { it.profileId == activeProfileId }
+            ?.retryAtEpochMs
+            ?: return@LaunchedEffect
+        delay((retryAt - WatchedClock.nowEpochMs()).coerceAtLeast(0L))
+        if (ProfileRepository.activeProfileId != activeProfileId) return@LaunchedEffect
+        LibraryRepository.ensureLoaded()
+        val latestLibraryState = withTimeoutOrNull(20_000L) {
+            LibraryRepository.uiState.first { it.isLoaded }
+        } ?: return@LaunchedEffect
+        if (ProfileRepository.activeProfileId != activeProfileId) return@LaunchedEffect
+        LibraryReleaseCalendarCache.warmPremiereTargets(
+            libraryItems = latestLibraryState.items,
+            progress = watchProgressUiState.entries,
+            watched = watchedUiState.items,
+            hiddenIds = watchProgressUiState.hiddenContentIds,
+        )
+    }
+
+    ScreenActivityEffect(
+        activeProfileId,
+        watchProgressUiState.entries,
+        watchProgressUiState.hiddenContentIds,
+        watchedUiState.items,
+        cwCacheGeneration,
+        cwCacheSavedVersion,
+    ) { active ->
+        if (!active) return@ScreenActivityEffect
+        delay(LIBRARY_PREMIERE_REFRESH_DELAY_MS)
+        LibraryRepository.ensureLoaded()
+        val libraryState = withTimeoutOrNull(20_000L) {
+            LibraryRepository.uiState.first { it.isLoaded }
+        } ?: return@ScreenActivityEffect
+        if (ProfileRepository.activeProfileId != activeProfileId) return@ScreenActivityEffect
+        LibraryReleaseCalendarCache.warmPremiereTargets(
+            libraryItems = libraryState.items,
+            progress = watchProgressUiState.entries,
+            watched = watchedUiState.items,
+            hiddenIds = watchProgressUiState.hiddenContentIds,
+        )
+    }
     var hasUserScrolledContinueWatching by remember(activeProfileId) { mutableStateOf(false) }
     var hasUserScrolledUpcoming by remember(activeProfileId) { mutableStateOf(false) }
 
@@ -366,12 +450,12 @@ fun HomeScreen(
         mutableStateOf<Set<String>>(emptySet())
     }
 
-    LaunchedEffect(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration) {
+    LaunchedEffect(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration, cwCacheSavedVersion) {
         nextUpItemsBySeries = emptyMap()
         processedNextUpContentIds = emptySet()
     }
 
-    var cachedSnapshots by remember(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration) {
+    var cachedSnapshots by remember(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration, cwCacheSavedVersion) {
         mutableStateOf(
             ContinueWatchingEnrichmentCache.getSnapshots(
                 profileId = activeProfileId,
@@ -379,10 +463,10 @@ fun HomeScreen(
             ),
         )
     }
-    var cachedProjectionGeneration by remember(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration) {
+    var cachedProjectionGeneration by remember(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration, cwCacheSavedVersion) {
         mutableStateOf(0)
     }
-    ScreenActivityEffect(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration) { active ->
+    ScreenActivityEffect(activeProfileId, effectiveWatchProgressSource, cwCacheGeneration, cwCacheSavedVersion) { active ->
         if (!active) return@ScreenActivityEffect
         cachedSnapshots = ContinueWatchingEnrichmentCache.getSnapshots(
             profileId = activeProfileId,
@@ -501,6 +585,7 @@ fun HomeScreen(
         currentNextUpSeedByContentId,
         shouldValidateMissingNextUpSeeds,
         processedNextUpContentIds,
+        libraryPremiereNextUpItems,
     ) {
         val liveNextUpItems = filterNextUpItemsByCurrentSeeds(
             nextUpItemsBySeries = nextUpItemsBySeries,
@@ -531,7 +616,7 @@ fun HomeScreen(
                         .orEmpty()
                 }
             },
-        )
+        ).withLibraryPremieres(libraryPremiereNextUpItems)
     }
 
     val cwPosterPattern by remember {

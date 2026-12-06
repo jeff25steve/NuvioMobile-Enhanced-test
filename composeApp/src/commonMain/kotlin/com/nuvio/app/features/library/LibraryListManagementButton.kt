@@ -25,7 +25,22 @@ import nuvio.composeapp.generated.resources.library_create_list
 import org.jetbrains.compose.resources.stringResource
 
 @Composable
-internal fun LibraryListManagementButton() {
+internal fun LibraryListManagementButton(
+    action: @Composable (onCreate: (() -> Unit)?) -> Unit = { onCreate ->
+        if (onCreate != null) {
+            IconButton(onClick = onCreate) {
+                Icon(
+                    imageVector = Icons.Rounded.Add,
+                    contentDescription = stringResource(Res.string.library_create_list),
+                    tint = liquidGlassIconTint(
+                        LiquidGlassSurface.LIBRARY,
+                        MaterialTheme.colorScheme.onSurfaceVariant,
+                    ),
+                )
+            }
+        }
+    },
+) {
     val profile by ProfileRepository.state.collectAsStateWithLifecycle()
     val connections by TrackingProviderRegistry.connectedProviderIds.collectAsStateWithLifecycle()
     val library by LibraryRepository.uiState.collectAsStateWithLifecycle()
@@ -34,23 +49,20 @@ internal fun LibraryListManagementButton() {
     val state by controller.state.collectAsStateWithLifecycle()
     val scope = rememberCoroutineScope()
     LaunchedEffect(context) { controller.reconcileContext() }
-    if (context == null) return
-    val provider = context.source.providerId?.let(TrackingProviderRegistry::libraryProvider) ?: return
-    val manager = provider.listManager ?: return
-    IconButton(onClick = controller::create) {
-        Icon(
-            imageVector = Icons.Rounded.Add,
-            contentDescription = stringResource(Res.string.library_create_list),
-            tint = liquidGlassIconTint(LiquidGlassSurface.LIBRARY, MaterialTheme.colorScheme.onSurfaceVariant),
-        )
-    }
+    val provider = context?.source?.providerId?.let(TrackingProviderRegistry::libraryProvider)
+    val manager = provider?.listManager
+    val canCreateList = context != null && provider != null && manager != null
+    action(controller::create.takeIf { canCreateList })
+    if (!canCreateList) return
+    val activeProvider = provider ?: return
+    val activeManager = manager ?: return
     state?.let { dialog ->
         LibraryListManagementDialog(
             state = dialog,
-            errorMessage = dialog.error?.takeIf { provider.providerId == TrackingProviderId.MDBLIST }
+            errorMessage = dialog.error?.takeIf { activeProvider.providerId == TrackingProviderId.MDBLIST }
                 ?.let { stringResource(it.mdbListMessageResource()) },
-            tabs = provider.snapshot().tabs,
-            capabilities = manager.capabilities,
+            tabs = activeProvider.snapshot().tabs,
+            capabilities = activeManager.capabilities,
             onCreate = controller::create,
             onEdit = controller::edit,
             onDelete = controller::requestDelete,

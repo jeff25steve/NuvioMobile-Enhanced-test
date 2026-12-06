@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -132,12 +133,57 @@ class LibrarySavedContentTest {
 
     @Test
     fun savedFilterInsetAndScrollCompensationFollowDisclosureState() {
-        assertEquals(172.dp, librarySavedControlsInset(false, LibraryLayoutMode.VERTICAL))
-        assertEquals(220.dp, librarySavedControlsInset(true, LibraryLayoutMode.VERTICAL))
-        assertEquals(172.dp, librarySavedControlsInset(true, LibraryLayoutMode.HORIZONTAL))
+        assertEquals(132.dp, librarySavedControlsInset(false, LibraryLayoutMode.VERTICAL))
+        assertEquals(180.dp, librarySavedControlsInset(true, LibraryLayoutMode.VERTICAL))
+        assertEquals(132.dp, librarySavedControlsInset(true, LibraryLayoutMode.HORIZONTAL))
         assertEquals(52, librarySavedControlsScrollOffset(12, 40))
         assertEquals(12, librarySavedControlsScrollOffset(52, -40))
         assertEquals(0, librarySavedControlsScrollOffset(8, -40))
+    }
+
+    @Test
+    fun displayPreferencesAreAvailableTogetherInTheirOwnSheet() {
+        compose.setContent {
+            NuvioTheme {
+                LibraryDisplayOptionsSheet(
+                    layoutMode = LibraryLayoutMode.VERTICAL,
+                    onLayoutModeSelected = {},
+                    listDensity = LibraryListDensity.COMFORTABLE,
+                    onListDensitySelected = {},
+                    gridDensity = LibraryGridDensity.READABLE,
+                    onGridDensitySelected = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Layout").assertIsDisplayed()
+        compose.onNodeWithTag("library_display_layout_chip").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("library_saved_density_controls").assertIsDisplayed()
+    }
+
+
+    @Test
+    fun primarySavedFilterChipsHaveFortyEightDpTouchTargets() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(360.dp)) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.ADDED_DESC,
+                        verticalProjection = projection(),
+                        searchExpanded = false,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("library_saved_type_filter_chip").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("library_saved_sort_filter_chip").assertHeightIsAtLeast(48.dp)
     }
 
     @Test
@@ -241,6 +287,7 @@ class LibrarySavedContentTest {
             }
         }
 
+        compose.onNodeWithTag("library_saved_search_toggle").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithContentDescription("Search saved library").performClick()
         compose.onNodeWithText("Search saved library").assertIsDisplayed()
         compose.onNodeWithContentDescription("Cancel").performClick()

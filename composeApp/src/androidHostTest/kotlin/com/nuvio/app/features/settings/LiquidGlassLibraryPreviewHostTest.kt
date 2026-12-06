@@ -114,6 +114,7 @@ class LiquidGlassLibraryPreviewHostTest {
         }
 
         compose.onNodeWithTag("library_source_tab_downloaded").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("library_studio_saved_more_actions").assertHeightIsAtLeast(48.dp)
 
         val downloadedTab = compose.onNodeWithTag("library_source_tab_downloaded")
         downloadedTab.performClick()
@@ -163,5 +164,29 @@ class LiquidGlassLibraryPreviewHostTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Dune: Part Two").assertIsDisplayed()
     }
+
+    @Test
+    fun libraryStudioSingleFileCloudResultUsesTheDirectPlayPath() {
+        compose.setContent {
+            NuvioTheme {
+                LiquidGlassLibraryPreview(
+                    settings = LiquidGlassSurfacesSettings(),
+                    selectedSurface = LiquidGlassSurface.LIBRARY,
+                    onSelectSurface = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Cloud").performClick()
+        compose.onNodeWithContentDescription("Play Severance · Season 2")
+            .performScrollTo()
+            .performClick()
+
+        compose.onNodeWithText(
+            "Direct play preview: Severance.S02E01.1080p.mkv",
+        ).performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+    }
+
 
 }

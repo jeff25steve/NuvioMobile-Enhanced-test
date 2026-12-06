@@ -960,6 +960,9 @@
     <string name="settings_continue_watching_resume_prompt_title">Resume prompt on launch</string>
     <string name="settings_continue_watching_blur_next_up_description">Blur unwatched episode thumbnails in Continue Watching to avoid spoilers.</string>
     <string name="settings_continue_watching_blur_next_up_title">Blur Unwatched in Continue Watching</string>
+    <string name="settings_continue_watching_blur_calendar_title">Blur Unwatched in Calendar</string>
+    <string name="settings_continue_watching_calendar_only_description">Poster cards do not show episode thumbnails, so this applies only to the episode calendar.</string>
+    <string name="settings_continue_watching_use_episode_thumbnails_calendar_title">Prefer Episode Thumbnails in Calendar</string>
     <string name="settings_continue_watching_show_unaired_next_up_description">Include upcoming episodes in Continue Watching before they air.</string>
     <string name="settings_continue_watching_show_unaired_next_up_title">Show Unaired Next Up Episodes</string>
     <string name="settings_continue_watching_section_sort_order">SORT ORDER</string>
@@ -2394,6 +2397,8 @@
     <string name="library_calendar_open">Open calendar</string>
     <string name="library_calendar_previous_month">Previous month</string>
     <string name="library_calendar_refresh">Refresh calendar</string>
+    <string name="library_calendar_show_agenda">Show release agenda</string>
+    <string name="library_calendar_show_month">Show month calendar</string>
     <string name="library_calendar_release_count">%1$d releases</string>
     <string name="library_calendar_release_count_single">1 release</string>
     <string name="library_calendar_retry">Retry</string>
@@ -2819,12 +2824,21 @@
     <string name="cw_airs_date_short">%1$s</string>
     <string name="cw_airs_today_short">Today</string>
     <string name="cw_airs_tomorrow_short">Tomorrow</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">Premieres in %1$d day</item>
+        <item quantity="other">Premieres in %1$d days</item>
+    </plurals>
     <plurals name="cw_airs_in_days_short">
         <item quantity="one">In %1$d day</item>
         <item quantity="other">In %1$d days</item>
     </plurals>
     <string name="cw_new_episode">New Episode</string>
     <string name="cw_new_season">New Season</string>
+    <string name="cw_premiere">Premiere</string>
+    <string name="cw_premiere_today">Premieres today</string>
+    <string name="cw_premiere_tomorrow">Premieres tomorrow</string>
+    <string name="cw_premiere_date">Premieres %1$s</string>
+
     <!-- Pass 4 — platform stubs and dynamic title fallbacks -->
     <string name="collections_editor_trakt_list_title_format">Trakt List %1$s</string>
     <string name="external_player_android_system">Android system player</string>
@@ -3470,4 +3484,5 @@
     <string name="library_filter_open">Filters</string>
     <string name="library_filter_title">Refine your library</string>
     <string name="action_apply">Apply</string>
+    <string name="settings_liquid_glass_preview_direct_play">Direct play preview: %1$s</string>
 </resources>
