@@ -178,7 +178,9 @@ class LiquidGlassLibraryPreviewHostTest {
         }
 
         compose.onNodeWithText("Cloud").performClick()
-        compose.onNodeWithText("Severance · Season 2").performClick()
+        compose.onNodeWithText("Severance · Season 2")
+            .performScrollTo()
+            .performClick()
 
         compose.onNodeWithText(
             "Direct play preview: Severance.S02E01.1080p.mkv",
