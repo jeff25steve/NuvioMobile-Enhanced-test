@@ -22,6 +22,8 @@
 - A failed preferred-provider retry must retain the cached fallback.
 - A changed preferred provider must not inherit another provider's cooldown.
 - A backwards-moving clock must not cause retry loops.
+- Offline visits must not consume the preferred-provider retry window.
+- A stale detail-screen enrichment fingerprint must be rebuilt before provider revalidation.
 - Unpinned, server, TMDB and offline metadata paths must retain correct source identity.
 
 ## Files
@@ -30,7 +32,7 @@
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/MetaDetailsRepository.kt`
 
 ## Tasks
-1. Add failing policy tests for source-aware preferred-provider refresh eligibility.
+1. Add failing policy tests for source-aware preferred-provider refresh eligibility, offline suppression, and enrichment-ordering suppression.
 2. Implement typed metadata sources and the pure backoff/availability policy.
 3. Store actual source provenance on every metadata cache write path, including add-on, TMDB, server and offline metadata.
 4. Revalidate only the preferred compatible manifest when a cached result came from another source; preserve cache data if retry fails.
