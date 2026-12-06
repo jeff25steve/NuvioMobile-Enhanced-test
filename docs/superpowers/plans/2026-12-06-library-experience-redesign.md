@@ -29,6 +29,9 @@ The recordings highlighted a crowded destination/action hierarchy, excess vertic
 - Use artwork sparingly inside release-date cells, with a legibility scrim, selected/today indication and accessible release-count labels.
 - Keep media/event rows on standard content surfaces. Restrict Liquid Glass to the calendar's functional view/refresh/close controls.
 - Match the Studio calendar preview to the live toolbar controls, Month/Agenda state and content/material hierarchy.
+- Keep the same 48dp Today action available in both Month and Agenda. In Agenda, Today returns to the current date and requests the previous/current/next month window so its release timeline is populated.
+- Use the same configurable Library Glass control surface for Month navigation and the Agenda pager. Keep the calendar grid and release rows as ordinary content surfaces; artwork and episode metadata must not become glass-wrapped gallery tiles.
+- The Studio preview passes preview mode through the same Month navigation surface and keeps its Agenda Today action consistent with the live calendar.
 - Add localized descriptions for the Month/Agenda toggle.
 
 ### Cloud and Liquid Glass
@@ -49,6 +52,7 @@ The recordings highlighted a crowded destination/action hierarchy, excess vertic
 - Saved search, primary filter chips, Cloud filters/refresh, Studio action controls and Display options have touch-target assertions.
 - Compact Saved filters wrap instead of forcing horizontal scrolling; active facets remain visible.
 - Calendar tests cover Month/Agenda switching, chronological date ordering, empty-state month navigation, agenda paging through the cache callback, 48dp previous/next/Today controls, and responsive month-grid height thresholds.
+- A focused host regression verifies that Agenda exposes Today, returns to the current month, and requests the previous/current/next release window.
 - Cloud tests cover result selection, direct play for one playable file, file selection for multiple files and lazy file lists.
 - Studio tests cover single-file direct-play preview parity, multi-file chooser/back behavior, destination switching and selection semantics.
 - Glass tests preserve the rule that Cloud content cards and playable rows are not Glass/backdrop capture targets, while functional controls remain selectable.
@@ -70,17 +74,15 @@ The PR workflow runs the Android host regression suite and benchmark-contract sc
 
 ## Verification status
 
-- Repository source and call-site inspection: performed.
-- User-supplied recording inspection: performed.
-- Context7 Compose Multiplatform and Apple Human Interface Guidelines: consulted for responsive layout, safe-area and material decisions.
-- PR #74 (APK signer fingerprint parser): merged into `main-build-testing` as `4cff3ea81475601738a1ad3bf9c044dd18b7a2db`; #75 includes that base update.
-- PR #74 (APK signer fingerprint parser): merged into `main-build-testing` as `4cff3ea81475601738a1ad3bf9c044dd18b7a2db`; #75 includes that base update.
-- PR #75: open, mergeable and targeting `main-build-testing`; current comparison is 42 commits ahead and 0 behind. The `enhanced` branch was not merged wholesale because it is independently divergent.
-- PR-template validation on the latest source head before this documentation commit: passed (GitHub Actions run `47621767476`).
-- Android Startup Benchmark Contract / Android host regression workflow: queued on the latest source head before this documentation commit (run `47621767478`); no final Android result is claimed.
-- The current implementation head includes targeted Home premiere discovery, notification integration, saved-version invalidation, profile-aware retries and the additional regression tests described above.
-- iOS simulator tests and iOS IPA builds: not run; they are not configured as checks for this PR.
-- No local or device build is represented as passing.
+- Repository source, call sites and current PR diff: inspected.
+- PR #74 (APK signer fingerprint parser) is merged into `main-build-testing` as `4cff3ea81475601738a1ad3bf9c044dd18b7a2db`; #75 is based on that commit. The duplicate PR #74 entry in the earlier plan was removed.
+- PR #75 remains open, mergeable and targeted at `main-build-testing`. The branch comparison at reviewed source commit `90b51598df240fe6dbeebd2d545929a2a3c17b49` was 71 commits ahead and 0 behind. This is a snapshot, not a hard-coded current count; re-check the live PR comparison after documentation-only commits.
+- PR Template Check run `47714058157` passed for source commit `90b51598df240fe6dbeebd2d545929a2a3c17b49`.
+- Android Startup Benchmark Contract and Android host regression run `47714058204` was in progress for that same source commit at the time of this plan refresh. Do not treat earlier runs as verification for the added Agenda Today behavior.
+- The Agenda Today host regression was added before the production change. GitHub did not associate a workflow run with the test-only commit, so a pre-fix failing run was not observed; the test is included in the current Android host suite.
+- User-supplied recordings and the Nuvio-specific Library flows were reviewed. No device screenshots or recordings of the revised UI have been captured as part of this PR review.
+- iOS simulator tests and IPA builds were not run; they are not configured as PR checks in this repository.
+- No local/device build is represented as passing.
 
 
 ## Additional calendar integration from `enhanced` — December 6, 2026
