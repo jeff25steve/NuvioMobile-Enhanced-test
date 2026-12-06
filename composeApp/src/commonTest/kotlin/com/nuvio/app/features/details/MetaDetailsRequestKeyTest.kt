@@ -12,6 +12,7 @@ class MetaDetailsRequestKeyTest {
         val response = MetaDetails(id = "tt123", type = "movie", name = "Example Movie")
 
         assertTrue(isMetaForRequestedItem(response, "movie", "tt123"))
+        assertTrue(isMetaForRequestedItem(response, "MOVIE", "tt123"))
         assertFalse(isMetaForRequestedItem(response, "series", "tt123"))
         assertFalse(isMetaForRequestedItem(response, "movie", "tt456"))
     }
