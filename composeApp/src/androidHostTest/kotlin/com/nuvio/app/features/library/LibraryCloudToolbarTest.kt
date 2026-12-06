@@ -8,6 +8,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -121,6 +123,7 @@ class LibraryCloudToolbarTest {
         }
 
         compose.onNodeWithContentDescription("Refresh cloud library").assertIsEnabled()
+        compose.onNodeWithTag("cloud_library_refresh_button").assertHeightIsAtLeast(48.dp)
     }
     @Test
     fun providerAndTypeFiltersHaveFortyEightDpTouchTargets() {

@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -111,6 +112,9 @@ import org.jetbrains.compose.resources.stringResource
 
 internal val LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH = 1440.dp
 
+private fun Modifier.libraryFilterControl(testTag: String): Modifier =
+    heightIn(min = 48.dp).testTag(testTag)
+
 internal fun libraryHasActiveSavedFilters(
     selectedSectionKey: String?,
     selectedType: String?,
@@ -187,6 +191,7 @@ internal fun LibrarySavedControls(
                         options = genreOptions,
                         onSelected = { option -> genreSelected(option.key.ifBlank { null }) },
                         fillWidth = fillWidth,
+                        modifier = Modifier.libraryFilterControl("library_saved_genre_filter_chip"),
                     )
                 }
             }
@@ -213,6 +218,7 @@ internal fun LibrarySavedControls(
                         options = yearOptions,
                         onSelected = { option -> yearSelected(option.key.ifBlank { null }) },
                         fillWidth = fillWidth,
+                        modifier = Modifier.libraryFilterControl("library_saved_year_filter_chip"),
                     )
                 }
             }
@@ -234,6 +240,7 @@ internal fun LibrarySavedControls(
                             ?.let(watchedSelected)
                     },
                     fillWidth = fillWidth,
+                    modifier = Modifier.libraryFilterControl("library_saved_watched_filter_chip"),
                 )
             }
         }
@@ -254,6 +261,7 @@ internal fun LibrarySavedControls(
                     enabled = verticalProjection.availableSections.size > 1,
                     onSelected = { option -> onSectionSelected(option.key) },
                     fillWidth = fillWidth,
+                    modifier = Modifier.libraryFilterControl("library_saved_section_filter_chip"),
                 )
             }
         }
@@ -281,6 +289,7 @@ internal fun LibrarySavedControls(
                     enabled = typeOptions.size > 1,
                     onSelected = { option -> onTypeSelected(option.key.ifBlank { null }) },
                     fillWidth = fillWidth,
+                    modifier = Modifier.libraryFilterControl("library_saved_type_filter_chip"),
                 )
             }
         }
@@ -304,6 +313,7 @@ internal fun LibrarySavedControls(
                 previewGlass = previewGlass,
                 selectedPreviewSurface = selectedPreviewSurface,
                 onGlassSurfaceInteracted = { onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER) },
+                modifier = Modifier.libraryFilterControl("library_saved_sort_filter_chip"),
             )
         }
 
@@ -806,6 +816,7 @@ internal fun LibraryDensityControls(
                 onSelected = { option ->
                     LibraryListDensity.entries.firstOrNull { it.name == option.key }?.let(onListDensitySelected)
                 },
+                modifier = Modifier.libraryFilterControl("library_saved_list_density_chip"),
             )
         } else {
             val densityTitle = stringResource(Res.string.library_density_grid)
@@ -822,6 +833,7 @@ internal fun LibraryDensityControls(
                 onSelected = { option ->
                     LibraryGridDensity.entries.firstOrNull { it.name == option.key }?.let(onGridDensitySelected)
                 },
+                modifier = Modifier.libraryFilterControl("library_saved_grid_density_chip"),
             )
         }
     }
@@ -887,6 +899,7 @@ internal fun LibraryDisplayOptionsSheet(
                         ?.let(onLayoutModeSelected)
                 },
                 fillWidth = true,
+                modifier = Modifier.libraryFilterControl("library_display_layout_chip"),
             )
             LibraryDensityControls(
                 layoutMode = layoutMode,

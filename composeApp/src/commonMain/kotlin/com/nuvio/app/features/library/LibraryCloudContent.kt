@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
@@ -564,6 +565,9 @@ internal fun CloudLibraryToolbar(
                     onGlassSurfaceInteracted = {
                         onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS)
                     },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("library_cloud_provider_filter_chip"),
                 )
                 NuvioDropdownChip(
                     title = stringResource(Res.string.cloud_library_select_type),
@@ -583,6 +587,9 @@ internal fun CloudLibraryToolbar(
                     onGlassSurfaceInteracted = {
                         onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS)
                     },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("library_cloud_type_filter_chip"),
                 )
             }
             val refreshShape = liquidGlassShape(
@@ -597,7 +604,7 @@ internal fun CloudLibraryToolbar(
                     onRefresh()
                 },
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .testTag("cloud_library_refresh_button")
                     .semantics { contentDescription = refreshLabel }
                     .then(
