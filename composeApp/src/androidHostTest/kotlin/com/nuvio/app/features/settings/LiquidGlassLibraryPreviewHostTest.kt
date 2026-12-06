@@ -184,7 +184,7 @@ class LiquidGlassLibraryPreviewHostTest {
 
         compose.onNodeWithText(
             "Direct play preview: Severance.S02E01.1080p.mkv",
-        ).assertIsDisplayed()
+        ).performScrollTo().assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").assertDoesNotExist()
     }
 
