@@ -16,6 +16,17 @@ class MetaDetailsRequestOwnershipTest {
     }
 
     @Test
+    fun `same active request is coalesced while cached metadata stays visible`() {
+        val activeJob = Job()
+
+        assertTrue(isSameActiveMetaDetailsLoad("movie:tt123", "movie:tt123", activeJob))
+        assertFalse(isSameActiveMetaDetailsLoad("movie:tt456", "movie:tt123", activeJob))
+
+        activeJob.cancel()
+        assertFalse(isSameActiveMetaDetailsLoad("movie:tt123", "movie:tt123", activeJob))
+    }
+
+    @Test
     fun `cleared or changed metadata requests cannot publish`() {
         val job = Job()
 
