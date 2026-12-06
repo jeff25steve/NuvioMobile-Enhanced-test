@@ -36,9 +36,10 @@ internal fun shouldRevalidatePreferredMetaProvider(
     nowEpochMs: Long,
     retryBackoffMs: Long,
     isOnline: Boolean = true,
+    requiresMetaScreenEnrichment: Boolean = false,
 ): Boolean {
     val preferredKey = preferredProviderKey?.trim()?.takeIf(String::isNotEmpty) ?: return false
-    if (!isOnline) return false
+    if (!isOnline || requiresMetaScreenEnrichment) return false
     if ((cachedSource as? MetaDetailsSource.Addon)?.providerKey == preferredKey) return false
     if (preferredKey !in availableProviderKeys) return false
     return !isPreferredMetaProviderRefreshBackoffActive(
