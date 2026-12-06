@@ -99,7 +99,10 @@ internal fun posterGridColumnCountForWidth(
     }
 
     val denseColumns = readableColumns + 1
-    val denseCellWidth = availableWidth / denseColumns
+    val denseHorizontalGutters = 32.dp
+    val denseInterCardSpacing = 12.dp * (denseColumns - 1)
+    val denseCellWidth =
+        (availableWidth - denseHorizontalGutters - denseInterCardSpacing) / denseColumns
     return if (denseCellWidth >= 112.dp) denseColumns else readableColumns
 }
 
