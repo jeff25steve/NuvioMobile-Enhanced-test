@@ -27,7 +27,9 @@ class PosterGridColumnCountTest {
     @Test
     fun densePosterGridAddsOnlyAReadableExtraColumn() {
         assertEquals(3, posterGridColumnCountForWidth(360.dp, dense = true))
-        assertEquals(5, posterGridColumnCountForWidth(600.dp, dense = true))
+        assertEquals(4, posterGridColumnCountForWidth(600.dp, dense = true))
+        assertEquals(4, posterGridColumnCountForWidth(639.dp, dense = true))
+        assertEquals(5, posterGridColumnCountForWidth(640.dp, dense = true))
         assertEquals(5, posterGridColumnCountForWidth(700.dp, dense = true))
         assertEquals(6, posterGridColumnCountForWidth(840.dp, dense = true))
         assertEquals(7, posterGridColumnCountForWidth(1000.dp, dense = true))
