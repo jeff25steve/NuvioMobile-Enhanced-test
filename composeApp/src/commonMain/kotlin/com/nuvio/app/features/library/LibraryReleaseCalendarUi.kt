@@ -220,19 +220,51 @@ internal fun LibraryCalendarGlassPreview(
                     calendarViewMode = nextLibraryCalendarViewMode(calendarViewMode)
                 },
             )
-            LazyColumn(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxWidth(),
-            ) {
-                if (calendarViewMode == LibraryCalendarViewMode.AGENDA) {
-                    libraryCalendarTimelineContent(
-                        events = emptyList(),
-                        todayIso = today.iso,
-                        isLoading = false,
-                        onEventClick = null,
+            if (calendarViewMode == LibraryCalendarViewMode.AGENDA) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
+                    LibraryCalendarAgendaPager(
+                        month = visibleMonth,
+                        previewGlass = true,
+                        onPrevious = {
+                            visibleMonth = visibleMonth.previous()
+                            selectedDateIso = defaultLibraryCalendarSelection(
+                                events = emptyList(),
+                                month = visibleMonth,
+                                todayIso = today.iso,
+                            ).dateIso
+                        },
+                        onNext = {
+                            visibleMonth = visibleMonth.next()
+                            selectedDateIso = defaultLibraryCalendarSelection(
+                                events = emptyList(),
+                                month = visibleMonth,
+                                todayIso = today.iso,
+                            ).dateIso
+                        },
                     )
-                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth(),
+                    ) {
+                        libraryCalendarTimelineContent(
+                            events = emptyList(),
+                            todayIso = today.iso,
+                            isLoading = false,
+                            onEventClick = null,
+                        )
+                    }
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                ) {
                     item {
                         LibraryCalendarCard(
                             month = visibleMonth,
@@ -267,13 +299,9 @@ internal fun LibraryCalendarGlassPreview(
                             },
                         )
                     }
-                    libraryCalendarAgendaContent(
-                        selectedDate = selectedDate,
-                        selectedEvents = emptyList(),
-                        todayIso = today.iso,
-                        isLoading = false,
-                        onEventClick = null,
-                    )
+                    item(key = "library-calendar-preview-empty") {
+                        LibraryCalendarEmptyState()
+                    }
                 }
             }
         }
@@ -309,6 +337,12 @@ internal fun LibraryReleaseCalendarPanel(
             .filter { event -> event.date.year == visibleMonth.year && event.date.month == visibleMonth.month }
             .sortedWith(compareBy<LibraryCalendarEvent> { it.date.iso }.thenBy { it.sortTitle.lowercase() })
     }
+    val agendaMonthKeys = remember(visibleMonth) {
+        setOf(visibleMonth.previous().key, visibleMonth.key, visibleMonth.next().key)
+    }
+    val agendaEvents = remember(events, agendaMonthKeys) {
+        events.filter { event -> event.date.iso.take(7) in agendaMonthKeys }
+    }
     val eventsByDate = remember(events) { events.groupBy { event -> event.date.iso } }
     val selectedEvents = eventsByDate[selectedDateIso].orEmpty()
     val handleEventClick: ((LibraryCalendarEvent) -> Unit)? = when {
@@ -338,9 +372,7 @@ internal fun LibraryReleaseCalendarPanel(
         ),
     ) {
         BoxWithConstraints(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing),
+            modifier = Modifier.fillMaxSize(),
         ) {
             val useHorizontalLayout = libraryCalendarUsesTwoPaneLayout(maxWidth, maxHeight)
             val keepMonthGridPinned = libraryCalendarKeepsMonthGridPinned(maxHeight)
@@ -356,6 +388,7 @@ internal fun LibraryReleaseCalendarPanel(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.safeDrawing)
                         .padding(contentPadding),
                 ) {
                     LibraryCalendarTopBar(
@@ -379,20 +412,48 @@ internal fun LibraryReleaseCalendarPanel(
 
                     when {
                         events.isEmpty() && isLoading -> LibraryCalendarLoadingState()
-                        events.isEmpty() -> LibraryCalendarEmptyState()
                         calendarViewMode == LibraryCalendarViewMode.AGENDA -> {
-                            LazyColumn(
-                                state = releaseTimelineState,
+                            Column(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth(),
                             ) {
-                                libraryCalendarTimelineContent(
-                                    events = events,
-                                    todayIso = todayIso,
-                                    isLoading = isLoading,
-                                    onEventClick = handleEventClick,
+                                LibraryCalendarAgendaPager(
+                                    month = visibleMonth,
+                                    onPrevious = {
+                                        val previousMonth = visibleMonth.previous()
+                                        monthNavigationDirection = -1
+                                        onMonthRequested(previousMonth.previous())
+                                        calendarSelection = defaultLibraryCalendarSelection(
+                                            events = events,
+                                            month = previousMonth,
+                                            todayIso = todayIso,
+                                        )
+                                    },
+                                    onNext = {
+                                        val nextMonth = visibleMonth.next()
+                                        monthNavigationDirection = 1
+                                        onMonthRequested(nextMonth.next())
+                                        calendarSelection = defaultLibraryCalendarSelection(
+                                            events = events,
+                                            month = nextMonth,
+                                            todayIso = todayIso,
+                                        )
+                                    },
                                 )
+                                LazyColumn(
+                                    state = releaseTimelineState,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxWidth(),
+                                ) {
+                                    libraryCalendarTimelineContent(
+                                        events = agendaEvents,
+                                        todayIso = todayIso,
+                                        isLoading = isLoading,
+                                        onEventClick = handleEventClick,
+                                    )
+                                }
                             }
                         }
                         useHorizontalLayout -> {
@@ -455,13 +516,19 @@ internal fun LibraryReleaseCalendarPanel(
                                     state = selectedDayAgendaState,
                                     modifier = Modifier.weight(1f),
                                 ) {
-                                    libraryCalendarAgendaContent(
-                                        selectedDate = selectedDate,
-                                        selectedEvents = selectedEvents,
-                                        todayIso = todayIso,
-                                        isLoading = isLoading,
-                                        onEventClick = handleEventClick,
-                                    )
+                                    if (events.isEmpty()) {
+                                            item(key = "library-calendar-empty-selected-day") {
+                                                LibraryCalendarEmptyState()
+                                            }
+                                        } else {
+                                            libraryCalendarAgendaContent(
+                                                selectedDate = selectedDate,
+                                                selectedEvents = selectedEvents,
+                                                todayIso = todayIso,
+                                                isLoading = isLoading,
+                                                onEventClick = handleEventClick,
+                                            )
+                                        }
                                 }
                             }
                         }
@@ -523,13 +590,19 @@ internal fun LibraryReleaseCalendarPanel(
                                             .weight(1f)
                                             .fillMaxWidth(),
                                     ) {
-                                        libraryCalendarAgendaContent(
-                                            selectedDate = selectedDate,
-                                            selectedEvents = selectedEvents,
-                                            todayIso = todayIso,
-                                            isLoading = isLoading,
-                                            onEventClick = handleEventClick,
-                                        )
+                                        if (events.isEmpty()) {
+                                            item(key = "library-calendar-empty-selected-day") {
+                                                LibraryCalendarEmptyState()
+                                            }
+                                        } else {
+                                            libraryCalendarAgendaContent(
+                                                selectedDate = selectedDate,
+                                                selectedEvents = selectedEvents,
+                                                todayIso = todayIso,
+                                                isLoading = isLoading,
+                                                onEventClick = handleEventClick,
+                                            )
+                                        }
                                     }
                                 }
                             } else {
@@ -585,18 +658,77 @@ internal fun LibraryReleaseCalendarPanel(
                                             )
                                         }
                                     }
-                                    libraryCalendarAgendaContent(
-                                        selectedDate = selectedDate,
-                                        selectedEvents = selectedEvents,
-                                        todayIso = todayIso,
-                                        isLoading = isLoading,
-                                        onEventClick = handleEventClick,
-                                    )
+                                    if (events.isEmpty()) {
+                                            item(key = "library-calendar-empty-selected-day") {
+                                                LibraryCalendarEmptyState()
+                                            }
+                                        } else {
+                                            libraryCalendarAgendaContent(
+                                                selectedDate = selectedDate,
+                                                selectedEvents = selectedEvents,
+                                                todayIso = todayIso,
+                                                isLoading = isLoading,
+                                                onEventClick = handleEventClick,
+                                            )
+                                        }
                                 }
                             }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LibraryCalendarAgendaPager(
+    month: LibraryCalendarMonth,
+    previewGlass: Boolean = false,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
+) {
+    LibraryCalendarGlassSurface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 8.dp),
+        previewGlass = previewGlass,
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = month.displayTitle,
+                modifier = Modifier.weight(1f),
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.onSurface,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            IconButton(
+                onClick = onPrevious,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    contentDescription = stringResource(Res.string.library_calendar_previous_month),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+            IconButton(
+                onClick = onNext,
+                modifier = Modifier.size(48.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = stringResource(Res.string.library_calendar_next_month),
+                    tint = MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
     }
@@ -730,7 +862,7 @@ private fun LibraryCalendarTopBar(
             ) {
                 IconButton(
                     onClick = onToggleViewMode,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = if (viewMode == LibraryCalendarViewMode.MONTH) {
@@ -753,7 +885,7 @@ private fun LibraryCalendarTopBar(
                     IconButton(
                         onClick = onRefresh,
                         enabled = !isRefreshing,
-                        modifier = Modifier.size(44.dp),
+                        modifier = Modifier.size(48.dp),
                     ) {
                         if (isRefreshing) {
                             CircularProgressIndicator(
@@ -773,7 +905,7 @@ private fun LibraryCalendarTopBar(
                 }
                 IconButton(
                     onClick = onDismiss,
-                    modifier = Modifier.size(44.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
