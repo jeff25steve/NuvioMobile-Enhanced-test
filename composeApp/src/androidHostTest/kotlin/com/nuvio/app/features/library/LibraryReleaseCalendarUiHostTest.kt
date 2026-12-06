@@ -1,11 +1,13 @@
 package com.nuvio.app.features.library
 
 import android.app.Application
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -21,7 +23,7 @@ class LibraryReleaseCalendarUiHostTest {
     val compose = createComposeRule()
 
     @Test
-    fun emptyAgendaCanPageToMonthsOutsideTheInitialWarmWindow() {
+    fun emptyCalendarKeepsMonthAndAgendaNavigationAvailable() {
         val requestedMonths = mutableListOf<String>()
         val initialMonth = initialLibraryCalendarMonth()
 
@@ -38,21 +40,27 @@ class LibraryReleaseCalendarUiHostTest {
             }
         }
 
+        compose.onNodeWithText("No calendar dates found").assertIsDisplayed()
         compose.onNodeWithContentDescription("Show release agenda").performClick()
-        compose.onNodeWithText("Release agenda").assertIsDisplayed()
         compose.onNodeWithText("No calendar dates found").assertIsDisplayed()
 
-        compose.onNodeWithText("Load earlier releases").performClick()
-        compose.waitForIdle()
-        compose.onNodeWithText("Load next month").performClick()
-        compose.waitForIdle()
+        compose.onNodeWithContentDescription("Previous month")
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        compose.onNodeWithContentDescription("Next month")
+            .assertHeightIsAtLeast(48.dp)
+            .performClick()
+        compose.onNodeWithContentDescription("Next month").performClick()
 
-        assertEquals(
-            listOf(
-                initialMonth.previous().previous().key,
-                initialMonth.next().next().key,
-            ),
-            requestedMonths,
-        )
+        compose.runOnIdle {
+            assertEquals(
+                listOf(
+                    initialMonth.previous().previous().key,
+                    initialMonth.next().key,
+                    initialMonth.next().next().key,
+                ),
+                requestedMonths,
+            )
+        }
     }
 }
