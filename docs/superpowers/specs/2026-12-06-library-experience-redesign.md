@@ -33,6 +33,8 @@ Rebuild the Library as a media collection and release-tracking destination for m
 - Do not change global navigation, app-wide glass behavior, build configuration, dependencies, persistence schema or playback behavior as part of this redesign.
 - Keep the Liquid Glass Studio preview wired to the same composables and layout decisions as the live Library.
 - Add focused common tests for geometry decisions, control hierarchy, glass fallback, calendar layout selection and bottom-navigation clearance.
+- Integrate current upstream calendar behavior selectively into the existing Library release destination; do not restore obsolete duplicate navigation routes or import unrelated branch history.
+- Keep episode release discovery profile-scoped, bounded, cache-aware, preference-aware and consistent with Continue Watching and release notifications.
 
 ## Verification
 
