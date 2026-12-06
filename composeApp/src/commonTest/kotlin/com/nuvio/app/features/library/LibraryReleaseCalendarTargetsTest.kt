@@ -174,20 +174,20 @@ class LibraryReleaseCalendarTargetsTest {
     }
 
     @Test
-    fun `targeted premiere refresh resolves provider siblings before excluding watched shows`() {
+    fun `targeted premiere refresh excludes shows with sibling provider progress`() {
         val library = listOf(
             libraryItem("canonical", "Canonical").copy(releaseInfo = "2026"),
         )
         val targets = libraryReleaseCalendarPremiereTargetItems(
             library = library,
-            progress = emptyList(),
+            progress = listOf(progressEntry("anilist:123", "Canonical", 1_800_000_000_000L)),
             watched = emptyList(),
             siblings = mapOf("canonical" to setOf("anilist:123")),
             currentYear = 2026,
             limit = 50,
         )
 
-        assertEquals(listOf("canonical"), targets.map(LibraryItem::id))
+        assertTrue(targets.isEmpty())
     }
 
     @Test
