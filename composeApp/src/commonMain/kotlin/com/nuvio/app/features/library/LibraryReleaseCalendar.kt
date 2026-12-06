@@ -5,6 +5,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import com.nuvio.app.core.i18n.localizedMonthName
 import com.nuvio.app.core.time.parseEpisodeReleaseLocalDate
+import com.nuvio.app.core.time.parseEpisodeReleaseEpochMs
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -177,11 +178,27 @@ internal data class LibraryReleaseCalendarCacheState(
     val failedSeriesKeys: Set<String> = emptySet(),
 )
 
+internal data class LibraryReleaseCalendarPremiereState(
+    val profileId: Int? = null,
+    val cacheKey: String? = null,
+    val events: List<LibraryCalendarEvent> = emptyList(),
+    val candidateIds: Set<String> = emptySet(),
+    val seriesWithEpisodes: Set<String> = emptySet(),
+    val failedSeriesKeys: Set<String> = emptySet(),
+    val builtOnIsoDate: String? = null,
+    val addonSignature: String? = null,
+    val isWarming: Boolean = false,
+)
+
 internal object LibraryReleaseCalendarCache {
     private val retryDelaysMs = longArrayOf(60_000L, 5L * 60_000L, 15L * 60_000L)
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val _state = MutableStateFlow(LibraryReleaseCalendarCacheState())
+    private val _premiereState = MutableStateFlow(LibraryReleaseCalendarPremiereState())
+    val premiereState: StateFlow<LibraryReleaseCalendarPremiereState> = _premiereState.asStateFlow()
+    private var premiereJob: Job? = null
+    private var premiereJobKey: String? = null
     private val persistenceMutex = Mutex()
     val state: StateFlow<LibraryReleaseCalendarCacheState> = _state.asStateFlow()
 
@@ -250,6 +267,144 @@ internal object LibraryReleaseCalendarCache {
         requestWarm(targets)?.join()
     }
 
+    suspend fun warmPremiereTargets(
+        libraryItems: List<LibraryItem>,
+        progress: List<com.nuvio.app.features.watchprogress.WatchProgressEntry>,
+        watched: List<com.nuvio.app.features.watched.WatchedItem>,
+        hiddenIds: Set<String> = emptySet(),
+    ) {
+        val profileId = ProfileRepository.activeProfileId
+        val targets = libraryReleaseCalendarPremiereTargetItems(
+            library = libraryItems,
+            progress = progress,
+            watched = watched,
+            isDropped = WatchProgressRepository::isDroppedShow,
+            hiddenIds = hiddenIds,
+            siblings = WatchProgressRepository.showIdSiblings(),
+        )
+        if (targets.isEmpty()) {
+            premiereJob?.cancelAndJoin()
+            premiereJob = null
+            premiereJobKey = null
+            _premiereState.value = LibraryReleaseCalendarPremiereState(profileId = profileId)
+            return
+        }
+
+        val targetMonthKeys = libraryCalendarPremiereMonthKeys()
+        val cacheKey = libraryReleaseCalendarCacheKey(profileId, targetMonthKeys, targets)
+        if (premiereJob?.isActive == true && premiereJobKey == cacheKey) {
+            premiereJob?.join()
+            return
+        }
+        premiereJob?.cancelAndJoin()
+        premiereJobKey = cacheKey
+
+        val job = scope.launch {
+            awaitLibraryAddonsSettled()
+            if (profileId != ProfileRepository.activeProfileId) return@launch
+            val today = CurrentDateProvider.todayIsoDate()
+            val now = WatchProgressClock.nowEpochMs()
+            val signature = currentLibraryAddonSignature(AddonRepository.uiState.value)
+            val previous = _premiereState.value.takeIf { it.profileId == profileId }
+                ?: LibraryReleaseCalendarPremiereState(profileId = profileId)
+            val candidateIds = targets.mapTo(LinkedHashSet()) { it.librarySeriesKey() }
+            val retainedEvents = previous.events.filter { it.item.librarySeriesKey() in candidateIds }
+
+            if (
+                previous.cacheKey == cacheKey &&
+                previous.builtOnIsoDate == today &&
+                previous.addonSignature == signature
+            ) {
+                _premiereState.value = previous.copy(
+                    events = retainedEvents,
+                    candidateIds = candidateIds,
+                    isWarming = false,
+                )
+                return@launch
+            }
+
+            val addonsChanged = previous.addonSignature != null && previous.addonSignature != signature
+            val eventsBySeries = retainedEvents.groupBy { it.item.librarySeriesKey() }
+            val dueTargets = targets.filter { item ->
+                val key = item.librarySeriesKey()
+                addonsChanged ||
+                    key !in previous.candidateIds ||
+                    key in previous.failedSeriesKeys ||
+                    needsLibraryPremiereCheck(
+                        events = eventsBySeries[key].orEmpty(),
+                        hadAnyEpisodes = key in previous.seriesWithEpisodes,
+                        nowEpochMs = now,
+                    )
+            }
+
+            if (dueTargets.isEmpty()) {
+                _premiereState.value = LibraryReleaseCalendarPremiereState(
+                    profileId = profileId,
+                    cacheKey = cacheKey,
+                    events = retainedEvents.sortedLibraryCalendarEvents(),
+                    candidateIds = candidateIds,
+                    seriesWithEpisodes = previous.seriesWithEpisodes.intersect(candidateIds),
+                    builtOnIsoDate = today,
+                    addonSignature = signature,
+                )
+                return@launch
+            }
+
+            _premiereState.value = previous.copy(
+                profileId = profileId,
+                cacheKey = cacheKey,
+                events = retainedEvents.sortedLibraryCalendarEvents(),
+                candidateIds = candidateIds,
+                isWarming = true,
+            )
+            val dueKeys = dueTargets.mapTo(HashSet()) { it.librarySeriesKey() }
+            try {
+                val result = buildLibraryReleaseCalendarEvents(
+                    items = dueTargets,
+                    targetMonthKeys = targetMonthKeys,
+                    onlySeriesKeys = dueKeys,
+                    bypassMetaCacheFor = { true },
+                )
+                if (profileId != ProfileRepository.activeProfileId || premiereJobKey != cacheKey) return@launch
+                val latest = _premiereState.value
+                val mergedEvents = (
+                    latest.events.filterNot { it.item.librarySeriesKey() in dueKeys } + result.events
+                ).filter { it.item.librarySeriesKey() in candidateIds }.sortedLibraryCalendarEvents()
+                val seriesWithEpisodes = (
+                    latest.seriesWithEpisodes - dueKeys
+                ) + result.events.map { it.item.librarySeriesKey() }
+                _premiereState.value = LibraryReleaseCalendarPremiereState(
+                    profileId = profileId,
+                    cacheKey = cacheKey,
+                    events = mergedEvents,
+                    candidateIds = candidateIds,
+                    seriesWithEpisodes = seriesWithEpisodes,
+                    failedSeriesKeys = (latest.failedSeriesKeys - dueKeys) + result.failedSeriesKeys,
+                    builtOnIsoDate = today,
+                    addonSignature = signature,
+                    isWarming = false,
+                )
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                val latest = _premiereState.value
+                _premiereState.value = latest.copy(
+                    failedSeriesKeys = latest.failedSeriesKeys + dueKeys,
+                    builtOnIsoDate = today,
+                    addonSignature = signature,
+                    isWarming = false,
+                )
+            }
+        }
+        premiereJob = job
+        job.join()
+        if (premiereJob === job) {
+            premiereJob = null
+            premiereJobKey = null
+        }
+    }
+
+
     suspend fun expireAll() {
         val items = lastLibraryItems.takeIf { it.isNotEmpty() } ?: run {
             LibraryRepository.ensureLoaded()
@@ -292,6 +447,10 @@ internal object LibraryReleaseCalendarCache {
         warmJobKey = null
         monthJobs.values.toList().forEach { it.cancelAndJoin() }
         monthJobs.clear()
+        premiereJob?.cancelAndJoin()
+        premiereJob = null
+        premiereJobKey = null
+        _premiereState.value = LibraryReleaseCalendarPremiereState()
         resetRetry()
         seriesRefetchedAtEpochMs.clear()
         lastForcedRefreshAtEpochMs = 0L
@@ -706,6 +865,28 @@ private fun libraryCalendarWarmMonthKeys(): Set<String> {
         currentMonth.key,
         currentMonth.next().key,
     )
+}
+
+private fun libraryCalendarPremiereMonthKeys(): Set<String> {
+    val currentMonth = initialLibraryCalendarMonth()
+    return setOf(
+        currentMonth.previous().previous().key,
+        currentMonth.previous().key,
+        currentMonth.key,
+        currentMonth.next().key,
+    )
+}
+
+private fun needsLibraryPremiereCheck(
+    events: List<LibraryCalendarEvent>,
+    hadAnyEpisodes: Boolean,
+    nowEpochMs: Long,
+): Boolean {
+    if (events.isEmpty() && !hadAnyEpisodes) return true
+    val premiere = events.firstOrNull { it.seasonNumber == 1 && it.episodeNumber == 1 }
+        ?: return !hadAnyEpisodes
+    val releasedAt = parseEpisodeReleaseEpochMs(premiere.rawReleaseInfo) ?: return true
+    return releasedAt > nowEpochMs - (60L * 24L * 60L * 60L * 1_000L)
 }
 
 private class LibraryCalendarBuildResult(
