@@ -543,6 +543,17 @@ fun LibraryScreen(
             ) { savedSearchExpanded = expanded }
         }
     }
+
+    val cancelSavedSearch: () -> Unit = {
+        val wasVisible = librarySavedSearchFieldVisible(savedSearchExpanded, savedSearchQuery)
+        preserveSavedControlsScrollAnchor(
+            librarySavedControlsInset(false, displaySettings.layoutMode, wasVisible),
+            librarySavedControlsInset(false, displaySettings.layoutMode, false),
+        ) {
+            savedSearchQuery = ""
+            savedSearchExpanded = false
+        }
+    }
     ScreenActivityEffect(scrollStates) { screenActive ->
         if (!screenActive) scrollStates.all().forEach { state -> state.stopScroll() }
     }
@@ -1062,6 +1073,7 @@ fun LibraryScreen(
                 isExpanded = savedSearchExpanded,
                 query = savedSearchQuery,
                 onExpandedChange = updateSavedSearchExpanded,
+                onCancelSearch = cancelSavedSearch,
             )
             LibraryListManagementButton { onCreate ->
                 Box {

@@ -1162,6 +1162,10 @@ internal fun LiquidGlassLibraryPreview(
                                     isExpanded = savedSearchExpanded,
                                     query = savedSearchQuery,
                                     onExpandedChange = { savedSearchExpanded = it },
+                                    onCancelSearch = {
+                                        savedSearchQuery = ""
+                                        savedSearchExpanded = false
+                                    },
                                 )
                                 Box {
                                     IconButton(

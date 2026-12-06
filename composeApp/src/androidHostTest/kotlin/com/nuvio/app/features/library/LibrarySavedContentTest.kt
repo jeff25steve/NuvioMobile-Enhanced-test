@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -304,6 +305,7 @@ class LibrarySavedContentTest {
                         isExpanded = expanded.value,
                         query = "",
                         onExpandedChange = { expanded.value = it },
+                        onCancelSearch = { expanded.value = false },
                     )
                     LibrarySavedControls(
                         layoutMode = LibraryLayoutMode.VERTICAL,
@@ -328,18 +330,45 @@ class LibrarySavedContentTest {
     }
 
     @Test
-    fun activeSavedQueryRetainsTheToolbarCancelAffordance() {
+    fun activeSavedQueryCanBeCancelledInOneActionFromTheToolbar() {
+        val query = mutableStateOf("Dune")
+        val expanded = mutableStateOf(false)
         compose.setContent {
             NuvioTheme {
-                LibrarySavedSearchToggle(
-                    isExpanded = false,
-                    query = "Dune",
-                    onExpandedChange = {},
-                )
+                Column(Modifier.width(360.dp)) {
+                    LibrarySavedSearchToggle(
+                        isExpanded = expanded.value,
+                        query = query.value,
+                        onExpandedChange = { expanded.value = it },
+                        onCancelSearch = {
+                            query.value = ""
+                            expanded.value = false
+                        },
+                    )
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.entries.first(),
+                        verticalProjection = projection(),
+                        searchQuery = query.value,
+                        onSearchQueryChange = { query.value = it },
+                        searchExpanded = expanded.value,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onSortSelected = {},
+                    )
+                }
             }
         }
 
-        compose.onNodeWithContentDescription("Cancel").assertIsDisplayed()
+        compose.onNodeWithText("Dune").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Cancel").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals("", query.value)
+            assertTrue(!expanded.value)
+        }
+        compose.onNodeWithTag("library_saved_search_field").assertDoesNotExist()
+        compose.onNodeWithContentDescription("Search saved library").assertIsDisplayed()
     }
 
     @Test

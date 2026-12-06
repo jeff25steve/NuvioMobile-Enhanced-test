@@ -323,16 +323,60 @@ internal fun LibrarySavedControls(
 
     }
 
+    val hasFacetedControls = libraryLayoutUsesFacetedControls(layoutMode)
+    val moreFiltersAction: @Composable () -> Unit = {
+        if (hasFacetedControls) {
+            TextButton(
+                onClick = {
+                    draftGenre = verticalProjection.selectedGenre
+                    draftYear = verticalProjection.selectedYear
+                    draftWatchedFilter = watchedFilter
+                    showFilterSheet = true
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("library_saved_more_filters")
+                    .semantics {
+                        contentDescription = filterOpenAccessibilityLabel
+                        stateDescription = filterCollapsedAccessibilityLabel
+                    },
+            ) {
+                Text(
+                    if (activeAdvancedFilterCount > 0) {
+                        stringResource(Res.string.library_filter_more_active, activeAdvancedFilterCount)
+                    } else {
+                        stringResource(Res.string.library_filter_open)
+                    },
+                )
+            }
+        }
+    }
+    val clearFiltersAction: @Composable () -> Unit = {
+        if (showClearFilters) {
+            TextButton(
+                onClick = onClearFilters,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("library_saved_clear_filters"),
+            ) {
+                Text(stringResource(Res.string.library_saved_clear_filters))
+            }
+        }
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val fontScale = LocalDensity.current.fontScale
         val scaledMinimumChipWidth = CompactFilterMinChipWidth * fontScale.coerceIn(1f, 1.6f)
         val scaledChipSpacing = FilterChipSpacing * fontScale.coerceIn(1f, 1.35f)
-        val primaryChipCount =
-            (if (sourceMode.isRemoteTrackingSource) 1 else 0) + 2
+        val primaryControlCount =
+            (if (sourceMode.isRemoteTrackingSource) 1 else 0) +
+                2 +
+                (if (hasFacetedControls) 1 else 0) +
+                (if (showClearFilters) 1 else 0)
         val available = minOf(maxWidth, CompactFilterRowMaxWidth)
-        val primaryControlsFit = libraryLayoutUsesFacetedControls(layoutMode) &&
-            scaledMinimumChipWidth * primaryChipCount +
-                scaledChipSpacing * (primaryChipCount - 1) <= available
+        val primaryControlsFit = hasFacetedControls &&
+            scaledMinimumChipWidth * primaryControlCount +
+                scaledChipSpacing * (primaryControlCount - 1) <= available
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (librarySavedSearchFieldVisible(searchExpanded, searchQuery)) {
@@ -344,10 +388,14 @@ internal fun LibrarySavedControls(
             }
             if (primaryControlsFit) {
                 LibraryFilterRow(
-                    modifier = Modifier.widthIn(max = CompactFilterRowMaxWidth),
+                    modifier = Modifier
+                        .widthIn(max = CompactFilterRowMaxWidth)
+                        .testTag("library_saved_primary_filter_row"),
                     shrinkToFit = true,
                 ) {
                     leadingChips(true)
+                    moreFiltersAction()
+                    clearFiltersAction()
                 }
             } else {
                 FlowRow(
@@ -359,42 +407,8 @@ internal fun LibrarySavedControls(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     leadingChips(false)
-                }
-            }
-
-            if (libraryLayoutUsesFacetedControls(layoutMode) || showClearFilters) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                ) {
-                    if (libraryLayoutUsesFacetedControls(layoutMode)) {
-                        TextButton(
-                            onClick = {
-                                draftGenre = verticalProjection.selectedGenre
-                                draftYear = verticalProjection.selectedYear
-                                draftWatchedFilter = watchedFilter
-                                showFilterSheet = true
-                            },
-                            modifier = Modifier.semantics {
-                                contentDescription = filterOpenAccessibilityLabel
-                                stateDescription = filterCollapsedAccessibilityLabel
-                            },
-                        ) {
-                            Text(
-                                if (activeAdvancedFilterCount > 0) {
-                                    stringResource(Res.string.library_filter_more_active, activeAdvancedFilterCount)
-                                } else {
-                                    stringResource(Res.string.library_filter_open)
-                                },
-                            )
-                        }
-                    }
-                    Box(modifier = Modifier.weight(1f))
-                    if (showClearFilters) {
-                        TextButton(onClick = onClearFilters) {
-                            Text(stringResource(Res.string.library_saved_clear_filters))
-                        }
-                    }
+                    moreFiltersAction()
+                    clearFiltersAction()
                 }
             }
 
@@ -508,33 +522,36 @@ internal fun LibrarySavedSearchToggle(
     isExpanded: Boolean,
     query: String,
     onExpandedChange: (Boolean) -> Unit,
+    onCancelSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (query.isBlank()) {
-        val focusManager = LocalFocusManager.current
-        val actionLabel = stringResource(
-            if (isExpanded) Res.string.action_cancel else Res.string.library_search_saved,
-        )
-        IconButton(
-            onClick = {
-                val nextExpanded = !isExpanded
-                if (!nextExpanded) focusManager.clearFocus(force = true)
-                onExpandedChange(nextExpanded)
+    val searchActive = isExpanded || query.isNotBlank()
+    val focusManager = LocalFocusManager.current
+    val actionLabel = stringResource(
+        if (searchActive) Res.string.action_cancel else Res.string.library_search_saved,
+    )
+    IconButton(
+        onClick = {
+            if (searchActive) {
+                focusManager.clearFocus(force = true)
+                onCancelSearch()
+            } else {
+                onExpandedChange(true)
+            }
+        },
+        modifier = modifier
+            .size(48.dp)
+            .testTag("library_saved_search_toggle")
+            .semantics {
+                contentDescription = actionLabel
+                selected = searchActive
             },
-            modifier = modifier
-                .size(48.dp)
-                .testTag("library_saved_search_toggle")
-                .semantics {
-                    contentDescription = actionLabel
-                    selected = isExpanded
-                },
-        ) {
-            Icon(
-                imageVector = if (isExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    ) {
+        Icon(
+            imageVector = if (searchActive) Icons.Rounded.Close else Icons.Rounded.Search,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -554,7 +571,7 @@ internal fun LibrarySavedSearchField(
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        modifier = modifier.fillMaxWidth().focusRequester(focusRequester),
+        modifier = modifier.fillMaxWidth().focusRequester(focusRequester).testTag("library_saved_search_field"),
         singleLine = true,
         shape = RoundedCornerShape(16.dp),
         textStyle = MaterialTheme.typography.bodyLarge,
