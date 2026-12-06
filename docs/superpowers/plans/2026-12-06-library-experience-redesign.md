@@ -42,19 +42,21 @@ The recordings highlighted a crowded destination/action hierarchy, excess vertic
 - `docs/superpowers/specs/2026-12-06-library-experience-redesign.md` records the media-first design constraints and scope boundaries.
 - This plan records the actual implementation and outstanding verification.
 
-## Tests changed or added (not run)
+## Tests changed or added
 
 - Library destination fallback geometry reflects the removed permanent density row.
-- Library source selector is asserted to be 48dp.
-- Calendar view-mode transition, chronological date ordering and width/height breakpoints have common tests.
-- Glass capture tests assert Cloud content cards do not trigger backdrop capture.
-- Cloud content tests continue to exercise result selection, direct play, file selection and lazy file lists using the new standard-surface composables.
-- Liquid Glass settings tests ensure the Library group excludes Cloud cards, default content shadows are disabled, and the legacy Cloud-card preference remains serializable but is not exposed as an editable surface.
-- Studio sizing/selection tests cover Cloud-results and file-picker target fallback.
+- Library source selector and Studio destination controls are asserted at 48dp.
+- Saved search, primary filter chips, Cloud filters/refresh, Studio action controls and Display options have touch-target assertions.
+- Compact Saved filters wrap instead of forcing horizontal scrolling; active facets remain visible.
+- Calendar tests cover Month/Agenda switching, chronological date ordering, empty-state month navigation, agenda paging through the cache callback, 48dp previous/next/Today controls, and responsive month-grid height thresholds.
+- Cloud tests cover result selection, direct play for one playable file, file selection for multiple files and lazy file lists.
+- Studio tests cover single-file direct-play preview parity, multi-file chooser/back behavior, destination switching and selection semantics.
+- Glass tests preserve the rule that Cloud content cards and playable rows are not Glass/backdrop capture targets, while functional controls remain selectable.
+- Existing downloaded, server, list-management and release-cache behavior remains connected to the original repositories and callbacks.
 
 ## Required verification matrix
 
-Run the repository's focused Library and Liquid Glass host/common test tasks only after build/test authorization is given. Then inspect real screenshots/recordings at 360–430dp phone widths, short landscape height and 600dp+ tablet width. Include 1.0x and large font scale.
+The PR workflow runs the Android host regression suite and benchmark-contract scripts for this Compose change. After those checks complete, inspect device screenshots/recordings at compact phone widths, short landscape height and 600dp+ tablet width. Include default and large font scale.
 
 | Area | Scenarios to verify |
 |---|---|
@@ -62,17 +64,18 @@ Run the repository's focused Library and Liquid Glass host/common test tasks onl
 | Downloaded | folder picker, active/queued dialog, offline content, display options, empty/loading/error states |
 | Cloud | provider/type filtering, search, result counts, single-item play, multi-file chooser, back to results, long lazy file list, custom/default artwork background |
 | Servers | enabled/disabled shelves, failure/retry behavior, destination switching |
-| Calendar | Full-screen entry/exit, Month navigation, Today, selecting a release day, episode click, Agenda chronological ordering, loading/failed/empty states, refresh/retry, phone/tall tablet/short landscape layouts |
+| Calendar | Full-screen entry/exit, Month navigation, Today, selecting a release day, episode click, Agenda chronological ordering and paging, loading/failed/empty states, refresh/retry, phone/tall tablet/short landscape layouts |
 | Liquid Glass | master off; per-surface off; native iOS 26 renderer; supported Compose renderer; unsupported fallback; backdrop unavailable; verify no content card is blurred/glassed |
-| Studio | destination tabs; Saved actions and Display options; Cloud toolbar/results/file picker; legacy Cloud-card selection fallback; preview/live geometry parity |
+| Studio | destination tabs; Saved actions and Display options; Cloud toolbar/results/file picker; single-file direct-play preview; legacy Cloud-card selection fallback; preview/live geometry parity |
 
 ## Verification status
 
 - Repository source and call-site inspection: performed.
 - User-supplied recording inspection: performed.
-- Context7 Compose Multiplatform 1.13.0 guidance consulted.
-- Apple Human Interface Guidelines checked for material and layout principles.
-- Tests: not run.
-- Android/iOS builds: not run.
-- GitHub Actions/CI: not triggered.
-- Pull request: not opened. A PR would trigger repository checks; it will be opened after explicit authorization to start checks.
+- Context7 Compose Multiplatform and Apple Human Interface Guidelines: consulted for responsive layout, safe-area and material decisions.
+- PR #74 (APK signer fingerprint parser): merged into `main-build-testing` as `4cff3ea81475601738a1ad3bf9c044dd18b7a2db`; #75 includes that base update.
+- PR #75: open and ready for review, targeting `main-build-testing`; feature branch is 13 commits ahead and 0 behind at the time of this update.
+- PR-template validation on the current implementation head: passed (GitHub Actions run `47612200614`).
+- Android host regression/benchmark-contract workflow: running on the current implementation head (run `47612200734`); the host test task has not yet reported a final result.
+- iOS simulator tests and iOS IPA builds: not run; they are not configured as checks for this PR.
+- No local or device build is represented as passing.
