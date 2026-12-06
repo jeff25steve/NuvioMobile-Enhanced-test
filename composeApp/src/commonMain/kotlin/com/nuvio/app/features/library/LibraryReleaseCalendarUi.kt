@@ -1575,7 +1575,7 @@ private fun LibraryCalendarEventRow(
                 }
                 val (statusLabel, statusColor) = when (libraryCalendarEventStatus(event)) {
                     LibraryCalendarEventStatus.PREMIERE ->
-                        stringResource(Res.string.calendar_premiere) to ContinueWatchingPremiereBadgeColor
+                        stringResource(Res.string.cw_premiere) to ContinueWatchingPremiereBadgeColor
                     LibraryCalendarEventStatus.NEW_SEASON -> {
                         val label = if (isUpcoming) {
                             "${event.date.day} ${localizedShortMonthName(event.date.month)}"

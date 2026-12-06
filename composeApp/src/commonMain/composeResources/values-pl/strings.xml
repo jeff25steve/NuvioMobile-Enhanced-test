@@ -1479,6 +1479,7 @@
     </plurals>
     <string name="cw_new_episode">Nowy odcinek</string>
     <string name="cw_new_season">Nowy sezon</string>
+    <string name="cw_premiere">Premiera</string>
     <string name="cloud_library_connect_action">Połącz konto</string>
     <string name="cloud_library_connect_message">Połącz konto w ustawieniach Połączonych usług, aby przeglądać odtwarzalne pliki z biblioteki w chmurze.</string>
     <string name="cloud_library_connect_title">Brak połączonego konta chmurowego</string>
