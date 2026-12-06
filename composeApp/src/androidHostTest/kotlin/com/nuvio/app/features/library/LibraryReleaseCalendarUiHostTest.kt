@@ -84,6 +84,44 @@ class LibraryReleaseCalendarUiHostTest {
     }
 
     @Test
+    fun agendaOffersDirectReturnToTodayAndWarmsItsVisibleMonthRange() {
+        val requestedMonths = mutableListOf<String>()
+        val initialMonth = initialLibraryCalendarMonth()
+        val todayMonth = initialLibraryCalendarMonth()
+
+        compose.setContent {
+            NuvioTheme {
+                LibraryReleaseCalendarPanel(
+                    events = emptyList(),
+                    isLoading = false,
+                    onDismiss = {},
+                    onPosterClick = null,
+                    onCalendarEpisodeClick = null,
+                    onMonthRequested = { month -> requestedMonths += month.key },
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("Show release agenda").performClick()
+        compose.onNodeWithContentDescription("Previous month").performClick()
+        compose.onNodeWithText("Today").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("Today").performClick()
+
+        compose.onNodeWithText(todayMonth.displayTitle).assertIsDisplayed()
+        compose.runOnIdle {
+            assertEquals(
+                listOf(
+                    initialMonth.previous().previous().key,
+                    todayMonth.previous().key,
+                    todayMonth.key,
+                    todayMonth.next().key,
+                ),
+                requestedMonths,
+            )
+        }
+    }
+
+    @Test
     fun automaticAgendaSelectionTracksReleasesThatLoadAfterTheCalendarOpens() {
         val month = initialLibraryCalendarMonth()
         val releaseDate = LibraryCalendarDate(month.year, month.month, 15)
