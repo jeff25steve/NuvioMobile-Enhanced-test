@@ -1117,7 +1117,7 @@ internal fun LiquidGlassLibraryPreview(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.MoreVert,
-                                            contentDescription = stringResource(Res.string.compose_player_more_actions),
+                                            contentDescription = stringResource(Res.string.details_actions_menu_label),
                                             tint = MaterialTheme.nuvio.colors.textMuted,
                                         )
                                     }
@@ -1126,7 +1126,7 @@ internal fun LiquidGlassLibraryPreview(
                                         onDismissRequest = { showLibraryActionsMenu = false },
                                     ) {
                                         DropdownMenuItem(
-                                            text = { Text(stringResource(Res.string.library_calendar_open)) },
+                                            text = { Text(stringResource(Res.string.library_calendar_title)) },
                                             leadingIcon = {
                                                 Icon(
                                                     Icons.Rounded.CalendarMonth,
@@ -1196,7 +1196,7 @@ internal fun LiquidGlassLibraryPreview(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.MoreVert,
-                                            contentDescription = stringResource(Res.string.compose_player_more_actions),
+                                            contentDescription = stringResource(Res.string.details_actions_menu_label),
                                             tint = MaterialTheme.nuvio.colors.textMuted,
                                         )
                                     }
