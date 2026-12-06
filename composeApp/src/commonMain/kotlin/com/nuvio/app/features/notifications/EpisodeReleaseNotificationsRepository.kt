@@ -8,6 +8,13 @@ import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.library.LibraryItem
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.library.LibraryUiState
+import com.nuvio.app.features.library.libraryReleaseCalendarTargetItems
+import com.nuvio.app.features.watched.WatchedRepository
+import com.nuvio.app.features.watched.WatchedItem
+import com.nuvio.app.features.watchprogress.WatchProgressRepository
+import com.nuvio.app.features.watchprogress.WatchProgressEntry
+import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
+import com.nuvio.app.features.tracking.WatchProgressSource
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
@@ -24,6 +31,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
@@ -38,6 +46,12 @@ import org.jetbrains.compose.resources.getString
 import kotlinx.serialization.json.Json
 
 object EpisodeReleaseNotificationsRepository {
+    private data class NotificationCalendarInputs(
+        val library: LibraryUiState,
+        val progress: com.nuvio.app.features.watchprogress.WatchProgressUiState,
+        val watched: com.nuvio.app.features.watched.WatchedUiState,
+        val enrichmentGeneration: Int,
+    )
     private const val metadataFetchConcurrency = 4
     private const val testNotificationDelaySeconds = 1L
 
@@ -72,17 +86,41 @@ object EpisodeReleaseNotificationsRepository {
             }
         }
         scope.launch {
-            LibraryRepository.uiState.collectLatest { state ->
+            var lastEnrichmentGeneration = Int.MIN_VALUE
+            combine(
+                LibraryRepository.uiState,
+                WatchProgressRepository.uiState,
+                WatchedRepository.uiState,
+                ContinueWatchingEnrichmentCache.generation,
+            ) { libraryState, progressState, watchedState, enrichmentGeneration ->
+                NotificationCalendarInputs(
+                    library = libraryState,
+                    progress = progressState,
+                    watched = watchedState,
+                    enrichmentGeneration = enrichmentGeneration,
+                )
+            }.collectLatest { inputs ->
                 val token = synchronized(stateLock) {
                     loadedToken?.takeIf(::isCurrentOperationLocked)
                 } ?: return@collectLatest
 
-                val changed = reconcileTrackedShows(state, token)
-                if (changed) {
-                    persist(token)
-                    if (isCurrentOperation(token) && _uiState.value.isEnabled) {
-                        requestRefresh()
-                    }
+                val changed = reconcileTrackedShows(
+                    state = inputs.library,
+                    token = token,
+                    progressEntries = inputs.progress.entries,
+                    watchedItems = inputs.watched.items,
+                    watchProgressSource = inputs.progress.source,
+                )
+                if (changed) persist(token)
+
+                val enrichmentChanged = inputs.enrichmentGeneration != lastEnrichmentGeneration
+                lastEnrichmentGeneration = inputs.enrichmentGeneration
+                if (
+                    isCurrentOperation(token) &&
+                    _uiState.value.isEnabled &&
+                    (changed || enrichmentChanged)
+                ) {
+                    requestRefresh()
                 }
             }
         }
@@ -98,6 +136,8 @@ object EpisodeReleaseNotificationsRepository {
 
     private fun ensureLoadedToken(): EpisodeReleaseNotificationProfileToken? {
         if (synchronized(stateLock) { accountCleanupInProgress }) return null
+        WatchProgressRepository.ensureLoaded()
+        WatchedRepository.ensureLoaded()
         val profileId = ProfileRepository.activeProfileId
         synchronized(stateLock) {
             loadedToken?.takeIf { it.profileId == profileId && isCurrentOperationLocked(it) }
@@ -459,10 +499,25 @@ object EpisodeReleaseNotificationsRepository {
     private fun reconcileTrackedShows(
         state: LibraryUiState,
         token: EpisodeReleaseNotificationProfileToken,
+        progressEntries: List<WatchProgressEntry> = WatchProgressRepository.uiState.value.entries,
+        watchedItems: List<WatchedItem> = WatchedRepository.uiState.value.items,
+        watchProgressSource: WatchProgressSource = WatchProgressRepository.uiState.value.source,
     ): Boolean {
         if (!state.isLoaded) return false
 
-        val seriesItems = state.items.filter { item -> isSeriesLibraryType(item.type) }
+        val upcomingIds = ContinueWatchingEnrichmentCache
+            .getNextUpSnapshot(ProfileRepository.activeProfileId, watchProgressSource)
+            .asSequence()
+            .filterNot { it.hasAired }
+            .mapTo(HashSet()) { it.contentId }
+        val seriesItems = libraryReleaseCalendarTargetItems(
+            library = state.items,
+            progress = progressEntries,
+            watched = watchedItems,
+            nowEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
+            isDropped = WatchProgressRepository::isDroppedShow,
+            upcomingIds = upcomingIds,
+        ).filter { item -> isSeriesLibraryType(item.type) || item.type.equals("anime", ignoreCase = true) }
         val changed = synchronized(stateLock) {
             if (!isCurrentOperationLocked(token)) return@synchronized false
             val nextTrackedShows = linkedMapOf<String, TrackedFollowedShow>()
