@@ -120,6 +120,7 @@ object MetaDetailsRepository {
             )
             if (
                 pinnedProviderKey != null &&
+                !NetworkStatusRepository.uiState.value.isOfflineLike &&
                 cachedEntry.source != MetaDetailsSource.Addon(pinnedProviderKey) &&
                 !backoffActive
             ) {
@@ -147,6 +148,7 @@ object MetaDetailsRepository {
                             lastAttempt = cachedEntry.preferredProviderRefresh,
                             nowEpochMs = WatchedClock.nowEpochMs(),
                             retryBackoffMs = PREFERRED_PROVIDER_RETRY_BACKOFF_MS,
+                            isOnline = !NetworkStatusRepository.uiState.value.isOfflineLike,
                         )
                     ) {
                         _uiState.value = MetaDetailsUiState(meta = cachedDisplayMeta.withUnreleasedFilter())
