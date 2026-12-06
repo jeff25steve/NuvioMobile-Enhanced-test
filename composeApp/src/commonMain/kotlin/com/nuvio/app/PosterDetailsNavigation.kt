@@ -24,11 +24,11 @@ internal fun MetaPreview.withDisplayedArtworkForDetails(
     artworkUrl: String?,
     fallbackArtworkUrls: List<String> = emptyList(),
 ): MetaPreview {
-    val resolvedArtworkUrl = artworkUrl?.trim()?.takeIf(String::isNotEmpty) ?: return this
-    val resolvedFallbacks = fallbackArtworkUrls
+    val artworkCandidates = (listOfNotNull(artworkUrl) + fallbackArtworkUrls)
         .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
-        .filterNot { it == resolvedArtworkUrl }
         .distinct()
+    val resolvedArtworkUrl = artworkCandidates.firstOrNull() ?: return this
+    val resolvedFallbacks = artworkCandidates.drop(1)
     return if (
         detailArtworkUrl == resolvedArtworkUrl &&
         detailArtworkFallbackUrls == resolvedFallbacks
