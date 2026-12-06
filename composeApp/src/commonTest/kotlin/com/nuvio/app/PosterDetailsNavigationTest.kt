@@ -146,6 +146,23 @@ class PosterDetailsNavigationTest {
     }
 
     @Test
+    fun availableCardAlternateBecomesInitialArtworkWhenPrimaryUrlIsMissing() {
+        val preview = MetaPreview(
+            id = "tt321",
+            type = "movie",
+            name = "Alternate Only",
+        )
+
+        val route = preview.withDisplayedArtworkForDetails(
+            artworkUrl = " ",
+            fallbackArtworkUrls = listOf("https://images.example/alternate.jpg"),
+        ).toDetailRoute()
+
+        assertEquals("https://images.example/alternate.jpg", route.initialArtworkUrl)
+        assertEquals(emptyList(), route.initialArtworkFallbackUrls)
+    }
+
+    @Test
     fun detailRouteCarriesThePreviewArtworkForTheInitialHandoff() {
         val preview = MetaPreview(
             id = "tt123",
