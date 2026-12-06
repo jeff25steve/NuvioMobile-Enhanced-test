@@ -153,6 +153,36 @@ class MetaDetailsCachePolicyTest {
     }
 
     @Test
+    fun reconnectRevalidatesCachedDetailsWhenAProviderIsPinned() {
+        assertTrue(
+            shouldReloadMetaDetailsAfterReconnect(
+                hasCachedMeta = true,
+                hasPreferredMetaProvider = true,
+            ),
+        )
+    }
+
+    @Test
+    fun reconnectDoesNotRefetchOrdinaryCachedDetails() {
+        assertFalse(
+            shouldReloadMetaDetailsAfterReconnect(
+                hasCachedMeta = true,
+                hasPreferredMetaProvider = false,
+            ),
+        )
+    }
+
+    @Test
+    fun reconnectReloadsWhenThereIsNoCachedDetail() {
+        assertTrue(
+            shouldReloadMetaDetailsAfterReconnect(
+                hasCachedMeta = false,
+                hasPreferredMetaProvider = false,
+            ),
+        )
+    }
+
+    @Test
     fun providerSourceIdentityDistinguishesConfiguredInstances() {
         assertTrue(MetaDetailsSource.Addon("provider-one") != MetaDetailsSource.Addon("provider-two"))
     }
