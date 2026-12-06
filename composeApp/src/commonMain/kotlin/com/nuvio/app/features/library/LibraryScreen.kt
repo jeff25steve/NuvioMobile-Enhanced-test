@@ -56,6 +56,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
@@ -136,8 +137,10 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -379,8 +382,10 @@ fun LibraryScreen(
     var showLibraryActionsMenu by remember { mutableStateOf(false) }
     var showDisplayOptionsSheet by rememberSaveable { mutableStateOf(false) }
     val releaseCalendarCacheState by LibraryReleaseCalendarCache.state.collectAsStateWithLifecycle()
-    val releaseCalendarCacheKey = remember(
-        uiState.items,
+    val calendarLibraryItems = uiState.items
+    val releaseCalendarCacheKey by produceState(
+        initialValue = "",
+        calendarLibraryItems,
         watchProgressUiState.entries,
         watchProgressUiState.hiddenContentIds,
         watchProgressUiState.source,
@@ -390,10 +395,14 @@ fun LibraryScreen(
         continueWatchingCacheSavedVersion,
         profileState,
     ) {
-        LibraryReleaseCalendarCache.cacheKeyFor(uiState.items)
+        // Alias expansion and history ordering can touch thousands of records. Keep it off
+        // the UI dispatcher while preserving the cache's existing deterministic key.
+        value = withContext(Dispatchers.Default) {
+            LibraryReleaseCalendarCache.cacheKeyFor(calendarLibraryItems)
+        }
     }
-    val fallbackCalendarEvents = remember(uiState.items) {
-        buildLibraryReleaseCalendarFallbackEvents(uiState.items)
+    val fallbackCalendarEvents = remember(calendarLibraryItems) {
+        buildLibraryReleaseCalendarFallbackEvents(calendarLibraryItems)
     }
     val releaseCalendarEvents = if (releaseCalendarCacheState.cacheKey == releaseCalendarCacheKey) {
         releaseCalendarCacheState.events
