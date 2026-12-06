@@ -172,6 +172,55 @@ internal fun libraryReleaseCalendarTargetItems(
     return selected + premiereExtras
 }
 
+internal fun libraryReleaseCalendarPremiereTargetItems(
+    library: List<LibraryItem>,
+    progress: List<WatchProgressEntry>,
+    watched: List<WatchedItem>,
+    isDropped: (String) -> Boolean = { false },
+    hiddenIds: Set<String> = emptySet(),
+    siblings: Map<String, Set<String>> = emptyMap(),
+    currentYear: Int = CurrentDateProvider.todayIsoDate().take(4).toIntOrNull() ?: 0,
+    limit: Int = LIBRARY_RELEASE_CALENDAR_MAX_PREMIERE_TARGETS,
+): List<LibraryItem> {
+    fun aliasesFor(item: LibraryItem): Set<String> {
+        val direct = item.calendarIdentityAliases()
+        return direct + direct.flatMap { siblings[it].orEmpty() }
+    }
+
+    val excludedAliases = library.asSequence()
+        .filter { it.isPausedOrDroppedForCalendar() }
+        .flatMap { aliasesFor(it).asSequence() }
+        .toSet()
+    val progressIds = progress.asSequence()
+        .filter { it.parentMetaType.isCalendarSeriesType() }
+        .mapTo(HashSet()) { it.parentMetaId }
+    val watchedEpisodeIds = watched.asSequence()
+        .filter { it.season != null }
+        .mapTo(HashSet()) { it.id }
+
+    return library.asSequence()
+        .filter { it.isCalendarSeries() && it.id.isCalendarTrackable() && it.isFollowedForCalendar() }
+        .filterNot { item ->
+            val aliases = aliasesFor(item)
+            item.isPausedOrDroppedForCalendar() ||
+                aliases.any { alias ->
+                    alias in excludedAliases ||
+                        alias in hiddenIds ||
+                        alias in progressIds ||
+                        alias in watchedEpisodeIds ||
+                        isDropped(alias)
+                }
+        }
+        .filter { item ->
+            val releaseYear = item.releaseInfo?.let(calendarReleaseYearPattern::find)?.value?.toIntOrNull()
+            releaseYear == null || releaseYear >= currentYear - 1
+        }
+        .distinctBy { item -> aliasesFor(item).sorted().joinToString("|") }
+        .sortedByDescending { it.savedAtEpochMs }
+        .take(limit.coerceAtLeast(0))
+        .toList()
+}
+
 private fun LibraryItem.isFollowedForCalendar(): Boolean =
     listKeys.isEmpty() || listKeys.any { key -> calendarReadOnlyListPrefixes.none(key::startsWith) }
 
