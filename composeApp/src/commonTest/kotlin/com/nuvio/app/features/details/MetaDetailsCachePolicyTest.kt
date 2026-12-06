@@ -123,6 +123,21 @@ class MetaDetailsCachePolicyTest {
     }
 
     @Test
+    fun offlineDeviceDoesNotConsumePreferredProviderRetryWindow() {
+        assertFalse(
+            shouldRevalidatePreferredMetaProvider(
+                preferredProviderKey = preferredKey,
+                cachedSource = fallbackSource,
+                availableProviderKeys = setOf(preferredKey),
+                lastAttempt = null,
+                nowEpochMs = 10_000L,
+                retryBackoffMs = backoffMs,
+                isOnline = false,
+            ),
+        )
+    }
+
+    @Test
     fun providerSourceIdentityDistinguishesConfiguredInstances() {
         assertTrue(MetaDetailsSource.Addon("provider-one") != MetaDetailsSource.Addon("provider-two"))
     }
