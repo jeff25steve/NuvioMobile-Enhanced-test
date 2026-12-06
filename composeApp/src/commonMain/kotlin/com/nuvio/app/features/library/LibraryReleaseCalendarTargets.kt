@@ -7,10 +7,14 @@ import com.nuvio.app.features.servers.ServerItemRef
 import com.nuvio.app.features.simkl.SimklListStatus
 import com.nuvio.app.features.simkl.simklLibraryStatusDefinitions
 import com.nuvio.app.features.watched.WatchedItem
+import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 
 internal const val LIBRARY_RELEASE_CALENDAR_MAX_TARGETS = 150
 internal const val LIBRARY_RELEASE_CALENDAR_RECENT_HISTORY_MS = 90L * 24L * 60L * 60L * 1_000L
+internal const val LIBRARY_RELEASE_CALENDAR_MAX_PREMIERE_TARGETS = 50
+
+private val calendarReleaseYearPattern = Regex("\\d{4}")
 
 private val calendarReadOnlyListPrefixes = listOf(
     MDBLIST_DYNAMIC_LIST_KEY_PREFIX,
@@ -26,16 +30,23 @@ internal fun libraryReleaseCalendarTargetItems(
     nowEpochMs: Long,
     isDropped: (String) -> Boolean = { false },
     upcomingIds: Set<String> = emptySet(),
+    siblings: Map<String, Set<String>> = emptyMap(),
+    currentYear: Int = CurrentDateProvider.todayIsoDate().take(4).toIntOrNull() ?: 0,
     limit: Int = LIBRARY_RELEASE_CALENDAR_MAX_TARGETS,
+    premiereLimit: Int = LIBRARY_RELEASE_CALENDAR_MAX_PREMIERE_TARGETS,
 ): List<LibraryItem> {
     val safeLimit = limit.coerceAtLeast(0)
     val idsByAlias = mutableMapOf<String, MutableSet<String>>()
     val libraryByAlias = mutableMapOf<String, LibraryItem>()
+    fun aliasesFor(item: LibraryItem): Set<String> {
+        val direct = item.calendarIdentityAliases()
+        return direct + direct.flatMap { siblings[it].orEmpty() }
+    }
 
     library.asSequence()
         .filter { it.isCalendarSeries() }
         .forEach { item ->
-            val aliases = item.calendarIdentityAliases()
+            val aliases = aliasesFor(item)
             aliases.forEach { alias ->
                 idsByAlias.getOrPut(alias) { linkedSetOf() }.addAll(aliases)
                 libraryByAlias.putIfAbsent(alias, item)
@@ -44,11 +55,11 @@ internal fun libraryReleaseCalendarTargetItems(
 
     val droppedInLibraryAliases = library.asSequence()
         .filter { it.isPausedOrDroppedForCalendar() }
-        .flatMap { it.calendarIdentityAliases().asSequence() }
+        .flatMap { aliasesFor(it).asSequence() }
         .toSet()
 
     fun isLeftOut(item: LibraryItem): Boolean =
-        item.calendarIdentityAliases().any { alias ->
+        aliasesFor(item).any { alias ->
             alias in droppedInLibraryAliases || isDropped(alias)
         } || item.isPausedOrDroppedForCalendar()
 
@@ -91,7 +102,7 @@ internal fun libraryReleaseCalendarTargetItems(
 
     fun follow(candidate: LibraryItem) {
         val target = libraryByAlias[candidate.id] ?: candidate
-        val aliases = idsByAlias[target.id].orEmpty() + target.calendarIdentityAliases()
+        val aliases = idsByAlias[target.id].orEmpty() + aliasesFor(target)
         if (aliases.any { it in followedIds } || target.id in followedIds) return
         followedIds += aliases
         followedIds += target.id
@@ -112,22 +123,53 @@ internal fun libraryReleaseCalendarTargetItems(
     history.forEach { (_, item) -> follow(item) }
     followedLibrary.first.forEach(::follow)
 
-    if (targets.size <= safeLimit) return targets
-    val selected = targets.take(safeLimit).toMutableList()
-    val selectedIds = selected.flatMapTo(HashSet()) { it.calendarIdentityAliases() + it.id }
-    targets.drop(safeLimit)
-        .filter { candidate ->
-            (idsByAlias[candidate.id].orEmpty() + candidate.calendarIdentityAliases() + candidate.id)
-                .any { it in upcomingIds }
-        }
-        .forEach { candidate ->
-            val aliases = idsByAlias[candidate.id].orEmpty() + candidate.calendarIdentityAliases() + candidate.id
-            if (aliases.none { it in selectedIds }) {
-                selected += candidate
-                selectedIds += aliases
+    val selected = if (targets.size <= safeLimit) {
+        targets.toMutableList()
+    } else {
+        val capped = targets.take(safeLimit).toMutableList()
+        val selectedIds = capped.flatMapTo(HashSet()) { aliasesFor(it) + it.id }
+        targets.drop(safeLimit)
+            .filter { candidate ->
+                (idsByAlias[candidate.id].orEmpty() + aliasesFor(candidate) + candidate.id)
+                    .any { it in upcomingIds }
             }
+            .forEach { candidate ->
+                val aliases = idsByAlias[candidate.id].orEmpty() + aliasesFor(candidate) + candidate.id
+                if (aliases.none { it in selectedIds }) {
+                    capped += candidate
+                    selectedIds += aliases
+                }
+            }
+        capped
+    }
+
+    val progressIds = progress.asSequence()
+        .filter { it.parentMetaType.isCalendarSeriesType() }
+        .mapTo(HashSet()) { it.parentMetaId }
+    val watchedEpisodeIds = watched.asSequence()
+        .filter { it.season != null }
+        .mapTo(HashSet()) { it.id }
+    val premiereCandidates = library.asSequence()
+        .filter { it.isCalendarSeries() && it.id.isCalendarTrackable() && it.isFollowedForCalendar() }
+        .filterNot(::isLeftOut)
+        .filter { item ->
+            val related = aliasesFor(item)
+            related.none { it in progressIds || it in watchedEpisodeIds }
         }
-    return selected
+        .filter { item ->
+            val releaseYear = item.releaseInfo?.let(calendarReleaseYearPattern::find)?.value?.toIntOrNull()
+            releaseYear == null || releaseYear >= currentYear - 1
+        }
+        .sortedByDescending { it.savedAtEpochMs }
+        .toList()
+
+    val selectedIds = selected.flatMapTo(HashSet()) { aliasesFor(it) + it.id }
+    val premiereExtras = premiereCandidates.asSequence()
+        .filter { candidate -> (aliasesFor(candidate) + candidate.id).none { it in selectedIds } }
+        .distinctBy { candidate -> aliasesFor(candidate).sorted().joinToString("|") }
+        .take(premiereLimit.coerceAtLeast(0))
+        .toList()
+    return selected + premiereExtras
 }
 
 private fun LibraryItem.isFollowedForCalendar(): Boolean =
