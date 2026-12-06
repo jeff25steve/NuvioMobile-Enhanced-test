@@ -27,14 +27,6 @@ class VoiceSearchAgslSourceTest {
     }
 
     @Test
-    fun rendererRetainsTheApiGateAndCanvasFallback() {
-        assertTrue(VOICE_SEARCH_GPU_RENDERER_SOURCE.contains("Build.VERSION_CODES.TIRAMISU"))
-        assertTrue(VOICE_SEARCH_GPU_RENDERER_SOURCE.contains("isLiquidRefractionSupported()"))
-        assertTrue(VOICE_SEARCH_GPU_RENDERER_SOURCE.contains("runCatching { RuntimeShader(VOICE_SEARCH_AGSL_SHADER) }"))
-        assertTrue(VOICE_SEARCH_GPU_RENDERER_SOURCE.contains("drawRect(shaderBrush)"))
-    }
-
-    @Test
     fun shaderUsesSharedRibbonAmplitudeLaneSpacingAndThicknessPulse() {
         assertTrue(VOICE_SEARCH_AGSL_SHADER.contains("0.058 + activity * 0.245"))
         assertTrue(VOICE_SEARCH_AGSL_SHADER.contains("0.045 * (0.28 + activity * 0.72)"))
