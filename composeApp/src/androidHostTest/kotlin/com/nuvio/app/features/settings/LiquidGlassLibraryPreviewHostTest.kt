@@ -2,6 +2,7 @@ package com.nuvio.app.features.settings
 
 import android.app.Application
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
@@ -122,6 +124,26 @@ class LiquidGlassLibraryPreviewHostTest {
         val downloadedTab = compose.onNodeWithTag("library_source_tab_downloaded")
         downloadedTab.performClick()
         downloadedTab.assertIsSelected()
+    }
+
+    @Test
+    fun libraryStudioSavedSearchRemainsCancellableWithAnActiveQuery() {
+        compose.setContent {
+            NuvioTheme {
+                LiquidGlassLibraryPreview(
+                    settings = LiquidGlassSurfacesSettings(),
+                    selectedSurface = LiquidGlassSurface.LIBRARY,
+                    onSelectSurface = {},
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("Search saved library").performClick()
+        val searchField = compose.onNodeWithTag("library_saved_search_field")
+        searchField.performTextInput("Dune")
+        compose.onNodeWithContentDescription("Cancel").assertIsDisplayed().performClick()
+        searchField.assertDoesNotExist()
+        compose.onNodeWithContentDescription("Search saved library").assertIsDisplayed()
     }
 
     @Test
