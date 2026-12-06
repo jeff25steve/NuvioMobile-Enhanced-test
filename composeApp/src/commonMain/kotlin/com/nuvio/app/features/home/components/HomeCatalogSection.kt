@@ -125,12 +125,14 @@ private fun HomeCatalogRowSectionContent(
     }
     PosterRowImagePrefetchEffect(state = rowState, targets = prefetchTargets)
     val detailsPreview: (MetaPreview) -> MetaPreview = { item ->
-        val displayedArtwork = item.homePosterImages(
+        val posterImages = item.homePosterImages(
             posterCardStyle,
             useLandscapeBackdropMode = posterCardStyle.catalogLandscapeModeEnabled,
-        ).imageUrl
-        item.withDisplayedArtworkForDetails(displayedArtwork)
-            .withCatalogDetailsProvider(section.target)
+        )
+        item.withDisplayedArtworkForDetails(
+            artworkUrl = posterImages.imageUrl,
+            fallbackArtworkUrls = listOfNotNull(posterImages.fallbackImageUrl),
+        ).withCatalogDetailsProvider(section.target)
     }
 
     NuvioShelfSection(
