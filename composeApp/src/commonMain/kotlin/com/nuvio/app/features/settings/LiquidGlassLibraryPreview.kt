@@ -788,7 +788,8 @@ internal fun LiquidGlassLibraryPreview(
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(top = libraryCloudPreviewViewportTopInset(viewMode, headerHeight)),
+                        .padding(top = libraryCloudPreviewViewportTopInset(viewMode, headerHeight))
+                        .testTag("library_cloud_preview_results"),
                     contentPadding = PaddingValues(bottom = 8.dp, start = 8.dp, end = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(MaterialTheme.nuvio.spacing.listGap),
                 ) {
