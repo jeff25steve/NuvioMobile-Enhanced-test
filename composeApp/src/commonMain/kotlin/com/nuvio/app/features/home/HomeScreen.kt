@@ -94,6 +94,7 @@ import com.nuvio.app.features.watchprogress.resolvedProgressKey
 import com.nuvio.app.features.watchprogress.shouldTreatAsInProgressForContinueWatching
 import com.nuvio.app.features.watchprogress.shouldUseAsCompletedSeedForContinueWatching
 import com.nuvio.app.features.watchprogress.WatchProgressClock
+import com.nuvio.app.features.watched.WatchedClock
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.watchprogress.WatchProgressSourceCoordinator
@@ -376,6 +377,32 @@ fun HomeScreen(
             nowMs = libraryPremiereNowMs,
             dismissedNextUpKeys = continueWatchingPreferences.dismissedNextUpKeys,
             showUnairedNextUp = continueWatchingPreferences.showUnairedNextUp,
+        )
+    }
+
+    LaunchedEffect(
+        activeProfileId,
+        libraryPremiereState.retryAtEpochMs,
+        watchProgressUiState.entries,
+        watchProgressUiState.hiddenContentIds,
+        watchedUiState.items,
+    ) {
+        val retryAt = libraryPremiereState
+            .takeIf { it.profileId == activeProfileId }
+            ?.retryAtEpochMs
+            ?: return@LaunchedEffect
+        delay((retryAt - WatchedClock.nowEpochMs()).coerceAtLeast(0L))
+        if (ProfileRepository.activeProfileId != activeProfileId) return@LaunchedEffect
+        LibraryRepository.ensureLoaded()
+        val latestLibraryState = withTimeoutOrNull(20_000L) {
+            LibraryRepository.uiState.first { it.isLoaded }
+        } ?: return@LaunchedEffect
+        if (ProfileRepository.activeProfileId != activeProfileId) return@LaunchedEffect
+        LibraryReleaseCalendarCache.warmPremiereTargets(
+            libraryItems = latestLibraryState.items,
+            progress = watchProgressUiState.entries,
+            watched = watchedUiState.items,
+            hiddenIds = watchProgressUiState.hiddenContentIds,
         )
     }
 

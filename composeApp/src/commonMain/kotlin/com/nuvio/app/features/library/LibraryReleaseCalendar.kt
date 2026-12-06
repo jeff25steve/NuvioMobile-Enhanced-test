@@ -185,6 +185,8 @@ internal data class LibraryReleaseCalendarPremiereState(
     val candidateIds: Set<String> = emptySet(),
     val seriesWithEpisodes: Set<String> = emptySet(),
     val failedSeriesKeys: Set<String> = emptySet(),
+    val retryAtEpochMs: Long? = null,
+    val retryAttemptCount: Int = 0,
     val builtOnIsoDate: String? = null,
     val addonSignature: String? = null,
     val isWarming: Boolean = false,
@@ -310,10 +312,14 @@ internal object LibraryReleaseCalendarCache {
             val candidateIds = targets.mapTo(LinkedHashSet()) { it.librarySeriesKey() }
             val retainedEvents = previous.events.filter { it.item.librarySeriesKey() in candidateIds }
 
+            val activeFailedSeriesKeys = previous.failedSeriesKeys.intersect(candidateIds)
+            val retryIsDue = activeFailedSeriesKeys.isNotEmpty() &&
+                (previous.retryAtEpochMs == null || now >= previous.retryAtEpochMs)
             if (
                 previous.cacheKey == cacheKey &&
                 previous.builtOnIsoDate == today &&
-                previous.addonSignature == signature
+                previous.addonSignature == signature &&
+                !retryIsDue
             ) {
                 _premiereState.value = previous.copy(
                     events = retainedEvents,
@@ -329,7 +335,7 @@ internal object LibraryReleaseCalendarCache {
                 val key = item.librarySeriesKey()
                 addonsChanged ||
                     key !in previous.candidateIds ||
-                    key in previous.failedSeriesKeys ||
+                    (key in activeFailedSeriesKeys && retryIsDue) ||
                     needsLibraryPremiereCheck(
                         events = eventsBySeries[key].orEmpty(),
                         hadAnyEpisodes = key in previous.seriesWithEpisodes,
@@ -344,6 +350,9 @@ internal object LibraryReleaseCalendarCache {
                     events = retainedEvents.sortedLibraryCalendarEvents(),
                     candidateIds = candidateIds,
                     seriesWithEpisodes = previous.seriesWithEpisodes.intersect(candidateIds),
+                    failedSeriesKeys = activeFailedSeriesKeys,
+                    retryAtEpochMs = previous.retryAtEpochMs.takeIf { activeFailedSeriesKeys.isNotEmpty() },
+                    retryAttemptCount = previous.retryAttemptCount.takeIf { activeFailedSeriesKeys.isNotEmpty() } ?: 0,
                     builtOnIsoDate = today,
                     addonSignature = signature,
                 )
@@ -373,13 +382,20 @@ internal object LibraryReleaseCalendarCache {
                 val seriesWithEpisodes = (
                     latest.seriesWithEpisodes - dueKeys
                 ) + result.events.map { it.item.librarySeriesKey() }
+                val failedSeriesKeys = ((latest.failedSeriesKeys - dueKeys) + result.failedSeriesKeys)
+                    .intersect(candidateIds)
+                val retryAttemptCount = if (failedSeriesKeys.isEmpty()) 0 else previous.retryAttemptCount + 1
                 _premiereState.value = LibraryReleaseCalendarPremiereState(
                     profileId = profileId,
                     cacheKey = cacheKey,
                     events = mergedEvents,
                     candidateIds = candidateIds,
                     seriesWithEpisodes = seriesWithEpisodes,
-                    failedSeriesKeys = (latest.failedSeriesKeys - dueKeys) + result.failedSeriesKeys,
+                    failedSeriesKeys = failedSeriesKeys,
+                    retryAtEpochMs = if (failedSeriesKeys.isEmpty()) null else {
+                        now + libraryPremiereRetryDelayMs(retryAttemptCount)
+                    },
+                    retryAttemptCount = retryAttemptCount,
                     builtOnIsoDate = today,
                     addonSignature = signature,
                     isWarming = false,
@@ -388,8 +404,12 @@ internal object LibraryReleaseCalendarCache {
                 throw error
             } catch (_: Throwable) {
                 val latest = _premiereState.value
+                val failedSeriesKeys = (latest.failedSeriesKeys + dueKeys).intersect(candidateIds)
+                val retryAttemptCount = latest.retryAttemptCount + 1
                 _premiereState.value = latest.copy(
-                    failedSeriesKeys = latest.failedSeriesKeys + dueKeys,
+                    failedSeriesKeys = failedSeriesKeys,
+                    retryAtEpochMs = now + libraryPremiereRetryDelayMs(retryAttemptCount),
+                    retryAttemptCount = retryAttemptCount,
                     builtOnIsoDate = today,
                     addonSignature = signature,
                     isWarming = false,
@@ -800,6 +820,13 @@ private const val LIBRARY_CALENDAR_ADDON_SETTLE_TIMEOUT_MS = 15_000L
 private const val LIBRARY_CALENDAR_FETCH_CONCURRENCY = 4
 private const val LIBRARY_CALENDAR_FORCE_REFRESH_COOLDOWN_MS = 5L * 60_000L
 private const val LIBRARY_CALENDAR_RETRY_COOLDOWN_MS = 30_000L
+
+internal fun libraryPremiereRetryDelayMs(attemptCount: Int): Long {
+    val exponent = (attemptCount - 1).coerceIn(0, 10)
+    val multiplier = 1L shl exponent
+    return (LIBRARY_CALENDAR_RETRY_COOLDOWN_MS * multiplier)
+        .coerceAtMost(6L * 60L * 60L * 1_000L)
+}
 private const val LIBRARY_CALENDAR_FORCE_REUSE_WINDOW_MS = 60L * 60_000L
 
 private fun LibraryItem.librarySeriesKey(): String = "${type.lowercase()}:$id"

@@ -151,6 +151,46 @@ class LibraryReleaseCalendarTargetsTest {
     }
 
     @Test
+    fun `targeted premiere refresh includes only recent never watched and visible followable shows`() {
+        val now = 1_800_000_000_000L
+        val library = listOf(
+            libraryItem("eligible", "Eligible").copy(releaseInfo = "2026"),
+            libraryItem("progress", "Progress").copy(releaseInfo = "2026"),
+            libraryItem("hidden", "Hidden").copy(releaseInfo = "2026"),
+            libraryItem("dropped", "Dropped").copy(listKeys = setOf("simkl:status:dropped")),
+            libraryItem("dynamic", "Dynamic").copy(listKeys = setOf("mdblist:dynamic:12")),
+            libraryItem("old", "Old").copy(releaseInfo = "2018-2024"),
+        )
+
+        val targets = libraryReleaseCalendarPremiereTargetItems(
+            library = library,
+            progress = listOf(progressEntry("progress", "Progress", now)),
+            watched = emptyList(),
+            hiddenIds = setOf("hidden"),
+            currentYear = 2026,
+        )
+
+        assertEquals(listOf("eligible"), targets.map(LibraryItem::id))
+    }
+
+    @Test
+    fun `targeted premiere refresh resolves provider siblings before excluding watched shows`() {
+        val library = listOf(
+            libraryItem("canonical", "Canonical").copy(releaseInfo = "2026"),
+        )
+        val targets = libraryReleaseCalendarPremiereTargetItems(
+            library = library,
+            progress = emptyList(),
+            watched = emptyList(),
+            siblings = mapOf("canonical" to setOf("anilist:123")),
+            currentYear = 2026,
+            limit = 50,
+        )
+
+        assertEquals(listOf("canonical"), targets.map(LibraryItem::id))
+    }
+
+    @Test
     fun `completed library shows are ordered after active follows`() {
         val now = 1_800_000_000_000L
         val active = libraryItem("watching", "Watching").copy(listKeys = setOf("simkl:status:watching"))

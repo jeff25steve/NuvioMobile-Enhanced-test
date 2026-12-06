@@ -98,6 +98,13 @@ class HomeLibraryPremieresTest {
         assertEquals(epoch("2026-12-09T12:00:00Z"), next)
     }
 
+    @Test
+    fun `premiere retries back off exponentially and cap at six hours`() {
+        assertEquals(30_000L, libraryPremiereRetryDelayMs(1))
+        assertEquals(60_000L, libraryPremiereRetryDelayMs(2))
+        assertEquals(6L * 60L * 60L * 1_000L, libraryPremiereRetryDelayMs(20))
+    }
+
     private fun event(
         id: String,
         release: String,
