@@ -279,6 +279,7 @@ internal fun LibraryCalendarGlassPreview(
                             eventsByDate = noEventsByDate,
                             selectedDateIso = selectedDateIso,
                             todayIso = today.iso,
+                            previewGlass = true,
                             onPrevious = {
                                 visibleMonth = visibleMonth.previous()
                                 selectedDateIso = defaultLibraryCalendarSelection(
