@@ -41,6 +41,9 @@ class LibraryReleaseCalendarUiHostTest {
         }
 
         compose.onNodeWithText("No calendar dates found").assertIsDisplayed()
+        compose.onNodeWithContentDescription("Previous month").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithContentDescription("Next month").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithText("Today").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithContentDescription("Show release agenda").performClick()
         compose.onNodeWithText("No calendar dates found").assertIsDisplayed()
 
