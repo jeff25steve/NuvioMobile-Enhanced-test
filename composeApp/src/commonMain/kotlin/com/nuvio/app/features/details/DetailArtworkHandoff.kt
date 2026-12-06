@@ -18,6 +18,21 @@ internal fun detailInitialArtworkAlpha(
  * Returns the next distinct, non-blank artwork URL after a failed image request.
  * Candidates retain source order so the selected poster remains preferred over alternates.
  */
+/**
+ * Prevents an image request from an old detail route (or an already replaced URL) from
+ * advancing the current route's fallback chain.
+ */
+internal fun shouldAdvanceDetailArtworkFallback(
+    isCurrentRequest: Boolean,
+    activeArtworkUrl: String?,
+    failedArtworkUrl: String?,
+): Boolean {
+    if (!isCurrentRequest) return false
+    val active = activeArtworkUrl?.trim()?.takeIf(String::isNotEmpty) ?: return false
+    val failed = failedArtworkUrl?.trim()?.takeIf(String::isNotEmpty) ?: return false
+    return active == failed
+}
+
 internal fun nextDetailArtworkFallback(
     artworkUrls: List<String>,
     failedArtworkUrl: String?,
