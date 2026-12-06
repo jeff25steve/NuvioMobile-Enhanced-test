@@ -462,9 +462,14 @@ fun MetaDetailsScreen(
             }
 
             NetworkCondition.Online -> {
-                if (!observedOfflineState) return@LaunchedEffect
+                if (!observedOfflineState || uiState.isLoading) return@LaunchedEffect
                 observedOfflineState = false
-                if (displayedMeta == null && !uiState.isLoading) {
+                if (
+                    shouldReloadMetaDetailsAfterReconnect(
+                        hasCachedMeta = displayedMeta != null,
+                        hasPreferredMetaProvider = preferredMetaProviderKey?.isNotBlank() == true,
+                    )
+                ) {
                     MetaDetailsRepository.load(type, id, preferredMetaProviderKey)
                 }
             }
