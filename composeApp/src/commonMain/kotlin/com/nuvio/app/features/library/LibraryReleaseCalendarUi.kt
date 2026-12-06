@@ -1251,11 +1251,8 @@ private fun LibraryCalendarWeekdayHeader() {
             Text(
                 text = label,
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp,
-                ),
-                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.68f),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center,
@@ -1657,7 +1654,7 @@ private fun LibraryCalendarEventArtwork(event: LibraryCalendarEvent) {
         if (!event.imageUrl.isNullOrBlank()) {
             AsyncImage(
                 model = event.imageUrl,
-                contentDescription = event.title,
+                contentDescription = null,
                 modifier = Modifier
                     .fillMaxSize()
                     .then(if (event.blurArtwork) Modifier.blur(18.dp) else Modifier),
