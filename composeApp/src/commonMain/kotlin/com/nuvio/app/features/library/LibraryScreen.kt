@@ -117,12 +117,10 @@ import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.settings.isLocalBackgroundImageUri
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.details.MetaDetailsRepository
-import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.simkl.SimklAnimeWatchedFallback
 import com.nuvio.app.features.watched.watchedItemKeys
 import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
-import com.nuvio.app.features.watchprogress.ContinueWatchingSectionStyle
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
@@ -349,10 +347,6 @@ fun LibraryScreen(
         ContinueWatchingPreferencesRepository.ensureLoaded()
         ContinueWatchingPreferencesRepository.uiState
     }.collectAsStateWithLifecycle()
-    val metaScreenSettings by remember {
-        MetaScreenSettingsRepository.ensureLoaded()
-        MetaScreenSettingsRepository.uiState
-    }.collectAsStateWithLifecycle()
     val continueWatchingCacheGeneration by ContinueWatchingEnrichmentCache.generation.collectAsStateWithLifecycle()
     val displaySettings by remember {
         LibraryDisplaySettingsRepository.ensureLoaded()
@@ -387,6 +381,7 @@ fun LibraryScreen(
     val releaseCalendarCacheKey = remember(
         uiState.items,
         watchProgressUiState.entries,
+        watchProgressUiState.hiddenContentIds,
         watchProgressUiState.source,
         watchedUiState.items,
         watchedUiState.watchedKeys,
@@ -406,12 +401,11 @@ fun LibraryScreen(
     val completedCalendarEpisodeKeys = remember(watchProgressUiState.entries) {
         completedLibraryCalendarEpisodeKeys(watchProgressUiState.entries)
     }
-    val useEpisodeThumbnailsInCalendar = continueWatchingPreferences.useEpisodeThumbnails &&
-        continueWatchingPreferences.style != ContinueWatchingSectionStyle.Poster
+    val useEpisodeThumbnailsInCalendar = continueWatchingPreferences.useEpisodeThumbnails
     val releaseCalendarDisplayEvents = remember(
         releaseCalendarEvents,
         useEpisodeThumbnailsInCalendar,
-        metaScreenSettings.blurUnwatchedEpisodes,
+        continueWatchingPreferences.blurNextUp,
         watchedUiState.watchedKeys,
         completedCalendarEpisodeKeys,
     ) {
@@ -428,7 +422,7 @@ fun LibraryScreen(
                 imageUrl = libraryCalendarArtworkUrl(event, useEpisodeThumbnailsInCalendar),
                 blurArtwork = shouldBlurLibraryCalendarArtwork(
                     event = event,
-                    blurUnwatchedEpisodes = metaScreenSettings.blurUnwatchedEpisodes,
+                    blurUnwatchedEpisodes = continueWatchingPreferences.blurNextUp,
                     useEpisodeThumbnails = useEpisodeThumbnailsInCalendar,
                     isWatched = isWatched,
                 ),
@@ -782,8 +776,10 @@ fun LibraryScreen(
         uiState.items,
         profileState,
         watchProgressUiState.entries,
+        watchProgressUiState.hiddenContentIds,
         watchProgressUiState.source,
         watchedUiState.items,
+        watchedUiState.watchedKeys,
         continueWatchingCacheGeneration,
     ) { screenActive ->
         if (screenActive) LibraryReleaseCalendarCache.warm(uiState.items)
