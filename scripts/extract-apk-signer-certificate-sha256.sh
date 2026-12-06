@@ -1,12 +1,12 @@
 #!/bin/sh
 set -eu
 
-# Android apksigner uses "Signer #1" for ordinary signers and a
-# "Signer (minSdkVersion=..., maxSdkVersion=...)" label for v3.1 signers.
-# Match the certificate field independent of the signer-label variant, but
-# deliberately exclude "Source Stamp Signer" because it is not the APK signer.
+# apksigner can label the APK signer as "Signer #1", a version-ranged
+# "Signer (...)" entry, or a scheme-qualified "V2 Signer:" / "V3 Signer:".
+# Match only package-signer labels; Source Stamp Signer is a separate
+# distribution certificate and must never be treated as the APK signer.
 awk '
-  /^Signer .* certificate SHA-256 digest:/ {
+  /^(Signer .*|V[0-9]+([.][0-9]+)? Signer:.*) certificate SHA-256 digest:/ {
     digest = tolower($NF)
     if (length(digest) == 64 && digest !~ /[^0-9a-f]/) {
       print digest
