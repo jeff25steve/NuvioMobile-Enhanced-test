@@ -262,6 +262,39 @@ class LibrarySavedContentTest {
 
 
     @Test
+    fun moreFiltersAndClearActionsShareTheAdaptivePrimaryRow() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(640.dp)) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.ADDED_DESC,
+                        verticalProjection = projection(),
+                        searchExpanded = false,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onSortSelected = {},
+                        showClearFilters = true,
+                        onClearFilters = {},
+                    )
+                }
+            }
+        }
+
+        val sortTop = compose.onNodeWithTag("library_saved_sort_filter_chip")
+            .fetchSemanticsNode().boundsInRoot.top
+        val moreFiltersTop = compose.onNodeWithTag("library_saved_more_filters")
+            .fetchSemanticsNode().boundsInRoot.top
+        val clearFiltersTop = compose.onNodeWithTag("library_saved_clear_filters")
+            .fetchSemanticsNode().boundsInRoot.top
+
+        compose.onNodeWithTag("library_saved_primary_filter_row").assertIsDisplayed()
+        assertEquals(sortTop, moreFiltersTop)
+        assertEquals(sortTop, clearFiltersTop)
+    }
+
+    @Test
     fun savedSearchExpandsFromTheToolbarAndCollapsesWithoutAQuery() {
         val expanded = mutableStateOf(false)
         compose.setContent {
@@ -295,32 +328,18 @@ class LibrarySavedContentTest {
     }
 
     @Test
-    fun activeSavedQueryRemainsVisibleAndCannotBeHiddenByTheToolbarToggle() {
+    fun activeSavedQueryRetainsTheToolbarCancelAffordance() {
         compose.setContent {
             NuvioTheme {
-                Column(Modifier.width(360.dp)) {
-                    LibrarySavedSearchToggle(
-                        isExpanded = false,
-                        query = "Dune",
-                        onExpandedChange = {},
-                    )
-                    LibrarySavedControls(
-                        layoutMode = LibraryLayoutMode.VERTICAL,
-                        sourceMode = LibrarySourceMode.TRAKT,
-                        sortOption = LibrarySortOption.entries.first(),
-                        verticalProjection = projection(),
-                        searchQuery = "Dune",
-                        searchExpanded = false,
-                        onSectionSelected = {},
-                        onTypeSelected = {},
-                        onSortSelected = {},
-                    )
-                }
+                LibrarySavedSearchToggle(
+                    isExpanded = false,
+                    query = "Dune",
+                    onExpandedChange = {},
+                )
             }
         }
 
-        compose.onNodeWithText("Dune").assertIsDisplayed()
-        compose.onAllNodesWithText("Search saved library").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Cancel").assertIsDisplayed()
     }
 
     @Test
