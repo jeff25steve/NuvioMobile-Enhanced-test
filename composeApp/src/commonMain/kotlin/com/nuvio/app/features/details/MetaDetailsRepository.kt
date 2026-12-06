@@ -444,7 +444,20 @@ object MetaDetailsRepository {
                 log.w(error) { "Failed to parse lightweight meta url=$url" }
                 null
             }
-            if (meta != null) return MetaLookupOutcome.Loaded(meta)
+            if (meta != null) {
+                if (isMetaForRequestedItem(meta, type, metaLookupId)) {
+                    return MetaLookupOutcome.Loaded(meta)
+                }
+                log.w {
+                    "Ignoring mismatched lightweight meta from ${manifest.name}: " +
+                        "requested $type/$metaLookupId, received ${meta.type}/${meta.id}"
+                }
+                InAppLogger.warn(
+                    "Metadata/AddonFetch",
+                    "Rejected mismatched lightweight meta source=${manifest.name} " +
+                        "requested=$type/$metaLookupId received=${meta.type}/${meta.id}",
+                )
+            }
         }
 
         return throttledUntil?.let { until -> MetaLookupOutcome.Throttled(until) } ?: MetaLookupOutcome.Failed
