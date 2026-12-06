@@ -51,6 +51,7 @@ object EpisodeReleaseNotificationsRepository {
         val progress: com.nuvio.app.features.watchprogress.WatchProgressUiState,
         val watched: com.nuvio.app.features.watched.WatchedUiState,
         val enrichmentGeneration: Int,
+        val enrichmentSavedVersion: Int,
     )
     private const val metadataFetchConcurrency = 4
     private const val testNotificationDelaySeconds = 1L
@@ -87,17 +88,20 @@ object EpisodeReleaseNotificationsRepository {
         }
         scope.launch {
             var lastEnrichmentGeneration = Int.MIN_VALUE
+            var lastEnrichmentSavedVersion = Int.MIN_VALUE
             combine(
                 LibraryRepository.uiState,
                 WatchProgressRepository.uiState,
                 WatchedRepository.uiState,
                 ContinueWatchingEnrichmentCache.generation,
-            ) { libraryState, progressState, watchedState, enrichmentGeneration ->
+                ContinueWatchingEnrichmentCache.savedVersion,
+            ) { libraryState, progressState, watchedState, enrichmentGeneration, enrichmentSavedVersion ->
                 NotificationCalendarInputs(
                     library = libraryState,
                     progress = progressState,
                     watched = watchedState,
                     enrichmentGeneration = enrichmentGeneration,
+                    enrichmentSavedVersion = enrichmentSavedVersion,
                 )
             }.collectLatest { inputs ->
                 val token = synchronized(stateLock) {
@@ -113,8 +117,11 @@ object EpisodeReleaseNotificationsRepository {
                 )
                 if (changed) persist(token)
 
-                val enrichmentChanged = inputs.enrichmentGeneration != lastEnrichmentGeneration
+                val enrichmentChanged =
+                    inputs.enrichmentGeneration != lastEnrichmentGeneration ||
+                        inputs.enrichmentSavedVersion != lastEnrichmentSavedVersion
                 lastEnrichmentGeneration = inputs.enrichmentGeneration
+                lastEnrichmentSavedVersion = inputs.enrichmentSavedVersion
                 if (
                     isCurrentOperation(token) &&
                     _uiState.value.isEnabled &&

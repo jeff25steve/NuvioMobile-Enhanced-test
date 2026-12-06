@@ -348,6 +348,7 @@ fun LibraryScreen(
         ContinueWatchingPreferencesRepository.uiState
     }.collectAsStateWithLifecycle()
     val continueWatchingCacheGeneration by ContinueWatchingEnrichmentCache.generation.collectAsStateWithLifecycle()
+    val continueWatchingCacheSavedVersion by ContinueWatchingEnrichmentCache.savedVersion.collectAsStateWithLifecycle()
     val displaySettings by remember {
         LibraryDisplaySettingsRepository.ensureLoaded()
         LibraryDisplaySettingsRepository.uiState
@@ -386,6 +387,7 @@ fun LibraryScreen(
         watchedUiState.items,
         watchedUiState.watchedKeys,
         continueWatchingCacheGeneration,
+        continueWatchingCacheSavedVersion,
         profileState,
     ) {
         LibraryReleaseCalendarCache.cacheKeyFor(uiState.items)
@@ -781,6 +783,7 @@ fun LibraryScreen(
         watchedUiState.items,
         watchedUiState.watchedKeys,
         continueWatchingCacheGeneration,
+        continueWatchingCacheSavedVersion,
     ) { screenActive ->
         if (screenActive) LibraryReleaseCalendarCache.warm(uiState.items)
     }
