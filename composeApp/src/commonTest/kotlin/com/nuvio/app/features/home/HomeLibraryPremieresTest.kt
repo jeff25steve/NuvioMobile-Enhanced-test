@@ -90,12 +90,12 @@ class HomeLibraryPremieresTest {
     fun `next refresh wakes before the premiere display window opens`() {
         val now = epoch("2026-12-06T12:00:00Z")
         val next = nextLibraryPremiereChangeMs(
-            events = listOf(event("future", "2026-12-11T12:00:00Z")),
+            events = listOf(event("future", "2026-12-16T12:00:00Z")),
             nowMs = now,
         )
 
         assertNotNull(next)
-        assertEquals(epoch("2026-12-04T12:00:00Z"), next)
+        assertEquals(epoch("2026-12-09T12:00:00Z"), next)
     }
 
     private fun event(
