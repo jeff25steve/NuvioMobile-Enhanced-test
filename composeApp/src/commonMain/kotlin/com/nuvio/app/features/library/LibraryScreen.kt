@@ -395,6 +395,9 @@ fun LibraryScreen(
         continueWatchingCacheSavedVersion,
         profileState,
     ) {
+        // A restarted producer otherwise retains the previous key while the new calculation runs.
+        // Clear it first so stale cached releases cannot masquerade as current data.
+        value = null
         // Alias expansion and history ordering can touch thousands of records. Keep it off
         // the UI dispatcher while preserving the cache's existing deterministic key.
         value = withContext(Dispatchers.Default) {
