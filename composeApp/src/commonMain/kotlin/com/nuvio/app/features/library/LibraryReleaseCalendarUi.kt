@@ -205,7 +205,6 @@ internal fun LibraryCalendarGlassPreview(
         ),
         shadowElevation = if (selectedPreview) 8.dp else 2.dp,
     ) {
-        val glassEnabled = false
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -240,6 +239,10 @@ internal fun LibraryCalendarGlassPreview(
                                 month = visibleMonth,
                                 todayIso = today.iso,
                             ).dateIso
+                        },
+                        onToday = {
+                            visibleMonth = LibraryCalendarMonth(today.year, today.month)
+                            selectedDateIso = today.iso
                         },
                         onNext = {
                             visibleMonth = visibleMonth.next()
@@ -276,8 +279,8 @@ internal fun LibraryCalendarGlassPreview(
                             eventsByDate = noEventsByDate,
                             selectedDateIso = selectedDateIso,
                             todayIso = today.iso,
-                            glassEnabled = glassEnabled,
-                            onPrevious = {
+                            previewGlass = true,
+                                                        onPrevious = {
                                 visibleMonth = visibleMonth.previous()
                                 selectedDateIso = defaultLibraryCalendarSelection(
                                     events = emptyList(),
@@ -407,7 +410,6 @@ internal fun LibraryReleaseCalendarPanel(
                 val keepMonthGridPinned = libraryCalendarKeepsMonthGridPinned(maxHeight)
                 val contentPadding = if (maxWidth >= 600.dp) 24.dp else 16.dp
 
-                val glassEnabled = false
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
@@ -451,6 +453,18 @@ internal fun LibraryReleaseCalendarPanel(
                                             events = events,
                                             month = previousMonth,
                                             todayIso = todayIso,
+                                        )
+                                    },
+                                    onToday = {
+                                        val todayMonth = LibraryCalendarMonth(today.year, today.month)
+                                        monthNavigationDirection = if (todayMonth.key >= visibleMonth.key) 1 else -1
+                                        onMonthRequested(todayMonth.previous())
+                                        onMonthRequested(todayMonth)
+                                        onMonthRequested(todayMonth.next())
+                                        calendarSelectionIsUserControlled = true
+                                        calendarSelection = LibraryCalendarSelection(
+                                            month = todayMonth,
+                                            dateIso = todayIso,
                                         )
                                     },
                                     onNext = {
@@ -504,8 +518,7 @@ internal fun LibraryReleaseCalendarPanel(
                                             eventsByDate = eventsByDate,
                                             selectedDateIso = selectedDateIso,
                                             todayIso = todayIso,
-                                            glassEnabled = glassEnabled,
-                                            onPrevious = {
+                                                                                        onPrevious = {
                                                 monthNavigationDirection = -1
                                                 onMonthRequested(visibleMonth.previous())
                                                 calendarSelectionIsUserControlled = false
@@ -582,8 +595,7 @@ internal fun LibraryReleaseCalendarPanel(
                                             eventsByDate = eventsByDate,
                                             selectedDateIso = selectedDateIso,
                                             todayIso = todayIso,
-                                            glassEnabled = glassEnabled,
-                                            onPrevious = {
+                                                                                        onPrevious = {
                                                 monthNavigationDirection = -1
                                                 onMonthRequested(visibleMonth.previous())
                                                 calendarSelectionIsUserControlled = false
@@ -659,8 +671,7 @@ internal fun LibraryReleaseCalendarPanel(
                                                 eventsByDate = eventsByDate,
                                                 selectedDateIso = selectedDateIso,
                                                 todayIso = todayIso,
-                                                glassEnabled = glassEnabled,
-                                                onPrevious = {
+                                                                                                onPrevious = {
                                                     monthNavigationDirection = -1
                                                     onMonthRequested(visibleMonth.previous())
                                                     calendarSelectionIsUserControlled = false
@@ -718,10 +729,30 @@ internal fun LibraryReleaseCalendarPanel(
 }
 
 @Composable
+private fun LibraryCalendarTodayButton(onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .clickable(role = Role.Button, onClick = onClick),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        shape = RoundedCornerShape(50),
+    ) {
+        Text(
+            text = stringResource(Res.string.library_calendar_today),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+    }
+}
+
+@Composable
 private fun LibraryCalendarAgendaPager(
     month: LibraryCalendarMonth,
     previewGlass: Boolean = false,
     onPrevious: () -> Unit,
+    onToday: () -> Unit,
     onNext: () -> Unit,
 ) {
     LibraryCalendarGlassSurface(
@@ -756,6 +787,7 @@ private fun LibraryCalendarAgendaPager(
                     tint = MaterialTheme.colorScheme.onSurface,
                 )
             }
+            LibraryCalendarTodayButton(onClick = onToday)
             IconButton(
                 onClick = onNext,
                 modifier = Modifier.size(48.dp),
@@ -1123,7 +1155,7 @@ private fun LibraryCalendarCard(
     eventsByDate: Map<String, List<LibraryCalendarEvent>>,
     selectedDateIso: String?,
     todayIso: String,
-    glassEnabled: Boolean,
+    previewGlass: Boolean = false,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
     onToday: () -> Unit,
@@ -1145,16 +1177,12 @@ private fun LibraryCalendarCard(
     }
     Surface(
         modifier = swipeModifier.fillMaxWidth(),
-        color = if (glassEnabled) {
-            MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.22f)
-        } else {
-            MaterialTheme.colorScheme.surfaceContainerLow
-        },
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = RoundedCornerShape(28.dp),
         border = BorderStroke(
             1.dp,
             MaterialTheme.colorScheme.outlineVariant.copy(
-                alpha = if (glassEnabled) 0.28f else 0.48f,
+                alpha = 0.48f,
             ),
         ),
     ) {
@@ -1162,63 +1190,57 @@ private fun LibraryCalendarCard(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Row(
+            LibraryCalendarGlassSurface(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                previewGlass = previewGlass,
             ) {
-                IconButton(
-                    onClick = onPrevious,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = stringResource(Res.string.library_calendar_previous_month),
-                        modifier = Modifier.size(22.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-                Column(
+                Row(
                     modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 6.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = 2.dp, vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Text(
-                        text = month.displayTitle,
-                        style = MaterialTheme.typography.titleLarge,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    Text(
-                        text = libraryCalendarReleaseCountText(monthEventCount),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Surface(
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .clickable(role = Role.Button, onClick = onToday),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                    shape = RoundedCornerShape(50),
-                ) {
-                    Text(
-                        text = stringResource(Res.string.library_calendar_today),
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                IconButton(
-                    onClick = onNext,
-                    modifier = Modifier.size(48.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = stringResource(Res.string.library_calendar_next_month),
-                        modifier = Modifier.size(22.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                    )
+                    IconButton(
+                        onClick = onPrevious,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                            contentDescription = stringResource(Res.string.library_calendar_previous_month),
+                            modifier = Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 6.dp),
+                    ) {
+                        Text(
+                            text = month.displayTitle,
+                            style = MaterialTheme.typography.titleLarge,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.Bold,
+                        )
+                        Text(
+                            text = libraryCalendarReleaseCountText(monthEventCount),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    LibraryCalendarTodayButton(onClick = onToday)
+                    IconButton(
+                        onClick = onNext,
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = stringResource(Res.string.library_calendar_next_month),
+                            modifier = Modifier.size(22.dp),
+                            tint = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
                 }
             }
             LibraryCalendarWeekdayHeader()
