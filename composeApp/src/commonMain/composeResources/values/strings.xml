@@ -2824,6 +2824,10 @@
     <string name="cw_airs_date_short">%1$s</string>
     <string name="cw_airs_today_short">Today</string>
     <string name="cw_airs_tomorrow_short">Tomorrow</string>
+    <plurals name="cw_premiere_in_days">
+        <item quantity="one">Premieres in %1$d day</item>
+        <item quantity="other">Premieres in %1$d days</item>
+    </plurals>
     <plurals name="cw_airs_in_days_short">
         <item quantity="one">In %1$d day</item>
         <item quantity="other">In %1$d days</item>
@@ -2831,6 +2835,10 @@
     <string name="cw_new_episode">New Episode</string>
     <string name="cw_new_season">New Season</string>
     <string name="cw_premiere">Premiere</string>
+    <string name="cw_premiere_today">Premieres today</string>
+    <string name="cw_premiere_tomorrow">Premieres tomorrow</string>
+    <string name="cw_premiere_date">Premieres %1$s</string>
+
     <!-- Pass 4 — platform stubs and dynamic title fallbacks -->
     <string name="collections_editor_trakt_list_title_format">Trakt List %1$s</string>
     <string name="external_player_android_system">Android system player</string>
