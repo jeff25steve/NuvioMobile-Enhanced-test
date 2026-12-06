@@ -600,6 +600,9 @@
     <string name="settings_continue_watching_resume_prompt_title">Monit o wznowienie przy uruchomieniu</string>
     <string name="settings_continue_watching_blur_next_up_description">Rozmyj miniatury następnych odcinków w Kontynuuj oglądanie, aby uniknąć spoilerów.</string>
     <string name="settings_continue_watching_blur_next_up_title">Rozmyj nieobejrzane w Kontynuuj oglądanie</string>
+    <string name="settings_continue_watching_blur_calendar_title">Rozmyj nieobejrzane w kalendarzu</string>
+    <string name="settings_continue_watching_calendar_only_description">Karty z plakatami nie pokazują miniatur odcinków, więc to ustawienie dotyczy tylko kalendarza odcinków.</string>
+    <string name="settings_continue_watching_use_episode_thumbnails_calendar_title">Preferuj miniatury odcinków w kalendarzu</string>
     <string name="settings_continue_watching_show_unaired_next_up_description">Uwzględnij nadchodzące odcinki w Kontynuuj oglądanie przed ich emisją.</string>
     <string name="settings_continue_watching_show_unaired_next_up_title">Pokaż niewyemitowane następne odcinki</string>
     <string name="settings_continue_watching_section_sort_order">KOLEJNOŚĆ SORTOWANIA</string>

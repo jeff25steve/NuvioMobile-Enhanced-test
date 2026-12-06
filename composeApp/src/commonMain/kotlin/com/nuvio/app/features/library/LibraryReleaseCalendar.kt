@@ -250,7 +250,11 @@ internal object LibraryReleaseCalendarCache {
     }
 
     suspend fun expireAll() {
-        val items = lastLibraryItems.takeIf { it.isNotEmpty() } ?: return
+        val items = lastLibraryItems.takeIf { it.isNotEmpty() } ?: run {
+            LibraryRepository.ensureLoaded()
+            LibraryRepository.uiState.value.items.also { lastLibraryItems = it }
+        }
+        if (items.isEmpty()) return
         lastForcedRefreshAtEpochMs = 0L
         lastRetryAtEpochMs = 0L
         seriesRefetchedAtEpochMs.clear()
