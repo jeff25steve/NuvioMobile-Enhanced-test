@@ -7,11 +7,15 @@ import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.fetchSemanticsNode
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.ui.NuvioTheme
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -19,6 +23,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "w400dp-h800dp", application = Application::class)
@@ -45,7 +50,14 @@ class LibraryReleaseCalendarUiHostTest {
         }
 
         compose.onNodeWithText("No calendar dates found").assertIsDisplayed()
-        compose.onNodeWithText("Mon").assertHeightIsAtLeast(14.dp)
+        val weekdayNode = compose.onNodeWithText("Mon").fetchSemanticsNode()
+        val weekdayLayouts = mutableListOf<TextLayoutResult>()
+        assertTrue(
+            weekdayNode.config[SemanticsActions.GetTextLayoutResult].action?.invoke(weekdayLayouts) == true,
+        )
+        assertEquals(1, weekdayLayouts.size)
+        assertTrue(weekdayLayouts.single().layoutInput.style.fontSize >= 12.sp)
+        assertEquals(1f, weekdayLayouts.single().layoutInput.style.color.alpha)
         compose.onNodeWithContentDescription("Previous month").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithContentDescription("Next month").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithText("Today").assertHeightIsAtLeast(48.dp)
