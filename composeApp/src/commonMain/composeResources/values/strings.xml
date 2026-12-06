@@ -3472,4 +3472,5 @@
     <string name="library_filter_open">Filters</string>
     <string name="library_filter_title">Refine your library</string>
     <string name="action_apply">Apply</string>
+    <string name="settings_liquid_glass_preview_direct_play">Direct play preview: %1$s</string>
 </resources>

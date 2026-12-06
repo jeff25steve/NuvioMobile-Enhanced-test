@@ -283,6 +283,7 @@ import nuvio.composeapp.generated.resources.settings_liquid_glass_library_backgr
 import nuvio.composeapp.generated.resources.settings_liquid_glass_link_effects
 import nuvio.composeapp.generated.resources.settings_liquid_glass_link_effects_description
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_available_streams
+import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_direct_play
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_cast_crew
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_category_header
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_category_header_description
@@ -483,6 +484,7 @@ internal fun LiquidGlassLibraryPreview(
     }
     var selectedCloudItemKey by rememberSaveable { mutableStateOf<String?>(null) }
     var selectedCloudFileName by rememberSaveable { mutableStateOf<String?>(null) }
+    var directPlayPreviewFileName by rememberSaveable { mutableStateOf<String?>(null) }
     var showLibraryActionsMenu by rememberSaveable { mutableStateOf(false) }
     var showDisplayOptionsSheet by rememberSaveable { mutableStateOf(false) }
     var showDownloadedActionsMenu by rememberSaveable { mutableStateOf(false) }
@@ -819,15 +821,18 @@ internal fun LiquidGlassLibraryPreview(
                                         cloudProvider = it
                                         selectedCloudItemKey = null
                                         selectedCloudFileName = null
+                                        directPlayPreviewFileName = null
                                     },
                                     onTypeSelected = {
                                         cloudTypeName = it?.name
                                         selectedCloudItemKey = null
                                         selectedCloudFileName = null
+                                        directPlayPreviewFileName = null
                                     },
                                     onRefresh = {
                                         selectedCloudItemKey = null
                                         selectedCloudFileName = null
+                                        directPlayPreviewFileName = null
                                         cloudPreviewRefreshing = true
                                         cloudRefreshGeneration++
                                     },
@@ -845,6 +850,7 @@ internal fun LiquidGlassLibraryPreview(
                                         cloudQuery = ""
                                         selectedCloudItemKey = null
                                         selectedCloudFileName = null
+                                        directPlayPreviewFileName = null
                                     },
                                 )
     
@@ -871,6 +877,7 @@ internal fun LiquidGlassLibraryPreview(
                                         cloudQuery = it
                                         selectedCloudItemKey = null
                                         selectedCloudFileName = null
+                                        directPlayPreviewFileName = null
                                     },
                                     nativeGlassEnabled = nativeCloudSearchEnabled,
                                     modifier = Modifier
@@ -913,11 +920,52 @@ internal fun LiquidGlassLibraryPreview(
                             CloudLibraryRow(
                                 item = item,
                                 onClick = {
-                                    selectedCloudItemKey = item.stableKey
-                                    selectedCloudFileName = null
+                                    val playableFiles = item.playableFiles
+                                    when {
+                                        playableFiles.size == 1 -> {
+                                            selectedCloudItemKey = null
+                                            selectedCloudFileName = null
+                                            directPlayPreviewFileName = playableFiles.single().name
+                                        }
+                                        playableFiles.size > 1 -> {
+                                            selectedCloudItemKey = item.stableKey
+                                            selectedCloudFileName = null
+                                            directPlayPreviewFileName = null
+                                        }
+                                        else -> {
+                                            selectedCloudItemKey = null
+                                            selectedCloudFileName = null
+                                            directPlayPreviewFileName = null
+                                        }
+                                    }
                                 },
                                 modifier = Modifier.padding(horizontal = 4.dp),
                             )
+                        }
+                        directPlayPreviewFileName?.let { fileName ->
+                            item(key = "studio-cloud-direct-play-preview") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.PlayArrow,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.nuvio.colors.textSecondary,
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            Res.string.settings_liquid_glass_preview_direct_play,
+                                            fileName,
+                                        ),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.nuvio.colors.textSecondary,
+                                    )
+                                }
+                            }
                         }
                     } else {
                         cloudLibraryFilePickerContent(
@@ -926,6 +974,7 @@ internal fun LiquidGlassLibraryPreview(
                             onBack = {
                                 selectedCloudItemKey = null
                                 selectedCloudFileName = null
+                                        directPlayPreviewFileName = null
                             },
                             onFileSelected = { file ->
                                 selectedCloudFileName = file.name
@@ -1304,6 +1353,7 @@ internal fun LiquidGlassLibraryPreview(
                             // state, including when Cloud is tapped again from its file picker.
                             selectedCloudItemKey = null
                             selectedCloudFileName = null
+                                        directPlayPreviewFileName = null
                             viewModeName = mode.name
                             onSelectSurface(libraryStudioPrimarySurface(mode))
                         },
