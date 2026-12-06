@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
@@ -157,7 +158,32 @@ class LibrarySavedContentTest {
         }
 
         compose.onNodeWithText("Layout").assertIsDisplayed()
+        compose.onNodeWithTag("library_display_layout_chip").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("library_saved_density_controls").assertIsDisplayed()
+    }
+
+
+    @Test
+    fun primarySavedFilterChipsHaveFortyEightDpTouchTargets() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(360.dp)) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.ADDED_DESC,
+                        verticalProjection = projection(),
+                        searchExpanded = false,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("library_saved_type_filter_chip").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("library_saved_sort_filter_chip").assertHeightIsAtLeast(48.dp)
     }
 
     @Test

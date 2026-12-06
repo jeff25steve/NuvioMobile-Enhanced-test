@@ -4,7 +4,10 @@ import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -119,4 +122,32 @@ class LibraryCloudToolbarTest {
 
         compose.onNodeWithContentDescription("Refresh cloud library").assertIsEnabled()
     }
+    @Test
+    fun providerAndTypeFiltersHaveFortyEightDpTouchTargets() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.fillMaxWidth()) {
+                    CloudLibraryToolbar(
+                        uiState = CloudLibraryUiState(isLoaded = true, isEnabled = true, isRefreshing = false),
+                        selectedProviderId = null,
+                        selectedType = null,
+                        availableTypes = listOf(com.nuvio.app.features.cloud.CloudLibraryItemType.Torrent),
+                        onProviderSelected = {},
+                        onTypeSelected = {},
+                        onRefresh = {},
+                        previewProviderOptions = listOf(
+                            NuvioDropdownOption(key = "", label = "All providers"),
+                            NuvioDropdownOption(key = "torbox", label = "Torbox"),
+                        ),
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("library_cloud_provider_filter_chip")
+            .assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("library_cloud_type_filter_chip")
+            .assertHeightIsAtLeast(48.dp)
+    }
+
 }

@@ -31,7 +31,7 @@ class LibraryGlassLayoutTest {
     @Test
     fun compactCalendarKeepsMonthGridPinnedOnlyWhenHeightAllowsIt() {
         assertFalse(libraryCalendarKeepsMonthGridPinned(599.dp))
-        assertTrue(libraryCalendarKeepsMonthGridPinned(600.dp))
+        assertFalse(libraryCalendarKeepsMonthGridPinned(719.dp))
         assertTrue(libraryCalendarKeepsMonthGridPinned(720.dp))
     }
 

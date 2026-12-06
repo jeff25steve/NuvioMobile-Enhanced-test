@@ -164,4 +164,26 @@ class LiquidGlassLibraryPreviewHostTest {
         compose.onNodeWithText("Dune: Part Two").assertIsDisplayed()
     }
 
+    @Test
+    fun libraryStudioSingleFileCloudResultUsesTheDirectPlayPath() {
+        compose.setContent {
+            NuvioTheme {
+                LiquidGlassLibraryPreview(
+                    settings = LiquidGlassSurfacesSettings(),
+                    selectedSurface = LiquidGlassSurface.LIBRARY,
+                    onSelectSurface = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Cloud").performClick()
+        compose.onNodeWithText("Severance · Season 2").performClick()
+
+        compose.onNodeWithText(
+            "Direct play preview: Severance.S02E01.1080p.mkv",
+        ).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+    }
+
+
 }
