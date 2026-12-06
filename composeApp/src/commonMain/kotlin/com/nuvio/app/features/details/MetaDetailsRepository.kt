@@ -56,6 +56,12 @@ import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
+internal fun isSameActiveMetaDetailsLoad(
+    activeRequestKey: String?,
+    requestKey: String,
+    activeJob: Job?,
+): Boolean = activeRequestKey == requestKey && activeJob?.isActive == true
+
 internal fun isCurrentMetaDetailsLoad(
     activeRequestKey: String?,
     requestKey: String,
@@ -132,15 +138,15 @@ object MetaDetailsRepository {
                 !backoffActive &&
                 !shouldEnrichCachedMetaForScreen
             ) {
-                if (currentState.isLoading && activeRequestKey == requestKey) return
+                if (
+                    (currentState.isLoading && activeRequestKey == requestKey) ||
+                    isSameActiveMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob)
+                ) return
 
                 val cachedDisplayMeta = cachedEntry.metaScreenMeta
                     ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint }
                     ?: cachedEntry.baseMeta
-                _uiState.value = MetaDetailsUiState(
-                    isLoading = true,
-                    meta = cachedDisplayMeta.withUnreleasedFilter(),
-                )
+                _uiState.value = MetaDetailsUiState(meta = cachedDisplayMeta.withUnreleasedFilter())
 
                 launchActiveLoad(requestKey) { requestJob ->
                     val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
@@ -160,16 +166,17 @@ object MetaDetailsRepository {
                             requiresMetaScreenEnrichment = shouldEnrichCachedMetaForScreen,
                         )
                     ) {
-                        _uiState.value = MetaDetailsUiState(meta = cachedDisplayMeta.withUnreleasedFilter())
                         return@launchActiveLoad
                     }
 
                     val preferredManifest = manifests.firstOrNull {
                         it.voiceSearchProviderKey() == pinnedProviderKey
-                    } ?: run {
-                        _uiState.value = MetaDetailsUiState(meta = cachedDisplayMeta.withUnreleasedFilter())
-                        return@launchActiveLoad
-                    }
+                    } ?: return@launchActiveLoad
+
+                    _uiState.value = MetaDetailsUiState(
+                        isLoading = true,
+                        meta = cachedDisplayMeta.withUnreleasedFilter(),
+                    )
                     val refreshedMeta = withContext(Dispatchers.Default) {
                         runCatchingUnlessCancelled {
                             withTimeoutOrNull(ADDON_META_TIMEOUT_MS) {
