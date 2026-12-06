@@ -1,6 +1,9 @@
 package com.nuvio.app.features.library
 
 import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -28,15 +31,17 @@ class LibraryReleaseCalendarUiHostTest {
         val initialMonth = initialLibraryCalendarMonth()
 
         compose.setContent {
-            NuvioTheme {
-                LibraryReleaseCalendarPanel(
+            Box(modifier = Modifier.size(400.dp, 800.dp)) {
+                NuvioTheme {
+                    LibraryReleaseCalendarPanel(
                     events = emptyList(),
                     isLoading = false,
                     onDismiss = {},
                     onPosterClick = null,
                     onCalendarEpisodeClick = null,
-                    onMonthRequested = { month -> requestedMonths += month.key },
-                )
+                        onMonthRequested = { month -> requestedMonths += month.key },
+                    )
+                }
             }
         }
 

@@ -88,6 +88,7 @@ class LibraryReleaseCalendarTargetsTest {
             nowEpochMs = now,
             upcomingIds = setOf("third"),
             limit = 1,
+            premiereLimit = 0, // Keep this test focused on the upcoming-ID overflow rule.
         )
 
         assertEquals(listOf("first", "third"), targets.map(LibraryItem::id))
