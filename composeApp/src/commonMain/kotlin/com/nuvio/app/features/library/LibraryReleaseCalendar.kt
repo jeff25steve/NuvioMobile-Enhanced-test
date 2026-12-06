@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
 import com.nuvio.app.core.i18n.localizedMonthName
+import com.nuvio.app.core.time.parseEpisodeReleaseLocalDate
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.profiles.ProfileRepository
@@ -110,6 +111,9 @@ internal data class LibraryCalendarEvent(
     val sortTitle: String = title,
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null,
+    val episodeThumbnailUrl: String? = null,
+    val episodeVideoId: String? = null,
+    val blurArtwork: Boolean = false,
 )
 
 internal data class LibraryCalendarSelection(
@@ -628,8 +632,30 @@ private const val LIBRARY_CALENDAR_FORCE_REUSE_WINDOW_MS = 60L * 60_000L
 
 private fun LibraryItem.librarySeriesKey(): String = "${type.lowercase()}:$id"
 
+internal fun List<LibraryCalendarEvent>.deduplicatedLibraryCalendarEvents(): List<LibraryCalendarEvent> {
+    val seenAnimeEpisodes = HashSet<String>()
+    return distinctBy { event ->
+        val isAnime = event.item.type.equals("anime", ignoreCase = true) ||
+            event.item.mediaCategory.equals("anime", ignoreCase = true)
+        val season = event.seasonNumber
+        val episode = event.episodeNumber
+        if (!isAnime || season == null || episode == null) {
+            "event:${event.key}"
+        } else {
+            val identity = listOf(
+                event.item.name.trim().lowercase(),
+                season.toString(),
+                episode.toString(),
+                event.rawReleaseInfo.trim(),
+            ).joinToString("|")
+            seenAnimeEpisodes.add(identity)
+            "anime:$identity"
+        }
+    }
+}
+
 private fun List<LibraryCalendarEvent>.sortedLibraryCalendarEvents(): List<LibraryCalendarEvent> =
-    distinctBy { it.key }
+    deduplicatedLibraryCalendarEvents()
         .sortedWith(compareBy<LibraryCalendarEvent> { it.date.iso }.thenBy { it.sortTitle.lowercase() })
 
 private fun List<LibraryCalendarEvent>.withoutSupersededFallbacks(
@@ -748,7 +774,10 @@ private suspend fun buildLibraryEpisodeCalendarEvents(
 
 private fun MetaVideo.toLibraryCalendarEvent(item: LibraryItem): LibraryCalendarEvent? {
     val rawReleaseInfo = released?.takeIf { it.isNotBlank() } ?: return null
-    val date = parseLibraryCalendarDate(rawReleaseInfo) ?: return null
+    val date = parseEpisodeReleaseLocalDate(rawReleaseInfo)
+        ?.let(::parseLibraryCalendarDate)
+        ?: parseLibraryCalendarDate(rawReleaseInfo)
+        ?: return null
     val seasonNumber = season?.takeIf { it > 0 }
     val episodeNumber = episode?.takeIf { it > 0 }
     val episodeLabel = when {
@@ -770,6 +799,8 @@ private fun MetaVideo.toLibraryCalendarEvent(item: LibraryItem): LibraryCalendar
         sortTitle = "${item.name} ${season ?: 0} ${episode ?: 0} $title",
         seasonNumber = seasonNumber,
         episodeNumber = episodeNumber,
+        episodeThumbnailUrl = thumbnail,
+        episodeVideoId = id,
     )
 }
 
@@ -777,7 +808,8 @@ private fun LibraryItem.isLibrarySeries(): Boolean =
     type.equals("series", ignoreCase = true) ||
         type.equals("tv", ignoreCase = true) ||
         type.equals("show", ignoreCase = true) ||
-        type.equals("tvshow", ignoreCase = true)
+        type.equals("tvshow", ignoreCase = true) ||
+        type.equals("anime", ignoreCase = true)
 
 internal fun parseLibraryCalendarDate(raw: String?): LibraryCalendarDate? {
     val datePart = raw
@@ -908,6 +940,9 @@ private fun List<LibraryCalendarEvent>.upcomingEpisodes(days: Int): List<Library
                 imageUrl = event.imageUrl,
                 seasonNumber = event.seasonNumber,
                 episodeNumber = event.episodeNumber,
+                episodeThumbnailUrl = event.episodeThumbnailUrl
+                    ?: event.imageUrl?.takeIf { it != item.banner && it != item.poster },
+                episodeVideoId = event.episodeVideoId,
             )
         }
         .toList()
@@ -926,6 +961,8 @@ private data class StoredLibraryCalendarEvent(
     val sortTitle: String,
     val seasonNumber: Int? = null,
     val episodeNumber: Int? = null,
+    val episodeThumbnailUrl: String? = null,
+    val episodeVideoId: String? = null,
 )
 
 @Serializable
@@ -972,6 +1009,8 @@ private object LibraryReleaseSchedulePersistence {
                         sortTitle = event.sortTitle,
                         seasonNumber = event.seasonNumber,
                         episodeNumber = event.episodeNumber,
+                        episodeThumbnailUrl = event.episodeThumbnailUrl,
+                        episodeVideoId = event.episodeVideoId,
                     )
                 },
             )

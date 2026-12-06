@@ -42,12 +42,15 @@ internal fun libraryReleaseCalendarTargetItems(
             }
         }
 
-    val droppedInLibrary = library.asSequence()
+    val droppedInLibraryAliases = library.asSequence()
         .filter { it.isPausedOrDroppedForCalendar() }
-        .mapTo(HashSet()) { it.id }
+        .flatMap { it.calendarIdentityAliases().asSequence() }
+        .toSet()
 
     fun isLeftOut(item: LibraryItem): Boolean =
-        isDropped(item.id) || item.id in droppedInLibrary || item.isPausedOrDroppedForCalendar()
+        item.calendarIdentityAliases().any { alias ->
+            alias in droppedInLibraryAliases || isDropped(alias)
+        } || item.isPausedOrDroppedForCalendar()
 
     val history = buildList {
         progress.asSequence()
