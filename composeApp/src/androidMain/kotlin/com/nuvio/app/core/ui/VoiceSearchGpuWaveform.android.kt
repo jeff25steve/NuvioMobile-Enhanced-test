@@ -89,8 +89,7 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
         return packetPeak;
     }
 
-    // Match the native iOS spindle envelope: broad enough to keep the travelling packets
-    // visually connected, while still tapering cleanly to the horizontal beam at both ends.
+    // Match the shared Compose ribbon envelope so the GPU and Canvas paths taper identically.
     float voicePacketEnvelope(float x) {
         float packetPeak = voicePacketPeak(x);
         float edgeTaper = max(0.0, sin(kVoicePi * x));
@@ -163,8 +162,7 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
         float totalDensity = 0.0;
         float3 accentTint = float3(tint.rgb);
 
-        // Keep the Android light field in parity with the native iOS Metal renderer:
-        // four independent ribbon layers, the same folds, width pulse and underside shading.
+        // Preserve the shared four-layer ribbon geometry, packet folds, width pulse and depth lanes.
         for (int layer = 0; layer < 4; ++layer) {
             float index = float(layer);
             float carrier = sin(
