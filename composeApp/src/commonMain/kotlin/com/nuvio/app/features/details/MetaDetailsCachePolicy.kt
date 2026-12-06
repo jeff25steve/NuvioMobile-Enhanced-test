@@ -49,3 +49,12 @@ internal fun shouldRevalidatePreferredMetaProvider(
         retryBackoffMs = retryBackoffMs,
     )
 }
+
+/**
+ * Restores preferred-provider metadata validation after connectivity returns,
+ * without forcing ordinary cached detail pages to make another request.
+ */
+internal fun shouldReloadMetaDetailsAfterReconnect(
+    hasCachedMeta: Boolean,
+    hasPreferredMetaProvider: Boolean,
+): Boolean = !hasCachedMeta || hasPreferredMetaProvider
