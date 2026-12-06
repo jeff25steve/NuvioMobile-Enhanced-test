@@ -517,6 +517,7 @@ object EpisodeReleaseNotificationsRepository {
             nowEpochMs = EpisodeReleaseDatePlatform.nowEpochMs(),
             isDropped = WatchProgressRepository::isDroppedShow,
             upcomingIds = upcomingIds,
+            siblings = WatchProgressRepository.showIdSiblings(),
         ).filter { item -> isSeriesLibraryType(item.type) || item.type.equals("anime", ignoreCase = true) }
         val changed = synchronized(stateLock) {
             if (!isCurrentOperationLocked(token)) return@synchronized false

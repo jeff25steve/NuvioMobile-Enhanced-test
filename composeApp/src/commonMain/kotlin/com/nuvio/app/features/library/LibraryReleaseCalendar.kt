@@ -226,6 +226,7 @@ internal object LibraryReleaseCalendarCache {
             nowEpochMs = WatchedClock.nowEpochMs(),
             isDropped = WatchProgressRepository::isDroppedShow,
             upcomingIds = upcomingIds,
+            siblings = WatchProgressRepository.showIdSiblings(),
         )
     }
 

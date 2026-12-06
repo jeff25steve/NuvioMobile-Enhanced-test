@@ -94,6 +94,63 @@ class LibraryReleaseCalendarTargetsTest {
     }
 
     @Test
+    fun `tracking provider sibling IDs resolve history to canonical library item`() {
+        val now = 1_800_000_000_000L
+        val canonical = libraryItem("library-show", "Canonical")
+        val progress = progressEntry("mal:123", "Alias title", now)
+
+        val targets = libraryReleaseCalendarTargetItems(
+            library = listOf(canonical),
+            progress = listOf(progress),
+            watched = emptyList(),
+            nowEpochMs = now,
+            siblings = mapOf("library-show" to setOf("mal:123", "anilist:456")),
+        )
+
+        assertEquals(listOf("library-show"), targets.map(LibraryItem::id))
+    }
+
+    @Test
+    fun `new never watched library premieres are retained beyond the normal target cap`() {
+        val now = 1_800_000_000_000L
+        val library = listOf(
+            libraryItem("newest", "Newest", savedAt = now).copy(releaseInfo = "2026"),
+            libraryItem("next", "Next", savedAt = now - 1L).copy(releaseInfo = "2027"),
+            libraryItem("older", "Older", savedAt = now - 2L).copy(releaseInfo = "2018-2024"),
+        )
+
+        val targets = libraryReleaseCalendarTargetItems(
+            library = library,
+            progress = emptyList(),
+            watched = emptyList(),
+            nowEpochMs = now,
+            currentYear = 2026,
+            limit = 1,
+            premiereLimit = 1,
+        )
+
+        assertEquals(listOf("newest", "next"), targets.map(LibraryItem::id))
+    }
+
+    @Test
+    fun `never watched premiere candidates are excluded when a sibling ID has progress`() {
+        val now = 1_800_000_000_000L
+        val library = listOf(libraryItem("library-show", "Show").copy(releaseInfo = "2026"))
+        val progress = progressEntry("mal:123", "Show", now)
+
+        val targets = libraryReleaseCalendarTargetItems(
+            library = library,
+            progress = listOf(progress),
+            watched = emptyList(),
+            nowEpochMs = now,
+            siblings = mapOf("library-show" to setOf("mal:123")),
+            limit = 0,
+        )
+
+        assertTrue(targets.isEmpty())
+    }
+
+    @Test
     fun `completed library shows are ordered after active follows`() {
         val now = 1_800_000_000_000L
         val active = libraryItem("watching", "Watching").copy(listKeys = setOf("simkl:status:watching"))
