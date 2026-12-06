@@ -383,8 +383,8 @@ fun LibraryScreen(
     var showDisplayOptionsSheet by rememberSaveable { mutableStateOf(false) }
     val releaseCalendarCacheState by LibraryReleaseCalendarCache.state.collectAsStateWithLifecycle()
     val calendarLibraryItems = uiState.items
-    val releaseCalendarCacheKey by produceState(
-        initialValue = "",
+    val releaseCalendarCacheKey by produceState<String?>(
+        initialValue = null,
         calendarLibraryItems,
         watchProgressUiState.entries,
         watchProgressUiState.hiddenContentIds,
