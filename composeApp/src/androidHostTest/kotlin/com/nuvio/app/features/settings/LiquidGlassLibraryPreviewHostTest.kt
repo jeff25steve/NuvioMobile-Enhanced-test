@@ -114,6 +114,7 @@ class LiquidGlassLibraryPreviewHostTest {
         }
 
         compose.onNodeWithTag("library_source_tab_downloaded").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("library_studio_saved_more_actions").assertHeightIsAtLeast(48.dp)
 
         val downloadedTab = compose.onNodeWithTag("library_source_tab_downloaded")
         downloadedTab.performClick()

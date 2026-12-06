@@ -287,6 +287,7 @@ class LibrarySavedContentTest {
             }
         }
 
+        compose.onNodeWithTag("library_saved_search_toggle").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithContentDescription("Search saved library").performClick()
         compose.onNodeWithText("Search saved library").assertIsDisplayed()
         compose.onNodeWithContentDescription("Cancel").performClick()

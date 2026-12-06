@@ -518,7 +518,8 @@ internal fun LibrarySavedSearchToggle(
                 onExpandedChange(nextExpanded)
             },
             modifier = modifier
-                .size(40.dp)
+                .size(48.dp)
+                .testTag("library_saved_search_toggle")
                 .semantics {
                     contentDescription = actionLabel
                     selected = isExpanded

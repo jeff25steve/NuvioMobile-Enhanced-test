@@ -1142,7 +1142,7 @@ internal fun LiquidGlassLibraryPreview(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .height(48.dp)
                         .padding(horizontal = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
@@ -1164,7 +1164,7 @@ internal fun LiquidGlassLibraryPreview(
                                 Box {
                                     IconButton(
                                         onClick = { showLibraryActionsMenu = true },
-                                        modifier = Modifier.size(40.dp),
+                                        modifier = Modifier.size(48.dp).testTag("library_studio_saved_more_actions"),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.MoreVert,
@@ -1218,7 +1218,8 @@ internal fun LiquidGlassLibraryPreview(
                                 IconButton(
                                     onClick = { previewFolderLocationExpanded = !previewFolderLocationExpanded },
                                     modifier = Modifier
-                                        .size(40.dp)
+                                        .size(48.dp)
+                                        .testTag("library_studio_download_location_toggle")
                                         .semantics {
                                             stateDescription = downloadLocationStateDescription
                                             if (previewFolderLocationExpanded) {
@@ -1243,7 +1244,7 @@ internal fun LiquidGlassLibraryPreview(
                                 Box {
                                     IconButton(
                                         onClick = { showDownloadedActionsMenu = true },
-                                        modifier = Modifier.size(40.dp),
+                                        modifier = Modifier.size(48.dp).testTag("library_studio_downloaded_more_actions"),
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.MoreVert,

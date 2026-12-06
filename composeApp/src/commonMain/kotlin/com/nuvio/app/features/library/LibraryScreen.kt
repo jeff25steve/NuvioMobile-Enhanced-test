@@ -988,7 +988,7 @@ fun LibraryScreen(
                 Box {
                     IconButton(
                         onClick = { showLibraryActionsMenu = true },
-                        modifier = Modifier.size(40.dp),
+                        modifier = Modifier.size(48.dp).testTag("library_saved_more_actions"),
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.MoreVert,
@@ -1043,7 +1043,7 @@ fun LibraryScreen(
             Box {
                 IconButton(
                     onClick = { showLibraryActionsMenu = true },
-                    modifier = Modifier.size(40.dp),
+                    modifier = Modifier.size(48.dp).testTag("library_downloaded_more_actions"),
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.MoreVert,
@@ -1098,7 +1098,8 @@ fun LibraryScreen(
                     cloudSearchVisible = !cloudSearchVisible
                 },
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
+                    .testTag("library_cloud_search_toggle")
                     .semantics { contentDescription = searchActionLabel },
             ) {
                 Icon(
