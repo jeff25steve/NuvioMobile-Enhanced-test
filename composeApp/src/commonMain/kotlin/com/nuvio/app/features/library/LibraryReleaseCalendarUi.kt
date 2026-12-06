@@ -1211,7 +1211,7 @@ private fun LibraryCalendarCard(
                 }
                 IconButton(
                     onClick = onNext,
-                    modifier = Modifier.size(38.dp),
+                    modifier = Modifier.size(48.dp),
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,

@@ -289,6 +289,10 @@ internal fun LibrarySavedControls(
                     enabled = typeOptions.size > 1,
                     onSelected = { option -> onTypeSelected(option.key.ifBlank { null }) },
                     fillWidth = fillWidth,
+                    glassSurface = typeGlassSurface,
+                    previewGlass = previewGlass,
+                    selectedPreviewSurface = selectedPreviewSurface,
+                    onGlassSurfaceInteracted = { onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER) },
                     modifier = Modifier.libraryFilterControl("library_saved_type_filter_chip"),
                 )
             }
