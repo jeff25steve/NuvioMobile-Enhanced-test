@@ -107,6 +107,7 @@ class LibraryReleaseCalendarArtworkTest {
             name = "Example Anime",
             poster = "series-poster",
             banner = "series-backdrop",
+            savedAtEpochMs = 0L,
         ),
         title = "Example Anime",
         imageUrl = "episode-thumb",

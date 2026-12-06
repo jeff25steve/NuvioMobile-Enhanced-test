@@ -71,8 +71,12 @@ class HomeLibraryPremieresTest {
             videoId = "normal-video",
             title = "Show",
             subtitle = "S1E2",
+            imageUrl = "poster-show",
             seasonNumber = 1,
             episodeNumber = 2,
+            resumePositionMs = 0L,
+            durationMs = 0L,
+            progressFraction = 0f,
         )
         val merged = mapOf("show" to (0L to normal))
             .withLibraryPremieres(
