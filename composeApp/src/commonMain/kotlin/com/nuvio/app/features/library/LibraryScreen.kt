@@ -1356,7 +1356,7 @@ fun LibraryScreen(
                                         onGenreSelected = { libraryGenre = it },
                                         onYearSelected = { libraryYear = it },
                                         onWatchedFilterSelected = { libraryWatchedFilterName = it.name },
-                                        showClearFilters = savedHasOtherActiveFilters || savedSearchQuery.isNotBlank(),
+                                        showClearFilters = savedHasOtherActiveFilters,
                                         onClearFilters = clearSavedFilters,
                                         typeGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
                                         sortGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
