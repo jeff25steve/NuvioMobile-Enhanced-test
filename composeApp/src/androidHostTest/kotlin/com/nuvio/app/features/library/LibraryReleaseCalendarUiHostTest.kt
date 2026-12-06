@@ -1,15 +1,14 @@
 package com.nuvio.app.features.library
 
 import android.app.Application
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.size
-import androidx.compose.ui.Modifier
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
 import org.junit.Rule
@@ -20,7 +19,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [34], application = Application::class)
+@Config(sdk = [34], qualifiers = "w400dp-h800dp", application = Application::class)
 class LibraryReleaseCalendarUiHostTest {
     @get:Rule
     val compose = createComposeRule()
@@ -31,17 +30,15 @@ class LibraryReleaseCalendarUiHostTest {
         val initialMonth = initialLibraryCalendarMonth()
 
         compose.setContent {
-            Box(modifier = Modifier.size(400.dp, 800.dp)) {
-                NuvioTheme {
-                    LibraryReleaseCalendarPanel(
+            NuvioTheme {
+                LibraryReleaseCalendarPanel(
                     events = emptyList(),
                     isLoading = false,
                     onDismiss = {},
                     onPosterClick = null,
                     onCalendarEpisodeClick = null,
-                        onMonthRequested = { month -> requestedMonths += month.key },
-                    )
-                }
+                    onMonthRequested = { month -> requestedMonths += month.key },
+                )
             }
         }
 
@@ -70,5 +67,50 @@ class LibraryReleaseCalendarUiHostTest {
                 requestedMonths,
             )
         }
+    }
+
+    @Test
+    fun automaticAgendaSelectionTracksReleasesThatLoadAfterTheCalendarOpens() {
+        val month = initialLibraryCalendarMonth()
+        val releaseDate = LibraryCalendarDate(month.year, month.month, 15)
+        val loadedEvents = mutableStateOf(emptyList<LibraryCalendarEvent>())
+
+        compose.setContent {
+            NuvioTheme {
+                LibraryReleaseCalendarPanel(
+                    events = loadedEvents.value,
+                    isLoading = false,
+                    onDismiss = {},
+                    onPosterClick = null,
+                    onCalendarEpisodeClick = null,
+                    onMonthRequested = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("No calendar dates found").assertIsDisplayed()
+        compose.runOnIdle {
+            loadedEvents.value = listOf(
+                LibraryCalendarEvent(
+                    key = "late-arriving-release",
+                    date = releaseDate,
+                    rawReleaseInfo = releaseDate.iso,
+                    item = LibraryItem(
+                        id = "late-show",
+                        type = "series",
+                        name = "Late show",
+                        savedAtEpochMs = 0L,
+                    ),
+                    title = "Late arriving episode",
+                    subtitle = "S1E1",
+                    seasonNumber = 1,
+                    episodeNumber = 1,
+                ),
+            )
+        }
+
+        compose.onNodeWithText("Late arriving episode")
+            .performScrollTo()
+            .assertIsDisplayed()
     }
 }

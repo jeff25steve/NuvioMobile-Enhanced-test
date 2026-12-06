@@ -327,6 +327,9 @@ internal fun LibraryReleaseCalendarPanel(
     val today = remember { parseLibraryCalendarDate(CurrentDateProvider.todayIsoDate()) ?: LibraryCalendarDate(1970, 1, 1) }
     val todayIso = today.iso
     val initialMonth = remember { initialLibraryCalendarMonth() }
+    var calendarSelectionIsUserControlled by remember(initialMonth, todayIso) {
+        mutableStateOf(false)
+    }
     var calendarSelection by remember(initialMonth, todayIso) {
         mutableStateOf(defaultLibraryCalendarSelection(events, initialMonth, todayIso))
     }
@@ -336,6 +339,18 @@ internal fun LibraryReleaseCalendarPanel(
     var monthNavigationDirection by remember { mutableStateOf(1) }
     val visibleMonth = calendarSelection.month
     val selectedDateIso = calendarSelection.dateIso
+    // Events can arrive after the dialog opens. Keep the default agenda date in sync until
+    // the user deliberately chooses a date; never overwrite an explicit user selection.
+    LaunchedEffect(events, visibleMonth) {
+        if (!calendarSelectionIsUserControlled) {
+            calendarSelectionIsUserControlled = false
+            calendarSelection = defaultLibraryCalendarSelection(
+                events = events,
+                month = visibleMonth,
+                todayIso = todayIso,
+            )
+        }
+    }
     val monthEvents = remember(events, visibleMonth) {
         events
             .filter { event -> event.date.year == visibleMonth.year && event.date.month == visibleMonth.month }
@@ -431,6 +446,7 @@ internal fun LibraryReleaseCalendarPanel(
                                         val previousMonth = visibleMonth.previous()
                                         monthNavigationDirection = -1
                                         onMonthRequested(previousMonth.previous())
+                                        calendarSelectionIsUserControlled = false
                                         calendarSelection = defaultLibraryCalendarSelection(
                                             events = events,
                                             month = previousMonth,
@@ -441,6 +457,7 @@ internal fun LibraryReleaseCalendarPanel(
                                         val nextMonth = visibleMonth.next()
                                         monthNavigationDirection = 1
                                         onMonthRequested(nextMonth.next())
+                                        calendarSelectionIsUserControlled = false
                                         calendarSelection = defaultLibraryCalendarSelection(
                                             events = events,
                                             month = nextMonth,
@@ -491,6 +508,7 @@ internal fun LibraryReleaseCalendarPanel(
                                             onPrevious = {
                                                 monthNavigationDirection = -1
                                                 onMonthRequested(visibleMonth.previous())
+                                                calendarSelectionIsUserControlled = false
                                                 calendarSelection = defaultLibraryCalendarSelection(
                                                     events = events,
                                                     month = visibleMonth.previous(),
@@ -500,6 +518,7 @@ internal fun LibraryReleaseCalendarPanel(
                                             onNext = {
                                                 monthNavigationDirection = 1
                                                 onMonthRequested(visibleMonth.next())
+                                                calendarSelectionIsUserControlled = false
                                                 calendarSelection = defaultLibraryCalendarSelection(
                                                     events = events,
                                                     month = visibleMonth.next(),
@@ -507,12 +526,14 @@ internal fun LibraryReleaseCalendarPanel(
                                                 )
                                             },
                                             onToday = {
+                                                calendarSelectionIsUserControlled = true
                                                 calendarSelection = LibraryCalendarSelection(
                                                     month = LibraryCalendarMonth(today.year, today.month),
                                                     dateIso = todayIso,
                                                 )
                                             },
                                             onDateSelected = { date ->
+                                                calendarSelectionIsUserControlled = true
                                                 calendarSelection = calendarSelection.copy(dateIso = date.iso)
                                             },
                                         )
@@ -565,6 +586,7 @@ internal fun LibraryReleaseCalendarPanel(
                                             onPrevious = {
                                                 monthNavigationDirection = -1
                                                 onMonthRequested(visibleMonth.previous())
+                                                calendarSelectionIsUserControlled = false
                                                 calendarSelection = defaultLibraryCalendarSelection(
                                                     events = events,
                                                     month = visibleMonth.previous(),
@@ -574,6 +596,7 @@ internal fun LibraryReleaseCalendarPanel(
                                             onNext = {
                                                 monthNavigationDirection = 1
                                                 onMonthRequested(visibleMonth.next())
+                                                calendarSelectionIsUserControlled = false
                                                 calendarSelection = defaultLibraryCalendarSelection(
                                                     events = events,
                                                     month = visibleMonth.next(),
@@ -581,12 +604,14 @@ internal fun LibraryReleaseCalendarPanel(
                                                 )
                                             },
                                             onToday = {
+                                                calendarSelectionIsUserControlled = true
                                                 calendarSelection = LibraryCalendarSelection(
                                                     month = LibraryCalendarMonth(today.year, today.month),
                                                     dateIso = todayIso,
                                                 )
                                             },
                                             onDateSelected = { date ->
+                                                calendarSelectionIsUserControlled = true
                                                 calendarSelection = calendarSelection.copy(dateIso = date.iso)
                                             },
                                         )
@@ -638,6 +663,7 @@ internal fun LibraryReleaseCalendarPanel(
                                                 onPrevious = {
                                                     monthNavigationDirection = -1
                                                     onMonthRequested(visibleMonth.previous())
+                                                    calendarSelectionIsUserControlled = false
                                                     calendarSelection = defaultLibraryCalendarSelection(
                                                         events = events,
                                                         month = visibleMonth.previous(),
@@ -647,6 +673,7 @@ internal fun LibraryReleaseCalendarPanel(
                                                 onNext = {
                                                     monthNavigationDirection = 1
                                                     onMonthRequested(visibleMonth.next())
+                                                    calendarSelectionIsUserControlled = false
                                                     calendarSelection = defaultLibraryCalendarSelection(
                                                         events = events,
                                                         month = visibleMonth.next(),
@@ -654,12 +681,14 @@ internal fun LibraryReleaseCalendarPanel(
                                                     )
                                                 },
                                                 onToday = {
+                                                    calendarSelectionIsUserControlled = true
                                                     calendarSelection = LibraryCalendarSelection(
                                                         month = LibraryCalendarMonth(today.year, today.month),
                                                         dateIso = todayIso,
                                                     )
                                                 },
                                                 onDateSelected = { date ->
+                                                    calendarSelectionIsUserControlled = true
                                                     calendarSelection = calendarSelection.copy(dateIso = date.iso)
                                                 },
                                             )
