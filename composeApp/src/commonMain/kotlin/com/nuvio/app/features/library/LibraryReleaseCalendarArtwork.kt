@@ -1,6 +1,6 @@
 package com.nuvio.app.features.library
 
-import com.nuvio.app.features.watched.SimklAnimeWatchedFallback
+import com.nuvio.app.features.simkl.SimklAnimeWatchedFallback
 import com.nuvio.app.features.watched.watchedItemKeys
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
 
