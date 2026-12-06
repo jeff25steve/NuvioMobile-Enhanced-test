@@ -162,7 +162,13 @@ legacy_output="Signer #1 certificate DN: CN=Android Debug
 Signer #1 certificate SHA-256 digest: $expected_test_cert"
 v31_output="Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate DN: CN=Android Debug
 Signer (minSdkVersion=33, maxSdkVersion=2147483647) certificate SHA-256 digest: $expected_test_cert"
-for output in "$legacy_output" "$v31_output"; do
+# Build Tools 37+ may identify the signer by signature scheme (the CI failure
+# emitted this V2 form) instead of the legacy generic signer label.
+v2_output="V2 Signer: certificate DN: CN=Android Debug
+V2 Signer: certificate SHA-256 digest: $expected_test_cert"
+v3_output="V3 Signer: certificate DN: CN=Android Debug
+V3 Signer: certificate SHA-256 digest: $expected_test_cert"
+for output in "$legacy_output" "$v31_output" "$v2_output" "$v3_output"; do
   parsed_cert="$(printf '%s\n' "$output" | sh "$CERTIFICATE_PARSER")" || {
     echo "FAIL: APK signer SHA-256 parser rejected a supported apksigner signer label." >&2
     exit 1
@@ -176,6 +182,18 @@ if printf '%s\n' 'Source Stamp Signer certificate SHA-256 digest: db5027be703268
   echo "FAIL: APK signer parser must not treat a Source Stamp as the package signer." >&2
   exit 1
 fi
+
+mixed_signer_output="$v2_output
+Source Stamp Signer certificate SHA-256 digest: db5027be7032684b12d989375025c16b3407fd679bad546250cf88f815177b59"
+mixed_parsed_cert="$(printf '%s\n' "$mixed_signer_output" | sh "$CERTIFICATE_PARSER")" || {
+  echo "FAIL: APK signer parser rejected a package signer when a Source Stamp was also present." >&2
+  exit 1
+}
+[ "$mixed_parsed_cert" = "$expected_test_cert" ] || {
+  echo "FAIL: APK signer parser selected the Source Stamp instead of the package signer." >&2
+  exit 1
+}
+
 
 # AOSP apksigner reports a genuinely unsigned ZIP/APK with this exact pair:
 # a failed verification plus the single "No JAR signatures" issue. Only this
