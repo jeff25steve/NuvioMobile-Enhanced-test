@@ -109,8 +109,15 @@ object MetaDetailsRepository {
         val currentState = _uiState.value
         val mdbListSettings = MdbListSettingsRepository.snapshot()
         val metaScreenSettingsFingerprint = buildMetaScreenSettingsFingerprint(mdbListSettings)
+        val cachedEntryForRequest = cachedMetaByRequestKey[requestKey]
+        val shouldEnrichCachedMetaForScreen = cachedEntryForRequest?.let { cachedEntry ->
+            val hasCurrentEnrichment = cachedEntry.metaScreenMeta != null &&
+                cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint
+            !hasCurrentEnrichment &&
+                shouldEnrichForMetaScreen(cachedEntry.baseMeta, id, mdbListSettings)
+        } ?: false
 
-        cachedMetaByRequestKey[requestKey]?.let { cachedEntry ->
+        cachedEntryForRequest?.let { cachedEntry ->
             val pinnedProviderKey = preferredMetaProviderKey?.trim()?.takeIf(String::isNotEmpty)
             val backoffActive = isPreferredMetaProviderRefreshBackoffActive(
                 preferredProviderKey = pinnedProviderKey,
@@ -122,7 +129,8 @@ object MetaDetailsRepository {
                 pinnedProviderKey != null &&
                 !NetworkStatusRepository.uiState.value.isOfflineLike &&
                 cachedEntry.source != MetaDetailsSource.Addon(pinnedProviderKey) &&
-                !backoffActive
+                !backoffActive &&
+                !shouldEnrichCachedMetaForScreen
             ) {
                 if (currentState.isLoading && activeRequestKey == requestKey) return
 
@@ -149,6 +157,7 @@ object MetaDetailsRepository {
                             nowEpochMs = WatchedClock.nowEpochMs(),
                             retryBackoffMs = PREFERRED_PROVIDER_RETRY_BACKOFF_MS,
                             isOnline = !NetworkStatusRepository.uiState.value.isOfflineLike,
+                            requiresMetaScreenEnrichment = shouldEnrichCachedMetaForScreen,
                         )
                     ) {
                         _uiState.value = MetaDetailsUiState(meta = cachedDisplayMeta.withUnreleasedFilter())
@@ -201,7 +210,7 @@ object MetaDetailsRepository {
             }
         }
 
-        cachedMetaByRequestKey[requestKey]?.let { cachedEntry ->
+        cachedEntryForRequest?.let { cachedEntry ->
             cachedEntry.metaScreenMeta
                 ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint }
                 ?.let { cachedMeta ->
@@ -213,7 +222,7 @@ object MetaDetailsRepository {
                 }
 
             val cachedBaseMeta = cachedEntry.baseMeta
-            if (!shouldEnrichForMetaScreen(cachedBaseMeta, id, mdbListSettings)) {
+            if (!shouldEnrichCachedMetaForScreen) {
                 InAppLogger.debug("Metadata/MetaDetailsRepository", "Using cached base meta type=$type id=$id")
                 cancelActiveLoad()
                 activeRequestKey = requestKey
