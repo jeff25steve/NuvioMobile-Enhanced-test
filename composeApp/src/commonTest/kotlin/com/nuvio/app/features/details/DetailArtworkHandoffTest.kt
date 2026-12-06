@@ -12,6 +12,42 @@ class DetailArtworkHandoffTest {
     @Test fun failedDestinationArtworkKeepsInitialArtworkVisible() = assertEquals(1f, detailInitialArtworkAlpha("poster.jpg", 1f, primaryArtworkLoaded = false))
 
     @Test
+    fun lateImageFailureFromAnOlderDetailRequestCannotAdvanceTheCurrentArtwork() {
+        assertEquals(
+            false,
+            shouldAdvanceDetailArtworkFallback(
+                isCurrentRequest = false,
+                activeArtworkUrl = "shared-poster.jpg",
+                failedArtworkUrl = "shared-poster.jpg",
+            ),
+        )
+    }
+
+    @Test
+    fun failureFromAReplacedArtworkUrlCannotAdvanceTheCurrentFallback() {
+        assertEquals(
+            false,
+            shouldAdvanceDetailArtworkFallback(
+                isCurrentRequest = true,
+                activeArtworkUrl = "fallback-poster.jpg",
+                failedArtworkUrl = "primary-poster.jpg",
+            ),
+        )
+    }
+
+    @Test
+    fun activeArtworkFailureAdvancesOnlyForTheCurrentRequest() {
+        assertEquals(
+            true,
+            shouldAdvanceDetailArtworkFallback(
+                isCurrentRequest = true,
+                activeArtworkUrl = "poster.jpg",
+                failedArtworkUrl = "poster.jpg",
+            ),
+        )
+    }
+
+    @Test
     fun failedInitialArtworkAdvancesToTheNextDistinctAvailableUrl() {
         assertEquals(
             "raw-poster.jpg",
