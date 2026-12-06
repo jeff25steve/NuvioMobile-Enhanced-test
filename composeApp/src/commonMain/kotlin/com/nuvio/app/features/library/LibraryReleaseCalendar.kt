@@ -633,7 +633,6 @@ private const val LIBRARY_CALENDAR_FORCE_REUSE_WINDOW_MS = 60L * 60_000L
 private fun LibraryItem.librarySeriesKey(): String = "${type.lowercase()}:$id"
 
 internal fun List<LibraryCalendarEvent>.deduplicatedLibraryCalendarEvents(): List<LibraryCalendarEvent> {
-    val seenAnimeEpisodes = HashSet<String>()
     return distinctBy { event ->
         val isAnime = event.item.type.equals("anime", ignoreCase = true) ||
             event.item.mediaCategory.equals("anime", ignoreCase = true)
@@ -648,7 +647,6 @@ internal fun List<LibraryCalendarEvent>.deduplicatedLibraryCalendarEvents(): Lis
                 episode.toString(),
                 event.rawReleaseInfo.trim(),
             ).joinToString("|")
-            seenAnimeEpisodes.add(identity)
             "anime:$identity"
         }
     }
@@ -940,9 +938,6 @@ private fun List<LibraryCalendarEvent>.upcomingEpisodes(days: Int): List<Library
                 imageUrl = event.imageUrl,
                 seasonNumber = event.seasonNumber,
                 episodeNumber = event.episodeNumber,
-                episodeThumbnailUrl = event.episodeThumbnailUrl
-                    ?: event.imageUrl?.takeIf { it != item.banner && it != item.poster },
-                episodeVideoId = event.episodeVideoId,
             )
         }
         .toList()
@@ -1038,6 +1033,9 @@ private object LibraryReleaseSchedulePersistence {
                 sortTitle = event.sortTitle,
                 seasonNumber = event.seasonNumber,
                 episodeNumber = event.episodeNumber,
+                episodeThumbnailUrl = event.episodeThumbnailUrl
+                    ?: event.imageUrl?.takeIf { it != item.banner && it != item.poster },
+                episodeVideoId = event.episodeVideoId,
             )
         }
         return RestoredLibraryReleaseSchedule(
