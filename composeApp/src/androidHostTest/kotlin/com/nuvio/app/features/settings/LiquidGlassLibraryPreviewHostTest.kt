@@ -178,7 +178,7 @@ class LiquidGlassLibraryPreviewHostTest {
         }
 
         compose.onNodeWithText("Cloud").performClick()
-        compose.onNodeWithText("Severance · Season 2")
+        compose.onNodeWithContentDescription("Play Severance · Season 2")
             .performScrollTo()
             .performClick()
 
