@@ -61,6 +61,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -223,13 +224,26 @@ fun MetaDetailsScreen(
             .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
             .distinct()
     }
-    var activeInitialArtworkUrl by remember(type, id, initialArtworkCandidates) {
+    // A previous route can still deliver an asynchronous image error after the next route has
+    // appeared. Fence callbacks by both route generation and the exact URL currently displayed.
+    val initialArtworkSession = remember(type, id, initialArtworkCandidates) { Any() }
+    val currentInitialArtworkSession = rememberUpdatedState(initialArtworkSession)
+    val activeInitialArtworkState = remember(initialArtworkSession) {
         mutableStateOf(initialArtworkCandidates.firstOrNull())
     }
-    val onInitialArtworkError: (String?) -> Unit = { failedArtworkUrl ->
-        // Ignore late errors from a request that was already replaced by a newer fallback URL.
-        if (failedArtworkUrl == activeInitialArtworkUrl) {
-            activeInitialArtworkUrl = nextDetailArtworkFallback(initialArtworkCandidates, failedArtworkUrl)
+    val activeInitialArtworkUrl = activeInitialArtworkState.value
+    val onInitialArtworkError: (String?) -> Unit = remember(initialArtworkSession, initialArtworkCandidates) {
+        { failedArtworkUrl ->
+            if (
+                shouldAdvanceDetailArtworkFallback(
+                    isCurrentRequest = currentInitialArtworkSession.value === initialArtworkSession,
+                    activeArtworkUrl = activeInitialArtworkState.value,
+                    failedArtworkUrl = failedArtworkUrl,
+                )
+            ) {
+                activeInitialArtworkState.value =
+                    nextDetailArtworkFallback(initialArtworkCandidates, failedArtworkUrl)
+            }
         }
     }
     val shuffleProfile by remember {
