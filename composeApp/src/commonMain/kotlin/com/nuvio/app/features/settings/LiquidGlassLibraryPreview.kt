@@ -238,6 +238,8 @@ import nuvio.composeapp.generated.resources.cloud_library_status_ready
 import nuvio.composeapp.generated.resources.collections_editor_tmdb_genre_comedy
 import nuvio.composeapp.generated.resources.community_membership_title
 import nuvio.composeapp.generated.resources.compose_search_placeholder
+import nuvio.composeapp.generated.resources.compose_player_more_actions
+import nuvio.composeapp.generated.resources.library_calendar_open
 import nuvio.composeapp.generated.resources.compose_settings_page_appearance
 import nuvio.composeapp.generated.resources.compose_settings_root_appearance_description
 import nuvio.composeapp.generated.resources.downloads_section_active
@@ -1117,7 +1119,7 @@ internal fun LiquidGlassLibraryPreview(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.MoreVert,
-                                            contentDescription = stringResource(Res.string.details_actions_menu_label),
+                                            contentDescription = stringResource(Res.string.compose_player_more_actions),
                                             tint = MaterialTheme.nuvio.colors.textMuted,
                                         )
                                     }
@@ -1126,7 +1128,7 @@ internal fun LiquidGlassLibraryPreview(
                                         onDismissRequest = { showLibraryActionsMenu = false },
                                     ) {
                                         DropdownMenuItem(
-                                            text = { Text(stringResource(Res.string.library_calendar_title)) },
+                                            text = { Text(stringResource(Res.string.library_calendar_open)) },
                                             leadingIcon = {
                                                 Icon(
                                                     Icons.Rounded.CalendarMonth,
@@ -1196,7 +1198,7 @@ internal fun LiquidGlassLibraryPreview(
                                     ) {
                                         Icon(
                                             imageVector = Icons.Rounded.MoreVert,
-                                            contentDescription = stringResource(Res.string.details_actions_menu_label),
+                                            contentDescription = stringResource(Res.string.compose_player_more_actions),
                                             tint = MaterialTheme.nuvio.colors.textMuted,
                                         )
                                     }
