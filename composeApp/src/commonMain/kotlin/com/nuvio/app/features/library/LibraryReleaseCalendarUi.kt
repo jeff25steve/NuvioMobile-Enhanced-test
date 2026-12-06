@@ -87,6 +87,8 @@ import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
 import com.nuvio.app.core.ui.glass.liquidGlassForSurface
 import com.nuvio.app.core.ui.glass.liquidGlassShape
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
+import com.nuvio.app.features.home.components.ContinueWatchingNewSeasonBadgeColor
+import com.nuvio.app.features.home.components.ContinueWatchingPremiereBadgeColor
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -1571,18 +1573,36 @@ private fun LibraryCalendarEventRow(
                         overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Text(
-                    text = stringResource(
-                        if (isUpcoming) {
-                            Res.string.library_calendar_upcoming
+                val (statusLabel, statusColor) = when (libraryCalendarEventStatus(event)) {
+                    LibraryCalendarEventStatus.PREMIERE ->
+                        stringResource(Res.string.calendar_premiere) to ContinueWatchingPremiereBadgeColor
+                    LibraryCalendarEventStatus.NEW_SEASON -> {
+                        val label = if (isUpcoming) {
+                            "${event.date.day} ${localizedShortMonthName(event.date.month)}"
                         } else {
-                            Res.string.library_calendar_available
-                        },
-                    ),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                            stringResource(Res.string.cw_new_season)
+                        }
+                        label to ContinueWatchingNewSeasonBadgeColor
+                    }
+                    LibraryCalendarEventStatus.STANDARD -> if (isUpcoming) {
+                        stringResource(Res.string.library_calendar_upcoming) to MaterialTheme.colorScheme.primary
+                    } else {
+                        stringResource(Res.string.library_calendar_available) to MaterialTheme.colorScheme.primary
+                    }
+                }
+                Surface(
+                    color = statusColor.copy(alpha = 0.16f),
+                    shape = RoundedCornerShape(6.dp),
+                    contentColor = statusColor,
+                ) {
+                    Text(
+                        text = statusLabel,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = statusColor,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
             if (onClick != null) {
                 Icon(
