@@ -18,7 +18,7 @@ private val homeSnapshotJson = Json {
 }
 
 @Serializable
-private data class SnapshotMeta(
+internal data class SnapshotMeta(
     val id: String,
     val type: String,
     val name: String,
@@ -39,6 +39,8 @@ private data class SnapshotMeta(
     val customPosterOverlayApplied: Boolean = false,
     val alternateTitles: List<String> = emptyList(),
     val preferredMetaProviderKey: String? = null,
+    val detailArtworkUrl: String? = null,
+    val detailArtworkFallbackUrls: List<String> = emptyList(),
 )
 
 @Serializable
@@ -176,7 +178,7 @@ internal object HomeSnapshotStore {
     }
 }
 
-private fun MetaPreview.toSnapshotMeta(): SnapshotMeta = SnapshotMeta(
+internal fun MetaPreview.toSnapshotMeta(): SnapshotMeta = SnapshotMeta(
     id = id,
     type = type,
     name = name,
@@ -197,9 +199,11 @@ private fun MetaPreview.toSnapshotMeta(): SnapshotMeta = SnapshotMeta(
     customPosterOverlayApplied = customPosterOverlayApplied,
     alternateTitles = alternateTitles,
     preferredMetaProviderKey = preferredMetaProviderKey,
+    detailArtworkUrl = detailArtworkUrl,
+    detailArtworkFallbackUrls = detailArtworkFallbackUrls,
 )
 
-private fun SnapshotMeta.toMetaPreview(): MetaPreview = MetaPreview(
+internal fun SnapshotMeta.toMetaPreview(): MetaPreview = MetaPreview(
     id = id,
     type = type,
     name = name,
@@ -220,6 +224,8 @@ private fun SnapshotMeta.toMetaPreview(): MetaPreview = MetaPreview(
     customPosterOverlayApplied = customPosterOverlayApplied,
     alternateTitles = alternateTitles,
     preferredMetaProviderKey = preferredMetaProviderKey,
+    detailArtworkUrl = detailArtworkUrl,
+    detailArtworkFallbackUrls = detailArtworkFallbackUrls,
 )
 
 private fun CatalogTarget.toSnapshotTarget(): SnapshotTarget? = when (this) {

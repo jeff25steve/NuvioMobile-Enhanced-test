@@ -88,6 +88,7 @@ fun DetailHero(
     onHeroTrailerError: () -> Unit = {},
     modifier: Modifier = Modifier,
     initialArtworkUrl: String? = null,
+    onInitialArtworkError: (String?) -> Unit = {},
 ) {
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
@@ -167,6 +168,7 @@ fun DetailHero(
                                     if (isTablet) Alignment.TopCenter else Alignment.Center,
                                 ),
                                 contentScale = ContentScale.Crop,
+                                onError = { onInitialArtworkError(initialArtworkUrl) },
                             )
                         }
                         AsyncImage(
@@ -207,6 +209,7 @@ fun DetailHero(
                             contentDescription = null,
                             modifier = Modifier.fillMaxSize(),
                             contentScale = ContentScale.Crop,
+                            onError = { onInitialArtworkError(initialArtworkUrl) },
                         )
                     } else {
                         Box(

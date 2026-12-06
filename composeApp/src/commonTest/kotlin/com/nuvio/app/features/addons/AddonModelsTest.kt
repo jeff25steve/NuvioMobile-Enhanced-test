@@ -63,6 +63,28 @@ class AddonModelsTest {
     }
 
     @Test
+    fun `preferred metadata provider stays first without discarding compatible fallbacks`() {
+        val first = metaManifest("first", "https://first.example/manifest.json")
+        val preferred = metaManifest("preferred", "https://preferred.example/manifest.json")
+        val last = metaManifest("last", "https://last.example/manifest.json")
+
+        val ordered = listOf(first, preferred, last)
+            .prioritizeMetaManifestsForVoiceSearchProvider(voiceSearchProviderKey(preferred.transportUrl))
+
+        assertEquals(listOf(preferred, first, last), ordered)
+    }
+
+    @Test
+    fun `missing preferred metadata provider leaves fallback providers available`() {
+        val first = metaManifest("first", "https://first.example/manifest.json")
+        val last = metaManifest("last", "https://last.example/manifest.json")
+        val providers = listOf(first, last)
+
+        assertEquals(providers, providers.prioritizeMetaManifestsForVoiceSearchProvider("not-installed"))
+        assertEquals(providers, providers.prioritizeMetaManifestsForVoiceSearchProvider(null))
+    }
+
+    @Test
     fun `manifest error helper ignores disabled and resolved addons`() {
         val disabledFailure = ManagedAddon(
             manifestUrl = "https://disabled.example/manifest.json",
@@ -85,6 +107,11 @@ class AddonModelsTest {
         )
     }
 }
+
+private fun metaManifest(id: String, transportUrl: String) = manifest(id).copy(
+    resources = listOf(AddonResource(name = "meta", types = listOf("movie"), idPrefixes = listOf("tt"))),
+    transportUrl = transportUrl,
+)
 
 private fun manifest(id: String = "addon") = AddonManifest(
     id = id,

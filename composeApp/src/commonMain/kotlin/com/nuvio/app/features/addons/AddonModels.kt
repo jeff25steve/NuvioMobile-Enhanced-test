@@ -40,12 +40,17 @@ fun voiceSearchProviderKey(transportUrl: String): String {
 
 fun AddonManifest.voiceSearchProviderKey(): String = voiceSearchProviderKey(transportUrl)
 
-internal fun List<AddonManifest>.filterMetaManifestsForVoiceSearchProvider(
+/**
+ * Keeps the catalog/voice provider first without excluding other compatible metadata providers.
+ * Catalog and meta are separate Stremio resources, so a catalog provider may not be able to
+ * resolve every item that it lists.
+ */
+internal fun List<AddonManifest>.prioritizeMetaManifestsForVoiceSearchProvider(
     preferredProviderKey: String?,
-): List<AddonManifest> = if (preferredProviderKey == null) {
-    this
-} else {
-    filter { manifest -> manifest.voiceSearchProviderKey() == preferredProviderKey }
+): List<AddonManifest> {
+    val key = preferredProviderKey?.trim()?.takeIf(String::isNotEmpty) ?: return this
+    val (preferred, fallback) = partition { manifest -> manifest.voiceSearchProviderKey() == key }
+    return preferred + fallback
 }
 
 fun AddonManifest.supportsResource(name: String, type: String, id: String): Boolean =

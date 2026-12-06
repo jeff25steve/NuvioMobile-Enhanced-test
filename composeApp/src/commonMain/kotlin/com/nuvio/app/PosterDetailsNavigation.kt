@@ -20,6 +20,28 @@ internal fun MetaPreview.withPreferredDetailsProvider(providerKey: String?): Met
     }
 }
 
+internal fun MetaPreview.withDisplayedArtworkForDetails(
+    artworkUrl: String?,
+    fallbackArtworkUrls: List<String> = emptyList(),
+): MetaPreview {
+    val artworkCandidates = (listOfNotNull(artworkUrl) + fallbackArtworkUrls)
+        .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+        .distinct()
+    val resolvedArtworkUrl = artworkCandidates.firstOrNull() ?: return this
+    val resolvedFallbacks = artworkCandidates.drop(1)
+    return if (
+        detailArtworkUrl == resolvedArtworkUrl &&
+        detailArtworkFallbackUrls == resolvedFallbacks
+    ) {
+        this
+    } else {
+        copy(
+            detailArtworkUrl = resolvedArtworkUrl,
+            detailArtworkFallbackUrls = resolvedFallbacks,
+        )
+    }
+}
+
 internal fun MetaPreview.withCatalogDetailsProvider(target: CatalogTarget?): MetaPreview {
     val providerKey = (target as? CatalogTarget.Addon)
         ?.manifestUrl
@@ -28,11 +50,23 @@ internal fun MetaPreview.withCatalogDetailsProvider(target: CatalogTarget?): Met
     return withPreferredDetailsProvider(providerKey)
 }
 
-/** The same detail destination and first-artwork handoff are shared by voice and poster opens. */
-internal fun MetaPreview.toDetailRoute(): DetailRoute = DetailRoute(
-    type = type,
-    id = id,
-    title = name,
-    preferredMetaProviderKey = preferredMetaProviderKey,
-    initialArtworkUrl = voiceSearchArtworkUrls().firstOrNull(),
-)
+/** The same detail destination and artwork handoff are shared by voice and poster opens. */
+internal fun MetaPreview.toDetailRoute(): DetailRoute {
+    // The card-selected URL and its fallback chain take priority over generic metadata art.
+    val artworkCandidates = (
+        listOfNotNull(detailArtworkUrl) +
+            detailArtworkFallbackUrls +
+            voiceSearchArtworkUrls()
+        )
+        .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+        .distinct()
+        .take(8)
+    return DetailRoute(
+        type = type,
+        id = id,
+        title = name,
+        preferredMetaProviderKey = preferredMetaProviderKey,
+        initialArtworkUrl = artworkCandidates.firstOrNull(),
+        initialArtworkFallbackUrls = artworkCandidates.drop(1),
+    )
+}

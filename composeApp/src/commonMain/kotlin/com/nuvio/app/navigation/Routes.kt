@@ -45,6 +45,8 @@ data class DetailRoute(
     val preferredMetaProviderKey: String? = null,
     /** Artwork shown immediately while the detail provider resolves full metadata. */
     val initialArtworkUrl: String? = null,
+    /** Alternate preview artwork to try when the primary poster URL is unavailable. */
+    val initialArtworkFallbackUrls: List<String> = emptyList(),
 ) : AppRoute
 
 @Serializable

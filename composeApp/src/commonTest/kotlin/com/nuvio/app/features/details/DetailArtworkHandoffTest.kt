@@ -10,4 +10,59 @@ class DetailArtworkHandoffTest {
     @Test fun initialArtworkDisappearsAfterDestinationArtworkIsRevealed() = assertEquals(0f, detailInitialArtworkAlpha("poster.jpg", 1f))
     @Test fun destinationRevealProgressIsClamped() = assertEquals(0f, detailInitialArtworkAlpha("poster.jpg", 1.5f))
     @Test fun failedDestinationArtworkKeepsInitialArtworkVisible() = assertEquals(1f, detailInitialArtworkAlpha("poster.jpg", 1f, primaryArtworkLoaded = false))
+
+    @Test
+    fun lateImageFailureFromAnOlderDetailRequestCannotAdvanceTheCurrentArtwork() {
+        assertEquals(
+            false,
+            shouldAdvanceDetailArtworkFallback(
+                isCurrentRequest = false,
+                activeArtworkUrl = "shared-poster.jpg",
+                failedArtworkUrl = "shared-poster.jpg",
+            ),
+        )
+    }
+
+    @Test
+    fun failureFromAReplacedArtworkUrlCannotAdvanceTheCurrentFallback() {
+        assertEquals(
+            false,
+            shouldAdvanceDetailArtworkFallback(
+                isCurrentRequest = true,
+                activeArtworkUrl = "fallback-poster.jpg",
+                failedArtworkUrl = "primary-poster.jpg",
+            ),
+        )
+    }
+
+    @Test
+    fun activeArtworkFailureAdvancesOnlyForTheCurrentRequest() {
+        assertEquals(
+            true,
+            shouldAdvanceDetailArtworkFallback(
+                isCurrentRequest = true,
+                activeArtworkUrl = "poster.jpg",
+                failedArtworkUrl = "poster.jpg",
+            ),
+        )
+    }
+
+    @Test
+    fun failedInitialArtworkAdvancesToTheNextDistinctAvailableUrl() {
+        assertEquals(
+            "raw-poster.jpg",
+            nextDetailArtworkFallback(
+                listOf("poster.jpg", " ", "raw-poster.jpg", "raw-poster.jpg", "backdrop.jpg"),
+                "poster.jpg",
+            ),
+        )
+    }
+
+    @Test
+    fun failedInitialArtworkReturnsNullAfterAllAlternatesAreExhausted() {
+        assertEquals(
+            null,
+            nextDetailArtworkFallback(listOf("poster.jpg", "backdrop.jpg"), "backdrop.jpg"),
+        )
+    }
 }

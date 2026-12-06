@@ -3,7 +3,7 @@ package com.nuvio.app.features.voice
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonResource
 import com.nuvio.app.features.addons.voiceSearchProviderKey
-import com.nuvio.app.features.addons.filterMetaManifestsForVoiceSearchProvider
+import com.nuvio.app.features.addons.prioritizeMetaManifestsForVoiceSearchProvider
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.servers.ServerItemRef
 import kotlin.test.Test
@@ -367,16 +367,18 @@ class ConnectedVoiceSearchFallbackTest {
     }
 
     @Test
-    fun preferredMetaProviderFilterNeverReturnsAnotherProviderForTheSameId() {
+    fun preferredMetaProviderIsPrioritizedWithoutDroppingCompatibleFallbacks() {
         val first = manifest("catalog", "https://provider-one.test/manifest.json")
         val second = manifest("catalog", "https://provider-two.test/manifest.json")
+        val providers = listOf(first, second)
 
         assertEquals(
-            listOf(second),
-            listOf(first, second).filterMetaManifestsForVoiceSearchProvider(second.voiceSearchProviderKey()),
+            listOf(second, first),
+            providers.prioritizeMetaManifestsForVoiceSearchProvider(second.voiceSearchProviderKey()),
         )
-        assertTrue(
-            listOf(first, second).filterMetaManifestsForVoiceSearchProvider("missing-provider").isEmpty(),
+        assertEquals(
+            providers,
+            providers.prioritizeMetaManifestsForVoiceSearchProvider("missing-provider"),
         )
     }
 

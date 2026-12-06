@@ -13,7 +13,7 @@ import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.addons.supportsResource
-import com.nuvio.app.features.addons.filterMetaManifestsForVoiceSearchProvider
+import com.nuvio.app.features.addons.prioritizeMetaManifestsForVoiceSearchProvider
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.mdblist.MdbListMetadataService
@@ -71,6 +71,9 @@ internal fun metaDetailsRequestKey(
 } else {
     "$type:$id:provider:$preferredMetaProviderKey"
 }
+
+internal fun isMetaForRequestedItem(meta: MetaDetails, type: String, id: String): Boolean =
+    meta.id == id && meta.type.equals(type, ignoreCase = true)
 
 object MetaDetailsRepository {
     private data class CachedMetaEntry(
@@ -158,11 +161,8 @@ object MetaDetailsRepository {
             return
         }
 
-        val savedOfflineMeta = if (preferredMetaProviderKey == null) {
-            OfflineMetadataRepository.getSavedMetaDetails(id)
-        } else {
-            null
-        }
+        val savedOfflineMeta = OfflineMetadataRepository.getSavedMetaDetails(id)
+            ?.takeIf { isMetaForRequestedItem(it, type, id) }
         val isOffline = NetworkStatusRepository.uiState.value.isOfflineLike
 
         if (isOffline && publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "Offline")) return
@@ -198,18 +198,11 @@ object MetaDetailsRepository {
             val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
-                .filterMetaManifestsForVoiceSearchProvider(preferredMetaProviderKey)
+                .prioritizeMetaManifestsForVoiceSearchProvider(preferredMetaProviderKey)
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             InAppLogger.info("Metadata/MetaDetailsRepository", "Resolved meta lookup id=$metaLookupId manifests=${manifests.size} originalId=$id")
 
             if (manifests.isEmpty()) {
-                if (preferredMetaProviderKey != null) {
-                    val message = getString(Res.string.details_no_addon_meta)
-                    if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
-                    _uiState.value = MetaDetailsUiState(errorMessage = message)
-                    activeRequestKey = null
-                    return@launchActiveLoad
-                }
                 val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
                 if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
                 if (tmdbMeta != null) {
@@ -253,18 +246,6 @@ object MetaDetailsRepository {
                 return@launchActiveLoad
             }
 
-            if (preferredMetaProviderKey != null) {
-                InAppLogger.error(
-                    "Metadata/MetaDetailsRepository",
-                    "Pinned voice-search provider failed to resolve type=$type id=$id",
-                )
-                val message = getString(Res.string.details_load_failed_all_addons)
-                if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
-                _uiState.value = MetaDetailsUiState(errorMessage = message)
-                activeRequestKey = null
-                return@launchActiveLoad
-            }
-
             val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             if (tmdbMeta != null) {
@@ -298,9 +279,9 @@ object MetaDetailsRepository {
         requestKey: String,
         reason: String,
     ): Boolean {
-        savedMeta ?: return false
+        val matchingSavedMeta = savedMeta?.takeIf { isMetaForRequestedItem(it, type, id) } ?: return false
         log.i { "$reason, using saved download metadata type=$type id=$id" }
-        _uiState.value = MetaDetailsUiState(meta = savedMeta.withUnreleasedFilter())
+        _uiState.value = MetaDetailsUiState(meta = matchingSavedMeta.withUnreleasedFilter())
         activeRequestKey = requestKey
         return true
     }
@@ -327,11 +308,9 @@ object MetaDetailsRepository {
             return cachedMeta.withUnreleasedFilter()
         }
 
-        return if (preferredMetaProviderKey == null) {
-            OfflineMetadataRepository.getSavedMetaDetails(id)?.withUnreleasedFilter()
-        } else {
-            null
-        }
+        return OfflineMetadataRepository.getSavedMetaDetails(id)
+            ?.takeIf { isMetaForRequestedItem(it, type, id) }
+            ?.withUnreleasedFilter()
     }
 
     suspend fun withPreferredMoreLikeThis(
@@ -465,7 +444,20 @@ object MetaDetailsRepository {
                 log.w(error) { "Failed to parse lightweight meta url=$url" }
                 null
             }
-            if (meta != null) return MetaLookupOutcome.Loaded(meta)
+            if (meta != null) {
+                if (isMetaForRequestedItem(meta, type, metaLookupId)) {
+                    return MetaLookupOutcome.Loaded(meta)
+                }
+                log.w {
+                    "Ignoring mismatched lightweight meta from ${manifest.name}: " +
+                        "requested $type/$metaLookupId, received ${meta.type}/${meta.id}"
+                }
+                InAppLogger.warn(
+                    "Metadata/AddonFetch",
+                    "Rejected mismatched lightweight meta source=${manifest.name} " +
+                        "requested=$type/$metaLookupId received=${meta.type}/${meta.id}",
+                )
+            }
         }
 
         return throttledUntil?.let { until -> MetaLookupOutcome.Throttled(until) } ?: MetaLookupOutcome.Failed
@@ -615,7 +607,20 @@ object MetaDetailsRepository {
             val payload = fetchAddonResponseText(url)
             log.d { "Raw payload length=${payload.length}, first 500 chars: ${payload.take(500)}" }
             InAppLogger.debug("Metadata/AddonFetch", "Meta payload length=${payload.length} type=$type id=$id")
-            withContext(Dispatchers.Default) { MetaDetailsParser.parse(payload) }
+            val parsedMeta = withContext(Dispatchers.Default) { MetaDetailsParser.parse(payload) }
+            if (!isMetaForRequestedItem(parsedMeta, type, id)) {
+                log.w {
+                    "Ignoring mismatched meta from ${manifest.name}: requested $type/$id, " +
+                        "received ${parsedMeta.type}/${parsedMeta.id}"
+                }
+                InAppLogger.warn(
+                    "Metadata/AddonFetch",
+                    "Rejected mismatched meta source=${manifest.name} requested=$type/$id received=${parsedMeta.type}/${parsedMeta.id}",
+                )
+                null
+            } else {
+                parsedMeta
+            }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             log.e(e) { "Failed to fetch/parse meta from $url (manifest=${manifest.transportUrl})" }

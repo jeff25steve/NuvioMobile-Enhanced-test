@@ -75,6 +75,94 @@ class PosterDetailsNavigationTest {
     }
 
     @Test
+    fun `detail route starts with the artwork actually displayed by a catalog card`() {
+        val preview = MetaPreview(
+            id = "tt123",
+            type = "movie",
+            name = "Example Movie",
+            poster = "https://images.example/original-poster.jpg",
+            landscapePoster = "https://images.example/landscape-poster.jpg",
+        )
+
+        val route = preview
+            .withDisplayedArtworkForDetails("https://images.example/landscape-poster.jpg")
+            .toDetailRoute()
+
+        assertEquals("https://images.example/landscape-poster.jpg", route.initialArtworkUrl)
+    }
+
+    @Test
+    fun `selected detail artwork keeps the original poster as a fallback`() {
+        val preview = MetaPreview(
+            id = "tt123",
+            type = "movie",
+            name = "Example Movie",
+            poster = "https://images.example/original-poster.jpg",
+            landscapePoster = "https://images.example/landscape-poster.jpg",
+        )
+
+        val route = preview
+            .withDisplayedArtworkForDetails("https://images.example/landscape-poster.jpg")
+            .toDetailRoute()
+
+        assertEquals("https://images.example/original-poster.jpg", preview.poster)
+        assertEquals("https://images.example/landscape-poster.jpg", route.initialArtworkUrl)
+        assertEquals(listOf("https://images.example/original-poster.jpg"), route.initialArtworkFallbackUrls)
+    }
+
+    @Test
+    fun catalogCardPrimaryArtworkAndFallbackChainReachTheDetailRouteInOrder() {
+        val preview = MetaPreview(
+            id = "tt987",
+            type = "movie",
+            name = "Artwork Fallback",
+            poster = "https://images.example/poster.jpg",
+            rawPosterUrl = "https://images.example/raw-poster.jpg",
+            landscapePoster = "https://images.example/landscape.jpg",
+            banner = "https://images.example/banner.jpg",
+        )
+
+        val route = preview.withDisplayedArtworkForDetails(
+            artworkUrl = "https://custom.example/landscape.jpg",
+            fallbackArtworkUrls = listOf(
+                "https://images.example/raw-landscape.jpg",
+                "https://images.example/poster.jpg",
+                " ",
+                "https://images.example/raw-landscape.jpg",
+            ),
+        ).toDetailRoute()
+
+        assertEquals("https://custom.example/landscape.jpg", route.initialArtworkUrl)
+        assertEquals(
+            listOf(
+                "https://images.example/raw-landscape.jpg",
+                "https://images.example/poster.jpg",
+                "https://images.example/raw-poster.jpg",
+                "https://images.example/landscape.jpg",
+                "https://images.example/banner.jpg",
+            ),
+            route.initialArtworkFallbackUrls,
+        )
+    }
+
+    @Test
+    fun availableCardAlternateBecomesInitialArtworkWhenPrimaryUrlIsMissing() {
+        val preview = MetaPreview(
+            id = "tt321",
+            type = "movie",
+            name = "Alternate Only",
+        )
+
+        val route = preview.withDisplayedArtworkForDetails(
+            artworkUrl = " ",
+            fallbackArtworkUrls = listOf("https://images.example/alternate.jpg"),
+        ).toDetailRoute()
+
+        assertEquals("https://images.example/alternate.jpg", route.initialArtworkUrl)
+        assertEquals(emptyList(), route.initialArtworkFallbackUrls)
+    }
+
+    @Test
     fun detailRouteCarriesThePreviewArtworkForTheInitialHandoff() {
         val preview = MetaPreview(
             id = "tt123",
