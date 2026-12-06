@@ -279,8 +279,7 @@ internal fun LibraryCalendarGlassPreview(
                             eventsByDate = noEventsByDate,
                             selectedDateIso = selectedDateIso,
                             todayIso = today.iso,
-                            previewGlass = true,
-                                                        onPrevious = {
+                            onPrevious = {
                                 visibleMonth = visibleMonth.previous()
                                 selectedDateIso = defaultLibraryCalendarSelection(
                                     events = emptyList(),
@@ -518,7 +517,7 @@ internal fun LibraryReleaseCalendarPanel(
                                             eventsByDate = eventsByDate,
                                             selectedDateIso = selectedDateIso,
                                             todayIso = todayIso,
-                                                                                        onPrevious = {
+                                            onPrevious = {
                                                 monthNavigationDirection = -1
                                                 onMonthRequested(visibleMonth.previous())
                                                 calendarSelectionIsUserControlled = false
@@ -595,7 +594,7 @@ internal fun LibraryReleaseCalendarPanel(
                                             eventsByDate = eventsByDate,
                                             selectedDateIso = selectedDateIso,
                                             todayIso = todayIso,
-                                                                                        onPrevious = {
+                                            onPrevious = {
                                                 monthNavigationDirection = -1
                                                 onMonthRequested(visibleMonth.previous())
                                                 calendarSelectionIsUserControlled = false
@@ -671,7 +670,7 @@ internal fun LibraryReleaseCalendarPanel(
                                                 eventsByDate = eventsByDate,
                                                 selectedDateIso = selectedDateIso,
                                                 todayIso = todayIso,
-                                                                                                onPrevious = {
+                                                onPrevious = {
                                                     monthNavigationDirection = -1
                                                     onMonthRequested(visibleMonth.previous())
                                                     calendarSelectionIsUserControlled = false
