@@ -16,6 +16,7 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -86,8 +87,12 @@ class LibraryReleaseCalendarUiHostTest {
     @Test
     fun agendaOffersDirectReturnToTodayAndWarmsItsVisibleMonthRange() {
         val requestedMonths = mutableListOf<String>()
-        val initialMonth = initialLibraryCalendarMonth()
-        val todayMonth = initialLibraryCalendarMonth()
+        val todayIso = CurrentDateProvider.todayIsoDate()
+        val todayMonth = LibraryCalendarMonth(
+            year = todayIso.substring(0, 4).toInt(),
+            month = todayIso.substring(5, 7).toInt(),
+        )
+        val initialMonth = todayMonth
 
         compose.setContent {
             NuvioTheme {
