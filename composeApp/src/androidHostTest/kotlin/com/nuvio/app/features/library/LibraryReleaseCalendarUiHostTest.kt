@@ -2,6 +2,7 @@ package com.nuvio.app.features.library
 
 import android.app.Application
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -112,5 +113,46 @@ class LibraryReleaseCalendarUiHostTest {
         compose.onNodeWithText("Late arriving episode")
             .performScrollTo()
             .assertIsDisplayed()
+    }
+
+    @Test
+    fun releaseArtworkDoesNotRepeatAdjacentTitleInAccessibilityTree() {
+        val month = initialLibraryCalendarMonth()
+        val releaseDate = LibraryCalendarDate(month.year, month.month, 15)
+
+        compose.setContent {
+            NuvioTheme {
+                LibraryReleaseCalendarPanel(
+                    events = listOf(
+                        LibraryCalendarEvent(
+                            key = "accessible-release",
+                            date = releaseDate,
+                            rawReleaseInfo = releaseDate.iso,
+                            item = LibraryItem(
+                                id = "accessible-show",
+                                type = "series",
+                                name = "Accessible show",
+                                savedAtEpochMs = 0L,
+                            ),
+                            title = "Accessible episode",
+                            subtitle = "S1E1",
+                            seasonNumber = 1,
+                            episodeNumber = 1,
+                            imageUrl = "https://example.com/release-artwork.jpg",
+                        ),
+                    ),
+                    isLoading = false,
+                    onDismiss = {},
+                    onPosterClick = null,
+                    onCalendarEpisodeClick = null,
+                    onMonthRequested = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Accessible episode")
+            .performScrollTo()
+            .assertIsDisplayed()
+        compose.onNodeWithContentDescription("Accessible episode").assertDoesNotExist()
     }
 }
