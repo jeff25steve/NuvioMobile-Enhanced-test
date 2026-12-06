@@ -123,6 +123,21 @@ class MetaDetailsCachePolicyTest {
     }
 
     @Test
+    fun requiredMetaScreenEnrichmentTakesPriorityOverPreferredProviderRetry() {
+        assertFalse(
+            shouldRevalidatePreferredMetaProvider(
+                preferredProviderKey = preferredKey,
+                cachedSource = fallbackSource,
+                availableProviderKeys = setOf(preferredKey),
+                lastAttempt = null,
+                nowEpochMs = 10_000L,
+                retryBackoffMs = backoffMs,
+                requiresMetaScreenEnrichment = true,
+            ),
+        )
+    }
+
+    @Test
     fun offlineDeviceDoesNotConsumePreferredProviderRetryWindow() {
         assertFalse(
             shouldRevalidatePreferredMetaProvider(
