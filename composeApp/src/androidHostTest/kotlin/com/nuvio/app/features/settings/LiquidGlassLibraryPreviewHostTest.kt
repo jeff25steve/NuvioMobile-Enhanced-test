@@ -8,6 +8,8 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -18,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
@@ -178,13 +181,15 @@ class LiquidGlassLibraryPreviewHostTest {
         }
 
         compose.onNodeWithText("Cloud").performClick()
-        compose.onNodeWithContentDescription("Play Severance · Season 2")
-            .performScrollTo()
-            .performClick()
+        compose.onNodeWithTag("library_cloud_preview_results")
+            .performScrollToNode(hasContentDescription("Play Severance · Season 2"))
+        compose.onNodeWithContentDescription("Play Severance · Season 2").performClick()
 
+        compose.onNodeWithTag("library_cloud_preview_results")
+            .performScrollToNode(hasText("Direct play preview: Severance.S02E01.1080p.mkv"))
         compose.onNodeWithText(
             "Direct play preview: Severance.S02E01.1080p.mkv",
-        ).performScrollTo().assertIsDisplayed()
+        ).assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").assertDoesNotExist()
     }
 
