@@ -8,6 +8,9 @@ import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.watched.WatchedClock
+import com.nuvio.app.features.watched.WatchedRepository
+import com.nuvio.app.features.watchprogress.WatchProgressRepository
+import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.AddonsUiState
@@ -179,6 +182,7 @@ internal object LibraryReleaseCalendarCache {
     val state: StateFlow<LibraryReleaseCalendarCacheState> = _state.asStateFlow()
 
     private var lastItems: List<LibraryItem> = emptyList()
+    private var lastLibraryItems: List<LibraryItem> = emptyList()
     private var warmGeneration = 0L
     private var warmJob: Job? = null
     private var warmJobKey: String? = null
@@ -191,14 +195,40 @@ internal object LibraryReleaseCalendarCache {
     private var addonWatcher: Job? = null
 
     fun cacheKeyFor(items: List<LibraryItem>): String =
+        cacheKeyForResolved(resolveTargetItems(items))
+
+    private fun cacheKeyForResolved(items: List<LibraryItem>): String =
         libraryReleaseCalendarCacheKey(
             profileId = ProfileRepository.activeProfileId,
             monthKeys = libraryCalendarWarmMonthKeys(),
             items = items,
         )
 
+    private fun resolveTargetItems(libraryItems: List<LibraryItem>): List<LibraryItem> {
+        WatchProgressRepository.ensureLoaded()
+        WatchedRepository.ensureLoaded()
+        val progress = WatchProgressRepository.uiState.value.entries
+        val watched = WatchedRepository.uiState.value.items
+        val source = WatchProgressRepository.activeSourceState.value
+        val upcomingIds = ContinueWatchingEnrichmentCache
+            .getNextUpSnapshot(ProfileRepository.activeProfileId, source)
+            .asSequence()
+            .filterNot { it.hasAired }
+            .mapTo(HashSet()) { it.contentId }
+        return libraryReleaseCalendarTargetItems(
+            library = libraryItems,
+            progress = progress,
+            watched = watched,
+            nowEpochMs = WatchedClock.nowEpochMs(),
+            isDropped = WatchProgressRepository::isDroppedShow,
+            upcomingIds = upcomingIds,
+        )
+    }
+
     suspend fun warm(items: List<LibraryItem>) {
-        if (items.isEmpty()) {
+        lastLibraryItems = items
+        val targets = resolveTargetItems(items)
+        if (targets.isEmpty()) {
             lastItems = emptyList()
             warmGeneration += 1
             warmJob?.cancelAndJoin()
@@ -210,14 +240,16 @@ internal object LibraryReleaseCalendarCache {
             _state.value = LibraryReleaseCalendarCacheState()
             return
         }
-        lastItems = items
+        lastItems = targets
         ensureAddonWatcher()
-        requestWarm(items)?.join()
+        requestWarm(targets)?.join()
     }
 
     suspend fun forceRefresh(items: List<LibraryItem>) {
-        if (items.isEmpty()) return
-        lastItems = items
+        lastLibraryItems = items
+        val targets = resolveTargetItems(items)
+        if (targets.isEmpty()) return
+        lastItems = targets
         ensureAddonWatcher()
         // A refresh requested during an ordinary warm must run after that warm completes;
         // returning here silently discarded the user's explicit refresh request.
@@ -228,10 +260,10 @@ internal object LibraryReleaseCalendarCache {
         monthJobs.values.toList().forEach { it.cancel() }
         monthJobs.clear()
         resetRetry()
-        val cacheKey = cacheKeyFor(items)
+        val cacheKey = cacheKeyForResolved(targets)
         val generation = ++warmGeneration
         warmJobKey = cacheKey
-        val job = scope.launch { runWarm(items, cacheKey, generation, forceFull = true) }
+        val job = scope.launch { runWarm(targets, cacheKey, generation, forceFull = true) }
         warmJob = job
         job.join()
     }
@@ -249,17 +281,23 @@ internal object LibraryReleaseCalendarCache {
         lastRetryAtEpochMs = 0L
         _state.value = LibraryReleaseCalendarCacheState()
         withContext(Dispatchers.Default) { LibraryReleaseScheduleStorage.savePayload("") }
-        lastItems.takeIf { it.isNotEmpty() }?.let { items -> requestWarm(items) }
+        lastLibraryItems.takeIf { it.isNotEmpty() }?.let { libraryItems ->
+            val targets = resolveTargetItems(libraryItems)
+            lastItems = targets
+            targets.takeIf { it.isNotEmpty() }?.let(::requestWarm)
+        }
     }
 
     suspend fun retryFailed(items: List<LibraryItem>) {
-        if (items.isEmpty()) return
-        lastItems = items
+        lastLibraryItems = items
+        val targets = resolveTargetItems(items)
+        if (targets.isEmpty()) return
+        lastItems = targets
         val now = WatchedClock.nowEpochMs()
         if (now - lastRetryAtEpochMs < LIBRARY_CALENDAR_RETRY_COOLDOWN_MS) return
         lastRetryAtEpochMs = now
         resetRetry()
-        requestWarm(items)?.join()
+        requestWarm(targets)?.join()
     }
 
     private fun shouldBypassMetaCacheOnForce(
@@ -280,15 +318,19 @@ internal object LibraryReleaseCalendarCache {
     }
 
     suspend fun ensureMonth(items: List<LibraryItem>, monthKey: String) {
-        val cacheKey = cacheKeyFor(items)
+        lastLibraryItems = items
+        val targets = resolveTargetItems(items)
+        if (targets.isEmpty()) return
+        lastItems = targets
+        val cacheKey = cacheKeyForResolved(targets)
         val initial = _state.value
         if (initial.cacheKey != cacheKey) {
-            requestWarm(items)?.join()
+            requestWarm(targets)?.join()
         } else {
             warmJob?.takeIf { it.isActive && warmJobKey == cacheKey }?.join()
         }
         val current = _state.value
-        if (cacheKeyFor(items) != cacheKey || current.cacheKey != cacheKey || monthKey in current.loadedMonthKeys) return
+        if (cacheKeyForResolved(resolveTargetItems(lastLibraryItems)) != cacheKey || current.cacheKey != cacheKey || monthKey in current.loadedMonthKeys) return
         monthJobs[monthKey]?.takeIf { it.isActive }?.let { return it.join() }
         val requestedGeneration = warmGeneration
         val job = scope.launch {
@@ -296,7 +338,7 @@ internal object LibraryReleaseCalendarCache {
             if (
                 initial.cacheKey != cacheKey ||
                 warmGeneration != requestedGeneration ||
-                cacheKeyFor(items) != cacheKey
+                cacheKeyForResolved(resolveTargetItems(lastLibraryItems)) != cacheKey
             ) return@launch
             _state.value = initial.copy(isWarming = true)
             try {
@@ -305,7 +347,7 @@ internal object LibraryReleaseCalendarCache {
                 if (
                     latest.cacheKey == cacheKey &&
                     warmGeneration == requestedGeneration &&
-                    cacheKeyFor(items) == cacheKey
+                    cacheKeyForResolved(resolveTargetItems(lastLibraryItems)) == cacheKey
                 ) {
                     _state.value = latest.copy(
                         events = (latest.events + result.events).sortedLibraryCalendarEvents(),
@@ -319,7 +361,7 @@ internal object LibraryReleaseCalendarCache {
                     persist(snapshot) {
                         _state.value == snapshot &&
                             warmGeneration == requestedGeneration &&
-                            cacheKeyFor(items) == cacheKey
+                            cacheKeyForResolved(resolveTargetItems(lastLibraryItems)) == cacheKey
                     }
                 }
             } finally {
@@ -356,7 +398,7 @@ internal object LibraryReleaseCalendarCache {
             state.addonSignature == signature
 
     private fun requestWarm(items: List<LibraryItem>): Job? {
-        val cacheKey = cacheKeyFor(items)
+        val cacheKey = cacheKeyForResolved(items)
         if (isFresh(_state.value, cacheKey, currentLibraryAddonSignature(AddonRepository.uiState.value))) return null
         warmJob?.takeIf { job -> job.isActive && warmJobKey == cacheKey }?.let { return it }
         warmJob?.cancel()
@@ -509,7 +551,7 @@ internal object LibraryReleaseCalendarCache {
         generation: Long,
     ): Boolean = shouldApplyLibraryCalendarWarmResult(
         requestedCacheKey = cacheKey,
-        currentCacheKey = cacheKeyFor(items),
+        currentCacheKey = cacheKeyForResolved(resolveTargetItems(lastLibraryItems)),
         requestedGeneration = generation,
         currentGeneration = warmGeneration,
     )
