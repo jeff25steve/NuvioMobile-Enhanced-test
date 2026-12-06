@@ -20,9 +20,26 @@ internal fun MetaPreview.withPreferredDetailsProvider(providerKey: String?): Met
     }
 }
 
-internal fun MetaPreview.withDisplayedArtworkForDetails(artworkUrl: String?): MetaPreview {
+internal fun MetaPreview.withDisplayedArtworkForDetails(
+    artworkUrl: String?,
+    fallbackArtworkUrls: List<String> = emptyList(),
+): MetaPreview {
     val resolvedArtworkUrl = artworkUrl?.trim()?.takeIf(String::isNotEmpty) ?: return this
-    return if (detailArtworkUrl == resolvedArtworkUrl) this else copy(detailArtworkUrl = resolvedArtworkUrl)
+    val resolvedFallbacks = fallbackArtworkUrls
+        .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+        .filterNot { it == resolvedArtworkUrl }
+        .distinct()
+    return if (
+        detailArtworkUrl == resolvedArtworkUrl &&
+        detailArtworkFallbackUrls == resolvedFallbacks
+    ) {
+        this
+    } else {
+        copy(
+            detailArtworkUrl = resolvedArtworkUrl,
+            detailArtworkFallbackUrls = resolvedFallbacks,
+        )
+    }
 }
 
 internal fun MetaPreview.withCatalogDetailsProvider(target: CatalogTarget?): MetaPreview {
@@ -35,17 +52,21 @@ internal fun MetaPreview.withCatalogDetailsProvider(target: CatalogTarget?): Met
 
 /** The same detail destination and artwork handoff are shared by voice and poster opens. */
 internal fun MetaPreview.toDetailRoute(): DetailRoute {
-    val artworkCandidates = voiceSearchArtworkUrls()
-    val primaryArtwork = detailArtworkUrl
-        ?.trim()
-        ?.takeIf(String::isNotEmpty)
-        ?: artworkCandidates.firstOrNull()
+    // The card-selected URL and its fallback chain take priority over generic metadata art.
+    val artworkCandidates = (
+        listOfNotNull(detailArtworkUrl) +
+            detailArtworkFallbackUrls +
+            voiceSearchArtworkUrls()
+        )
+        .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+        .distinct()
+        .take(8)
     return DetailRoute(
         type = type,
         id = id,
         title = name,
         preferredMetaProviderKey = preferredMetaProviderKey,
-        initialArtworkUrl = primaryArtwork,
-        initialArtworkFallbackUrls = artworkCandidates.filterNot { it == primaryArtwork },
+        initialArtworkUrl = artworkCandidates.firstOrNull(),
+        initialArtworkFallbackUrls = artworkCandidates.drop(1),
     )
 }
