@@ -424,11 +424,8 @@ internal fun HomeHeroSection(
                         )
                     }
                 }
-                neighbours.forEach { item ->
-                    if (MetaDetailsRepository.peek(item.type, item.id) == null) {
-                        runCatching { MetaDetailsRepository.fetch(item.type, item.id) }
-                    }
-                }
+                // HomeHeroMetaRepository owns detail/ratings loading for every hero item.
+                // Avoid issuing a second network request for the adjacent carousel pages here.
             }
 
             val heroTrailerItemKey = "${currentItem.type}:${currentItem.id}"
@@ -918,19 +915,8 @@ private fun HeroContentBlock(
             )
         }
 
-        val detailsState = remember(item.type, item.id) {
-            mutableStateOf(MetaDetailsRepository.peek(item.type, item.id))
-        }
-        LaunchedEffect(item.type, item.id) {
-            if (detailsState.value == null) {
-                detailsState.value = runCatching {
-                    MetaDetailsRepository.fetch(item.type, item.id)
-                }.getOrNull()
-            }
-        }
-        val details = detailsState.value
-        // Fill the gaps a catalog preview leaves (rating, age rating, genre) from
-        // the cached details so the upstream meta rows stay populated on Enhanced.
+        // HomeHeroMetaRepository provides one shared detail/ratings result for the carousel.
+        // Keep this composable presentation-only so adjacent pages do not start duplicate fetches.
         val metaItem = remember(item, details) {
             if (details == null) {
                 item
@@ -943,7 +929,7 @@ private fun HeroContentBlock(
                 )
             }
         }
-        val synopsis = (item.description ?: details?.description)?.trim()?.takeIf { it.isNotBlank() }
+        val synopsis = item.description?.trim()?.takeIf { it.isNotBlank() }
 
         Spacer(modifier = Modifier.height(12.dp))
         HomeHeroMetaRows(
