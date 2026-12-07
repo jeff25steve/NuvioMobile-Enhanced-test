@@ -2,6 +2,7 @@ package com.nuvio.app.core.network
 
 import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.InetAddress
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -23,6 +24,16 @@ class NuvioDnsTest {
     }
 
     @Test
+    fun acceptsUnknownLengthDnsOverHttpsResponseAtProtocolMaximum() {
+        val bytes = ByteArray(MAX_DOH_RESPONSE_BYTES) { 7 }
+
+        assertEquals(
+            MAX_DOH_RESPONSE_BYTES,
+            readBoundedDohResponse(ByteArrayInputStream(bytes), -1L).size,
+        )
+    }
+
+    @Test
     fun rejectsDnsOverHttpsResponseOneByteOverProtocolMaximum() {
         val bytes = ByteArray(MAX_DOH_RESPONSE_BYTES + 1) { 7 }
 
@@ -33,8 +44,12 @@ class NuvioDnsTest {
 
     @Test
     fun rejectsDeclaredOversizedDnsOverHttpsResponseBeforeReading() {
+        val unreadable = object : InputStream() {
+            override fun read(): Int = error("Oversized response must be rejected before reading")
+        }
+
         assertFailsWith<IOException> {
-            readBoundedDohResponse(ByteArrayInputStream(byteArrayOf()), MAX_DOH_RESPONSE_BYTES.toLong() + 1L)
+            readBoundedDohResponse(unreadable, MAX_DOH_RESPONSE_BYTES.toLong() + 1L)
         }
     }
 
