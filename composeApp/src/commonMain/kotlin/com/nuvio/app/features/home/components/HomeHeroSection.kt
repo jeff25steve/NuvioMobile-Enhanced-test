@@ -102,6 +102,7 @@ import com.nuvio.app.features.details.components.HeroTrailerPlayerSurface
 import com.nuvio.app.features.details.selectHeroTrailer
 import com.nuvio.app.features.details.youtubePlaybackUrl
 import com.nuvio.app.features.home.HomeHeroArtworkSource
+import com.nuvio.app.features.home.HomeHeroMetaLoadEffect
 import com.nuvio.app.features.home.HomeHeroStyle
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.player.MiniPlayerController
@@ -367,14 +368,19 @@ internal fun HomeHeroSection(
                 derivedStateOf { scrollOffsetPx >= heroHeightPx * 0.6f }
             }
             val currentPage = pagerState.currentPage
-            val visiblePages = remember(currentPage, pagerState.pageCount, items.size) {
-                listOf(
-                    (currentPage - 1).coerceAtLeast(0),
-                    (currentPage + 1).coerceAtMost(pagerState.pageCount - 1),
-                    currentPage,
-                ).distinct()
+            val visiblePages = remember(currentPage, items.size) {
+                heroVisiblePageIndexes(currentPage, items.size)
                     .map { page -> HeroPageLayer(page = page, itemIndex = page % items.size) }
             }
+            val visibleHeroItems = remember(items, visiblePages) {
+                visiblePages
+                    .map { layer -> items[layer.itemIndex] }
+                    .distinctBy(MetaPreview::stableKey)
+            }
+            HomeHeroMetaLoadEffect(
+                items = visibleHeroItems,
+                retainedItems = items,
+            )
             val currentItem = items[currentPage % items.size]
 
             val activeArtworkUrl = heroArtworkUrl(items[pagerState.targetPage % items.size], effectiveArtworkSource)
@@ -390,11 +396,13 @@ internal fun HomeHeroSection(
 
             // Project only artwork identity out of MetaPreview. Hero metadata hydration
             // updates titles, ratings and synopses without invalidating these value keys.
-            val prefetchArtworkInputs = heroPrefetchArtworkInputs(
-                items = items,
-                includeLogo = !isCardStyle,
-            ) { item ->
-                heroArtworkUrl(item, effectiveArtworkSource)
+            val prefetchArtworkInputs = remember(items, effectiveArtworkSource, isCardStyle) {
+                heroPrefetchArtworkInputs(
+                    items = items,
+                    includeLogo = !isCardStyle,
+                ) { item ->
+                    heroArtworkUrl(item, effectiveArtworkSource)
+                }
             }
             val heroPrefetchTargetsByItem = remember(
                 prefetchArtworkInputs,
@@ -806,6 +814,23 @@ private fun HeroPageIndicator(
             )
         }
     }
+}
+
+/**
+ * Home hero only renders the settled page and its immediate neighbours. The
+ * pager is unbounded for multi-item carousels, so preserve page numbers for
+ * parallax while mapping them back to item identities at the call site.
+ */
+internal fun heroVisiblePageIndexes(currentPage: Int, itemCount: Int): List<Int> {
+    if (itemCount <= 0) return emptyList()
+    if (itemCount == 1) return listOf(0)
+
+    val page = currentPage.coerceIn(0, Int.MAX_VALUE - 1)
+    return listOf(
+        (page - 1).coerceAtLeast(0),
+        (page + 1).coerceAtMost(Int.MAX_VALUE - 1),
+        page,
+    ).distinct()
 }
 
 private data class HeroPageLayer(
