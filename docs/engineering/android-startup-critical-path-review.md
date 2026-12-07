@@ -1085,3 +1085,57 @@ The source transformation was statically checked against the fetched pre-change 
 - Context7 did not return an Android SDK API-reference library for android.os.Trace; its closest result was a platform-samples repository, not a versioned API reference. The official Android Developers API reference was used instead. No Android API or dependency version changed.
 - The branch source, regression guard and wiring were re-fetched from GitHub after writing. The guard's shell syntax and positive/negative logic were exercised in a temporary fixture: a valid five-group source was accepted, while a deliberate initializer outside the groups was rejected. This was not a run against a full repository checkout or the real MainActivity file. The parent test script was not run; Kotlin compilation, Gradle tests, builds, CI, instrumentation, Macrobenchmark and Perfetto capture were not run.
 - No startup performance improvement is claimed. The next justified optimization depends on measured group durations from a representative, authorized trace.
+
+
+## 7 December 2026 — consolidate and bound Home hero metadata loading
+
+### Finding
+
+The Home hero had overlapping detail-loading paths for the same carousel entries. The root HomeHeroMetaLoadEffect scheduled work for the whole carousel (up to eight entries), while HeroContentBlock also fetched details for rendered pages. MetaDetailsRepository.fetch(type, id) reuses completed cache entries but does not coalesce in-flight requests. The per-block fetch also did not have a shared Home-owned result for ratings, synopsis and release fallbacks.
+
+### Change
+
+- HomeHeroMetaRepository is the single owner of Home carousel detail/rating results.
+- Move the load effect into HomeHeroSection and drive it from the exact previous/current/next pages rendered by the pager. Fetch only unique item identities in that window; two-page carousels do not fetch a duplicated neighbour twice.
+- Retain metadata entries for all current carousel items while fetching only the visible window, so a resolved item can be reused when it becomes visible later.
+- Check MetaDetailsRepository.peek(type, id) before fetching. This preserves reuse of details loaded by the details screen or other app surfaces rather than starting another provider lookup.
+- Key the load effect by visible and retained type:id identity plus rating settings, and use updated item values inside the effect. Title/rating/synopsis hydration therefore does not restart unchanged metadata work.
+- Remove the per-HeroContentBlock detail request. The block now renders the enriched MetaPreview from the shared repository.
+- Keep the non-empty catalogue synopsis preferred, fill missing synopsis/release information from full metadata, and keep title-language preference as a presentation mapping over cached details.
+- Leave optional trailer resolution intact; it still loads trailer details only when in-app hero trailer playback is enabled.
+
+### Regression coverage
+
+Added common tests for the rendered page window (previous/current/next), first-page clamping, single-item and empty carousels, global metadata-cache reuse, synopsis precedence, metadata synopsis/release fallback, and original-title presentation. The startup-readiness aggregator runs the Home metadata and prefetch lifecycle source-contract scripts.
+
+### Expected impact and validation boundary
+
+The loader schedules work for at most three unique visible items instead of all eight carousel entries, avoids repeating completed app-wide metadata lookups, and preserves results for off-window entries. This reduces unnecessary background provider work by design; it is not evidence of faster Home rendering or lower frame time on a device.
+
+The Android Startup Benchmark Contract and Android host regression CI checks passed on 7 December 2026 for this PR. No physical-device startup/browse benchmark, Perfetto request trace or numerical latency/memory improvement is claimed.
+
+## 7 December 2026 — bound Home hero neighbour artwork prefetch lifetime
+
+### Finding
+
+The Home hero prefetch effect was keyed by `pagerState.settledPage`, and its Coil 3.6.3 `ImageLoader.enqueue` return values were discarded. Every settled-page change therefore created another effect execution, but the previous enqueued requests were not owned by that Compose effect and were not cancelled when their targets were no longer adjacent. This could leave outdated artwork fetch/decode work competing with current-page rendering and other Home activity during fast carousel movement.
+
+The existing poster-row image prefetcher already keeps a bounded ahead-window map of Coil `Disposable` requests and disposes targets outside the window. The hero path had measured-size requests, but lacked equivalent request-lifetime management.
+
+### Change
+
+- Precompute the existing sized artwork/logo targets for each hero item, and use the exact target list as the effect key. Metadata-only changes no longer restart the image work when URL, size and scale are unchanged.
+- Keep one effect alive and collect settled-page updates with `snapshotFlow`.
+- Maintain one active request per target identity (URL, pixel dimensions and scale). Retain requests for the current page plus its previous/next neighbours; cancel requests that fall outside that window. Only enqueue new requests for the previous/next pages.
+- Dispose all remaining Coil requests when the effect is cancelled or the hero is removed.
+- Keep the previous/next lookahead, measured image sizes, crop/fit scale, card/full-bleed artwork rules, visible image rendering, trailer flow and Home metadata ownership unchanged.
+
+### Regression coverage
+
+Added pure tests for adjacent-page wrapping, one-item behavior, duplicate artwork identities, retained requests, stale request disposal and empty-window cleanup. Added a source-contract guard and wired it into the existing Android startup-readiness regression script, which the phone-benchmark test aggregator already invokes.
+
+### Expected impact and validation boundary
+
+The change bounds outstanding hero prefetch work to the image targets used by the adjacent pages and prevents metadata-only hero updates from cancelling and re-enqueueing unchanged requests. This is a resource/contention improvement hypothesis; it is not evidence of faster page transitions or lower memory on a device.
+
+No Gradle test, compile, build, CI, APK generation, physical-device trace or benchmark was run. Acceptance still requires the authorized Home browse frame-timing / Perfetto run on the same device, comparing fast carousel paging with request counts and frame-time distributions.

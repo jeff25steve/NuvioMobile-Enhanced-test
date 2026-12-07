@@ -54,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -77,6 +78,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
+import coil3.request.Disposable
 import coil3.request.ImageRequest
 import coil3.size.Scale
 import com.nuvio.app.core.build.AppFeaturePolicy
@@ -100,6 +102,7 @@ import com.nuvio.app.features.details.components.HeroTrailerPlayerSurface
 import com.nuvio.app.features.details.selectHeroTrailer
 import com.nuvio.app.features.details.youtubePlaybackUrl
 import com.nuvio.app.features.home.HomeHeroArtworkSource
+import com.nuvio.app.features.home.HomeHeroMetaLoadEffect
 import com.nuvio.app.features.home.HomeHeroStyle
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.player.MiniPlayerController
@@ -112,6 +115,7 @@ import com.nuvio.app.navigation.LocalUseNativeNavigation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -364,14 +368,19 @@ internal fun HomeHeroSection(
                 derivedStateOf { scrollOffsetPx >= heroHeightPx * 0.6f }
             }
             val currentPage = pagerState.currentPage
-            val visiblePages = remember(currentPage, pagerState.pageCount, items.size) {
-                listOf(
-                    (currentPage - 1).coerceAtLeast(0),
-                    (currentPage + 1).coerceAtMost(pagerState.pageCount - 1),
-                    currentPage,
-                ).distinct()
+            val visiblePages = remember(currentPage, items.size) {
+                heroVisiblePageIndexes(currentPage, items.size)
                     .map { page -> HeroPageLayer(page = page, itemIndex = page % items.size) }
             }
+            val visibleHeroItems = remember(items, visiblePages) {
+                visiblePages
+                    .map { layer -> items[layer.itemIndex] }
+                    .distinctBy(MetaPreview::stableKey)
+            }
+            HomeHeroMetaLoadEffect(
+                items = visibleHeroItems,
+                retainedItems = items,
+            )
             val currentItem = items[currentPage % items.size]
 
             val activeArtworkUrl = heroArtworkUrl(items[pagerState.targetPage % items.size], effectiveArtworkSource)
@@ -385,49 +394,75 @@ internal fun HomeHeroSection(
                 PrefetchArtworkDominantColors(heroArtworkUrls)
             }
 
-            val platformContext = LocalPlatformContext.current
-            LaunchedEffect(
-                pagerState.settledPage,
-                items,
-                effectiveArtworkSource,
+            // Project only artwork identity out of MetaPreview. Hero metadata hydration
+            // updates titles, ratings and synopses without invalidating these value keys.
+            val prefetchArtworkInputs = remember(items, effectiveArtworkSource, isCardStyle) {
+                heroPrefetchArtworkInputs(
+                    items = items,
+                    includeLogo = !isCardStyle,
+                ) { item ->
+                    heroArtworkUrl(item, effectiveArtworkSource)
+                }
+            }
+            val heroPrefetchTargetsByItem = remember(
+                prefetchArtworkInputs,
                 heroWidthPx,
                 heroHeightPx,
                 heroLogoSize,
                 isCardStyle,
             ) {
-                val settled = pagerState.settledPage
-                val neighbours = listOf(settled + 1, settled - 1)
-                    .filter { page -> page >= 0 && items.size > 1 }
-                    .map { page -> items[page % items.size] }
-                    .distinct()
-                val imageLoader = SingletonImageLoader.get(platformContext)
                 val artworkSize = heroPrefetchSize(heroWidthPx, heroHeightPx)
-                neighbours.forEach { item ->
-                    val targets = homeHeroPrefetchTargets(
-                        artworkUrl = heroArtworkUrl(item, effectiveArtworkSource),
-                        logoUrl = item.logo,
+                prefetchArtworkInputs.map { input ->
+                    homeHeroPrefetchTargets(
+                        artworkUrl = input.artworkUrl,
+                        logoUrl = input.logoUrl,
                         isCardStyle = isCardStyle,
                         artworkSize = artworkSize,
                         logoSize = heroLogoSize,
                     )
-                    targets.forEach { target ->
-                        val scale = when (target.scale) {
-                            HeroPrefetchScale.CROP -> Scale.FILL
-                            HeroPrefetchScale.FIT -> Scale.FIT
-                        }
-                        imageLoader.enqueue(
-                            ImageRequest.Builder(platformContext)
+                }
+            }
+            val platformContext = LocalPlatformContext.current
+            LaunchedEffect(pagerState, heroPrefetchTargetsByItem, platformContext) {
+                val imageLoader = SingletonImageLoader.get(platformContext)
+                val activeRequests = mutableMapOf<HeroPrefetchTarget, Disposable>()
+                try {
+                    // snapshotFlow emits the initial settled page and subsequent changes.
+                    // Keep work for pages that remain adjacent; cancel requests outside the
+                    // two-page lookahead window instead of letting stale decodes compete.
+                    snapshotFlow { pagerState.settledPage }.collect { settled ->
+                        // Keep a prefetched request alive when its page becomes visible,
+                        // but only enqueue artwork for pages that are still neighbours.
+                        val retainedTargets = heroActivePrefetchTargets(
+                            settledPage = settled,
+                            targetsByItem = heroPrefetchTargetsByItem,
+                        )
+                        val neighbourTargets = heroNeighbourPrefetchTargets(
+                            settledPage = settled,
+                            targetsByItem = heroPrefetchTargetsByItem,
+                        )
+                        disposeHeroPrefetchRequestsOutsideWindow(
+                            activeRequests = activeRequests,
+                            requiredTargets = retainedTargets,
+                            dispose = { request -> request.dispose() },
+                        )
+                        neighbourTargets.forEach { target ->
+                            if (activeRequests.containsKey(target)) return@forEach
+                            val scale = when (target.scale) {
+                                HeroPrefetchScale.CROP -> Scale.FILL
+                                HeroPrefetchScale.FIT -> Scale.FIT
+                            }
+                            val request = ImageRequest.Builder(platformContext)
                                 .data(target.url)
                                 .size(target.size.widthPx, target.size.heightPx)
                                 .scale(scale)
-                                .build(),
-                        )
+                                .build()
+                            activeRequests[target] = imageLoader.enqueue(request)
+                        }
                     }
-                }
-                neighbours.forEach { item ->
-                    if (MetaDetailsRepository.peek(item.type, item.id) == null) {
-                        runCatching { MetaDetailsRepository.fetch(item.type, item.id) }
-                    }
+                } finally {
+                    activeRequests.values.forEach { request -> request.dispose() }
+                    activeRequests.clear()
                 }
             }
 
@@ -781,6 +816,23 @@ private fun HeroPageIndicator(
     }
 }
 
+/**
+ * Home hero only renders the settled page and its immediate neighbours. The
+ * pager is unbounded for multi-item carousels, so preserve page numbers for
+ * parallax while mapping them back to item identities at the call site.
+ */
+internal fun heroVisiblePageIndexes(currentPage: Int, itemCount: Int): List<Int> {
+    if (itemCount <= 0) return emptyList()
+    if (itemCount == 1) return listOf(0)
+
+    val page = currentPage.coerceIn(0, Int.MAX_VALUE - 1)
+    return listOf(
+        (page - 1).coerceAtLeast(0),
+        (page + 1).coerceAtMost(Int.MAX_VALUE - 1),
+        page,
+    ).distinct()
+}
+
 private data class HeroPageLayer(
     val page: Int,
     val itemIndex: Int,
@@ -918,36 +970,13 @@ private fun HeroContentBlock(
             )
         }
 
-        val detailsState = remember(item.type, item.id) {
-            mutableStateOf(MetaDetailsRepository.peek(item.type, item.id))
-        }
-        LaunchedEffect(item.type, item.id) {
-            if (detailsState.value == null) {
-                detailsState.value = runCatching {
-                    MetaDetailsRepository.fetch(item.type, item.id)
-                }.getOrNull()
-            }
-        }
-        val details = detailsState.value
-        // Fill the gaps a catalog preview leaves (rating, age rating, genre) from
-        // the cached details so the upstream meta rows stay populated on Enhanced.
-        val metaItem = remember(item, details) {
-            if (details == null) {
-                item
-            } else {
-                item.copy(
-                    imdbRating = item.imdbRating ?: details.imdbRating,
-                    releaseInfo = item.releaseInfo ?: details.releaseInfo,
-                    genres = item.genres.ifEmpty { details.genres },
-                    ageRating = item.ageRating ?: details.ageRating,
-                )
-            }
-        }
-        val synopsis = (item.description ?: details?.description)?.trim()?.takeIf { it.isNotBlank() }
+        // HomeHeroMetaRepository provides one shared detail/ratings result for the carousel.
+        // Keep this composable presentation-only so adjacent pages do not start duplicate fetches.
+        val synopsis = item.description?.trim()?.takeIf { it.isNotBlank() }
 
         Spacer(modifier = Modifier.height(12.dp))
         HomeHeroMetaRows(
-            item = metaItem,
+            item = item,
             isTablet = layout.isTablet,
             showImdbRating = showImdbRating,
             showMdbListRatings = showMdbListRatings,

@@ -161,7 +161,6 @@ fun HomeScreen(
         state.addons.enabledAddons().toHomeAddonSignals()
     }
     val homeUiState by HomeRepository.uiState.collectAsStateWithLifecycle()
-    HomeHeroMetaLoadEffect(homeUiState.heroItems)
     val homeSettingsUiState by remember {
         HomeCatalogSettingsRepository.snapshot()
         HomeCatalogSettingsRepository.uiState

@@ -23,6 +23,9 @@ STALE_RETRY_TEST="$ROOT_DIR/scripts/tests/test-android-ui-automator-stale-retry.
 }
 sh "$STALE_RETRY_TEST" "$ROOT_DIR"
 
+sh "$ROOT_DIR/scripts/tests/test-home-hero-metadata-dedup.sh" "$ROOT_DIR"
+sh "$ROOT_DIR/scripts/tests/test-home-hero-prefetch-lifecycle.sh" "$ROOT_DIR"
+
 for source in "$MAIN_ACTIVITY_SOURCE" "$HOME_SCREEN_SOURCE" "$HOME_CATALOG_SOURCE" "$APP_GATE_SOURCE" "$MAIN_CONTENT_SOURCE" "$APP_READINESS_SOURCE" "$HOME_MODELS_SOURCE" "$GENERATOR_SOURCE" "$HOME_BROWSE_READINESS_SOURCE" "$BENCHMARK_SOURCE" "$READINESS_SOURCE"; do
   [ -f "$source" ] || {
     echo "FAIL: startup readiness source not found: $source" >&2

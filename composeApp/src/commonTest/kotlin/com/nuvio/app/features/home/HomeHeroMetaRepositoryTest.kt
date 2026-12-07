@@ -4,6 +4,8 @@ import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaExternalRating
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class HomeHeroMetaRepositoryTest {
 
@@ -31,8 +33,11 @@ class HomeHeroMetaRepositoryTest {
                     status = "Ended",
                     ageRating = "TV-MA",
                     language = "en",
+                    description = "A detailed synopsis",
+                    releaseInfo = "2014",
                 ),
             ),
+            useOriginalTitle = false,
         )
 
         assertEquals("8.4", merged.imdbRating)
@@ -41,6 +46,8 @@ class HomeHeroMetaRepositoryTest {
         assertEquals("Ended", merged.status)
         assertEquals("TV-MA", merged.ageRating)
         assertEquals("en", merged.language)
+        assertEquals("A detailed synopsis", merged.description)
+        assertEquals("2014", merged.releaseInfo)
     }
 
     @Test
@@ -55,6 +62,7 @@ class HomeHeroMetaRepositoryTest {
                     runtime = "",
                 ),
             ),
+            useOriginalTitle = false,
         )
 
         assertEquals("7.1", merged.imdbRating)
@@ -68,7 +76,10 @@ class HomeHeroMetaRepositoryTest {
     fun `ratings attach without full meta`() {
         val ratings = listOf(MetaExternalRating(source = "imdb", value = 8.4))
 
-        val merged = preview.withHeroMeta(HomeHeroMeta(ratings = ratings))
+        val merged = preview.withHeroMeta(
+            HomeHeroMeta(ratings = ratings),
+            useOriginalTitle = false,
+        )
 
         assertEquals(ratings, merged.externalRatings)
         assertEquals("7.1", merged.imdbRating)
@@ -86,8 +97,74 @@ class HomeHeroMetaRepositoryTest {
                     logo = "https://image.tmdb.org/t/p/w500/logo.png",
                 ),
             ),
+            useOriginalTitle = false,
         )
 
         assertEquals("https://image.tmdb.org/t/p/w500/logo.png", merged.logo)
+    }
+
+    @Test
+    fun `catalog synopsis remains preferred when full metadata has a description`() {
+        val catalogSynopsis = "The catalogue synopsis"
+        val merged = preview.copy(description = catalogSynopsis).withHeroMeta(
+            HomeHeroMeta(
+                details = MetaDetails(
+                    id = "tt1",
+                    type = "series",
+                    name = "Show",
+                    description = "A detailed synopsis",
+                ),
+            ),
+            useOriginalTitle = false,
+        )
+
+        assertEquals(catalogSynopsis, merged.description)
+    }
+
+    @Test
+    fun `original title preference is applied without reloading hero metadata`() {
+        val details = HomeHeroMeta(
+            details = MetaDetails(
+                id = "tt1",
+                type = "series",
+                name = "Original title",
+            ),
+        )
+
+        assertEquals("Show", preview.withHeroMeta(details, useOriginalTitle = false).name)
+        assertEquals("Original title", preview.withHeroMeta(details, useOriginalTitle = true).name)
+    }
+
+    @Test
+    fun `details already cached by the shared repository do not need another fetch`() {
+        val repositoryCachedDetails = MetaDetails(
+            id = "tt1",
+            type = "series",
+            name = "Show",
+        )
+
+        assertFalse(needsHomeHeroDetailsFetch(null, repositoryCachedDetails))
+    }
+
+    @Test
+    fun `missing hero details still need a fetch when neither cache has them`() {
+        assertTrue(needsHomeHeroDetailsFetch(null, null))
+    }
+
+    @Test
+    fun `loaded hero details do not need another lookup`() {
+        assertTrue(needsHomeHeroDetailsFetch(null))
+        assertTrue(needsHomeHeroDetailsFetch(HomeHeroMeta()))
+        assertFalse(
+            needsHomeHeroDetailsFetch(
+                HomeHeroMeta(
+                    details = MetaDetails(
+                        id = "tt1",
+                        type = "series",
+                        name = "Show",
+                    ),
+                ),
+            ),
+        )
     }
 }

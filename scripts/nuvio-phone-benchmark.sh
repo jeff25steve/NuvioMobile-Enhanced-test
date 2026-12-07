@@ -19,13 +19,30 @@ SCRIPT_DIR="$(CDPATH= cd -P "$(dirname "$SCRIPT_PATH")" && pwd)"
 STAGING_DIR="${NUVIO_PHONE_STAGE_DIR:-/data/local/tmp/NuvioBenchmark}"
 OUTPUT_ROOT="${NUVIO_PHONE_OUTPUT_DIR:-/sdcard/Download/NuvioStartupBenchmark}"
 MEDIA_ROOT="${NUVIO_PHONE_MEDIA_ROOT:-/sdcard/Android/media}"
-# AndroidX 1.5.0 uses InstrumentationRegistry.targetContext.externalMediaDirs.
-# This self-instrumenting test module owns the output directory, not the app under test.
+# Macrobenchmark writes results under the instrumentation target context external-media directory.
+# Keep this self-instrumenting test module separate from the app under test.
 TEST_MEDIA_ROOT="${MEDIA_ROOT%/}/$TEST_PACKAGE"
 
 fail() {
   printf '\nERROR: %s\n' "$*" >&2
   exit 1
+}
+
+# Avoid rewriting large APKs and the runner on every LADB command. `cmp` is
+# available in Android Toybox; if it is absent, safely fall back to copying.
+stage_file_if_changed() {
+  source_file="$1"
+  destination_file="$2"
+  label="$3"
+
+  if [ -f "$destination_file" ] &&
+     command -v cmp >/dev/null 2>&1 &&
+     cmp -s "$source_file" "$destination_file"; then
+    return 0
+  fi
+
+  cp -f "$source_file" "$destination_file" ||
+    fail "Could not stage $label in $STAGING_DIR."
 }
 
 # Android's package manager cannot reliably install APKs directly from shared
@@ -58,9 +75,9 @@ if [ "$SCRIPT_DIR" != "$STAGING_DIR" ]; then
   esac
   for apk in $STAGE_APKS; do
     [ -f "$SCRIPT_DIR/$apk" ] || fail "Bundle is incomplete: missing $apk beside nuvio-phone-benchmark.sh."
-    cp -f "$SCRIPT_DIR/$apk" "$STAGING_DIR/$apk" || fail "Could not stage $apk in $STAGING_DIR."
+    stage_file_if_changed "$SCRIPT_DIR/$apk" "$STAGING_DIR/$apk" "$apk"
   done
-  cp -f "$SCRIPT_DIR/nuvio-phone-benchmark.sh" "$STAGING_DIR/nuvio-phone-benchmark.sh" || fail "Could not stage the benchmark runner."
+  stage_file_if_changed "$SCRIPT_DIR/nuvio-phone-benchmark.sh" "$STAGING_DIR/nuvio-phone-benchmark.sh" "the benchmark runner"
   exec sh "$STAGING_DIR/nuvio-phone-benchmark.sh" "$@"
 fi
 

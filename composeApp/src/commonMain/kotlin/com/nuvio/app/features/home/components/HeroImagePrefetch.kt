@@ -1,8 +1,25 @@
 package com.nuvio.app.features.home.components
 
+import com.nuvio.app.features.home.MetaPreview
 import kotlin.math.roundToInt
 
 private const val HERO_LOGO_ASPECT_RATIO = 2.6f
+
+internal data class HeroPrefetchArtworkInput(
+    val artworkUrl: String?,
+    val logoUrl: String?,
+)
+
+internal fun heroPrefetchArtworkInputs(
+    items: List<MetaPreview>,
+    includeLogo: Boolean = true,
+    artworkUrl: (MetaPreview) -> String?,
+): List<HeroPrefetchArtworkInput> = items.map { item ->
+    HeroPrefetchArtworkInput(
+        artworkUrl = artworkUrl(item),
+        logoUrl = item.logo.takeIf { includeLogo },
+    )
+}
 
 internal enum class HeroPrefetchScale {
     CROP,
@@ -100,4 +117,46 @@ internal fun homeHeroPrefetchTargets(
             ),
         )
     }
+}
+
+/**
+ * Return unique artwork requests for the pages immediately before and after the settled page.
+ * Hero paging is effectively unbounded, so map page indexes back onto the item list.
+ */
+internal fun heroNeighbourPrefetchTargets(
+    settledPage: Int,
+    targetsByItem: List<List<HeroPrefetchTarget>>,
+): Set<HeroPrefetchTarget> {
+    if (targetsByItem.size <= 1) return emptySet()
+
+    return listOf(settledPage + 1, settledPage - 1)
+        .filter { page -> page >= 0 }
+        .flatMapTo(linkedSetOf()) { page -> targetsByItem[page % targetsByItem.size] }
+}
+
+/**
+ * Keep a request alive while its page is visible or immediately adjacent. The current page
+ * is included for retention only; [heroNeighbourPrefetchTargets] remains the enqueue set.
+ */
+internal fun heroActivePrefetchTargets(
+    settledPage: Int,
+    targetsByItem: List<List<HeroPrefetchTarget>>,
+): Set<HeroPrefetchTarget> {
+    if (targetsByItem.isEmpty()) return emptySet()
+
+    return buildSet {
+        addAll(targetsByItem[settledPage % targetsByItem.size])
+        addAll(heroNeighbourPrefetchTargets(settledPage, targetsByItem))
+    }
+}
+
+/** Cancel requests that no longer belong to the hero's adjacent-page lookahead window. */
+internal fun <T> disposeHeroPrefetchRequestsOutsideWindow(
+    activeRequests: MutableMap<HeroPrefetchTarget, T>,
+    requiredTargets: Set<HeroPrefetchTarget>,
+    dispose: (T) -> Unit,
+) {
+    activeRequests.keys
+        .filterNot { target -> target in requiredTargets }
+        .forEach { target -> activeRequests.remove(target)?.let(dispose) }
 }
