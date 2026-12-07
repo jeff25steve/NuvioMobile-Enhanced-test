@@ -94,8 +94,12 @@ for source in "$GENERATOR_SOURCE" "$BENCHMARK_SOURCE"; do
       echo "FAIL: all three comparison cases must retain stable diagnostic journey names." >&2
       exit 1
     }
-    grep -Fq 'androidx-benchmark-macro = "1.6.0-alpha02"' "$ROOT_DIR/gradle/libs.versions.toml" || {
-      echo "FAIL: Startup Insights usage must be checked against the pinned AndroidX Macrobenchmark API version." >&2
+    grep -Fq 'androidx-benchmark-macro = "1.6.0-alpha03"' "$ROOT_DIR/gradle/libs.versions.toml" || {
+      echo "FAIL: Startup Insights usage must be checked against the current AndroidX Macrobenchmark preview API version." >&2
+      exit 1
+    }
+    grep -Fq 'androidx-benchmark = "1.5.0"' "$ROOT_DIR/gradle/libs.versions.toml" || {
+      echo "FAIL: the Baseline Profile Gradle plugin must stay on the latest stable AndroidX Benchmark release." >&2
       exit 1
     }
     grep -Fq 'import androidx.benchmark.ExperimentalConfig;' "$source" || {
@@ -107,7 +111,7 @@ for source in "$GENERATOR_SOURCE" "$BENCHMARK_SOURCE"; do
       exit 1
     }
     grep -Fq 'new ExperimentalConfig(null, new StartupInsightsConfig(true), null)' "$source" || {
-      echo "FAIL: both startup comparison arms must enable trace-based Startup Insights through the AndroidX 1.6.0-alpha02 Java constructor." >&2
+      echo "FAIL: both startup comparison arms must enable trace-based Startup Insights through the AndroidX 1.6.0-alpha03 Java constructor." >&2
       exit 1
     }
     grep -Fq '                STARTUP_INSIGHTS_CONFIG,' "$source" || {
@@ -1007,6 +1011,57 @@ export FAKE_INSTALLED_DIR="$TMP/installed"
 mkdir -p "$FAKE_INSTALLED_DIR"
 export NUVIO_PHONE_OUTPUT_DIR="$TMP/output" NUVIO_PHONE_MEDIA_ROOT="$FAKE_MEDIA_ROOT"
 export NUVIO_PHONE_STAGE_DIR="$TMP/staged"
+
+# Exercise the real staging helper: identical bundles must not be recopied,
+# changed inputs must replace the staged file, and missing cmp must stay safe.
+stage_helper_source="$(awk '
+  $0 == "stage_file_if_changed() {" { capturing = 1 }
+  capturing { print }
+  capturing && $0 == "}" { exit }
+' "$BUNDLE/nuvio-phone-benchmark.sh")"
+[ -n "$stage_helper_source" ] || {
+  echo "FAIL: could not extract stage_file_if_changed from the phone runner." >&2
+  exit 1
+}
+(
+  fail() { echo "FAIL: staging helper: $*" >&2; exit 1; }
+  STAGING_DIR="$TMP/staging-helper"
+  STAGE_TEST_BIN="$TMP/staging-helper-bin"
+  STAGE_COPY_LOG="$TMP/staging-copy.log"
+  mkdir -p "$STAGING_DIR" "$STAGE_TEST_BIN"
+  cat > "$STAGE_TEST_BIN/cp" <<'CP'
+#!/bin/sh
+printf 'copy\n' >> "$STAGE_COPY_LOG"
+exec /bin/cp "$@"
+CP
+  chmod +x "$STAGE_TEST_BIN/cp"
+  export STAGING_DIR STAGE_COPY_LOG
+  eval "$stage_helper_source"
+  printf 'original APK bytes\n' > "$TMP/source.apk"
+  ORIGINAL_PATH="$PATH"
+  PATH="$STAGE_TEST_BIN:$ORIGINAL_PATH"
+  export PATH
+  stage_file_if_changed "$TMP/source.apk" "$STAGING_DIR/source.apk" "APK fixture"
+  stage_file_if_changed "$TMP/source.apk" "$STAGING_DIR/source.apk" "APK fixture"
+  if command -v cmp >/dev/null 2>&1; then
+    copy_count="$(awk 'END { print NR + 0 }' "$STAGE_COPY_LOG")"
+    [ "$copy_count" -eq 1 ] || fail "identical staged content was copied again (copies=$copy_count)"
+  fi
+  printf 'updated APK bytes\n' >> "$TMP/source.apk"
+  stage_file_if_changed "$TMP/source.apk" "$STAGING_DIR/source.apk" "APK fixture"
+  copy_count="$(awk 'END { print NR + 0 }' "$STAGE_COPY_LOG")"
+  expected_copies=2
+  if ! command -v cmp >/dev/null 2>&1; then expected_copies=3; fi
+  [ "$copy_count" -eq "$expected_copies" ] || fail "changed input was not staged exactly once (copies=$copy_count)"
+  PATH="$STAGE_TEST_BIN"
+  export PATH
+  stage_file_if_changed "$TMP/source.apk" "$STAGING_DIR/source.apk" "APK fixture"
+  PATH="$ORIGINAL_PATH"
+  export PATH
+  copy_count="$(awk 'END { print NR + 0 }' "$STAGE_COPY_LOG")"
+  [ "$copy_count" -eq $((expected_copies + 1)) ] || fail "missing-cmp fallback did not perform a safe copy (copies=$copy_count)"
+  cmp -s "$TMP/source.apk" "$STAGING_DIR/source.apk" || fail "staged bytes differ from the source APK fixture"
+)
 
 # A stage path that resolves to the runner directory must bypass self-copy,
 # whether it is written with a trailing slash or as a relative path.
