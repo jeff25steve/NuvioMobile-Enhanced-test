@@ -1133,7 +1133,7 @@ The existing poster-row image prefetcher already keeps a bounded ahead-window ma
 
 - Precompute the existing sized artwork/logo targets for each hero item, and use the exact target list as the effect key. Metadata-only changes no longer restart the image work when URL, size and scale are unchanged.
 - Keep one effect alive and collect settled-page updates with `snapshotFlow`.
-- Maintain one active request per target identity (URL, pixel dimensions and scale). Preserve requests still needed by the previous/next page; cancel requests that fall outside that active window.
+- Maintain one active request per target identity (URL, pixel dimensions and scale). Retain requests for the current page plus its previous/next neighbours; cancel requests that fall outside that window. Only enqueue new requests for the previous/next pages.
 - Dispose all remaining Coil requests when the effect is cancelled or the hero is removed.
 - Keep the previous/next lookahead, measured image sizes, crop/fit scale, card/full-bleed artwork rules, visible image rendering, trailer flow and Home metadata ownership unchanged.
 

@@ -3209,7 +3209,7 @@ Changed:
 - Build the per-item hero request targets with the existing URL selection, measured size and crop/fit rules. Use the resulting target-list equality as the effect key, so changes to ratings/title/synopsis do not restart unchanged artwork prefetch.
 - Collect settled-page changes in one `snapshotFlow` effect.
 - Track Coil 3.6.3 `Disposable` handles by exact target identity (URL, pixel dimensions and scale).
-- Retain requests that remain adjacent, cancel requests that leave the two-page window, de-duplicate shared artwork, and dispose remaining work when the effect leaves composition.
+- Retain requests for the visible page and its previous/next neighbours, cancel requests beyond that window, de-duplicate shared artwork, and dispose remaining work when the effect leaves composition. Only the neighbours are enqueued; the current page is retained if it was previously prefetched.
 
 Preserved previous/next page selection, pager wrapping, artwork and logo precedence, full-bleed/card behaviour, actual visible `AsyncImage` loading, trailer resolution, shared Home metadata ownership, catalogue poster prefetch and Continue Watching prefetch.
 
