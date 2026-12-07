@@ -2,6 +2,7 @@ package com.nuvio.app.features.calendar
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.core.auth.AuthSessionIdentity
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.core.time.EpisodeReleaseDatePlatform
 import com.nuvio.app.core.time.parseEpisodeReleaseEpochMs
@@ -60,7 +61,7 @@ private const val REFRESH_DEBOUNCE_MS = 500L
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 object CalendarRepository {
     private data class Loaded(val profileId: Int, val snapshot: CalendarSnapshot)
-    private data class SyncScope(val profileId: Int, val account: Boolean)
+    private data class SyncScope(val profileId: Int, val account: Boolean, val authIdentity: AuthSessionIdentity?)
     private data class PendingRefresh(val all: Boolean = false, val ids: Set<String> = emptySet())
 
     private val log = Logger.withTag("Calendar")
@@ -85,8 +86,12 @@ object CalendarRepository {
     ) { auth, profileId ->
         when (auth) {
             AuthState.Loading -> null
-            AuthState.Unauthenticated -> SyncScope(profileId, account = false)
-            is AuthState.Authenticated -> SyncScope(profileId, account = !auth.isAnonymous)
+            AuthState.Unauthenticated -> SyncScope(profileId, account = false, authIdentity = null)
+            is AuthState.Authenticated -> SyncScope(
+                profileId = profileId,
+                account = !auth.isAnonymous,
+                authIdentity = if (auth.isAnonymous) null else AuthRepository.captureSessionIdentity(),
+            )
         }
     }.filterNotNull().distinctUntilChanged()
 
@@ -319,7 +324,7 @@ object CalendarRepository {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            onSyncFailure("pull", error)
+            onSyncFailure("pull", error, current.authIdentity)
             return snapshot
         }
         val merged = snapshot.withRemote(rows)
@@ -335,14 +340,20 @@ object CalendarRepository {
         } catch (error: CancellationException) {
             throw error
         } catch (error: Exception) {
-            onSyncFailure("push", error)
+            onSyncFailure("push", error, current.authIdentity)
             snapshot
         }
     }
 
-    private suspend fun onSyncFailure(action: String, error: Exception) {
+    private suspend fun onSyncFailure(
+        action: String,
+        error: Exception,
+        expectedIdentity: AuthSessionIdentity?,
+    ) {
         log.w { "Calendar $action failed: ${error.message}" }
-        AuthRepository.signOutIfSessionInvalid(error, "Calendar")
+        if (expectedIdentity != null) {
+            AuthRepository.signOutIfSessionInvalid(error, "Calendar", expectedIdentity)
+        }
     }
 
     private suspend fun ensureLoaded(profileId: Int): CalendarSnapshot = loadMutex.withLock {
