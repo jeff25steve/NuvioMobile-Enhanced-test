@@ -15,7 +15,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
-class MetaDetailsParserTest {
+class MetaDetailsParserCommonTest {
     @Test
     fun `parse preserves addon cast IDs through duplicate entries`() {
         val result = MetaDetailsParser.parse(
