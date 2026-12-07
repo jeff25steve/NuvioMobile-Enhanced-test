@@ -3216,3 +3216,16 @@ Preserved previous/next page selection, pager wrapping, artwork and logo precede
 Evidence: Coil 3.6.3 `ImageLoader.enqueue` returns `Disposable`; its `dispose()` cancels request work and releases resources. The existing poster-row prefetcher already uses the same bounded-window lifecycle pattern. References: https://github.com/coil-kt/coil/blob/3.6.3/coil-core/src/commonMain/kotlin/coil3/ImageLoader.kt ; https://github.com/coil-kt/coil/blob/3.6.3/coil-core/src/commonMain/kotlin/coil3/request/Disposable.kt ; https://developer.android.com/develop/ui/compose/side-effects#snapshotFlow .
 
 Added common regression cases for page mapping, wrapping, shared-target de-duplication, retained requests and stale-request cancellation, plus a shell source guard wired to the existing startup-readiness aggregate. No test, compile, build, CI, APK, device trace or benchmark was run; no numerical performance gain is claimed.
+
+
+## Home hero metadata — visible-window loading and shared-cache reuse (7 December 2026)
+
+The shared Home hero metadata loader previously received the entire carousel (up to eight entries), even though the pager renders only the previous, current and next page. It also checked only its own Home cache before calling MetaDetailsRepository.fetch, missing details already cached elsewhere in the app.
+
+- Move the load effect into HomeHeroSection and schedule only unique item identities in the rendered previous/current/next window.
+- Retain loaded metadata for the full carousel, so an off-window item's completed result remains available when the user swipes to it.
+- Check MetaDetailsRepository.peek(type, id) before fetching; this reuses completed details loaded by other app surfaces.
+- Key the effect by stable item identities and rating settings, not metadata-rich model values, so hydration-only updates do not restart the same work.
+- Remove per-HeroContentBlock detail requests and keep the existing trailer-specific lookup gated to enabled in-app trailer playback.
+
+Regression coverage: visible-window mapping, first-page/single-item/empty-window boundaries, global cache reuse, synopsis/release fallback and title-language presentation. Android Startup Benchmark Contract and Android host regression CI passed on 7 December 2026. No device benchmark or measured performance improvement is claimed.
