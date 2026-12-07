@@ -128,9 +128,9 @@ class HomeHeroPrefetchTest {
     }
 
     @Test
-    fun heroNeighbourPrefetchTargetsWrapAndDeduplicateArtwork() {
-        val shared = HeroPrefetchTarget(
-            url = "https://example.test/shared.jpg",
+    fun heroNeighbourPrefetchTargetsWrapAcrossTheEndOfCarousel() {
+        val wrappedNext = HeroPrefetchTarget(
+            url = "https://example.test/wrapped-next.jpg",
             size = HeroPrefetchSize(640, 360),
             scale = HeroPrefetchScale.CROP,
         )
@@ -139,19 +139,19 @@ class HomeHeroPrefetchTest {
             size = HeroPrefetchSize(640, 360),
             scale = HeroPrefetchScale.CROP,
         )
-        val next = HeroPrefetchTarget(
-            url = "https://example.test/next.jpg",
+        val current = HeroPrefetchTarget(
+            url = "https://example.test/current.jpg",
             size = HeroPrefetchSize(640, 360),
             scale = HeroPrefetchScale.CROP,
         )
 
         val targets = heroNeighbourPrefetchTargets(
-            settledPage = 2,
-            targetsByItem = listOf(listOf(shared), listOf(previous), listOf(shared), listOf(next)),
+            settledPage = 3,
+            targetsByItem = listOf(listOf(wrappedNext), emptyList(), listOf(previous), listOf(current)),
         )
 
-        // Page 2's neighbours are page 3 (index 3) and page 1 (index 1).
-        assertEquals(setOf(previous, next), targets)
+        // Page 3's next page wraps to item 0; its previous page is item 2.
+        assertEquals(setOf(previous, wrappedNext), targets)
     }
 
     @Test
