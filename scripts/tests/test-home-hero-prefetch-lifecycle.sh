@@ -23,7 +23,11 @@ grep -Fq 'snapshotFlow { pagerState.settledPage }.collect { settled ->' "$HERO_S
 grep -Fq 'val activeRequests = mutableMapOf<HeroPrefetchTarget, Disposable>()' "$HERO_SOURCE" ||
   fail "Hero prefetch must retain Coil cancellation handles by request identity."
 grep -Fq 'heroNeighbourPrefetchTargets(' "$HERO_SOURCE" ||
-  fail "Hero prefetch must limit its active set to the adjacent page window."
+  fail "Hero prefetch must limit new prefetch work to the adjacent page window."
+grep -Fq 'heroActivePrefetchTargets(' "$HERO_SOURCE" ||
+  fail "Hero prefetch must retain the current page and its neighbours."
+grep -Fq 'internal fun heroActivePrefetchTargets(' "$PREFETCH_SOURCE" ||
+  fail "The active-target helper must include current-page request identities."
 grep -Fq 'page % targetsByItem.size' "$PREFETCH_SOURCE" ||
   fail "Hero neighbour selection must preserve unbounded-pager index wrapping."
 grep -Fq 'activeRequests.keys' "$PREFETCH_SOURCE" ||
@@ -41,6 +45,7 @@ fi
 for expected in \
   'fun heroNeighbourPrefetchTargetsWrapAcrossTheEndOfCarousel()' \
   'fun heroNeighbourPrefetchTargetsDeduplicateSharedArtwork()' \
+  'fun heroActivePrefetchTargetsKeepCurrentAndAdjacentPages()' \
   'fun heroNeighbourPrefetchTargetsAreEmptyWhenThereIsOnlyOneItem()' \
   'fun staleHeroPrefetchRequestsAreDisposedButStillAdjacentRequestsAreKept()' \
   'fun allHeroPrefetchRequestsAreDisposedWhenTheWindowBecomesEmpty()'; do

@@ -117,6 +117,22 @@ internal fun heroNeighbourPrefetchTargets(
         .flatMapTo(linkedSetOf()) { page -> targetsByItem[page % targetsByItem.size] }
 }
 
+/**
+ * Keep a request alive while its page is visible or immediately adjacent. The current page
+ * is included for retention only; [heroNeighbourPrefetchTargets] remains the enqueue set.
+ */
+internal fun heroActivePrefetchTargets(
+    settledPage: Int,
+    targetsByItem: List<List<HeroPrefetchTarget>>,
+): Set<HeroPrefetchTarget> {
+    if (targetsByItem.isEmpty()) return emptySet()
+
+    return buildSet {
+        addAll(targetsByItem[settledPage % targetsByItem.size])
+        addAll(heroNeighbourPrefetchTargets(settledPage, targetsByItem))
+    }
+}
+
 /** Cancel requests that no longer belong to the hero's adjacent-page lookahead window. */
 internal fun <T> disposeHeroPrefetchRequestsOutsideWindow(
     activeRequests: MutableMap<HeroPrefetchTarget, T>,

@@ -418,16 +418,22 @@ internal fun HomeHeroSection(
                     // Keep work for pages that remain adjacent; cancel requests outside the
                     // two-page lookahead window instead of letting stale decodes compete.
                     snapshotFlow { pagerState.settledPage }.collect { settled ->
-                        val requiredTargets = heroNeighbourPrefetchTargets(
+                        // Keep a prefetched request alive when its page becomes visible,
+                        // but only enqueue artwork for pages that are still neighbours.
+                        val retainedTargets = heroActivePrefetchTargets(
+                            settledPage = settled,
+                            targetsByItem = heroPrefetchTargetsByItem,
+                        )
+                        val neighbourTargets = heroNeighbourPrefetchTargets(
                             settledPage = settled,
                             targetsByItem = heroPrefetchTargetsByItem,
                         )
                         disposeHeroPrefetchRequestsOutsideWindow(
                             activeRequests = activeRequests,
-                            requiredTargets = requiredTargets,
+                            requiredTargets = retainedTargets,
                             dispose = { request -> request.dispose() },
                         )
-                        requiredTargets.forEach { target ->
+                        neighbourTargets.forEach { target ->
                             if (activeRequests.containsKey(target)) return@forEach
                             val scale = when (target.scale) {
                                 HeroPrefetchScale.CROP -> Scale.FILL

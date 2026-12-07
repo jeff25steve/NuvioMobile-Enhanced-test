@@ -189,6 +189,39 @@ class HomeHeroPrefetchTest {
     }
 
     @Test
+    fun heroActivePrefetchTargetsKeepCurrentAndAdjacentPages() {
+        val previous = HeroPrefetchTarget(
+            url = "https://example.test/previous.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val current = HeroPrefetchTarget(
+            url = "https://example.test/current.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val next = HeroPrefetchTarget(
+            url = "https://example.test/next.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+
+        assertEquals(
+            setOf(previous, current, next),
+            heroActivePrefetchTargets(
+                settledPage = 2,
+                targetsByItem = listOf(
+                    emptyList(),
+                    listOf(previous),
+                    listOf(current),
+                    listOf(next),
+                    emptyList(),
+                ),
+            ),
+        )
+    }
+
+    @Test
     fun staleHeroPrefetchRequestsAreDisposedButStillAdjacentRequestsAreKept() {
         val retained = HeroPrefetchTarget(
             url = "https://example.test/retained.jpg",
