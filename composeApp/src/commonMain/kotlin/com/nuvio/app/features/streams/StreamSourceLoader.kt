@@ -22,8 +22,11 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.streams_failed_to_load_scraper
@@ -275,19 +278,13 @@ internal object StreamSourceLoader {
                     val group = fetchAddonGroup(addon, type, videoId, forceRefresh = false)
                     checkDebridCache(group, targets.streamAddonIds)
                 }
-            } + targets.pluginProviderGroups.flatMap { providerGroup ->
-                providerGroup.scrapers.filter { includePlugin(it.name) }.map { scraper ->
+            } + targets.pluginProviderGroups
+                .filter { providerGroup -> providerGroup.scrapers.any { includePlugin(it.name) } }
+                .map { providerGroup ->
                     StreamSource(providerGroup.addonName, providerGroup.addonId) {
-                        val completion = executePluginScraper(scraper, providerGroup, type, videoId, season, episode)
-                        AddonStreamGroup(
-                            addonName = providerGroup.addonName,
-                            addonId = providerGroup.addonId,
-                            streams = completion.streams.sortedForGroupedDisplay(),
-                            isLoading = false,
-                        )
+                        loadPluginProviderGroup(providerGroup, type, videoId, season, episode, includePlugin)
                     }
-                }
-            } + targets.serverSources.filter { includeAddon(it.addonName) }.map { source ->
+                } + targets.serverSources.filter { includeAddon(it.addonName) }.map { source ->
                 StreamSource(source.addonName, source.addonId) { source.load() }
             }
         if (sources.isEmpty()) return emptyList()
@@ -322,17 +319,7 @@ internal object StreamSourceLoader {
             loadScope.cancel()
         }
 
-        val arrivedGroups = sources.indices
-            .mapNotNull { arrivedByIndex[it] }
-            .groupBy { it.addonId }
-            .values
-            .map { groups ->
-                if (groups.size == 1) {
-                    groups.first()
-                } else {
-                    groups.first().copy(streams = groups.flatMap { it.streams }.sortedForGroupedDisplay())
-                }
-            }
+        val arrivedGroups = sources.indices.mapNotNull { arrivedByIndex[it] }
         return StreamAutoPlaySelector.orderAddonStreams(
             groups = arrivedGroups,
             installedOrder = targets.installedAddonOrder,
@@ -340,4 +327,27 @@ internal object StreamSourceLoader {
         ).flatMap { it.streams }
     }
 
+    /** Runs every scraper of [providerGroup] and merges their streams into one group. */
+    private suspend fun loadPluginProviderGroup(
+        providerGroup: PluginProviderGroup,
+        type: String,
+        videoId: String,
+        season: Int?,
+        episode: Int?,
+        includePlugin: (scraperName: String) -> Boolean = { true },
+    ): AddonStreamGroup = supervisorScope {
+        val streams = providerGroup.scrapers
+            .filter { includePlugin(it.name) }
+            .map { scraper ->
+                async { executePluginScraper(scraper, providerGroup, type, videoId, season, episode) }
+            }
+            .awaitAll()
+            .flatMap { it.streams }
+        AddonStreamGroup(
+            addonName = providerGroup.addonName,
+            addonId = providerGroup.addonId,
+            streams = streams.sortedForGroupedDisplay(),
+            isLoading = false,
+        )
+    }
 }
