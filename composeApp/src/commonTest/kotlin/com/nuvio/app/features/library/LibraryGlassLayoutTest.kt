@@ -2,7 +2,6 @@ package com.nuvio.app.features.library
 
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -10,6 +9,42 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LibraryGlassLayoutTest {
+    @Test
+    fun calendarViewSwitchMovesBetweenMonthAndFullReleaseAgenda() {
+        assertEquals(
+            LibraryCalendarViewMode.AGENDA,
+            nextLibraryCalendarViewMode(LibraryCalendarViewMode.MONTH),
+        )
+        assertEquals(
+            LibraryCalendarViewMode.MONTH,
+            nextLibraryCalendarViewMode(LibraryCalendarViewMode.AGENDA),
+        )
+    }
+
+    @Test
+    fun calendarUsesTwoPanesOnlyWhenWidthAndHeightCanSupportThem() {
+        assertFalse(libraryCalendarUsesTwoPaneLayout(599.dp, 900.dp))
+        assertFalse(libraryCalendarUsesTwoPaneLayout(700.dp, 599.dp))
+        assertTrue(libraryCalendarUsesTwoPaneLayout(700.dp, 600.dp))
+    }
+
+    @Test
+    fun compactCalendarKeepsMonthGridPinnedOnlyWhenHeightAllowsIt() {
+        assertFalse(libraryCalendarKeepsMonthGridPinned(599.dp))
+        assertTrue(libraryCalendarKeepsMonthGridPinned(600.dp))
+        assertTrue(libraryCalendarKeepsMonthGridPinned(720.dp))
+    }
+
+    @Test
+    fun calendarTimelineGroupsDatesChronologicallyWithoutDuplicateHeaders() {
+        assertEquals(
+            listOf("2026-12-05", "2026-12-06", "2027-01-02"),
+            libraryCalendarTimelineDateOrder(
+                listOf("2027-01-02", "2026-12-06", "2026-12-05", "2026-12-06"),
+            ),
+        )
+    }
+
     @Test
     fun calendarDayAccessibilityLabelIncludesFullDateTodayAndReleaseCount() {
         assertEquals(
@@ -89,7 +124,7 @@ class LibraryGlassLayoutTest {
                 showReleaseCalendar = false,
             ) { it == LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER },
         )
-        assertTrue(
+        assertFalse(
             libraryBackdropCaptureRequired(
                 masterEnabled = true,
                 platformSupported = true,
@@ -189,7 +224,7 @@ class LibraryGlassLayoutTest {
         assertFalse(capture(LibraryViewMode.Saved, LiquidGlassSurface.LIBRARY_CALENDAR))
         assertTrue(capture(LibraryViewMode.Cloud, LiquidGlassSurface.LIBRARY_CLOUD_FILTERS))
         assertTrue(capture(LibraryViewMode.Cloud, LiquidGlassSurface.LIBRARY_CLOUD_SEARCH))
-        assertTrue(capture(LibraryViewMode.Cloud, LiquidGlassSurface.LIBRARY_CLOUD_CARDS))
+        assertFalse(capture(LibraryViewMode.Cloud, LiquidGlassSurface.LIBRARY_CLOUD_CARDS))
         assertFalse(capture(LibraryViewMode.Cloud, LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER))
         assertFalse(capture(LibraryViewMode.Servers, LiquidGlassSurface.LIBRARY_CLOUD_CARDS))
         assertFalse(
@@ -435,15 +470,8 @@ class LibraryGlassLayoutTest {
     }
 
     @Test
-    fun librarySourceSwitchMatchesSearchControlHeightOnNativeAndComposePaths() {
-        assertEquals(
-            48.dp,
-            librarySourceSwitchMinimumHeight(nativeSegmentedControlEnabled = true),
-        )
-        assertEquals(
-            OutlinedTextFieldDefaults.MinHeight,
-            librarySourceSwitchMinimumHeight(nativeSegmentedControlEnabled = false),
-        )
+    fun librarySourceSelectorHasConsistentAccessibleHeightAcrossRenderers() {
+        assertEquals(48.dp, librarySourceSwitchMinimumHeight())
     }
 
 }

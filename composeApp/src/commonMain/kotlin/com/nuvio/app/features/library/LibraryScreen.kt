@@ -5,8 +5,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.getValue
 
 import androidx.compose.material.icons.rounded.CalendarMonth
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,8 +31,8 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.ViewAgenda
-import androidx.compose.material.icons.automirrored.rounded.ListAlt
+import androidx.compose.material.icons.rounded.MoreVert
+import androidx.compose.material.icons.rounded.Add
 import com.nuvio.app.features.downloads.DownloadsQueueDialog
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadStatus
@@ -45,9 +43,9 @@ import com.nuvio.app.features.downloads.DownloadDeleteConfirmation
 import com.nuvio.app.features.downloads.OpenDownloadsFolderButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -58,11 +56,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.graphics.Brush
@@ -119,6 +118,11 @@ import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.settings.isLocalBackgroundImageUri
 import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.simkl.SimklAnimeWatchedFallback
+import com.nuvio.app.features.watched.watchedItemKeys
+import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
+import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepository
+import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
@@ -133,8 +137,10 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -204,12 +210,8 @@ internal fun librarySavedHeaderUsesGlassScrim(
 ): Boolean = sourceMode == LibraryViewMode.Saved &&
     (librarySurfaceGlassEnabled || savedTypeGlassEnabled || savedSortGlassEnabled)
 
-/**
- * Keep the Library source row aligned with Search's field height: the iOS native search field is
- * 48 dp, while the Compose OutlinedTextField uses Material 3's minimum height.
- */
-internal fun librarySourceSwitchMinimumHeight(nativeSegmentedControlEnabled: Boolean): Dp =
-    if (nativeSegmentedControlEnabled) 48.dp else OutlinedTextFieldDefaults.MinHeight
+/** Consistent, accessible height for the Library destination selector on every platform. */
+internal fun librarySourceSwitchMinimumHeight(): Dp = 48.dp
 
 /** Keep the Saved scrim clear of the title header's bottom spacing. */
 internal fun librarySavedHeaderScrimBottomInset(scrimEnabled: Boolean): Dp =
@@ -241,8 +243,7 @@ internal fun libraryBackdropCaptureRequired(
         LibraryViewMode.Downloaded -> false
         LibraryViewMode.Cloud -> (
             isSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS) ||
-                isSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH) ||
-                isSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
+                isSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH)
             )
         LibraryViewMode.Servers -> false
     }
@@ -263,8 +264,7 @@ internal fun libraryStaticBackdropCaptureRequired(
 
     return sourceMode == LibraryViewMode.Cloud && (
         isSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS) ||
-            isSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH) ||
-            isSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
+            isSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH)
         )
 }
 
@@ -342,6 +342,16 @@ fun LibraryScreen(
         WatchedRepository.uiState
     }.collectAsStateWithLifecycle()
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
+    val watchProgressUiState by remember {
+        WatchProgressRepository.ensureLoaded()
+        WatchProgressRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val continueWatchingPreferences by remember {
+        ContinueWatchingPreferencesRepository.ensureLoaded()
+        ContinueWatchingPreferencesRepository.uiState
+    }.collectAsStateWithLifecycle()
+    val continueWatchingCacheGeneration by ContinueWatchingEnrichmentCache.generation.collectAsStateWithLifecycle()
+    val continueWatchingCacheSavedVersion by ContinueWatchingEnrichmentCache.savedVersion.collectAsStateWithLifecycle()
     val displaySettings by remember {
         LibraryDisplaySettingsRepository.ensureLoaded()
         LibraryDisplaySettingsRepository.uiState
@@ -369,17 +379,69 @@ fun LibraryScreen(
         .takeUnless { it == LibraryViewMode.Servers && !hasServers }
         ?: LibraryViewMode.Saved
     var showReleaseCalendar by rememberSaveable { mutableStateOf(false) }
+    var showLibraryActionsMenu by remember { mutableStateOf(false) }
+    var showDisplayOptionsSheet by rememberSaveable { mutableStateOf(false) }
     val releaseCalendarCacheState by LibraryReleaseCalendarCache.state.collectAsStateWithLifecycle()
-    val releaseCalendarCacheKey = remember(uiState.items) {
-        LibraryReleaseCalendarCache.cacheKeyFor(uiState.items)
+    val calendarLibraryItems = uiState.items
+    val releaseCalendarCacheKey by produceState<String?>(
+        initialValue = null,
+        calendarLibraryItems,
+        watchProgressUiState.entries,
+        watchProgressUiState.hiddenContentIds,
+        watchProgressUiState.source,
+        watchedUiState.items,
+        watchedUiState.watchedKeys,
+        continueWatchingCacheGeneration,
+        continueWatchingCacheSavedVersion,
+        profileState,
+    ) {
+        // A restarted producer otherwise retains the previous key while the new calculation runs.
+        // Clear it first so stale cached releases cannot masquerade as current data.
+        value = null
+        // Alias expansion and history ordering can touch thousands of records. Keep it off
+        // the UI dispatcher while preserving the cache's existing deterministic key.
+        value = withContext(Dispatchers.Default) {
+            LibraryReleaseCalendarCache.cacheKeyFor(calendarLibraryItems)
+        }
     }
-    val fallbackCalendarEvents = remember(uiState.items) {
-        buildLibraryReleaseCalendarFallbackEvents(uiState.items)
+    val fallbackCalendarEvents = remember(calendarLibraryItems) {
+        buildLibraryReleaseCalendarFallbackEvents(calendarLibraryItems)
     }
     val releaseCalendarEvents = if (releaseCalendarCacheState.cacheKey == releaseCalendarCacheKey) {
         releaseCalendarCacheState.events
     } else {
         fallbackCalendarEvents
+    }
+    val completedCalendarEpisodeKeys = remember(watchProgressUiState.entries) {
+        completedLibraryCalendarEpisodeKeys(watchProgressUiState.entries)
+    }
+    val useEpisodeThumbnailsInCalendar = continueWatchingPreferences.useEpisodeThumbnails
+    val releaseCalendarDisplayEvents = remember(
+        releaseCalendarEvents,
+        useEpisodeThumbnailsInCalendar,
+        continueWatchingPreferences.blurNextUp,
+        watchedUiState.watchedKeys,
+        completedCalendarEpisodeKeys,
+    ) {
+        releaseCalendarEvents.map { event ->
+            val isWatched = isLibraryCalendarEpisodeWatched(
+                event = event,
+                watchedKeys = watchedUiState.watchedKeys,
+                completedEpisodeKeys = completedCalendarEpisodeKeys,
+                animeWatched = { videoId, episode ->
+                    SimklAnimeWatchedFallback.isWatched(videoId, episode)
+                },
+            )
+            event.copy(
+                imageUrl = libraryCalendarArtworkUrl(event, useEpisodeThumbnailsInCalendar),
+                blurArtwork = shouldBlurLibraryCalendarArtwork(
+                    event = event,
+                    blurUnwatchedEpisodes = continueWatchingPreferences.blurNextUp,
+                    useEpisodeThumbnails = useEpisodeThumbnailsInCalendar,
+                    isWatched = isWatched,
+                ),
+            )
+        }
     }
     val releaseCalendarLoading =
         releaseCalendarCacheState.cacheKey == releaseCalendarCacheKey && releaseCalendarCacheState.isWarming
@@ -479,6 +541,17 @@ fun LibraryScreen(
                 librarySavedControlsInset(false, displaySettings.layoutMode, wasVisible),
                 librarySavedControlsInset(false, displaySettings.layoutMode, willBeVisible),
             ) { savedSearchExpanded = expanded }
+        }
+    }
+
+    val cancelSavedSearch: () -> Unit = {
+        val wasVisible = librarySavedSearchFieldVisible(savedSearchExpanded, savedSearchQuery)
+        preserveSavedControlsScrollAnchor(
+            librarySavedControlsInset(false, displaySettings.layoutMode, wasVisible),
+            librarySavedControlsInset(false, displaySettings.layoutMode, false),
+        ) {
+            savedSearchQuery = ""
+            savedSearchExpanded = false
         }
     }
     ScreenActivityEffect(scrollStates) { screenActive ->
@@ -724,7 +797,17 @@ fun LibraryScreen(
         }
     }
 
-    ScreenActivityEffect(uiState.items, profileState) { screenActive ->
+    ScreenActivityEffect(
+        uiState.items,
+        profileState,
+        watchProgressUiState.entries,
+        watchProgressUiState.hiddenContentIds,
+        watchProgressUiState.source,
+        watchedUiState.items,
+        watchedUiState.watchedKeys,
+        continueWatchingCacheGeneration,
+        continueWatchingCacheSavedVersion,
+    ) { screenActive ->
         if (screenActive) LibraryReleaseCalendarCache.warm(uiState.items)
     }
 
@@ -879,8 +962,6 @@ fun LibraryScreen(
         isLiquidGlassSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS)
     val cloudSearchGlassEnabled = LiquidGlassSettings.enabled &&
         isLiquidGlassSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH)
-    val cloudCardsGlassEnabled = LiquidGlassSettings.enabled &&
-        isLiquidGlassSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CLOUD_CARDS)
     val calendarGlassEnabled = LiquidGlassSettings.enabled &&
         isLiquidGlassSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CALENDAR)
     val hasSavedControls = sourceMode == LibraryViewMode.Saved &&
@@ -961,10 +1042,6 @@ fun LibraryScreen(
             },
         )
     }
-    val sourceSwitchActionsHeight = 48.dp
-    val hasSourceSwitchActions = sourceMode == LibraryViewMode.Saved ||
-        sourceMode == LibraryViewMode.Cloud ||
-        onDownloadsClick != null
     val sourceSwitchGlassModifier = Modifier
         .padding(horizontal = 16.dp)
         .then(
@@ -987,59 +1064,113 @@ fun LibraryScreen(
                 Modifier
             },
         )
+    LaunchedEffect(sourceMode) {
+        showLibraryActionsMenu = false
+    }
     val sourceSwitchTrailingActions: @Composable RowScope.() -> Unit = {
         if (sourceMode == LibraryViewMode.Saved) {
             LibrarySavedSearchToggle(
                 isExpanded = savedSearchExpanded,
                 query = savedSearchQuery,
                 onExpandedChange = updateSavedSearchExpanded,
+                onCancelSearch = cancelSavedSearch,
             )
-            LibraryListManagementButton()
-            val targetLayout = nextLibraryLayoutMode(displaySettings.layoutMode)
-            IconButton(
-                onClick = {
-                    LibraryDisplaySettingsRepository.setLayoutMode(targetLayout)
-                },
-            ) {
-                Crossfade(
-                    targetState = targetLayout,
-                    animationSpec = tween(durationMillis = 140),
-                    label = "libraryLayoutAction",
-                ) { animatedTargetLayout ->
-                    Icon(
-                        imageVector = when (animatedTargetLayout) {
-                            LibraryLayoutMode.HORIZONTAL -> Icons.Rounded.ViewAgenda
-                            LibraryLayoutMode.VERTICAL -> Icons.Rounded.GridView
-                            LibraryLayoutMode.LIST -> Icons.AutoMirrored.Rounded.ListAlt
-                        },
-                        contentDescription = stringResource(
-                            when (animatedTargetLayout) {
-                                LibraryLayoutMode.HORIZONTAL -> Res.string.library_layout_show_horizontal
-                                LibraryLayoutMode.VERTICAL -> Res.string.library_layout_show_vertical
-                                LibraryLayoutMode.LIST -> Res.string.library_layout_show_list
+            LibraryListManagementButton { onCreate ->
+                Box {
+                    IconButton(
+                        onClick = { showLibraryActionsMenu = true },
+                        modifier = Modifier.size(48.dp).testTag("library_saved_more_actions"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.MoreVert,
+                            contentDescription = stringResource(Res.string.compose_player_more_actions),
+                            tint = liquidGlassIconTint(
+                                LiquidGlassSurface.LIBRARY,
+                                MaterialTheme.colorScheme.onSurfaceVariant,
+                            ),
+                        )
+                    }
+                    DropdownMenu(
+                        expanded = showLibraryActionsMenu,
+                        onDismissRequest = { showLibraryActionsMenu = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(Res.string.library_calendar_open)) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
                             },
-                        ),
-                        tint = liquidGlassIconTint(LiquidGlassSurface.LIBRARY, MaterialTheme.colorScheme.onSurfaceVariant),
-                    )
+                            onClick = {
+                                showLibraryActionsMenu = false
+                                showReleaseCalendar = true
+                            },
+                        )
+                        DropdownMenuItem(
+                            text = { Text(stringResource(Res.string.library_layout_display)) },
+                            leadingIcon = {
+                                Icon(Icons.Rounded.GridView, contentDescription = null)
+                            },
+                            onClick = {
+                                showLibraryActionsMenu = false
+                                showDisplayOptionsSheet = true
+                            },
+                        )
+                        if (onCreate != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.library_create_list)) },
+                                leadingIcon = { Icon(Icons.Rounded.Add, contentDescription = null) },
+                                onClick = {
+                                    showLibraryActionsMenu = false
+                                    onCreate()
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
-        if (sourceMode == LibraryViewMode.Saved) {
-            val openCalendarLabel = stringResource(Res.string.library_calendar_open)
-            IconButton(
-                onClick = { showReleaseCalendar = true },
-                modifier = Modifier
-                    .size(40.dp)
-                    .semantics { contentDescription = openCalendarLabel },
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.CalendarMonth,
-                    contentDescription = null,
-                    modifier = Modifier.size(22.dp),
-                    tint = liquidGlassIconTint(LiquidGlassSurface.LIBRARY, MaterialTheme.colorScheme.onSurfaceVariant),
-                )
+
+        if (sourceMode == LibraryViewMode.Downloaded) {
+            OpenDownloadsFolderButton()
+            Box {
+                IconButton(
+                    onClick = { showLibraryActionsMenu = true },
+                    modifier = Modifier.size(48.dp).testTag("library_downloaded_more_actions"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreVert,
+                        contentDescription = stringResource(Res.string.compose_player_more_actions),
+                        tint = liquidGlassIconTint(
+                            LiquidGlassSurface.LIBRARY,
+                            MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    )
+                }
+                DropdownMenu(
+                    expanded = showLibraryActionsMenu,
+                    onDismissRequest = { showLibraryActionsMenu = false },
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(Res.string.library_layout_display)) },
+                        leadingIcon = { Icon(Icons.Rounded.GridView, contentDescription = null) },
+                        onClick = {
+                            showLibraryActionsMenu = false
+                            showDisplayOptionsSheet = true
+                        },
+                    )
+                    if (downloadsUiState.activeItems.isNotEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(Res.string.downloads_show_active_queued)) },
+                            leadingIcon = { Icon(Icons.Rounded.Schedule, contentDescription = null) },
+                            onClick = {
+                                showLibraryActionsMenu = false
+                                showActiveQueuedDialog = true
+                            },
+                        )
+                    }
+                }
             }
         }
+
         if (sourceMode == LibraryViewMode.Cloud) {
             val cloudSearchLabel = stringResource(Res.string.cloud_library_search_label)
             val cancelSearchLabel = stringResource(Res.string.action_cancel)
@@ -1058,7 +1189,8 @@ fun LibraryScreen(
                     cloudSearchVisible = !cloudSearchVisible
                 },
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
+                    .testTag("library_cloud_search_toggle")
                     .semantics { contentDescription = searchActionLabel },
             ) {
                 Icon(
@@ -1069,6 +1201,7 @@ fun LibraryScreen(
                 )
             }
         }
+
         if (onDownloadsClick != null) {
             LibraryDownloadsButton(onClick = onDownloadsClick)
         }
@@ -1159,6 +1292,8 @@ fun LibraryScreen(
                         0.dp
                     },
                     bottomContentPadding = if (sourceMode == LibraryViewMode.Saved) 0.dp else NuvioTokens.Space.s4,
+                    titleStyle = MaterialTheme.typography.titleLarge,
+                    actions = sourceSwitchTrailingActions,
                 )
                 if (librarySourceSwitchSlot(sourceMode) == LibrarySourceSwitchSlot.STANDARD_HEADER) {
                     Spacer(modifier = Modifier.height(4.dp))
@@ -1172,42 +1307,7 @@ fun LibraryScreen(
                             modifier = sourceSwitchGlassModifier,
                         )
                     }
-                    if (hasSourceSwitchActions) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp)
-                                .height(sourceSwitchActionsHeight),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
-                            content = sourceSwitchTrailingActions,
-                        )
-                    }
-                    if (sourceMode == LibraryViewMode.Downloaded) {
-                        OpenDownloadsFolderButton()
-                        if (downloadsUiState.activeItems.isNotEmpty()) {
-                            IconButton(
-                                onClick = { showActiveQueuedDialog = true },
-                                modifier = Modifier.size(40.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Schedule,
-                                    contentDescription = stringResource(Res.string.downloads_show_active_queued),
-                                    modifier = Modifier.size(22.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                        }
-                        LibraryDensityControls(
-                            layoutMode = displaySettings.layoutMode,
-                            listDensity = displaySettings.listDensity,
-                            onListDensitySelected = LibraryDisplaySettingsRepository::setListDensity,
-                            gridDensity = displaySettings.gridDensity,
-                            onGridDensitySelected = LibraryDisplaySettingsRepository::setGridDensity,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
         }
@@ -1236,23 +1336,12 @@ fun LibraryScreen(
                                     onModeSelected = LibraryDisplaySettingsRepository::setViewMode,
                                     modifier = Modifier.padding(top = 4.dp).then(sourceSwitchGlassModifier),
                                 )
-                                if (hasSourceSwitchActions) {
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(horizontal = 16.dp)
-                                            .height(sourceSwitchActionsHeight),
-                                        horizontalArrangement = Arrangement.End,
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        content = sourceSwitchTrailingActions,
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                }
+                                Spacer(modifier = Modifier.height(4.dp))
                             }
                         }
                     }
                     if (hasSavedControls) {
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         val savedControlsGlassTextEnabled = savedTypeGlassEnabled || savedSortGlassEnabled
                         CompositionLocalProvider(
                             LocalLiquidGlassBackdrop provides if (
@@ -1287,15 +1376,11 @@ fun LibraryScreen(
                                         },
                                         onTypeSelected = LibraryDisplaySettingsRepository::setSelectedType,
                                         onSortSelected = LibraryDisplaySettingsRepository::setSortOption,
-                                        listDensity = displaySettings.listDensity,
-                                        onListDensitySelected = LibraryDisplaySettingsRepository::setListDensity,
-                                        gridDensity = displaySettings.gridDensity,
-                                        onGridDensitySelected = LibraryDisplaySettingsRepository::setGridDensity,
                                         watchedFilter = libraryWatchedFilter,
                                         onGenreSelected = { libraryGenre = it },
                                         onYearSelected = { libraryYear = it },
                                         onWatchedFilterSelected = { libraryWatchedFilterName = it.name },
-                                        showClearFilters = savedHasOtherActiveFilters || savedSearchQuery.isNotBlank(),
+                                        showClearFilters = savedHasOtherActiveFilters,
                                         onClearFilters = clearSavedFilters,
                                         typeGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
                                         sortGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
@@ -1339,7 +1424,6 @@ fun LibraryScreen(
                         artworkBackgroundActive = cloudBackgroundActive,
                         cloudFiltersGlassEnabled = cloudFiltersGlassEnabled,
                         cloudSearchGlassEnabled = cloudSearchGlassEnabled,
-                        cloudCardsGlassEnabled = cloudCardsGlassEnabled,
                         selectedProviderId = selectedProviderId,
                         selectedType = selectedType,
                         selectedCloudItemKey = effectiveSelectedCloudItemKey,
@@ -1643,7 +1727,7 @@ fun LibraryScreen(
             },
         ) {
             LibraryReleaseCalendarPanel(
-                events = releaseCalendarEvents,
+                events = releaseCalendarDisplayEvents,
                 isLoading = releaseCalendarLoading,
                 onDismiss = { showReleaseCalendar = false },
                 onPosterClick = onPosterClick,
@@ -1679,6 +1763,18 @@ fun LibraryScreen(
         DownloadsQueueDialog(
             onDismissRequest = { showActiveQueuedDialog = false },
             onOpenDownload = onOpenDownload,
+        )
+    }
+
+    if (showDisplayOptionsSheet) {
+        LibraryDisplayOptionsSheet(
+            layoutMode = displaySettings.layoutMode,
+            onLayoutModeSelected = LibraryDisplaySettingsRepository::setLayoutMode,
+            listDensity = displaySettings.listDensity,
+            onListDensitySelected = LibraryDisplaySettingsRepository::setListDensity,
+            gridDensity = displaySettings.gridDensity,
+            onGridDensitySelected = LibraryDisplaySettingsRepository::setGridDensity,
+            onDismiss = { showDisplayOptionsSheet = false },
         )
     }
 

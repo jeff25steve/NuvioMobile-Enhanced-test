@@ -83,7 +83,7 @@ internal fun LibrarySourceSwitch(
     }
     val sourceSwitchModifier = modifier
         .fillMaxWidth()
-        .heightIn(min = librarySourceSwitchMinimumHeight(nativeSegmentedControlEnabled))
+        .heightIn(min = librarySourceSwitchMinimumHeight())
 
     LiquidGlassTextContrastScope(enabled = sourceSwitchGlassEnabled) {
         if (nativeSegmentedControlEnabled) {

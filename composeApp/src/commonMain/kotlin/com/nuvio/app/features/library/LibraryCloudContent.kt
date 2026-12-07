@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
@@ -92,7 +93,6 @@ internal fun LazyListScope.cloudLibraryContent(
     artworkBackgroundActive: Boolean,
     cloudFiltersGlassEnabled: Boolean,
     cloudSearchGlassEnabled: Boolean,
-    cloudCardsGlassEnabled: Boolean,
     selectedProviderId: String?,
     selectedType: CloudLibraryItemType?,
     selectedCloudItemKey: String?,
@@ -173,7 +173,6 @@ internal fun LazyListScope.cloudLibraryContent(
                     keyPrefix = "cloud-library-picker-${selectedItem.stableKey}",
                     onBack = onBackToItems,
                     onFileSelected = { file -> onFileSelected(selectedItem, file) },
-                    glassEnabled = cloudCardsGlassEnabled,
                 )
             } else {
                 stickyHeader(key = "cloud-library-search") {
@@ -326,13 +325,10 @@ internal fun LazyListScope.cloudLibraryContent(
                         items = filteredItems,
                         key = { item -> item.stableKey },
                     ) { item ->
-                        LiquidGlassTextContrastScope(enabled = cloudCardsGlassEnabled) {
-                            CloudLibraryRow(
-                                item = item,
-                                onClick = { onItemSelected(item) },
-                                glassEnabled = cloudCardsGlassEnabled,
-                            )
-                        }
+                        CloudLibraryRow(
+                            item = item,
+                            onClick = { onItemSelected(item) },
+                        )
                     }
                 }
             }
@@ -569,6 +565,9 @@ internal fun CloudLibraryToolbar(
                     onGlassSurfaceInteracted = {
                         onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS)
                     },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("library_cloud_provider_filter_chip"),
                 )
                 NuvioDropdownChip(
                     title = stringResource(Res.string.cloud_library_select_type),
@@ -588,6 +587,9 @@ internal fun CloudLibraryToolbar(
                     onGlassSurfaceInteracted = {
                         onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS)
                     },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("library_cloud_type_filter_chip"),
                 )
             }
             val refreshShape = liquidGlassShape(
@@ -602,7 +604,7 @@ internal fun CloudLibraryToolbar(
                     onRefresh()
                 },
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(48.dp)
                     .testTag("cloud_library_refresh_button")
                     .semantics { contentDescription = refreshLabel }
                     .then(

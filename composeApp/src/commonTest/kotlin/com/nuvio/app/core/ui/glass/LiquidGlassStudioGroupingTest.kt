@@ -77,9 +77,12 @@ class LiquidGlassStudioGroupingTest {
 
     @Test
     fun collapsedRootListContainsEveryUngroupedSurface() {
-        val allSurfaces = LiquidGlassSurface.entries
+        // Legacy Cloud-card overrides are retained for decoding, not shown in Studio.
+        val customizableSurfaces = LiquidGlassSurface.entries.filterNot {
+            it == LiquidGlassSurface.LIBRARY_CLOUD_CARDS
+        }
         val groupedSurfaces = LiquidGlassSurfaceGroup.entries.flatMap { it.surfaces }
-        val standalone = liquidGlassStandaloneSurfaces(allSurfaces)
+        val standalone = liquidGlassStandaloneSurfaces(customizableSurfaces)
 
         assertEquals(
             listOf(
@@ -92,8 +95,8 @@ class LiquidGlassStudioGroupingTest {
             ),
             standalone,
         )
-        assertEquals(allSurfaces.toSet(), (groupedSurfaces + standalone).toSet())
-        assertEquals(allSurfaces.size, groupedSurfaces.size + standalone.size)
+        assertEquals(customizableSurfaces.toSet(), (groupedSurfaces + standalone).toSet())
+        assertEquals(customizableSurfaces.size, groupedSurfaces.size + standalone.size)
     }
 
     @Test

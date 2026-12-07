@@ -57,6 +57,15 @@ internal fun rememberPosterGridColumnCount(
     posterGridColumnCountForWidth(availableWidth, fontScale, dense)
 }
 
+// Keep these in sync with PosterGridRow's 12dp item spacing and Library's 16dp side gutters.
+private val posterGridHorizontalGutters = 32.dp
+private val posterGridItemSpacing = 12.dp
+private val posterGridMinimumReadableCellWidth = 92.dp
+private val posterGridDenseMinimumCellWidth = 112.dp
+
+private fun posterGridCellWidth(availableWidth: Dp, columns: Int): Dp =
+    (availableWidth - posterGridHorizontalGutters - posterGridItemSpacing * (columns - 1)) / columns
+
 /**
  * Keeps poster tiles readable as the available window grows and as people increase system text.
  *
@@ -89,9 +98,7 @@ internal fun posterGridColumnCountForWidth(
     val readableColumns = generateSequence(accessibilityAdjustedColumns) { columns ->
         (columns - 1).takeIf { it >= 2 }
     }.firstOrNull { columns ->
-        val horizontalGutters = 32.dp
-        val interCardSpacing = 12.dp * (columns - 1)
-        (availableWidth - horizontalGutters - interCardSpacing) / columns >= 92.dp
+        posterGridCellWidth(availableWidth, columns) >= posterGridMinimumReadableCellWidth
     } ?: 2
 
     if (!dense || fontScale >= 1.3f || readableColumns >= 7) {
@@ -99,8 +106,8 @@ internal fun posterGridColumnCountForWidth(
     }
 
     val denseColumns = readableColumns + 1
-    val denseCellWidth = availableWidth / denseColumns
-    return if (denseCellWidth >= 112.dp) denseColumns else readableColumns
+    val denseCellWidth = posterGridCellWidth(availableWidth, denseColumns)
+    return if (denseCellWidth >= posterGridDenseMinimumCellWidth) denseColumns else readableColumns
 }
 
 /**

@@ -379,9 +379,11 @@ internal fun LiquidGlassSurfacesSettingsSheet(
     var linkGlassEffects by rememberSaveable(selectedPreviewLayoutName) { mutableStateOf(false) }
     val customizableSurfaces = remember(usesNativeNuvioBottomSheet) {
         if (usesNativeNuvioBottomSheet) {
-            LiquidGlassSurface.entries.filter { it != LiquidGlassSurface.BOTTOM_SHEETS }
+            LiquidGlassSurface.entries.filter {
+                it != LiquidGlassSurface.BOTTOM_SHEETS && it != LiquidGlassSurface.LIBRARY_CLOUD_CARDS
+            }
         } else {
-            LiquidGlassSurface.entries
+            LiquidGlassSurface.entries.filter { it != LiquidGlassSurface.LIBRARY_CLOUD_CARDS }
         }
     }
     val standaloneSurfaces = remember(customizableSurfaces) {

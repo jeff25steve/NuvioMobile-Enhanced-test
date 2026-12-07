@@ -217,6 +217,26 @@ class LiquidGlassSurfaceSettingsTest {
     }
 
     @Test
+    fun legacyCloudContentCardPreferenceRemainsReadableButIsNotAnEditableLibrarySurface() {
+        val surface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS
+        val configured = LiquidGlassSurfacesSettings().withSurface(
+            surface,
+            LiquidGlassSurfaceOverrides(enabled = true, blurRadiusDp = 7f),
+        )
+        val restored = decodeLiquidGlassSurfaceSettings(encodeLiquidGlassSurfaceSettings(configured))
+
+        assertEquals(
+            LiquidGlassSurfaceOverrides(enabled = true, blurRadiusDp = 7f),
+            restored.forSurface(surface),
+        )
+        assertFalse(LiquidGlassSurfaceGroup.LIBRARY.surfaces.contains(surface))
+        val editorSurfaces = LiquidGlassSurface.entries.filter {
+            it != LiquidGlassSurface.BOTTOM_SHEETS && it != LiquidGlassSurface.LIBRARY_CLOUD_CARDS
+        }
+        assertFalse(liquidGlassStandaloneSurfaces(editorSurfaces).contains(surface))
+    }
+
+    @Test
     fun glassDefaultsPrioritizeControlsAndKeepPassiveContentSurfacesQuiet() {
         val enabledByDefault = setOf(
             LiquidGlassSurface.PLAYER,
@@ -512,13 +532,9 @@ class LiquidGlassSurfaceSettingsTest {
     }
 
     @Test
-    fun cloudLibraryCardShadowDefaultMatchesItsLiveSurface() {
+    fun mediaContentSurfacesDoNotReceiveDefaultLiquidGlassShadows() {
         LiquidGlassSurface.entries.forEach { surface ->
-            assertEquals(
-                surface == LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
-                surface.defaultWithShadow,
-                surface.name,
-            )
+            assertFalse(surface.defaultWithShadow, surface.name)
         }
     }
 
@@ -903,7 +919,6 @@ class LiquidGlassSurfaceSettingsTest {
                 LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
                 LiquidGlassSurface.LIBRARY_CLOUD_FILTERS,
                 LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
-                LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
                 LiquidGlassSurface.LIBRARY_CALENDAR,
             ),
             LiquidGlassSurfaceGroup.LIBRARY.surfaces,

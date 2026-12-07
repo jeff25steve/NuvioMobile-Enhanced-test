@@ -43,6 +43,29 @@ fun parseReleaseDateToEpochMs(raw: String?): Long? {
     return parseEpisodeReleaseEpochMs(raw)
 }
 
+@Composable
+fun computePremiereBadgeText(
+    releasedIso: String?,
+    todayIsoDate: String,
+): String? {
+    if (releasedIso.isNullOrBlank() || todayIsoDate.isBlank()) return null
+    val releaseEpoch = parseEpisodeReleaseEpochMs(releasedIso)
+    if (releaseEpoch != null && WatchProgressClock.nowEpochMs() >= releaseEpoch) {
+        return stringResource(Res.string.cw_premiere)
+    }
+    val daysUntil = daysUntilEpisodeRelease(
+        todayIsoDate = todayIsoDate,
+        releasedDate = releasedIso,
+    ) ?: return null
+    return when {
+        daysUntil < 0 -> stringResource(Res.string.cw_premiere)
+        daysUntil == 0 -> stringResource(Res.string.cw_premiere_today)
+        daysUntil == 1 -> stringResource(Res.string.cw_premiere_tomorrow)
+        daysUntil in 2..7 -> pluralStringResource(Res.plurals.cw_premiere_in_days, daysUntil, daysUntil)
+        else -> stringResource(Res.string.cw_premiere_date, formatReleaseDateWithoutYear(releasedIso))
+    }
+}
+
 class ReleaseAlertState(
     val isReleaseAlert: Boolean,
     val isNewSeasonRelease: Boolean,

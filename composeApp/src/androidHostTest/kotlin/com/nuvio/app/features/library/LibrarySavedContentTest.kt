@@ -7,12 +7,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -132,12 +134,84 @@ class LibrarySavedContentTest {
 
     @Test
     fun savedFilterInsetAndScrollCompensationFollowDisclosureState() {
-        assertEquals(172.dp, librarySavedControlsInset(false, LibraryLayoutMode.VERTICAL))
-        assertEquals(220.dp, librarySavedControlsInset(true, LibraryLayoutMode.VERTICAL))
-        assertEquals(172.dp, librarySavedControlsInset(true, LibraryLayoutMode.HORIZONTAL))
+        assertEquals(132.dp, librarySavedControlsInset(false, LibraryLayoutMode.VERTICAL))
+        assertEquals(180.dp, librarySavedControlsInset(true, LibraryLayoutMode.VERTICAL))
+        assertEquals(132.dp, librarySavedControlsInset(true, LibraryLayoutMode.HORIZONTAL))
         assertEquals(52, librarySavedControlsScrollOffset(12, 40))
         assertEquals(12, librarySavedControlsScrollOffset(52, -40))
         assertEquals(0, librarySavedControlsScrollOffset(8, -40))
+    }
+
+    @Test
+    fun displayPreferencesShowDirectLayoutChoicesAndKeepDensityOptionsTogether() {
+        compose.setContent {
+            NuvioTheme {
+                LibraryDisplayOptionsSheet(
+                    layoutMode = LibraryLayoutMode.VERTICAL,
+                    onLayoutModeSelected = {},
+                    listDensity = LibraryListDensity.COMFORTABLE,
+                    onListDensitySelected = {},
+                    gridDensity = LibraryGridDensity.READABLE,
+                    onGridDensitySelected = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Layout").assertIsDisplayed()
+        compose.onNodeWithTag("library_display_layout_horizontal").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("library_display_layout_vertical").assertIsDisplayed()
+        compose.onNodeWithTag("library_display_layout_list").assertHeightIsAtLeast(48.dp)
+        compose.onAllNodesWithTag("library_display_layout_chip").assertCountEquals(0)
+        compose.onNodeWithTag("library_saved_density_controls").assertIsDisplayed()
+    }
+
+    @Test
+    fun displayLayoutChoiceUpdatesSelectionWithOneTap() {
+        val selectedLayout = mutableStateOf(LibraryLayoutMode.VERTICAL)
+        compose.setContent {
+            NuvioTheme {
+                LibraryDisplayOptionsSheet(
+                    layoutMode = selectedLayout.value,
+                    onLayoutModeSelected = { selectedLayout.value = it },
+                    listDensity = LibraryListDensity.COMFORTABLE,
+                    onListDensitySelected = {},
+                    gridDensity = LibraryGridDensity.READABLE,
+                    onGridDensitySelected = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("library_display_layout_vertical").assertIsSelected()
+        compose.onNodeWithTag("library_display_layout_list").performClick()
+        compose.runOnIdle { assertEquals(LibraryLayoutMode.LIST, selectedLayout.value) }
+        compose.onNodeWithTag("library_display_layout_list").assertIsSelected()
+        compose.onNodeWithTag("library_display_layout_vertical").assertIsNotSelected()
+    }
+
+
+    @Test
+    fun primarySavedFilterChipsHaveFortyEightDpTouchTargets() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(360.dp)) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.ADDED_DESC,
+                        verticalProjection = projection(),
+                        searchExpanded = false,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onSortSelected = {},
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("library_saved_type_filter_chip").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("library_saved_sort_filter_chip").assertHeightIsAtLeast(48.dp)
     }
 
     @Test
@@ -216,6 +290,40 @@ class LibrarySavedContentTest {
 
 
     @Test
+    @Config(qualifiers = "w640dp-h800dp")
+    fun moreFiltersAndClearActionsShareTheAdaptivePrimaryRow() {
+        compose.setContent {
+            NuvioTheme {
+                Box(Modifier.width(640.dp)) {
+                    LibrarySavedControls(
+                        layoutMode = LibraryLayoutMode.VERTICAL,
+                        sourceMode = LibrarySourceMode.TRAKT,
+                        sortOption = LibrarySortOption.ADDED_DESC,
+                        verticalProjection = projection(),
+                        searchExpanded = false,
+                        onSectionSelected = {},
+                        onTypeSelected = {},
+                        onSortSelected = {},
+                        showClearFilters = true,
+                        onClearFilters = {},
+                    )
+                }
+            }
+        }
+
+        val sortTop = compose.onNodeWithTag("library_saved_sort_filter_chip")
+            .fetchSemanticsNode().boundsInRoot.top
+        val moreFiltersTop = compose.onNodeWithTag("library_saved_more_filters")
+            .fetchSemanticsNode().boundsInRoot.top
+        val clearFiltersTop = compose.onNodeWithTag("library_saved_clear_filters")
+            .fetchSemanticsNode().boundsInRoot.top
+
+        compose.onNodeWithTag("library_saved_primary_filter_row").assertIsDisplayed()
+        assertEquals(sortTop, moreFiltersTop)
+        assertEquals(sortTop, clearFiltersTop)
+    }
+
+    @Test
     fun savedSearchExpandsFromTheToolbarAndCollapsesWithoutAQuery() {
         val expanded = mutableStateOf(false)
         compose.setContent {
@@ -225,6 +333,7 @@ class LibrarySavedContentTest {
                         isExpanded = expanded.value,
                         query = "",
                         onExpandedChange = { expanded.value = it },
+                        onCancelSearch = { expanded.value = false },
                     )
                     LibrarySavedControls(
                         layoutMode = LibraryLayoutMode.VERTICAL,
@@ -241,6 +350,7 @@ class LibrarySavedContentTest {
             }
         }
 
+        compose.onNodeWithTag("library_saved_search_toggle").assertHeightIsAtLeast(48.dp)
         compose.onNodeWithContentDescription("Search saved library").performClick()
         compose.onNodeWithText("Search saved library").assertIsDisplayed()
         compose.onNodeWithContentDescription("Cancel").performClick()
@@ -248,22 +358,29 @@ class LibrarySavedContentTest {
     }
 
     @Test
-    fun activeSavedQueryRemainsVisibleAndCannotBeHiddenByTheToolbarToggle() {
+    fun activeSavedQueryCanBeCancelledInOneActionFromTheToolbar() {
+        val query = mutableStateOf("Dune")
+        val expanded = mutableStateOf(false)
         compose.setContent {
             NuvioTheme {
                 Column(Modifier.width(360.dp)) {
                     LibrarySavedSearchToggle(
-                        isExpanded = false,
-                        query = "Dune",
-                        onExpandedChange = {},
+                        isExpanded = expanded.value,
+                        query = query.value,
+                        onExpandedChange = { expanded.value = it },
+                        onCancelSearch = {
+                            query.value = ""
+                            expanded.value = false
+                        },
                     )
                     LibrarySavedControls(
                         layoutMode = LibraryLayoutMode.VERTICAL,
                         sourceMode = LibrarySourceMode.TRAKT,
                         sortOption = LibrarySortOption.entries.first(),
                         verticalProjection = projection(),
-                        searchQuery = "Dune",
-                        searchExpanded = false,
+                        searchQuery = query.value,
+                        onSearchQueryChange = { query.value = it },
+                        searchExpanded = expanded.value,
                         onSectionSelected = {},
                         onTypeSelected = {},
                         onSortSelected = {},
@@ -273,7 +390,13 @@ class LibrarySavedContentTest {
         }
 
         compose.onNodeWithText("Dune").assertIsDisplayed()
-        compose.onAllNodesWithText("Search saved library").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Cancel").assertIsDisplayed().performClick()
+        compose.runOnIdle {
+            assertEquals("", query.value)
+            assertTrue(!expanded.value)
+        }
+        compose.onAllNodesWithTag("library_saved_search_field").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Search saved library").assertIsDisplayed()
     }
 
     @Test
@@ -298,6 +421,7 @@ class LibrarySavedContentTest {
         }
 
         compose.onNodeWithText("Dune").assertIsDisplayed()
+        compose.onAllNodesWithText("Clear filters").assertCountEquals(0)
         compose.onNodeWithContentDescription("Clear search").performClick()
         compose.runOnIdle { assertEquals("", query.value) }
         compose.onNodeWithText("Search saved library").assertIsDisplayed()

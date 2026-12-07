@@ -11,9 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
@@ -31,10 +31,7 @@ import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -44,6 +41,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
@@ -52,10 +50,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
@@ -86,6 +85,10 @@ import nuvio.composeapp.generated.resources.library_density_comfortable
 import nuvio.composeapp.generated.resources.library_density_compact
 import nuvio.composeapp.generated.resources.library_density_readable
 import nuvio.composeapp.generated.resources.library_density_dense
+import nuvio.composeapp.generated.resources.library_layout_display
+import nuvio.composeapp.generated.resources.library_layout_show_horizontal
+import nuvio.composeapp.generated.resources.library_layout_show_vertical
+import nuvio.composeapp.generated.resources.library_layout_show_list
 import nuvio.composeapp.generated.resources.library_filter_all_types
 import nuvio.composeapp.generated.resources.library_filter_genre
 import nuvio.composeapp.generated.resources.library_filter_list
@@ -114,6 +117,9 @@ import nuvio.composeapp.generated.resources.library_sort_released_desc
 import org.jetbrains.compose.resources.stringResource
 
 internal val LIBRARY_POSTER_GRID_MAX_CONTENT_WIDTH = 1440.dp
+
+private fun Modifier.libraryFilterControl(testTag: String): Modifier =
+    heightIn(min = 48.dp).testTag(testTag)
 
 internal fun libraryHasActiveSavedFilters(
     selectedSectionKey: String?,
@@ -155,10 +161,6 @@ internal fun LibrarySavedControls(
     onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
     showClearFilters: Boolean = false,
     onClearFilters: () -> Unit = {},
-    listDensity: LibraryListDensity = LibraryListDensity.COMFORTABLE,
-    onListDensitySelected: (LibraryListDensity) -> Unit = {},
-    gridDensity: LibraryGridDensity = LibraryGridDensity.READABLE,
-    onGridDensitySelected: (LibraryGridDensity) -> Unit = {},
 ) {
     val sortOptions = availableLibrarySortOptions(sourceMode)
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -195,6 +197,7 @@ internal fun LibrarySavedControls(
                         options = genreOptions,
                         onSelected = { option -> genreSelected(option.key.ifBlank { null }) },
                         fillWidth = fillWidth,
+                        modifier = Modifier.libraryFilterControl("library_saved_genre_filter_chip"),
                     )
                 }
             }
@@ -221,6 +224,7 @@ internal fun LibrarySavedControls(
                         options = yearOptions,
                         onSelected = { option -> yearSelected(option.key.ifBlank { null }) },
                         fillWidth = fillWidth,
+                        modifier = Modifier.libraryFilterControl("library_saved_year_filter_chip"),
                     )
                 }
             }
@@ -242,6 +246,7 @@ internal fun LibrarySavedControls(
                             ?.let(watchedSelected)
                     },
                     fillWidth = fillWidth,
+                    modifier = Modifier.libraryFilterControl("library_saved_watched_filter_chip"),
                 )
             }
         }
@@ -262,6 +267,7 @@ internal fun LibrarySavedControls(
                     enabled = verticalProjection.availableSections.size > 1,
                     onSelected = { option -> onSectionSelected(option.key) },
                     fillWidth = fillWidth,
+                    modifier = Modifier.libraryFilterControl("library_saved_section_filter_chip"),
                 )
             }
         }
@@ -289,6 +295,11 @@ internal fun LibrarySavedControls(
                     enabled = typeOptions.size > 1,
                     onSelected = { option -> onTypeSelected(option.key.ifBlank { null }) },
                     fillWidth = fillWidth,
+                    glassSurface = typeGlassSurface,
+                    previewGlass = previewGlass,
+                    selectedPreviewSurface = selectedPreviewSurface,
+                    onGlassSurfaceInteracted = { onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER) },
+                    modifier = Modifier.libraryFilterControl("library_saved_type_filter_chip"),
                 )
             }
         }
@@ -312,21 +323,66 @@ internal fun LibrarySavedControls(
                 previewGlass = previewGlass,
                 selectedPreviewSurface = selectedPreviewSurface,
                 onGlassSurfaceInteracted = { onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER) },
+                modifier = Modifier.libraryFilterControl("library_saved_sort_filter_chip"),
             )
         }
 
+    }
+
+    val hasFacetedControls = libraryLayoutUsesFacetedControls(layoutMode)
+    val moreFiltersAction: @Composable () -> Unit = {
+        if (hasFacetedControls) {
+            TextButton(
+                onClick = {
+                    draftGenre = verticalProjection.selectedGenre
+                    draftYear = verticalProjection.selectedYear
+                    draftWatchedFilter = watchedFilter
+                    showFilterSheet = true
+                },
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("library_saved_more_filters")
+                    .semantics {
+                        contentDescription = filterOpenAccessibilityLabel
+                        stateDescription = filterCollapsedAccessibilityLabel
+                    },
+            ) {
+                Text(
+                    if (activeAdvancedFilterCount > 0) {
+                        stringResource(Res.string.library_filter_more_active, activeAdvancedFilterCount)
+                    } else {
+                        stringResource(Res.string.library_filter_open)
+                    },
+                )
+            }
+        }
+    }
+    val clearFiltersAction: @Composable () -> Unit = {
+        if (showClearFilters) {
+            TextButton(
+                onClick = onClearFilters,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("library_saved_clear_filters"),
+            ) {
+                Text(stringResource(Res.string.library_saved_clear_filters))
+            }
+        }
     }
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
         val fontScale = LocalDensity.current.fontScale
         val scaledMinimumChipWidth = CompactFilterMinChipWidth * fontScale.coerceIn(1f, 1.6f)
         val scaledChipSpacing = FilterChipSpacing * fontScale.coerceIn(1f, 1.35f)
-        val primaryChipCount =
-            (if (sourceMode.isRemoteTrackingSource) 1 else 0) + 2
+        val primaryControlCount =
+            (if (sourceMode.isRemoteTrackingSource) 1 else 0) +
+                2 +
+                (if (hasFacetedControls) 1 else 0) +
+                (if (showClearFilters) 1 else 0)
         val available = minOf(maxWidth, CompactFilterRowMaxWidth)
-        val primaryControlsFit = libraryLayoutUsesFacetedControls(layoutMode) &&
-            scaledMinimumChipWidth * primaryChipCount +
-                scaledChipSpacing * (primaryChipCount - 1) <= available
+        val primaryControlsFit = hasFacetedControls &&
+            scaledMinimumChipWidth * primaryControlCount +
+                scaledChipSpacing * (primaryControlCount - 1) <= available
 
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             if (librarySavedSearchFieldVisible(searchExpanded, searchQuery)) {
@@ -338,10 +394,14 @@ internal fun LibrarySavedControls(
             }
             if (primaryControlsFit) {
                 LibraryFilterRow(
-                    modifier = Modifier.widthIn(max = CompactFilterRowMaxWidth),
+                    modifier = Modifier
+                        .widthIn(max = CompactFilterRowMaxWidth)
+                        .testTag("library_saved_primary_filter_row"),
                     shrinkToFit = true,
                 ) {
                     leadingChips(true)
+                    moreFiltersAction()
+                    clearFiltersAction()
                 }
             } else {
                 FlowRow(
@@ -353,50 +413,8 @@ internal fun LibrarySavedControls(
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     leadingChips(false)
-                }
-            }
-
-            LibraryDensityControls(
-                layoutMode = layoutMode,
-                listDensity = listDensity,
-                onListDensitySelected = onListDensitySelected,
-                gridDensity = gridDensity,
-                onGridDensitySelected = onGridDensitySelected,
-            )
-
-            if (libraryLayoutUsesFacetedControls(layoutMode) || showClearFilters) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                ) {
-                    if (libraryLayoutUsesFacetedControls(layoutMode)) {
-                        TextButton(
-                            onClick = {
-                                draftGenre = verticalProjection.selectedGenre
-                                draftYear = verticalProjection.selectedYear
-                                draftWatchedFilter = watchedFilter
-                                showFilterSheet = true
-                            },
-                            modifier = Modifier.semantics {
-                                contentDescription = filterOpenAccessibilityLabel
-                                stateDescription = filterCollapsedAccessibilityLabel
-                            },
-                        ) {
-                            Text(
-                                if (activeAdvancedFilterCount > 0) {
-                                    stringResource(Res.string.library_filter_more_active, activeAdvancedFilterCount)
-                                } else {
-                                    stringResource(Res.string.library_filter_open)
-                                },
-                            )
-                        }
-                    }
-                    Box(modifier = Modifier.weight(1f))
-                    if (showClearFilters) {
-                        TextButton(onClick = onClearFilters) {
-                            Text(stringResource(Res.string.library_saved_clear_filters))
-                        }
-                    }
+                    moreFiltersAction()
+                    clearFiltersAction()
                 }
             }
 
@@ -510,32 +528,36 @@ internal fun LibrarySavedSearchToggle(
     isExpanded: Boolean,
     query: String,
     onExpandedChange: (Boolean) -> Unit,
+    onCancelSearch: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    if (query.isBlank()) {
-        val focusManager = LocalFocusManager.current
-        val actionLabel = stringResource(
-            if (isExpanded) Res.string.action_cancel else Res.string.library_search_saved,
-        )
-        IconButton(
-            onClick = {
-                val nextExpanded = !isExpanded
-                if (!nextExpanded) focusManager.clearFocus(force = true)
-                onExpandedChange(nextExpanded)
+    val searchActive = isExpanded || query.isNotBlank()
+    val focusManager = LocalFocusManager.current
+    val actionLabel = stringResource(
+        if (searchActive) Res.string.action_cancel else Res.string.library_search_saved,
+    )
+    IconButton(
+        onClick = {
+            if (searchActive) {
+                focusManager.clearFocus(force = true)
+                onCancelSearch()
+            } else {
+                onExpandedChange(true)
+            }
+        },
+        modifier = modifier
+            .size(48.dp)
+            .testTag("library_saved_search_toggle")
+            .semantics {
+                contentDescription = actionLabel
+                selected = searchActive
             },
-            modifier = modifier
-                .size(40.dp)
-                .semantics {
-                    contentDescription = actionLabel
-                    selected = isExpanded
-                },
-        ) {
-            Icon(
-                imageVector = if (isExpanded) Icons.Rounded.Close else Icons.Rounded.Search,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
+    ) {
+        Icon(
+            imageVector = if (searchActive) Icons.Rounded.Close else Icons.Rounded.Search,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
@@ -555,7 +577,7 @@ internal fun LibrarySavedSearchField(
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        modifier = modifier.fillMaxWidth().focusRequester(focusRequester),
+        modifier = modifier.fillMaxWidth().focusRequester(focusRequester).testTag("library_saved_search_field"),
         singleLine = true,
         shape = RoundedCornerShape(16.dp),
         textStyle = MaterialTheme.typography.bodyLarge,
@@ -822,6 +844,7 @@ internal fun LibraryDensityControls(
                 onSelected = { option ->
                     LibraryListDensity.entries.firstOrNull { it.name == option.key }?.let(onListDensitySelected)
                 },
+                modifier = Modifier.libraryFilterControl("library_saved_list_density_chip"),
             )
         } else {
             val densityTitle = stringResource(Res.string.library_density_grid)
@@ -838,8 +861,110 @@ internal fun LibraryDensityControls(
                 onSelected = { option ->
                     LibraryGridDensity.entries.firstOrNull { it.name == option.key }?.let(onGridDensitySelected)
                 },
+                modifier = Modifier.libraryFilterControl("library_saved_grid_density_chip"),
             )
         }
     }
 }
 
+
+@Composable
+private fun LibraryDisplayLayoutOption(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .background(
+                color = if (selected) {
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.62f)
+                } else {
+                    Color.Transparent
+                },
+                shape = shape,
+            )
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .testTag(testTag)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+        )
+        RadioButton(
+            selected = selected,
+            onClick = null,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun LibraryDisplayOptionsSheet(
+    layoutMode: LibraryLayoutMode,
+    onLayoutModeSelected: (LibraryLayoutMode) -> Unit,
+    listDensity: LibraryListDensity,
+    onListDensitySelected: (LibraryListDensity) -> Unit,
+    gridDensity: LibraryGridDensity,
+    onGridDensitySelected: (LibraryGridDensity) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val layoutTitle = stringResource(Res.string.library_layout_display)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = MaterialTheme.colorScheme.surface,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Text(
+                text = layoutTitle,
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            listOf(
+                LibraryLayoutMode.HORIZONTAL to stringResource(Res.string.library_layout_show_horizontal),
+                LibraryLayoutMode.VERTICAL to stringResource(Res.string.library_layout_show_vertical),
+                LibraryLayoutMode.LIST to stringResource(Res.string.library_layout_show_list),
+            ).forEach { (option, label) ->
+                LibraryDisplayLayoutOption(
+                    label = label,
+                    selected = layoutMode == option,
+                    onClick = { onLayoutModeSelected(option) },
+                    testTag = "library_display_layout_${option.name.lowercase()}",
+                )
+            }
+            LibraryDensityControls(
+                layoutMode = layoutMode,
+                listDensity = listDensity,
+                onListDensitySelected = onListDensitySelected,
+                gridDensity = gridDensity,
+                onGridDensitySelected = onGridDensitySelected,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+}

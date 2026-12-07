@@ -8,8 +8,12 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -18,6 +22,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
@@ -114,10 +120,31 @@ class LiquidGlassLibraryPreviewHostTest {
         }
 
         compose.onNodeWithTag("library_source_tab_downloaded").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("library_studio_saved_more_actions").assertHeightIsAtLeast(48.dp)
 
         val downloadedTab = compose.onNodeWithTag("library_source_tab_downloaded")
         downloadedTab.performClick()
         downloadedTab.assertIsSelected()
+    }
+
+    @Test
+    fun libraryStudioSavedSearchRemainsCancellableWithAnActiveQuery() {
+        compose.setContent {
+            NuvioTheme {
+                LiquidGlassLibraryPreview(
+                    settings = LiquidGlassSurfacesSettings(),
+                    selectedSurface = LiquidGlassSurface.LIBRARY,
+                    onSelectSurface = {},
+                )
+            }
+        }
+
+        compose.onNodeWithContentDescription("Search saved library").performClick()
+        val searchField = compose.onNodeWithTag("library_saved_search_field")
+        searchField.performTextInput("Dune")
+        compose.onNodeWithContentDescription("Cancel").assertIsDisplayed().performClick()
+        compose.onAllNodesWithTag("library_saved_search_field").assertCountEquals(0)
+        compose.onNodeWithContentDescription("Search saved library").assertIsDisplayed()
     }
 
     @Test
@@ -163,5 +190,31 @@ class LiquidGlassLibraryPreviewHostTest {
         compose.onNodeWithContentDescription("Back").performClick()
         compose.onNodeWithText("Dune: Part Two").assertIsDisplayed()
     }
+
+    @Test
+    fun libraryStudioSingleFileCloudResultUsesTheDirectPlayPath() {
+        compose.setContent {
+            NuvioTheme {
+                LiquidGlassLibraryPreview(
+                    settings = LiquidGlassSurfacesSettings(),
+                    selectedSurface = LiquidGlassSurface.LIBRARY,
+                    onSelectSurface = {},
+                )
+            }
+        }
+
+        compose.onNodeWithText("Cloud").performClick()
+        compose.onNodeWithTag("library_cloud_preview_results")
+            .performScrollToNode(hasContentDescription("Play Severance · Season 2"))
+        compose.onNodeWithContentDescription("Play Severance · Season 2").performClick()
+
+        compose.onNodeWithTag("library_cloud_preview_results")
+            .performScrollToNode(hasText("Direct play preview: Severance.S02E01.1080p.mkv"))
+        compose.onNodeWithText(
+            "Direct play preview: Severance.S02E01.1080p.mkv",
+        ).assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("Back").assertCountEquals(0)
+    }
+
 
 }

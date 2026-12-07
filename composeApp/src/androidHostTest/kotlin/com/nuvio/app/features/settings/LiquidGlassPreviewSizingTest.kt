@@ -10,6 +10,7 @@ import com.nuvio.app.features.home.components.posterGridColumnCountForWidth
 import com.nuvio.app.core.ui.glass.liquidGlassSurfaceRecipe
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LiquidGlassPreviewSizingTest {
@@ -147,15 +148,32 @@ class LiquidGlassPreviewSizingTest {
     }
 
     @Test
-    fun hiddenCloudToolbarSelectionFallsBackButVisibleFilePickerGlassIsPreserved() {
+    fun legacyCloudCardSelectionFallsBackToCloudFiltersWhenResultsAreVisible() {
+        val resultSurfaces = libraryStudioSelectableSurfaces(
+            mode = LibraryViewMode.Cloud,
+            calendarVisible = false,
+            cloudToolbarVisible = true,
+        )
+        assertEquals(
+            LiquidGlassSurface.LIBRARY_CLOUD_FILTERS,
+            libraryStudioResolvedPreviewSurface(
+                mode = LibraryViewMode.Cloud,
+                selectedSurface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
+                selectableSurfaces = resultSurfaces,
+            ),
+        )
+    }
+
+    @Test
+    fun hiddenCloudToolbarFallsBackToTheSharedLibrarySurface() {
         val filePickerSurfaces = libraryStudioSelectableSurfaces(
             mode = LibraryViewMode.Cloud,
             calendarVisible = false,
             cloudToolbarVisible = false,
-            cloudCardsVisible = true,
         )
+        assertEquals(setOf(LiquidGlassSurface.LIBRARY), filePickerSurfaces)
         assertEquals(
-            LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
+            LiquidGlassSurface.LIBRARY,
             libraryStudioResolvedPreviewSurface(
                 mode = LibraryViewMode.Cloud,
                 selectedSurface = LiquidGlassSurface.LIBRARY_CLOUD_CARDS,
@@ -163,7 +181,7 @@ class LiquidGlassPreviewSizingTest {
             ),
         )
         assertEquals(
-            LiquidGlassSurface.LIBRARY_CLOUD_FILTERS,
+            LiquidGlassSurface.LIBRARY,
             libraryStudioResolvedPreviewSurface(
                 mode = LibraryViewMode.Cloud,
                 selectedSurface = LiquidGlassSurface.LIBRARY_CLOUD_SEARCH,
@@ -226,29 +244,23 @@ class LiquidGlassPreviewSizingTest {
     }
 
     @Test
-    fun cloudCardSurfaceIsSelectableOnlyWhenCloudResultsAreVisible() {
-        val withCards = libraryStudioSelectableSurfaces(LibraryViewMode.Cloud, calendarVisible = false, cloudCardsVisible = true)
-        val withoutCards = libraryStudioSelectableSurfaces(LibraryViewMode.Cloud, calendarVisible = false, cloudCardsVisible = false)
-        assertTrue(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS in withCards)
-        assertTrue(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH in withCards)
-        assertTrue(LiquidGlassSurface.LIBRARY_CLOUD_CARDS in withCards)
-        assertEquals(withCards - LiquidGlassSurface.LIBRARY_CLOUD_CARDS, withoutCards)
-    }
-
-    @Test
-    fun cloudFileSelectionHidesToolbarTargetsButKeepsItsFilePickerGlassTarget() {
-        val fileSelection = libraryStudioSelectableSurfaces(
-            mode = LibraryViewMode.Cloud,
+    fun cloudContentCardsNeverBecomeGlassPreviewTargets() {
+        val resultsVisible = libraryStudioSelectableSurfaces(
+            LibraryViewMode.Cloud,
+            calendarVisible = false,
+            cloudToolbarVisible = true,
+        )
+        val filePickerVisible = libraryStudioSelectableSurfaces(
+            LibraryViewMode.Cloud,
             calendarVisible = false,
             cloudToolbarVisible = false,
-            cloudCardsVisible = true,
         )
-
-        assertEquals(
-            setOf(LiquidGlassSurface.LIBRARY, LiquidGlassSurface.LIBRARY_CLOUD_CARDS),
-            fileSelection,
-        )
+        assertTrue(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS in resultsVisible)
+        assertTrue(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH in resultsVisible)
+        assertFalse(LiquidGlassSurface.LIBRARY_CLOUD_CARDS in resultsVisible)
+        assertFalse(LiquidGlassSurface.LIBRARY_CLOUD_CARDS in filePickerVisible)
     }
+
 
     @Test
     fun cloudNoResultsHidesBothToolbarAndCardGlassTargets() {
@@ -256,7 +268,6 @@ class LiquidGlassPreviewSizingTest {
             mode = LibraryViewMode.Cloud,
             calendarVisible = false,
             cloudToolbarVisible = true,
-            cloudCardsVisible = false,
         )
 
         assertEquals(

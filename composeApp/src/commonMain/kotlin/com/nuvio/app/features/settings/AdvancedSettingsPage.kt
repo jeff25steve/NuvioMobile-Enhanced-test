@@ -26,6 +26,7 @@ import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.details.MetaDetailsRepository
 import com.nuvio.app.features.library.clearLibraryReleaseScheduleCache
+import com.nuvio.app.features.library.expireLibraryReleaseSchedule
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.watched.WatchedClock
 import com.nuvio.app.features.watchprogress.ContinueWatchingEnrichmentCache
@@ -194,6 +195,7 @@ internal fun LazyListScope.advancedSettingsContent(
                         if (!cleared) {
                             ContinueWatchingEnrichmentCache.clearAll(ProfileRepository.activeProfileId)
                             cleared = true
+                            scope.launch { expireLibraryReleaseSchedule() }
                             scope.launch {
                                 WatchProgressRepository.clearLocalAndForceSnapshotRefreshFromServer(
                                     ProfileRepository.activeProfileId,

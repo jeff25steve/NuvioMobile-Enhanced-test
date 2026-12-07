@@ -47,6 +47,8 @@ import nuvio.composeapp.generated.resources.settings_continue_watching_click_act
 import nuvio.composeapp.generated.resources.settings_continue_watching_click_action_title
 import nuvio.composeapp.generated.resources.settings_continue_watching_resume_prompt_description
 import nuvio.composeapp.generated.resources.settings_continue_watching_resume_prompt_title
+import nuvio.composeapp.generated.resources.settings_continue_watching_blur_calendar_title
+import nuvio.composeapp.generated.resources.settings_continue_watching_calendar_only_description
 import nuvio.composeapp.generated.resources.settings_continue_watching_blur_next_up_description
 import nuvio.composeapp.generated.resources.settings_continue_watching_blur_next_up_title
 import nuvio.composeapp.generated.resources.settings_continue_watching_show_unaired_next_up_description
@@ -73,6 +75,7 @@ import nuvio.composeapp.generated.resources.settings_continue_watching_style_wid
 import nuvio.composeapp.generated.resources.settings_continue_watching_style_wide_description
 import nuvio.composeapp.generated.resources.settings_continue_watching_up_next_description
 import nuvio.composeapp.generated.resources.settings_continue_watching_up_next_title
+import nuvio.composeapp.generated.resources.settings_continue_watching_use_episode_thumbnails_calendar_title
 import nuvio.composeapp.generated.resources.settings_continue_watching_use_episode_thumbnails_description
 import nuvio.composeapp.generated.resources.settings_continue_watching_use_episode_thumbnails_title
 import org.jetbrains.compose.resources.StringResource
@@ -140,23 +143,34 @@ internal fun LazyListScope.continueWatchingSettingsContent(
             isTablet = isTablet,
         ) {
             SettingsGroup(isTablet = isTablet) {
-                if (style != ContinueWatchingSectionStyle.Poster) {
-                    SettingsSearchAnchorContainer(
-                        searchAnchorKey = "continue-watching-episode-thumbnails",
-                        highlightedSearchAnchorKey = highlightedSearchAnchorKey,
-                    ) { anchorModifier ->
-                        Box(modifier = anchorModifier.fillMaxWidth()) {
-                            SettingsSwitchRow(
-                                title = stringResource(Res.string.settings_continue_watching_use_episode_thumbnails_title),
-                                description = stringResource(Res.string.settings_continue_watching_use_episode_thumbnails_description),
-                                checked = useEpisodeThumbnails,
-                                isTablet = isTablet,
-                                onCheckedChange = ContinueWatchingPreferencesRepository::setUseEpisodeThumbnails,
-                            )
-                        }
+                val episodeThumbnailsApply = style != ContinueWatchingSectionStyle.Poster
+                SettingsSearchAnchorContainer(
+                    searchAnchorKey = "continue-watching-episode-thumbnails",
+                    highlightedSearchAnchorKey = highlightedSearchAnchorKey,
+                ) { anchorModifier ->
+                    Box(modifier = anchorModifier.fillMaxWidth()) {
+                        SettingsSwitchRow(
+                            title = stringResource(
+                                if (episodeThumbnailsApply) {
+                                    Res.string.settings_continue_watching_use_episode_thumbnails_title
+                                } else {
+                                    Res.string.settings_continue_watching_use_episode_thumbnails_calendar_title
+                                },
+                            ),
+                            description = stringResource(
+                                if (episodeThumbnailsApply) {
+                                    Res.string.settings_continue_watching_use_episode_thumbnails_description
+                                } else {
+                                    Res.string.settings_continue_watching_calendar_only_description
+                                },
+                            ),
+                            checked = useEpisodeThumbnails,
+                            isTablet = isTablet,
+                            onCheckedChange = ContinueWatchingPreferencesRepository::setUseEpisodeThumbnails,
+                        )
                     }
-                    SettingsGroupDivider(isTablet = isTablet)
                 }
+                SettingsGroupDivider(isTablet = isTablet)
                 SettingsSearchAnchorContainer(
                     searchAnchorKey = "continue-watching-up-next",
                     highlightedSearchAnchorKey = highlightedSearchAnchorKey,
@@ -186,7 +200,7 @@ internal fun LazyListScope.continueWatchingSettingsContent(
                         )
                     }
                 }
-                if (style != ContinueWatchingSectionStyle.Poster && useEpisodeThumbnails) {
+                if (useEpisodeThumbnails) {
                     SettingsGroupDivider(isTablet = isTablet)
                     SettingsSearchAnchorContainer(
                         searchAnchorKey = "continue-watching-blur-next-up",
@@ -194,8 +208,20 @@ internal fun LazyListScope.continueWatchingSettingsContent(
                     ) { anchorModifier ->
                         Box(modifier = anchorModifier.fillMaxWidth()) {
                             SettingsSwitchRow(
-                                title = stringResource(Res.string.settings_continue_watching_blur_next_up_title),
-                                description = stringResource(Res.string.settings_continue_watching_blur_next_up_description),
+                                title = stringResource(
+                                    if (episodeThumbnailsApply) {
+                                        Res.string.settings_continue_watching_blur_next_up_title
+                                    } else {
+                                        Res.string.settings_continue_watching_blur_calendar_title
+                                    },
+                                ),
+                                description = stringResource(
+                                    if (episodeThumbnailsApply) {
+                                        Res.string.settings_continue_watching_blur_next_up_description
+                                    } else {
+                                        Res.string.settings_continue_watching_calendar_only_description
+                                    },
+                                ),
                                 checked = blurNextUp,
                                 isTablet = isTablet,
                                 onCheckedChange = ContinueWatchingPreferencesRepository::setBlurNextUp,
