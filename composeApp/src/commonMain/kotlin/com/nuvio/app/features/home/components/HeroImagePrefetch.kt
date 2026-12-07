@@ -101,3 +101,29 @@ internal fun homeHeroPrefetchTargets(
         )
     }
 }
+
+/**
+ * Return unique artwork requests for the pages immediately before and after the settled page.
+ * Hero paging is effectively unbounded, so map page indexes back onto the item list.
+ */
+internal fun heroNeighbourPrefetchTargets(
+    settledPage: Int,
+    targetsByItem: List<List<HeroPrefetchTarget>>,
+): Set<HeroPrefetchTarget> {
+    if (targetsByItem.size <= 1) return emptySet()
+
+    return listOf(settledPage + 1, settledPage - 1)
+        .filter { page -> page >= 0 }
+        .flatMapTo(linkedSetOf()) { page -> targetsByItem[page % targetsByItem.size] }
+}
+
+/** Cancel requests that no longer belong to the hero's adjacent-page lookahead window. */
+internal fun <T> disposeHeroPrefetchRequestsOutsideWindow(
+    activeRequests: MutableMap<HeroPrefetchTarget, T>,
+    requiredTargets: Set<HeroPrefetchTarget>,
+    dispose: (T) -> Unit,
+) {
+    activeRequests.keys
+        .filterNot { target -> target in requiredTargets }
+        .forEach { target -> activeRequests.remove(target)?.let(dispose) }
+}

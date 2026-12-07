@@ -1,0 +1,45 @@
+# Home hero adjacent-image prefetch lifecycle
+
+**Date:** 7 December 2026  
+**Target branch:** `main-build-testing`  
+**Implementation branch:** `perf/home-hero-metadata-dedup`
+
+## Intent
+
+Prevent Home hero neighbour-image prefetch requests from continuing to consume network, decode and memory resources after their pages leave the small adjacent-page lookahead window. Preserve the existing one-page-before / one-page-after behaviour and visible image rendering.
+
+## Source-verified problem
+
+- `HomeHeroSection` used `LaunchedEffect(pagerState.settledPage, ...)`, so each settled-page change restarted the effect.
+- That effect called Coil 3.6.3 `ImageLoader.enqueue(request)` and ignored the returned `Disposable`.
+- Coil 3.6.3 documents that `enqueue` returns a `Disposable` that can cancel the request; `Disposable.dispose()` cancels work and releases held resources.
+- The poster-row prefetcher already maintains a target window, disposes requests outside it, and disposes all remaining requests when its effect ends. The hero path did not have equivalent request ownership.
+- The hero target list is derived from artwork URL, logo URL, viewport dimensions, logo dimensions, style and scale. Title, rating and synopsis updates do not inherently change those image requests, but the prior broad `items` effect key could restart work for such updates.
+
+## Selected design
+
+1. Precompute each hero item's bounded artwork/logo request list using the existing helper and image geometry. Keep equality based on the actual `HeroPrefetchTarget` values so metadata-only changes do not restart useful requests when image inputs are unchanged.
+2. Keep one `LaunchedEffect` for the pager and request-list identity. Observe `pagerState.settledPage` with `snapshotFlow` inside that effect instead of restarting it for every settled page.
+3. For each settled page, derive the exact adjacent request set (previous and next page, mapped over the existing effectively-unbounded pager index). Preserve a request if its exact URL/size/scale target is still required; dispose requests outside the new set; enqueue only missing targets.
+4. Dispose every remaining Coil request when the effect is cancelled, the request inputs change, or the hero leaves composition.
+
+## Preserved behavior
+
+- Keep the existing previous/next neighbour policy, wrapping/index mapping, artwork URL selection, logo eligibility, target pixel dimensions and crop/fit scale.
+- Keep visible `AsyncImage` requests, pager animation, layout, hero trailer resolution, metadata loading, catalogue prefetch and Continue Watching prefetch unchanged.
+- Identical artwork requests shared by adjacent items are represented once in the active set.
+- No dependency or image-loader configuration change.
+
+## Validation
+
+- Common tests cover page-window mapping, single-item behavior, duplicate artwork, retaining in-window requests, disposing out-of-window requests, and clearing all requests when the window empties.
+- A source-contract guard is wired into the existing Android startup-readiness regression aggregator.
+- Static review checks that Coil handles are stored and disposed and that settled-page changes no longer restart the whole effect.
+- No Gradle test, compile, build, CI, device run, image-cache trace or performance benchmark is authorized in this task. This change is expected to reduce unnecessary queued/fetch/decode work during rapid paging, but no measured latency, memory or frame-time improvement is claimed.
+
+## References
+
+- Coil 3.6.3 `ImageLoader.enqueue`: https://github.com/coil-kt/coil/blob/3.6.3/coil-core/src/commonMain/kotlin/coil3/ImageLoader.kt
+- Coil 3.6.3 `Disposable`: https://github.com/coil-kt/coil/blob/3.6.3/coil-core/src/commonMain/kotlin/coil3/request/Disposable.kt
+- Compose `snapshotFlow`: https://developer.android.com/develop/ui/compose/side-effects#snapshotFlow
+- Existing Nuvio implementation: `PosterImagePrefetch.kt` request-window lifecycle.

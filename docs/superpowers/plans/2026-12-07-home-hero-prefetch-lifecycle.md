@@ -1,0 +1,30 @@
+# Home hero adjacent-image prefetch lifecycle — implementation plan
+
+**Goal:** Keep only useful previous/next hero artwork prefetch requests active, preserve work that remains adjacent after a swipe, and cancel stale requests.
+
+**Implementation:** Use Coil 3.6.3 `Disposable` handles, a settled-page `snapshotFlow`, a set keyed by exact request URL/size/scale, and structured effect cleanup. No dependencies or visible UI changes.
+
+**Spec:** `docs/superpowers/specs/2026-12-07-home-hero-prefetch-lifecycle-design.md`
+
+## Steps
+
+1. Add pure common tests for adjacent page mapping, modulo wrapping, duplicate request de-duplication, stale request disposal, and empty-window cleanup.
+2. Add pure helpers in `HeroImagePrefetch.kt` for deriving the active target set and disposing requests outside it.
+3. Precompute the per-item target list using existing artwork-selection and sizing helpers. Key the effect by the target list rather than the whole metadata-rich hero list.
+4. Convert the effect to a single settled-page `snapshotFlow`. Retain unchanged adjacent requests, dispose only obsolete ones, enqueue only missing targets, and clean up all remaining disposables in `finally`.
+5. Add a shell source-contract test and wire it into `test-android-startup-readiness.sh`, which is already reached by the existing phone-benchmark test aggregator.
+6. Update the active engineering notes and older poster-prefetch review with the exact source finding, bounded change, Coil 3.6.3 references and verification limits.
+
+## Review focus
+
+- A page change must not restart the entire effect.
+- Requests shared by previous and next pages must not be queued twice.
+- Requests still in the new adjacent window must remain active.
+- Requests that leave the window must be disposed once and removed from the map.
+- All outstanding requests must be disposed when the effect ends.
+- Existing image sizes/scales, artwork precedence, card/full-bleed differences, trailer behavior and visible image requests must remain unchanged.
+- Do not claim a speedup without same-device instrumentation.
+
+## Verification boundary
+
+Tests and shell guards are added but are not executed in this session. No Gradle task, compilation, build, CI, APK, device benchmark or Perfetto trace is started.

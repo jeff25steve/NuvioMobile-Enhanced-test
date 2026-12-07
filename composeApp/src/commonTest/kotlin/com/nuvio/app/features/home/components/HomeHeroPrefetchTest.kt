@@ -128,6 +128,115 @@ class HomeHeroPrefetchTest {
     }
 
     @Test
+    fun heroNeighbourPrefetchTargetsWrapAndDeduplicateArtwork() {
+        val shared = HeroPrefetchTarget(
+            url = "https://example.test/shared.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val previous = HeroPrefetchTarget(
+            url = "https://example.test/previous.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val next = HeroPrefetchTarget(
+            url = "https://example.test/next.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+
+        val targets = heroNeighbourPrefetchTargets(
+            settledPage = 2,
+            targetsByItem = listOf(listOf(shared), listOf(previous), listOf(shared), listOf(next)),
+        )
+
+        // Page 2's neighbours are page 3 (index 3) and page 1 (index 1).
+        assertEquals(setOf(previous, next), targets)
+    }
+
+    @Test
+    fun heroNeighbourPrefetchTargetsAreEmptyWhenThereIsOnlyOneItem() {
+        val onlyTarget = HeroPrefetchTarget(
+            url = "https://example.test/only.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+
+        assertEquals(
+            emptySet(),
+            heroNeighbourPrefetchTargets(
+                settledPage = 100,
+                targetsByItem = listOf(listOf(onlyTarget)),
+            ),
+        )
+    }
+
+    @Test
+    fun heroNeighbourPrefetchTargetsDeduplicateSharedArtwork() {
+        val shared = HeroPrefetchTarget(
+            url = "https://example.test/shared.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+
+        assertEquals(
+            setOf(shared),
+            heroNeighbourPrefetchTargets(
+                settledPage = 5,
+                targetsByItem = listOf(listOf(shared), listOf(shared)),
+            ),
+        )
+    }
+
+    @Test
+    fun staleHeroPrefetchRequestsAreDisposedButStillAdjacentRequestsAreKept() {
+        val retained = HeroPrefetchTarget(
+            url = "https://example.test/retained.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val stale = HeroPrefetchTarget(
+            url = "https://example.test/stale.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val activeRequests = mutableMapOf(
+            retained to "retained-request",
+            stale to "stale-request",
+        )
+        val disposed = mutableListOf<String>()
+
+        disposeHeroPrefetchRequestsOutsideWindow(
+            activeRequests = activeRequests,
+            requiredTargets = setOf(retained),
+            dispose = disposed::add,
+        )
+
+        assertEquals(mapOf(retained to "retained-request"), activeRequests)
+        assertEquals(listOf("stale-request"), disposed)
+    }
+
+    @Test
+    fun allHeroPrefetchRequestsAreDisposedWhenTheWindowBecomesEmpty() {
+        val target = HeroPrefetchTarget(
+            url = "https://example.test/stale.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val activeRequests = mutableMapOf(target to "stale-request")
+        val disposed = mutableListOf<String>()
+
+        disposeHeroPrefetchRequestsOutsideWindow(
+            activeRequests = activeRequests,
+            requiredTargets = emptySet(),
+            dispose = disposed::add,
+        )
+
+        assertEquals(emptyMap(), activeRequests)
+        assertEquals(listOf("stale-request"), disposed)
+    }
+
+    @Test
     fun blankUrlsAndInvalidSizesDoNotCreateOriginalSizeFallbacks() {
         val targets = homeHeroPrefetchTargets(
             artworkUrl = " ",

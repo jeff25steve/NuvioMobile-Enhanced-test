@@ -3199,3 +3199,20 @@ Documentation-only decision. No Kotlin, settings, dependencies, tests, builds, C
 - Regression sources added for default-off policy, user/system skip, gate release, settings search anchoring and unknown-key fallback. Not executed. No Gradle compile/test/build/CI/device run was started.
 
 Sources: Apple HIG Motion https://developer.apple.com/design/human-interface-guidelines/motion ; Apple Accessibility https://developer.apple.com/design/human-interface-guidelines/accessibility ; Android SplashScreen https://developer.android.com/develop/ui/views/launch/splash-screen ; Android ValueAnimator https://developer.android.com/reference/android/animation/ValueAnimator ; Apple UIAccessibility Reduce Motion https://developer.apple.com/documentation/uikit/uiaccessibility/isreducemotionenabled ; Jellyfin Android https://github.com/jellyfin/jellyfin-android .
+
+
+## Home hero neighbour artwork prefetch — bounded request lifetime (7 December 2026)
+
+The Home hero's previous/next artwork prefetch used bounded pixel sizes but did not own the Coil requests it enqueued. The effect was keyed by `pagerState.settledPage`; every settled-page change restarted the effect, while each `ImageLoader.enqueue` return value was ignored. The resulting requests could continue after their pages left the adjacent-page lookahead window.
+
+Changed:
+- Build the per-item hero request targets with the existing URL selection, measured size and crop/fit rules. Use the resulting target-list equality as the effect key, so changes to ratings/title/synopsis do not restart unchanged artwork prefetch.
+- Collect settled-page changes in one `snapshotFlow` effect.
+- Track Coil 3.6.3 `Disposable` handles by exact target identity (URL, pixel dimensions and scale).
+- Retain requests that remain adjacent, cancel requests that leave the two-page window, de-duplicate shared artwork, and dispose remaining work when the effect leaves composition.
+
+Preserved previous/next page selection, pager wrapping, artwork and logo precedence, full-bleed/card behaviour, actual visible `AsyncImage` loading, trailer resolution, shared Home metadata ownership, catalogue poster prefetch and Continue Watching prefetch.
+
+Evidence: Coil 3.6.3 `ImageLoader.enqueue` returns `Disposable`; its `dispose()` cancels request work and releases resources. The existing poster-row prefetcher already uses the same bounded-window lifecycle pattern. References: https://github.com/coil-kt/coil/blob/3.6.3/coil-core/src/commonMain/kotlin/coil3/ImageLoader.kt ; https://github.com/coil-kt/coil/blob/3.6.3/coil-core/src/commonMain/kotlin/coil3/request/Disposable.kt ; https://developer.android.com/develop/ui/compose/side-effects#snapshotFlow .
+
+Added common regression cases for page mapping, wrapping, shared-target de-duplication, retained requests and stale-request cancellation, plus a shell source guard wired to the existing startup-readiness aggregate. No test, compile, build, CI, APK, device trace or benchmark was run; no numerical performance gain is claimed.

@@ -1119,3 +1119,30 @@ The change removes competing requests for the same visible hero entries and avoi
 No numerical startup, network, CPU, frame-time or memory improvement is claimed yet. Validate with the same physical-device benchmark bundle and account/content state, inspect request counts for repeated `type:id` lookups, and compare TTID/TTFD plus a deterministic Home browse FrameTiming run. No Gradle test, build, CI, APK generation or device benchmark was started for this change.
 
 References: [Android Macrobenchmark](https://developer.android.com/topic/performance/benchmarking/macrobenchmark-overview), [Compose performance best practices](https://developer.android.com/develop/ui/compose/performance/bestpractices), [Compose performance problem solving](https://developer.android.com/develop/ui/compose/performance).
+
+
+## 7 December 2026 — bound Home hero neighbour artwork prefetch lifetime
+
+### Finding
+
+The Home hero prefetch effect was keyed by `pagerState.settledPage`, and its Coil 3.6.3 `ImageLoader.enqueue` return values were discarded. Every settled-page change therefore created another effect execution, but the previous enqueued requests were not owned by that Compose effect and were not cancelled when their targets were no longer adjacent. This could leave outdated artwork fetch/decode work competing with current-page rendering and other Home activity during fast carousel movement.
+
+The existing poster-row image prefetcher already keeps a bounded ahead-window map of Coil `Disposable` requests and disposes targets outside the window. The hero path had measured-size requests, but lacked equivalent request-lifetime management.
+
+### Change
+
+- Precompute the existing sized artwork/logo targets for each hero item, and use the exact target list as the effect key. Metadata-only changes no longer restart the image work when URL, size and scale are unchanged.
+- Keep one effect alive and collect settled-page updates with `snapshotFlow`.
+- Maintain one active request per target identity (URL, pixel dimensions and scale). Preserve requests still needed by the previous/next page; cancel requests that fall outside that active window.
+- Dispose all remaining Coil requests when the effect is cancelled or the hero is removed.
+- Keep the previous/next lookahead, measured image sizes, crop/fit scale, card/full-bleed artwork rules, visible image rendering, trailer flow and Home metadata ownership unchanged.
+
+### Regression coverage
+
+Added pure tests for adjacent-page wrapping, one-item behavior, duplicate artwork identities, retained requests, stale request disposal and empty-window cleanup. Added a source-contract guard and wired it into the existing Android startup-readiness regression script, which the phone-benchmark test aggregator already invokes.
+
+### Expected impact and validation boundary
+
+The change bounds outstanding hero prefetch work to the image targets used by the adjacent pages and prevents metadata-only hero updates from cancelling and re-enqueueing unchanged requests. This is a resource/contention improvement hypothesis; it is not evidence of faster page transitions or lower memory on a device.
+
+No Gradle test, compile, build, CI, APK generation, physical-device trace or benchmark was run. Acceptance still requires the authorized Home browse frame-timing / Perfetto run on the same device, comparing fast carousel paging with request counts and frame-time distributions.

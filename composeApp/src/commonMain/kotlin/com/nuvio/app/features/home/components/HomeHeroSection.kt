@@ -54,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -78,6 +79,7 @@ import coil3.SingletonImageLoader
 import coil3.compose.AsyncImage
 import coil3.compose.LocalPlatformContext
 import coil3.request.ImageRequest
+import coil3.request.Disposable
 import coil3.size.Scale
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.build.TrailerPlaybackMode
@@ -112,6 +114,7 @@ import com.nuvio.app.navigation.LocalUseNativeNavigation
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -385,9 +388,9 @@ internal fun HomeHeroSection(
                 PrefetchArtworkDominantColors(heroArtworkUrls)
             }
 
-            val platformContext = LocalPlatformContext.current
-            LaunchedEffect(
-                pagerState.settledPage,
+            // Key the running prefetcher by the actual image requests, not the whole
+            // MetaPreview list. Rating/title/synopsis updates must not cancel useful artwork work.
+            val heroPrefetchTargetsByItem = remember(
                 items,
                 effectiveArtworkSource,
                 heroWidthPx,
@@ -395,37 +398,53 @@ internal fun HomeHeroSection(
                 heroLogoSize,
                 isCardStyle,
             ) {
-                val settled = pagerState.settledPage
-                val neighbours = listOf(settled + 1, settled - 1)
-                    .filter { page -> page >= 0 && items.size > 1 }
-                    .map { page -> items[page % items.size] }
-                    .distinct()
-                val imageLoader = SingletonImageLoader.get(platformContext)
                 val artworkSize = heroPrefetchSize(heroWidthPx, heroHeightPx)
-                neighbours.forEach { item ->
-                    val targets = homeHeroPrefetchTargets(
+                items.map { item ->
+                    homeHeroPrefetchTargets(
                         artworkUrl = heroArtworkUrl(item, effectiveArtworkSource),
                         logoUrl = item.logo,
                         isCardStyle = isCardStyle,
                         artworkSize = artworkSize,
                         logoSize = heroLogoSize,
                     )
-                    targets.forEach { target ->
-                        val scale = when (target.scale) {
-                            HeroPrefetchScale.CROP -> Scale.FILL
-                            HeroPrefetchScale.FIT -> Scale.FIT
-                        }
-                        imageLoader.enqueue(
-                            ImageRequest.Builder(platformContext)
+                }
+            }
+            val platformContext = LocalPlatformContext.current
+            LaunchedEffect(pagerState, heroPrefetchTargetsByItem, platformContext) {
+                val imageLoader = SingletonImageLoader.get(platformContext)
+                val activeRequests = mutableMapOf<HeroPrefetchTarget, Disposable>()
+                try {
+                    // snapshotFlow emits the initial settled page and subsequent changes.
+                    // Keep work for pages that remain adjacent; cancel requests outside the
+                    // two-page lookahead window instead of letting stale decodes compete.
+                    snapshotFlow { pagerState.settledPage }.collect { settled ->
+                        val requiredTargets = heroNeighbourPrefetchTargets(
+                            settledPage = settled,
+                            targetsByItem = heroPrefetchTargetsByItem,
+                        )
+                        disposeHeroPrefetchRequestsOutsideWindow(
+                            activeRequests = activeRequests,
+                            requiredTargets = requiredTargets,
+                            dispose = { request -> request.dispose() },
+                        )
+                        requiredTargets.forEach { target ->
+                            if (activeRequests.containsKey(target)) return@forEach
+                            val scale = when (target.scale) {
+                                HeroPrefetchScale.CROP -> Scale.FILL
+                                HeroPrefetchScale.FIT -> Scale.FIT
+                            }
+                            val request = ImageRequest.Builder(platformContext)
                                 .data(target.url)
                                 .size(target.size.widthPx, target.size.heightPx)
                                 .scale(scale)
-                                .build(),
-                        )
+                                .build()
+                            activeRequests[target] = imageLoader.enqueue(request)
+                        }
                     }
+                } finally {
+                    activeRequests.values.forEach { request -> request.dispose() }
+                    activeRequests.clear()
                 }
-                // HomeHeroMetaRepository owns detail/ratings loading for every hero item.
-                // Avoid issuing a second network request for the adjacent carousel pages here.
             }
 
             val heroTrailerItemKey = "${currentItem.type}:${currentItem.id}"
