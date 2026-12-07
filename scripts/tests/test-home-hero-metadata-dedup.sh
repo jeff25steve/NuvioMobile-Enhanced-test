@@ -100,7 +100,7 @@ for expected in \
     fail "Home hero metadata regression tests are missing '$expected'."
 done
 
-grep -Fq '## 7 December 2026 — consolidate Home hero metadata loading' "$PERFORMANCE_REVIEW" ||
-  fail "The performance review must record the reason, scope and validation boundary."
+grep -Fq '## 7 December 2026 — consolidate and bound Home hero metadata loading' "$PERFORMANCE_REVIEW" ||
+  fail "The performance review must record the visible-window metadata scope and validation boundary."
 
 printf 'PASS: Home hero metadata has one shared loader, preserves display fallbacks, and does not reload for title-language changes.\n'
