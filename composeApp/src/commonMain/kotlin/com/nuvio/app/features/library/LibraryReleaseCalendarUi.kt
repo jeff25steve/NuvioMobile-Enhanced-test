@@ -1198,67 +1198,67 @@ private fun LibraryCalendarCard(
                 modifier = Modifier.padding(horizontal = horizontalGridInset, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-            LibraryCalendarGlassSurface(
-                modifier = Modifier.fillMaxWidth(),
-                previewGlass = previewGlass,
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 2.dp, vertical = 2.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                LibraryCalendarGlassSurface(
+                    modifier = Modifier.fillMaxWidth(),
+                    previewGlass = previewGlass,
                 ) {
-                    IconButton(
-                        onClick = onPrevious,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                            contentDescription = stringResource(Res.string.library_calendar_previous_month),
-                            modifier = Modifier.size(22.dp),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
-                    }
-                    Column(
+                    Row(
                         modifier = Modifier
-                            .weight(1f)
-                            .padding(horizontal = 6.dp),
+                            .fillMaxWidth()
+                            .padding(horizontal = 2.dp, vertical = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
                     ) {
-                        Text(
-                            text = month.displayTitle,
-                            style = MaterialTheme.typography.titleLarge,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = libraryCalendarReleaseCountText(monthEventCount),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    LibraryCalendarTodayButton(onClick = onToday)
-                    IconButton(
-                        onClick = onNext,
-                        modifier = Modifier.size(48.dp),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                            contentDescription = stringResource(Res.string.library_calendar_next_month),
-                            modifier = Modifier.size(22.dp),
-                            tint = MaterialTheme.colorScheme.onSurface,
-                        )
+                        IconButton(
+                            onClick = onPrevious,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                                contentDescription = stringResource(Res.string.library_calendar_previous_month),
+                                modifier = Modifier.size(22.dp),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(horizontal = 6.dp),
+                        ) {
+                            Text(
+                                text = month.displayTitle,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = libraryCalendarReleaseCountText(monthEventCount),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        LibraryCalendarTodayButton(onClick = onToday)
+                        IconButton(
+                            onClick = onNext,
+                            modifier = Modifier.size(48.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                contentDescription = stringResource(Res.string.library_calendar_next_month),
+                                modifier = Modifier.size(22.dp),
+                                tint = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
                     }
                 }
-            }
-            LibraryCalendarWeekdayHeader()
-            LibraryCalendarMonthGrid(
-                month = month,
-                eventsByDate = eventsByDate,
-                selectedDateIso = selectedDateIso,
-                todayIso = todayIso,
-                onDateSelected = onDateSelected,
-            )
+                LibraryCalendarWeekdayHeader()
+                LibraryCalendarMonthGrid(
+                    month = month,
+                    eventsByDate = eventsByDate,
+                    selectedDateIso = selectedDateIso,
+                    todayIso = todayIso,
+                    onDateSelected = onDateSelected,
+                )
             }
         }
     }
