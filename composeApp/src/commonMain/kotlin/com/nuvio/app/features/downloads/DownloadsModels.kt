@@ -58,7 +58,6 @@ enum class DownloadConcurrencyLimit(
     }
 }
 
-@Serializable
 data class SmartDownloadsSettings(
     val enabled: Boolean = false,
     val autoDeleteWatched: Boolean = false,
@@ -107,7 +106,6 @@ data class DownloadItem(
     val streamSubtitle: String? = null,
     val providerName: String,
     val providerAddonId: String? = null,
-    val bingeGroup: String? = null,
     val sourceUrl: String,
     val sourceHeaders: Map<String, String> = emptyMap(),
     val sourceResponseHeaders: Map<String, String> = emptyMap(),
@@ -121,6 +119,7 @@ data class DownloadItem(
     val errorMessage: String? = null,
     val createdAtEpochMs: Long,
     val updatedAtEpochMs: Long,
+    val bingeGroup: String? = null,
 ) {
     val contentId: String
         get() = parentMetaId.trim().ifBlank { id }

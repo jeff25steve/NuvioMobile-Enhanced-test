@@ -206,6 +206,10 @@ class SmartDownloadsTest {
 
         tracker.finish(key, SmartNextAttemptOutcome.TRANSIENT_FAILURE, nowMs = 5_000L)
         assertFalse(tracker.isInFlight(key))
+        assertFalse(tracker.isQueued(key))
+        assertFalse(tracker.tryStart(key, nowMs = 64_999L))
+        assertTrue(tracker.tryStart(key, nowMs = 65_000L))
+        tracker.finish(key, SmartNextAttemptOutcome.NO_NEXT_EPISODE, nowMs = 66_000L)
         assertTrue(tracker.isQueued(key))
         assertFalse(tracker.tryStart(key, nowMs = 200_000L, bypassCooldown = true))
 

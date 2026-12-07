@@ -68,12 +68,11 @@ internal class SmartNextAttemptTracker(
         bypassCooldown: Boolean = false,
     ): Boolean {
         if (triggerKey in terminalKeys || triggerKey in inFlightKeys) return false
-        if (!bypassCooldown) {
-            val lastFailed = lastFailedAtMs[triggerKey]
-            if (lastFailed != null && (nowMs - lastFailed) in 0L until retryCooldownMs) {
-                return false
-            }
+        val lastFailed = lastFailedAtMs[triggerKey]
+        if (!bypassCooldown && lastFailed != null && nowMs - lastFailed < retryCooldownMs) {
+            return false
         }
+        lastFailedAtMs.remove(triggerKey)
         inFlightKeys.add(triggerKey)
         return true
     }
@@ -88,10 +87,12 @@ internal class SmartNextAttemptTracker(
             SmartNextAttemptOutcome.QUEUED,
             SmartNextAttemptOutcome.ALREADY_DOWNLOADED,
             SmartNextAttemptOutcome.NO_NEXT_EPISODE,
-            SmartNextAttemptOutcome.TRANSIENT_FAILURE,
             -> {
                 terminalKeys.add(triggerKey)
                 lastFailedAtMs.remove(triggerKey)
+            }
+            SmartNextAttemptOutcome.TRANSIENT_FAILURE -> {
+                lastFailedAtMs[triggerKey] = nowMs
             }
             SmartNextAttemptOutcome.DEFERRED_OFFLINE -> {
                 lastFailedAtMs.remove(triggerKey)
@@ -227,6 +228,10 @@ object SmartDownloadsManager {
         episode: Int?,
         videoId: String,
     ) {
+        val currentSettings = settings.value
+        if (currentSettings.isEnabled && !DownloadsRepository.uiState.value.isLoaded) {
+            DownloadsRepository.ensureLoaded()
+        }
         val enteringDownloadId = if (season != null && episode != null) {
             findCompletedDownloadInMemory(
                 items = DownloadsRepository.uiState.value.items,
@@ -239,7 +244,7 @@ object SmartDownloadsManager {
         } else {
             null
         }
-        val autoDeleteEnabled = DownloadsSettingsRepository.smartDownloads.value.autoDeleteWatched
+        val autoDeleteEnabled = currentSettings.autoDeleteWatched
         val idsToDelete = synchronized(lock) {
             scheduledExitFlushJob?.cancel()
             scheduledExitFlushJob = null
@@ -333,6 +338,7 @@ object SmartDownloadsManager {
     ) {
         val currentSettings = settings.value
         if (!currentSettings.isEnabled) return
+        if (!DownloadsRepository.uiState.value.isLoaded) DownloadsRepository.ensureLoaded()
         if (season == null || episode == null) return
 
         val completedDownload = if (isLocalDownloadSourceUrl(sourceUrl)) {
