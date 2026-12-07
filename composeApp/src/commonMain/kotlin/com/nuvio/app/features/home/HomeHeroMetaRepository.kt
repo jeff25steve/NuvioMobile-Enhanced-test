@@ -40,6 +40,9 @@ internal data class HomeHeroMeta(
     val ratings: List<MetaExternalRating> = emptyList(),
 )
 
+internal fun needsHomeHeroDetailsFetch(cachedMeta: HomeHeroMeta?): Boolean =
+    cachedMeta?.details == null
+
 internal object HomeHeroMetaRepository {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val _metas = MutableStateFlow<Map<String, HomeHeroMeta>>(emptyMap())
@@ -62,8 +65,15 @@ internal object HomeHeroMetaRepository {
         permits: Semaphore,
     ) {
         val key = item.stableKey()
+        val cachedMeta = _metas.value[key]
         coroutineScope {
-            val details = async { permits.withPermit { fetchDetails(item) } }
+            val details = async {
+                if (needsHomeHeroDetailsFetch(cachedMeta)) {
+                    permits.withPermit { fetchDetails(item) }
+                } else {
+                    cachedMeta?.details
+                }
+            }
             launch {
                 val ratings = ratingSettings
                     ?.let { settings -> fetchRatings(item, settings) { details.await() } }
@@ -113,13 +123,15 @@ internal object HomeHeroMetaRepository {
     }
 }
 
-internal fun MetaPreview.withHeroMeta(meta: HomeHeroMeta): MetaPreview {
+internal fun MetaPreview.withHeroMeta(
+    meta: HomeHeroMeta,
+    useOriginalTitle: Boolean,
+): MetaPreview {
     val details = meta.details
-    val useOriginalTitle = TmdbSettingsRepository.snapshot().let {
-        it.enabled && it.titleLanguage == TmdbTitleLanguage.ORIGINAL
-    }
     return copy(
         name = details?.name?.takeIf { useOriginalTitle && it.isNotBlank() } ?: name,
+        description = description?.takeIf { it.isNotBlank() }
+            ?: details?.description?.takeIf { it.isNotBlank() },
         logo = details?.logo?.takeIf { it.isNotBlank() } ?: logo,
         genres = details?.genres?.takeIf { it.isNotEmpty() } ?: genres,
         imdbRating = details?.imdbRating?.takeIf { it.isNotBlank() } ?: imdbRating,
@@ -137,15 +149,11 @@ internal fun HomeHeroMetaLoadEffect(items: List<MetaPreview>) {
         MdbListSettingsRepository.ensureLoaded()
         MdbListSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
-    val tmdbSettings by remember {
-        TmdbSettingsRepository.ensureLoaded()
-        TmdbSettingsRepository.uiState
-    }.collectAsStateWithLifecycle()
-    val showMdbListRatings = mdbListSettings.isActive && mdbListSettings.showOnHero
+    val ratingSettings = mdbListSettings.takeIf { it.isActive && it.showOnHero }
 
-    LaunchedEffect(items, mdbListSettings, tmdbSettings) {
+    LaunchedEffect(items, ratingSettings) {
         delay(LOAD_DEBOUNCE_MS)
-        HomeHeroMetaRepository.load(items, mdbListSettings.takeIf { showMdbListRatings })
+        HomeHeroMetaRepository.load(items, ratingSettings)
     }
 }
 
@@ -159,11 +167,19 @@ internal fun rememberHomeHeroState(items: List<MetaPreview>): HomeHeroState {
         MetaScreenSettingsRepository.ensureLoaded()
         MetaScreenSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
+    val tmdbSettings by remember {
+        TmdbSettingsRepository.ensureLoaded()
+        TmdbSettingsRepository.uiState
+    }.collectAsStateWithLifecycle()
     val metas by HomeHeroMetaRepository.metas.collectAsStateWithLifecycle()
     val showMdbListRatings = mdbListSettings.isActive && mdbListSettings.showOnHero
+    val useOriginalTitle = tmdbSettings.enabled &&
+        tmdbSettings.titleLanguage == TmdbTitleLanguage.ORIGINAL
 
-    val heroItems = remember(items, metas) {
-        items.map { item -> metas[item.stableKey()]?.let(item::withHeroMeta) ?: item }
+    val heroItems = remember(items, metas, useOriginalTitle) {
+        items.map { item ->
+            metas[item.stableKey()]?.let { meta -> item.withHeroMeta(meta, useOriginalTitle) } ?: item
+        }
     }
     return HomeHeroState(
         items = heroItems,
