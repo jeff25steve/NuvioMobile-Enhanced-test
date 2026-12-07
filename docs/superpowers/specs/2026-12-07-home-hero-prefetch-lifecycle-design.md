@@ -26,16 +26,24 @@ Prevent Home hero neighbour-image prefetch requests from continuing to consume n
 ## Preserved behavior
 
 - Keep the existing previous/next neighbour policy, wrapping/index mapping, artwork URL selection, logo eligibility, target pixel dimensions and crop/fit scale.
-- Keep visible `AsyncImage` requests, pager animation, layout, hero trailer resolution, metadata loading, catalogue prefetch and Continue Watching prefetch unchanged.
+- Keep visible AsyncImage requests, pager animation, layout, hero trailer resolution, catalogue prefetch and Continue Watching prefetch unchanged.
+- Home metadata loading is separately bounded to the unique previous/current/next visible hero items. Already-resolved metadata for all carousel items is retained, and MetaDetailsRepository.peek(type, id) is checked before starting a new provider lookup.
 - Identical artwork requests shared by adjacent items are represented once in the active set.
 - No dependency or image-loader configuration change.
+
+
+## Home metadata loading boundary
+
+The shared Home metadata loader is scheduled from HomeHeroSection using the same previous/current/next page window as the rendered hero layers. Only unique item identities in that window are fetched; a two-item carousel does not schedule the same item twice. Metadata already resolved for other carousel entries is retained so it can be reused when those entries later become visible.
+
+Before fetching, the loader checks MetaDetailsRepository.peek(type, id) and reuses a completed app-wide cache entry. Its effect keys are stable type:id identities plus rating settings, so title, rating and synopsis hydration does not restart the same work. Original-title preference remains a presentation mapping over cached details.
 
 ## Validation
 
 - Common tests cover page-window mapping, wrap-around, single-item behavior, duplicate artwork, retaining current/adjacent requests, disposing out-of-window requests, and clearing all requests when the window empties.
 - A source-contract guard is wired into the existing Android startup-readiness regression aggregator.
 - Static review checks that Coil handles are stored and disposed and that settled-page changes no longer restart the whole effect.
-- No Gradle test, compile, build, CI, device run, image-cache trace or performance benchmark is authorized in this task. This change is expected to reduce unnecessary queued/fetch/decode work during rapid paging, but no measured latency, memory or frame-time improvement is claimed.
+- The Android Startup Benchmark Contract and Android host regression CI checks passed on 7 December 2026 for this PR. No physical-device run, image-cache trace or performance benchmark was performed. The change is expected to reduce unnecessary queued/fetch/decode work during rapid paging, but no measured latency, memory or frame-time improvement is claimed.
 
 ## References
 
