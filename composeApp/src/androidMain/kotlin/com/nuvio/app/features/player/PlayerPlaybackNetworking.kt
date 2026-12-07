@@ -135,13 +135,13 @@ internal object PlayerPlaybackNetworking {
         val responseCode = runCatching { connection.responseCode }.getOrNull()
 
         if (startedFromCache) {
-            if (responseCode !in UA_REJECTION_CODES) return connection
+            if (responseCode == null || responseCode !in UA_REJECTION_CODES) return connection
             fallbackUaHosts.remove(initialHost)
             connection.disconnect()
             return newConnection(url, mergedHeaders, method, connectTimeoutMs, readTimeoutMs, range)
         }
 
-        val rejected = responseCode in UA_REJECTION_CODES &&
+        val rejected = responseCode != null && responseCode in UA_REJECTION_CODES &&
             isBrowserUserAgent(mergedHeaders.headerValue("User-Agent"))
         if (!rejected) return connection
 
@@ -223,6 +223,7 @@ internal object PlayerPlaybackNetworking {
         headers: Map<String, String>,
         alreadyRetried: Boolean,
     ): Boolean = !alreadyRetried &&
+        httpStatus != null &&
         httpStatus in UA_REJECTION_CODES &&
         isBrowserUserAgent(effectiveUserAgent(headers))
 
