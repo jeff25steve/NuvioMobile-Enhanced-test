@@ -121,7 +121,7 @@ jobs:
               cleanedContent("Linked issues") || "",
             ].join(" ");
             const hasRecordedMaintainerApproval =
-              /maintainer approval\\s*:/i.test(issueText) &&
+              /maintainer approval\s*:/i.test(issueText) &&
               /approved by (the )?(repository )?owner|approved by (the )?maintainer/i.test(issueText);
 
             if (issueRequired && !hasIssueReference(issueText) && !hasRecordedMaintainerApproval) {
