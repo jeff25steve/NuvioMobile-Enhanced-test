@@ -34,6 +34,7 @@ class HomeHeroMetaRepositoryTest {
                     ageRating = "TV-MA",
                     language = "en",
                     description = "A detailed synopsis",
+                    releaseInfo = "2014",
                 ),
             ),
             useOriginalTitle = false,
@@ -46,6 +47,7 @@ class HomeHeroMetaRepositoryTest {
         assertEquals("TV-MA", merged.ageRating)
         assertEquals("en", merged.language)
         assertEquals("A detailed synopsis", merged.description)
+        assertEquals("2014", merged.releaseInfo)
     }
 
     @Test
