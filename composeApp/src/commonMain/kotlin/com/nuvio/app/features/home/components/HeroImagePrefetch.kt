@@ -1,8 +1,25 @@
 package com.nuvio.app.features.home.components
 
+import com.nuvio.app.features.home.MetaPreview
 import kotlin.math.roundToInt
 
 private const val HERO_LOGO_ASPECT_RATIO = 2.6f
+
+internal data class HeroPrefetchArtworkInput(
+    val artworkUrl: String?,
+    val logoUrl: String?,
+)
+
+internal fun heroPrefetchArtworkInputs(
+    items: List<MetaPreview>,
+    includeLogo: Boolean = true,
+    artworkUrl: (MetaPreview) -> String?,
+): List<HeroPrefetchArtworkInput> = items.map { item ->
+    HeroPrefetchArtworkInput(
+        artworkUrl = artworkUrl(item),
+        logoUrl = item.logo.takeIf { includeLogo },
+    )
+}
 
 internal enum class HeroPrefetchScale {
     CROP,
