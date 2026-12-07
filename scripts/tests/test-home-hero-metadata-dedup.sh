@@ -42,8 +42,8 @@ grep -Fq 'releaseInfo = releaseInfo ?: details?.releaseInfo' "$META_SOURCE" ||
   fail "The shared hero mapper must retain the previous release-information fallback."
 
 # TMDB title language changes must remap presentation without restarting the network effect.
-grep -Fq 'LaunchedEffect(items, ratingSettings)' "$META_SOURCE" ||
-  fail "Hero metadata loading must depend on carousel items and rating settings only."
+grep -Fq 'LaunchedEffect(itemKeys, retainedItemKeys, ratingSettings)' "$META_SOURCE" ||
+  fail "Hero metadata loading must depend on visible item identities, retained carousel identities and rating settings."
 if awk '
   /internal fun HomeHeroMetaLoadEffect\(/ { capturing = 1 }
   capturing && /^}/ { print; exit }
