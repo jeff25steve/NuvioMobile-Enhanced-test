@@ -1,5 +1,6 @@
 package com.nuvio.app.core.network
 
+import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.net.InetAddress
 import kotlin.test.Test
@@ -10,6 +11,31 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 class NuvioDnsTest {
+    @Test
+    fun acceptsDnsOverHttpsResponseAtProtocolMaximum() {
+        val bytes = ByteArray(MAX_DOH_RESPONSE_BYTES) { 7 }
+
+        assertEquals(
+            MAX_DOH_RESPONSE_BYTES,
+            readBoundedDohResponse(ByteArrayInputStream(bytes), bytes.size.toLong()).size,
+        )
+    }
+
+    @Test
+    fun rejectsDnsOverHttpsResponseOneByteOverProtocolMaximum() {
+        val bytes = ByteArray(MAX_DOH_RESPONSE_BYTES + 1) { 7 }
+
+        assertFailsWith<IOException> {
+            readBoundedDohResponse(ByteArrayInputStream(bytes), -1L)
+        }
+    }
+
+    @Test
+    fun rejectsDeclaredOversizedDnsOverHttpsResponseBeforeReading() {
+        assertFailsWith<IOException> {
+            readBoundedDohResponse(ByteArrayInputStream(byteArrayOf()), MAX_DOH_RESPONSE_BYTES.toLong() + 1L)
+        }
+    }
     @Test
     fun answerTtlIncludesShorterLivedCnameRecord() {
         val answer = DnsMessage.parseAnswer(
