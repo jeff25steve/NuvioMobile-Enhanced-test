@@ -15,6 +15,7 @@ import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
@@ -27,9 +28,7 @@ internal object MetaDetailsParser {
         val meta = root.extractMetaObject()
             ?: error("Response did not contain a valid meta object")
         val links = meta.links()
-        val linkCredits = links.toCreditGroups()
         val videos = meta.videos()
-        val behaviorHints = meta.behaviorHints()
 
         return MetaDetails(
             id = meta.requiredString("id"),
@@ -39,9 +38,9 @@ internal object MetaDetailsParser {
             tvdbId = listOf("_tvdbId", "tvdb_id").firstNotNullOfOrNull { key ->
                 (meta[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
             },
-            poster = meta.artworkUrl("poster"),
-            background = meta.artworkUrl("background") ?: meta.artworkUrl("landscapePoster"),
-            logo = meta.artworkUrl("logo"),
+            poster = meta.string("poster"),
+            background = meta.string("background") ?: meta.string("landscapePoster")?.takeIf(String::isNotBlank),
+            logo = meta.string("logo"),
             description = meta.string("description"),
             releaseInfo = meta.string("releaseInfo"),
             lastAirDate = meta.string("lastAirDate"),
@@ -50,15 +49,15 @@ internal object MetaDetailsParser {
             ageRating = meta.ageRating(),
             runtime = meta.string("runtime"),
             genres = meta.stringList("genres"),
-            director = meta.directors(linkCredits.directors),
-            writer = meta.writers(linkCredits.writers),
-            cast = meta.cast(linkCredits.cast),
+            director = meta.directors(links),
+            writer = meta.writers(links),
+            cast = meta.cast(links),
             country = meta.string("country"),
             awards = meta.string("awards"),
             language = meta.string("language"),
             website = meta.string("website"),
-            hasScheduledVideos = behaviorHints.boolean("hasScheduledVideos") == true,
-            defaultVideoId = behaviorHints.string("defaultVideoId"),
+            hasScheduledVideos = meta.behaviorHints().boolean("hasScheduledVideos") == true,
+            defaultVideoId = meta.behaviorHints().string("defaultVideoId"),
             trailers = meta.trailers(),
             links = links,
             seasonPosters = meta.seasonPosters(videos),
@@ -67,32 +66,26 @@ internal object MetaDetailsParser {
     }
 
     private fun JsonObject.requiredString(name: String): String =
-        string(name) ?: error("Missing required field '$name'")
+        this[name]?.jsonPrimitive?.contentOrNull ?: error("Missing required field '$name'")
 
     private fun JsonObject.string(name: String): String? =
-        (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
-
-    private fun JsonObject.artworkUrl(name: String): String? =
-        string(name)?.trim()?.takeIf(String::isNotBlank)
+        this[name]?.jsonPrimitive?.contentOrNull
 
     private fun JsonObject.array(name: String): JsonArray =
         this[name] as? JsonArray ?: JsonArray(emptyList())
 
     private fun JsonObject.stringList(name: String): List<String> =
-        array(name).mapNotNull { (it as? JsonPrimitive)?.takeIf { primitive -> primitive.isString }?.contentOrNull?.takeIf(String::isNotBlank) }
+        array(name).mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf(String::isNotBlank) }
 
     private fun JsonObject.stringListOrCsv(name: String): List<String> {
         val value = this[name] ?: return emptyList()
         return when (value) {
-            is JsonArray -> value.mapNotNull { (it as? JsonPrimitive)?.takeIf { primitive -> primitive.isString }?.contentOrNull?.takeIf(String::isNotBlank) }
-            is JsonPrimitive -> value.takeIf { it.isString }?.contentOrNull?.let { csv ->
-                buildList {
-                    for (entry in csv.split(',')) {
-                        val normalized = entry.trim()
-                        if (normalized.isNotBlank()) add(normalized)
-                    }
-                }
-            }.orEmpty()
+            is JsonArray -> value.mapNotNull { it.jsonPrimitive.contentOrNull?.takeIf(String::isNotBlank) }
+            is JsonPrimitive -> value.contentOrNull
+                ?.split(',')
+                ?.map(String::trim)
+                ?.filter(String::isNotBlank)
+                .orEmpty()
             else -> emptyList()
         }
     }
@@ -107,20 +100,23 @@ internal object MetaDetailsParser {
         }
 
     private fun JsonObject.int(name: String): Int? =
-        (this[name] as? JsonPrimitive)?.intOrNull
+        this[name]?.jsonPrimitive?.intOrNull
 
     private fun JsonObject.boolean(name: String): Boolean? =
-        (this[name] as? JsonPrimitive)?.booleanOrNull
+        this[name]?.jsonPrimitive?.booleanOrNull
 
     private fun JsonObject.behaviorHints(): JsonObject =
         this["behaviorHints"] as? JsonObject ?: JsonObject(emptyMap())
 
     private fun JsonObject.extractMetaObject(): JsonObject? {
         val data = this["data"].asJsonObjectOrNull()
-        this["meta"].asJsonObjectOrNull()?.let { return it }
-        data?.get("meta").asJsonObjectOrNull()?.let { return it }
-        data?.takeIf { it.looksLikeMetaObject() }?.let { return it }
-        return this.takeIf { it.looksLikeMetaObject() }
+        val candidates = listOfNotNull(
+            this["meta"].asJsonObjectOrNull(),
+            data?.get("meta").asJsonObjectOrNull(),
+            data?.takeIf { it.looksLikeMetaObject() },
+            this.takeIf { it.looksLikeMetaObject() },
+        )
+        return candidates.firstOrNull()
     }
 
     private fun JsonObject.looksLikeMetaObject(): Boolean =
@@ -128,86 +124,61 @@ internal object MetaDetailsParser {
 
     private fun JsonObject.ageRating(): String? {
         val appExtras = this["app_extras"] as? JsonObject
-        val primary = string("ageRating")
-        val localCertification = appExtras?.string("certificationLocal")
-        val fallbackCertification = appExtras?.string("certification")
-        return primary?.trim()?.takeIf(String::isNotBlank)
-            ?: localCertification?.trim()?.takeIf(String::isNotBlank)
-            ?: fallbackCertification?.trim()?.takeIf(String::isNotBlank)
-    }
-
-    private data class LinkCredits(
-        val directors: List<String>,
-        val cast: List<MetaPerson>,
-        val writers: List<String>,
-    )
-
-    private fun List<MetaLink>.toCreditGroups(): LinkCredits {
-        val directors = mutableListOf<String>()
-        val cast = mutableListOf<MetaPerson>()
-        val writers = mutableListOf<String>()
-
-        for (link in this) {
-            when {
-                link.category.equals("director", ignoreCase = true) ||
-                    link.category.equals("directors", ignoreCase = true) -> directors.add(link.name)
-
-                link.category.equals("cast", ignoreCase = true) ||
-                    link.category.equals("actor", ignoreCase = true) ||
-                    link.category.equals("actors", ignoreCase = true) -> cast.add(MetaPerson(name = link.name))
-
-                link.category.equals("writer", ignoreCase = true) ||
-                    link.category.equals("writers", ignoreCase = true) ||
-                    link.category.equals("screenplay", ignoreCase = true) -> writers.add(link.name)
-            }
+        return listOf(
+            string("ageRating"),
+            appExtras?.string("certificationLocal"),
+            appExtras?.string("certification"),
+        ).firstNotNullOfOrNull { value ->
+            value?.trim()?.takeIf(String::isNotBlank)
         }
-
-        return LinkCredits(directors = directors, cast = cast, writers = writers)
     }
 
-    private fun JsonObject.directors(linkDirectors: List<String>): List<String> {
+    private fun JsonObject.directors(links: List<MetaLink>): List<String> {
         val appExtras = this["app_extras"] as? JsonObject
         val topLevel = stringListOrCsv("director")
         val extraDirectors = appExtras.personNameList("directors")
+        val linkDirectors = links.filter { link ->
+            link.category.equals("director", ignoreCase = true) ||
+                link.category.equals("directors", ignoreCase = true)
+        }.map(MetaLink::name)
 
-        return mergeNames(topLevel, extraDirectors, linkDirectors)
+        return (topLevel + extraDirectors + linkDirectors)
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .distinct()
     }
 
-    private fun mergeNames(
-        first: List<String>,
-        second: List<String>,
-        third: List<String>,
-    ): List<String> = buildList {
-        val seen = mutableSetOf<String>()
-
-        fun append(names: List<String>) {
-            for (name in names) {
-                val normalized = name.trim()
-                if (normalized.isNotBlank() && seen.add(normalized)) {
-                    add(normalized)
-                }
-            }
-        }
-
-        append(first)
-        append(second)
-        append(third)
-    }
-
-    private fun JsonObject.cast(linkedCast: List<MetaPerson>): List<MetaPerson> {
+    private fun JsonObject.cast(links: List<MetaLink>): List<MetaPerson> {
         val appExtras = this["app_extras"] as? JsonObject
         val appExtraCast = appExtras.people("cast")
-        val topLevelCast = people("cast")
+        val topLevelCast = stringListOrCsv("cast").map { name ->
+            MetaPerson(name = name)
+        }
+        val linkedCast = links.filter { link ->
+            link.category.equals("cast", ignoreCase = true) ||
+                link.category.equals("actor", ignoreCase = true) ||
+                link.category.equals("actors", ignoreCase = true)
+        }.map { link ->
+            MetaPerson(name = link.name)
+        }
 
         return mergePeople(appExtraCast, topLevelCast, linkedCast)
     }
 
-    private fun JsonObject.writers(linkWriters: List<String>): List<String> {
+    private fun JsonObject.writers(links: List<MetaLink>): List<String> {
         val appExtras = this["app_extras"] as? JsonObject
         val topLevel = stringListOrCsv("writer")
         val extraWriters = appExtras.personNameList("writers")
+        val linkWriters = links.filter { link ->
+            link.category.equals("writer", ignoreCase = true) ||
+                link.category.equals("writers", ignoreCase = true) ||
+                link.category.equals("screenplay", ignoreCase = true)
+        }.map(MetaLink::name)
 
-        return mergeNames(topLevel, extraWriters, linkWriters)
+        return (topLevel + extraWriters + linkWriters)
+            .map(String::trim)
+            .filter(String::isNotBlank)
+            .distinct()
     }
 
     private fun JsonObject?.personNameList(name: String): List<String> =
@@ -226,55 +197,45 @@ internal object MetaDetailsParser {
                             name = personName,
                             role = element.string("character")?.trim()?.takeIf(String::isNotBlank),
                             photo = element.string("photo")?.trim()?.takeIf(String::isNotBlank),
+                            tmdbId = (element["tmdbId"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 },
                         )
                     }
-                    is JsonPrimitive -> element
-                        .takeIf(JsonPrimitive::isString)
-                        ?.contentOrNull
+                    is JsonPrimitive -> element.contentOrNull
                         ?.trim()
                         ?.takeIf(String::isNotBlank)
                         ?.let(::MetaPerson)
                     else -> null
                 }
             }
-            is JsonPrimitive -> value.takeIf(JsonPrimitive::isString)?.contentOrNull?.let { csv ->
-                buildList {
-                    for (entry in csv.split(',')) {
-                        val normalized = entry.trim()
-                        if (normalized.isNotBlank()) add(MetaPerson(normalized))
-                    }
-                }
-            }.orEmpty()
+            is JsonPrimitive -> value.contentOrNull
+                ?.split(',')
+                ?.map(String::trim)
+                ?.filter(String::isNotBlank)
+                ?.map(::MetaPerson)
+                .orEmpty()
             else -> emptyList()
         }
     }
 
-    private fun mergePeople(
-        appExtraCast: List<MetaPerson>,
-        topLevelCast: List<MetaPerson>,
-        linkedCast: List<MetaPerson>,
-    ): List<MetaPerson> {
+    private fun mergePeople(vararg groups: List<MetaPerson>): List<MetaPerson> {
         val merged = linkedMapOf<String, MetaPerson>()
-
-        fun append(person: MetaPerson) {
-            val normalizedName = person.name.trim()
-            if (normalizedName.isBlank()) return
-            val key = normalizedName.lowercase()
-            val existing = merged[key]
-            merged[key] = if (existing == null) {
-                person.copy(name = normalizedName)
-            } else {
-                existing.copy(
-                    role = existing.role ?: person.role,
-                    photo = existing.photo ?: person.photo,
-                )
+        groups.forEach { group ->
+            group.forEach { person ->
+                val normalizedName = person.name.trim()
+                if (normalizedName.isBlank()) return@forEach
+                val key = normalizedName.lowercase()
+                val existing = merged[key]
+                merged[key] = if (existing == null) {
+                    person.copy(name = normalizedName)
+                } else {
+                    existing.copy(
+                        role = existing.role ?: person.role,
+                        photo = existing.photo ?: person.photo,
+                        tmdbId = existing.tmdbId ?: person.tmdbId,
+                    )
+                }
             }
         }
-
-        appExtraCast.forEach(::append)
-        topLevelCast.forEach(::append)
-        linkedCast.forEach(::append)
-
         return merged.values.toList()
     }
 
@@ -296,11 +257,22 @@ internal object MetaDetailsParser {
                 runtime = parseRuntimeMinutes((video["runtime"] as? JsonPrimitive)?.contentOrNull),
                 rating = video.string("rating")?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 },
                 streams = video.embeddedStreams(),
-                imdbId = video.string("imdb_id") ?: video.string("imdbId"),
-                imdbSeason = video.int("imdbSeason") ?: video.int("imdb_season"),
-                imdbEpisode = video.int("imdbEpisode") ?: video.int("imdb_episode"),
+                imdbId = ((video["imdb_id"] ?: video["imdbId"]) as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
+                    ?.takeIf { IMDB_ID.matches(it) },
+                imdbSeason = video.wholeNumber("imdbSeason") ?: video.wholeNumber("imdb_season"),
+                imdbEpisode = video.wholeNumber("imdbEpisode") ?: video.wholeNumber("imdb_episode"),
             )
         }
+
+    private val IMDB_ID = Regex("tt\\d+")
+
+    /** A whole number sent as a number or as text; null for anything else. */
+    private fun JsonObject.wholeNumber(name: String): Int? {
+        val value = this[name] as? JsonPrimitive ?: return null
+        val text = value.contentOrNull?.trim() ?: return null
+        if (value.isString) return text.toIntOrNull()?.takeIf { it >= 0 }
+        return text.toDoubleOrNull()?.takeIf { it % 1.0 == 0.0 && it >= 0.0 && it <= Int.MAX_VALUE }?.toInt()
+    }
 
     private fun JsonObject.seasonPosters(videos: List<MetaVideo>): Map<Int, String> {
         val appExtras = this["app_extras"] as? JsonObject ?: return emptyMap()
@@ -309,49 +281,37 @@ internal object MetaDetailsParser {
         if (keyed.isNotEmpty()) return keyed
 
         val posters = appExtras["seasonPosters"] as? JsonArray ?: return emptyMap()
-        val seasons = buildSet {
-            for (video in videos) {
-                val season = video.season ?: continue
-                if (season >= SPECIALS_SEASON_NUMBER) add(season)
-            }
-        }.sorted()
-        val positiveSeasonCount = seasons.count { it > SPECIALS_SEASON_NUMBER }
+        val seasons = videos
+            .mapNotNull(MetaVideo::season)
+            .filter { it >= SPECIALS_SEASON_NUMBER }
+            .distinct()
+            .sorted()
+        val positiveSeasons = seasons.filter { it > SPECIALS_SEASON_NUMBER }
         val posterSeasons = when {
             seasons.size == posters.size -> seasons
-            positiveSeasonCount == posters.size -> seasons.filter { it > SPECIALS_SEASON_NUMBER }
-            positiveSeasonCount > 0 &&
-                posters.size == positiveSeasonCount + 1 &&
-                posters.firstOrNull() == JsonNull -> buildList(positiveSeasonCount + 1) {
-                    add(SPECIALS_SEASON_NUMBER)
-                    for (season in seasons) {
-                        if (season > SPECIALS_SEASON_NUMBER) add(season)
-                    }
-                }
+            positiveSeasons.size == posters.size -> positiveSeasons
+            positiveSeasons.isNotEmpty() &&
+                posters.size == positiveSeasons.size + 1 &&
+                posters.firstOrNull() == JsonNull -> listOf(SPECIALS_SEASON_NUMBER) + positiveSeasons
             else -> List(posters.size) { index -> index + 1 }
         }
-        return buildMap {
-            for (index in posters.indices) {
-                val poster = (posters[index] as? JsonPrimitive)?.contentOrNull
-                    ?.trim()
-                    ?.takeIf(String::isNotBlank)
-                    ?: continue
-                put(posterSeasons[index], poster)
-            }
-        }
+        return posters.mapIndexedNotNull { index, element ->
+            (element as? JsonPrimitive)?.contentOrNull
+                ?.trim()
+                ?.takeIf(String::isNotBlank)
+                ?.let { posterSeasons[index] to it }
+        }.toMap()
     }
 
     private fun parseKeyedSeasonPosters(element: JsonElement?): Map<Int, String> {
         val posters = element as? JsonObject ?: return emptyMap()
-        return buildMap {
-            for ((key, value) in posters) {
-                val season = key.toIntOrNull() ?: continue
-                val poster = (value as? JsonPrimitive)?.contentOrNull
-                    ?.trim()
-                    ?.takeIf(String::isNotBlank)
-                    ?: continue
-                put(season, poster)
-            }
-        }
+        return posters.entries.mapNotNull { (key, value) ->
+            val season = key.toIntOrNull() ?: return@mapNotNull null
+            (value as? JsonPrimitive)?.contentOrNull
+                ?.trim()
+                ?.takeIf(String::isNotBlank)
+                ?.let { season to it }
+        }.toMap()
     }
 
     private fun JsonObject.trailers(): List<MetaTrailer> =
@@ -421,16 +381,12 @@ internal object MetaDetailsParser {
     private fun JsonObject.objectValue(name: String): JsonObject? =
         this[name] as? JsonObject
 
-    private fun JsonObject.stringMap(): Map<String, String> = buildMap {
-        // Qualify the receiver: inside buildMap, bare "entries" refers to this
-        // map being constructed, which is empty, not the source JsonObject.
-        for ((key, value) in this@stringMap.entries) {
-            val primitive = value as? JsonPrimitive ?: continue
-            if (!primitive.isString) continue
-            val content = primitive.content.takeIf { it.isNotBlank() } ?: continue
-            put(key, content)
-        }
-    }
+    private fun JsonObject.stringMap(): Map<String, String> =
+        entries.mapNotNull { (key, value) ->
+            (value as? JsonPrimitive)?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+                ?.let { key to it }
+        }.toMap()
 
     private fun JsonObject.toProxyHeaders(): StreamProxyHeaders? {
         val requestHeaders = objectValue("request")?.stringMap().orEmpty().takeIf { it.isNotEmpty() }
@@ -445,7 +401,7 @@ internal object MetaDetailsParser {
     }
 
     private fun JsonObject.long(name: String): Long? =
-        (this[name] as? JsonPrimitive)?.longOrNull
+        this[name]?.jsonPrimitive?.longOrNull
 }
 
 private fun JsonElement?.asJsonObjectOrNull(): JsonObject? = this as? JsonObject

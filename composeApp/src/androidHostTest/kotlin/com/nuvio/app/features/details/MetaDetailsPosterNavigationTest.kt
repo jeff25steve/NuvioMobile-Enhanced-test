@@ -126,18 +126,10 @@ class MetaDetailsPosterNavigationTest {
         val entryClass = repositoryClass.declaredClasses.single { it.simpleName == "CachedMetaEntry" }
         val entry = entryClass.getDeclaredConstructor(
             MetaDetails::class.java,
-            MetaDetailsSource::class.java,
-            PreferredProviderRefreshState::class.java,
             MetaDetails::class.java,
             String::class.java,
         ).apply { isAccessible = true }
-            .newInstance(
-                meta,
-                MetaDetailsSource.Server,
-                null,
-                meta.takeIf { enriched },
-                fingerprint.takeIf { enriched },
-            )
+            .newInstance(meta, meta.takeIf { enriched }, fingerprint.takeIf { enriched })
         val cache = repositoryClass.getDeclaredField("cachedMetaByRequestKey")
             .apply { isAccessible = true }
             .get(MetaDetailsRepository) as MutableMap<String, Any>
