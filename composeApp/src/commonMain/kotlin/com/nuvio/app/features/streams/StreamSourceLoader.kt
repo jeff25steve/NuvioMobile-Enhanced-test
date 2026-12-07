@@ -22,11 +22,8 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.supervisorScope
 import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.streams_failed_to_load_scraper
@@ -259,6 +256,8 @@ internal object StreamSourceLoader {
         episode: Int?,
         embeddedStreams: List<StreamItem>,
         timeoutMs: Long,
+        includeAddon: (addonName: String) -> Boolean = { true },
+        includePlugin: (scraperName: String) -> Boolean = { true },
     ): List<StreamItem> {
         val streamBadgeRules = StreamBadgeSettingsRepository.snapshot()
         val debridSettings = DebridSettingsRepository.snapshot()
@@ -271,16 +270,24 @@ internal object StreamSourceLoader {
 
         val targets = resolveTargets(type = type, videoId = videoId, season = season, episode = episode)
         val sources =
-            targets.streamAddons.map { addon ->
+            targets.streamAddons.filter { includeAddon(it.addonName) }.map { addon ->
                 StreamSource(addon.addonName, addon.addonId) {
                     val group = fetchAddonGroup(addon, type, videoId, forceRefresh = false)
                     checkDebridCache(group, targets.streamAddonIds)
                 }
-            } + targets.pluginProviderGroups.map { providerGroup ->
-                StreamSource(providerGroup.addonName, providerGroup.addonId) {
-                    loadPluginProviderGroup(providerGroup, type, videoId, season, episode)
+            } + targets.pluginProviderGroups.flatMap { providerGroup ->
+                providerGroup.scrapers.filter { includePlugin(it.name) }.map { scraper ->
+                    StreamSource(providerGroup.addonName, providerGroup.addonId) {
+                        val completion = executePluginScraper(scraper, providerGroup, type, videoId, season, episode)
+                        AddonStreamGroup(
+                            addonName = providerGroup.addonName,
+                            addonId = providerGroup.addonId,
+                            streams = completion.streams.sortedForGroupedDisplay(),
+                            isLoading = false,
+                        )
+                    }
                 }
-            } + targets.serverSources.map { source ->
+            } + targets.serverSources.filter { includeAddon(it.addonName) }.map { source ->
                 StreamSource(source.addonName, source.addonId) { source.load() }
             }
         if (sources.isEmpty()) return emptyList()
@@ -315,7 +322,17 @@ internal object StreamSourceLoader {
             loadScope.cancel()
         }
 
-        val arrivedGroups = sources.indices.mapNotNull { arrivedByIndex[it] }
+        val arrivedGroups = sources.indices
+            .mapNotNull { arrivedByIndex[it] }
+            .groupBy { it.addonId }
+            .values
+            .map { groups ->
+                if (groups.size == 1) {
+                    groups.first()
+                } else {
+                    groups.first().copy(streams = groups.flatMap { it.streams }.sortedForGroupedDisplay())
+                }
+            }
         return StreamAutoPlaySelector.orderAddonStreams(
             groups = arrivedGroups,
             installedOrder = targets.installedAddonOrder,
@@ -323,25 +340,4 @@ internal object StreamSourceLoader {
         ).flatMap { it.streams }
     }
 
-    /** Runs every scraper of [providerGroup] and merges their streams into one group. */
-    private suspend fun loadPluginProviderGroup(
-        providerGroup: PluginProviderGroup,
-        type: String,
-        videoId: String,
-        season: Int?,
-        episode: Int?,
-    ): AddonStreamGroup = supervisorScope {
-        val streams = providerGroup.scrapers
-            .map { scraper ->
-                async { executePluginScraper(scraper, providerGroup, type, videoId, season, episode) }
-            }
-            .awaitAll()
-            .flatMap { it.streams }
-        AddonStreamGroup(
-            addonName = providerGroup.addonName,
-            addonId = providerGroup.addonId,
-            streams = streams.sortedForGroupedDisplay(),
-            isLoading = false,
-        )
-    }
 }

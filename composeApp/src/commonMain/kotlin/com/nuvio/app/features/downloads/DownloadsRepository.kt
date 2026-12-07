@@ -233,6 +233,7 @@ object DownloadsRepository {
      * Unfinished records for every profile are removed by the platform storage wipe.
      */
     fun clearLocalState() {
+        SmartDownloadsManager.clearLocalState()
         val handles = activeHandles.values.toList()
         activeOperations.clear()
         activeHandles.clear()
@@ -536,6 +537,7 @@ object DownloadsRepository {
             streamSubtitle = stream.streamSubtitle,
             providerName = stream.addonName,
             providerAddonId = stream.addonId,
+            bingeGroup = stream.behaviorHints.bingeGroup,
             sourceUrl = sourceUrl,
             sourceHeaders = sanitizeRequestHeaders(stream.behaviorHints.proxyHeaders?.request),
             sourceResponseHeaders = sanitizeResponseHeaders(stream.behaviorHints.proxyHeaders?.response),

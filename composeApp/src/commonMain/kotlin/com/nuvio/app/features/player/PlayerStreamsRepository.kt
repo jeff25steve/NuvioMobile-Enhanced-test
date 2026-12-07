@@ -23,6 +23,7 @@ import com.nuvio.app.features.streams.StreamSearchSessions
 import com.nuvio.app.features.streams.StreamSearchTargets
 import com.nuvio.app.features.streams.withoutPendingGroups
 import com.nuvio.app.features.streams.StreamsUiState
+import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.sortedForGroupedDisplay
 import com.nuvio.app.features.streams.streamAddonInstanceId
 import com.nuvio.app.features.streams.supportsStream
@@ -35,8 +36,11 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Dedicated stream fetcher for use inside the player (sources & episodes panels).
@@ -98,6 +102,41 @@ object PlayerStreamsRepository {
             jobHolder = { episodeStreamsJob },
             setJob = { episodeStreamsJob = it },
         )
+    }
+
+    suspend fun awaitEpisodeStreams(
+        type: String,
+        videoId: String,
+        season: Int?,
+        episode: Int?,
+        @Suppress("UNUSED_PARAMETER") parentMetaId: String? = null,
+        timeoutMs: Long,
+    ): List<StreamItem> {
+        val requestKey = withContext(Dispatchers.Main.immediate) {
+            loadEpisodeStreams(
+                type = type,
+                videoId = videoId,
+                season = season,
+                episode = episode,
+            )
+            episodeStreamsRequestKey
+        } ?: return emptyList()
+
+        withTimeoutOrNull(timeoutMs) {
+            _episodeStreamsState.first { state ->
+                episodeStreamsRequestKey != requestKey ||
+                    state.emptyStateReason != null ||
+                    (state.groups.isNotEmpty() && !state.isAnyLoading)
+            }
+        }
+
+        return withContext(Dispatchers.Main.immediate) {
+            if (episodeStreamsRequestKey != requestKey) {
+                emptyList()
+            } else {
+                _episodeStreamsState.value.groups.flatMap { it.streams }
+            }
+        }
     }
 
     fun stopSourcesLoading() {
