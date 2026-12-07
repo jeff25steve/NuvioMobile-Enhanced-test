@@ -1,6 +1,8 @@
 package com.nuvio.app.core.network
 
+import java.io.ByteArrayInputStream
 import java.io.IOException
+import java.io.InputStream
 import java.net.InetAddress
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -9,7 +11,48 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+
 class NuvioDnsTest {
+    @Test
+    fun acceptsDnsOverHttpsResponseAtProtocolMaximum() {
+        val bytes = ByteArray(MAX_DOH_RESPONSE_BYTES) { 7 }
+
+        assertEquals(
+            MAX_DOH_RESPONSE_BYTES,
+            readBoundedDohResponse(ByteArrayInputStream(bytes), bytes.size.toLong()).size,
+        )
+    }
+
+    @Test
+    fun acceptsUnknownLengthDnsOverHttpsResponseAtProtocolMaximum() {
+        val bytes = ByteArray(MAX_DOH_RESPONSE_BYTES) { 7 }
+
+        assertEquals(
+            MAX_DOH_RESPONSE_BYTES,
+            readBoundedDohResponse(ByteArrayInputStream(bytes), -1L).size,
+        )
+    }
+
+    @Test
+    fun rejectsDnsOverHttpsResponseOneByteOverProtocolMaximum() {
+        val bytes = ByteArray(MAX_DOH_RESPONSE_BYTES + 1) { 7 }
+
+        assertFailsWith<IOException> {
+            readBoundedDohResponse(ByteArrayInputStream(bytes), -1L)
+        }
+    }
+
+    @Test
+    fun rejectsDeclaredOversizedDnsOverHttpsResponseBeforeReading() {
+        val unreadable = object : InputStream() {
+            override fun read(): Int = error("Oversized response must be rejected before reading")
+        }
+
+        assertFailsWith<IOException> {
+            readBoundedDohResponse(unreadable, MAX_DOH_RESPONSE_BYTES.toLong() + 1L)
+        }
+    }
+
     @Test
     fun answerTtlIncludesShorterLivedCnameRecord() {
         val answer = DnsMessage.parseAnswer(
