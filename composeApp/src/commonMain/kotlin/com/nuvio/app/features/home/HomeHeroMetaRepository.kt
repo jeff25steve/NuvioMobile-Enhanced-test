@@ -5,6 +5,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaDetailsRepository
@@ -40,16 +41,24 @@ internal data class HomeHeroMeta(
     val ratings: List<MetaExternalRating> = emptyList(),
 )
 
-internal fun needsHomeHeroDetailsFetch(cachedMeta: HomeHeroMeta?): Boolean =
-    cachedMeta?.details == null
+internal fun needsHomeHeroDetailsFetch(
+    cachedMeta: HomeHeroMeta?,
+    repositoryCachedDetails: MetaDetails? = null,
+): Boolean = cachedMeta?.details == null && repositoryCachedDetails == null
 
 internal object HomeHeroMetaRepository {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
     private val _metas = MutableStateFlow<Map<String, HomeHeroMeta>>(emptyMap())
     val metas: StateFlow<Map<String, HomeHeroMeta>> = _metas.asStateFlow()
 
-    suspend fun load(items: List<MetaPreview>, ratingSettings: MdbListSettings?) {
-        val keys = items.mapTo(mutableSetOf(), MetaPreview::stableKey)
+    suspend fun load(
+        items: List<MetaPreview>,
+        ratingSettings: MdbListSettings?,
+        retainedItems: List<MetaPreview> = items,
+    ) {
+        // Keep loaded metadata for every item in the carousel, but only fetch the
+        // small visible window supplied by HomeHeroSection.
+        val keys = retainedItems.mapTo(mutableSetOf(), MetaPreview::stableKey)
         _metas.update { metas -> metas.filterKeys(keys::contains) }
         val permits = Semaphore(DETAILS_FETCH_CONCURRENCY)
         withContext(dispatcher) {
@@ -66,12 +75,16 @@ internal object HomeHeroMetaRepository {
     ) {
         val key = item.stableKey()
         val cachedMeta = _metas.value[key]
+        // Other app surfaces may already have populated the shared details cache.
+        // Reuse it instead of issuing a second provider lookup for a Home card.
+        val repositoryCachedDetails = cachedMeta?.details
+            ?: MetaDetailsRepository.peek(item.type, item.id)
         coroutineScope {
             val details = async {
-                if (needsHomeHeroDetailsFetch(cachedMeta)) {
+                if (needsHomeHeroDetailsFetch(cachedMeta, repositoryCachedDetails)) {
                     permits.withPermit { fetchDetails(item) }
                 } else {
-                    cachedMeta?.details
+                    cachedMeta?.details ?: repositoryCachedDetails
                 }
             }
             launch {
@@ -145,16 +158,29 @@ internal fun MetaPreview.withHeroMeta(
 }
 
 @Composable
-internal fun HomeHeroMetaLoadEffect(items: List<MetaPreview>) {
+internal fun HomeHeroMetaLoadEffect(
+    items: List<MetaPreview>,
+    retainedItems: List<MetaPreview> = items,
+) {
     val mdbListSettings by remember {
         MdbListSettingsRepository.ensureLoaded()
         MdbListSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     val ratingSettings = mdbListSettings.takeIf { it.isActive && it.showOnHero }
+    val itemKeys = items.map(MetaPreview::stableKey)
+    val retainedItemKeys = retainedItems.map(MetaPreview::stableKey)
+    val latestItems = rememberUpdatedState(items)
+    val latestRetainedItems = rememberUpdatedState(retainedItems)
 
-    LaunchedEffect(items, ratingSettings) {
+    // Metadata hydration changes MetaPreview values, not item identity. Keep
+    // the in-flight loader alive for those updates and load only on page changes.
+    LaunchedEffect(itemKeys, retainedItemKeys, ratingSettings) {
         delay(LOAD_DEBOUNCE_MS)
-        HomeHeroMetaRepository.load(items, ratingSettings)
+        HomeHeroMetaRepository.load(
+            items = latestItems.value,
+            ratingSettings = ratingSettings,
+            retainedItems = latestRetainedItems.value,
+        )
     }
 }
 
