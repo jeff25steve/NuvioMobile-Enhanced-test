@@ -917,23 +917,11 @@ private fun HeroContentBlock(
 
         // HomeHeroMetaRepository provides one shared detail/ratings result for the carousel.
         // Keep this composable presentation-only so adjacent pages do not start duplicate fetches.
-        val metaItem = remember(item, details) {
-            if (details == null) {
-                item
-            } else {
-                item.copy(
-                    imdbRating = item.imdbRating ?: details.imdbRating,
-                    releaseInfo = item.releaseInfo ?: details.releaseInfo,
-                    genres = item.genres.ifEmpty { details.genres },
-                    ageRating = item.ageRating ?: details.ageRating,
-                )
-            }
-        }
         val synopsis = item.description?.trim()?.takeIf { it.isNotBlank() }
 
         Spacer(modifier = Modifier.height(12.dp))
         HomeHeroMetaRows(
-            item = metaItem,
+            item = item,
             isTablet = layout.isTablet,
             showImdbRating = showImdbRating,
             showMdbListRatings = showMdbListRatings,
