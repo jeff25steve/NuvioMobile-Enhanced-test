@@ -215,8 +215,29 @@ fun MetaDetailsScreen(
     sharedTransitionScope: SharedTransitionScope? = null,
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
+    preferredMetaProviderKey: String? = null,
+    initialArtworkUrl: String? = null,
+    initialArtworkFallbackUrls: List<String> = emptyList(),
+    initialTitle: String? = null,
 ) {
     val playbackAvailability = rememberPlaybackAvailability()
+    val initialArtworkCandidates = remember(type, id, initialArtworkUrl, initialArtworkFallbackUrls) {
+        (listOfNotNull(initialArtworkUrl) + initialArtworkFallbackUrls)
+            .mapNotNull { it.trim().takeIf(String::isNotEmpty) }
+            .distinct()
+    }
+    val activeInitialArtworkState = remember(type, id, initialArtworkCandidates) {
+        mutableStateOf(initialArtworkCandidates.firstOrNull())
+    }
+    val activeInitialArtworkUrl = activeInitialArtworkState.value
+    val onInitialArtworkError: (String?) -> Unit = remember(initialArtworkCandidates, activeInitialArtworkState) {
+        { failedArtworkUrl ->
+            val failedIndex = initialArtworkCandidates.indexOf(failedArtworkUrl)
+            if (failedIndex >= 0) {
+                activeInitialArtworkState.value = initialArtworkCandidates.getOrNull(failedIndex + 1)
+            }
+        }
+    }
     val shuffleProfile by remember {
         EpisodeShuffleRepository.ensureLoaded()
         EpisodeShuffleRepository.uiState
@@ -230,8 +251,12 @@ fun MetaDetailsScreen(
         shuffleWasInactive = !active
     }
     val uiState by MetaDetailsRepository.uiState.collectAsStateWithLifecycle()
-    val displayedMeta = uiState.meta?.takeIf { it.type == type && it.id == id }
-        ?: MetaDetailsRepository.peek(type, id)
+    val displayedMeta = if (preferredMetaProviderKey != null) {
+        MetaDetailsRepository.peek(type, id, preferredMetaProviderKey)
+    } else {
+        uiState.meta?.takeIf { it.type == type && it.id == id }
+            ?: MetaDetailsRepository.peek(type, id)
+    }
     val metaScreenSettingsUiState by remember {
         MetaScreenSettingsRepository.ensureLoaded()
         MetaScreenSettingsRepository.uiState
@@ -394,16 +419,17 @@ fun MetaDetailsScreen(
         isCommentsLoading = false
     }
 
-    LaunchedEffect(type, id, displayedMeta, uiState.isLoading, autoLoadAttempted) {
+    LaunchedEffect(type, id, preferredMetaProviderKey, displayedMeta, uiState.isLoading, autoLoadAttempted) {
         if (!autoLoadAttempted && displayedMeta == null && !uiState.isLoading) {
             autoLoadAttempted = true
-            MetaDetailsRepository.load(type, id)
+            MetaDetailsRepository.load(type, id, preferredMetaProviderKey)
         }
     }
 
     LaunchedEffect(
         type,
         id,
+        preferredMetaProviderKey,
         displayedMeta?.id,
         uiState.isLoading,
         trackingSettingsUiState.moreLikeThisSource,
@@ -415,11 +441,11 @@ fun MetaDetailsScreen(
         mdbListSettings,
     ) {
         if (displayedMeta != null && !uiState.isLoading) {
-            MetaDetailsRepository.load(type, id)
+            MetaDetailsRepository.load(type, id, preferredMetaProviderKey)
         }
     }
 
-    LaunchedEffect(networkStatusUiState.condition, displayedMeta, uiState.isLoading, type, id) {
+    LaunchedEffect(networkStatusUiState.condition, displayedMeta, uiState.isLoading, type, id, preferredMetaProviderKey) {
         when (networkStatusUiState.condition) {
             NetworkCondition.NoInternet,
             NetworkCondition.ServersUnreachable,
@@ -431,7 +457,7 @@ fun MetaDetailsScreen(
                 if (!observedOfflineState) return@LaunchedEffect
                 observedOfflineState = false
                 if (displayedMeta == null && !uiState.isLoading) {
-                    MetaDetailsRepository.load(type, id)
+                    MetaDetailsRepository.load(type, id, preferredMetaProviderKey)
                 }
             }
 
@@ -460,9 +486,45 @@ fun MetaDetailsScreen(
         ) {
             when {
             displayedMeta == null && uiState.isLoading -> {
-                NuvioLoadingIndicator(
-                    modifier = Modifier.align(Alignment.Center),
-                )
+                if (activeInitialArtworkUrl.isNullOrBlank()) {
+                    NuvioLoadingIndicator(modifier = Modifier.align(Alignment.Center))
+                } else {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        AsyncImage(
+                            model = activeInitialArtworkUrl,
+                            contentDescription = initialTitle,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                            onError = { onInitialArtworkError(activeInitialArtworkUrl) },
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Black.copy(alpha = 0.12f),
+                                            Color.Black.copy(alpha = 0.34f),
+                                            MaterialTheme.colorScheme.background.copy(alpha = 0.96f),
+                                        ),
+                                    ),
+                                ),
+                        )
+                        initialTitle?.takeIf(String::isNotBlank)?.let { title ->
+                            Text(
+                                text = title,
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 28.dp, vertical = 42.dp),
+                                style = MaterialTheme.typography.headlineMedium,
+                                color = Color.White,
+                                maxLines = 2,
+                            )
+                        }
+                        NuvioLoadingIndicator(modifier = Modifier.align(Alignment.Center))
+                    }
+                }
             }
 
             displayedMeta == null && uiState.errorMessage != null -> {
@@ -491,7 +553,7 @@ fun MetaDetailsScreen(
                     Button(
                         onClick = {
                             NetworkStatusRepository.requestRefresh(force = true)
-                            MetaDetailsRepository.load(type, id)
+                            MetaDetailsRepository.load(type, id, preferredMetaProviderKey)
                         },
                     ) {
                         Text(stringResource(Res.string.action_retry))
@@ -1295,6 +1357,7 @@ fun MetaDetailsScreen(
                                         } else {
                                             DetailHero(
                                                 meta = meta,
+                                                initialArtworkUrl = activeInitialArtworkUrl,
                                                 isTablet = isTablet,
                                                 contentMaxWidth = contentMaxWidth,
                                                 scrollOffset = heroScrollOffset,
@@ -1312,6 +1375,7 @@ fun MetaDetailsScreen(
                                                 onHeroTrailerReady = onHeroTrailerReady,
                                                 onHeroTrailerEnded = onHeroTrailerFinished,
                                                 onHeroTrailerError = onHeroTrailerFinished,
+                                                onInitialArtworkError = onInitialArtworkError,
                                             )
                                         }
                                     }

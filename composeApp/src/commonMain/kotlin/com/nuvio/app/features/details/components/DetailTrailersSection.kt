@@ -2,6 +2,7 @@ package com.nuvio.app.features.details.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -39,15 +42,27 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import com.nuvio.app.core.ui.Menu
 import com.nuvio.app.core.ui.MenuItem
+import com.nuvio.app.core.ui.NativeLiquidGlassMenuOption
+import com.nuvio.app.core.ui.NuvioNativeLiquidGlassButton
+import com.nuvio.app.core.ui.NuvioNativeLiquidGlassOptionMenu
+import com.nuvio.app.core.ui.isNativeLiquidGlassOptionMenuAvailable
+import com.nuvio.app.core.ui.isNativeLiquidGlassControlsAvailable
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
-import com.nuvio.app.core.ui.backdropControlColor
 import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.nuvioHorizontalScrollBleed
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
+import com.nuvio.app.core.ui.glass.LiquidGlassSurface
+import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
+import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
+import com.nuvio.app.core.ui.glass.liquidGlassForSurface
+import com.nuvio.app.core.ui.glass.LiquidGlassTextContrastScope
+import com.nuvio.app.core.ui.glass.liquidGlassIconTint
+import com.nuvio.app.core.ui.glass.liquidGlassShape
 import com.nuvio.app.features.details.MetaTrailer
 import nuvio.composeapp.generated.resources.*
 import nuvio.composeapp.generated.resources.detail_tab_trailer
 import nuvio.composeapp.generated.resources.detail_trailer_category_count
+import nuvio.composeapp.generated.resources.action_cancel
 import nuvio.composeapp.generated.resources.detail_trailers_title
 import org.jetbrains.compose.resources.stringResource
 
@@ -58,6 +73,9 @@ fun DetailTrailersSection(
     modifier: Modifier = Modifier,
     showHeader: Boolean = true,
     horizontalScrollPadding: Dp = 0.dp,
+    onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
+    selectedPreviewSurface: LiquidGlassSurface? = null,
+    previewMenuInitiallyExpanded: Boolean = false,
 ) {
     if (trailers.isEmpty()) return
 
@@ -78,9 +96,35 @@ fun DetailTrailersSection(
             ?: grouped.keys.first()
     }
     var selectedCategory by remember(grouped) { mutableStateOf(initialCategory) }
-    var menuExpanded by remember { mutableStateOf(false) }
+    var menuExpanded by remember(grouped, previewMenuInitiallyExpanded) {
+        mutableStateOf(previewMenuInitiallyExpanded)
+    }
 
+    val selectorSurface = LiquidGlassSurface.DETAIL_TRAILER_SELECTOR
+    val selectorPreview = onPreviewSurfaceSelected != null || selectedPreviewSurface != null
+    val selectorGlassEnabled = isLiquidGlassAvailable() &&
+        isLiquidGlassSurfaceEffectivelyEnabled(
+            surface = selectorSurface,
+            preview = selectorPreview,
+            platformSupported = true,
+        )
+    val selectorNativeGlassEnabled = shouldUseNativeDetailTrailerSelector(
+        nativeControlsAvailable = isNativeLiquidGlassControlsAvailable(),
+        surfaceEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
+            surface = selectorSurface,
+            preview = selectorPreview,
+            platformSupported = true,
+        ),
+        preview = selectorPreview,
+        selectedPreviewSurface = selectedPreviewSurface,
+        previewMenuInitiallyExpanded = previewMenuInitiallyExpanded,
+    )
     val selectedTrailers = grouped[selectedCategory].orEmpty()
+    val useNativeTrailerCategoryMenu = !previewMenuInitiallyExpanded &&
+        onPreviewSurfaceSelected == null &&
+        selectedPreviewSurface == null &&
+        isNativeLiquidGlassOptionMenuAvailable() &&
+        isLiquidGlassSurfaceEffectivelyEnabled(LiquidGlassSurface.DETAIL_TRAILER_MENU)
     val posterCardStyle = rememberPosterCardStyleUiState()
     val userCornerRadius = posterCardStyle.cornerRadiusDp.dp
 
@@ -104,54 +148,137 @@ fun DetailTrailersSection(
                 }
 
                 Box {
-                    Surface(
-                        shape = RoundedCornerShape(sizing.selectorRadius),
-                        color = backdropControlColor(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)),
-                        tonalElevation = 0.dp,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(sizing.selectorRadius))
-                            .clickable { menuExpanded = true },
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(
-                                horizontal = sizing.selectorHorizontalPadding,
-                                vertical = sizing.selectorVerticalPadding,
-                            ),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    val selectorShape = liquidGlassShape(
+                        surface = selectorSurface,
+                        defaultShape = RoundedCornerShape(sizing.selectorRadius),
+                    )
+                    val selectorTint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f)
+                    val selectorFallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                    val selectorModifier = if (selectorGlassEnabled) {
+                        Modifier.liquidGlassForSurface(
+                            surface = selectorSurface,
+                            shape = selectorShape,
+                            tint = selectorTint,
+                            fallback = selectorFallback,
+                            blurRadius = 12.dp,
+                            refractionHeight = 6.dp,
+                            refractionAmount = 9.dp,
+                        )
+                    } else {
+                        Modifier
+                    }
+                    val selectorSelectionOutline = selectedPreviewSurface == selectorSurface
+                    val selectorBorder = if (selectorSelectionOutline) {
+                        Modifier.border(2.dp, MaterialTheme.colorScheme.primary, selectorShape)
+                    } else {
+                        Modifier
+                    }
+
+                    if (selectorNativeGlassEnabled) {
+                        NuvioNativeLiquidGlassButton(
+                            title = selectedCategory,
+                            systemImage = "chevron.down",
+                            accessibilityLabel = selectedCategory,
+                            onClick = {
+                                if (selectorPreview) {
+                                    onPreviewSurfaceSelected?.invoke(selectorSurface)
+                                } else {
+                                    menuExpanded = true
+                                }
+                            },
+                            modifier = Modifier.height(36.dp),
+                        )
+                    } else {
+                        Surface(
+                            shape = selectorShape,
+                            color = if (selectorGlassEnabled) Color.Transparent else selectorFallback,
+                            tonalElevation = 0.dp,
+                            modifier = selectorModifier
+                                .clip(selectorShape)
+                                .then(selectorBorder)
+                                .clickable {
+                                    if (selectorPreview) {
+                                        onPreviewSurfaceSelected?.invoke(selectorSurface)
+                                    }
+                                    if (shouldOpenDetailTrailerCategoryMenu(selectorPreview)) {
+                                        menuExpanded = true
+                                    }
+                                },
                         ) {
-                            Text(
-                                text = selectedCategory,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontWeight = FontWeight.SemiBold,
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                            Icon(
-                                imageVector = Icons.Filled.ExpandMore,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(sizing.selectorIconSize),
-                            )
+                            LiquidGlassTextContrastScope(enabled = selectorGlassEnabled) {
+                                Row(
+                                    modifier = Modifier.padding(
+                                        horizontal = sizing.selectorHorizontalPadding,
+                                        vertical = sizing.selectorVerticalPadding,
+                                    ),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Text(
+                                        text = selectedCategory,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                        ),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Icon(
+                                        imageVector = Icons.Filled.ExpandMore,
+                                        contentDescription = null,
+                                        tint = liquidGlassIconTint(
+                                            surface = selectorSurface,
+                                            default = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        ),
+                                        modifier = Modifier.size(sizing.selectorIconSize),
+                                    )
+                                }
+                            }
                         }
                     }
 
-                    Menu(
-                        expanded = menuExpanded,
-                        onDismissRequest = { menuExpanded = false },
-                    ) {
-                        grouped.keys.forEach { category ->
-                            val count = grouped[category]?.size ?: 0
-                            MenuItem(
-                                text = stringResource(Res.string.detail_trailer_category_count, category, count),
-                                selected = category == selectedCategory,
-                                onClick = {
-                                    selectedCategory = category
-                                    menuExpanded = false
-                                },
-                            )
+                    if (useNativeTrailerCategoryMenu) {
+                        NuvioNativeLiquidGlassOptionMenu(
+                            visible = menuExpanded,
+                            title = null,
+                            cancelLabel = stringResource(Res.string.action_cancel),
+                            options = grouped.map { (category, categoryTrailers) ->
+                                NativeLiquidGlassMenuOption(
+                                    id = category,
+                                    title = stringResource(
+                                        Res.string.detail_trailer_category_count,
+                                        category,
+                                        categoryTrailers.size,
+                                    ),
+                                )
+                            },
+                            selectedOptionId = selectedCategory,
+                            onOptionSelected = { category ->
+                                if (category in grouped) selectedCategory = category
+                            },
+                            onDismiss = { menuExpanded = false },
+                        )
+                    } else {
+                        Menu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false },
+                            glassSurface = LiquidGlassSurface.DETAIL_TRAILER_MENU,
+                            onGlassSurfaceInteracted = onPreviewSurfaceSelected?.let { onSelected ->
+                                { onSelected(LiquidGlassSurface.DETAIL_TRAILER_MENU) }
+                            },
+                            selectionHighlight = selectedPreviewSurface == LiquidGlassSurface.DETAIL_TRAILER_MENU,
+                        ) {
+                            grouped.keys.forEach { category ->
+                                val count = grouped[category]?.size ?: 0
+                                MenuItem(
+                                    text = stringResource(Res.string.detail_trailer_category_count, category, count),
+                                    selected = category == selectedCategory,
+                                    onClick = {
+                                        selectedCategory = category
+                                        menuExpanded = false
+                                    },
+                                )
+                            }
                         }
                     }
                 }
@@ -247,6 +374,21 @@ private fun TrailerCard(
         }
     }
 }
+
+internal fun shouldUseNativeDetailTrailerSelector(
+    nativeControlsAvailable: Boolean,
+    surfaceEnabled: Boolean,
+    preview: Boolean,
+    selectedPreviewSurface: LiquidGlassSurface?,
+    previewMenuInitiallyExpanded: Boolean,
+): Boolean =
+    nativeControlsAvailable &&
+        surfaceEnabled &&
+        (!preview || selectedPreviewSurface == null ||
+            selectedPreviewSurface == LiquidGlassSurface.DETAIL_TRAILER_SELECTOR) &&
+        !previewMenuInitiallyExpanded
+
+internal fun shouldOpenDetailTrailerCategoryMenu(preview: Boolean): Boolean = !preview
 
 private data class TrailerSectionSizing(
     val cardWidth: androidx.compose.ui.unit.Dp,

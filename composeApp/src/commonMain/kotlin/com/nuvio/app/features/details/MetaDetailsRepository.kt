@@ -3,6 +3,7 @@ package com.nuvio.app.features.details
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.network.NetworkStatusRepository
+import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
 import com.nuvio.app.features.addons.AddonManifest
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.downloads.OfflineMetadataRepository
@@ -12,6 +13,8 @@ import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.addons.supportsResource
+import com.nuvio.app.features.addons.prioritizeMetaManifestsForVoiceSearchProvider
+import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.filterReleasedItems
 import com.nuvio.app.features.mdblist.MdbListMetadataService
@@ -35,7 +38,9 @@ import com.nuvio.app.features.watched.WatchedClock
 import com.nuvio.app.features.watchprogress.CurrentDateProvider
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
@@ -44,17 +49,51 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 
+internal fun isSameActiveMetaDetailsLoad(
+    activeRequestKey: String?,
+    requestKey: String,
+    activeJob: Job?,
+): Boolean = activeRequestKey == requestKey && activeJob?.isActive == true
+
+internal fun isCurrentMetaDetailsLoad(
+    activeRequestKey: String?,
+    requestKey: String,
+    activeJob: Job?,
+    requestJob: Job,
+): Boolean = activeRequestKey == requestKey && activeJob === requestJob
+
+internal fun metaDetailsRequestKey(
+    type: String,
+    id: String,
+    preferredMetaProviderKey: String?,
+): String = if (preferredMetaProviderKey == null) {
+    "$type:$id"
+} else {
+    "$type:$id:provider:$preferredMetaProviderKey"
+}
+
+internal fun isMetaForRequestedItem(meta: MetaDetails, type: String, id: String): Boolean =
+    meta.id == id && meta.type.equals(type, ignoreCase = true)
+
 object MetaDetailsRepository {
     private data class CachedMetaEntry(
         val baseMeta: MetaDetails,
+        val source: MetaDetailsSource,
+        val preferredProviderRefresh: PreferredProviderRefreshState? = null,
         val metaScreenMeta: MetaDetails? = null,
         val metaScreenSettingsFingerprint: String? = null,
+    )
+
+    private data class FetchedMetaDetails(
+        val meta: MetaDetails,
+        val source: MetaDetailsSource,
     )
 
     private val log = Logger.withTag("MetaDetailsRepo")
@@ -62,12 +101,13 @@ object MetaDetailsRepository {
     private val _uiState = MutableStateFlow(MetaDetailsUiState())
     val uiState: StateFlow<MetaDetailsUiState> = _uiState.asStateFlow()
     private var activeRequestKey: String? = null
+    private var activeLoadJob: Job? = null
     private val cachedMetaByRequestKey = mutableMapOf<String, CachedMetaEntry>()
 
-    fun load(type: String, id: String) {
+    fun load(type: String, id: String, preferredMetaProviderKey: String? = null) {
         log.d { "load() called — type=$type id=$id" }
         InAppLogger.info("Metadata/MetaDetailsRepository", "Loading meta type=$type id=$id")
-        val requestKey = "$type:$id"
+        val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey)
         ServerItemRef.parse(id)?.let { ref ->
             loadServerMeta(requestKey, ref)
             return
@@ -75,22 +115,125 @@ object MetaDetailsRepository {
         val currentState = _uiState.value
         val mdbListSettings = MdbListSettingsRepository.snapshot()
         val metaScreenSettingsFingerprint = buildMetaScreenSettingsFingerprint(mdbListSettings)
+        val cachedEntryForRequest = cachedMetaByRequestKey[requestKey]
+        val shouldEnrichCachedMetaForScreen = cachedEntryForRequest?.let { cachedEntry ->
+            val hasCurrentEnrichment = cachedEntry.metaScreenMeta != null &&
+                cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint
+            !hasCurrentEnrichment &&
+                shouldEnrichForMetaScreen(cachedEntry.baseMeta, id, mdbListSettings)
+        } ?: false
 
-        cachedMetaByRequestKey[requestKey]?.let { cachedEntry ->
+        cachedEntryForRequest?.let { cachedEntry ->
+            val pinnedProviderKey = preferredMetaProviderKey?.trim()?.takeIf(String::isNotEmpty)
+            val backoffActive = isPreferredMetaProviderRefreshBackoffActive(
+                preferredProviderKey = pinnedProviderKey,
+                lastAttempt = cachedEntry.preferredProviderRefresh,
+                nowEpochMs = WatchedClock.nowEpochMs(),
+                retryBackoffMs = PREFERRED_PROVIDER_RETRY_BACKOFF_MS,
+            )
+            if (
+                pinnedProviderKey != null &&
+                !NetworkStatusRepository.uiState.value.isOfflineLike &&
+                cachedEntry.source != MetaDetailsSource.Addon(pinnedProviderKey) &&
+                !backoffActive &&
+                !shouldEnrichCachedMetaForScreen
+            ) {
+                if (
+                    (currentState.isLoading && activeRequestKey == requestKey) ||
+                    isSameActiveMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob)
+                ) return
+
+                val cachedDisplayMeta = cachedEntry.metaScreenMeta
+                    ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint }
+                    ?: cachedEntry.baseMeta
+                _uiState.value = MetaDetailsUiState(meta = cachedDisplayMeta.withUnreleasedFilter())
+
+                launchActiveLoad(requestKey) { requestJob ->
+                    val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
+                    if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                    val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
+                    if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                    val availableProviderKeys = manifests.map(AddonManifest::voiceSearchProviderKey).toSet()
+                    if (
+                        !shouldRevalidatePreferredMetaProvider(
+                            preferredProviderKey = pinnedProviderKey,
+                            cachedSource = cachedEntry.source,
+                            availableProviderKeys = availableProviderKeys,
+                            lastAttempt = cachedEntry.preferredProviderRefresh,
+                            nowEpochMs = WatchedClock.nowEpochMs(),
+                            retryBackoffMs = PREFERRED_PROVIDER_RETRY_BACKOFF_MS,
+                            isOnline = !NetworkStatusRepository.uiState.value.isOfflineLike,
+                            requiresMetaScreenEnrichment = shouldEnrichCachedMetaForScreen,
+                        )
+                    ) {
+                        return@launchActiveLoad
+                    }
+
+                    val preferredManifest = manifests.firstOrNull {
+                        it.voiceSearchProviderKey() == pinnedProviderKey
+                    } ?: return@launchActiveLoad
+
+                    _uiState.value = MetaDetailsUiState(
+                        isLoading = true,
+                        meta = cachedDisplayMeta.withUnreleasedFilter(),
+                    )
+                    val refreshedMeta = withContext(Dispatchers.Default) {
+                        runCatchingUnlessCancelled {
+                            withTimeoutOrNull(ADDON_META_TIMEOUT_MS) {
+                                tryFetchMeta(preferredManifest, type, metaLookupId, includeMdbList = false)
+                            }
+                        }.getOrNull()
+                    }
+                    if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+
+                    if (refreshedMeta == null) {
+                        val attemptState = PreferredProviderRefreshState(
+                            providerKey = pinnedProviderKey,
+                            attemptedAtEpochMs = WatchedClock.nowEpochMs(),
+                        )
+                        cachedMetaByRequestKey[requestKey] = cachedEntry.copy(
+                            preferredProviderRefresh = attemptState,
+                        )
+                        InAppLogger.warn(
+                            "Metadata/MetaDetailsRepository",
+                            "Preferred metadata refresh failed provider=$pinnedProviderKey type=$type id=$id; retaining cached source=${cachedEntry.source}",
+                        )
+                        _uiState.value = MetaDetailsUiState(meta = cachedDisplayMeta.withUnreleasedFilter())
+                        return@launchActiveLoad
+                    }
+
+                    publishLoadedMeta(
+                        requestKey = requestKey,
+                        meta = refreshedMeta,
+                        source = MetaDetailsSource.Addon(pinnedProviderKey),
+                        fallbackItemId = metaLookupId,
+                        fallbackItemType = type,
+                        mdbListSettings = mdbListSettings,
+                        metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
+                        requestJob = requestJob,
+                    )
+                }
+                return
+            }
+        }
+
+        cachedEntryForRequest?.let { cachedEntry ->
             cachedEntry.metaScreenMeta
                 ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint }
                 ?.let { cachedMeta ->
                     InAppLogger.debug("Metadata/MetaDetailsRepository", "Using cached enriched meta type=$type id=$id")
-                    _uiState.value = MetaDetailsUiState(meta = cachedMeta.withUnreleasedFilter())
+                    cancelActiveLoad()
                     activeRequestKey = requestKey
+                    _uiState.value = MetaDetailsUiState(meta = cachedMeta.withUnreleasedFilter())
                     return
                 }
 
             val cachedBaseMeta = cachedEntry.baseMeta
-            if (!shouldEnrichForMetaScreen(cachedBaseMeta, id, mdbListSettings)) {
+            if (!shouldEnrichCachedMetaForScreen) {
                 InAppLogger.debug("Metadata/MetaDetailsRepository", "Using cached base meta type=$type id=$id")
-                _uiState.value = MetaDetailsUiState(meta = cachedBaseMeta.withUnreleasedFilter())
+                cancelActiveLoad()
                 activeRequestKey = requestKey
+                _uiState.value = MetaDetailsUiState(meta = cachedBaseMeta.withUnreleasedFilter())
                 return
             }
 
@@ -100,16 +243,14 @@ object MetaDetailsRepository {
                 return
             }
 
-            activeRequestKey = requestKey
             _uiState.value = MetaDetailsUiState(
                 isLoading = true,
                 meta = cachedBaseMeta,
             )
 
-            scope.launch {
+            launchActiveLoad(requestKey) { requestJob ->
                 val enrichedMeta = withContext(Dispatchers.Default) {
                     enrichForMetaScreen(
-                        requestKey = requestKey,
                         meta = cachedBaseMeta,
                         fallbackItemId = id,
                         fallbackItemType = type,
@@ -117,13 +258,25 @@ object MetaDetailsRepository {
                         settingsFingerprint = metaScreenSettingsFingerprint,
                     )
                 }
-                _uiState.value = MetaDetailsUiState(meta = enrichedMeta.withUnreleasedFilter())
-                activeRequestKey = requestKey
+                if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                cachedMetaByRequestKey[requestKey] = cachedMetaByRequestKey[requestKey]
+                    ?.copy(
+                        metaScreenMeta = enrichedMeta,
+                        metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
+                    )
+                    ?: cachedEntry.copy(
+                        metaScreenMeta = enrichedMeta,
+                        metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
+                    )
+                val displayMeta = enrichedMeta.withUnreleasedFilter()
+                if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                _uiState.value = MetaDetailsUiState(meta = displayMeta)
             }
             return
         }
 
         val savedOfflineMeta = OfflineMetadataRepository.getSavedMetaDetails(id)
+            ?.takeIf { isMetaForRequestedItem(it, type, id) }
         val isOffline = NetworkStatusRepository.uiState.value.isOfflineLike
 
         if (isOffline && publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "Offline")) return
@@ -137,9 +290,10 @@ object MetaDetailsRepository {
             }
         }
 
-        if (currentState.meta?.type == type && currentState.meta.id == id && !currentState.isLoading) {
+        if (activeRequestKey == requestKey && currentState.meta?.type == type && currentState.meta.id == id && !currentState.isLoading) {
             log.d { "Skipping reload for cached meta — type=$type id=$id" }
             InAppLogger.debug("Metadata/MetaDetailsRepository", "Skipping reload for current meta type=$type id=$id")
+            cancelActiveLoad()
             activeRequestKey = requestKey
             return
         }
@@ -150,75 +304,109 @@ object MetaDetailsRepository {
             return
         }
 
-        activeRequestKey = requestKey
         if (savedOfflineMeta == null) {
             _uiState.value = MetaDetailsUiState(isLoading = true)
         }
 
-        scope.launch {
+        launchActiveLoad(requestKey) { requestJob ->
             val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
+            if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
+                .prioritizeMetaManifestsForVoiceSearchProvider(preferredMetaProviderKey)
+            if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             InAppLogger.info("Metadata/MetaDetailsRepository", "Resolved meta lookup id=$metaLookupId manifests=${manifests.size} originalId=$id")
+            val attemptedPreferredProviderKey = preferredMetaProviderKey
+                ?.trim()
+                ?.takeIf { preferredKey -> manifests.any { it.voiceSearchProviderKey() == preferredKey } }
 
             if (manifests.isEmpty()) {
                 val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
+                if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
                 if (tmdbMeta != null) {
                     publishLoadedMeta(
                         requestKey = requestKey,
                         meta = tmdbMeta,
+                        source = MetaDetailsSource.Tmdb,
                         fallbackItemId = id,
                         fallbackItemType = type,
                         mdbListSettings = mdbListSettings,
                         metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
+                        requestJob = requestJob,
                     )
-                    return@launch
+                    return@launchActiveLoad
                 }
 
-                if (publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "No addon or TMDB meta")) return@launch
+                if (publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "No addon or TMDB meta")) return@launchActiveLoad
 
                 log.w { "No addon provides meta for type=$type id=$id" }
                 InAppLogger.warn("Metadata/MetaDetailsRepository", "No addon provides meta type=$type id=$id lookup=$metaLookupId")
-                _uiState.value = MetaDetailsUiState(
-                    errorMessage = getString(Res.string.details_no_addon_meta),
-                )
+                val message = getString(Res.string.details_no_addon_meta)
+                if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                _uiState.value = MetaDetailsUiState(errorMessage = message)
                 activeRequestKey = null
-                return@launch
+                return@launchActiveLoad
             }
 
             val result = withContext(Dispatchers.Default) {
                 fetchFirstAvailableMeta(manifests, type, metaLookupId)
             }
+            if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             if (result != null) {
+                val preferredRefreshState = attemptedPreferredProviderKey
+                    ?.takeIf { it != (result.source as? MetaDetailsSource.Addon)?.providerKey }
+                    ?.let { PreferredProviderRefreshState(it, WatchedClock.nowEpochMs()) }
                 publishLoadedMeta(
                     requestKey = requestKey,
-                    meta = result,
+                    meta = result.meta,
+                    source = result.source,
+                    preferredProviderRefresh = preferredRefreshState,
                     fallbackItemId = metaLookupId,
                     fallbackItemType = type,
                     mdbListSettings = mdbListSettings,
                     metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
+                    requestJob = requestJob,
                 )
-                return@launch
+                return@launchActiveLoad
             }
 
             val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
+            if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             if (tmdbMeta != null) {
+                val preferredRefreshState = attemptedPreferredProviderKey?.let {
+                    PreferredProviderRefreshState(it, WatchedClock.nowEpochMs())
+                }
                 publishLoadedMeta(
                     requestKey = requestKey,
                     meta = tmdbMeta,
+                    source = MetaDetailsSource.Tmdb,
+                    preferredProviderRefresh = preferredRefreshState,
                     fallbackItemId = id,
                     fallbackItemType = type,
                     mdbListSettings = mdbListSettings,
                     metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
+                    requestJob = requestJob,
                 )
-                return@launch
+                return@launchActiveLoad
             }
 
-            if (publishSavedOfflineMeta(savedOfflineMeta, type, id, requestKey, "Failed to load meta from all providers")) return@launch
+            val preferredRefreshState = attemptedPreferredProviderKey?.let {
+                PreferredProviderRefreshState(it, WatchedClock.nowEpochMs())
+            }
+            if (
+                publishSavedOfflineMeta(
+                    savedMeta = savedOfflineMeta,
+                    type = type,
+                    id = id,
+                    requestKey = requestKey,
+                    reason = "Failed to load meta from all providers",
+                    preferredProviderRefresh = preferredRefreshState,
+                )
+            ) return@launchActiveLoad
 
             InAppLogger.error("Metadata/MetaDetailsRepository", "Failed to load meta from all providers type=$type id=$id lookup=$metaLookupId")
-            _uiState.value = MetaDetailsUiState(
-                errorMessage = getString(Res.string.details_load_failed_all_addons),
-            )
+            val message = getString(Res.string.details_load_failed_all_addons)
+            if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+            _uiState.value = MetaDetailsUiState(errorMessage = message)
             activeRequestKey = null
         }
     }
@@ -230,17 +418,29 @@ object MetaDetailsRepository {
         id: String,
         requestKey: String,
         reason: String,
+        preferredProviderRefresh: PreferredProviderRefreshState? = null,
     ): Boolean {
-        savedMeta ?: return false
+        val matchingSavedMeta = savedMeta?.takeIf { isMetaForRequestedItem(it, type, id) } ?: return false
         log.i { "$reason, using saved download metadata type=$type id=$id" }
-        _uiState.value = MetaDetailsUiState(meta = savedMeta.withUnreleasedFilter())
+        cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
+            baseMeta = matchingSavedMeta,
+            source = MetaDetailsSource.Offline,
+            preferredProviderRefresh = preferredProviderRefresh,
+        )
+        _uiState.value = MetaDetailsUiState(meta = matchingSavedMeta.withUnreleasedFilter())
         activeRequestKey = requestKey
         return true
     }
 
-    fun peek(type: String, id: String): MetaDetails? {
-        val requestKey = "$type:$id"
-        val currentMeta = _uiState.value.meta?.takeIf { it.type == type && it.id == id }
+    fun peek(
+        type: String,
+        id: String,
+        preferredMetaProviderKey: String? = null,
+    ): MetaDetails? {
+        val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey)
+        val currentMeta = _uiState.value.meta?.takeIf {
+            activeRequestKey == requestKey && it.type == type && it.id == id
+        }
         if (currentMeta != null) return currentMeta
 
         val cachedEntry = cachedMetaByRequestKey[requestKey]
@@ -254,7 +454,9 @@ object MetaDetailsRepository {
             return cachedMeta.withUnreleasedFilter()
         }
 
-        return OfflineMetadataRepository.getSavedMetaDetails(id)?.withUnreleasedFilter()
+        return OfflineMetadataRepository.getSavedMetaDetails(id)
+            ?.takeIf { isMetaForRequestedItem(it, type, id) }
+            ?.withUnreleasedFilter()
     }
 
     suspend fun withPreferredMoreLikeThis(
@@ -279,6 +481,7 @@ object MetaDetailsRepository {
     }
 
     fun clear() {
+        cancelActiveLoad()
         activeRequestKey = null
         cachedMetaByRequestKey.clear()
         _uiState.value = MetaDetailsUiState()
@@ -298,7 +501,14 @@ object MetaDetailsRepository {
             return runCatching { ServerCatalog.details(ref).meta }
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull()
-                ?.also { if (cacheResult) cachedMetaByRequestKey[requestKey] = CachedMetaEntry(baseMeta = it) }
+                ?.also {
+                    if (cacheResult) {
+                        cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
+                            baseMeta = it,
+                            source = MetaDetailsSource.Server,
+                        )
+                    }
+                }
         }
 
         val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
@@ -310,7 +520,10 @@ object MetaDetailsRepository {
             }
             if (result != null) {
                 if (cacheResult) {
-                    cachedMetaByRequestKey[requestKey] = CachedMetaEntry(baseMeta = result)
+                    cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
+                        baseMeta = result,
+                        source = MetaDetailsSource.Addon(manifest.voiceSearchProviderKey()),
+                    )
                 }
                 return result
             }
@@ -318,7 +531,10 @@ object MetaDetailsRepository {
 
         return tryFetchTmdbFallbackMeta(type = type, id = id)?.also { result ->
             if (cacheResult) {
-                cachedMetaByRequestKey[requestKey] = CachedMetaEntry(baseMeta = result)
+                cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
+                    baseMeta = result,
+                    source = MetaDetailsSource.Tmdb,
+                )
             }
         }
     }
@@ -387,7 +603,20 @@ object MetaDetailsRepository {
                 log.w(error) { "Failed to parse lightweight meta url=$url" }
                 null
             }
-            if (meta != null) return MetaLookupOutcome.Loaded(meta)
+            if (meta != null) {
+                if (isMetaForRequestedItem(meta, type, metaLookupId)) {
+                    return MetaLookupOutcome.Loaded(meta)
+                }
+                log.w {
+                    "Ignoring mismatched lightweight meta from ${manifest.name}: " +
+                        "requested $type/$metaLookupId, received ${meta.type}/${meta.id}"
+                }
+                InAppLogger.warn(
+                    "Metadata/AddonFetch",
+                    "Rejected mismatched lightweight meta source=${manifest.name} " +
+                        "requested=$type/$metaLookupId received=${meta.type}/${meta.id}",
+                )
+            }
         }
 
         return throttledUntil?.let { until -> MetaLookupOutcome.Throttled(until) } ?: MetaLookupOutcome.Failed
@@ -409,29 +638,35 @@ object MetaDetailsRepository {
 
     private fun loadServerMeta(requestKey: String, ref: ServerItemRef) {
         if (_uiState.value.isLoading && activeRequestKey == requestKey) return
-        activeRequestKey = requestKey
         _uiState.value = MetaDetailsUiState(
             isLoading = true,
             meta = cachedMetaByRequestKey[requestKey]?.baseMeta,
         )
-        scope.launch {
+        launchActiveLoad(requestKey) { requestJob ->
             val result = runCatching { ServerCatalog.details(ref) }
-            if (activeRequestKey != requestKey) return@launch
+            if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             result.fold(
                 onSuccess = { details ->
+                    if (!isCurrentLoad(requestKey, requestJob)) return@fold
                     val meta = details.meta
                     ServerUserStateProjection.apply(details)
-                    cachedMetaByRequestKey[requestKey] = CachedMetaEntry(baseMeta = meta)
+                    cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
+                        baseMeta = meta,
+                        source = MetaDetailsSource.Server,
+                    )
                     OfflineMetadataRepository.onMetaLoaded(meta)
                     _uiState.value = MetaDetailsUiState(meta = meta)
                 },
                 onFailure = { error ->
                     if (error is CancellationException) throw error
+                    if (!isCurrentLoad(requestKey, requestJob)) return@fold
                     log.w { "Server details failed: ${error.serverFailure()}" }
                     val cached = cachedMetaByRequestKey[requestKey]?.baseMeta
+                    val errorMessage = if (cached == null) getString(error.serverFailure().message()) else null
+                    if (!isCurrentLoad(requestKey, requestJob)) return@fold
                     _uiState.value = MetaDetailsUiState(
                         meta = cached,
-                        errorMessage = if (cached == null) getString(error.serverFailure().message()) else null,
+                        errorMessage = errorMessage,
                     )
                     if (cached == null) activeRequestKey = null
                 },
@@ -439,17 +674,41 @@ object MetaDetailsRepository {
         }
     }
 
+    private fun launchActiveLoad(
+        requestKey: String,
+        block: suspend (Job) -> Unit,
+    ) {
+        cancelActiveLoad()
+        activeRequestKey = requestKey
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val requestJob = currentCoroutineContext()[Job] ?: return@launch
+            block(requestJob)
+        }
+        activeLoadJob = job
+        job.start()
+    }
+
+    private fun cancelActiveLoad() {
+        val previousJob = activeLoadJob
+        activeLoadJob = null
+        previousJob?.cancel()
+    }
+
+    private fun isCurrentLoad(requestKey: String, requestJob: Job): Boolean =
+        isCurrentMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob, requestJob)
+
     private const val FETCH_TIMEOUT_MS = 5_000L
     private const val ADDON_META_TIMEOUT_MS = 10_000L
     private const val METADATA_PROVIDER_READY_TIMEOUT_MS = 10_000L
     private const val TMDB_ENRICH_TIMEOUT_MS = 5_000L
     private const val MDBLIST_ENRICH_TIMEOUT_MS = 5_000L
+    private const val PREFERRED_PROVIDER_RETRY_BACKOFF_MS = 5 * 60_000L
 
     private suspend fun fetchFirstAvailableMeta(
         manifests: List<AddonManifest>,
         type: String,
         id: String,
-    ): MetaDetails? = coroutineScope {
+    ): FetchedMetaDetails? = coroutineScope {
         TmdbSettingsRepository.ensureLoaded()
         val tmdbWarmup = async {
             runCatching {
@@ -480,7 +739,10 @@ object MetaDetailsRepository {
         }
         val enriched = enrichFetchedMeta(manifest, meta, id, includeMdbList = false, tmdbWarmup = tmdbWarmup)
         tmdbWarmup.cancel()
-        enriched
+        FetchedMetaDetails(
+            meta = enriched,
+            source = MetaDetailsSource.Addon(manifest.voiceSearchProviderKey()),
+        )
     }
 
     private suspend fun tryFetchMeta(
@@ -511,7 +773,20 @@ object MetaDetailsRepository {
             val payload = fetchAddonResponseText(url)
             log.d { "Raw payload length=${payload.length}, first 500 chars: ${payload.take(500)}" }
             InAppLogger.debug("Metadata/AddonFetch", "Meta payload length=${payload.length} type=$type id=$id")
-            withContext(Dispatchers.Default) { MetaDetailsParser.parse(payload) }
+            val parsedMeta = withContext(Dispatchers.Default) { MetaDetailsParser.parse(payload) }
+            if (!isMetaForRequestedItem(parsedMeta, type, id)) {
+                log.w {
+                    "Ignoring mismatched meta from ${manifest.name}: requested $type/$id, " +
+                        "received ${parsedMeta.type}/${parsedMeta.id}"
+                }
+                InAppLogger.warn(
+                    "Metadata/AddonFetch",
+                    "Rejected mismatched meta source=${manifest.name} requested=$type/$id received=${parsedMeta.type}/${parsedMeta.id}",
+                )
+                null
+            } else {
+                parsedMeta
+            }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
             log.e(e) { "Failed to fetch/parse meta from $url (manifest=${manifest.transportUrl})" }
@@ -630,18 +905,27 @@ object MetaDetailsRepository {
     private suspend fun publishLoadedMeta(
         requestKey: String,
         meta: MetaDetails,
+        source: MetaDetailsSource,
+        preferredProviderRefresh: PreferredProviderRefreshState? = null,
         fallbackItemId: String,
         fallbackItemType: String,
         mdbListSettings: com.nuvio.app.features.mdblist.MdbListSettings,
         metaScreenSettingsFingerprint: String,
+        requestJob: Job,
     ) {
-        val cachedEntry = CachedMetaEntry(baseMeta = meta)
+        if (!isCurrentLoad(requestKey, requestJob)) return
+        val cachedEntry = CachedMetaEntry(
+            baseMeta = meta,
+            source = source,
+            preferredProviderRefresh = preferredProviderRefresh,
+        )
         cachedMetaByRequestKey[requestKey] = cachedEntry
         OfflineMetadataRepository.onMetaLoaded(meta)
 
         if (!shouldEnrichForMetaScreen(meta, fallbackItemId, mdbListSettings)) {
-            _uiState.value = MetaDetailsUiState(meta = meta.withUnreleasedFilter())
-            activeRequestKey = requestKey
+            val displayMeta = meta.withUnreleasedFilter()
+            if (!isCurrentLoad(requestKey, requestJob)) return
+            _uiState.value = MetaDetailsUiState(meta = displayMeta)
             return
         }
 
@@ -651,7 +935,6 @@ object MetaDetailsRepository {
         )
         val enrichedMeta = withContext(Dispatchers.Default) {
             enrichForMetaScreen(
-                requestKey = requestKey,
                 meta = meta,
                 fallbackItemId = fallbackItemId,
                 fallbackItemType = fallbackItemType,
@@ -659,16 +942,17 @@ object MetaDetailsRepository {
                 settingsFingerprint = metaScreenSettingsFingerprint,
             )
         }
+        if (!isCurrentLoad(requestKey, requestJob)) return
         cachedMetaByRequestKey[requestKey] = cachedEntry.copy(
             metaScreenMeta = enrichedMeta,
             metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
         )
-        _uiState.value = MetaDetailsUiState(meta = enrichedMeta.withUnreleasedFilter())
-        activeRequestKey = requestKey
+        val displayMeta = enrichedMeta.withUnreleasedFilter()
+        if (!isCurrentLoad(requestKey, requestJob)) return
+        _uiState.value = MetaDetailsUiState(meta = displayMeta)
     }
 
     private suspend fun enrichForMetaScreen(
-        requestKey: String,
         meta: MetaDetails,
         fallbackItemId: String,
         fallbackItemType: String,
@@ -692,17 +976,6 @@ object MetaDetailsRepository {
             fallbackItemId = fallbackItemId,
             fallbackItemType = fallbackItemType,
         )
-
-        cachedMetaByRequestKey[requestKey] = cachedMetaByRequestKey[requestKey]
-            ?.copy(
-                metaScreenMeta = enrichedMeta,
-                metaScreenSettingsFingerprint = settingsFingerprint,
-            )
-            ?: CachedMetaEntry(
-                baseMeta = meta,
-                metaScreenMeta = enrichedMeta,
-                metaScreenSettingsFingerprint = settingsFingerprint,
-            )
 
         return enrichedMeta
     }
@@ -728,7 +1001,7 @@ object MetaDetailsRepository {
         if (shouldUseSimklMoreLikeThis(trackingSettings.moreLikeThisSource) &&
             supportsMoreLikeThis(meta, fallbackItemType)
         ) {
-            val items = runCatching {
+            val items = runCatchingUnlessCancelled {
                 com.nuvio.app.features.simkl.SimklRelatedRepository.getRelated(
                     meta = meta,
                     fallbackItemId = fallbackItemId,
@@ -755,7 +1028,7 @@ object MetaDetailsRepository {
         ) && supportsMoreLikeThis(meta, fallbackItemType)
 
         if (shouldUseTrakt) {
-            val page = runCatching {
+            val page = runCatchingUnlessCancelled {
                 TraktRelatedRepository.getRelated(
                     itemId = meta.id,
                     itemType = meta.type,
@@ -882,40 +1155,40 @@ object MetaDetailsRepository {
     }
 
    
-    fun findEmbeddedStreams(videoId: String): List<com.nuvio.app.features.streams.StreamItem> =
-        _uiState.value.meta?.findEmbeddedStreams(videoId).orEmpty()
+    fun findEmbeddedStreams(videoId: String): List<com.nuvio.app.features.streams.StreamItem> {
+        val meta = _uiState.value.meta ?: return emptyList()
+        return findEmbeddedStreamsForMeta(meta, videoId)
+    }
 }
 
-/** Streams the addon embedded in this title's metadata for [videoId], if any. */
-internal fun MetaDetails.findEmbeddedStreams(videoId: String): List<com.nuvio.app.features.streams.StreamItem> {
-    val videosWithStreams = videos.filter { it.streams.isNotEmpty() }
-    if (videosWithStreams.isEmpty()) return emptyList()
-
-    val directMatch = videosWithStreams.firstOrNull { it.id == videoId }
-    if (directMatch != null) return directMatch.streams
-
-    val parts = videoId.split(":")
-    if (parts.size >= 3) {
-        val season = parts[parts.size - 2].toIntOrNull()
-        val episode = parts[parts.size - 1].toIntOrNull()
-        if (season != null && episode != null) {
-            val episodeMatch = videosWithStreams.firstOrNull { it.season == season && it.episode == episode }
-            if (episodeMatch != null) return episodeMatch.streams
-        }
+internal fun findEmbeddedStreamsForMeta(
+    meta: MetaDetails,
+    videoId: String,
+): List<com.nuvio.app.features.streams.StreamItem> {
+    // Exact video requests must keep their own stream list. A root-meta request instead
+    // aggregates all embedded episode streams in the server-provided video order.
+    meta.videos.firstOrNull { it.id == videoId }?.let { return it.streams }
+    if (videoId == meta.id) {
+        if (meta.videos.size == 1) return meta.videos.single().streams
+        return meta.videos.flatMap { it.streams }
     }
 
-    val prefixMatch = videosWithStreams.firstOrNull { it.id.startsWith("$videoId:") }
-    if (prefixMatch != null) return prefixMatch.streams
+    val lastSeparator = videoId.lastIndexOf(':')
+    val previousSeparator = if (lastSeparator > 0) videoId.lastIndexOf(':', lastSeparator - 1) else -1
+    val season = if (previousSeparator >= 0 && lastSeparator > previousSeparator) {
+        videoId.substring(previousSeparator + 1, lastSeparator).toIntOrNull()
+    } else {
+        null
+    }
+    val episode = if (previousSeparator >= 0) videoId.substring(lastSeparator + 1).toIntOrNull() else null
+    val prefix = "$videoId:"
 
-    if (videoId == id && videosWithStreams.size == 1) {
-        return videosWithStreams.first().streams
+    if (season != null && episode != null) {
+        meta.videos.firstOrNull { it.season == season && it.episode == episode }
+            ?.let { return it.streams }
     }
 
-    if (videoId == id && videosWithStreams.isNotEmpty()) {
-        return videosWithStreams.flatMap { it.streams }
-    }
-
-    return emptyList()
+    return meta.videos.firstOrNull { it.id.startsWith(prefix) }?.streams.orEmpty()
 }
 
 internal sealed interface MetaLookupOutcome {
