@@ -22,7 +22,6 @@ class HomeHeroMetaRepositoryTest {
     @Test
     fun `full meta fills hero fields over catalog values`() {
         val merged = preview.withHeroMeta(
-            useOriginalTitle = false,
             HomeHeroMeta(
                 details = MetaDetails(
                     id = "tt1",
@@ -37,6 +36,7 @@ class HomeHeroMetaRepositoryTest {
                     description = "A detailed synopsis",
                 ),
             ),
+            useOriginalTitle = false,
         )
 
         assertEquals("8.4", merged.imdbRating)
@@ -51,7 +51,6 @@ class HomeHeroMetaRepositoryTest {
     @Test
     fun `catalog values stay when full meta has gaps`() {
         val merged = preview.withHeroMeta(
-            useOriginalTitle = false,
             HomeHeroMeta(
                 details = MetaDetails(
                     id = "tt1",
@@ -61,6 +60,7 @@ class HomeHeroMetaRepositoryTest {
                     runtime = "",
                 ),
             ),
+            useOriginalTitle = false,
         )
 
         assertEquals("7.1", merged.imdbRating)
@@ -74,7 +74,10 @@ class HomeHeroMetaRepositoryTest {
     fun `ratings attach without full meta`() {
         val ratings = listOf(MetaExternalRating(source = "imdb", value = 8.4))
 
-        val merged = preview.withHeroMeta(HomeHeroMeta(ratings = ratings), useOriginalTitle = false)
+        val merged = preview.withHeroMeta(
+            HomeHeroMeta(ratings = ratings),
+            useOriginalTitle = false,
+        )
 
         assertEquals(ratings, merged.externalRatings)
         assertEquals("7.1", merged.imdbRating)
@@ -84,7 +87,6 @@ class HomeHeroMetaRepositoryTest {
     @Test
     fun `full meta logo replaces a missing catalog logo`() {
         val merged = preview.withHeroMeta(
-            useOriginalTitle = false,
             HomeHeroMeta(
                 details = MetaDetails(
                     id = "tt1",
@@ -93,12 +95,11 @@ class HomeHeroMetaRepositoryTest {
                     logo = "https://image.tmdb.org/t/p/w500/logo.png",
                 ),
             ),
+            useOriginalTitle = false,
         )
 
         assertEquals("https://image.tmdb.org/t/p/w500/logo.png", merged.logo)
     }
-}
-
 
     @Test
     fun `catalog synopsis remains preferred when full metadata has a description`() {
@@ -148,3 +149,4 @@ class HomeHeroMetaRepositoryTest {
             ),
         )
     }
+}
