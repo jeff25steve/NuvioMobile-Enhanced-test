@@ -4,6 +4,8 @@ import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaExternalRating
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class HomeHeroMetaRepositoryTest {
 
@@ -20,6 +22,7 @@ class HomeHeroMetaRepositoryTest {
     @Test
     fun `full meta fills hero fields over catalog values`() {
         val merged = preview.withHeroMeta(
+            useOriginalTitle = false,
             HomeHeroMeta(
                 details = MetaDetails(
                     id = "tt1",
@@ -31,6 +34,7 @@ class HomeHeroMetaRepositoryTest {
                     status = "Ended",
                     ageRating = "TV-MA",
                     language = "en",
+                    description = "A detailed synopsis",
                 ),
             ),
         )
@@ -41,11 +45,13 @@ class HomeHeroMetaRepositoryTest {
         assertEquals("Ended", merged.status)
         assertEquals("TV-MA", merged.ageRating)
         assertEquals("en", merged.language)
+        assertEquals("A detailed synopsis", merged.description)
     }
 
     @Test
     fun `catalog values stay when full meta has gaps`() {
         val merged = preview.withHeroMeta(
+            useOriginalTitle = false,
             HomeHeroMeta(
                 details = MetaDetails(
                     id = "tt1",
@@ -68,7 +74,7 @@ class HomeHeroMetaRepositoryTest {
     fun `ratings attach without full meta`() {
         val ratings = listOf(MetaExternalRating(source = "imdb", value = 8.4))
 
-        val merged = preview.withHeroMeta(HomeHeroMeta(ratings = ratings))
+        val merged = preview.withHeroMeta(HomeHeroMeta(ratings = ratings), useOriginalTitle = false)
 
         assertEquals(ratings, merged.externalRatings)
         assertEquals("7.1", merged.imdbRating)
@@ -78,6 +84,7 @@ class HomeHeroMetaRepositoryTest {
     @Test
     fun `full meta logo replaces a missing catalog logo`() {
         val merged = preview.withHeroMeta(
+            useOriginalTitle = false,
             HomeHeroMeta(
                 details = MetaDetails(
                     id = "tt1",
@@ -91,3 +98,53 @@ class HomeHeroMetaRepositoryTest {
         assertEquals("https://image.tmdb.org/t/p/w500/logo.png", merged.logo)
     }
 }
+
+
+    @Test
+    fun `catalog synopsis remains preferred when full metadata has a description`() {
+        val catalogSynopsis = "The catalogue synopsis"
+        val merged = preview.copy(description = catalogSynopsis).withHeroMeta(
+            HomeHeroMeta(
+                details = MetaDetails(
+                    id = "tt1",
+                    type = "series",
+                    name = "Show",
+                    description = "A detailed synopsis",
+                ),
+            ),
+            useOriginalTitle = false,
+        )
+
+        assertEquals(catalogSynopsis, merged.description)
+    }
+
+    @Test
+    fun `original title preference is applied without reloading hero metadata`() {
+        val details = HomeHeroMeta(
+            details = MetaDetails(
+                id = "tt1",
+                type = "series",
+                name = "Original title",
+            ),
+        )
+
+        assertEquals("Show", preview.withHeroMeta(details, useOriginalTitle = false).name)
+        assertEquals("Original title", preview.withHeroMeta(details, useOriginalTitle = true).name)
+    }
+
+    @Test
+    fun `loaded hero details do not need another lookup`() {
+        assertTrue(needsHomeHeroDetailsFetch(null))
+        assertTrue(needsHomeHeroDetailsFetch(HomeHeroMeta()))
+        assertFalse(
+            needsHomeHeroDetailsFetch(
+                HomeHeroMeta(
+                    details = MetaDetails(
+                        id = "tt1",
+                        type = "series",
+                        name = "Show",
+                    ),
+                ),
+            ),
+        )
+    }
