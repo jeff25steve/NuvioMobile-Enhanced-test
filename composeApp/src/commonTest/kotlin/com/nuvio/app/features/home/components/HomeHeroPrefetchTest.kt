@@ -7,6 +7,26 @@ import kotlin.test.assertNull
 
 class HomeHeroPrefetchTest {
     @Test
+    fun heroMetadataWindowContainsOnlyPreviousCurrentAndNextPages() {
+        assertEquals(listOf(3, 5, 4), heroVisiblePageIndexes(currentPage = 4, itemCount = 8))
+    }
+
+    @Test
+    fun heroMetadataWindowClampsAtTheFirstPage() {
+        assertEquals(listOf(0, 1), heroVisiblePageIndexes(currentPage = 0, itemCount = 8))
+    }
+
+    @Test
+    fun heroMetadataWindowContainsOnlyOnePageForASingleItem() {
+        assertEquals(listOf(0), heroVisiblePageIndexes(currentPage = 0, itemCount = 1))
+    }
+
+    @Test
+    fun heroMetadataWindowIsEmptyWhenThereAreNoItems() {
+        assertEquals(emptyList(), heroVisiblePageIndexes(currentPage = 0, itemCount = 0))
+    }
+
+    @Test
     fun metadataOnlyHeroUpdatesKeepArtworkPrefetchInputsStable() {
         val catalogItem = MetaPreview(
             id = "tt1",
