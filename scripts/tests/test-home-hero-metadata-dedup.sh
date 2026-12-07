@@ -5,10 +5,11 @@ ROOT_DIR="${1:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)}"
 META_SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeHeroMetaRepository.kt"
 HERO_SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeHeroSection.kt"
 HOME_SCREEN_SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeScreen.kt"
+HERO_COMPONENT_SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/components/HomeHeroSection.kt"
 UNIT_TEST_SOURCE="$ROOT_DIR/composeApp/src/commonTest/kotlin/com/nuvio/app/features/home/HomeHeroMetaRepositoryTest.kt"
 PERFORMANCE_REVIEW="$ROOT_DIR/docs/engineering/android-startup-critical-path-review.md"
 
-for source in "$META_SOURCE" "$HERO_SOURCE" "$HOME_SCREEN_SOURCE" "$UNIT_TEST_SOURCE" "$PERFORMANCE_REVIEW"; do
+for source in "$META_SOURCE" "$HERO_SOURCE" "$HOME_SCREEN_SOURCE" "$HERO_COMPONENT_SOURCE" "$UNIT_TEST_SOURCE" "$PERFORMANCE_REVIEW"; do
   [ -s "$source" ] || {
     echo "FAIL: Home hero metadata source is missing or empty: $source" >&2
     exit 1
@@ -27,8 +28,10 @@ count_fixed() {
 # HomeHeroMetaRepository is the one owner of Home carousel detail loading.
 [ "$(count_fixed 'MetaDetailsRepository.fetch(type = item.type, id = item.id)' "$META_SOURCE")" -eq 1 ] ||
   fail "Home hero metadata must have exactly one centralized MetaDetailsRepository fetch path."
-grep -Fq 'needsHomeHeroDetailsFetch(cachedMeta)' "$META_SOURCE" ||
+grep -Fq 'needsHomeHeroDetailsFetch(cachedMeta, repositoryCachedDetails)' "$META_SOURCE" ||
   fail "The hero repository must reuse details already loaded into its own state."
+grep -Fq 'MetaDetailsRepository.peek(item.type, item.id)' "$META_SOURCE" ||
+  fail "The shared hero loader must reuse details already in the global metadata cache."
 grep -Fq 'cachedMeta?.details' "$META_SOURCE" ||
   fail "Existing hero detail payloads must be reused instead of fetched again."
 grep -Fq 'description = description?.takeIf { it.isNotBlank() }' "$META_SOURCE" ||
@@ -72,8 +75,17 @@ fi
   fail "The optional, explicitly gated trailer resolver must retain its independent metadata lookup."
 
 # Home must load and render the same shared hero repository state.
-[ "$(count_fixed 'HomeHeroMetaLoadEffect(homeUiState.heroItems)' "$HOME_SCREEN_SOURCE")" -eq 1 ] ||
-  fail "Home must keep one shared hero metadata loading effect."
+[ "$(count_fixed 'HomeHeroMetaLoadEffect(' "$HERO_SOURCE")" -eq 1 ] ||
+  fail "The Home hero must own one shared metadata loading effect."
+grep -Fq 'heroVisiblePageIndexes(currentPage, items.size)' "$HERO_SOURCE" ||
+  fail "Home hero metadata loading must follow the rendered previous/current/next page window."
+grep -Fq 'retainedItems = items' "$HERO_SOURCE" ||
+  fail "The Home hero metadata cache must retain off-window carousel item metadata."
+grep -Fq 'distinctBy(MetaPreview::stableKey)' "$HERO_SOURCE" ||
+  fail "A carousel item repeated on both sides of a two-item pager must only load once."
+if grep -Fq 'HomeHeroMetaLoadEffect(homeUiState.heroItems)' "$HOME_SCREEN_SOURCE"; then
+  fail "HomeScreen must not prefetch details for the entire carousel outside the visible window."
+fi
 grep -Fq 'rememberHomeHeroState(homeUiState.heroItems)' "$HOME_SCREEN_SOURCE" ||
   fail "Home must render the hero from its shared metadata state."
 
