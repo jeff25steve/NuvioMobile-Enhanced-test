@@ -362,6 +362,53 @@ class MetaDetailsParserTest {
         assertEquals("https://img/landscape.jpg", result.background)
     }
 
+    @Test
+    fun `parse ignores malformed optional JSON values without throwing`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1",
+                "type": "movie",
+                "name": "Movie",
+                "description": {"unexpected": "object"},
+                "genres": ["Drama", null, {"name": "ignored"}, ["nested"], 42, true],
+                "cast": [
+                  {"name": "Lead Actor", "character": "Lead"},
+                  null,
+                  {"character": "Missing name"}
+                ],
+                "videos": [
+                  {
+                    "id": "show:1:1",
+                    "title": "Episode 1",
+                    "season": {"number": 1},
+                    "episode": ["one"],
+                    "available": {"value": false}
+                  }
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertNull(result.description)
+        assertEquals(listOf("Drama"), result.genres)
+        assertEquals(listOf("Lead Actor"), result.cast.map { it.name })
+        assertNull(result.videos.single().season)
+        assertNull(result.videos.single().episode)
+        assertTrue(result.videos.single().available)
+    }
+
+    @Test
+    fun `parse rejects non-string required metadata fields without a cast exception`() {
+        assertFailsWith<IllegalStateException> {
+            MetaDetailsParser.parse(
+                """{"meta":{"id":{"invalid":true},"type":"movie","name":"Movie"}}""",
+            )
+        }
+    }
+
     private fun parseEpisode(runtime: JsonElement?): MetaVideo {
         val payload = buildJsonObject {
             put("id", "show")
