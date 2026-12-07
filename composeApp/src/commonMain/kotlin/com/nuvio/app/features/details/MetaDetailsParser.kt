@@ -37,9 +37,9 @@ internal object MetaDetailsParser {
             tvdbId = listOf("_tvdbId", "tvdb_id").firstNotNullOfOrNull { key ->
                 (meta[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
             },
-            poster = meta.string("poster"),
-            background = meta.string("background") ?: meta.string("landscapePoster")?.takeIf(String::isNotBlank),
-            logo = meta.string("logo"),
+            poster = meta.artworkUrl("poster"),
+            background = meta.artworkUrl("background") ?: meta.artworkUrl("landscapePoster"),
+            logo = meta.artworkUrl("logo"),
             description = meta.string("description"),
             releaseInfo = meta.string("releaseInfo"),
             lastAirDate = meta.string("lastAirDate"),
@@ -71,6 +71,9 @@ internal object MetaDetailsParser {
         (this[name] as? JsonPrimitive)
             ?.takeIf(JsonPrimitive::isString)
             ?.contentOrNull
+
+    private fun JsonObject.artworkUrl(name: String): String? =
+        string(name)?.trim()?.takeIf(String::isNotBlank)
 
     private fun JsonObject.array(name: String): JsonArray =
         this[name] as? JsonArray ?: JsonArray(emptyList())
@@ -398,8 +401,10 @@ internal object MetaDetailsParser {
 
     private fun JsonObject.stringMap(): Map<String, String> =
         entries.mapNotNull { (key, value) ->
-            (value as? JsonPrimitive)?.contentOrNull
-                ?.takeIf { it.isNotBlank() }
+            (value as? JsonPrimitive)
+                ?.takeIf(JsonPrimitive::isString)
+                ?.contentOrNull
+                ?.takeIf(String::isNotBlank)
                 ?.let { key to it }
         }.toMap()
 
