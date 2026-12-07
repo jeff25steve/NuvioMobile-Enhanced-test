@@ -408,7 +408,11 @@ internal fun LibraryReleaseCalendarPanel(
                 // underneath status/navigation bars or display cutouts.
                 val useHorizontalLayout = libraryCalendarUsesTwoPaneLayout(maxWidth, maxHeight)
                 val keepMonthGridPinned = libraryCalendarKeepsMonthGridPinned(maxHeight)
-                val contentPadding = if (maxWidth >= 600.dp) 24.dp else 16.dp
+                val contentPadding = when {
+                    maxWidth >= 600.dp -> 24.dp
+                    maxWidth <= 420.dp -> 12.dp
+                    else -> 16.dp
+                }
 
                 Column(
                     modifier = Modifier
@@ -1186,10 +1190,14 @@ private fun LibraryCalendarCard(
             ),
         ),
     ) {
-        Column(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-        ) {
+        BoxWithConstraints {
+            // Keep the 7-column date grid as wide as the safe viewport allows.
+            // Compose expands undersized clickable targets to its minimum touch area.
+            val horizontalGridInset = ((maxWidth - 336.dp) / 2).coerceIn(0.dp, 14.dp)
+            Column(
+                modifier = Modifier.padding(horizontal = horizontalGridInset, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
             LibraryCalendarGlassSurface(
                 modifier = Modifier.fillMaxWidth(),
                 previewGlass = previewGlass,
@@ -1251,6 +1259,7 @@ private fun LibraryCalendarCard(
                 todayIso = todayIso,
                 onDateSelected = onDateSelected,
             )
+            }
         }
     }
 }

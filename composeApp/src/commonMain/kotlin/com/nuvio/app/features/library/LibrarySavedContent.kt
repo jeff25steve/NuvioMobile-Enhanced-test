@@ -12,6 +12,8 @@ import androidx.compose.runtime.mutableStateOf
 
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Arrangement
@@ -39,6 +41,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.OutlinedTextField
@@ -47,8 +50,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.semantics.semantics
@@ -862,6 +868,54 @@ internal fun LibraryDensityControls(
 }
 
 
+@Composable
+private fun LibraryDisplayLayoutOption(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+) {
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .clip(shape)
+            .background(
+                color = if (selected) {
+                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.62f)
+                } else {
+                    Color.Transparent
+                },
+                shape = shape,
+            )
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = onClick,
+            )
+            .testTag(testTag)
+            .padding(horizontal = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = label,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            color = if (selected) {
+                MaterialTheme.colorScheme.onSecondaryContainer
+            } else {
+                MaterialTheme.colorScheme.onSurface
+            },
+        )
+        RadioButton(
+            selected = selected,
+            onClick = null,
+        )
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun LibraryDisplayOptionsSheet(
@@ -874,13 +928,6 @@ internal fun LibraryDisplayOptionsSheet(
     onDismiss: () -> Unit,
 ) {
     val layoutTitle = stringResource(Res.string.library_layout_display)
-    val layoutLabel = stringResource(
-        when (layoutMode) {
-            LibraryLayoutMode.HORIZONTAL -> Res.string.library_layout_show_horizontal
-            LibraryLayoutMode.VERTICAL -> Res.string.library_layout_show_vertical
-            LibraryLayoutMode.LIST -> Res.string.library_layout_show_list
-        },
-    )
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -898,31 +945,18 @@ internal fun LibraryDisplayOptionsSheet(
                 style = MaterialTheme.typography.titleLarge,
                 color = MaterialTheme.colorScheme.onSurface,
             )
-            NuvioDropdownChip(
-                title = layoutTitle,
-                label = layoutLabel,
-                selectedKey = layoutMode.name,
-                options = listOf(
-                    NuvioDropdownOption(
-                        LibraryLayoutMode.HORIZONTAL.name,
-                        stringResource(Res.string.library_layout_show_horizontal),
-                    ),
-                    NuvioDropdownOption(
-                        LibraryLayoutMode.VERTICAL.name,
-                        stringResource(Res.string.library_layout_show_vertical),
-                    ),
-                    NuvioDropdownOption(
-                        LibraryLayoutMode.LIST.name,
-                        stringResource(Res.string.library_layout_show_list),
-                    ),
-                ),
-                onSelected = { option ->
-                    LibraryLayoutMode.entries.firstOrNull { it.name == option.key }
-                        ?.let(onLayoutModeSelected)
-                },
-                fillWidth = true,
-                modifier = Modifier.libraryFilterControl("library_display_layout_chip"),
-            )
+            listOf(
+                LibraryLayoutMode.HORIZONTAL to stringResource(Res.string.library_layout_show_horizontal),
+                LibraryLayoutMode.VERTICAL to stringResource(Res.string.library_layout_show_vertical),
+                LibraryLayoutMode.LIST to stringResource(Res.string.library_layout_show_list),
+            ).forEach { (option, label) ->
+                LibraryDisplayLayoutOption(
+                    label = label,
+                    selected = layoutMode == option,
+                    onClick = { onLayoutModeSelected(option) },
+                    testTag = "library_display_layout_${option.name.lowercase()}",
+                )
+            }
             LibraryDensityControls(
                 layoutMode = layoutMode,
                 listDensity = listDensity,
