@@ -10,6 +10,7 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+
 class NuvioDnsTest {
     @Test
     fun acceptsDnsOverHttpsResponseAtProtocolMaximum() {
@@ -36,6 +37,7 @@ class NuvioDnsTest {
             readBoundedDohResponse(ByteArrayInputStream(byteArrayOf()), MAX_DOH_RESPONSE_BYTES.toLong() + 1L)
         }
     }
+
     @Test
     fun answerTtlIncludesShorterLivedCnameRecord() {
         val answer = DnsMessage.parseAnswer(
