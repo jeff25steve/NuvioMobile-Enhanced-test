@@ -120,8 +120,12 @@ jobs:
               cleanedContent("Issue or approval") || "",
               cleanedContent("Linked issues") || "",
             ].join(" ");
-            if (issueRequired && !hasIssueReference(issueText)) {
-              failedRules.push("Bug fixes, UI glitch fixes, behavior fixes, and approved changes must link an issue or approved request.");
+            const hasRecordedMaintainerApproval =
+              /maintainer approval\\s*:/i.test(issueText) &&
+              /approved by (the )?(repository )?owner|approved by (the )?maintainer/i.test(issueText);
+
+            if (issueRequired && !hasIssueReference(issueText) && !hasRecordedMaintainerApproval) {
+              failedRules.push("Bug fixes, UI glitch fixes, behavior fixes, and approved changes must link an issue or include an explicit recorded maintainer approval when Issues are unavailable.");
             }
 
             const uiChanged = checkedLines(impactContent).some((line) =>
