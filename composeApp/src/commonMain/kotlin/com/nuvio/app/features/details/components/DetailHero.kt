@@ -56,9 +56,7 @@ import com.nuvio.app.core.ui.heroStretchHeight
 import com.nuvio.app.core.ui.heroStretchZoom
 import com.nuvio.app.core.ui.platformNativeBarButtonAnchor
 import com.nuvio.app.core.ui.platformPhysicalTopInset
-import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.details.MetaDetails
-import com.nuvio.app.features.details.detailInitialArtworkAlpha
 import com.nuvio.app.features.player.MiniPlayerController
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -87,8 +85,6 @@ fun DetailHero(
     onHeroTrailerEnded: () -> Unit = {},
     onHeroTrailerError: () -> Unit = {},
     modifier: Modifier = Modifier,
-    initialArtworkUrl: String? = null,
-    onInitialArtworkError: (String?) -> Unit = {},
 ) {
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
@@ -115,11 +111,6 @@ fun DetailHero(
             mutableStateOf(false)
         }
         val logoUrl = meta.logo?.takeIf { it.isNotBlank() }
-        val imageUrl = meta.background ?: meta.poster
-        val reduceMotion = systemReduceMotionEnabled
-        var heroContentRevealed by remember(meta.id, initialArtworkUrl, imageUrl) {
-            mutableStateOf(initialArtworkUrl.isNullOrBlank() || imageUrl.isNullOrBlank())
-        }
 
         val heroBaseHeightPx = with(LocalDensity.current) { heroHeight.roundToPx() }
         LaunchedEffect(heroBaseHeightPx) { onHeightChanged(heroBaseHeightPx) }
@@ -141,36 +132,9 @@ fun DetailHero(
                     modifier = Modifier
                         .fillMaxSize()
                 ) {
+                    val imageUrl = meta.background ?: meta.poster
                     if (imageUrl != null) {
                         val backdropFocus = rememberBackdropFocusState(imageUrl)
-                        val backdropRevealAlpha = backdropFocus.revealAlpha()
-                        var destinationArtworkLoaded by remember(imageUrl) { mutableStateOf(false) }
-                        if (!initialArtworkUrl.isNullOrBlank()) {
-                            AsyncImage(
-                                model = initialArtworkUrl,
-                                contentDescription = null,
-                                modifier = Modifier
-                                    .align(Alignment.TopCenter)
-                                    .fillMaxWidth()
-                                    .height(heroHeight)
-                                    .heroStretchZoom(stretchPx)
-                                    .graphicsLayer {
-                                        alpha = detailInitialArtworkAlpha(
-                                        initialArtworkUrl,
-                                        backdropRevealAlpha,
-                                        primaryArtworkLoaded = destinationArtworkLoaded,
-                                    )
-                                        translationY = scrollOffset() * 0.5f
-                                        scaleX = 1.08f
-                                        scaleY = 1.08f
-                                    },
-                                alignment = backdropFocus.focusedAlignment(
-                                    if (isTablet) Alignment.TopCenter else Alignment.Center,
-                                ),
-                                contentScale = ContentScale.Crop,
-                                onError = { onInitialArtworkError(initialArtworkUrl) },
-                            )
-                        }
                         AsyncImage(
                             model = imageUrl,
                             contentDescription = meta.name,
@@ -180,7 +144,7 @@ fun DetailHero(
                                 .height(heroHeight)
                                 .heroStretchZoom(stretchPx)
                                 .graphicsLayer {
-                                    alpha = backdropRevealAlpha
+                                    alpha = backdropFocus.revealAlpha
                                     translationY = scrollOffset() * 0.5f
                                     scaleX = 1.08f
                                     scaleY = 1.08f
@@ -190,26 +154,13 @@ fun DetailHero(
                             ),
                             contentScale = ContentScale.Crop,
                             onSuccess = { state ->
-                                destinationArtworkLoaded = true
-                                heroContentRevealed = true
                                 backdropFocus.onImageLoaded(state.result.image)
                                 onBackdropLoaded(
                                     state.painter,
                                     loadedBackdropImageBitmap(state.result),
                                 )
                             },
-                            onError = {
-                                heroContentRevealed = true
-                                backdropFocus.onImageFailed()
-                            },
-                        )
-                    } else if (!initialArtworkUrl.isNullOrBlank()) {
-                        AsyncImage(
-                            model = initialArtworkUrl,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize(),
-                            contentScale = ContentScale.Crop,
-                            onError = { onInitialArtworkError(initialArtworkUrl) },
+                            onError = { backdropFocus.onImageFailed() },
                         )
                     } else {
                         Box(
@@ -311,46 +262,36 @@ fun DetailHero(
                         .padding(bottom = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    DetailHeroContentReveal(
-                        visible = heroContentRevealed,
-                        reduceMotion = reduceMotion,
-                    ) {
-                        if (logoUrl != null && !logoLoadError) {
-                            AsyncImage(
-                                model = logoUrl,
-                                contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
-                                modifier = Modifier
-                                    .fillMaxWidth(if (isTablet) 0.56f else 0.6f)
-                                    .widthIn(max = contentMaxWidth)
-                                    .height(if (isTablet) 72.dp else 80.dp),
-                                alignment = Alignment.Center,
-                                contentScale = ContentScale.Fit,
-                                onError = { logoLoadError = true },
-                            )
-                        } else {
-                            Text(
-                                text = meta.name,
-                                style = if (isTablet) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayLarge,
-                                color = MaterialTheme.colorScheme.onBackground,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
+                    if (logoUrl != null && !logoLoadError) {
+                        AsyncImage(
+                            model = logoUrl,
+                            contentDescription = stringResource(Res.string.detail_logo_content_description, meta.name),
+                            modifier = Modifier
+                                .fillMaxWidth(if (isTablet) 0.56f else 0.6f)
+                                .widthIn(max = contentMaxWidth)
+                                .height(if (isTablet) 72.dp else 80.dp),
+                            alignment = Alignment.Center,
+                            contentScale = ContentScale.Fit,
+                            onError = { logoLoadError = true },
+                        )
+                    } else {
+                        Text(
+                            text = meta.name,
+                            modifier = Modifier.fillMaxWidth(),
+                            style = if (isTablet) MaterialTheme.typography.displaySmall else MaterialTheme.typography.displayLarge,
+                            color = MaterialTheme.colorScheme.onBackground,
+                            textAlign = TextAlign.Center,
+                        )
                     }
 
                     if (meta.genres.isNotEmpty()) {
-                        DetailHeroContentReveal(
-                            visible = heroContentRevealed,
-                            reduceMotion = reduceMotion,
-                            delayMillis = 65,
-                        ) {
-                            Spacer(modifier = Modifier.height(8.dp))
-                            Text(
-                                text = meta.genres.take(3).joinToString(" • "),
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                textAlign = TextAlign.Center,
-                            )
-                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            text = meta.genres.take(3).joinToString(" \u2022 "),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                        )
                     }
                 }
             }

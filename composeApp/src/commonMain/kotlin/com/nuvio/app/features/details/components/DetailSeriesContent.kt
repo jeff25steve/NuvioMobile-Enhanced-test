@@ -15,6 +15,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,13 +31,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.requiredSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Star
@@ -60,8 +61,6 @@ import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.TransformOrigin
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -72,6 +71,7 @@ import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.core.format.formatCompactReleaseDate
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.i18n.localizedSeasonEpisodeCode
 import com.nuvio.app.core.ui.NuvioAnimatedWatchedBadge
@@ -109,13 +109,7 @@ import kotlin.math.roundToInt
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Pause
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.nuvio.app.core.ui.glass.LiquidGlassSurface
-import com.nuvio.app.core.ui.glass.LiquidGlassTextContrastScope
-import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
-import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
-import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
-import com.nuvio.app.core.ui.glass.liquidGlassForSurface
-import com.nuvio.app.core.ui.glass.liquidGlassShape
+import com.nuvio.app.core.ui.glass.ambientLiquidGlass
 import com.nuvio.app.core.i18n.localizedEpisodeTitle
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.EpisodeDownloadIndex
@@ -363,7 +357,7 @@ fun DetailSeriesContent(
                                     fallbackImage = meta.background ?: meta.poster,
                                     progressEntry = progressByVideoId[episodeVideoId],
                                     tmdbRating = episode.tmdbRating,
-                                    imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.imdbRating,
+                                    imdbRating = episode.imdbRating,
                                     isWatched = progressByVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
                                         WatchingState.isEpisodeWatched(
                                             watchedKeys = watchedKeys,
@@ -470,7 +464,7 @@ internal fun DetailSeriesListEpisode(
             userRating = rememberUserRating(userRatingTarget),
             fallbackImage = meta.background ?: meta.poster,
             progressEntry = progressByVideoId[episodeVideoId],
-            tmdbRating = episode.tmdbRating,
+            tmdbRating = episode.tmdbRating ?: episode.rating,
             imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.imdbRating,
             isWatched = progressByVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
                 WatchingState.isEpisodeWatched(
@@ -608,85 +602,31 @@ private fun SeriesSeasonSelector(
     }
 }
 
-/**
- * Settings preview that reuses the production season view-mode toggle and horizontally scrolling chips.
- */
-@Composable
-internal fun DetailGlassChipsPreview(modifier: Modifier = Modifier) {
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val sizing = remember(maxWidth) { seriesContentSizing(maxWidth.value) }
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = stringResource(Res.string.details_seasons),
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontSize = sizing.seasonHeaderSize,
-                        fontWeight = FontWeight.SemiBold,
-                    ),
-                    color = MaterialTheme.colorScheme.onBackground,
-                )
-                SeasonViewModeToggle(
-                    mode = SeasonViewMode.Posters,
-                    sizing = sizing,
-                    onClick = {},
-                    preview = true,
-                )
-            }
-            SeasonTextChipScrollRow(
-                seasons = listOf(1, 2, 3, 4),
-                currentSeason = 2,
-                sizing = sizing,
-                horizontalScrollPadding = 0.dp,
-                onSelect = {},
-                onLongPress = null,
-                preview = true,
-            )
-        }
-    }
-}
-
 @Composable
 private fun SeasonViewModeToggle(
     mode: SeasonViewMode,
     sizing: SeriesContentSizing,
     onClick: () -> Unit,
-    preview: Boolean = false,
 ) {
     val isPosters = mode == SeasonViewMode.Posters
-    val toggleGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
-        surface = LiquidGlassSurface.DETAIL_CHIPS,
-        preview = preview,
-        platformSupported = if (preview) isLiquidGlassAvailable() else isLiquidGlassSupported(),
-    )
     Box(
         modifier = Modifier
-            .liquidGlassForSurface(
-                surface = LiquidGlassSurface.DETAIL_CHIPS,
+            .clip(RoundedCornerShape(8.dp))
+            .ambientLiquidGlass(
                 shape = RoundedCornerShape(8.dp),
-                tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
-                fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
-                blurRadius = 10.dp,
-                refractionHeight = 4.dp,
-                refractionAmount = 6.dp,
-                preview = preview,
+                tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                refractionHeight = 6.dp,
             )
             .border(
                 width = 1.dp,
                 color = Color.White.copy(alpha = 0.2f),
-                shape = liquidGlassShape(LiquidGlassSurface.DETAIL_CHIPS, RoundedCornerShape(8.dp), preview = preview),
+                shape = RoundedCornerShape(8.dp),
             )
             .clickable(onClick = onClick)
             .padding(horizontal = 10.dp, vertical = 6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        LiquidGlassTextContrastScope(enabled = toggleGlassEnabled) {
         Text(
             text = if (isPosters) {
                 stringResource(Res.string.details_season_view_posters)
@@ -699,7 +639,6 @@ private fun SeasonViewModeToggle(
             ),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        }
     }
 }
 
@@ -712,7 +651,6 @@ private fun SeasonTextChipScrollRow(
     horizontalScrollPadding: Dp,
     onSelect: (Int) -> Unit,
     onLongPress: ((Int) -> Unit)?,
-    preview: Boolean = false,
 ) {
     val seasonListState = rememberLazyListState()
     var hasPositionedSeasonRow by remember(seasons) { mutableStateOf(false) }
@@ -739,31 +677,15 @@ private fun SeasonTextChipScrollRow(
     ) {
         items(seasons, key = { season -> season }) { season ->
             val isSelected = season == currentSeason
-            val seasonChipGlassEnabled = isSelected && isLiquidGlassSurfaceEffectivelyEnabled(
-                surface = LiquidGlassSurface.DETAIL_CHIPS,
-                preview = preview,
-                platformSupported = if (preview) isLiquidGlassAvailable() else isLiquidGlassSupported(),
-            )
-            val defaultSeasonChipShape = RoundedCornerShape(sizing.seasonChipRadius)
-            val seasonChipShape = if (isSelected) {
-                liquidGlassShape(LiquidGlassSurface.DETAIL_CHIPS, defaultSeasonChipShape, preview = preview)
-            } else {
-                defaultSeasonChipShape
-            }
             Box(
                 modifier = Modifier
-                    .clip(seasonChipShape)
+                    .clip(RoundedCornerShape(sizing.seasonChipRadius))
                     .then(
                         if (isSelected) {
-                            Modifier.liquidGlassForSurface(
-                                surface = LiquidGlassSurface.DETAIL_CHIPS,
-                                shape = defaultSeasonChipShape,
-                                tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                                blurRadius = 10.dp,
-                                refractionHeight = 4.dp,
-                                refractionAmount = 6.dp,
-                                preview = preview,
+                            Modifier.ambientLiquidGlass(
+                                shape = RoundedCornerShape(sizing.seasonChipRadius),
+                                tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
                             )
                         } else {
                             Modifier.background(Color.Transparent)
@@ -779,7 +701,6 @@ private fun SeasonTextChipScrollRow(
                     ),
                 contentAlignment = Alignment.Center,
             ) {
-                LiquidGlassTextContrastScope(enabled = seasonChipGlassEnabled) {
                 Text(
                     text = seasonLabel(season),
                     style = MaterialTheme.typography.bodyLarge.copy(
@@ -792,7 +713,6 @@ private fun SeasonTextChipScrollRow(
                         MaterialTheme.colorScheme.onSurfaceVariant
                     },
                 )
-                }
             }
         }
     }
@@ -1013,7 +933,7 @@ private fun EpisodeHorizontalRow(
                 fallbackImage = fallbackImage,
                 progressEntry = progressByVideoId[episodeVideoId],
                 tmdbRating = episode.tmdbRating,
-                imdbRating = episode.seasonEpisodeKey()?.let { episodeRatings[it] } ?: episode.imdbRating,
+                imdbRating = episode.imdbRating,
                 isWatched = progressByVideoId[episodeVideoId]?.isEffectivelyCompleted == true ||
                     WatchingState.isEpisodeWatched(
                         watchedKeys = watchedKeys,
@@ -1029,63 +949,6 @@ private fun EpisodeHorizontalRow(
                 onLongPress = { onEpisodeLongPress?.invoke(episode) },
             )
             }
-        }
-    }
-}
-
-/**
- * A scaled production episode card used for the independent content-card glass recipe.
- * Geometry is computed by the same responsive metrics used by the real episode list.
- */
-@Composable
-internal fun DetailGlassContentCardPreview(
-    modifier: Modifier = Modifier,
-    video: MetaVideo? = null,
-) {
-    BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val metrics = rememberEpisodeHorizontalCardMetrics(maxWidth.value)
-        val scale = minOf(
-            (maxWidth.value / metrics.cardWidth.value).coerceAtLeast(0f),
-            (maxHeight.value / metrics.cardHeight.value).coerceAtLeast(0f),
-            1f,
-        )
-        val sample = video ?: remember {
-            MetaVideo(
-                id = "glass-preview-s1e1",
-                title = "Pilot",
-                released = "2024-09-26",
-                season = 1,
-                episode = 1,
-                overview = "Joanne navigates a new relationship while her friends weigh in.",
-                runtime = 27,
-                tmdbRating = 7.7,
-            )
-        }
-        Box(
-            modifier = Modifier.fillMaxSize(),
-            contentAlignment = Alignment.Center,
-        ) {
-            EpisodeHorizontalCard(
-                video = sample,
-                fallbackImage = null,
-                progressEntry = null,
-                tmdbRating = sample.tmdbRating,
-                imdbRating = sample.imdbRating,
-                isWatched = false,
-                episodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL,
-                blurUnwatchedEpisodes = false,
-                metrics = metrics,
-                onClick = {},
-                onLongPress = {},
-                preview = true,
-                modifier = Modifier
-                    .requiredSize(metrics.cardWidth, metrics.cardHeight)
-                    .graphicsLayer {
-                        scaleX = scale
-                        scaleY = scale
-                        transformOrigin = TransformOrigin.Center
-                    },
-            )
         }
     }
 }
@@ -1106,8 +969,6 @@ private fun EpisodeHorizontalCard(
     metrics: EpisodeHorizontalCardMetrics,
     onClick: (() -> Unit)? = null,
     onLongPress: (() -> Unit)? = null,
-    preview: Boolean = false,
-    modifier: Modifier = Modifier,
 ) {
     val cardShape = RoundedCornerShape(metrics.cornerRadius)
     val showsRating = episodeRatingsVisibility.showRating(isWatched)
@@ -1117,14 +978,8 @@ private fun EpisodeHorizontalCard(
     val imdbRatingLabel = remember(imdbRating, showsRating) {
         imdbRating?.takeIf { it > 0.0 && showsRating }?.let(::formatEpisodeRating)
     }
-    val addonRatingLabel = remember(video.rating, showsRating, tmdbRatingLabel, imdbRatingLabel) {
-        video.rating?.takeIf {
-            it > 0.0 && showsRating && tmdbRatingLabel == null && imdbRatingLabel == null
-        }?.let(::formatEpisodeRating)
-    }
-    val hasAnyRating = tmdbRatingLabel != null || imdbRatingLabel != null ||
-        addonRatingLabel != null || userRating != null
-    val formattedDate = remember(video.released) { video.released?.let { formatReleaseDateForDisplay(it) } }
+    val hasAnyRating = tmdbRatingLabel != null || imdbRatingLabel != null || userRating != null
+    val formattedDate = remember(video.released) { video.released?.let { formatCompactReleaseDate(it) } }
     val runtimeLabel = remember(video.runtime) { video.runtime?.takeIf { it > 0 }?.let(::formatEpisodeRuntime) }
     val episodeImage = rememberEpisodeImageState(video.thumbnail, fallbackImage)
     val imageUrl = episodeImage.url
@@ -1137,28 +992,19 @@ private fun EpisodeHorizontalCard(
     } else {
         metrics.contentBottomPadding
     }
-    val cardGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
-        surface = LiquidGlassSurface.DETAIL_CONTENT_CARDS,
-        preview = preview,
-        platformSupported = if (preview) isLiquidGlassAvailable() else isLiquidGlassSupported(),
-    )
-    LiquidGlassTextContrastScope(enabled = cardGlassEnabled) {
     Box(
-        modifier = modifier
+        modifier = Modifier
             .width(metrics.cardWidth)
             .height(metrics.cardHeight)
-            .liquidGlassForSurface(
-                surface = LiquidGlassSurface.DETAIL_CONTENT_CARDS,
+            .clip(cardShape)
+            .ambientLiquidGlass(
                 shape = cardShape,
-                tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
-                fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
-                blurRadius = 12.dp,
-                refractionHeight = 6.dp,
-                refractionAmount = 9.dp,
-                preview = preview,
+                tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                blurRadius = 18.dp,
             )
             .nuvioCardDepth(
-                shape = liquidGlassShape(LiquidGlassSurface.DETAIL_CONTENT_CARDS, cardShape, preview = preview),
+                shape = cardShape,
                 surface = NuvioCardDepthSurface.EpisodeCards,
                 fallbackBorderAlpha = 0.12f,
             )
@@ -1282,7 +1128,6 @@ private fun EpisodeHorizontalCard(
                     EpisodeRatingBadges(
                         imdbRating = imdbRatingLabel,
                         tmdbRating = tmdbRatingLabel,
-                        addonRating = addonRatingLabel,
                         userRating = userRating,
                         logoSize = metrics.tmdbLogoSize,
                         textSize = metrics.metaTextSize,
@@ -1318,7 +1163,6 @@ private fun EpisodeHorizontalCard(
                 fillColor = MaterialTheme.colorScheme.primary,
             )
         }
-    }
     }
 }
 
@@ -1561,13 +1405,12 @@ internal fun EpisodeDownloadBadge(
 private fun EpisodeRatingBadges(
     imdbRating: String?,
     tmdbRating: String?,
-    addonRating: String? = null,
     logoSize: Dp,
     textSize: androidx.compose.ui.unit.TextUnit,
     modifier: Modifier = Modifier,
     userRating: Int? = null,
 ) {
-    if (imdbRating == null && tmdbRating == null && addonRating == null && userRating == null) return
+    if (imdbRating == null && tmdbRating == null && userRating == null) return
     Row(
         modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1589,41 +1432,9 @@ private fun EpisodeRatingBadges(
                 textSize = textSize,
             )
         }
-        addonRating?.let { rating ->
-            AddonEpisodeRatingBadge(rating = rating, iconSize = logoSize, textSize = textSize)
-        }
         userRating?.let { rating ->
             UserEpisodeRatingBadge(rating = rating, iconSize = logoSize, textSize = textSize)
         }
-    }
-}
-
-@Composable
-private fun AddonEpisodeRatingBadge(
-    rating: String,
-    iconSize: Dp,
-    textSize: androidx.compose.ui.unit.TextUnit,
-) {
-    val color = MaterialTheme.nuvio.colors.textMuted
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Star,
-            contentDescription = null,
-            tint = color,
-            modifier = Modifier.size(iconSize + 2.dp),
-        )
-        Text(
-            text = rating,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = textSize,
-                fontWeight = FontWeight.SemiBold,
-            ),
-            color = color,
-            maxLines = 1,
-        )
     }
 }
 
@@ -1737,36 +1548,23 @@ private fun EpisodeListCard(
     val imdbRatingLabel = remember(imdbRating, showsRating) {
         imdbRating?.takeIf { it > 0.0 && showsRating }?.let(::formatEpisodeRating)
     }
-    val addonRatingLabel = remember(video.rating, showsRating, tmdbRatingLabel, imdbRatingLabel) {
-        video.rating?.takeIf {
-            it > 0.0 && showsRating && tmdbRatingLabel == null && imdbRatingLabel == null
-        }?.let(::formatEpisodeRating)
-    }
-    val hasAnyRating = tmdbRatingLabel != null || imdbRatingLabel != null ||
-        addonRatingLabel != null || userRating != null
+    val hasAnyRating = tmdbRatingLabel != null || imdbRatingLabel != null || userRating != null
     val formattedDate = remember(video.released) { video.released?.let { formatReleaseDateForDisplay(it) } }
-    val cardGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
-        surface = LiquidGlassSurface.DETAIL_CONTENT_CARDS,
-        platformSupported = isLiquidGlassSupported(),
-    )
-    LiquidGlassTextContrastScope(enabled = cardGlassEnabled) {
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(sizing.cardHeight)
-            .liquidGlassForSurface(
-                surface = LiquidGlassSurface.DETAIL_CONTENT_CARDS,
+            .clip(cardShape)
+            .ambientLiquidGlass(
                 shape = cardShape,
-                tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
-                fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.28f),
-                blurRadius = 12.dp,
-                refractionHeight = 6.dp,
-                refractionAmount = 9.dp,
+                tint = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                fallback = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
+                blurRadius = 18.dp,
             )
             .border(
                 width = 1.dp,
                 color = Color.White.copy(alpha = 0.1f),
-                shape = liquidGlassShape(LiquidGlassSurface.DETAIL_CONTENT_CARDS, cardShape),
+                shape = cardShape,
             )
             .combinedClickable(
                 enabled = onClick != null || onLongPress != null,
@@ -1892,7 +1690,6 @@ private fun EpisodeListCard(
                         EpisodeRatingBadges(
                             imdbRating = imdbRatingLabel,
                             tmdbRating = tmdbRatingLabel,
-                            addonRating = addonRatingLabel,
                             userRating = userRating,
                             logoSize = 12.dp,
                             textSize = sizing.metaTextSize,
@@ -1929,7 +1726,6 @@ private fun EpisodeListCard(
                     fillColor = MaterialTheme.colorScheme.primary,
                 )
             }
-    }
     }
 }
 
