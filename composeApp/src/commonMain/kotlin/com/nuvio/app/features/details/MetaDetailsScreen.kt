@@ -232,7 +232,7 @@ fun MetaDetailsScreen(
     val activeInitialArtworkUrl = activeInitialArtworkState.value
     val onInitialArtworkError: (String?) -> Unit = remember(initialArtworkCandidates, activeInitialArtworkState) {
         { failedArtworkUrl ->
-            val failedIndex = initialArtworkCandidates.indexOf(failedArtworkUrl)
+            val failedIndex = failedArtworkUrl?.let(initialArtworkCandidates::indexOf) ?: -1
             if (failedIndex >= 0) {
                 activeInitialArtworkState.value = initialArtworkCandidates.getOrNull(failedIndex + 1)
             }
