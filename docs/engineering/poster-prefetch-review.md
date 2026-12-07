@@ -55,7 +55,7 @@ A focused lifecycle review found that the hero neighbour prefetch path used Coil
 Changed:
 - Retain each Coil `Disposable` by its exact `HeroPrefetchTarget` (URL, requested pixel size and scale).
 - Observe settled-page changes with `snapshotFlow` inside one effect instead of restarting it for every page settle.
-- Preserve in-flight requests that remain within the previous/next page window; dispose requests that are no longer adjacent.
+- Preserve in-flight requests for the current page and its previous/next neighbours; this keeps a prefetch alive if a page becomes visible before that request completes. Dispose requests beyond that retention window.
 - Enqueue only missing target identities and de-duplicate identical artwork shared by adjacent items.
 - Dispose all outstanding requests when target inputs change or the hero leaves composition.
 - Key the effect by the image target lists instead of the full metadata-rich `MetaPreview` values, so ratings/title/synopsis-only updates do not restart prefetch when artwork requests are unchanged.

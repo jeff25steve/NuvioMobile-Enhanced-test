@@ -19,8 +19,9 @@
 
 - A page change must not restart the entire effect.
 - Requests shared by previous and next pages must not be queued twice.
-- Requests still in the new adjacent window must remain active.
-- Requests that leave the window must be disposed once and removed from the map.
+- Requests for the now-visible page and its neighbours must remain active.
+- Requests that leave the current-plus-neighbours retention window must be disposed once and removed from the map.
+- Only previous/next requests may be newly enqueued; the current page is retained only if it was already prefetched.
 - All outstanding requests must be disposed when the effect ends.
 - Existing image sizes/scales, artwork precedence, card/full-bleed differences, trailer behavior and visible image requests must remain unchanged.
 - Do not claim a speedup without same-device instrumentation.
