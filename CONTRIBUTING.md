@@ -95,6 +95,16 @@ Approval means a maintainer has clearly said the implementation is approved. A f
 
 ---
 
+### Maintainer approval when GitHub Issues are unavailable
+
+If GitHub Issues are disabled or unavailable in a fork, a repository owner or maintainer may explicitly approve a focused behavior change directly in the working conversation or PR review. Record that approval in the PR's **Issue or approval** section using:
+
+`Maintainer approval: Approved by the repository owner/maintainer for [specific scope].`
+
+This exception does not waive the scope, testing, UI evidence, or other contribution requirements. Large or directional changes still require explicit maintainer approval before implementation, and the approval must be recorded in the PR description.
+
+---
+
 ## Where to ask questions
 
 - Use **Issues** for bugs, feature requests, setup help, and general support.
