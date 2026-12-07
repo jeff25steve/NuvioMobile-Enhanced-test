@@ -136,6 +136,22 @@ class HomeHeroMetaRepositoryTest {
     }
 
     @Test
+    fun `details already cached by the shared repository do not need another fetch`() {
+        val repositoryCachedDetails = MetaDetails(
+            id = "tt1",
+            type = "series",
+            name = "Show",
+        )
+
+        assertFalse(needsHomeHeroDetailsFetch(null, repositoryCachedDetails))
+    }
+
+    @Test
+    fun `missing hero details still need a fetch when neither cache has them`() {
+        assertTrue(needsHomeHeroDetailsFetch(null, null))
+    }
+
+    @Test
     fun `loaded hero details do not need another lookup`() {
         assertTrue(needsHomeHeroDetailsFetch(null))
         assertTrue(needsHomeHeroDetailsFetch(HomeHeroMeta()))
