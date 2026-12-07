@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
@@ -15,6 +14,7 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -143,7 +143,7 @@ class LibrarySavedContentTest {
     }
 
     @Test
-    fun displayPreferencesAreAvailableTogetherInTheirOwnSheet() {
+    fun displayPreferencesShowDirectLayoutChoicesAndKeepDensityOptionsTogether() {
         compose.setContent {
             NuvioTheme {
                 LibraryDisplayOptionsSheet(
@@ -159,8 +159,35 @@ class LibrarySavedContentTest {
         }
 
         compose.onNodeWithText("Layout").assertIsDisplayed()
-        compose.onNodeWithTag("library_display_layout_chip").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("library_display_layout_horizontal").assertHeightIsAtLeast(48.dp)
+        compose.onNodeWithTag("library_display_layout_vertical").assertIsDisplayed()
+        compose.onNodeWithTag("library_display_layout_list").assertHeightIsAtLeast(48.dp)
+        compose.onAllNodesWithTag("library_display_layout_chip").assertCountEquals(0)
         compose.onNodeWithTag("library_saved_density_controls").assertIsDisplayed()
+    }
+
+    @Test
+    fun displayLayoutChoiceUpdatesSelectionWithOneTap() {
+        val selectedLayout = mutableStateOf(LibraryLayoutMode.VERTICAL)
+        compose.setContent {
+            NuvioTheme {
+                LibraryDisplayOptionsSheet(
+                    layoutMode = selectedLayout.value,
+                    onLayoutModeSelected = { selectedLayout.value = it },
+                    listDensity = LibraryListDensity.COMFORTABLE,
+                    onListDensitySelected = {},
+                    gridDensity = LibraryGridDensity.READABLE,
+                    onGridDensitySelected = {},
+                    onDismiss = {},
+                )
+            }
+        }
+
+        compose.onNodeWithTag("library_display_layout_vertical").assertIsSelected()
+        compose.onNodeWithTag("library_display_layout_list").performClick()
+        compose.runOnIdle { assertEquals(LibraryLayoutMode.LIST, selectedLayout.value) }
+        compose.onNodeWithTag("library_display_layout_list").assertIsSelected()
+        compose.onNodeWithTag("library_display_layout_vertical").assertIsNotSelected()
     }
 
 
@@ -367,7 +394,7 @@ class LibrarySavedContentTest {
             assertEquals("", query.value)
             assertTrue(!expanded.value)
         }
-        compose.onNodeWithTag("library_saved_search_field").assertDoesNotExist()
+        compose.onAllNodesWithTag("library_saved_search_field").assertCountEquals(0)
         compose.onNodeWithContentDescription("Search saved library").assertIsDisplayed()
     }
 
@@ -393,7 +420,7 @@ class LibrarySavedContentTest {
         }
 
         compose.onNodeWithText("Dune").assertIsDisplayed()
-        compose.onNodeWithText("Clear filters").assertDoesNotExist()
+        compose.onAllNodesWithText("Clear filters").assertCountEquals(0)
         compose.onNodeWithContentDescription("Clear search").performClick()
         compose.runOnIdle { assertEquals("", query.value) }
         compose.onNodeWithText("Search saved library").assertIsDisplayed()

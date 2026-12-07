@@ -4,6 +4,9 @@ import android.app.Application
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertHasClickAction
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -124,6 +127,37 @@ class LibraryReleaseCalendarUiHostTest {
                 requestedMonths,
             )
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h800dp")
+    fun compactPhoneCalendarKeepsDateCellsReadableAndSelectable() {
+        val month = initialLibraryCalendarMonth()
+        val date = LibraryCalendarDate(month.year, month.month, 15)
+        val dayDescription = libraryCalendarDayAccessibilityDescription(
+            dateLabel = displayLibraryCalendarEventDate(date),
+            todayLabel = null,
+            releaseCountLabel = null,
+        )
+
+        compose.setContent {
+            NuvioTheme {
+                LibraryReleaseCalendarPanel(
+                    events = emptyList(),
+                    isLoading = false,
+                    onDismiss = {},
+                    onPosterClick = null,
+                    onCalendarEpisodeClick = null,
+                    onMonthRequested = {},
+                )
+            }
+        }
+
+        val dayCell = compose.onNodeWithContentDescription(dayDescription)
+        dayCell.assertHasClickAction()
+        dayCell.assertWidthIsAtLeast(40.dp)
+        dayCell.assertHeightIsAtLeast(48.dp)
+        dayCell.performClick().assertIsSelected()
     }
 
     @Test

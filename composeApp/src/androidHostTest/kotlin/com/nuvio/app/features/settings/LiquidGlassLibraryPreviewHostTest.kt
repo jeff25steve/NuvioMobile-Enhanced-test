@@ -2,7 +2,6 @@ package com.nuvio.app.features.settings
 
 import android.app.Application
 import androidx.compose.ui.test.assertCountEquals
-import androidx.compose.ui.test.assertDoesNotExist
 import androidx.compose.ui.test.assertHasClickAction
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
@@ -13,6 +12,7 @@ import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
@@ -142,7 +142,7 @@ class LiquidGlassLibraryPreviewHostTest {
         val searchField = compose.onNodeWithTag("library_saved_search_field")
         searchField.performTextInput("Dune")
         compose.onNodeWithContentDescription("Cancel").assertIsDisplayed().performClick()
-        searchField.assertDoesNotExist()
+        compose.onAllNodesWithTag("library_saved_search_field").assertCountEquals(0)
         compose.onNodeWithContentDescription("Search saved library").assertIsDisplayed()
     }
 
@@ -212,7 +212,7 @@ class LiquidGlassLibraryPreviewHostTest {
         compose.onNodeWithText(
             "Direct play preview: Severance.S02E01.1080p.mkv",
         ).assertIsDisplayed()
-        compose.onNodeWithContentDescription("Back").assertDoesNotExist()
+        compose.onAllNodesWithContentDescription("Back").assertCountEquals(0)
     }
 
 
