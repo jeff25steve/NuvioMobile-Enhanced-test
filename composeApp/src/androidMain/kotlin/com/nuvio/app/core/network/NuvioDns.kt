@@ -12,6 +12,7 @@ import okhttp3.Response
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InterruptedIOException
+import java.io.InputStream
 import java.net.InetAddress
 import java.net.UnknownHostException
 import java.util.LinkedHashMap
@@ -21,6 +22,42 @@ import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 private const val MAX_DNS_CACHE_TTL_SECONDS = 3_600L
+internal const val MAX_DOH_RESPONSE_BYTES = 65_535
+
+/**
+ * RFC 8484 limits an application/dns-message payload to 65,535 bytes.
+ * Enforce the limit while streaming so an unknown or dishonest Content-Length
+ * cannot make DNS resolution buffer an unbounded response.
+ */
+internal fun readBoundedDohResponse(input: InputStream, contentLength: Long): ByteArray {
+    if (contentLength > MAX_DOH_RESPONSE_BYTES.toLong()) {
+        throw IOException("DNS-over-HTTPS response exceeds $MAX_DOH_RESPONSE_BYTES bytes")
+    }
+
+    val output = ByteArrayOutputStream()
+    val buffer = ByteArray(8 * 1024)
+    var totalBytes = 0
+    while (true) {
+        val count = input.read(buffer)
+        if (count == -1) break
+        if (count == 0) {
+            val nextByte = input.read()
+            if (nextByte == -1) break
+            if (totalBytes == MAX_DOH_RESPONSE_BYTES) {
+                throw IOException("DNS-over-HTTPS response exceeds $MAX_DOH_RESPONSE_BYTES bytes")
+            }
+            output.write(nextByte)
+            totalBytes++
+            continue
+        }
+        if (count > MAX_DOH_RESPONSE_BYTES - totalBytes) {
+            throw IOException("DNS-over-HTTPS response exceeds $MAX_DOH_RESPONSE_BYTES bytes")
+        }
+        output.write(buffer, 0, count)
+        totalBytes += count
+    }
+    return output.toByteArray()
+}
 
 internal object NuvioDns : Dns {
     private val log = Logger.withTag("NuvioDns")
@@ -371,8 +408,11 @@ internal object DohClient {
         response: Response,
     ): DohAnswer {
         if (!response.isSuccessful) throw IOException("HTTP ${response.code} from ${endpoint.host}")
-        val body = response.body?.bytes() ?: throw IOException("Empty response from ${endpoint.host}")
-        val parsed = DnsMessage.parseAnswer(hostname, body, type)
+        val body = response.body ?: throw IOException("Empty response from ${endpoint.host}")
+        val dnsMessage = body.byteStream().use { input ->
+            readBoundedDohResponse(input, body.contentLength())
+        }
+        val parsed = DnsMessage.parseAnswer(hostname, dnsMessage, type)
         return parsed.copy(
             cacheExpiresAtMs = if (parsed.hasAnswerRecords) {
                 dnsCacheExpiryAtMs(
