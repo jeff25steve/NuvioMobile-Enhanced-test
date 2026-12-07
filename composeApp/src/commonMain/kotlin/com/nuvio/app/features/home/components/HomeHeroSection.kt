@@ -388,21 +388,26 @@ internal fun HomeHeroSection(
                 PrefetchArtworkDominantColors(heroArtworkUrls)
             }
 
-            // Key the running prefetcher by the actual image requests, not the whole
-            // MetaPreview list. Rating/title/synopsis updates must not cancel useful artwork work.
+            // Project only artwork identity out of MetaPreview. Hero metadata hydration
+            // updates titles, ratings and synopses without invalidating these value keys.
+            val prefetchArtworkInputs = heroPrefetchArtworkInputs(
+                items = items,
+                includeLogo = !isCardStyle,
+            ) { item ->
+                heroArtworkUrl(item, effectiveArtworkSource)
+            }
             val heroPrefetchTargetsByItem = remember(
-                items,
-                effectiveArtworkSource,
+                prefetchArtworkInputs,
                 heroWidthPx,
                 heroHeightPx,
                 heroLogoSize,
                 isCardStyle,
             ) {
                 val artworkSize = heroPrefetchSize(heroWidthPx, heroHeightPx)
-                items.map { item ->
+                prefetchArtworkInputs.map { input ->
                     homeHeroPrefetchTargets(
-                        artworkUrl = heroArtworkUrl(item, effectiveArtworkSource),
-                        logoUrl = item.logo,
+                        artworkUrl = input.artworkUrl,
+                        logoUrl = input.logoUrl,
                         isCardStyle = isCardStyle,
                         artworkSize = artworkSize,
                         logoSize = heroLogoSize,
