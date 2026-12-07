@@ -2802,8 +2802,8 @@ private fun LibmpvPlayerSurface(
     val mpvPaused = remember { AtomicBoolean(true) }
     val isForeground = remember { AtomicBoolean(true) }
     val latestSourceUrl = rememberUpdatedState(sourceUrl)
-    val errorLog = remember(playerViewRef) { MpvErrorLog() }
-    val startupErrorReported = remember(playerViewRef) { AtomicBoolean(false) }
+    val errorLog = remember { MpvErrorLog() }
+    val startupErrorReported = remember { AtomicBoolean(false) }
     val audioFocus = remember(context) {
         PlayerAudioFocus(
             context = context,
@@ -3113,6 +3113,7 @@ private fun LibmpvPlayerSurface(
     LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, externalSubtitles) {
         val view = playerViewRef ?: return@LaunchedEffect
         startupErrorReported.set(false)
+        errorLog.clear()
         playbackDiagnostics.beginAttempt(SystemClock.elapsedRealtime())
         Log.i(
             PLAYER_DIAGNOSTIC_TAG,
