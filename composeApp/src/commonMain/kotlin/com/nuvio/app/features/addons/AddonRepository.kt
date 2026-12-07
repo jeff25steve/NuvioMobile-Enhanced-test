@@ -53,6 +53,21 @@ private data class AddonPushItem(
 
 private const val ADDON_PUSH_DEBOUNCE_MS = 500L
 
+/**
+ * Resolves the localized error label without allowing a resource-reader failure
+ * to escape a long-lived background refresh coroutine. Cancellation must still
+ * propagate so profile changes and shutdown can stop the worker promptly.
+ */
+internal suspend fun loadAddonRefreshFailureFallback(
+    loadLocalizedMessage: suspend () -> String,
+): String? = try {
+    loadLocalizedMessage()
+} catch (error: CancellationException) {
+    throw error
+} catch (_: Exception) {
+    null
+}
+
 object AddonRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val log = Logger.withTag("AddonRepository")
@@ -507,7 +522,9 @@ object AddonRepository {
                             }
 
                             val refreshFailureFallback = if (result.isFailure) {
-                                getString(Res.string.addon_load_manifest_failed)
+                                loadAddonRefreshFailureFallback {
+                                    getString(Res.string.addon_load_manifest_failed)
+                                }
                             } else {
                                 null
                             }
