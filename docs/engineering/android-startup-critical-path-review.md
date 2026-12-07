@@ -1085,3 +1085,37 @@ The source transformation was statically checked against the fetched pre-change 
 - Context7 did not return an Android SDK API-reference library for android.os.Trace; its closest result was a platform-samples repository, not a versioned API reference. The official Android Developers API reference was used instead. No Android API or dependency version changed.
 - The branch source, regression guard and wiring were re-fetched from GitHub after writing. The guard's shell syntax and positive/negative logic were exercised in a temporary fixture: a valid five-group source was accepted, while a deliberate initializer outside the groups was rejected. This was not a run against a full repository checkout or the real MainActivity file. The parent test script was not run; Kotlin compilation, Gradle tests, builds, CI, instrumentation, Macrobenchmark and Perfetto capture were not run.
 - No startup performance improvement is claimed. The next justified optimization depends on measured group durations from a representative, authorized trace.
+
+
+## 7 December 2026 — consolidate Home hero metadata loading
+
+### Finding
+
+The Home hero had three overlapping detail-loading paths for the same carousel entries:
+
+1. `HomeHeroMetaLoadEffect` loaded hero metadata for the full carousel through `HomeHeroMetaRepository` after its existing debounce.
+2. `HomeHeroSection` separately fetched details for the adjacent carousel pages while prefetching their artwork.
+3. Each composed `HeroContentBlock` fetched its own details to fill synopsis and missing metadata fields.
+
+All three used `MetaDetailsRepository.fetch(type, id)`. That method reuses completed cache entries, but it does not share an in-flight lookup. When the same item was requested by these paths before the first provider response completed, more than one metadata lookup could be started for the same `type:id`. This was avoidable provider/network work during Home initialization and carousel preparation.
+
+### Change
+
+- `HomeHeroMetaRepository` is now the single owner of Home carousel detail and rating loading. It reuses detail payloads already present in its state instead of scheduling another lookup.
+- Removed the adjacent-page detail requests from `HomeHeroSection`; the existing bounded, measured-size Coil artwork prefetch is unchanged.
+- Removed the per-`HeroContentBlock` metadata request. The block now renders the enriched `MetaPreview` published by the shared repository.
+- Moved missing synopsis and release-information fallback into `MetaPreview.withHeroMeta`. A non-empty catalogue synopsis remains preferred; the full metadata synopsis fills only a missing/blank value.
+- Split title-language presentation from network loading. `rememberHomeHeroState` observes TMDB title settings and applies the original-title preference once for the mapped hero list. Changing that preference no longer restarts the metadata-loading effect.
+- Left optional trailer resolution intact; it still loads trailer details only when in-app hero trailer playback is enabled.
+
+### Regression coverage
+
+Extended `HomeHeroMetaRepositoryTest` to cover cached-detail reuse decisions, synopsis precedence, metadata synopsis/release fallback, and original-title presentation. These tests are source changes only until the authorized host-test run.
+
+### Expected impact and validation boundary
+
+The change removes competing requests for the same visible hero entries and avoids reloading completed hero details solely because title-language presentation changed. It should reduce duplicate add-on/TMDB requests and associated response parsing/network contention during Home startup and carousel preparation. The bounded image prefetch and the carousel's item ordering are unchanged.
+
+No numerical startup, network, CPU, frame-time or memory improvement is claimed yet. Validate with the same physical-device benchmark bundle and account/content state, inspect request counts for repeated `type:id` lookups, and compare TTID/TTFD plus a deterministic Home browse FrameTiming run. No Gradle test, build, CI, APK generation or device benchmark was started for this change.
+
+References: [Android Macrobenchmark](https://developer.android.com/topic/performance/benchmarking/macrobenchmark-overview), [Compose performance best practices](https://developer.android.com/develop/ui/compose/performance/bestpractices), [Compose performance problem solving](https://developer.android.com/develop/ui/compose/performance).
