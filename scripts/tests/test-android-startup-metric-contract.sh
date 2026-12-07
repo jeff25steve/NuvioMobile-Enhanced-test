@@ -53,7 +53,7 @@ awk '
 grep -Fq 'runColdStartupBenchmark(' "$BENCHMARK_SOURCE" &&
   grep -Fq 'new CompilationMode.None()' "$BENCHMARK_SOURCE" &&
   grep -Fq 'new ExperimentalConfig(null, new StartupInsightsConfig(true), null)' "$BENCHMARK_SOURCE" || {
-  echo "FAIL: startup insights and no-compilation baseline must use the Java-compatible AndroidX 1.6.0-alpha02 API." >&2
+  echo "FAIL: startup insights and no-compilation baseline must use the Java-compatible AndroidX 1.6.0-alpha03 API." >&2
   exit 1
 }
 if grep -Fq 'CompilationMode.None.INSTANCE' "$BENCHMARK_SOURCE"; then
@@ -462,10 +462,10 @@ done
 # Keep the experimental macrobenchmark library isolated from the stable
 # Baseline Profile Gradle plugin. The ordinary timing class must stay clean.
 grep -Fq 'androidx-benchmark = "1.5.0"' "$VERSION_CATALOG" &&
-  grep -Fq 'androidx-benchmark-macro = "1.6.0-alpha02"' "$VERSION_CATALOG" &&
+  grep -Fq 'androidx-benchmark-macro = "1.6.0-alpha03"' "$VERSION_CATALOG" &&
   grep -Fq 'androidx-benchmark-macro = { module = "androidx.benchmark:benchmark-macro-junit4", version.ref = "androidx-benchmark-macro" }' "$VERSION_CATALOG" &&
   grep -Fq 'baselineProfile = { id = "androidx.baselineprofile", version.ref = "androidx-benchmark" }' "$VERSION_CATALOG" || {
-  echo "FAIL: only the Macrobenchmark instrumentation library may use 1.6.0-alpha02; the Baseline Profile Gradle plugin must remain at stable 1.5.0." >&2
+  echo "FAIL: only the Macrobenchmark instrumentation library may use 1.6.0-alpha03; the Baseline Profile Gradle plugin must remain at stable 1.5.0." >&2
   exit 1
 }
 grep -Fq '<profileable android:shell="true" />' "$APP_MANIFEST" || {
@@ -493,7 +493,7 @@ for expected in \
   'private static final int ITERATIONS = 1;' \
   'startupWithBaselineProfileMemoryProfile'; do
   grep -Fq "$expected" "$MEMORY_BENCHMARK_SOURCE" || {
-    echo "FAIL: isolated heap diagnostic is missing required AndroidX 1.6.0-alpha02 behavior '$expected'." >&2
+    echo "FAIL: isolated heap diagnostic is missing required AndroidX 1.6.0-alpha03 behavior '$expected'." >&2
     exit 1
   }
 done
