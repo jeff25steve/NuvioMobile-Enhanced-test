@@ -192,7 +192,7 @@ class SmartDownloadsTest {
     }
 
     @Test
-    fun attemptTrackerRunsEachEpisodeOnceAndOnlyRetriesAfterDeferral() {
+    fun attemptTrackerRunsEachEpisodeOnceAndRetriesTransientFailuresAfterCooldown() {
         val tracker = SmartNextAttemptTracker()
         val key = "dl1|tt123|1|1"
 
