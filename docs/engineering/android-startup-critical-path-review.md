@@ -1087,39 +1087,32 @@ The source transformation was statically checked against the fetched pre-change 
 - No startup performance improvement is claimed. The next justified optimization depends on measured group durations from a representative, authorized trace.
 
 
-## 7 December 2026 — consolidate Home hero metadata loading
+## 7 December 2026 — consolidate and bound Home hero metadata loading
 
 ### Finding
 
-The Home hero had three overlapping detail-loading paths for the same carousel entries:
-
-1. `HomeHeroMetaLoadEffect` loaded hero metadata for the full carousel through `HomeHeroMetaRepository` after its existing debounce.
-2. `HomeHeroSection` separately fetched details for the adjacent carousel pages while prefetching their artwork.
-3. Each composed `HeroContentBlock` fetched its own details to fill synopsis and missing metadata fields.
-
-All three used `MetaDetailsRepository.fetch(type, id)`. That method reuses completed cache entries, but it does not share an in-flight lookup. When the same item was requested by these paths before the first provider response completed, more than one metadata lookup could be started for the same `type:id`. This was avoidable provider/network work during Home initialization and carousel preparation.
+The Home hero had overlapping detail-loading paths for the same carousel entries. The root HomeHeroMetaLoadEffect scheduled work for the whole carousel (up to eight entries), while HeroContentBlock also fetched details for rendered pages. MetaDetailsRepository.fetch(type, id) reuses completed cache entries but does not coalesce in-flight requests. The per-block fetch also did not have a shared Home-owned result for ratings, synopsis and release fallbacks.
 
 ### Change
 
-- `HomeHeroMetaRepository` is now the single owner of Home carousel detail and rating loading. It reuses detail payloads already present in its state instead of scheduling another lookup.
-- Removed the adjacent-page detail requests from `HomeHeroSection`; the existing bounded, measured-size Coil artwork prefetch is unchanged.
-- Removed the per-`HeroContentBlock` metadata request. The block now renders the enriched `MetaPreview` published by the shared repository.
-- Moved missing synopsis and release-information fallback into `MetaPreview.withHeroMeta`. A non-empty catalogue synopsis remains preferred; the full metadata synopsis fills only a missing/blank value.
-- Split title-language presentation from network loading. `rememberHomeHeroState` observes TMDB title settings and applies the original-title preference once for the mapped hero list. Changing that preference no longer restarts the metadata-loading effect.
-- Left optional trailer resolution intact; it still loads trailer details only when in-app hero trailer playback is enabled.
+- HomeHeroMetaRepository is the single owner of Home carousel detail/rating results.
+- Move the load effect into HomeHeroSection and drive it from the exact previous/current/next pages rendered by the pager. Fetch only unique item identities in that window; two-page carousels do not fetch a duplicated neighbour twice.
+- Retain metadata entries for all current carousel items while fetching only the visible window, so a resolved item can be reused when it becomes visible later.
+- Check MetaDetailsRepository.peek(type, id) before fetching. This preserves reuse of details loaded by the details screen or other app surfaces rather than starting another provider lookup.
+- Key the load effect by visible and retained type:id identity plus rating settings, and use updated item values inside the effect. Title/rating/synopsis hydration therefore does not restart unchanged metadata work.
+- Remove the per-HeroContentBlock detail request. The block now renders the enriched MetaPreview from the shared repository.
+- Keep the non-empty catalogue synopsis preferred, fill missing synopsis/release information from full metadata, and keep title-language preference as a presentation mapping over cached details.
+- Leave optional trailer resolution intact; it still loads trailer details only when in-app hero trailer playback is enabled.
 
 ### Regression coverage
 
-Extended `HomeHeroMetaRepositoryTest` to cover cached-detail reuse decisions, synopsis precedence, metadata synopsis/release fallback, and original-title presentation. These tests are source changes only until the authorized host-test run.
+Added common tests for the rendered page window (previous/current/next), first-page clamping, single-item and empty carousels, global metadata-cache reuse, synopsis precedence, metadata synopsis/release fallback, and original-title presentation. The startup-readiness aggregator runs the Home metadata and prefetch lifecycle source-contract scripts.
 
 ### Expected impact and validation boundary
 
-The change removes competing requests for the same visible hero entries and avoids reloading completed hero details solely because title-language presentation changed. It should reduce duplicate add-on/TMDB requests and associated response parsing/network contention during Home startup and carousel preparation. The bounded image prefetch and the carousel's item ordering are unchanged.
+The loader schedules work for at most three unique visible items instead of all eight carousel entries, avoids repeating completed app-wide metadata lookups, and preserves results for off-window entries. This reduces unnecessary background provider work by design; it is not evidence of faster Home rendering or lower frame time on a device.
 
-No numerical startup, network, CPU, frame-time or memory improvement is claimed yet. Validate with the same physical-device benchmark bundle and account/content state, inspect request counts for repeated `type:id` lookups, and compare TTID/TTFD plus a deterministic Home browse FrameTiming run. No Gradle test, build, CI, APK generation or device benchmark was started for this change.
-
-References: [Android Macrobenchmark](https://developer.android.com/topic/performance/benchmarking/macrobenchmark-overview), [Compose performance best practices](https://developer.android.com/develop/ui/compose/performance/bestpractices), [Compose performance problem solving](https://developer.android.com/develop/ui/compose/performance).
-
+The Android Startup Benchmark Contract and Android host regression CI checks passed on 7 December 2026 for this PR. No physical-device startup/browse benchmark, Perfetto request trace or numerical latency/memory improvement is claimed.
 
 ## 7 December 2026 — bound Home hero neighbour artwork prefetch lifetime
 
