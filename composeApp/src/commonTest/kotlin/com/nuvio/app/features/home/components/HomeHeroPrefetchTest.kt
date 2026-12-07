@@ -1,10 +1,43 @@
 package com.nuvio.app.features.home.components
 
+import com.nuvio.app.features.home.MetaPreview
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class HomeHeroPrefetchTest {
+    @Test
+    fun metadataOnlyHeroUpdatesKeepArtworkPrefetchInputsStable() {
+        val catalogItem = MetaPreview(
+            id = "tt1",
+            type = "movie",
+            name = "Catalog title",
+            banner = "https://example.test/backdrop.jpg",
+            logo = "https://example.test/logo.png",
+            description = "Catalog synopsis",
+        )
+        val hydratedItem = catalogItem.copy(
+            name = "Localized title",
+            description = "Hydrated synopsis",
+            imdbRating = "8.7",
+            genres = listOf("Drama"),
+        )
+
+        val beforeHydration = heroPrefetchArtworkInputs(listOf(catalogItem)) { it.banner }
+        val afterHydration = heroPrefetchArtworkInputs(listOf(hydratedItem)) { it.banner }
+
+        assertEquals(
+            listOf(
+                HeroPrefetchArtworkInput(
+                    artworkUrl = "https://example.test/backdrop.jpg",
+                    logoUrl = "https://example.test/logo.png",
+                ),
+            ),
+            beforeHydration,
+        )
+        assertEquals(beforeHydration, afterHydration)
+    }
+
     @Test
     fun backdropPrefetchUsesMeasuredHeroBoundsAndCropScale() {
         val size = heroPrefetchSize(widthPx = 1080f, heightPx = 1920f)
