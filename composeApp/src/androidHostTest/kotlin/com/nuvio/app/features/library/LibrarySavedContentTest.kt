@@ -290,6 +290,7 @@ class LibrarySavedContentTest {
 
 
     @Test
+    @Config(qualifiers = "w640dp-h800dp")
     fun moreFiltersAndClearActionsShareTheAdaptivePrimaryRow() {
         compose.setContent {
             NuvioTheme {
