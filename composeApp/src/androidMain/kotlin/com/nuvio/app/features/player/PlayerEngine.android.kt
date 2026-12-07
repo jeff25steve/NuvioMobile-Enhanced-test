@@ -4280,19 +4280,25 @@ private class NuvioLibmpvView(
     }
 
     private fun applyRequestHeadersNow(headers: Map<String, String>) {
-        val userAgent = headers.entries.firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }?.value
+        val effectiveHeaders = PlayerPlaybackNetworking.resolvePlaybackHeadersForUrl(
+            currentSourceUrl.orEmpty(),
+            headers,
+        )
+        val userAgent = effectiveHeaders.entries
+            .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
+            ?.value
         if (!userAgent.isNullOrBlank()) {
             InAppLogger.debug("MPV/Android", "Applying User-Agent header")
             mpv.setPropertyString("user-agent", userAgent)
         }
-        val serialized = headers
+        val serialized = effectiveHeaders
             .filterKeys { !it.equals("User-Agent", ignoreCase = true) }
             .map { (key, value) -> "${key}: ${value.replace(",", "\\,")}" }
             .joinToString(",")
-        if (headers.isNotEmpty()) {
+        if (effectiveHeaders.isNotEmpty()) {
             InAppLogger.debug(
                 "MPV/Android",
-                "Applying request header keys=${InAppLogger.headerKeys(headers)}",
+                "Applying request header keys=${InAppLogger.headerKeys(effectiveHeaders)}",
             )
         }
         mpv.setPropertyString("http-header-fields", serialized)
