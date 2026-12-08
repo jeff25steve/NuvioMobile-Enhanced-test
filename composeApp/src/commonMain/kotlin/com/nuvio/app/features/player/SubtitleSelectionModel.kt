@@ -62,6 +62,10 @@ internal fun buildSubtitleLanguageItems(
     secondaryPreferredLanguage: String?,
     showOnlyPreferredLanguages: Boolean,
     selectedLanguageKey: String,
+    preferredLanguageTargets: List<String> = listOfNotNull(
+        preferredLanguage.toPreferredSubtitleKey(),
+        secondaryPreferredLanguage.toPreferredSubtitleKey(),
+    ),
 ): List<SubtitleLanguageItem> {
     val counts = linkedMapOf<String, Int>()
     subtitleTracks.forEach { track ->
@@ -73,10 +77,7 @@ internal fun buildSubtitleLanguageItems(
         counts[key] = (counts[key] ?: 0) + 1
     }
 
-    val preferredOrder = listOfNotNull(
-        preferredLanguage.toPreferredSubtitleKey(),
-        secondaryPreferredLanguage.toPreferredSubtitleKey(),
-    ).distinct()
+    val preferredOrder = preferredLanguageTargets.mapNotNull { it.toPreferredSubtitleKey() }.distinct()
     val preferredKeys = preferredOrder.toSet()
     val visibleEntries = counts.entries.filter { entry ->
         !showOnlyPreferredLanguages ||
