@@ -1,5 +1,6 @@
 name: Build Test IPA
 
+# PRs use Debug for bounded feedback; pushes and manual dispatch retain the Release default.
 on:
   push:
     branches:
