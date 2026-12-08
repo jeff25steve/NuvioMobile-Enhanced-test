@@ -820,6 +820,7 @@ private fun ExoPlayerSurface(
             audioPassthroughEnabled = playerSettings.androidAudioPassthroughEnabled,
             excludedVideoMediaCodecs = excludedVideoMediaCodecs,
             excludedAudioMediaCodecs = excludedAudioMediaCodecs,
+            mapDV7ToHevc = playerSettings.mapDV7ToHevc,
             presentCues = { cues ->
                 val format = playerViewRef?.player?.currentTracks?.let(::selectedSubtitleFormat)
                 if (sidecarControllerRef?.isSidecarActive() == true) emptyList()
@@ -839,7 +840,6 @@ private fun ExoPlayerSurface(
         )
             .setExtensionRendererMode(effectiveDecoderPriority)
             .setEnableDecoderFallback(true)
-            .setMapDV7ToHevc(playerSettings.mapDV7ToHevc)
 
         val trackSelector = DisplayAwareDefaultTrackSelector(context).apply {
             var parameters = buildUponParameters()
@@ -6227,6 +6227,7 @@ private class SubtitleOffsetRenderersFactory(
     private val videoBoundsFractionProvider: () -> RectF?,
     private val excludedVideoMediaCodecs: Set<FailedMediaCodecIdentity>,
     private val excludedAudioMediaCodecs: Set<FailedMediaCodecIdentity>,
+    private val mapDV7ToHevc: Boolean,
 ) : DefaultRenderersFactory(context) {
     override fun buildAudioSink(
         context: Context,
@@ -6285,6 +6286,7 @@ private class SubtitleOffsetRenderersFactory(
             out[platformRendererIndex] = DolbyVisionSoftMatchVideoRenderer(
                 context = context,
                 builder = videoRendererBuilder,
+                mapDV7ToHevc = mapDV7ToHevc,
             )
         }
         val softwareRendererIndex = softwareVideoRendererInsertionIndex(extensionRendererMode, out.size)
@@ -6370,6 +6372,7 @@ private class SubtitleOffsetRenderersFactory(
 private class DolbyVisionSoftMatchVideoRenderer(
     private val context: Context,
     builder: MediaCodecVideoRenderer.Builder,
+    private val mapDV7ToHevc: Boolean,
 ) : MediaCodecVideoRenderer(builder) {
     private var requiresTunnelingDecoder: Boolean = false
 
@@ -6414,7 +6417,7 @@ private class DolbyVisionSoftMatchVideoRenderer(
         ).any {
                 isFunctionallySupportedNativeDolbyVisionDecoder(
                     codecMimeType = it.codecMimeType,
-                    functionallySupportsFormat = it.isFormatFunctionallySupported(format),
+                    functionallySupportsFormat = it.isFormatFunctionallySupported(context, format),
                 )
             }
         return promoteDolbyVisionSoftMatchCapabilities(
@@ -6435,16 +6438,28 @@ private class DolbyVisionSoftMatchVideoRenderer(
             return super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder)
         }
 
-        val decoderInfos = MediaCodecUtil.getDecoderInfosSoftMatch(
-            mediaCodecSelector,
-            format,
-            requiresSecureDecoder,
-            requiresTunnelingDecoder,
-        )
+        // Media3 1.11.1 now includes backward-compatible DV Profile 7 -> HEVC
+        // fallback in its standard soft-match lookup. Keep Nuvio's existing opt-in setting:
+        // when disabled, query only native Dolby Vision decoders for Profile 7.
+        val isProfile7 = exoDolbyVisionProfile(format.codecs) == "7"
+        val decoderInfos = if (isProfile7 && !mapDV7ToHevc) {
+            mediaCodecSelector.getDecoderInfos(
+                format.sampleMimeType,
+                requiresSecureDecoder,
+                requiresTunnelingDecoder,
+            )
+        } else {
+            MediaCodecUtil.getDecoderInfosSoftMatch(
+                mediaCodecSelector,
+                format,
+                requiresSecureDecoder,
+                requiresTunnelingDecoder,
+            )
+        }
         return if (decoderInfos.isEmpty()) {
             super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder)
         } else {
-            MediaCodecUtil.getDecoderInfosSortedByFormatSupport(decoderInfos, format)
+            MediaCodecUtil.getDecoderInfosSortedByFormatSupport(context, decoderInfos, format)
         }
     }
 }
