@@ -1044,6 +1044,7 @@ private fun BoxScope.RenderPlaybackOverlays(
         movieRecommendationStage = movieRecommendationStage,
         onOpenMovieRecommendation = { preview ->
             flushWatchProgress()
+            playerController?.releaseForExit()
             args.onOpenMetaDetails?.invoke(preview)
         },
         onDismissMovieRecommendations = {
