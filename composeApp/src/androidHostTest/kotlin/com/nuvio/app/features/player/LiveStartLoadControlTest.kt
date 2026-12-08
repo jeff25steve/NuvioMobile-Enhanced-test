@@ -4,13 +4,9 @@ package com.nuvio.app.features.player
 
 import androidx.media3.common.Timeline
 import androidx.media3.exoplayer.DefaultLoadControl
-import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.PlayerId
-import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.MediaSource.MediaPeriodId
 import androidx.media3.exoplayer.upstream.Allocator
-import androidx.media3.common.TrackGroupArray
-import androidx.media3.exoplayer.trackselection.ExoTrackSelection
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
