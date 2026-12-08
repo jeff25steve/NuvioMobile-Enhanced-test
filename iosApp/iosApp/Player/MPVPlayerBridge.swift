@@ -546,8 +546,18 @@ final class MPVPlayerViewController: UIViewController {
             self.publishCachedNowPlayingInfoIfNeeded()
             self.syncNowPlayingPlaybackState(isPlaying: self.isPlayerPlaying)
         }
+        controller.onRouteChanged = { [weak self] reason, previousRoute, currentRoute in
+            self?.handleAudioRouteChange(
+                reason: reason,
+                previousRoute: previousRoute,
+                currentRoute: currentRoute
+            )
+        }
         return controller
     }()
+    private let audioRouteReloadLock = NSLock()
+    private var audioRouteReloadGeneration: UInt64 = 0
+    private var audioRouteReloadWorkItem: DispatchWorkItem?
     private let eventQueue = DispatchQueue(label: "mpv-events", qos: .userInitiated)
     private let mpvQueue: DispatchQueue = {
         let queue = DispatchQueue(label: "mpv-properties", qos: .userInitiated)
@@ -2259,6 +2269,7 @@ final class MPVPlayerViewController: UIViewController {
     }
 
     func destroyPlayer() {
+        cancelAudioOutputReload()
         pictureInPictureController?.invalidate()
         pictureInPictureController = nil
         NotificationCenter.default.removeObserver(self)
@@ -2300,7 +2311,60 @@ final class MPVPlayerViewController: UIViewController {
     }
 
     private func deactivateAudioSession() {
+        cancelAudioOutputReload()
         audioSessionController.deactivate()
+    }
+
+    private func handleAudioRouteChange(
+        reason: AVAudioSession.RouteChangeReason,
+        previousRoute: AVAudioSessionRouteDescription?,
+        currentRoute: AVAudioSessionRouteDescription
+    ) {
+        guard !isPlayerDestroyed, mpv != nil else { return }
+        let previousOutputs = previousRoute?.outputs.map(\\.portType) ?? []
+        let currentOutputs = currentRoute.outputs.map(\\.portType)
+        if PlayerAudioRouteChangePolicy.shouldPausePlayback(
+            reason: reason,
+            previousOutputs: previousOutputs,
+            currentOutputs: currentOutputs
+        ) {
+            pausePlayback()
+        }
+        guard PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(reason: reason) else { return }
+        scheduleAudioOutputReload()
+    }
+
+    private func scheduleAudioOutputReload() {
+        audioRouteReloadLock.lock()
+        audioRouteReloadGeneration &+= 1
+        let generation = audioRouteReloadGeneration
+        let mpvGeneration = self.mpvGeneration
+        audioRouteReloadWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.audioRouteReloadLock.lock()
+            let isCurrent = self.audioRouteReloadGeneration == generation
+            if isCurrent {
+                self.audioRouteReloadWorkItem = nil
+            }
+            self.audioRouteReloadLock.unlock()
+            guard isCurrent,
+                  !self.isPlayerDestroyed,
+                  self.mpv != nil,
+                  self.mpvGeneration == mpvGeneration else { return }
+            self.command("ao-reload", checkForErrors: false)
+        }
+        audioRouteReloadWorkItem = workItem
+        audioRouteReloadLock.unlock()
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(350), execute: workItem)
+    }
+
+    private func cancelAudioOutputReload() {
+        audioRouteReloadLock.lock()
+        audioRouteReloadGeneration &+= 1
+        audioRouteReloadWorkItem?.cancel()
+        audioRouteReloadWorkItem = nil
+        audioRouteReloadLock.unlock()
     }
 
     // MARK: - Media Info
