@@ -3546,6 +3546,7 @@ private class NuvioLibmpvView(
     private var currentSourceAudioUrl: String? = null
     private var originalRequestHeaders: Map<String, String> = emptyMap()
     private var currentRequestHeaders: Map<String, String> = emptyMap()
+    private var currentClearKeys: String? = null
     private var fallbackUserAgentRetried: Boolean = false
     private var startedWithCachedFallbackUa: Boolean = false
     private var currentExternalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList()
@@ -3725,10 +3726,12 @@ private class NuvioLibmpvView(
                         currentSourceUrl == sourceUrl &&
                             currentSourceAudioUrl == sourceAudioUrl &&
                             originalRequestHeaders == requestHeaders &&
+                            currentClearKeys == clearKeys &&
                             currentExternalSubtitles == externalSubtitles
                     currentSourceUrl = sourceUrl
                     currentSourceAudioUrl = sourceAudioUrl
                     originalRequestHeaders = requestHeaders
+                    currentClearKeys = clearKeys
                     currentExternalSubtitles = externalSubtitles
                     if (!sameSource) {
                         InAppLogger.info(
