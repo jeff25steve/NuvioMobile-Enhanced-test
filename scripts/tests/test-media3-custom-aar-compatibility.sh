@@ -68,6 +68,8 @@ grep -Fq 'override fun shouldContinuePreloading(' "$SOURCE_ROOT/LivePlayback.and
     || fail "Live LoadControl must forward the Media3 1.11.1 player-scoped preload decision."
 grep -Fq 'definitions: Array<ExoTrackSelection.Definition?>' "$SOURCE_ROOT/DisplayAwareDefaultTrackSelector.kt" \
     || fail "Display-aware track selection must use Media3 1.10+ pre-populated output definitions."
+grep -Fq 'invalidate(null)' "$SOURCE_ROOT/DisplayAwareDefaultTrackSelector.kt" \
+    || fail "Display-aware track selector must use the Media3 nullable parameter invalidation API."
 grep -Fq '.setBufferDurationsMsForLocalPlayback(' "$SOURCE_ROOT/PlaybackBuffering.android.kt" \
     || fail "Local playback must use Media3's dedicated buffer-duration policy."
 grep -Fq '.setPrioritizeTimeOverSizeThresholdsForLocalPlayback(false)' "$SOURCE_ROOT/PlaybackBuffering.android.kt" \
