@@ -36,6 +36,7 @@ internal fun PlayerScreenRuntime.enterStillWatchingPrompt() {
     if (stillWatchingCountdown != null) return
     shouldPlay = false
     playerController?.pause()
+    publishPartyPlayback(positionMs = currentPlaybackPositionMs())
     controlsVisible = false
     stillWatchingCountdown = STILL_WATCHING_COUNTDOWN_SECONDS
     stillWatchingJob?.cancel()
@@ -78,6 +79,8 @@ internal fun PlayerScreenRuntime.onStillWatchingPlaybackChanged(
     cancelStillWatchingPrompt()
     consecutiveAutoPlayCount = 0
     shouldPlay = true
+    playerController?.play()
+    publishPartyPlayback(positionMs = currentPlaybackPositionMs())
     nextEpisodeCardDismissed = true
     showNextEpisodeCard = false
 }
