@@ -20,7 +20,12 @@ enum PlayerAudioRouteChangePolicy {
         return previousHadPersonalOutput && !currentHasPersonalOutput
     }
 
-    static func shouldReloadAudioOutput(reason: AVAudioSession.RouteChangeReason) -> Bool {
+    static func shouldReloadAudioOutput(
+        reason: AVAudioSession.RouteChangeReason,
+        previousOutputs: [AVAudioSession.Port],
+        currentOutputs: [AVAudioSession.Port]
+    ) -> Bool {
+        guard Set(previousOutputs) != Set(currentOutputs) else { return false }
         switch reason {
         case .oldDeviceUnavailable, .newDeviceAvailable, .override:
             return true
