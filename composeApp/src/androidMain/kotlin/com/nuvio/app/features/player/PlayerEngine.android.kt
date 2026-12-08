@@ -5445,22 +5445,35 @@ private fun PlayerView.syncLibassOverlayGeometry() {
     val exoPlayer = player as? ExoPlayer
     val assHandler = exoPlayer?.getAssHandlerCompat()
 
-    if (assOverlayView == null || assHandler == null || contentFrame == null) return
+    if (assOverlayView == null) return
+    if (assHandler == null || contentFrame == null) {
+        assOverlayView.visibility = android.view.View.INVISIBLE
+        return
+    }
 
     val overlayWidth = overlay?.width ?: 0
     val overlayHeight = overlay?.height ?: 0
-    val videoBounds = transformedChildBoundsInParent(contentFrame) ?: return
-    val margins = libassOverlayMargins(
-        overlayWidth = overlayWidth,
-        overlayHeight = overlayHeight,
-        videoLeft = videoBounds.left,
-        videoTop = videoBounds.top,
-        videoRight = videoBounds.right,
-        videoBottom = videoBounds.bottom,
-    ) ?: return
+    val videoBounds = transformedChildBoundsInParent(contentFrame)
+    val margins = videoBounds?.let {
+        libassOverlayMargins(
+            overlayWidth = overlayWidth,
+            overlayHeight = overlayHeight,
+            videoLeft = it.left,
+            videoTop = it.top,
+            videoRight = it.right,
+            videoBottom = it.bottom,
+        )
+    }
+    if (margins == null) {
+        // Do not leave the previous ASS overlay visible with stale margins after the video
+        // has moved completely outside the viewport or while layout geometry is unavailable.
+        assOverlayView.visibility = android.view.View.INVISIBLE
+        return
+    }
 
     assHandler.setMargins(margins.top, margins.bottom, margins.left, margins.right)
     assHandler.setUseMargins(false)
+    assOverlayView.visibility = android.view.View.VISIBLE
     assOverlayView.invalidateSubtitles()
 }
 
