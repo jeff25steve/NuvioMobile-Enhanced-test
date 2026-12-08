@@ -35,6 +35,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import com.nuvio.app.features.streams.redactedForLogs
+import com.nuvio.app.features.streams.isClearKeyHlsPlayback
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -383,7 +384,9 @@ actual fun PlatformPlayerSurface(
     }
     // Media3 documents ClearKey CENC for DASH only. ClearKey HLS has no published
     // packaging specification and is explicitly not supported by the HLS implementation.
-    val clearKeyHlsUnsupported = isUnsupportedClearKeyHls(clearKeys, sourceMimeType, audioSourceMimeType)
+    val clearKeyHlsUnsupported =
+        isUnsupportedClearKeyHls(clearKeys, sourceMimeType, audioSourceMimeType) ||
+            isClearKeyHlsPlayback(clearKeys, streamType, sourceUrl, sourceAudioUrl)
     val requestedEngine = playbackEngine ?: playerSettings.androidPlaybackEngine
     val activeEngine by remember(playerSourceKey, requestedEngine) {
         mutableStateOf(requestedEngine.initialAndroidEngine())
