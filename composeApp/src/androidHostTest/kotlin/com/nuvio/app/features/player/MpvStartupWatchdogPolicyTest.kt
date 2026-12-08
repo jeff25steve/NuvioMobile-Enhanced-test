@@ -154,15 +154,19 @@ class MpvStartupWatchdogPolicyTest {
     fun slowProbeLimitsApplyOnlyToLoopbackTransportStreams() {
         assertEquals(
             MpvStartupWatchdogPolicy.slowProbeLimits,
-            MpvStartupWatchdogPolicy.limitsFor("http://127.0.0.1:8080/00001.m2ts?token=abc", usenetSession = true),
+            MpvStartupWatchdogPolicy.limitsFor("http://127.0.0.1:8080/00001.m2ts?token=abc", loopbackSession = true),
         )
         assertEquals(
             MpvStartupWatchdogPolicy.defaultLimits,
-            MpvStartupWatchdogPolicy.limitsFor("https://cdn.example.com/00001.m2ts", usenetSession = false),
+            MpvStartupWatchdogPolicy.limitsFor("https://cdn.example.com/00001.m2ts", loopbackSession = false),
         )
         assertEquals(
             MpvStartupWatchdogPolicy.defaultLimits,
-            MpvStartupWatchdogPolicy.limitsFor("http://127.0.0.1:8080/movie.mkv", usenetSession = true),
+            MpvStartupWatchdogPolicy.limitsFor("http://127.0.0.1:8080/movie.mkv", loopbackSession = true),
+        )
+        assertEquals(
+            MpvStartupWatchdogPolicy.slowProbeLimits,
+            MpvStartupWatchdogPolicy.limitsFor("http://[::1]:8080/stream.ts", loopbackSession = true),
         )
         assertTrue(MpvStartupWatchdogPolicy.cacheIsProgressing(1.0, 1.5))
         assertFalse(MpvStartupWatchdogPolicy.cacheIsProgressing(1.0, 1.1))
