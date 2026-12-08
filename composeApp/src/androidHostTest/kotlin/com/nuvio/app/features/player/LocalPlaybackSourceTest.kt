@@ -50,6 +50,11 @@ class LocalPlaybackSourceTest {
     }
 
     @Test
+    fun unknownCustomSchemesDoNotUseLocalPlaybackBufferPolicy() {
+        assertFalse(MediaItem.fromUri(Uri.parse("nuvio-custom://stream/movie.mp4")).isLocalFileSource())
+    }
+
+    @Test
     fun networkUrisDoNotUseLocalPlaybackBufferPolicy() {
         assertFalse(MediaItem.fromUri(Uri.parse("https://cdn.example/movie.mp4")).isLocalFileSource())
     }
