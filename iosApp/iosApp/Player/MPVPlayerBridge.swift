@@ -2330,7 +2330,11 @@ final class MPVPlayerViewController: UIViewController {
         ) {
             pausePlayback()
         }
-        guard PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(reason: reason) else { return }
+        guard PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+            reason: reason,
+            previousOutputs: previousOutputs,
+            currentOutputs: currentOutputs
+        ) else { return }
         scheduleAudioOutputReload()
     }
 
