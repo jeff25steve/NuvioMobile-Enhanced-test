@@ -131,6 +131,59 @@ class SmartDownloadsTest {
                 ),
             ).id,
         )
+
+        val otherShowWithSameVideoId = completed.copy(
+            id = "dl-other-show",
+            parentMetaId = "tt999",
+            videoId = "shared:1:1",
+            localFileUri = "file:///downloads/other-show.mkv",
+        )
+        val currentShowWithSameVideoId = completed.copy(
+            id = "dl-current-show",
+            videoId = "shared:1:1",
+            localFileUri = "file:///downloads/current-show.mkv",
+        )
+        assertEquals(
+            "dl-current-show",
+            assertNotNull(
+                findCompletedDownloadInMemory(
+                    items = listOf(otherShowWithSameVideoId, currentShowWithSameVideoId),
+                    sourceUrl = "content://downloads/current-show",
+                    parentMetaId = "tt123",
+                    season = 1,
+                    episode = 1,
+                    videoId = "shared:1:1",
+                ),
+            ).id,
+        )
+
+        val sameShowOtherEpisode = completed.copy(
+            id = "dl-other-episode",
+            videoId = "shared-episode-id",
+            seasonNumber = 1,
+            episodeNumber = 2,
+            localFileUri = "file:///downloads/ep2.mkv",
+        )
+        val sameShowCurrentEpisode = completed.copy(
+            id = "dl-current-episode",
+            videoId = "shared-episode-id",
+            seasonNumber = 1,
+            episodeNumber = 1,
+            localFileUri = "file:///downloads/ep1-current.mkv",
+        )
+        assertEquals(
+            "dl-current-episode",
+            assertNotNull(
+                findCompletedDownloadInMemory(
+                    items = listOf(sameShowOtherEpisode, sameShowCurrentEpisode),
+                    sourceUrl = "content://downloads/current-episode",
+                    parentMetaId = "tt123",
+                    season = 1,
+                    episode = 1,
+                    videoId = "shared-episode-id",
+                ),
+            ).id,
+        )
     }
 
     @Test
