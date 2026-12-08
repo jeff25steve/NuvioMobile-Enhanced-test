@@ -376,9 +376,15 @@ class OriginalAudioPreferenceTest {
         )
         val runtime = runtime(controller, contentLanguage = deviceLanguage)
         runtime.playerSettingsUiState = runtime.playerSettingsUiState.copy(
+            preferredAudioLanguage = deviceLanguage,
             preferredSubtitleLanguage = deviceLanguage,
             subtitleStyle = SubtitleStyleState(useForcedSubtitles = true),
         )
+        // Pin the selected audio track and settle audio preference first. This test is
+        // about replacing a normal subtitle with a matching forced add-on, not about
+        // the independent original-audio selection pipeline.
+        runtime.selectedAudioIndex = 0
+        runtime.preferredAudioSelectionApplied = true
         runtime.addonSubtitles = listOf(
             AddonSubtitle(
                 id = "forced-$deviceLanguage",
