@@ -66,6 +66,8 @@ grep -Fq 'override fun getAllocator(playerId: PlayerId)' "$SOURCE_ROOT/LivePlayb
     || fail "Live LoadControl must forward the Media3 1.11.1 player-scoped allocator."
 grep -Fq 'override fun shouldContinuePreloading(' "$SOURCE_ROOT/LivePlayback.android.kt" \
     || fail "Live LoadControl must forward the Media3 1.11.1 player-scoped preload decision."
+grep -Fq 'definitions: Array<ExoTrackSelection.Definition?>' "$SOURCE_ROOT/DisplayAwareDefaultTrackSelector.kt" \
+    || fail "Display-aware track selection must use Media3 1.10+ pre-populated output definitions."
 grep -Fq '.setBufferDurationsMsForLocalPlayback(' "$SOURCE_ROOT/PlaybackBuffering.android.kt" \
     || fail "Local playback must use Media3's dedicated buffer-duration policy."
 grep -Fq '.setPrioritizeTimeOverSizeThresholdsForLocalPlayback(false)' "$SOURCE_ROOT/PlaybackBuffering.android.kt" \
@@ -73,11 +75,11 @@ grep -Fq '.setPrioritizeTimeOverSizeThresholdsForLocalPlayback(false)' "$SOURCE_
 grep -Fq 'DefaultLoadControl.LOCAL_PLAYBACK_SCHEMES.contains(uri.scheme.orEmpty())' "$SOURCE_ROOT/PlayerEngine.android.kt" \
     || fail "Local-source classification must match Media3's own 1.11.1 scheme list."
 
-grep -Fq 'it.isFormatFunctionallySupported(format)' "$SOURCE_ROOT/PlayerEngine.android.kt" \
+grep -Fq 'it.isFormatFunctionallySupported(context, format)' "$SOURCE_ROOT/PlayerEngine.android.kt" \
     || fail "Dolby Vision support promotion must validate the decoder profile while ignoring under-reported performance level."
 grep -Fq 'sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION && displaySupportsDolbyVision()' "$SOURCE_ROOT/PlayerEngine.android.kt" \
     || fail "Display HDR capability queries must be lazy and limited to Dolby Vision formats."
-grep -Fq 'MediaCodecUtil.getDecoderInfosSortedByFormatSupport(decoderInfos, format)' "$SOURCE_ROOT/PlayerEngine.android.kt" \
+grep -Fq 'MediaCodecUtil.getDecoderInfosSortedByFormatSupport(context, decoderInfos, format)' "$SOURCE_ROOT/PlayerEngine.android.kt" \
     || fail "Dolby Vision renderer must retain Media3 1.11.1 functional-support decoder ordering."
 grep -Fq 'displaySetBuffer.reset(displaySet, displaySetLength)' "$SOURCE_ROOT/bluray/BdavPgsReader.kt" \
     || fail "BDAV PGS reader must reuse its display-set buffer."
