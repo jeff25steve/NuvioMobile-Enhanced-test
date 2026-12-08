@@ -53,6 +53,7 @@ data class PlayerSettingsUiState(
     val swipeToSeekEnabled: Boolean = true,
     /** Round/pill glass backings behind player buttons, time pills and the legacy bottom bar. */
     val playerControlGlassEnabled: Boolean = true,
+    val avoidDisplayCutout: Boolean = true,
     val showSkipButtons: Boolean = true,
     val seekPreviewEnabled: Boolean = true,
     val movieRecommendationsEnabled: Boolean = true,
@@ -200,6 +201,7 @@ object PlayerSettingsRepository {
     private var touchGesturesEnabled = true
     private var swipeToSeekEnabled = true
     private var playerControlGlassEnabled = true
+    private var avoidDisplayCutout = true
     private var showSkipButtons = true
     private var seekPreviewEnabled = true
     private var movieRecommendationsEnabled = true
@@ -339,6 +341,7 @@ object PlayerSettingsRepository {
         touchGesturesEnabled = true
         swipeToSeekEnabled = true
         playerControlGlassEnabled = true
+        avoidDisplayCutout = true
         showSkipButtons = true
         seekPreviewEnabled = true
         movieRecommendationsEnabled = true
@@ -465,6 +468,7 @@ object PlayerSettingsRepository {
         touchGesturesEnabled = PlayerSettingsStorage.loadTouchGesturesEnabled() ?: true
         swipeToSeekEnabled = PlayerSettingsStorage.loadSwipeToSeekEnabled() ?: true
         playerControlGlassEnabled = PlayerSettingsStorage.loadPlayerControlGlassEnabled() ?: true
+        avoidDisplayCutout = PlayerSettingsStorage.loadAvoidDisplayCutout() ?: true
         showSkipButtons = PlayerSettingsStorage.loadShowSkipButtons() ?: true
         seekPreviewEnabled = PlayerSettingsStorage.loadSeekPreviewEnabled() ?: true
         movieRecommendationsEnabled = PlayerSettingsStorage.loadMovieRecommendationsEnabled() ?: true
@@ -798,6 +802,14 @@ object PlayerSettingsRepository {
         playerControlGlassEnabled = enabled
         publish()
         PlayerSettingsStorage.savePlayerControlGlassEnabled(enabled)
+    }
+
+    fun setAvoidDisplayCutout(enabled: Boolean) {
+        ensureLoaded()
+        if (avoidDisplayCutout == enabled) return
+        avoidDisplayCutout = enabled
+        publish()
+        PlayerSettingsStorage.saveAvoidDisplayCutout(enabled)
     }
 
     fun setShowSkipButtons(enabled: Boolean) {
@@ -1700,6 +1712,7 @@ object PlayerSettingsRepository {
             touchGesturesEnabled = touchGesturesEnabled,
             swipeToSeekEnabled = swipeToSeekEnabled,
             playerControlGlassEnabled = playerControlGlassEnabled,
+            avoidDisplayCutout = avoidDisplayCutout,
             showSkipButtons = showSkipButtons,
             seekPreviewEnabled = seekPreviewEnabled,
             movieRecommendationsEnabled = movieRecommendationsEnabled,

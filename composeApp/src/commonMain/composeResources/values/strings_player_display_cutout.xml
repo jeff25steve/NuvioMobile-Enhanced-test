@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_playback_avoid_display_cutout">Avoid Display Cutout</string>
+    <string name="settings_playback_avoid_display_cutout_description">Keep player controls clear of notches and camera cutouts. Rounded-edge and gesture-safe insets remain protected.</string>
+</resources>

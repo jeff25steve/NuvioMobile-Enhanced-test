@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.add
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.safeContent
@@ -139,9 +140,16 @@ internal data class PlayerLayoutMetrics(
 }
 
 @Composable
-internal fun playerHorizontalSafePadding(): Dp {
+internal fun playerHorizontalSafePadding(avoidDisplayCutout: Boolean = true): Dp {
     val layoutDirection = LocalLayoutDirection.current
-    val safePadding = WindowInsets.safeContent.asPaddingValues()
+    val safeInsets = if (avoidDisplayCutout) {
+        WindowInsets.safeContent
+    } else {
+        // Preserve gesture/system safety and rounded-corner protection when users opt out of
+        // notch avoidance. Only remove the display-cutout contribution from safeContent.
+        WindowInsets.safeContent.exclude(WindowInsets.displayCutout)
+    }
+    val safePadding = safeInsets.asPaddingValues()
     val left = safePadding.calculateLeftPadding(layoutDirection)
     val right = safePadding.calculateRightPadding(layoutDirection)
     return if (left > right) left else right

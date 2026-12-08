@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_playback_avoid_display_cutout">Hindari Cutout Layar</string>
+    <string name="settings_playback_avoid_display_cutout_description">Jaga kontrol pemutar agar tidak tertutup notch atau lubang kamera. Area tepi melengkung dan area aman gestur tetap dilindungi.</string>
+</resources>
