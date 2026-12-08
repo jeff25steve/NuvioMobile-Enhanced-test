@@ -2800,7 +2800,9 @@ private fun LibmpvPlayerSurface(
     }
 
     val mpvPaused = remember { AtomicBoolean(true) }
-    val isForeground = remember { AtomicBoolean(true) }
+    val isForeground = remember(lifecycleOwner) {
+        AtomicBoolean(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+    }
     val latestSourceUrl = rememberUpdatedState(sourceUrl)
     val errorLog = remember { MpvErrorLog() }
     val startupErrorReported = remember { AtomicBoolean(false) }
@@ -2820,14 +2822,14 @@ private fun LibmpvPlayerSurface(
     DisposableEffect(lifecycleOwner, nowPlayingController) {
         val activity = context.findActivity()
         val observer = LifecycleEventObserver { _, event ->
-            val view = playerViewRef ?: return@LifecycleEventObserver
             when (event) {
                 Lifecycle.Event.ON_START -> {
                     isForeground.set(true)
-                    view.setPaused(!latestPlayWhenReady.value)
+                    playerViewRef?.setPaused(!latestPlayWhenReady.value)
                 }
                 Lifecycle.Event.ON_STOP -> {
                     isForeground.set(false)
+                    val view = playerViewRef ?: return@LifecycleEventObserver
                     val isInPictureInPicture =
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity?.isInPictureInPictureMode == true
                     val isFinishing = activity?.isFinishing == true
@@ -3004,6 +3006,7 @@ private fun LibmpvPlayerSurface(
                                 )
                                 val logLine = capturedLogLine
                                 val httpCode = mpvHttpStatusCode(logLine)
+                                if (startupErrorReported.get()) return@launch
                                 if (view.tryRetryWithFallbackUserAgent(
                                         httpStatus = httpCode,
                                         playWhenReady = latestPlayWhenReady.value,
