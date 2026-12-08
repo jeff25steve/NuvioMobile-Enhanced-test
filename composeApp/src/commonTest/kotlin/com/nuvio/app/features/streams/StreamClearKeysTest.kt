@@ -42,6 +42,22 @@ class StreamClearKeysTest {
     }
 
     @Test
+    fun `conflicting keys for the same KID are rejected`() {
+        val otherKey = "11223344556677889900aabbccddeeff"
+        assertNull(JsonPrimitive("$kid:$key,$kid:$otherKey").toStreamClearKeys())
+    }
+
+    @Test
+    fun `identical duplicate pairs collapse and oversized key sets are rejected`() {
+        assertEquals("$kid:$key", JsonPrimitive("$kid:$key,$kid:$key").toStreamClearKeys())
+
+        val oversized = (0..64).joinToString(",") { index ->
+            "${index.toString(16).padStart(32, '0')}:$key"
+        }
+        assertNull(JsonPrimitive(oversized).toStreamClearKeys())
+    }
+
+    @Test
     fun `libmpv gets the pairs as an FFmpeg dictionary in mpv length quoting`() {
         val dict = "$kid=$key:${key}=$kid"
         val segment = "decryption_keys=$kid\\=$key\\:$key\\=$kid"
