@@ -50,10 +50,65 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
         )
     }
 
-    func testReloadsAudioOutputForDeviceAvailabilityChangesOnly() {
-        XCTAssertTrue(PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(reason: .newDeviceAvailable))
-        XCTAssertTrue(PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(reason: .oldDeviceUnavailable))
-        XCTAssertTrue(PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(reason: .override))
-        XCTAssertFalse(PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(reason: .categoryChange))
+    func testReloadsAudioOutputOnlyWhenTheOutputRouteActuallyChanges() {
+        XCTAssertTrue(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .newDeviceAvailable,
+                previousOutputs: [.builtInSpeaker],
+                currentOutputs: [.headphones]
+            )
+        )
+        XCTAssertTrue(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .oldDeviceUnavailable,
+                previousOutputs: [.headphones],
+                currentOutputs: [.builtInSpeaker]
+            )
+        )
+        XCTAssertTrue(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .override,
+                previousOutputs: [.builtInSpeaker],
+                currentOutputs: [.headphones]
+            )
+        )
+        XCTAssertFalse(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .newDeviceAvailable,
+                previousOutputs: [.builtInSpeaker],
+                currentOutputs: [.builtInSpeaker]
+            )
+        )
+        XCTAssertFalse(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .oldDeviceUnavailable,
+                previousOutputs: [.headphones],
+                currentOutputs: [.headphones]
+            )
+        )
+        XCTAssertFalse(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .override,
+                previousOutputs: [.builtInSpeaker, .headphones],
+                currentOutputs: [.headphones, .builtInSpeaker]
+            )
+        )
+        XCTAssertFalse(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .categoryChange,
+                previousOutputs: [.headphones],
+                currentOutputs: [.builtInSpeaker]
+            )
+        )
+    }
+
+    func testNewInputDoesNotReloadAnUnchangedOutputRoute() {
+        XCTAssertFalse(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .newDeviceAvailable,
+                previousOutputs: [.builtInSpeaker],
+                currentOutputs: [.builtInSpeaker]
+            )
+        )
     }
 }
