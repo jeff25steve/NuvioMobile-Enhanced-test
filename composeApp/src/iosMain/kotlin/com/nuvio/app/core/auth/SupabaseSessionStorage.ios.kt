@@ -106,7 +106,7 @@ internal object IosSupabaseSessionStorage : SupabaseSessionStorage {
                 // Keep the match query separate from add attributes. If another writer inserts
                 // the item between update and add, retry the update using the clean match query.
                 CFDictionarySetValue(addQuery, kSecValueData, data)
-                CFDictionarySetValue(addQuery, kSecAttrAccessible, kSecAttrAccessibleWhenUnlockedThisDeviceOnly)
+                CFDictionarySetValue(addQuery, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
                 val addStatus = SecItemAdd(addQuery, null)
                 if (addStatus == errSecDuplicateItem) {
                     val retryStatus = SecItemUpdate(query, attributes)
