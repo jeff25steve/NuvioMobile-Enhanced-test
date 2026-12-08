@@ -212,6 +212,10 @@ internal expect object PlayerSettingsStorage {
     fun saveStreamAutoPlayNextEpisodeEnabled(enabled: Boolean)
     fun loadStreamAutoPlayNextEpisodeFallbackEnabled(): Boolean?
     fun saveStreamAutoPlayNextEpisodeFallbackEnabled(enabled: Boolean)
+    fun loadStillWatchingEnabled(): Boolean?
+    fun saveStillWatchingEnabled(enabled: Boolean)
+    fun loadStillWatchingEpisodeThreshold(): Int?
+    fun saveStillWatchingEpisodeThreshold(threshold: Int)
     fun loadStreamAutoPlayPreferBingeGroup(): Boolean?
     fun saveStreamAutoPlayPreferBingeGroup(enabled: Boolean)
     fun loadStreamAutoPlayReuseBingeGroup(): Boolean?
