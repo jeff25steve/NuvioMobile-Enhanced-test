@@ -2966,6 +2966,12 @@ private fun LibmpvPlayerSurface(
                             reason = data.nodeString("reason"),
                             fileError = data.nodeString("file_error"),
                         )
+                        val capturedLogLine = listOfNotNull(
+                            errorLog.logLine(),
+                            synchronized(recentErrorLogs) { recentErrorLogs.toList() }
+                                .joinToString("\n")
+                                .takeIf { it.isNotBlank() },
+                        ).joinToString("\n").ifBlank { null }
                         coroutineScope.launch(Dispatchers.Main.immediate) {
                             val snapshot = view.snapshot()
                             Log.w(
@@ -2984,11 +2990,7 @@ private fun LibmpvPlayerSurface(
                                     "mpv_error attempt=${playbackDiagnostics.attempt} " +
                                         "fileError=${diagnosticPlayerMessage(safeFileError)}",
                                 )
-                                val logLine = listOfNotNull(
-                                    errorLog.logLine(),
-                                    synchronized(recentErrorLogs) { recentErrorLogs.toList() }.joinToString("\n")
-                                        .takeIf { it.isNotBlank() },
-                                ).joinToString("\n").ifBlank { null }
+                                val logLine = capturedLogLine
                                 val httpCode = mpvHttpStatusCode(logLine)
                                 if (view.tryRetryWithFallbackUserAgent(
                                         httpStatus = httpCode,
