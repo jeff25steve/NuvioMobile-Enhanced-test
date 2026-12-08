@@ -12,6 +12,9 @@ const val MAX_STILL_WATCHING_EPISODE_THRESHOLD = 6
 internal const val STILL_WATCHING_COUNTDOWN_SECONDS = 60
 private const val STILL_WATCHING_COUNTDOWN_TICK_MS = 1_000L
 
+internal fun normalizeStillWatchingEpisodeThreshold(value: Int): Int =
+    value.coerceIn(MIN_STILL_WATCHING_EPISODE_THRESHOLD, MAX_STILL_WATCHING_EPISODE_THRESHOLD)
+
 internal fun shouldEnterStillWatchingPrompt(
     stillWatchingEnabled: Boolean,
     autoPlayNextEpisodeEnabled: Boolean,
