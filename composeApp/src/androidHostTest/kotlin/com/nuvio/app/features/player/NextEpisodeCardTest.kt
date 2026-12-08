@@ -196,6 +196,7 @@ class NextEpisodeCardTest {
                         isAutoPlaySearching = false,
                         autoPlaySourceName = "Source",
                         autoPlayCountdownSec = countdown.value,
+                        stillWatchingCountdownSec = null,
                         blurred = false,
                         onPlayNext = { plays++ },
                         onDismiss = { dismissals++; visible.value = false },
