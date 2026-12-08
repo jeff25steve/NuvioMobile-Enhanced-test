@@ -106,11 +106,21 @@ internal fun PlaybackSubtitleSettings(
                     },
                 )
                 SettingsGroupDivider(isTablet = isTablet)
+                val hasPreferredSubtitleLanguage = hasPreferredSubtitleLanguage(
+                    settings.preferredSubtitleLanguage,
+                    settings.secondaryPreferredSubtitleLanguage,
+                )
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_playback_subtitle_show_preferred_only),
-                    description = stringResource(Res.string.settings_playback_subtitle_show_preferred_only_description),
-                    checked = settings.subtitleStyle.showOnlyPreferredLanguages,
-                    enabled = !settings.externalPlayerEnabled,
+                    description = stringResource(
+                        if (hasPreferredSubtitleLanguage) {
+                            Res.string.settings_playback_subtitle_show_preferred_only_description
+                        } else {
+                            Res.string.settings_playback_subtitle_show_preferred_only_needs_language
+                        },
+                    ),
+                    checked = settings.subtitleStyle.showOnlyPreferredLanguages && hasPreferredSubtitleLanguage,
+                    enabled = !settings.externalPlayerEnabled && hasPreferredSubtitleLanguage,
                     isTablet = isTablet,
                     onCheckedChange = { enabled ->
                         PlayerSettingsRepository.setSubtitleStyle(
