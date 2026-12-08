@@ -73,10 +73,20 @@ internal object MpvStartupWatchdogPolicy {
         }
         if (input.waitingForSurface) {
             val next = input.counters.surfaceWaitTicks + 1
+            val absolute = input.counters.absoluteTicks + 1
             if (next >= surfaceWaitTicks) {
                 return Step(Action.SurfaceTimeout, Counters())
             }
-            return Step(Action.Continue, Counters(surfaceWaitTicks = next))
+            if (absolute >= input.limits.absoluteTicks) {
+                return Step(Action.AbsoluteTimeout, Counters())
+            }
+            return Step(
+                Action.Continue,
+                Counters(
+                    surfaceWaitTicks = next,
+                    absoluteTicks = absolute,
+                ),
+            )
         }
 
         val absolute = input.counters.absoluteTicks + 1
