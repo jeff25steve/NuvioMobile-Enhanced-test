@@ -73,6 +73,23 @@ class LibraryReleaseCalendarTargetsTest {
     }
 
     @Test
+    fun `first library item wins when provider aliases collide`() {
+        val now = 1_800_000_000_000L
+        val first = libraryItem("first", "First").copy(imdbId = "tt9876543")
+        val second = libraryItem("second", "Second").copy(imdbId = "tt9876543")
+
+        val targets = libraryReleaseCalendarTargetItems(
+            library = listOf(first, second),
+            progress = listOf(progressEntry("tt9876543", "Alias title", now)),
+            watched = emptyList(),
+            nowEpochMs = now,
+        )
+
+        assertEquals("first", targets.first().id)
+        assertFalse(targets.any { it.id == "second" })
+    }
+
+    @Test
     fun `upcoming shows beyond the normal target limit are retained`() {
         val now = 1_800_000_000_000L
         val library = listOf(

@@ -49,7 +49,8 @@ internal fun libraryReleaseCalendarTargetItems(
             val aliases = aliasesFor(item)
             aliases.forEach { alias ->
                 idsByAlias.getOrPut(alias) { linkedSetOf() }.addAll(aliases)
-                libraryByAlias.putIfAbsent(alias, item)
+                // Preserve the first library item for shared aliases, matching putIfAbsent semantics.
+                libraryByAlias.getOrPut(alias) { item }
             }
         }
 
