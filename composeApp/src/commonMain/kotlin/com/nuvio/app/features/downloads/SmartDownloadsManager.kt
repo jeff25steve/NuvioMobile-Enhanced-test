@@ -245,7 +245,6 @@ object SmartDownloadsManager {
                 parentMetaId = parentMetaId,
                 season = season,
                 episode = episode,
-                videoId = videoId,
             )?.id
         } else {
             null
@@ -364,7 +363,6 @@ object SmartDownloadsManager {
                 parentMetaId = parentMetaId,
                 season = season,
                 episode = episode,
-                videoId = videoId,
             )
         } else {
             null
@@ -794,26 +792,21 @@ internal fun findCompletedDownloadInMemory(
     parentMetaId: String,
     season: Int,
     episode: Int,
-    videoId: String,
 ): DownloadItem? {
     if (!isLocalDownloadSourceUrl(sourceUrl)) return null
     val normalizedSource = sourceUrl.trim()
-    val completed = items.filter { it.status == DownloadStatus.Completed }
-    if (completed.isEmpty()) return null
-    completed.firstOrNull { it.localFileUri?.trim() == normalizedSource }?.let { return it }
     val normalizedMetaId = parentMetaId.trim()
-    val normalizedVideoId = videoId.trim()
-    if (normalizedMetaId.isBlank()) return null
-    return completed.firstOrNull {
-        it.parentMetaId.trim() == normalizedMetaId &&
-            it.seasonNumber == season &&
-            it.episodeNumber == episode
-    } ?: completed.firstOrNull {
-        normalizedVideoId.isNotEmpty() &&
-            it.parentMetaId.trim() == normalizedMetaId &&
-            it.videoId.trim() == normalizedVideoId &&
-            it.seasonNumber == null &&
-            it.episodeNumber == null
+    if (normalizedSource.isEmpty() || normalizedMetaId.isEmpty() || season <= 0 || episode <= 0) return null
+
+    // Auto-delete is destructive: only associate playback with a download when the exact
+    // resolved local URI and episode metadata both match. Matching by show/episode alone can
+    // delete an unrelated user-selected local file for the same episode.
+    return items.firstOrNull { item ->
+        item.status == DownloadStatus.Completed &&
+            item.localFileUri?.trim() == normalizedSource &&
+            item.parentMetaId.trim() == normalizedMetaId &&
+            item.seasonNumber == season &&
+            item.episodeNumber == episode
     }
 }
 
