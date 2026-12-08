@@ -5392,14 +5392,14 @@ private fun transformedChildBoundsInParent(child: View): android.graphics.RectF?
     }
 }
 
-private data class LibassOverlayMargins(
+internal data class LibassOverlayMargins(
     val top: Int,
     val bottom: Int,
     val left: Int,
     val right: Int
 )
 
-private fun libassOverlayMargins(
+internal fun libassOverlayMargins(
     overlayWidth: Int,
     overlayHeight: Int,
     videoBounds: android.graphics.RectF
