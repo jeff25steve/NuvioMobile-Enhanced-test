@@ -25,6 +25,31 @@ class LocalPlaybackSourceTest {
     }
 
     @Test
+    fun dataUrisUseLocalPlaybackBufferPolicy() {
+        assertTrue(MediaItem.fromUri(Uri.parse("data:video/mp4;base64,AAAA")).isLocalFileSource())
+    }
+
+    @Test
+    fun androidResourceUrisUseLocalPlaybackBufferPolicy() {
+        assertTrue(MediaItem.fromUri(Uri.parse("android.resource://com.nuvio.app/raw/movie")).isLocalFileSource())
+    }
+
+    @Test
+    fun assetUrisUseLocalPlaybackBufferPolicy() {
+        assertTrue(MediaItem.fromUri(Uri.parse("asset:///movies/movie.mp4")).isLocalFileSource())
+    }
+
+    @Test
+    fun rawResourceUrisUseLocalPlaybackBufferPolicy() {
+        assertTrue(MediaItem.fromUri(Uri.parse("rawresource:///movies/movie.mp4")).isLocalFileSource())
+    }
+
+    @Test
+    fun schemeLessUrisUseLocalPlaybackBufferPolicy() {
+        assertTrue(MediaItem.fromUri(Uri.parse("movies/movie.mp4")).isLocalFileSource())
+    }
+
+    @Test
     fun networkUrisDoNotUseLocalPlaybackBufferPolicy() {
         assertFalse(MediaItem.fromUri(Uri.parse("https://cdn.example/movie.mp4")).isLocalFileSource())
     }
