@@ -125,6 +125,14 @@ class NativeSupabaseSessionManagerTest {
     }
 
     @Test
+    fun storageKeyMatchesSupabaseUrlScopedLegacyKey() {
+        assertEquals(
+            "sb-https:--project-example-session",
+            NativeSupabaseSessionManager.storageKeyFor("https://project.example/"),
+        )
+    }
+
+    @Test
     fun backendUrlsUseSeparateEncryptedSessionKeys() = runTest {
         val storage = FakeSupabaseSessionStorage()
         val first = NativeSupabaseSessionManager("https://one.example/", storage)
