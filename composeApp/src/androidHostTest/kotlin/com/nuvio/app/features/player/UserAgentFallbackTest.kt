@@ -306,6 +306,73 @@ class UserAgentFallbackTest {
         assertFalse(PlayerPlaybackNetworking.isFallbackUserAgentHost(url))
     }
 
+    @Test
+    fun mpvRetryDecisionFallsBackOnceAndEvictsRejectedCachedHost() {
+        val url = "https://cdn.example.com/stream.mkv"
+        val originalHeaders = mapOf("Referer" to "https://addon.example/")
+        val initial = PlayerPlaybackNetworking.mpvRetryDecision(
+            httpStatus = 403,
+            sourceUrl = url,
+            originalHeaders = originalHeaders,
+            currentHeaders = originalHeaders,
+            startedWithCachedFallbackUa = false,
+            alreadyRetried = false,
+        )
+        assertEquals(
+            PlayerPlaybackNetworking.withFallbackUserAgent(originalHeaders),
+            initial?.headers,
+        )
+        assertFalse(initial?.forgetCachedHost ?: true)
+
+        val rejectedCachedFallback = PlayerPlaybackNetworking.mpvRetryDecision(
+            httpStatus = 428,
+            sourceUrl = url,
+            originalHeaders = originalHeaders,
+            currentHeaders = PlayerPlaybackNetworking.withFallbackUserAgent(originalHeaders),
+            startedWithCachedFallbackUa = true,
+            alreadyRetried = false,
+        )
+        assertEquals(originalHeaders, rejectedCachedFallback?.headers)
+        assertTrue(rejectedCachedFallback?.forgetCachedHost == true)
+    }
+
+    @Test
+    fun mpvRetryDecisionDoesNotRetryCustomAgentsOtherStatusesOrSecondAttempts() {
+        val url = "https://cdn.example.com/stream.mkv"
+        val customHeaders = mapOf("User-Agent" to "Lavf/60.3.100")
+        assertNull(
+            PlayerPlaybackNetworking.mpvRetryDecision(
+                httpStatus = 403,
+                sourceUrl = url,
+                originalHeaders = customHeaders,
+                currentHeaders = customHeaders,
+                startedWithCachedFallbackUa = false,
+                alreadyRetried = false,
+            ),
+        )
+        assertNull(
+            PlayerPlaybackNetworking.mpvRetryDecision(
+                httpStatus = 404,
+                sourceUrl = url,
+                originalHeaders = emptyMap(),
+                currentHeaders = emptyMap(),
+                startedWithCachedFallbackUa = false,
+                alreadyRetried = false,
+            ),
+        )
+        assertNull(
+            PlayerPlaybackNetworking.mpvRetryDecision(
+                httpStatus = 403,
+                sourceUrl = url,
+                originalHeaders = emptyMap(),
+                currentHeaders = PlayerPlaybackNetworking.withFallbackUserAgent(emptyMap()),
+                startedWithCachedFallbackUa = false,
+                alreadyRetried = true,
+            ),
+        )
+    }
+
+
     private fun fakeResponse(
         request: Request,
         code: Int,
