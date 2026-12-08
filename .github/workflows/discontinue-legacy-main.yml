@@ -4,12 +4,12 @@ on:
   workflow_dispatch:
     inputs:
       close_existing_issues:
-        description: Close all currently open issues
+        description: Close open issues carrying the legacy-app label
         required: true
         type: boolean
         default: false
       close_existing_pull_requests:
-        description: Close all currently open pull requests for the discontinued legacy app
+        description: Close open pull requests targeting the selected legacy branch
         required: true
         type: boolean
         default: false
@@ -50,6 +50,7 @@ jobs:
           CLOSE_EXISTING_ISSUES: ${{ inputs.close_existing_issues }}
           CLOSE_EXISTING_PULL_REQUESTS: ${{ inputs.close_existing_pull_requests }}
           DRY_RUN: ${{ inputs.dry_run }}
+          LEGACY_BRANCH: ${{ inputs.legacy_branch }}
         with:
           script: |
             const owner = context.repo.owner;
@@ -57,6 +58,7 @@ jobs:
             const dryRun = process.env.DRY_RUN === 'true';
             const closeExistingIssues = process.env.CLOSE_EXISTING_ISSUES === 'true';
             const closeExistingPullRequests = process.env.CLOSE_EXISTING_PULL_REQUESTS === 'true';
+            const legacyBranch = process.env.LEGACY_BRANCH || 'legacy-main';
 
             const issueComment = [
               'Thanks for taking the time to report this.',
