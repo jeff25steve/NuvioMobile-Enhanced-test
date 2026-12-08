@@ -184,6 +184,27 @@ class SmartDownloadsTest {
                 ),
             ).id,
         )
+
+        val legacyMissingEpisodeCoordinates = completed.copy(
+            id = "dl-legacy",
+            videoId = "legacy-video-id",
+            seasonNumber = null,
+            episodeNumber = null,
+            localFileUri = "file:///downloads/legacy.mkv",
+        )
+        assertEquals(
+            "dl-legacy",
+            assertNotNull(
+                findCompletedDownloadInMemory(
+                    items = listOf(legacyMissingEpisodeCoordinates),
+                    sourceUrl = "content://downloads/legacy",
+                    parentMetaId = "tt123",
+                    season = 1,
+                    episode = 1,
+                    videoId = "legacy-video-id",
+                ),
+            ).id,
+        )
     }
 
     @Test
