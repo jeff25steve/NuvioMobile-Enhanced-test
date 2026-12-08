@@ -127,7 +127,6 @@ class SmartDownloadsTest {
                     parentMetaId = "tt123",
                     season = 1,
                     episode = 1,
-                    videoId = "tt123:1:1",
                 ),
             ).id,
         )
@@ -143,18 +142,15 @@ class SmartDownloadsTest {
             videoId = "shared:1:1",
             localFileUri = "file:///downloads/current-show.mkv",
         )
-        assertEquals(
-            "dl-current-show",
-            assertNotNull(
-                findCompletedDownloadInMemory(
-                    items = listOf(otherShowWithSameVideoId, currentShowWithSameVideoId),
-                    sourceUrl = "content://downloads/current-show",
-                    parentMetaId = "tt123",
-                    season = 1,
-                    episode = 1,
-                    videoId = "shared:1:1",
-                ),
-            ).id,
+        // Matching show/episode metadata cannot identify a user-selected file safely.
+        assertNull(
+            findCompletedDownloadInMemory(
+                items = listOf(otherShowWithSameVideoId, currentShowWithSameVideoId),
+                sourceUrl = "content://downloads/current-show",
+                parentMetaId = "tt123",
+                season = 1,
+                episode = 1,
+            ),
         )
 
         val sameShowOtherEpisode = completed.copy(
@@ -171,18 +167,14 @@ class SmartDownloadsTest {
             episodeNumber = 1,
             localFileUri = "file:///downloads/ep1-current.mkv",
         )
-        assertEquals(
-            "dl-current-episode",
-            assertNotNull(
-                findCompletedDownloadInMemory(
-                    items = listOf(sameShowOtherEpisode, sameShowCurrentEpisode),
-                    sourceUrl = "content://downloads/current-episode",
-                    parentMetaId = "tt123",
-                    season = 1,
-                    episode = 1,
-                    videoId = "shared-episode-id",
-                ),
-            ).id,
+        assertNull(
+            findCompletedDownloadInMemory(
+                items = listOf(sameShowOtherEpisode, sameShowCurrentEpisode),
+                sourceUrl = "content://downloads/current-episode",
+                parentMetaId = "tt123",
+                season = 1,
+                episode = 1,
+            ),
         )
 
         val legacyMissingEpisodeCoordinates = completed.copy(
@@ -192,18 +184,14 @@ class SmartDownloadsTest {
             episodeNumber = null,
             localFileUri = "file:///downloads/legacy.mkv",
         )
-        assertEquals(
-            "dl-legacy",
-            assertNotNull(
-                findCompletedDownloadInMemory(
-                    items = listOf(legacyMissingEpisodeCoordinates),
-                    sourceUrl = "content://downloads/legacy",
-                    parentMetaId = "tt123",
-                    season = 1,
-                    episode = 1,
-                    videoId = "legacy-video-id",
-                ),
-            ).id,
+        assertNull(
+            findCompletedDownloadInMemory(
+                items = listOf(legacyMissingEpisodeCoordinates),
+                sourceUrl = "content://downloads/legacy",
+                parentMetaId = "tt123",
+                season = 1,
+                episode = 1,
+            ),
         )
     }
 
