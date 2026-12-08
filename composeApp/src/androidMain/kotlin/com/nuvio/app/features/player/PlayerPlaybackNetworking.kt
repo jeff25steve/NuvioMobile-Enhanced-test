@@ -240,7 +240,7 @@ internal object PlayerPlaybackNetworking {
         startedWithCachedFallbackUa: Boolean,
         alreadyRetried: Boolean,
     ): MpvUserAgentRetryDecision? {
-        if (startedWithCachedFallbackUa && httpStatus in UA_REJECTION_CODES) {
+        if (startedWithCachedFallbackUa && httpStatus != null && httpStatus in UA_REJECTION_CODES) {
             return MpvUserAgentRetryDecision(
                 headers = originalHeaders,
                 forgetCachedHost = true,
