@@ -2269,6 +2269,7 @@ final class MPVPlayerViewController: UIViewController {
     }
 
     func destroyPlayer() {
+        isPlayerDestroyed = true
         cancelAudioOutputReload()
         pictureInPictureController?.invalidate()
         pictureInPictureController = nil
@@ -2299,7 +2300,6 @@ final class MPVPlayerViewController: UIViewController {
         if !isEmbeddedPreviewMode {
             deactivateAudioSession()
         }
-        isPlayerDestroyed = true
         isRecoveringFromDeviceLoss = false
         releaseGpuProbeResources()
         flushPendingCoalescedLog()
