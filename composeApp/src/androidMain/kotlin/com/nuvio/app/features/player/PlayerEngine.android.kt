@@ -365,8 +365,8 @@ actual fun PlatformPlayerSurface(
     }
 
     // FFmpeg's HLS demuxer cannot reliably handle SAMPLE-AES-CTR; encrypted HLS stays on ExoPlayer.
-    val clearKeysNeedExoPlayer = clearKeys != null && remember(sourceUrl, sourceResponseHeaders, streamType) {
-        playbackMediaItemFromUrl(
+    val clearKeysNeedExoPlayer = remember(sourceUrl, sourceResponseHeaders, streamType, clearKeys) {
+        clearKeys != null && playbackMediaItemFromUrl(
             sourceUrl,
             sanitizePlaybackResponseHeaders(sourceResponseHeaders),
             normalizeStreamType(streamType),
