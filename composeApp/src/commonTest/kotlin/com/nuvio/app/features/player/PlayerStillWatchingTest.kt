@@ -48,6 +48,38 @@ class PlayerStillWatchingTest {
     }
 
     @Test
+    fun promptDismissalRequiresAnExplicitPlayRequestAndActualPlayback() {
+        assertFalse(
+            shouldDismissStillWatchingPrompt(
+                promptActive = true,
+                playRequested = false,
+                isActuallyPlaying = true,
+            ),
+        )
+        assertFalse(
+            shouldDismissStillWatchingPrompt(
+                promptActive = true,
+                playRequested = true,
+                isActuallyPlaying = false,
+            ),
+        )
+        assertFalse(
+            shouldDismissStillWatchingPrompt(
+                promptActive = false,
+                playRequested = true,
+                isActuallyPlaying = true,
+            ),
+        )
+        assertTrue(
+            shouldDismissStillWatchingPrompt(
+                promptActive = true,
+                playRequested = true,
+                isActuallyPlaying = true,
+            ),
+        )
+    }
+
+    @Test
     fun episodeThresholdIsBoundedToTwoThroughSix() {
         assertEquals(2, 0.coerceIn(MIN_STILL_WATCHING_EPISODE_THRESHOLD, MAX_STILL_WATCHING_EPISODE_THRESHOLD))
         assertEquals(6, 99.coerceIn(MIN_STILL_WATCHING_EPISODE_THRESHOLD, MAX_STILL_WATCHING_EPISODE_THRESHOLD))
