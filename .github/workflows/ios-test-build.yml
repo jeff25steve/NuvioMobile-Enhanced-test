@@ -1,6 +1,5 @@
 name: Build Test IPA
 
-# PRs use Debug for bounded feedback; pushes and manual dispatch retain the Release default.
 on:
   push:
     branches:
@@ -62,7 +61,6 @@ jobs:
   build:
     name: Build unsigned full ${{ inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release') }} IPA
     runs-on: xcode-27
-# Allow time for Kotlin/Native simulator tests and the unsigned IPA build on cold hosted runners.
     timeout-minutes: 180
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
@@ -247,7 +245,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             CODE_SIGN_IDENTITY=
-      - name: Build unsigned full ${{ inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release') }} IPA
+      - name: Build unsigned full ${{ inputs.configuration || 'Release' }} IPA
         run: |
           (
             while sleep 60; do
