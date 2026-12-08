@@ -939,8 +939,11 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         }
     }
 
-    LaunchedEffect(stillWatchingCountdown != null, playbackSnapshot.isPlaying) {
-        onStillWatchingPlaybackChanged(playbackSnapshot.isPlaying)
+    LaunchedEffect(stillWatchingCountdown != null, playbackSnapshot.isPlaying, shouldPlay) {
+        onStillWatchingPlaybackChanged(
+            isPlaying = playbackSnapshot.isPlaying,
+            playRequested = shouldPlay,
+        )
     }
 
     LaunchedEffect(isMoviePlayback, playerSettingsUiState.movieRecommendationsEnabled, playerMeta?.id, playerMeta?.moreLikeThisSource) {
