@@ -253,10 +253,10 @@ object SmartDownloadsManager {
         val autoDeleteEnabled = currentSettings.autoDeleteWatched
         val miniPlayerActive = MiniPlayerController.isActive
         val idsToDelete = synchronized(lock) {
-            if (!miniPlayerActive) {
-                scheduledExitFlushJob?.cancel()
-                scheduledExitFlushJob = null
-            }
+            // A new player owns the next safe flush. Cancel the previous player's grace job
+            // even if the mini-player state is about to change during this composition.
+            scheduledExitFlushJob?.cancel()
+            scheduledExitFlushJob = null
             pendingDeletions.drainExcept(
                 keepDownloadId = enteringDownloadId,
                 autoDeleteEnabled = autoDeleteEnabled,
