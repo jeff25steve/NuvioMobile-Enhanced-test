@@ -2297,6 +2297,7 @@ private fun ExoPlayerSurface(
                         ?: return
                     target.scaleX = scale
                     target.scaleY = scale
+                    playerView.syncLibassOverlayGeometry()
                 }
 
                 override fun updateNowPlayingMetadata(info: PlayerNowPlayingInfo) {
@@ -3555,6 +3556,17 @@ private class NuvioLibmpvView(
     private var appliedAssOverride: String? = null
     private var appliedAssScale = 1.0
     private var appliedSubPos: Int? = null
+    private var appliedResizeMode = PlayerResizeMode.Fit
+    private var appliedVideoZoomScale = 1f
+    private var appliedAssForceMargins: Boolean? = null
+
+    private fun applyAssForceMarginsLocked() {
+        val forceMargins = resolveMpvAssForceMargins(appliedResizeMode, appliedVideoZoomScale)
+        if (appliedAssForceMargins != forceMargins) {
+            mpv.setPropertyString("sub-ass-force-margins", if (forceMargins) "yes" else "no")
+            appliedAssForceMargins = forceMargins
+        }
+    }
 
     fun updateSurfaceFrameRateHint() = executeMpv {
         val mediaFrameRate = mpv.getPropertyDouble("current-tracks/video/demux-fps") ?: 0.0
@@ -4171,6 +4183,7 @@ private class NuvioLibmpvView(
 
     fun applyResizeMode(resizeMode: PlayerResizeMode) {
         executeMpv {
+            appliedResizeMode = resizeMode
             when (resizeMode) {
                 PlayerResizeMode.Fit -> {
                     mpv.setPropertyString("keepaspect", "yes")
@@ -4188,6 +4201,7 @@ private class NuvioLibmpvView(
                     mpv.setPropertyString("video-aspect-override", "no")
                 }
             }
+            applyAssForceMarginsLocked()
         }
     }
 
@@ -4261,8 +4275,13 @@ private class NuvioLibmpvView(
             }
 
             override fun setVideoZoom(scale: Float) {
-                val zoom = kotlin.math.ln(scale.coerceIn(0.25f, 4f).toDouble()) / kotlin.math.ln(2.0)
-                executeMpv { mpv.setPropertyDouble("video-zoom", zoom) }
+                val clampedScale = scale.coerceIn(0.25f, 4f)
+                val zoom = kotlin.math.ln(clampedScale.toDouble()) / kotlin.math.ln(2.0)
+                executeMpv {
+                    appliedVideoZoomScale = clampedScale
+                    mpv.setPropertyDouble("video-zoom", zoom)
+                    applyAssForceMarginsLocked()
+                }
             }
 
             override fun updateNowPlayingMetadata(info: PlayerNowPlayingInfo) {
@@ -5373,31 +5392,44 @@ private fun transformedChildBoundsInParent(child: View): android.graphics.RectF?
     }
 }
 
-private data class LibassOverlayMargins(
+internal data class LibassOverlayMargins(
     val top: Int,
     val bottom: Int,
     val left: Int,
     val right: Int
 )
 
-private fun libassOverlayMargins(
+internal fun libassOverlayMargins(
     overlayWidth: Int,
     overlayHeight: Int,
-    videoBounds: android.graphics.RectF
+    videoLeft: Float,
+    videoTop: Float,
+    videoRight: Float,
+    videoBottom: Float,
 ): LibassOverlayMargins? {
     if (
         overlayWidth <= 0 || overlayHeight <= 0 ||
-        !videoBounds.left.isFinite() || !videoBounds.top.isFinite() ||
-        !videoBounds.right.isFinite() || !videoBounds.bottom.isFinite() ||
-        videoBounds.width() <= 0f || videoBounds.height() <= 0f
+        !videoLeft.isFinite() || !videoTop.isFinite() ||
+        !videoRight.isFinite() || !videoBottom.isFinite() ||
+        videoRight <= videoLeft || videoBottom <= videoTop
     ) {
         return null
     }
+
+    // The full-screen ASS SurfaceView is a sibling of exo_content_frame. Pinch zoom can
+    // move the video beyond that viewport, so margins must be derived from the intersection
+    // of the transformed content bounds and the visible overlay—not the unbounded frame.
+    val visibleLeft = videoLeft.coerceIn(0f, overlayWidth.toFloat())
+    val visibleTop = videoTop.coerceIn(0f, overlayHeight.toFloat())
+    val visibleRight = videoRight.coerceIn(0f, overlayWidth.toFloat())
+    val visibleBottom = videoBottom.coerceIn(0f, overlayHeight.toFloat())
+    if (visibleRight <= visibleLeft || visibleBottom <= visibleTop) return null
+
     return LibassOverlayMargins(
-        top = videoBounds.top.roundToInt(),
-        bottom = (overlayHeight - videoBounds.bottom).roundToInt(),
-        left = videoBounds.left.roundToInt(),
-        right = (overlayWidth - videoBounds.right).roundToInt()
+        top = visibleTop.roundToInt(),
+        bottom = (overlayHeight - visibleBottom).roundToInt(),
+        left = visibleLeft.roundToInt(),
+        right = (overlayWidth - visibleRight).roundToInt(),
     )
 }
 
@@ -5413,15 +5445,35 @@ private fun PlayerView.syncLibassOverlayGeometry() {
     val exoPlayer = player as? ExoPlayer
     val assHandler = exoPlayer?.getAssHandlerCompat()
 
-    if (assOverlayView == null || assHandler == null || contentFrame == null) return
+    if (assOverlayView == null) return
+    if (assHandler == null || contentFrame == null) {
+        assOverlayView.visibility = android.view.View.INVISIBLE
+        return
+    }
 
     val overlayWidth = overlay?.width ?: 0
     val overlayHeight = overlay?.height ?: 0
-    val videoBounds = transformedChildBoundsInParent(contentFrame) ?: return
-    val margins = libassOverlayMargins(overlayWidth, overlayHeight, videoBounds) ?: return
+    val videoBounds = transformedChildBoundsInParent(contentFrame)
+    val margins = videoBounds?.let {
+        libassOverlayMargins(
+            overlayWidth = overlayWidth,
+            overlayHeight = overlayHeight,
+            videoLeft = it.left,
+            videoTop = it.top,
+            videoRight = it.right,
+            videoBottom = it.bottom,
+        )
+    }
+    if (margins == null) {
+        // Do not leave the previous ASS overlay visible with stale margins after the video
+        // has moved completely outside the viewport or while layout geometry is unavailable.
+        assOverlayView.visibility = android.view.View.INVISIBLE
+        return
+    }
 
     assHandler.setMargins(margins.top, margins.bottom, margins.left, margins.right)
     assHandler.setUseMargins(false)
+    assOverlayView.visibility = android.view.View.VISIBLE
     assOverlayView.invalidateSubtitles()
 }
 
@@ -6710,3 +6762,8 @@ private fun Format.exoBitDepth(): Int? {
         else -> null
     }
 }
+
+internal fun resolveMpvAssForceMargins(
+    resizeMode: PlayerResizeMode,
+    videoZoomScale: Float,
+): Boolean = resizeMode == PlayerResizeMode.Zoom || videoZoomScale > 1.001f
