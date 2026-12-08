@@ -494,6 +494,8 @@ kotlin {
                 implementation(libs.sentry.android)
                 implementation(libs.play.services.cast.framework)
                 implementation(libs.androidx.mediarouter)
+                // Use aligned Maven Media3 artifacts; the old local AAR copies were pinned to 1.8.0.
+                implementation(libs.androidx.media3.exoplayer)
                 implementation(libs.androidx.media3.exoplayer.hls)
                 implementation(libs.androidx.media3.exoplayer.dash)
                 implementation(libs.androidx.media3.exoplayer.smoothstreaming)
@@ -503,6 +505,7 @@ kotlin {
                 implementation(libs.androidx.media3.datasource.okhttp)
                 implementation(libs.androidx.media3.decoder)
                 implementation(libs.androidx.media3.effect)
+                implementation(libs.androidx.media3.ui)
                 implementation(libs.androidx.media3.session)
                 implementation(libs.androidx.media3.common)
                 implementation(libs.androidx.media3.container)
@@ -510,7 +513,9 @@ kotlin {
                 implementation("com.google.guava:guava:33.3.1-android")
                 implementation("androidx.annotation:annotation-experimental:1.3.1")
                 implementation(libs.mpv.android.lib)
-                implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("lib-*.aar"))))
+                implementation(fileTree("libs") {
+                    include("lib-decoder-*.aar", "lib-nuvio-engine-android-*.aar")
+                })
                 if (androidDistribution == "full") {
                     implementation(files("libs/quickjs-kt-android-1.0.5-nuvio.aar"))
                     implementation(libs.ksoup)
@@ -608,9 +613,3 @@ configurations.matching { it.name == "iosMainImplementation" }.configureEach {
     project.dependencies.add(name, libs.ktor.client.darwin)
 }
 
-configurations.all {
-    exclude(group = "androidx.media3", module = "media3-exoplayer")
-    exclude(group = "androidx.media3", module = "media3-ui")
-    exclude(group = "androidx.media3", module = "media3-common")
-    exclude(group = "androidx.media3", module = "media3-extractor")
-}
