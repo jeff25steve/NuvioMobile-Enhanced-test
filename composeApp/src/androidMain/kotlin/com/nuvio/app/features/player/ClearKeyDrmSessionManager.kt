@@ -22,10 +22,12 @@ import kotlin.io.encoding.Base64
  * ClearKey DRM for a stream whose add-on hands out the keys (`behaviorHints.clearKeys`): the
  * license is answered locally, so there is no license server and no proxy.
  *
- * Every audio and video format gets the same ClearKey init data for all the known key ids. The
- * stream's own signalling then no longer matters: a Widevine/PlayReady-only PSSH, an MPD without
- * `cenc:default_KID` or no PSSH at all play the same way, in DASH, HLS and MP4, and one session
- * serves every track. Text and image tracks are left as they are: their renderers take no DRM.
+ * Every audio and video format gets the same ClearKey init data for all known key ids. The local
+ * JWK response contains every supplied key, so a single DRM session can serve all those tracks.
+ * This manager also supplies common-system PSSH when a source has no usable ClearKey init data.
+ * AndroidX documents ClearKey CENC for DASH (API 21+); the custom HLS and standalone MP4 routes
+ * still require device validation and are not claimed as generally supported Media3 formats.
+ * Text and image tracks are left as they are: their renderers take no DRM.
  */
 @OptIn(UnstableApi::class)
 internal class ClearKeyDrmSessionManager(clearKeys: String) : DrmSessionManager {
@@ -36,7 +38,7 @@ internal class ClearKeyDrmSessionManager(clearKeys: String) : DrmSessionManager 
 
     private val delegate: DrmSessionManager = DefaultDrmSessionManager.Builder()
         .setUuidAndExoMediaDrmProvider(C.CLEARKEY_UUID, FrameworkMediaDrm.DEFAULT_PROVIDER)
-        .setMultiSession(true)
+        .setMultiSession(false)
         .build(LocalMediaDrmCallback(licenseResponse(pairs).toByteArray(Charsets.UTF_8)))
 
     // Common-system PSSH, as Media3 builds from an MPD default_KID: the one the ClearKey CDM reads.
