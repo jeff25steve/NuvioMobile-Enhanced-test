@@ -67,3 +67,25 @@ private fun clearKeyHex(value: String?): String? {
     val bytes = runCatching { clearKeyBase64.decode(text.replace('+', '-').replace('/', '_')) }.getOrNull()
     return bytes?.takeIf { it.size == 16 }?.joinToString("") { (it.toInt() and 0xff).toString(16).padStart(2, '0') }
 }
+
+/**
+ * ClearKey HLS is deliberately excluded until the pinned platform demuxers support the
+ * encryption methods used by addon HLS streams. The current iOS FFmpeg build truncates
+ * SAMPLE-AES-CTR to SAMPLE-AES; Android Media3 documents local ClearKey support for DASH/CENC.
+ */
+internal fun isClearKeyHlsPlayback(
+    clearKeys: String?,
+    streamType: String?,
+    sourceUrl: String?,
+    sourceAudioUrl: String?,
+): Boolean {
+    if (clearKeys.isNullOrBlank()) return false
+    val isHlsType = streamType.equals("hls", ignoreCase = true) ||
+        streamType.equals("m3u8", ignoreCase = true) ||
+        streamType.equals("application/vnd.apple.mpegurl", ignoreCase = true) ||
+        streamType.equals("application/x-mpegurl", ignoreCase = true)
+    return isHlsType || sourceUrl.isHlsPlaylistUrl() || sourceAudioUrl.isHlsPlaylistUrl()
+}
+
+private fun String?.isHlsPlaylistUrl(): Boolean =
+    this?.substringBefore('?')?.substringBefore('#')?.endsWith(".m3u8", ignoreCase = true) == true
