@@ -2356,7 +2356,7 @@ final class MPVPlayerViewController: UIViewController {
                   !self.isPlayerDestroyed,
                   self.mpv != nil,
                   self.mpvGeneration == mpvGeneration else { return }
-            // Rewriting the documented audio-device property schedules an AO reload in libmpv.
+            // mpv v0.41.0 schedules an AO reload on every audio-device property write, even when the value is unchanged.
             // Keep the user's configured device instead of relying on the undocumented ao-reload command.
             if let configuredAudioDevice = self.getString("audio-device") {
                 self.setStringProperty("audio-device", configuredAudioDevice)
