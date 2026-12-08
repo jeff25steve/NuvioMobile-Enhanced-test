@@ -1044,14 +1044,14 @@ private class LegacyDownloadsTaskHandle(
     }
 }
 
-private data class LegacyDownloadResult(
+internal data class LegacyDownloadResult(
     val statusCode: Int,
     val contentRange: String?,
     val contentLength: Long?,
 )
 
 @OptIn(ExperimentalForeignApi::class)
-private class LegacyDownloadDelegate(
+internal class LegacyDownloadDelegate(
     private val attemptedRangeRequest: Boolean,
     private val resumeFromBytes: Long,
     private val tempPath: String,
