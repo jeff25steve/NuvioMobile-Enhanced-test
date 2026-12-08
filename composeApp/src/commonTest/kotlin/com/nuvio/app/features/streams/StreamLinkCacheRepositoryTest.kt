@@ -6,6 +6,15 @@ import kotlin.test.assertNotEquals
 
 class StreamLinkCacheRepositoryTest {
 
+
+    @Test
+    fun `clear key material is excluded from persistent cache serialization`() {
+        val descriptor = CachedStreamLink.serializer().descriptor
+
+        assertEquals(-3, descriptor.getElementIndex("clearKeys"))
+        assertNotEquals(-3, descriptor.getElementIndex("requiresClearKey"))
+    }
+
     @Test
     fun `movie cache key keeps legacy type and video id shape`() {
         val key = StreamLinkCacheRepository.contentKey(
