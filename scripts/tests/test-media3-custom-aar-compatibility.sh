@@ -110,7 +110,11 @@ for reader in BdavPgsReader.kt BdavTrueHdReader.kt; do
         fail "$reader still implements the removed Media3 packetFinished Boolean parameter."
     fi
 done
-grep -Fq 'override fun onPositionReset(positionUs: Long, joining: Boolean)' "$SOURCE_ROOT/seekpreview/SeekPreviewFrameSource.android.kt" \
+grep -Fq 'sampleStreamIsResetToKeyFrame: Boolean' "$SOURCE_ROOT/seekpreview/SeekPreviewFrameSource.android.kt" \
     || fail "Seek preview does not implement the Media3 1.11.1 renderer reset signature."
+grep -Fq 'super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame)' "$SOURCE_ROOT/seekpreview/SeekPreviewFrameSource.android.kt" \
+    || fail "Seek preview must forward the Media3 1.11.1 keyframe-reset state."
+grep -Fq 'exoDolbyVisionProfile(format.codecs) == "Profile 7"' "$SOURCE_ROOT/PlayerEngine.android.kt" \
+    || fail "The existing Dolby Vision Profile 7 opt-in must be preserved after removing the deprecated factory setter."
 
 printf 'PASS: Media3 1.11.1 dependency alignment, minSdk 24, retained engine/decoder AAR fingerprints, player-scoped LoadControl, local URI policy, Dolby Vision profile filtering, BDAV buffer reuse and 1.11.1 stream-reader API verified before Gradle.\n'
