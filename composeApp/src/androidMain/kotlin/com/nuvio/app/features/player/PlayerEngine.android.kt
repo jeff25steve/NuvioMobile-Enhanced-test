@@ -3789,7 +3789,7 @@ private class NuvioLibmpvView(
         startupDemuxerCacheDurationSec = 0.0
         applyRequestHeadersNow(currentRequestHeaders)
         // Set or clear this global option before every file so keys cannot leak to the next stream.
-        mpv.setPropertyString("demuxer-lavf-o", currentClearKeys?.let(::clearKeyLavfOptions).orEmpty())
+        mpv.setPropertyString("demuxer-lavf-o", playbackLavfOptions(currentClearKeys))
         setPausedNow(!playWhenReady)
         mpv.setPropertyString("aid", "auto")
         fileLoaded = false
