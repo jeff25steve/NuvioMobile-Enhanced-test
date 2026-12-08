@@ -384,7 +384,6 @@ class OriginalAudioPreferenceTest {
         // about replacing a normal subtitle with a matching forced add-on, not about
         // the independent original-audio selection pipeline.
         runtime.selectedAudioIndex = 0
-        runtime.preferredAudioSelectionApplied = true
         runtime.addonSubtitles = listOf(
             AddonSubtitle(
                 id = "forced-$deviceLanguage",
@@ -394,6 +393,9 @@ class OriginalAudioPreferenceTest {
             ),
         )
 
+        // First refresh sends the current language preference to the engine;
+        // the next refresh observes that the preference request has settled.
+        runtime.refreshTracks()
         runtime.refreshTracks()
 
         assertEquals(
