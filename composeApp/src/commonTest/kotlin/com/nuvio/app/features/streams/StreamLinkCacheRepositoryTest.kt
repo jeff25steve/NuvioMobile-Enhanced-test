@@ -3,6 +3,7 @@ package com.nuvio.app.features.streams
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlinx.serialization.encoding.CompositeDecoder
 
 class StreamLinkCacheRepositoryTest {
 
@@ -11,8 +12,8 @@ class StreamLinkCacheRepositoryTest {
     fun `clear key material is excluded from persistent cache serialization`() {
         val descriptor = CachedStreamLink.serializer().descriptor
 
-        assertEquals(-3, descriptor.getElementIndex("clearKeys"))
-        assertNotEquals(-3, descriptor.getElementIndex("requiresClearKey"))
+        assertEquals(CompositeDecoder.UNKNOWN_NAME, descriptor.getElementIndex("clearKeys"))
+        assertNotEquals(CompositeDecoder.UNKNOWN_NAME, descriptor.getElementIndex("requiresClearKey"))
     }
 
     @Test
