@@ -340,7 +340,8 @@ actual fun PlatformPlayerSurface(
         clearKeys.orEmpty(),
     )
 
-    val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback)
+    // Cast providers are not given ClearKey material, so encrypted streams stay local.
+    val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback && clearKeys == null)
     if (castBridge != null) {
         SideEffect {
             castBridge.bind(
