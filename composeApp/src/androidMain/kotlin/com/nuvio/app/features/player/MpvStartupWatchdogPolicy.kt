@@ -14,7 +14,7 @@ internal object MpvStartupWatchdogPolicy {
     val stallTicksLimit: Int = (STALL_TIMEOUT_MS / POLL_INTERVAL_MS).toInt()
     val absoluteTicksLimit: Int = (ABSOLUTE_TIMEOUT_MS / POLL_INTERVAL_MS).toInt()
 
-    // An MPEG-TS from a local/Usenet engine fills no demuxer cache while lavf probes it: it reads
+    // A loopback MPEG-TS source can fill no demuxer cache while lavf probes it: it reads
     // until every stream, Blu-ray PGS subtitles included, has parameters, then reads the last
     // timestamps at the end of the file for the duration.
     const val SLOW_PROBE_STALL_TIMEOUT_MS = 60_000L
@@ -28,7 +28,7 @@ internal object MpvStartupWatchdogPolicy {
         (SLOW_PROBE_ABSOLUTE_TIMEOUT_MS / POLL_INTERVAL_MS).toInt(),
     )
 
-    fun limitsFor(url: String, usenetSession: Boolean): Limits {
+    fun limitsFor(url: String, loopbackSession: Boolean): Limits {
         val path = url.substringBefore('#').substringBefore('?').lowercase()
         val transportStream = path.endsWith(".m2ts") || path.endsWith(".mts") || path.endsWith(".ts")
         return if (usenetSession && transportStream) slowProbeLimits else defaultLimits
