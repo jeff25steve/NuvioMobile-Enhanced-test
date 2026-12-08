@@ -210,30 +210,6 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
             deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
         )
     }
-    if (preferredSubtitleSelectionApplied) {
-        // Addon subtitles can arrive after the first pass settled on a lower-ranked language or on none;
-        // run the selection again when one ranks higher than the current choice.
-        fun targetRank(language: String?): Int {
-            if (language == null) return Int.MAX_VALUE
-            val rank = preferredSubtitleTargets.indexOfFirst { target ->
-                SubtitleLanguageMatching.matchesLanguageCode(language, target)
-            }
-            return if (rank >= 0) rank else Int.MAX_VALUE
-        }
-        val currentSelectedLang = when {
-            selectedAddonSubtitle != null -> selectedAddonSubtitle?.language
-            selectedSubtitleIndex >= 0 -> subtitleTracks.firstOrNull { it.index == selectedSubtitleIndex }?.language
-            else -> null
-        }
-        val currentRank = targetRank(currentSelectedLang)
-        val bestAddonRank = addonSubtitles
-            .filter { !subtitleStyle.useForcedSubtitles || !addonSubtitleIsForced(it) }
-            .minOfOrNull { targetRank(it.language) } ?: Int.MAX_VALUE
-        if (bestAddonRank >= currentRank) return
-        // Wait for the full addon list unless it already holds a primary-language subtitle.
-        if (isLoadingAddonSubtitles && bestAddonRank > 0) return
-    }
-
     val selectedAudioTrack = audioTracks.firstOrNull { track -> track.index == selectedAudioIndex }
         ?: audioTracks.firstOrNull { it.isSelected }
     val selectionPlan = resolveSubtitleAutoSelectionPlan(
@@ -250,6 +226,45 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
         disableAutomaticSubtitleSelection()
         preferredSubtitleSelectionApplied = true
         return
+    }
+
+    if (preferredSubtitleSelectionApplied) {
+        // Rank against the resolved plan: forced-only mode has different eligible
+        // tracks and targets from the normal preferred-language path.
+        fun targetRank(language: String?): Int {
+            if (language == null) return Int.MAX_VALUE
+            val rank = selectionPlan.targets.indexOfFirst { target ->
+                SubtitleLanguageMatching.matchesLanguageCode(language, target)
+            }
+            return if (rank >= 0) rank else Int.MAX_VALUE
+        }
+        val forcedOnly = selectionPlan.mode == SubtitleAutoSelectionMode.FORCED_ONLY
+        val currentAddon = selectedAddonSubtitle
+        val currentInternal = subtitleTracks.firstOrNull { it.index == selectedSubtitleIndex }
+        val currentSelectedLang = currentAddon?.language ?: currentInternal?.language
+        val currentSelectionIsEligible = when {
+            currentAddon != null -> addonSubtitleIsForced(currentAddon) == forcedOnly
+            currentInternal != null -> currentInternal.isForced == forcedOnly
+            else -> false
+        }
+        val currentRank = if (currentSelectionIsEligible) {
+            targetRank(currentSelectedLang)
+        } else {
+            Int.MAX_VALUE
+        }
+        val bestAddonRank = addonSubtitles
+            .filter { subtitle ->
+                if (forcedOnly) {
+                    addonSubtitleIsForced(subtitle) &&
+                        selectedAudioTrack?.let { addonSubtitleMatchesSelectedAudioLanguage(subtitle, it) } == true
+                } else {
+                    !addonSubtitleIsForced(subtitle)
+                }
+            }
+            .minOfOrNull { targetRank(it.language) } ?: Int.MAX_VALUE
+        if (bestAddonRank >= currentRank) return
+        // Wait for the full addon list unless it already holds a primary-language match.
+        if (isLoadingAddonSubtitles && bestAddonRank > 0) return
     }
 
     val internalIndex = findPreferredSubtitleTrackIndex(
