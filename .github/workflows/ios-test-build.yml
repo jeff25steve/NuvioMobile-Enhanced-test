@@ -193,6 +193,28 @@ jobs:
             -Pkotlin.daemon.jvmargs="${KOTLIN_DAEMON_JVMARGS}" \
             -Pkotlin.native.jvmArgs="${NUVIO_KOTLIN_NATIVE_JVMARGS}" \
             --max-workers=1 --stacktrace
+      - name: Run native iOS unit tests
+        shell: bash
+        env:
+          NUVIO_IOS_DISTRIBUTION: full
+        run: |
+          set -euo pipefail
+          simulator_id="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/{print $2; exit}')"
+          if [[ -z "${simulator_id}" ]]; then
+            echo "No available iPhone simulator was found." >&2
+            xcrun simctl list devices available
+            exit 1
+          fi
+          xcodebuild test \
+            -project iosApp/iosApp.xcodeproj \
+            -scheme iosApp \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=${simulator_id}" \
+            -derivedDataPath build/ios-derived-full-debug \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=
       - name: Build unsigned full ${{ inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release') }} IPA
         run: |
           (
