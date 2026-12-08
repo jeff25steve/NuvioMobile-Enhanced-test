@@ -33,7 +33,7 @@ import platform.Security.errSecItemNotFound
 import platform.Security.errSecSuccess
 import platform.Security.kSecAttrAccount
 import platform.Security.kSecAttrAccessible
-import platform.Security.kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+import platform.Security.kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
 import platform.Security.kSecAttrService
 import platform.Security.kSecClass
 import platform.Security.kSecClassGenericPassword
@@ -48,9 +48,9 @@ internal actual fun createNativeSupabaseSessionStorage(): SupabaseSessionStorage
 /**
  * Stores session JSON as a Keychain generic-password item.
  *
- * WhenUnlockedThisDeviceOnly is intentional: Supabase lifecycle callbacks pause automatic
- * refresh while the app is inactive, and the session is restored when the app returns to the
- * foreground. The item is not migrated to another device through a backup restore.
+ * AfterFirstUnlockThisDeviceOnly is intentional: Nuvio keeps authenticated background playback
+ * and watch-party Realtime available after the first device unlock. The item is not migrated to
+ * another device through a backup restore.
  */
 @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
 internal object IosSupabaseSessionStorage : SupabaseSessionStorage {
@@ -99,7 +99,7 @@ internal object IosSupabaseSessionStorage : SupabaseSessionStorage {
 
         try {
             CFDictionarySetValue(attributes, kSecValueData, data)
-            CFDictionarySetValue(attributes, kSecAttrAccessible, kSecAttrAccessibleWhenUnlockedThisDeviceOnly)
+            CFDictionarySetValue(attributes, kSecAttrAccessible, kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)
 
             val updateStatus = SecItemUpdate(query, attributes)
             if (updateStatus == errSecItemNotFound) {
