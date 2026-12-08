@@ -5,6 +5,7 @@ import com.nuvio.app.features.streams.StreamSourceLoader
 import com.nuvio.app.features.streams.StreamAutoPlaySource
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.player.MiniPlayerController
+import androidx.compose.runtime.snapshotFlow
 import com.nuvio.app.features.player.PlayerStreamsRepository
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.ui.NuvioToastController
@@ -28,6 +29,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -129,8 +131,12 @@ internal class SmartPendingDeletionTracker {
         return if (autoDeleteEnabled) drained else emptyList()
     }
 
-    fun drainExcept(keepDownloadId: String?, autoDeleteEnabled: Boolean): List<String> {
-        if (pendingIds.isEmpty()) return emptyList()
+    fun drainExcept(
+        keepDownloadId: String?,
+        autoDeleteEnabled: Boolean,
+        deferAll: Boolean = false,
+    ): List<String> {
+        if (deferAll || pendingIds.isEmpty()) return emptyList()
         val toDelete = pendingIds.filter { it != keepDownloadId }
         pendingIds.removeAll(toDelete.toSet())
         return if (autoDeleteEnabled) toDelete else emptyList()
@@ -245,10 +251,17 @@ object SmartDownloadsManager {
             null
         }
         val autoDeleteEnabled = currentSettings.autoDeleteWatched
+        val miniPlayerActive = MiniPlayerController.isActive
         val idsToDelete = synchronized(lock) {
-            scheduledExitFlushJob?.cancel()
-            scheduledExitFlushJob = null
-            pendingDeletions.drainExcept(enteringDownloadId, autoDeleteEnabled)
+            if (!miniPlayerActive) {
+                scheduledExitFlushJob?.cancel()
+                scheduledExitFlushJob = null
+            }
+            pendingDeletions.drainExcept(
+                keepDownloadId = enteringDownloadId,
+                autoDeleteEnabled = autoDeleteEnabled,
+                deferAll = miniPlayerActive,
+            )
         }
         if (idsToDelete.isNotEmpty()) {
             DownloadsRepository.cancelDownloads(idsToDelete)
@@ -262,6 +275,9 @@ object SmartDownloadsManager {
             scheduledExitFlushJob = scope.launch {
                 delay(SMART_DOWNLOAD_EXIT_FLUSH_GRACE_MS)
                 withContext(Dispatchers.Main.immediate) {
+                    // A minimized player still owns its stream. Keep pending deletions in memory
+                    // until that hosted player really exits rather than polling or deleting early.
+                    snapshotFlow { MiniPlayerController.isActive }.first { isActive -> !isActive }
                     flushPendingWatchedDeletionsOnMain(cancelScheduledJob = false)
                 }
             }
