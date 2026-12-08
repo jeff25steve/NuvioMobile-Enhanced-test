@@ -15,6 +15,7 @@ interface NuvioPlayerBridge {
         headersJson: String?,
         subtitlesJson: String? = null,
         startPositionSeconds: String? = null,
+        lavfOptions: String? = null,
     )
     fun play()
     fun pause()
