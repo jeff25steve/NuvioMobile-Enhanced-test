@@ -102,6 +102,16 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
         )
     }
 
+    func testReloadsAudioOutputWhenPortConfigurationChangesWithoutChangingPorts() {
+        XCTAssertTrue(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .routeConfigurationChange,
+                previousOutputs: [.bluetoothA2DP],
+                currentOutputs: [.bluetoothA2DP]
+            )
+        )
+    }
+
     func testNewInputDoesNotReloadAnUnchangedOutputRoute() {
         XCTAssertFalse(
             PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
