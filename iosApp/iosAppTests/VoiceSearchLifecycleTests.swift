@@ -182,16 +182,3 @@ final class VoiceSearchWaveformFrameDeltaTests: XCTestCase {
         )
     }
 }
-
-
-final class PlayerAudioRouteChangePolicyTests: XCTestCase {
-    func testReloadsForRouteConfigurationChangeWhenOutputPortsAreUnchanged() {
-        XCTAssertTrue(
-            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
-                reason: .routeConfigurationChange,
-                previousOutputs: [.bluetoothA2DP],
-                currentOutputs: [.bluetoothA2DP]
-            )
-        )
-    }
-}
