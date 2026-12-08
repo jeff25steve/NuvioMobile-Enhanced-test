@@ -2828,11 +2828,11 @@ private fun LibmpvPlayerSurface(
                     playerViewRef?.setPaused(!latestPlayWhenReady.value)
                 }
                 Lifecycle.Event.ON_STOP -> {
-                    isForeground.set(false)
-                    val view = playerViewRef ?: return@LifecycleEventObserver
                     val isInPictureInPicture =
                         Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && activity?.isInPictureInPictureMode == true
                     val isFinishing = activity?.isFinishing == true
+                    isForeground.set(isInPictureInPicture && !isFinishing)
+                    val view = playerViewRef ?: return@LifecycleEventObserver
                     if (!isInPictureInPicture || isFinishing) {
                         view.setPaused(true)
                     }
