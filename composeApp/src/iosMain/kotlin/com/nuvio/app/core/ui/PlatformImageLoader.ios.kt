@@ -65,8 +65,8 @@ internal fun collectAfterPlayback() {
         platform.darwin.dispatch_get_main_queue(),
     ) {
         if (!playbackImageResumeGeneration.isCurrent(resumeGeneration)) return@dispatch_after
-        // Schedule collection without waiting on the main-thread player transition.
-    kotlin.native.runtime.GC.schedule()
+        // Keep the delayed image-resume callback non-blocking too.
+        kotlin.native.runtime.GC.schedule()
         if (!playbackImageResumeGeneration.isCurrent(resumeGeneration)) return@dispatch_after
         resumeAnimatedImagesAfterPlayback()
     }
