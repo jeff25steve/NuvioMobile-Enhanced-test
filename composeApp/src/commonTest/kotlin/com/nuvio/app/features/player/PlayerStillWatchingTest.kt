@@ -15,26 +15,51 @@ class PlayerStillWatchingTest {
 
     @Test
     fun promptRequiresOptInAutoplayAiredEpisodeAndThreshold() {
-        val base = mapOf(
-            "stillWatchingEnabled" to true,
-            "autoPlayNextEpisodeEnabled" to true,
-            "nextEpisodeHasAired" to true,
-            "consecutiveAutoPlayCount" to 3,
-            "threshold" to 3,
+        assertTrue(
+            shouldEnterStillWatchingPrompt(
+                stillWatchingEnabled = true,
+                autoPlayNextEpisodeEnabled = true,
+                nextEpisodeHasAired = true,
+                consecutiveAutoPlayCount = 3,
+                threshold = 3,
+            ),
         )
-        fun gate(
-            still: Boolean = base.getValue("stillWatchingEnabled") as Boolean,
-            autoplay: Boolean = base.getValue("autoPlayNextEpisodeEnabled") as Boolean,
-            aired: Boolean = base.getValue("nextEpisodeHasAired") as Boolean,
-            count: Int = base.getValue("consecutiveAutoPlayCount") as Int,
-            threshold: Int = base.getValue("threshold") as Int,
-        ) = shouldEnterStillWatchingPrompt(still, autoplay, aired, count, threshold)
-
-        assertTrue(gate())
-        assertFalse(gate(still = false))
-        assertFalse(gate(autoplay = false))
-        assertFalse(gate(aired = false))
-        assertFalse(gate(count = 2))
+        assertFalse(
+            shouldEnterStillWatchingPrompt(
+                stillWatchingEnabled = false,
+                autoPlayNextEpisodeEnabled = true,
+                nextEpisodeHasAired = true,
+                consecutiveAutoPlayCount = 3,
+                threshold = 3,
+            ),
+        )
+        assertFalse(
+            shouldEnterStillWatchingPrompt(
+                stillWatchingEnabled = true,
+                autoPlayNextEpisodeEnabled = false,
+                nextEpisodeHasAired = true,
+                consecutiveAutoPlayCount = 3,
+                threshold = 3,
+            ),
+        )
+        assertFalse(
+            shouldEnterStillWatchingPrompt(
+                stillWatchingEnabled = true,
+                autoPlayNextEpisodeEnabled = true,
+                nextEpisodeHasAired = false,
+                consecutiveAutoPlayCount = 3,
+                threshold = 3,
+            ),
+        )
+        assertFalse(
+            shouldEnterStillWatchingPrompt(
+                stillWatchingEnabled = true,
+                autoPlayNextEpisodeEnabled = true,
+                nextEpisodeHasAired = true,
+                consecutiveAutoPlayCount = 2,
+                threshold = 3,
+            ),
+        )
     }
 
     @Test
@@ -81,7 +106,8 @@ class PlayerStillWatchingTest {
 
     @Test
     fun episodeThresholdIsBoundedToTwoThroughSix() {
-        assertEquals(2, 0.coerceIn(MIN_STILL_WATCHING_EPISODE_THRESHOLD, MAX_STILL_WATCHING_EPISODE_THRESHOLD))
-        assertEquals(6, 99.coerceIn(MIN_STILL_WATCHING_EPISODE_THRESHOLD, MAX_STILL_WATCHING_EPISODE_THRESHOLD))
+        assertEquals(2, normalizeStillWatchingEpisodeThreshold(0))
+        assertEquals(6, normalizeStillWatchingEpisodeThreshold(99))
+        assertEquals(4, normalizeStillWatchingEpisodeThreshold(4))
     }
 }
