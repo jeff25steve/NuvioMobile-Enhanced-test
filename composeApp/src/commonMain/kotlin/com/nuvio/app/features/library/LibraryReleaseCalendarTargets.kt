@@ -49,7 +49,7 @@ internal fun libraryReleaseCalendarTargetItems(
             val aliases = aliasesFor(item)
             aliases.forEach { alias ->
                 idsByAlias.getOrPut(alias) { linkedSetOf() }.addAll(aliases)
-                libraryByAlias.putIfAbsent(alias, item)
+                libraryByAlias.getOrPut(alias) { item }
             }
         }
 
