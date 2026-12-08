@@ -105,7 +105,6 @@ class SmartDownloadsTest {
                 parentMetaId = "tt123",
                 season = 1,
                 episode = 1,
-                videoId = "tt123:1:1",
             ),
         )
         assertNull(
@@ -115,7 +114,6 @@ class SmartDownloadsTest {
                 parentMetaId = "tt123",
                 season = 1,
                 episode = 1,
-                videoId = "tt123:1:1",
             ),
         )
         assertEquals(
