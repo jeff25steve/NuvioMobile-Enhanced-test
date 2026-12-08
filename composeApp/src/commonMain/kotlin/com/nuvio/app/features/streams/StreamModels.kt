@@ -216,7 +216,13 @@ data class StreamBehaviorHints(
     val proxyHeaders: StreamProxyHeaders? = null,
     // Normalized ClearKey pairs as kid:key,kid:key (hex); never persist outside the active session.
     val clearKeys: String? = null,
-)
+) {
+    // Default data-class diagnostics would expose ClearKey bytes and proxy authorization headers.
+    override fun toString(): String =
+        "StreamBehaviorHints(bingeGroup=$bingeGroup, notWebReady=$notWebReady, videoHash=$videoHash, " +
+            "videoSize=$videoSize, filename=$filename, hasProxyHeaders=${proxyHeaders != null}, " +
+            "hasClearKeys=${!clearKeys.isNullOrBlank()})"
+}
 
 data class StreamProxyHeaders(
     val request: Map<String, String>? = null,
