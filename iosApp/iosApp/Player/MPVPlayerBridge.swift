@@ -2266,6 +2266,10 @@ final class MPVPlayerViewController: UIViewController {
     }
 
     func destroyPlayer() {
+        // releaseForExit() may be followed by the normal Compose disposal path,
+        // which also calls destroy(). Make terminal teardown idempotent.
+        guard !isPlayerDestroyed else { return }
+        isPlayerDestroyed = true
         pictureInPictureController?.invalidate()
         pictureInPictureController = nil
         NotificationCenter.default.removeObserver(self)
@@ -2295,7 +2299,6 @@ final class MPVPlayerViewController: UIViewController {
         if !isEmbeddedPreviewMode {
             deactivateAudioSession()
         }
-        isPlayerDestroyed = true
         isRecoveringFromDeviceLoss = false
         releaseGpuProbeResources()
         flushPendingCoalescedLog()
