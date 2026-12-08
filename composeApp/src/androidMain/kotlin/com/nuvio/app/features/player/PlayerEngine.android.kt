@@ -5402,21 +5402,24 @@ internal data class LibassOverlayMargins(
 internal fun libassOverlayMargins(
     overlayWidth: Int,
     overlayHeight: Int,
-    videoBounds: android.graphics.RectF
+    videoLeft: Float,
+    videoTop: Float,
+    videoRight: Float,
+    videoBottom: Float,
 ): LibassOverlayMargins? {
     if (
         overlayWidth <= 0 || overlayHeight <= 0 ||
-        !videoBounds.left.isFinite() || !videoBounds.top.isFinite() ||
-        !videoBounds.right.isFinite() || !videoBounds.bottom.isFinite() ||
-        videoBounds.width() <= 0f || videoBounds.height() <= 0f
+        !videoLeft.isFinite() || !videoTop.isFinite() ||
+        !videoRight.isFinite() || !videoBottom.isFinite() ||
+        videoRight <= videoLeft || videoBottom <= videoTop
     ) {
         return null
     }
     return LibassOverlayMargins(
-        top = videoBounds.top.roundToInt(),
-        bottom = (overlayHeight - videoBounds.bottom).roundToInt(),
-        left = videoBounds.left.roundToInt(),
-        right = (overlayWidth - videoBounds.right).roundToInt()
+        top = videoTop.roundToInt(),
+        bottom = (overlayHeight - videoBottom).roundToInt(),
+        left = videoLeft.roundToInt(),
+        right = (overlayWidth - videoRight).roundToInt()
     )
 }
 
@@ -5437,7 +5440,14 @@ private fun PlayerView.syncLibassOverlayGeometry() {
     val overlayWidth = overlay?.width ?: 0
     val overlayHeight = overlay?.height ?: 0
     val videoBounds = transformedChildBoundsInParent(contentFrame) ?: return
-    val margins = libassOverlayMargins(overlayWidth, overlayHeight, videoBounds) ?: return
+    val margins = libassOverlayMargins(
+        overlayWidth = overlayWidth,
+        overlayHeight = overlayHeight,
+        videoLeft = videoBounds.left,
+        videoTop = videoBounds.top,
+        videoRight = videoBounds.right,
+        videoBottom = videoBounds.bottom,
+    ) ?: return
 
     assHandler.setMargins(margins.top, margins.bottom, margins.left, margins.right)
     assHandler.setUseMargins(false)
