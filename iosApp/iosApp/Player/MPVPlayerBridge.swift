@@ -2352,6 +2352,7 @@ final class MPVPlayerViewController: UIViewController {
                   !self.isPlayerDestroyed,
                   self.mpv != nil,
                   self.mpvGeneration == mpvGeneration else { return }
+            // MPVKit pins libmpv 0.41.0, which provides this internal AO reload command.
             self.command("ao-reload", checkForErrors: false)
         }
         audioRouteReloadWorkItem = workItem
