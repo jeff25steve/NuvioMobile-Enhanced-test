@@ -90,6 +90,29 @@ class SubtitleSelectionModelTest {
         assertEquals(listOf(SubtitleOffLanguageKey, "en", "ja"), items.map { it.key })
     }
 
+
+    @Test
+    fun preferredOnlyModeUsesDeviceLanguageTargetsWhenExplicitPreferencesAreUnset() {
+        val items = buildSubtitleLanguageItems(
+            subtitleTracks = listOf(
+                subtitleTrack(index = 0, language = "en"),
+                subtitleTrack(index = 1, language = "ja"),
+                subtitleTrack(index = 2, language = "und"),
+            ),
+            addonSubtitles = emptyList(),
+            preferredLanguage = SubtitleLanguageOption.NONE,
+            secondaryPreferredLanguage = null,
+            showOnlyPreferredLanguages = true,
+            selectedLanguageKey = SubtitleOffLanguageKey,
+            preferredLanguageTargets = listOf("en"),
+        )
+
+        assertEquals(
+            listOf(SubtitleOffLanguageKey, "en", SubtitleUnknownLanguageKey),
+            items.map { it.key },
+        )
+    }
+
     @Test
     fun detectsRegionalVariantsFromEmbeddedTrackLabels() {
         val items = buildSubtitleLanguageItems(
