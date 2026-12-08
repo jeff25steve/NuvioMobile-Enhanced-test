@@ -803,10 +803,17 @@ internal fun findCompletedDownloadInMemory(
     completed.firstOrNull { it.localFileUri?.trim() == normalizedSource }?.let { return it }
     val normalizedMetaId = parentMetaId.trim()
     val normalizedVideoId = videoId.trim()
+    if (normalizedMetaId.isBlank()) return null
     return completed.firstOrNull {
-        (normalizedMetaId.isNotEmpty() && it.parentMetaId == normalizedMetaId &&
-            it.seasonNumber == season && it.episodeNumber == episode) ||
-            (normalizedVideoId.isNotEmpty() && it.videoId == normalizedVideoId)
+        it.parentMetaId.trim() == normalizedMetaId &&
+            it.seasonNumber == season &&
+            it.episodeNumber == episode
+    } ?: completed.firstOrNull {
+        normalizedVideoId.isNotEmpty() &&
+            it.parentMetaId.trim() == normalizedMetaId &&
+            it.videoId.trim() == normalizedVideoId &&
+            it.seasonNumber == null &&
+            it.episodeNumber == null
     }
 }
 
