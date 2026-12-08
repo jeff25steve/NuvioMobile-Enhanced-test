@@ -659,8 +659,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
                 if (playerControlsLocked) unlockPlayerControls() else lockPlayerControls()
             },
             onBack = {
-                flushWatchProgress()
-                args.onBack()
+                exitPlayer()
             },
             onPartyClick = if (PartyRepository.available.collectAsStateWithLifecycle().value) {
                 { openPartyPanel() }
@@ -962,8 +961,7 @@ private fun BoxScope.RenderPlaybackOverlays(
         logo = if (isLiveTvPlayback) activeLogo else logo,
         title = if (isLiveTvPlayback) activeStreamTitle else title,
         onBackWithProgress = {
-            flushWatchProgress()
-            args.onBack()
+            exitPlayer()
         },
         openingLoadingMessage = if (playerSettingsUiState.showPlayerLoadingStatus) {
             p2pInitialLoadingMessage ?: playerLoadingStatusMessage(
@@ -1046,6 +1044,7 @@ private fun BoxScope.RenderPlaybackOverlays(
         movieRecommendationStage = movieRecommendationStage,
         onOpenMovieRecommendation = { preview ->
             flushWatchProgress()
+            playerController?.releaseForExit()
             args.onOpenMetaDetails?.invoke(preview)
         },
         onDismissMovieRecommendations = {
@@ -1058,8 +1057,7 @@ private fun BoxScope.RenderPlaybackOverlays(
         },
         errorMessage = errorMessage,
             onDismissError = {
-                flushWatchProgress()
-                args.onBack()
+                exitPlayer()
             },
         )
     }

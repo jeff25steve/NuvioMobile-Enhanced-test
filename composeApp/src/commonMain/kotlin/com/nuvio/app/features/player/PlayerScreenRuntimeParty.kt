@@ -565,6 +565,7 @@ internal fun BoxScope.RenderParty(
                 party?.media?.let { media ->
                     showPartyPanel = false
                     flushWatchProgress()
+                    playerController?.releaseForExit()
                     args.onOpenPartyMedia(media)
                 }
             },

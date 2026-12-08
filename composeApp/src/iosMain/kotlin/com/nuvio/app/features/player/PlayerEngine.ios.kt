@@ -177,6 +177,10 @@ actual fun PlatformPlayerSurface(
                 bridge.setVideoZoom(scale.toDouble())
             }
 
+            override fun releaseForExit() {
+                bridge.releaseForExit()
+            }
+
             override fun configureIosVideoOutput(settings: PlayerSettingsUiState) {
                 bridge.applyIosVideoOutputSettings(settings)
             }

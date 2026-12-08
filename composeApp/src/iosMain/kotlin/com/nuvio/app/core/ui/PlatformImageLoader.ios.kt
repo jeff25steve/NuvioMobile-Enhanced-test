@@ -12,6 +12,7 @@ private const val IosImageMemoryCacheBytes = 256L * 1024 * 1024
 private const val IosImageMemoryCacheDuringPlaybackBytes = 64L * 1024 * 1024
 
 private var memoryWarningObserver: Any? = null
+private val playbackImageResumeGeneration = PlaybackImageResumeGeneration()
 
 internal actual fun ImageLoader.Builder.configurePlatformImageLoader(): ImageLoader.Builder {
     installMemoryWarningObserver()
@@ -44,15 +45,29 @@ internal fun clearIosImageMemoryCacheOnWarning(memoryCache: MemoryCache?) {
 
 @OptIn(kotlin.native.runtime.NativeRuntimeApi::class)
 internal fun trimImageMemoryForPlayback() {
+    // Invalidate any resume callback left over from an earlier playback session.
+    playbackImageResumeGeneration.beginPlayback()
     SingletonImageLoader.get(PlatformContext.INSTANCE)
         .memoryCache
         ?.trimToSize(IosImageMemoryCacheDuringPlaybackBytes)
     suspendAnimatedImagesForPlayback()
-    kotlin.native.runtime.GC.collect()
+    // Schedule collection without waiting on the main-thread player transition.
+    kotlin.native.runtime.GC.schedule()
 }
 
 @OptIn(kotlin.native.runtime.NativeRuntimeApi::class)
 internal fun collectAfterPlayback() {
-    kotlin.native.runtime.GC.collect()
-    resumeAnimatedImagesAfterPlayback()
+    val resumeGeneration = playbackImageResumeGeneration.captureForResume()
+    // Schedule collection without waiting on the main-thread player transition.
+    kotlin.native.runtime.GC.schedule()
+    platform.darwin.dispatch_after(
+        platform.darwin.dispatch_time(platform.darwin.DISPATCH_TIME_NOW, 600_000_000L),
+        platform.darwin.dispatch_get_main_queue(),
+    ) {
+        if (!playbackImageResumeGeneration.isCurrent(resumeGeneration)) return@dispatch_after
+        // Keep the delayed image-resume callback non-blocking too.
+        kotlin.native.runtime.GC.schedule()
+        if (!playbackImageResumeGeneration.isCurrent(resumeGeneration)) return@dispatch_after
+        resumeAnimatedImagesAfterPlayback()
+    }
 }

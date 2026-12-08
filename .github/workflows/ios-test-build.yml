@@ -1,5 +1,6 @@
 name: Build Test IPA
 
+# PRs use Debug for bounded feedback; pushes and manual dispatch retain the Release default.
 on:
   push:
     branches:
@@ -7,6 +8,22 @@ on:
     paths:
       - '.github/workflows/ios-test-build.yml'
       - 'composeApp/**'
+      - 'iosApp/**'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - 'scripts/**'
+  pull_request:
+    branches:
+      - main-build-testing
+    paths:
+      - '.github/workflows/ios-test-build.yml'
+      - 'composeApp/src/commonMain/**'
+      - 'composeApp/src/commonTest/**'
+      - 'composeApp/build.gradle.kts'
+      - 'composeApp/src/iosMain/**'
+      - 'composeApp/src/iosTest/**'
       - 'iosApp/**'
       - 'gradle/**'
       - 'gradle.properties'
@@ -43,13 +60,14 @@ concurrency:
 
 jobs:
   build:
-    name: Build unsigned full ${{ inputs.configuration || 'Release' }} IPA
+    name: Build unsigned full ${{ inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release') }} IPA
     runs-on: xcode-27
-    timeout-minutes: ${{ (inputs.configuration || 'Release') == 'Release' && 180 || 30 }}
+# Allow time for Kotlin/Native simulator tests and the unsigned IPA build on cold hosted runners.
+    timeout-minutes: 180
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       GRADLE_OPTS: -Dfile.encoding=UTF-8
-      IOS_CONFIGURATION: ${{ inputs.configuration || 'Release' }}
+      IOS_CONFIGURATION: ${{ inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release') }}
       NUVIO_IOS_PHASE_PROFILE: ${{ inputs.disable_phases || 'skip-both' }}
       KOTLIN_DAEMON_JVMARGS: -Xmx1024M
       NUVIO_GRADLE_JVMARGS: -Xmx2048M -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=768M -XX:+UseG1GC
@@ -168,14 +186,68 @@ jobs:
       - name: Prepare iOS dependencies
         run: ./scripts/prepare-ios-dependencies.sh
 
+      - name: Detect Kotlin Multiplatform source changes
+        id: kmp-changes
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" != "pull_request" ]]; then
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          if [[ -z "${BASE_SHA}" ]]; then
+            echo "Pull request base SHA is unavailable; running the full simulator suite."
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          changed_files="$(git diff --name-only "${BASE_SHA}" HEAD)"
+          printf '%s\n' "${changed_files}"
+
+          if printf '%s\n' "${changed_files}" | grep -Eq '^(composeApp/src/(commonMain|commonTest|ios[^/]*|native[^/]*|apple[^/]*)/|composeApp/build.gradle.kts|gradle/|gradle.properties|settings.gradle.kts|build.gradle.kts|buildSrc/|build-logic/)'; then
+            echo "Kotlin Multiplatform changes detected; running simulator regression tests."
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "No Kotlin Multiplatform source/build changes; native XCTest and IPA validation still run."
+            echo "run=false" >> "${GITHUB_OUTPUT}"
+          fi
+
       - name: Run iOS simulator regression tests
+        if: steps.kmp-changes.outputs.run == 'true'
         run: |
           ./gradlew :composeApp:iosSimulatorArm64Test \
             -Dorg.gradle.jvmargs="${NUVIO_GRADLE_JVMARGS}" \
             -Pkotlin.daemon.jvmargs="${KOTLIN_DAEMON_JVMARGS}" \
             -Pkotlin.native.jvmArgs="${NUVIO_KOTLIN_NATIVE_JVMARGS}" \
             --max-workers=1 --stacktrace
-      - name: Build unsigned full ${{ inputs.configuration || 'Release' }} IPA
+      - name: Run native iOS unit tests
+        shell: bash
+        env:
+          NUVIO_IOS_DISTRIBUTION: full
+        run: |
+          set -euo pipefail
+          simulator_id="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/{print $2; exit}')"
+          if [[ -z "${simulator_id}" ]]; then
+            echo "No available iPhone simulator was found." >&2
+            xcrun simctl list devices available
+            exit 1
+          fi
+          xcodebuild test \
+            -project iosApp/iosApp.xcodeproj \
+            -scheme iosApp \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=${simulator_id}" \
+            -derivedDataPath build/ios-derived-full-debug \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=
+      - name: Build unsigned full ${{ inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release') }} IPA
         run: |
           (
             while sleep 60; do
@@ -223,7 +295,7 @@ jobs:
       - name: Upload test IPA
         uses: actions/upload-artifact@v7
         with:
-          name: nuvio-test-${{ inputs.configuration }}-ipa-${{ github.sha }}
+          name: nuvio-test-${{ inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release') }}-ipa-${{ github.sha }}
           path: build/ios-ipa/*.ipa
           if-no-files-found: error
           retention-days: 7
