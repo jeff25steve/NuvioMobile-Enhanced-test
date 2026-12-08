@@ -3497,6 +3497,7 @@ private class NuvioLibmpvView(
             mpv.setOptionString("vf", "format=yuv420p")
         }
         mpv.setOptionString("msg-level", "all=warn")
+        mpv.setOptionString("user-agent", PlayerPlaybackNetworking.DEFAULT_USER_AGENT)
         // Android has no youtube-dl, so mpv's fallback to it can only fail and bury the real error.
         mpv.setOptionString("ytdl", "no").logIfMpvError("ytdl")
         mpv.setOptionString("tls-verify", "yes")
@@ -4364,15 +4365,10 @@ private class NuvioLibmpvView(
             currentSourceUrl.orEmpty(),
             headers,
         )
-        val userAgent = effectiveHeaders.entries
-            .firstOrNull { it.key.equals("User-Agent", ignoreCase = true) }
-            ?.value
-        if (!userAgent.isNullOrBlank()) {
-            InAppLogger.debug("MPV/Android", "Applying User-Agent header")
-            mpv.setPropertyString("user-agent", userAgent)
-        }
-        val serialized = effectiveHeaders
-            .filterKeys { !it.equals("User-Agent", ignoreCase = true) }
+        val (userAgent, otherHeaders) =
+            PlayerPlaybackNetworking.extractMpvUserAgentAndHeaders(effectiveHeaders)
+        mpv.setPropertyString("user-agent", userAgent)
+        val serialized = otherHeaders
             .map { (key, value) -> "${key}: ${value.replace(",", "\\,")}" }
             .joinToString(",")
         if (effectiveHeaders.isNotEmpty()) {
