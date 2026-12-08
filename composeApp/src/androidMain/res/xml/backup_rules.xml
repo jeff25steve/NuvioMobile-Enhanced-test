@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<full-backup-content>
-    <!-- The Keystore key is non-exportable and cannot be restored to another device. -->
-    <exclude domain="sharedpref" path="nuvio_secure_supabase_sessions.xml" />
-</full-backup-content>
