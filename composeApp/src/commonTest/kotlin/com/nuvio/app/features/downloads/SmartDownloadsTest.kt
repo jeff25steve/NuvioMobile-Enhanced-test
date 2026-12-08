@@ -193,6 +193,24 @@ class SmartDownloadsTest {
     }
 
     @Test
+    fun pendingDeletionTrackerDefersEveryDeletionWhileMiniPlayerIsActive() {
+        val tracker = SmartPendingDeletionTracker()
+        tracker.markWatched("mini-episode")
+        tracker.markWatched("other-episode")
+
+        assertEquals(
+            emptyList(),
+            tracker.drainExcept(
+                keepDownloadId = null,
+                autoDeleteEnabled = true,
+                deferAll = true,
+            ),
+        )
+        assertEquals(2, tracker.size())
+        assertEquals(listOf("mini-episode", "other-episode"), tracker.drainAll(autoDeleteEnabled = true))
+    }
+
+    @Test
     fun pendingDeletionTrackerRespectsScrubBackToggleOffAndCrossEpisodeEnter() {
         val tracker = SmartPendingDeletionTracker()
 
