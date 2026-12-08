@@ -209,7 +209,7 @@ jobs:
           changed_files="$(git diff --name-only "${BASE_SHA}" HEAD)"
           printf '%s\n' "${changed_files}"
 
-          if printf '%s\n' "${changed_files}" | grep -Eq '^(composeApp/src/(commonMain|commonTest|iosMain|iosTest|nativeMain|nativeTest|appleMain|iosArm64Main|iosSimulatorArm64Main)/|composeApp/build.gradle.kts|gradle/|gradle.properties|settings.gradle.kts|build.gradle.kts|buildSrc/|build-logic/)'; then
+          if printf '%s\n' "${changed_files}" | grep -Eq '^(composeApp/src/(commonMain|commonTest|ios[^/]*|native[^/]*|apple[^/]*)/|composeApp/build.gradle.kts|gradle/|gradle.properties|settings.gradle.kts|build.gradle.kts|buildSrc/|build-logic/)'; then
             echo "Kotlin Multiplatform changes detected; running simulator regression tests."
             echo "run=true" >> "${GITHUB_OUTPUT}"
           else
