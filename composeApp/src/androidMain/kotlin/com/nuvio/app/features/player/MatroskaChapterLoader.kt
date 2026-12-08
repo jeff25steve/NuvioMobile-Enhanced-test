@@ -33,7 +33,8 @@ internal object MatroskaChapterLoader {
         .connectTimeout(4, TimeUnit.SECONDS)
         .readTimeout(4, TimeUnit.SECONDS)
         .followRedirects(true)
-        .followSslRedirects(true)
+.followSslRedirects(true)
+        .addInterceptor(PlayerPlaybackNetworking.userAgentFallbackInterceptor)
         .build()
 
     suspend fun load(url: String, headers: Map<String, String>): List<PlayerChapter> {

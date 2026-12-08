@@ -10,7 +10,13 @@ import com.nuvio.app.core.network.IPv4FirstDns
 import okhttp3.OkHttpClient
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.Collections
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import okhttp3.Interceptor
+import okhttp3.Request
+import okhttp3.Response
 
 internal object PlayerPlaybackNetworking {
     internal const val DEFAULT_USER_AGENT =
@@ -20,6 +26,14 @@ internal object PlayerPlaybackNetworking {
     private val DEFAULT_STREAM_HEADERS = mapOf(
         "User-Agent" to DEFAULT_USER_AGENT,
     )
+
+    internal const val FALLBACK_USER_AGENT = "NuvioPlayer/1.0"
+    internal val UA_REJECTION_CODES = setOf(428, 403)
+    private const val FALLBACK_UA_HOSTS_MAX = 64
+    private val fallbackUaHosts: MutableSet<String> =
+        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
+    internal val userAgentFallbackInterceptor: Interceptor = UserAgentFallbackInterceptor()
 
     // Keep OkHttp's system-default certificate-chain and hostname verification.
     // Stream and subtitle URLs can originate from third-party add-ons.
@@ -33,6 +47,7 @@ internal object PlayerPlaybackNetworking {
             .followSslRedirects(true)
             .retryOnConnectionFailure(true)
             .addInterceptor(NetworkErrorInterceptor())
+            .addInterceptor(userAgentFallbackInterceptor)
             .addInterceptor(SentryNetworkBreadcrumbInterceptor())
             .build()
     }
@@ -111,19 +126,62 @@ internal object PlayerPlaybackNetworking {
         range: String? = null,
     ): HttpURLConnection {
         val mergedHeaders = withDefaultUserAgent(headers)
-        return (URL(url).openConnection() as HttpURLConnection).apply {
-            instanceFollowRedirects = true
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
-            requestMethod = method
-            setRequestProperty("User-Agent", mergedHeaders.headerValue("User-Agent") ?: DEFAULT_USER_AGENT)
-            mergedHeaders.forEach { (key, value) ->
-                if (key.equals("Range", ignoreCase = true)) return@forEach
-                if (key.equals("User-Agent", ignoreCase = true)) return@forEach
-                setRequestProperty(key, value)
-            }
-            range?.let { setRequestProperty("Range", it) }
+        val initialHost = hostForUrl(url)
+        val startedFromCache = initialHost != null &&
+            initialHost in fallbackUaHosts &&
+            isBrowserUserAgent(mergedHeaders.headerValue("User-Agent"))
+        val firstHeaders = if (startedFromCache) withFallbackUserAgent(mergedHeaders) else mergedHeaders
+        val connection = newConnection(url, firstHeaders, method, connectTimeoutMs, readTimeoutMs, range)
+        val responseCode = runCatching { connection.responseCode }.getOrNull()
+
+        if (startedFromCache) {
+            if (responseCode == null || responseCode !in UA_REJECTION_CODES) return connection
+            fallbackUaHosts.remove(initialHost)
+            connection.disconnect()
+            return newConnection(url, mergedHeaders, method, connectTimeoutMs, readTimeoutMs, range)
         }
+
+        val rejected = responseCode != null && responseCode in UA_REJECTION_CODES &&
+            isBrowserUserAgent(mergedHeaders.headerValue("User-Agent"))
+        if (!rejected) return connection
+
+        val rejectedHost = runCatching { connection.url?.host?.lowercase(Locale.ROOT) }.getOrNull() ?: initialHost
+        connection.disconnect()
+        val retryConnection = newConnection(
+            url,
+            withFallbackUserAgent(mergedHeaders),
+            method,
+            connectTimeoutMs,
+            readTimeoutMs,
+            range,
+        )
+        val retryCode = runCatching { retryConnection.responseCode }.getOrNull()
+        if (retryCode != null && retryCode in 200..299 && rejectedHost != null) {
+            rememberFallbackUserAgentHostName(rejectedHost)
+        }
+        return retryConnection
+    }
+
+    private fun newConnection(
+        url: String,
+        headers: Map<String, String>,
+        method: String,
+        connectTimeoutMs: Int,
+        readTimeoutMs: Int,
+        range: String?,
+    ): HttpURLConnection = (URL(url).openConnection() as HttpURLConnection).apply {
+        // Keep the platform's normal TLS certificate-chain and hostname verification.
+        instanceFollowRedirects = true
+        connectTimeout = connectTimeoutMs
+        readTimeout = readTimeoutMs
+        requestMethod = method
+        setRequestProperty("User-Agent", headers.headerValue("User-Agent") ?: DEFAULT_USER_AGENT)
+        headers.forEach { (key, value) ->
+            if (key.equals("Range", ignoreCase = true)) return@forEach
+            if (key.equals("User-Agent", ignoreCase = true)) return@forEach
+            setRequestProperty(key, value)
+        }
+        range?.let { setRequestProperty("Range", it) }
     }
 
     private fun sanitizeHeaders(headers: Map<String, String>): Map<String, String> =
@@ -137,10 +195,132 @@ internal object PlayerPlaybackNetworking {
             }
         }.toMap()
 
-    private fun isLoopbackHost(host: String): Boolean = when (host.lowercase()) {
-        "127.0.0.1", "localhost", "::1" -> true
+    private fun isLoopbackHost(host: String): Boolean = when (host.lowercase(Locale.ROOT)) {
+        "127.0.0.1", "localhost", "::1", "[::1]" -> true
         else -> false
     }
+
+    private fun hostForUrl(url: String): String? =
+        runCatching { URL(url).host.lowercase(Locale.ROOT) }.getOrNull()
+
+    internal fun isBrowserUserAgent(userAgent: String?): Boolean =
+        userAgent?.trim()?.startsWith("Mozilla/", ignoreCase = true) == true
+
+    internal fun effectiveUserAgent(headers: Map<String, String>): String =
+        headers.headerValue("User-Agent")?.trim()?.takeIf(String::isNotEmpty) ?: DEFAULT_USER_AGENT
+
+    internal fun withFallbackUserAgent(headers: Map<String, String>): Map<String, String> {
+        val updated = LinkedHashMap<String, String>(headers.size + 1)
+        headers.forEach { (key, value) ->
+            if (!key.equals("User-Agent", ignoreCase = true)) updated[key] = value
+        }
+        updated["User-Agent"] = FALLBACK_USER_AGENT
+        return updated
+    }
+
+    internal fun shouldRetryWithFallbackUserAgent(
+        httpStatus: Int?,
+        headers: Map<String, String>,
+        alreadyRetried: Boolean,
+    ): Boolean = !alreadyRetried &&
+        httpStatus != null &&
+        httpStatus in UA_REJECTION_CODES &&
+        isBrowserUserAgent(effectiveUserAgent(headers))
+
+    internal data class MpvUserAgentRetryDecision(
+        val headers: Map<String, String>,
+        val forgetCachedHost: Boolean,
+    )
+
+    internal fun mpvRetryDecision(
+        httpStatus: Int?,
+        sourceUrl: String,
+        originalHeaders: Map<String, String>,
+        currentHeaders: Map<String, String>,
+        startedWithCachedFallbackUa: Boolean,
+        alreadyRetried: Boolean,
+    ): MpvUserAgentRetryDecision? {
+        if (startedWithCachedFallbackUa && httpStatus != null && httpStatus in UA_REJECTION_CODES) {
+            return MpvUserAgentRetryDecision(
+                headers = originalHeaders,
+                forgetCachedHost = true,
+            )
+        }
+        if (!shouldRetryWithFallbackUserAgent(httpStatus, currentHeaders, alreadyRetried)) {
+            return null
+        }
+        return MpvUserAgentRetryDecision(
+            headers = withFallbackUserAgent(currentHeaders),
+            forgetCachedHost = false,
+        )
+    }
+
+    internal fun resolvePlaybackHeadersForUrl(
+        url: String,
+        headers: Map<String, String>,
+    ): Map<String, String> {
+        val host = hostForUrl(url) ?: return headers
+        if (host !in fallbackUaHosts || !isBrowserUserAgent(effectiveUserAgent(headers))) return headers
+        return withFallbackUserAgent(headers)
+    }
+
+    internal fun isFallbackUserAgentHost(url: String): Boolean =
+        hostForUrl(url)?.let { it in fallbackUaHosts } == true
+
+    internal fun rememberFallbackUserAgentHost(url: String) {
+        hostForUrl(url)?.let(::rememberFallbackUserAgentHostName)
+    }
+
+    internal fun forgetFallbackUserAgentHost(url: String) {
+        hostForUrl(url)?.let(fallbackUaHosts::remove)
+    }
+
+    private fun rememberFallbackUserAgentHostName(host: String) {
+        if (isLoopbackHost(host)) return
+        if (fallbackUaHosts.size >= FALLBACK_UA_HOSTS_MAX) fallbackUaHosts.clear()
+        fallbackUaHosts.add(host)
+    }
+
+    internal fun clearFallbackUserAgentHostsForTest() {
+        fallbackUaHosts.clear()
+    }
+
+    internal fun extractMpvUserAgentAndHeaders(headers: Map<String, String>): Pair<String, Map<String, String>> {
+        val sanitized = sanitizeHeaders(headers)
+        val userAgent = sanitized.headerValue("User-Agent")?.trim()?.takeIf(String::isNotEmpty)
+            ?: DEFAULT_USER_AGENT
+        val otherHeaders = sanitized.filterKeys { !it.equals("User-Agent", ignoreCase = true) }
+        return userAgent to otherHeaders
+    }
+
+    internal class UserAgentFallbackInterceptor : Interceptor {
+        override fun intercept(chain: Interceptor.Chain): Response {
+            val request = chain.request()
+            val initialUa = request.header("User-Agent")
+            val initialHost = request.url.host.lowercase(Locale.ROOT)
+
+            if (isBrowserUserAgent(initialUa) && initialHost in fallbackUaHosts) {
+                val cachedResponse = chain.proceed(withFallbackUserAgent(request))
+                if (cachedResponse.code !in UA_REJECTION_CODES) return cachedResponse
+                fallbackUaHosts.remove(initialHost)
+                cachedResponse.close()
+                return chain.proceed(request)
+            }
+
+            val response = chain.proceed(request)
+            val sentUa = initialUa ?: response.networkResponse?.request?.header("User-Agent")
+            if (response.code !in UA_REJECTION_CODES || !isBrowserUserAgent(sentUa)) return response
+
+            val rejectedHost = response.request.url.host.lowercase(Locale.ROOT)
+            response.close()
+            val retry = chain.proceed(withFallbackUserAgent(request))
+            if (retry.isSuccessful) rememberFallbackUserAgentHostName(rejectedHost)
+            return retry
+        }
+    }
+
+    private fun withFallbackUserAgent(request: Request): Request =
+        request.newBuilder().header("User-Agent", FALLBACK_USER_AGENT).build()
 
     private fun withDefaultUserAgent(headers: Map<String, String>): Map<String, String> {
         val sanitized = sanitizeHeaders(headers)
