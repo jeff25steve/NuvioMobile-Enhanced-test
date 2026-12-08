@@ -20,11 +20,12 @@ class LegacyDownloadDelegateTest {
         val url = NSURL(string = "https://example.com/video.mp4")
         val session = NSURLSession.sharedSession
         val task = session.dataTaskWithURL(url)
+        var progressCalls = 0
         val delegate = LegacyDownloadDelegate(
             attemptedRangeRequest = true,
             resumeFromBytes = 10,
             tempPath = "/dev/null",
-            onProgress = { _, _ -> },
+            onProgress = { _, _ -> progressCalls++ },
         )
         val response = NSHTTPURLResponse(
             uRL = url,
@@ -43,6 +44,7 @@ class LegacyDownloadDelegateTest {
             delegate.URLSession(session, task, didCompleteWithError = null)
 
             assertEquals(416, delegate.awaitCompletion().statusCode)
+            assertEquals(0, progressCalls, "An HTTP 416 response body must not be appended to the partial download")
         } finally {
             task.cancel()
         }
