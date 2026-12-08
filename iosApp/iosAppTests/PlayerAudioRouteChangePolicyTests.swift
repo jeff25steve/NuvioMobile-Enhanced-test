@@ -53,6 +53,26 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
         )
     }
 
+    func testReloadsWhenCategoryChangeReplacesOutputPorts() {
+        XCTAssertTrue(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .categoryChange,
+                previousOutputs: [.builtInSpeaker],
+                currentOutputs: [.bluetoothA2DP]
+            )
+        )
+    }
+
+    func testReloadsAfterWakeWhenOutputPortsChange() {
+        XCTAssertTrue(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .wakeFromSleep,
+                previousOutputs: [.builtInSpeaker],
+                currentOutputs: [.headphones]
+            )
+        )
+    }
+
     func testDoesNotReloadForUnchangedPortsOnUnrelatedReason() {
         XCTAssertFalse(
             PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
