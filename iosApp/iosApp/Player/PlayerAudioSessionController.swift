@@ -25,16 +25,13 @@ enum PlayerAudioRouteChangePolicy {
         previousOutputs: [AVAudioSession.Port],
         currentOutputs: [AVAudioSession.Port]
     ) -> Bool {
-        // Apple reports routeConfigurationChange when port identities remain the same
-        // but an I/O port's configuration changes (for example its selected data source).
+        // Apple can report route changes caused by category changes, device wake, or
+        // unavailable routes as well as device plug/unplug. Any actual output-port change
+        // needs mpv's audio output rebuilt, regardless of which system reason caused it.
+        // routeConfigurationChange is special: port identity can stay the same while its
+        // I/O configuration (for example the selected data source) changes.
         if reason == .routeConfigurationChange { return true }
-        guard Set(previousOutputs) != Set(currentOutputs) else { return false }
-        switch reason {
-        case .oldDeviceUnavailable, .newDeviceAvailable, .override:
-            return true
-        default:
-            return false
-        }
+        return Set(previousOutputs) != Set(currentOutputs)
     }
 }
 
