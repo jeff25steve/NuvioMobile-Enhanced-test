@@ -86,11 +86,13 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
 
 
 final class MpvTeardownGateTests: XCTestCase {
-    func testTeardownCanBeginOnlyOnce() {
+    func testTeardownGatePublishesStateAndBeginsOnlyOnce() {
         let gate = MpvTeardownGate()
 
+        XCTAssertFalse(gate.isTeardownStarted())
         XCTAssertTrue(gate.beginTeardown())
+        XCTAssertTrue(gate.isTeardownStarted())
         XCTAssertFalse(gate.beginTeardown())
-        XCTAssertFalse(gate.beginTeardown())
+        XCTAssertTrue(gate.isTeardownStarted())
     }
 }
