@@ -625,7 +625,7 @@ object PlayerSettingsRepository {
         stillWatchingEnabled = PlayerSettingsStorage.loadStillWatchingEnabled() ?: false
         stillWatchingEpisodeThreshold = (
             PlayerSettingsStorage.loadStillWatchingEpisodeThreshold() ?: DEFAULT_STILL_WATCHING_EPISODE_THRESHOLD
-        ).coerceIn(MIN_STILL_WATCHING_EPISODE_THRESHOLD, MAX_STILL_WATCHING_EPISODE_THRESHOLD)
+        ).let(::normalizeStillWatchingEpisodeThreshold)
         streamAutoPlayPreferBingeGroup = PlayerSettingsStorage.loadStreamAutoPlayPreferBingeGroup() ?: true
         streamAutoPlayReuseBingeGroup = PlayerSettingsStorage.loadStreamAutoPlayReuseBingeGroup() ?: false
         nextEpisodeThresholdMode = PlayerSettingsStorage.loadNextEpisodeThresholdMode()
@@ -1423,7 +1423,7 @@ object PlayerSettingsRepository {
 
     fun setStillWatchingEpisodeThreshold(threshold: Int) {
         ensureLoaded()
-        val clamped = threshold.coerceIn(MIN_STILL_WATCHING_EPISODE_THRESHOLD, MAX_STILL_WATCHING_EPISODE_THRESHOLD)
+        val clamped = normalizeStillWatchingEpisodeThreshold(threshold)
         if (stillWatchingEpisodeThreshold == clamped) return
         stillWatchingEpisodeThreshold = clamped
         publish()
