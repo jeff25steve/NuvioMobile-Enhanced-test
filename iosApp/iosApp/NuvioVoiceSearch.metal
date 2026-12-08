@@ -1,7 +1,7 @@
 #include <metal_stdlib>
 using namespace metal;
 
-constexpr float kNuvioPi = 3.14159265358979323846;
+constant float kNuvioPi = 3.14159265358979323846;
 
 struct NuvioVoiceSearchVertexOut {
     float4 position [[position]];
@@ -78,12 +78,12 @@ fragment half4 nuvioVoiceSearchFragment(
 
     // Four balanced ribbons preserve the shared 2.5D silhouette with one-third fewer
     // per-fragment layer evaluations than the previous six-ribbon pass.
+    float verticalAmplitude = 0.052 + activity * 0.245;
     for (int layer = 0; layer < 4; ++layer) {
         float index = float(layer);
         float carrier = sin(x * M_PI_F * (2.65 + index * 0.16) + phase + index * 1.12);
         float detail = sin(x * M_PI_F * 5.1 + phase * 2.0 + index * 0.93) * 0.22;
         float fold = 0.62 + 0.38 * sin(x * M_PI_F * 2.4 + phase + index * 0.72);
-        float verticalAmplitude = 0.052 + activity * 0.245;
         float layerOffset = (index - 1.5) * 0.032 * activity;
         float center = (carrier + detail) * verticalAmplitude * ribbonEnvelope * fold +
             layerOffset * ribbonEnvelope;
