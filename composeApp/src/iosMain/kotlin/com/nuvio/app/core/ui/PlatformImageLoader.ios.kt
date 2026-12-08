@@ -51,19 +51,22 @@ internal fun trimImageMemoryForPlayback() {
         .memoryCache
         ?.trimToSize(IosImageMemoryCacheDuringPlaybackBytes)
     suspendAnimatedImagesForPlayback()
-    kotlin.native.runtime.GC.collect()
+    // Schedule collection without waiting on the main-thread player transition.
+    kotlin.native.runtime.GC.schedule()
 }
 
 @OptIn(kotlin.native.runtime.NativeRuntimeApi::class)
 internal fun collectAfterPlayback() {
     val resumeGeneration = playbackImageResumeGeneration.captureForResume()
-    kotlin.native.runtime.GC.collect()
+    // Schedule collection without waiting on the main-thread player transition.
+    kotlin.native.runtime.GC.schedule()
     platform.darwin.dispatch_after(
         platform.darwin.dispatch_time(platform.darwin.DISPATCH_TIME_NOW, 600_000_000L),
         platform.darwin.dispatch_get_main_queue(),
     ) {
         if (!playbackImageResumeGeneration.isCurrent(resumeGeneration)) return@dispatch_after
-        kotlin.native.runtime.GC.collect()
+        // Schedule collection without waiting on the main-thread player transition.
+    kotlin.native.runtime.GC.schedule()
         if (!playbackImageResumeGeneration.isCurrent(resumeGeneration)) return@dispatch_after
         resumeAnimatedImagesAfterPlayback()
     }
