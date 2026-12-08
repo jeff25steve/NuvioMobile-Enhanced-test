@@ -6,8 +6,8 @@ import io.github.jan.supabase.auth.user.UserSession
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.json.Json
-import kotlinx.serialization.json.decodeFromString
-import kotlinx.serialization.json.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.encodeToString
 
 /**
  * Persists Supabase sessions in Android Keystore-backed encrypted preferences or iOS Keychain.
