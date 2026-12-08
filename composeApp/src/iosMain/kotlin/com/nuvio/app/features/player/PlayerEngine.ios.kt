@@ -467,10 +467,11 @@ actual fun PlatformPlayerSurface(
                 "hwdec=${latestPlayerSettings.value.iosHardwareDecoderMode.mpvValue} toneMapping=${latestPlayerSettings.value.iosToneMappingMode.mpvValue}",
         )
         bridge.applyIosVideoOutputSettings(latestPlayerSettings.value)
+        val playbackSource = moveUrlCredentialsToHeader(sourceUrl, sourceHeaders)
         bridge.loadFileWithAudio(
-            videoUrl = sourceUrl,
+            videoUrl = playbackSource.url,
             audioUrl = sourceAudioUrl,
-            headersJson = encodePlaybackHeadersForBridge(sourceHeaders),
+            headersJson = encodePlaybackHeadersForBridge(playbackSource.headers),
             subtitlesJson = encodeExternalSubtitlesForBridge(externalSubtitles),
             startPositionSeconds = startPositionSeconds,
         )
