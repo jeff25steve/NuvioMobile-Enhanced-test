@@ -163,7 +163,7 @@ internal class DisplayAwareDefaultTrackSelector(context: Context) : DefaultTrack
         val updated = readDisplayHdrTypes()
         if (updated != supportedHdrTypes) {
             supportedHdrTypes = updated
-            // TrackSelector.invalidate() is thread-safe and re-evaluates with current parameters.
+            // TrackSelector.invalidate(null) is thread-safe and re-evaluates with current parameters.
             invalidate()
         }
     }
