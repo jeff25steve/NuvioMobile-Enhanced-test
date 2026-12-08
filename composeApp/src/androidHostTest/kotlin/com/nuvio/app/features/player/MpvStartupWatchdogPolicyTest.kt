@@ -120,6 +120,37 @@ class MpvStartupWatchdogPolicyTest {
     }
 
     @Test
+    fun absoluteStartupTimeoutIncludesSurfaceWaitTime() {
+        var counters = MpvStartupWatchdogPolicy.Counters()
+        repeat(MpvStartupWatchdogPolicy.absoluteTicksLimit - 1) { tick ->
+            val waitingForSurface = tick < MpvStartupWatchdogPolicy.surfaceWaitTicks - 1
+            val step = MpvStartupWatchdogPolicy.step(
+                MpvStartupWatchdogPolicy.Input(
+                    enabled = true,
+                    waitingForSurface = waitingForSurface,
+                    idleActive = false,
+                    cacheProgressing = !waitingForSurface,
+                    counters = counters,
+                ),
+            )
+            assertEquals(MpvStartupWatchdogPolicy.Action.Continue, step.action)
+            counters = step.counters
+        }
+
+        val timeout = MpvStartupWatchdogPolicy.step(
+            MpvStartupWatchdogPolicy.Input(
+                enabled = true,
+                waitingForSurface = false,
+                idleActive = false,
+                cacheProgressing = true,
+                counters = counters,
+            ),
+        )
+        assertEquals(MpvStartupWatchdogPolicy.Action.AbsoluteTimeout, timeout.action)
+    }
+
+
+    @Test
     fun slowProbeLimitsApplyOnlyToLoopbackTransportStreams() {
         assertEquals(
             MpvStartupWatchdogPolicy.slowProbeLimits,
