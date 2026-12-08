@@ -219,12 +219,14 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
         useForcedSubtitles = subtitleStyle.useForcedSubtitles,
     )
     if (selectionPlan == null) {
-        disableAutomaticSubtitleSelection()
+        if (!preferredSubtitleSelectionApplied) disableAutomaticSubtitleSelection()
         return
     }
     if (selectionPlan.targets.isEmpty()) {
-        disableAutomaticSubtitleSelection()
-        preferredSubtitleSelectionApplied = true
+        if (!preferredSubtitleSelectionApplied) {
+            disableAutomaticSubtitleSelection()
+            preferredSubtitleSelectionApplied = true
+        }
         return
     }
 
