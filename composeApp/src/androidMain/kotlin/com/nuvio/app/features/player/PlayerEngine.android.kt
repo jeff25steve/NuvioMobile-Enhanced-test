@@ -5415,11 +5415,21 @@ internal fun libassOverlayMargins(
     ) {
         return null
     }
+
+    // The full-screen ASS SurfaceView is a sibling of exo_content_frame. Pinch zoom can
+    // move the video beyond that viewport, so margins must be derived from the intersection
+    // of the transformed content bounds and the visible overlay—not the unbounded frame.
+    val visibleLeft = videoLeft.coerceIn(0f, overlayWidth.toFloat())
+    val visibleTop = videoTop.coerceIn(0f, overlayHeight.toFloat())
+    val visibleRight = videoRight.coerceIn(0f, overlayWidth.toFloat())
+    val visibleBottom = videoBottom.coerceIn(0f, overlayHeight.toFloat())
+    if (visibleRight <= visibleLeft || visibleBottom <= visibleTop) return null
+
     return LibassOverlayMargins(
-        top = videoTop.roundToInt(),
-        bottom = (overlayHeight - videoBottom).roundToInt(),
-        left = videoLeft.roundToInt(),
-        right = (overlayWidth - videoRight).roundToInt()
+        top = visibleTop.roundToInt(),
+        bottom = (overlayHeight - visibleBottom).roundToInt(),
+        left = visibleLeft.roundToInt(),
+        right = (overlayWidth - visibleRight).roundToInt(),
     )
 }
 
