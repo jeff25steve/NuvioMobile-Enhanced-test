@@ -7,25 +7,32 @@ on:
         description: Close all currently open issues
         required: true
         type: boolean
-        default: true
+        default: false
       close_existing_pull_requests:
         description: Close all currently open pull requests for the discontinued legacy app
         required: true
         type: boolean
-        default: true
+        default: false
       dry_run:
         description: Log actions without posting comments or closing items
         required: true
         type: boolean
-        default: false
+        default: true
+      legacy_branch:
+        description: Legacy branch to close intake for; new rewrite branches are never closed
+        required: true
+        type: string
+        default: legacy-main
   issues:
     types:
       - opened
       - reopened
+      - labeled
   pull_request_target:
     types:
       - opened
       - reopened
+      - edited
 
 permissions:
   contents: read
@@ -105,10 +112,8 @@ jobs:
               });
 
               for (const issue of issues) {
-                if (issue.pull_request) {
-                  continue;
-                }
-
+                const isLegacyIssue = !issue.pull_request && issue.labels?.some((label) => label.name === 'legacy-app');
+                if (!isLegacyIssue) continue;
                 await commentAndClose(issue.number, issueComment, 'issue');
               }
             }
@@ -122,12 +127,13 @@ jobs:
               });
 
               for (const pullRequest of pullRequests) {
+                if (pullRequest.base.ref !== legacyBranch) continue;
                 await commentAndClose(pullRequest.number, pullRequestComment, 'pull request');
               }
             }
 
   auto-close-issue:
-    if: github.event_name == 'issues'
+    if: github.event_name == 'issues' && contains(github.event.issue.labels.*.name, 'legacy-app')
     runs-on: ubuntu-latest
     steps:
       - name: Close new issues for the discontinued legacy app
@@ -162,7 +168,7 @@ jobs:
             });
 
   auto-close-pull-request:
-    if: github.event_name == 'pull_request_target'
+    if: github.event_name == 'pull_request_target' && github.event.pull_request.base.ref == 'legacy-main'
     runs-on: ubuntu-latest
     steps:
       - name: Close new pull requests for the legacy app
