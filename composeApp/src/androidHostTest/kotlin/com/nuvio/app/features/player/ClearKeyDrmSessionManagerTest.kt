@@ -6,6 +6,24 @@ import kotlin.test.assertEquals
 class ClearKeyDrmSessionManagerTest {
 
     @Test
+    fun `one local license response includes every key for multi key content`() {
+        val firstKid = ByteArray(16) { (it * 0x11).toByte() }
+        val firstKey = ByteArray(16) { (0xff - it * 0x11).toByte() }
+        val secondKid = ByteArray(16) { (0x80 + it).toByte() }
+        val secondKey = ByteArray(16) { (0x40 + it).toByte() }
+
+        assertEquals(
+            "{\"keys\":[{" +
+                "\"kty\":\"oct\",\"kid\":\"ABEiM0RVZneImaq7zN3u_w\",\"k\":\"_-7dzLuqmYh3ZlVEMyIRAA\"},{" +
+                "\"kty\":\"oct\",\"kid\":\"gIGCg4SFhoeIiYqLjI2Ojw\",\"k\":\"QEFCQ0RFRkdISUpLTE1OTw\"}]," +
+                "\"type\":\"temporary\"}",
+            ClearKeyDrmSessionManager.licenseResponse(
+                listOf(firstKid to firstKey, secondKid to secondKey),
+            ),
+        )
+    }
+
+    @Test
     fun `the license is a W3C JSON Web Key set in unpadded base64url`() {
         val kid = ByteArray(16) { (it * 0x11).toByte() }
         val key = ByteArray(16) { (0xff - it * 0x11).toByte() }
