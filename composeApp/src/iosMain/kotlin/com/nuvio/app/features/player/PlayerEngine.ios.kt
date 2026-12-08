@@ -476,7 +476,6 @@ actual fun PlatformPlayerSurface(
             subtitlesJson = encodeExternalSubtitlesForBridge(externalSubtitles),
             startPositionSeconds = startPositionSeconds,
             lavfOptions = playbackLavfOptions(clearKeys),
-            lavfOptions = playbackLavfOptions(clearKeys),
         )
         initialPositionRequestKey?.let { key ->
             onInitialPositionHandled(key, startPositionSeconds != null)
