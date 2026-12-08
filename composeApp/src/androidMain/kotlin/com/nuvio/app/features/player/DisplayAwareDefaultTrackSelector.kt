@@ -164,7 +164,7 @@ internal class DisplayAwareDefaultTrackSelector(context: Context) : DefaultTrack
         if (updated != supportedHdrTypes) {
             supportedHdrTypes = updated
             // TrackSelector.invalidate(null) is thread-safe and re-evaluates with current parameters.
-            invalidate()
+            invalidate(null)
         }
     }
 
