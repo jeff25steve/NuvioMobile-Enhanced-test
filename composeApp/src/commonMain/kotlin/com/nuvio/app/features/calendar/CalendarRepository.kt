@@ -283,6 +283,9 @@ object CalendarRepository {
     private suspend fun runRefresh(only: Set<String>?) {
         val current = withTimeoutOrNull(SOURCE_WAIT_MS) { syncScope.first() } ?: return
         var snapshot = ensureLoaded(current.profileId)
+        if (!CALENDAR_REMOTE_SYNC_ENABLED && snapshot.pending.isNotEmpty()) {
+            snapshot = snapshot.copy(pending = emptySet())
+        }
         if (only != null) {
             val scoped = withTimeoutOrNull(SOURCE_WAIT_MS) { targets.first() }
                 ?.filter { it.contentId in only }
@@ -292,7 +295,7 @@ object CalendarRepository {
             if (scoped.none { isCalendarDue(byId[it.contentId], snapshot.retries[it.contentId]?.retryAt, nowMs) }) return
         }
         _isRefreshing.value = true
-        if (current.account) snapshot = pullRemote(current, snapshot)
+        if (current.account && CALENDAR_REMOTE_SYNC_ENABLED) snapshot = pullRemote(current, snapshot)
 
         val tracked = withTimeoutOrNull(SOURCE_WAIT_MS) { targets.first() } ?: return
         val startedAt = EpisodeReleaseDatePlatform.nowEpochMs()
@@ -310,10 +313,13 @@ object CalendarRepository {
                 }.awaitAll()
             }
             snapshot = snapshot.withResults(results, EpisodeReleaseDatePlatform.nowEpochMs())
+            if (!CALENDAR_REMOTE_SYNC_ENABLED) snapshot = snapshot.copy(pending = emptySet())
             save(current.profileId, snapshot)
         }
 
-        if (current.account && snapshot.pending.isNotEmpty()) snapshot = pushPending(current, snapshot)
+        if (current.account && CALENDAR_REMOTE_SYNC_ENABLED && snapshot.pending.isNotEmpty()) {
+            snapshot = pushPending(current, snapshot)
+        }
         val trackedIds = tracked.mapTo(HashSet()) { it.contentId }
         save(current.profileId, snapshot.pruned(trackedIds, EpisodeReleaseDatePlatform.nowEpochMs()))
     }
