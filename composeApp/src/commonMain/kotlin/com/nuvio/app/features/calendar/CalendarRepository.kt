@@ -261,22 +261,24 @@ object CalendarRepository {
         requests.trySend(Unit)
     }
 
-    suspend fun refreshOnTargetChanges() = coroutineScope {
-        launch {
-            targets
-                .map { list -> list.mapTo(HashSet()) { it.contentId } }
-                .distinctUntilChanged()
-                .debounce(REFRESH_DEBOUNCE_MS)
-                .collect { refresh() }
-        }
-        // Keep the open calendar fresh when an episode airs or a retry becomes due,
-        // even if the user's library and watch-progress targets haven't changed.
-        launch {
-            snapshots.collectLatest { snapshot ->
-                val nowMs = EpisodeReleaseDatePlatform.nowEpochMs()
-                val nextDueAt = nextCalendarDueAt(snapshot, nowMs) ?: return@collectLatest
-                delay((nextDueAt - nowMs).coerceAtLeast(1L))
-                refresh()
+    suspend fun refreshOnTargetChanges() {
+        coroutineScope {
+            launch {
+                targets
+                    .map { list -> list.mapTo(HashSet()) { it.contentId } }
+                    .distinctUntilChanged()
+                    .debounce(REFRESH_DEBOUNCE_MS)
+                    .collect { refresh() }
+            }
+            // Keep the open calendar fresh when an episode airs or a retry becomes due,
+            // even if the user's library and watch-progress targets haven't changed.
+            launch {
+                snapshots.collectLatest { snapshot ->
+                    val nowMs = EpisodeReleaseDatePlatform.nowEpochMs()
+                    val nextDueAt = nextCalendarDueAt(snapshot, nowMs) ?: return@collectLatest
+                    delay((nextDueAt - nowMs).coerceAtLeast(1L))
+                    refresh()
+                }
             }
         }
     }
