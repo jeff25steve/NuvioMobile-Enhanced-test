@@ -10,26 +10,50 @@ import kotlinx.serialization.json.contentOrNull
 /**
  * Normalizes `behaviorHints.clearKeys` to `kid:key,kid:key` in lowercase hex. Accepts a `{kid: key}`
  * object, a `[{kid, k}]` array or a `kid:key,kid:key` string; each side is hex (UUID dashes allowed)
- * or base64/base64url and must be 16 bytes. Invalid pairs are dropped, null when none is left.
- * The keys are secret: never log them.
+ * or base64/base64url and must be 16 bytes. Identical duplicate pairs collapse; conflicting keys
+ * for one KID and inputs larger than the supported bounds are rejected. The keys are secret:
+ * never log them.
  */
+private const val MAX_STREAM_CLEAR_KEY_PAIRS = 64
+private const val MAX_STREAM_CLEAR_KEY_INPUT_CHARS = 8_192
+private const val MAX_STREAM_CLEAR_KEY_COMPONENT_CHARS = 64
+
 fun JsonElement?.toStreamClearKeys(): String? {
     val pairs: List<Pair<String?, String?>> = when (this) {
-        is JsonPrimitive -> contentOrNull.orEmpty().split(',', ';').map {
-            it.substringBefore(':', "") to it.substringAfter(':', "")
+        is JsonPrimitive -> {
+            val raw = contentOrNull.orEmpty()
+            if (raw.length > MAX_STREAM_CLEAR_KEY_INPUT_CHARS) return null
+            val entries = raw.split(',', ';')
+            if (entries.size > MAX_STREAM_CLEAR_KEY_PAIRS) return null
+            entries.map {
+                it.substringBefore(':', "") to it.substringAfter(':', "")
+            }
         }
-        is JsonObject -> entries.map { (kid, key) -> kid to (key as? JsonPrimitive)?.contentOrNull }
-        is JsonArray -> mapNotNull { entry ->
-            (entry as? JsonObject)?.let {
-                (it["kid"] as? JsonPrimitive)?.contentOrNull to (it["k"] as? JsonPrimitive)?.contentOrNull
+        is JsonObject -> {
+            if (size > MAX_STREAM_CLEAR_KEY_PAIRS) return null
+            entries.map { (kid, key) -> kid to (key as? JsonPrimitive)?.contentOrNull }
+        }
+        is JsonArray -> {
+            if (size > MAX_STREAM_CLEAR_KEY_PAIRS) return null
+            mapNotNull { entry ->
+                (entry as? JsonObject)?.let {
+                    (it["kid"] as? JsonPrimitive)?.contentOrNull to (it["k"] as? JsonPrimitive)?.contentOrNull
+                }
             }
         }
         else -> return null
     }
-    return pairs
-        .mapNotNull { (kid, key) -> clearKeyHex(kid)?.let { k -> clearKeyHex(key)?.let { v -> "$k:$v" } } }
-        .distinct()
-        .joinToString(",")
+
+    val normalizedByKid = linkedMapOf<String, String>()
+    pairs.forEach { (rawKid, rawKey) ->
+        val kid = clearKeyHex(rawKid) ?: return@forEach
+        val key = clearKeyHex(rawKey) ?: return@forEach
+        val existing = normalizedByKid[kid]
+        if (existing != null && existing != key) return null
+        normalizedByKid[kid] = key
+    }
+    return normalizedByKid.entries
+        .joinToString(",") { (kid, key) -> "$kid:$key" }
         .ifEmpty { null }
 }
 
@@ -37,6 +61,7 @@ private val clearKeyBase64 = Base64.UrlSafe.withPadding(Base64.PaddingOption.ABS
 
 private fun clearKeyHex(value: String?): String? {
     val text = value?.trim().orEmpty()
+    if (text.isEmpty() || text.length > MAX_STREAM_CLEAR_KEY_COMPONENT_CHARS) return null
     val hex = text.replace("-", "")
     if (hex.length == 32 && hex.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return hex.lowercase()
     val bytes = runCatching { clearKeyBase64.decode(text.replace('+', '-').replace('/', '_')) }.getOrNull()
