@@ -2977,9 +2977,6 @@ private fun LibmpvPlayerSurface(
                                     "details=${endDetails.formatted()}",
                             )
                             InAppLogger.info("MPV/Android", "event=end-file")
-                            latestOnSnapshot.value(snapshot)
-                            nowPlayingController?.syncPlayback(snapshot)
-                            view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
                             if (endDetails.reason == "error") {
                                 val safeFileError = endDetails.fileError
                                 Log.e(
@@ -2993,6 +2990,17 @@ private fun LibmpvPlayerSurface(
                                         .takeIf { it.isNotBlank() },
                                 ).joinToString("\n").ifBlank { null }
                                 val httpCode = mpvHttpStatusCode(logLine)
+                                if (view.tryRetryWithFallbackUserAgent(
+                                        httpStatus = httpCode,
+                                        playWhenReady = latestPlayWhenReady.value,
+                                        resumePositionMs = snapshot.positionMs,
+                                    )
+                                ) {
+                                    return@launch
+                                }
+                                latestOnSnapshot.value(snapshot)
+                                nowPlayingController?.syncPlayback(snapshot)
+                                view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
                                 val codecContext = if (httpCode == null) {
                                     runCatching { view.codecContextLine(logLine.orEmpty()) }.getOrNull()
                                 } else {
@@ -3012,6 +3020,10 @@ private fun LibmpvPlayerSurface(
                                         },
                                     ),
                                 )
+                            } else {
+                                latestOnSnapshot.value(snapshot)
+                                nowPlayingController?.syncPlayback(snapshot)
+                                view.keepScreenOn = snapshot.isPlaying || snapshot.isLoading
                             }
                         }
                     }
@@ -3375,7 +3387,10 @@ private class NuvioLibmpvView(
     }
     private var currentSourceUrl: String? = null
     private var currentSourceAudioUrl: String? = null
+    private var originalRequestHeaders: Map<String, String> = emptyMap()
     private var currentRequestHeaders: Map<String, String> = emptyMap()
+    private var fallbackUserAgentRetried: Boolean = false
+    private var startedWithCachedFallbackUa: Boolean = false
     private var currentExternalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList()
     @Volatile
     private var latestSnapshot = PlayerPlaybackSnapshot()
@@ -3545,20 +3560,24 @@ private class NuvioLibmpvView(
                     val sameSource =
                         currentSourceUrl == sourceUrl &&
                             currentSourceAudioUrl == sourceAudioUrl &&
-                            currentRequestHeaders == requestHeaders &&
+                            originalRequestHeaders == requestHeaders &&
                             currentExternalSubtitles == externalSubtitles
                     currentSourceUrl = sourceUrl
                     currentSourceAudioUrl = sourceAudioUrl
-                    currentRequestHeaders = requestHeaders
+                    originalRequestHeaders = requestHeaders
                     currentExternalSubtitles = externalSubtitles
                     if (!sameSource) {
                         InAppLogger.info(
                             "MPV/Android",
                             "loadfile url=${sourceUrl.redactedPlaybackUrlForLogs()} audio=${!sourceAudioUrl.isNullOrBlank()} subtitles=${externalSubtitles.size} playWhenReady=$playWhenReady",
                         )
+                        val effectiveHeaders = PlayerPlaybackNetworking.resolvePlaybackHeadersForUrl(sourceUrl, requestHeaders)
+                        currentRequestHeaders = effectiveHeaders
+                        startedWithCachedFallbackUa = effectiveHeaders != requestHeaders
+                        fallbackUserAgentRetried = false
                         loadCurrentSourceNow(playWhenReady = playWhenReady)
                     } else {
-                        applyRequestHeadersNow(requestHeaders)
+                        applyRequestHeadersNow(currentRequestHeaders)
                         setPausedNow(!playWhenReady)
                     }
                 }
@@ -3570,13 +3589,49 @@ private class NuvioLibmpvView(
         if (released.get()) null else mpvCodecContextLine(mpv, logLine)
     }
 
-    private fun loadCurrentSourceNow(playWhenReady: Boolean) {
+    suspend fun tryRetryWithFallbackUserAgent(
+        httpStatus: Int?,
+        playWhenReady: Boolean,
+        resumePositionMs: Long = 0L,
+    ): Boolean {
+        if (released.get()) return false
+        return withContext(mpvDispatcher) {
+            if (released.get()) return@withContext false
+            val sourceUrl = currentSourceUrl ?: return@withContext false
+            val decision = PlayerPlaybackNetworking.mpvRetryDecision(
+                httpStatus = httpStatus,
+                sourceUrl = sourceUrl,
+                originalHeaders = originalRequestHeaders,
+                currentHeaders = currentRequestHeaders,
+                startedWithCachedFallbackUa = startedWithCachedFallbackUa,
+                alreadyRetried = fallbackUserAgentRetried,
+            ) ?: return@withContext false
+            if (decision.forgetCachedHost) {
+                PlayerPlaybackNetworking.forgetFallbackUserAgentHost(sourceUrl)
+                startedWithCachedFallbackUa = false
+                Log.w(PLAYER_DIAGNOSTIC_TAG, "mpv_ua_cache_evict httpStatus=$httpStatus")
+            } else {
+                Log.w(PLAYER_DIAGNOSTIC_TAG, "mpv_ua_fallback_retry httpStatus=$httpStatus")
+            }
+            fallbackUserAgentRetried = true
+            currentRequestHeaders = decision.headers
+            loadCurrentSourceNow(playWhenReady = playWhenReady, resumePositionMs = resumePositionMs)
+            true
+        }
+    }
+
+    private fun loadCurrentSourceNow(playWhenReady: Boolean, resumePositionMs: Long = 0L) {
         val sourceUrl = currentSourceUrl ?: return
         applyRequestHeadersNow(currentRequestHeaders)
         setPausedNow(!playWhenReady)
         mpv.setPropertyString("aid", "auto")
         fileLoaded = false
-        mpv.command("loadfile", sourceUrl.toMpvSource(), "replace")
+        if (resumePositionMs > 0L) {
+            val startOption = "start=+" + (resumePositionMs / 1000.0).toString()
+            mpv.command("loadfile", sourceUrl.toMpvSource(), "replace", "-1", startOption)
+        } else {
+            mpv.command("loadfile", sourceUrl.toMpvSource(), "replace")
+        }
         currentSourceAudioUrl?.takeIf { it.isNotBlank() }?.let { sourceAudioUrl ->
             mpv.command("audio-add", sourceAudioUrl.toMpvSource(), "auto")
         }
