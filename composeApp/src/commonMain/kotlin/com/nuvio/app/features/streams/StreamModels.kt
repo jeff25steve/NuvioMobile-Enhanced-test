@@ -214,6 +214,8 @@ data class StreamBehaviorHints(
     val videoSize: Long? = null,
     val filename: String? = null,
     val proxyHeaders: StreamProxyHeaders? = null,
+    // Normalized ClearKey pairs as kid:key,kid:key (hex); never persist outside the active session.
+    val clearKeys: String? = null,
 )
 
 data class StreamProxyHeaders(
