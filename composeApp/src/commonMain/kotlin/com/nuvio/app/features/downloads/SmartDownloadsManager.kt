@@ -1,6 +1,6 @@
 package com.nuvio.app.features.downloads
 
-import com.nuvio.app.features.details.findEmbeddedStreams
+import com.nuvio.app.features.details.findEmbeddedStreamsForMeta
 import com.nuvio.app.features.streams.StreamSourceLoader
 import com.nuvio.app.features.streams.StreamAutoPlaySource
 import com.nuvio.app.core.build.AppFeaturePolicy
@@ -568,7 +568,7 @@ object SmartDownloadsManager {
                         season = target.season,
                         episode = target.episode,
                         parentMetaId = parentMetaId,
-                        embeddedStreams = lookupMeta.findEmbeddedStreams(target.streamVideoId),
+                        embeddedStreams = findEmbeddedStreamsForMeta(lookupMeta, target.streamVideoId),
                     )
                 }.getOrElse { emptyList() }
                 if (streams.isEmpty()) return
