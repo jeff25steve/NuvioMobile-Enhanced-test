@@ -6,10 +6,12 @@ import io.ktor.client.plugins.HttpTimeout
 import io.ktor.client.request.accept
 import io.ktor.client.request.get
 import io.ktor.client.request.header
+import io.ktor.client.request.HttpRequestBuilder
 import io.ktor.client.request.post
 import io.ktor.client.request.prepareRequest
 import io.ktor.client.request.setBody
 import io.ktor.client.request.url
+import com.nuvio.app.features.addons.NuvioClientIdentity
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.client.statement.bodyAsText
 import io.ktor.http.ContentType
@@ -74,6 +76,12 @@ private fun parseEnabledStateLine(line: String): Pair<String, Boolean>? {
     return url to enabled
 }
 
+private fun HttpRequestBuilder.ensureNuvioUserAgent() {
+    if (headers[HttpHeaders.UserAgent] == null) {
+        header(HttpHeaders.UserAgent, NuvioClientIdentity.userAgent)
+    }
+}
+
 private fun createAddonHttpClient(followRedirects: Boolean): HttpClient =
     HttpClient(Darwin) {
         install(HttpTimeout) {
@@ -94,6 +102,7 @@ actual suspend fun httpGetText(url: String): String =
     addonHttpClient
         .get(url) {
             accept(ContentType.Application.Json)
+            ensureNuvioUserAgent()
         }
         .let { response ->
             val payload = response.bodyAsText()
@@ -111,6 +120,7 @@ actual suspend fun httpPostJson(url: String, body: String): String =
         .post(url) {
             accept(ContentType.Application.Json)
             header(HttpHeaders.ContentType, ContentType.Application.Json.toString())
+            ensureNuvioUserAgent()
             setBody(body)
         }
         .let { response ->
@@ -134,6 +144,7 @@ actual suspend fun httpGetTextWithHeaders(
             headers.forEach { (key, value) ->
                 header(key, value)
             }
+            ensureNuvioUserAgent()
         }
         .let { response ->
             val payload = response.bodyAsText()
@@ -158,6 +169,7 @@ actual suspend fun httpPostJsonWithHeaders(
             headers.forEach { (key, value) ->
                 header(key, value)
             }
+            ensureNuvioUserAgent()
             setBody(body)
         }
         .let { response ->
@@ -259,6 +271,7 @@ actual suspend fun httpRequestRaw(
         headers.forEach { (key, value) ->
             header(key, value)
         }
+        ensureNuvioUserAgent()
         if (addonRequestMethodAllowsBody(requestMethod)) {
             setBody(bodyBytes ?: body)
         }
