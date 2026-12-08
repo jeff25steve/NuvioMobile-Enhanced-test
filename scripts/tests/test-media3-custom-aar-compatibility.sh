@@ -74,8 +74,8 @@ grep -Fq '.setBufferDurationsMsForLocalPlayback(' "$SOURCE_ROOT/PlaybackBufferin
     || fail "Local playback must use Media3's dedicated buffer-duration policy."
 grep -Fq '.setPrioritizeTimeOverSizeThresholdsForLocalPlayback(false)' "$SOURCE_ROOT/PlaybackBuffering.android.kt" \
     || fail "Local playback must preserve the configured byte-target policy."
-grep -Fq 'DefaultLoadControl.LOCAL_PLAYBACK_SCHEMES.contains(uri.scheme.orEmpty())' "$SOURCE_ROOT/PlayerEngine.android.kt" \
-    || fail "Local-source classification must match Media3's own 1.11.1 scheme list."
+grep -Fq 'uri.scheme.isNullOrEmpty() || DefaultLoadControl.LOCAL_PLAYBACK_SCHEMES.contains(uri.scheme)' "$SOURCE_ROOT/PlayerEngine.android.kt" \
+    || fail "Local-source classification must include Media3's empty-scheme rule and its 1.11.1 local scheme list."
 
 grep -Fq 'it.isFormatFunctionallySupported(context, format)' "$SOURCE_ROOT/PlayerEngine.android.kt" \
     || fail "Dolby Vision support promotion must validate the decoder profile while ignoring under-reported performance level."
