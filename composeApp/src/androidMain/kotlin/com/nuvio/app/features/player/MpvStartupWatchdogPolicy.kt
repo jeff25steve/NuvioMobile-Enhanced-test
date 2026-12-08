@@ -31,7 +31,7 @@ internal object MpvStartupWatchdogPolicy {
     fun limitsFor(url: String, loopbackSession: Boolean): Limits {
         val path = url.substringBefore('#').substringBefore('?').lowercase()
         val transportStream = path.endsWith(".m2ts") || path.endsWith(".mts") || path.endsWith(".ts")
-        return if (usenetSession && transportStream) slowProbeLimits else defaultLimits
+        return if (loopbackSession && transportStream) slowProbeLimits else defaultLimits
     }
 
     enum class Action {
