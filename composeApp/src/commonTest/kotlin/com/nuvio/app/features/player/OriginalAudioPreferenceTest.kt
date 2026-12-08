@@ -398,6 +398,26 @@ class OriginalAudioPreferenceTest {
         runtime.refreshTracks()
         runtime.refreshTracks()
 
+        val selectedAudio = runtime.audioTracks.first { it.index == runtime.selectedAudioIndex }
+        val forcedAddon = runtime.addonSubtitles.single()
+        assertTrue(runtime.preferredAudioSelectionApplied)
+        assertTrue(runtime.hasScannedTextTracksOnce)
+        assertFalse(runtime.isUserExplicitSubtitleSelection)
+        assertTrue(addonSubtitleIsForced(forcedAddon))
+        assertTrue(addonSubtitleMatchesLanguage(forcedAddon, deviceLanguage))
+        assertTrue(addonSubtitleMatchesSelectedAudioLanguage(forcedAddon, selectedAudio))
+        val resolvedPlan = resolveSubtitleAutoSelectionPlan(
+            selectedAudioTrack = selectedAudio,
+            preferredAudioTargets = runtime.preferredAudioLanguageTargets,
+            preferredSubtitleTargets = resolvePreferredSubtitleLanguageTargets(
+                preferredSubtitleLanguage = deviceLanguage,
+                secondaryPreferredSubtitleLanguage = null,
+                deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
+            ),
+            useForcedSubtitles = true,
+        )
+        assertEquals(SubtitleAutoSelectionMode.FORCED_ONLY, resolvedPlan?.mode)
+
         assertEquals(
             "https://example.com/forced-$deviceLanguage.srt",
             runtime.selectedAddonSubtitleId,
