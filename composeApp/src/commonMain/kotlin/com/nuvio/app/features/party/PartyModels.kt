@@ -4,10 +4,8 @@ import com.nuvio.app.features.streams.StreamBadge
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamProxyHeaders
-import com.nuvio.app.features.streams.toStreamClearKeys
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.JsonPrimitive
 
 @Serializable
 data class PartySource(
@@ -56,8 +54,6 @@ data class PartyStream(
     @SerialName("binge_group") val bingeGroup: String? = null,
     @SerialName("stream_type") val streamType: String? = null,
     val badges: List<StreamBadge> = emptyList(),
-    // Guests need the host's ClearKey pairs to play the same stream.
-    @SerialName("clear_keys") val clearKeys: String? = null,
 ) {
     fun toStreamItem(): StreamItem = StreamItem(
         name = name,
@@ -72,7 +68,6 @@ data class PartyStream(
             videoSize = videoSize,
             filename = filename,
             proxyHeaders = StreamProxyHeaders(request = headers, response = responseHeaders),
-            clearKeys = clearKeys?.let(::JsonPrimitive).toStreamClearKeys(),
         ),
         badges = badges,
     )
@@ -268,3 +263,12 @@ internal fun isPartySnapshotCurrent(
 ): Boolean =
     isPartySessionCurrent(expectedPartyId, currentPartyId) &&
         (responsePartyId == null || responsePartyId == expectedPartyId)
+
+
+/**
+ * ClearKey material must not be copied into party Realtime payloads until the backend enforces
+ * authenticated party membership for both publishing and subscribing. Local playback remains
+ * supported; encrypted streams are deliberately not shareable with other party members yet.
+ */
+internal fun canSharePartyStreamWithClearKeys(clearKeys: String?): Boolean =
+    clearKeys.isNullOrBlank()
