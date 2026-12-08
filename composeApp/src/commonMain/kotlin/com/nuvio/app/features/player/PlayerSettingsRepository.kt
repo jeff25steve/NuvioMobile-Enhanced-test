@@ -53,7 +53,7 @@ data class PlayerSettingsUiState(
     val swipeToSeekEnabled: Boolean = true,
     /** Round/pill glass backings behind player buttons, time pills and the legacy bottom bar. */
     val playerControlGlassEnabled: Boolean = true,
-    val avoidDisplayCutout: Boolean = false,
+    val avoidDisplayCutout: Boolean = true,
     val showSkipButtons: Boolean = true,
     val seekPreviewEnabled: Boolean = true,
     val movieRecommendationsEnabled: Boolean = true,
@@ -201,7 +201,7 @@ object PlayerSettingsRepository {
     private var touchGesturesEnabled = true
     private var swipeToSeekEnabled = true
     private var playerControlGlassEnabled = true
-    private var avoidDisplayCutout = false
+    private var avoidDisplayCutout = true
     private var showSkipButtons = true
     private var seekPreviewEnabled = true
     private var movieRecommendationsEnabled = true
@@ -341,7 +341,7 @@ object PlayerSettingsRepository {
         touchGesturesEnabled = true
         swipeToSeekEnabled = true
         playerControlGlassEnabled = true
-        avoidDisplayCutout = false
+        avoidDisplayCutout = true
         showSkipButtons = true
         seekPreviewEnabled = true
         movieRecommendationsEnabled = true
@@ -468,7 +468,7 @@ object PlayerSettingsRepository {
         touchGesturesEnabled = PlayerSettingsStorage.loadTouchGesturesEnabled() ?: true
         swipeToSeekEnabled = PlayerSettingsStorage.loadSwipeToSeekEnabled() ?: true
         playerControlGlassEnabled = PlayerSettingsStorage.loadPlayerControlGlassEnabled() ?: true
-        avoidDisplayCutout = PlayerSettingsStorage.loadAvoidDisplayCutout() ?: false
+        avoidDisplayCutout = PlayerSettingsStorage.loadAvoidDisplayCutout() ?: true
         showSkipButtons = PlayerSettingsStorage.loadShowSkipButtons() ?: true
         seekPreviewEnabled = PlayerSettingsStorage.loadSeekPreviewEnabled() ?: true
         movieRecommendationsEnabled = PlayerSettingsStorage.loadMovieRecommendationsEnabled() ?: true
