@@ -227,6 +227,34 @@ internal object PlayerPlaybackNetworking {
         httpStatus in UA_REJECTION_CODES &&
         isBrowserUserAgent(effectiveUserAgent(headers))
 
+    internal data class MpvUserAgentRetryDecision(
+        val headers: Map<String, String>,
+        val forgetCachedHost: Boolean,
+    )
+
+    internal fun mpvRetryDecision(
+        httpStatus: Int?,
+        sourceUrl: String,
+        originalHeaders: Map<String, String>,
+        currentHeaders: Map<String, String>,
+        startedWithCachedFallbackUa: Boolean,
+        alreadyRetried: Boolean,
+    ): MpvUserAgentRetryDecision? {
+        if (startedWithCachedFallbackUa && httpStatus in UA_REJECTION_CODES) {
+            return MpvUserAgentRetryDecision(
+                headers = originalHeaders,
+                forgetCachedHost = true,
+            )
+        }
+        if (!shouldRetryWithFallbackUserAgent(httpStatus, currentHeaders, alreadyRetried)) {
+            return null
+        }
+        return MpvUserAgentRetryDecision(
+            headers = withFallbackUserAgent(currentHeaders),
+            forgetCachedHost = false,
+        )
+    }
+
     internal fun resolvePlaybackHeadersForUrl(
         url: String,
         headers: Map<String, String>,
