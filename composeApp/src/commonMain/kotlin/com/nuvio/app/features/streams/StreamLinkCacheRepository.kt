@@ -30,7 +30,14 @@ data class CachedStreamLink(
     val requiresClearKey: Boolean = false,
     // ClearKey material is memory-only; never serialize it into SharedPreferences/NSUserDefaults.
     @Transient val clearKeys: String? = null,
-)
+) {
+    // The generated data-class toString() would expose signed URLs, request headers and ClearKey
+    // material. Keep diagnostics useful without ever rendering playback credentials or key bytes.
+    override fun toString(): String =
+        "CachedStreamLink(streamName=$streamName, addonName=$addonName, addonId=$addonId, " +
+            "cachedAtMs=$cachedAtMs, requiresClearKey=$requiresClearKey, " +
+            "clearKeys=${if (clearKeys.isNullOrBlank()) "none" else "[REDACTED]"})"
+}
 
 internal expect fun epochMs(): Long
 
