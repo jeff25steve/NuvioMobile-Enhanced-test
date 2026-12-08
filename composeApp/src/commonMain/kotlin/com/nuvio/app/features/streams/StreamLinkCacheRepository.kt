@@ -153,8 +153,11 @@ object StreamLinkCacheRepository {
     }
 
     fun getValid(contentKey: String, maxAgeMs: Long): CachedStreamLink? {
-        if (maxAgeMs <= 0L) return null
         val (storageKey, scopedKey) = scopedCacheKey(contentKey)
+        if (maxAgeMs <= 0L) {
+            rememberClearKeys(scopedKey, null)
+            return null
+        }
         val raw = StreamLinkCacheStorage.loadEntry(storageKey) ?: return null
         val hasLegacyPersistedKeys = runCatching {
             (json.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject)?.containsKey("clearKeys") == true
