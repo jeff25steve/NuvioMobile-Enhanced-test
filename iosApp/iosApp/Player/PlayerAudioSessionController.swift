@@ -64,9 +64,9 @@ final class PlayerAudioSessionController: NSObject, CXCallObserverDelegate {
             ) { [weak self] notification in
                 guard let self, self.isActive,
                       let value = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
-                      let reason = AVAudioSession.RouteChangeReason(rawValue: value),
-                      let previousRoute = notification.userInfo?[AVAudioSessionRouteChangePreviousRouteKey]
-                        as? AVAudioSessionRouteDescription else { return }
+                      let reason = AVAudioSession.RouteChangeReason(rawValue: value) else { return }
+                let previousRoute = notification.userInfo?[AVAudioSessionRouteChangePreviousRouteKey]
+                    as? AVAudioSessionRouteDescription
                 self.onRouteChanged?(reason, previousRoute, AVAudioSession.sharedInstance().currentRoute)
             }
         }
