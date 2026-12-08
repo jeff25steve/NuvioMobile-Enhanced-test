@@ -61,6 +61,20 @@ class NativeSupabaseSessionManagerTest {
     }
 
     @Test
+    fun consumedUnscopedLegacyIsCleanedWithoutBeingRestored() = runTest {
+        val storage = FakeSupabaseSessionStorage().apply {
+            encryptedValues[NativeSupabaseSessionManager.LEGACY_MIGRATION_KEY] =
+                NativeSupabaseSessionManager.LEGACY_MIGRATION_MARKER
+            legacyValues[NativeSupabaseSessionManager.LEGACY_UNSCOPED_SESSION_KEY] =
+                NativeSupabaseSessionManager.sessionJson.encodeToString(testSession("stale"))
+        }
+        val manager = NativeSupabaseSessionManager(URL, storage)
+
+        assertFailsWith<NoSessionFoundException> { manager.loadSession() }
+        assertNull(storage.legacyValues[NativeSupabaseSessionManager.LEGACY_UNSCOPED_SESSION_KEY])
+    }
+
+    @Test
     fun failedMigrationKeepsLegacySessionIntact() = runTest {
         val storage = FakeSupabaseSessionStorage().apply {
             legacyValues[NativeSupabaseSessionManager.storageKeyFor(URL)] =
