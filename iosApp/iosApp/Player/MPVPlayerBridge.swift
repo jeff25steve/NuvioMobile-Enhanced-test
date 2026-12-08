@@ -2269,6 +2269,8 @@ final class MPVPlayerViewController: UIViewController {
     }
 
     func destroyPlayer() {
+        // releaseForExit() can be followed by Compose disposal; terminal teardown is idempotent.
+        guard !isPlayerDestroyed else { return }
         isPlayerDestroyed = true
         cancelAudioOutputReload()
         pictureInPictureController?.invalidate()
