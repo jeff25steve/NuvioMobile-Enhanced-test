@@ -442,27 +442,49 @@ private fun subtitleHasAnyTag(track: SubtitleTrack, tags: List<String>): Boolean
 internal fun filterAddonSubtitlesForSettings(
     subtitles: List<AddonSubtitle>,
     settings: PlayerSettingsUiState,
+    deviceLanguages: List<String> = DeviceLanguagePreferences.preferredLanguageCodes(),
 ): List<AddonSubtitle> {
-    val shouldFilter = settings.subtitleStyle.showOnlyPreferredLanguages
-    if (!shouldFilter) return subtitles
+    if (!settings.subtitleStyle.showOnlyPreferredLanguages) return subtitles
 
-    val targets = preferredSubtitleTargetsForSettings(settings)
-    if (targets.isEmpty()) return emptyList()
+    val targets = preferredSubtitleTargetsForSettings(settings, deviceLanguages)
+    if (targets.isEmpty()) return subtitles
 
     return subtitles.filter { subtitle ->
-        targets.any { target ->
-            SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, target)
-        }
+        subtitleLanguageKey(subtitle.language) == SubtitleUnknownLanguageKey ||
+            targets.any { target ->
+                SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, target)
+            }
     }
 }
 
-internal fun preferredSubtitleTargetsForSettings(settings: PlayerSettingsUiState): List<String> {
-    return resolvePreferredSubtitleLanguageTargets(
-        preferredSubtitleLanguage = settings.preferredSubtitleLanguage,
-        secondaryPreferredSubtitleLanguage = settings.secondaryPreferredSubtitleLanguage,
-        deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
-    ).filterNot { it == SubtitleLanguageOption.FORCED }
-}
+internal fun preferredSubtitleTargetsForSettings(
+    settings: PlayerSettingsUiState,
+    deviceLanguages: List<String> = DeviceLanguagePreferences.preferredLanguageCodes(),
+): List<String> = preferredSubtitleTargets(
+    preferredSubtitleLanguage = settings.preferredSubtitleLanguage,
+    secondaryPreferredSubtitleLanguage = settings.secondaryPreferredSubtitleLanguage,
+    deviceLanguages = deviceLanguages,
+)
+
+internal fun preferredSubtitleTargets(
+    preferredSubtitleLanguage: String,
+    secondaryPreferredSubtitleLanguage: String?,
+    deviceLanguages: List<String> = DeviceLanguagePreferences.preferredLanguageCodes(),
+): List<String> = resolvePreferredSubtitleLanguageTargets(
+    preferredSubtitleLanguage = preferredSubtitleLanguage,
+    secondaryPreferredSubtitleLanguage = secondaryPreferredSubtitleLanguage,
+    deviceLanguages = deviceLanguages,
+).filterNot { it == SubtitleLanguageOption.FORCED }
+
+internal fun hasPreferredSubtitleLanguage(
+    preferredSubtitleLanguage: String,
+    secondaryPreferredSubtitleLanguage: String?,
+    deviceLanguages: List<String> = DeviceLanguagePreferences.preferredLanguageCodes(),
+): Boolean = preferredSubtitleTargets(
+    preferredSubtitleLanguage = preferredSubtitleLanguage,
+    secondaryPreferredSubtitleLanguage = secondaryPreferredSubtitleLanguage,
+    deviceLanguages = deviceLanguages,
+).isNotEmpty()
 
 internal fun findPersistedAudioTrackIndex(
     tracks: List<AudioTrack>,
