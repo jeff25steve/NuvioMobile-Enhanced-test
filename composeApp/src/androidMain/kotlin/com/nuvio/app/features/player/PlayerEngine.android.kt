@@ -6441,7 +6441,7 @@ private class DolbyVisionSoftMatchVideoRenderer(
         // Media3 1.11.1 now includes backward-compatible DV Profile 7 -> HEVC
         // fallback in its standard soft-match lookup. Keep Nuvio's existing opt-in setting:
         // when disabled, query only native Dolby Vision decoders for Profile 7.
-        val isProfile7 = exoDolbyVisionProfile(format.codecs) == "7"
+        val isProfile7 = exoDolbyVisionProfile(format.codecs) == "Profile 7"
         val decoderInfos = if (isProfile7 && !mapDV7ToHevc) {
             mediaCodecSelector.getDecoderInfos(
                 format.sampleMimeType,
