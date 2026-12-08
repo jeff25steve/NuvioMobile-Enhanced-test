@@ -13,6 +13,20 @@ on:
       - 'settings.gradle.kts'
       - 'build.gradle.kts'
       - 'scripts/**'
+  pull_request:
+    branches:
+      - main-build-testing
+    paths:
+      - '.github/workflows/ios-test-build.yml'
+      - 'composeApp/src/commonMain/**'
+      - 'composeApp/src/iosMain/**'
+      - 'composeApp/src/iosTest/**'
+      - 'iosApp/**'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - 'scripts/**'
   workflow_dispatch:
     inputs:
       configuration:
@@ -43,13 +57,13 @@ concurrency:
 
 jobs:
   build:
-    name: Build unsigned full ${{ inputs.configuration || 'Release' }} IPA
+    name: Build unsigned full ${{ inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release') }} IPA
     runs-on: xcode-27
-    timeout-minutes: ${{ (inputs.configuration || 'Release') == 'Release' && 180 || 30 }}
+    timeout-minutes: ${{ (inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release')) == 'Release' && 180 || 30 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       GRADLE_OPTS: -Dfile.encoding=UTF-8
-      IOS_CONFIGURATION: ${{ inputs.configuration || 'Release' }}
+      IOS_CONFIGURATION: ${{ inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release') }}
       NUVIO_IOS_PHASE_PROFILE: ${{ inputs.disable_phases || 'skip-both' }}
       KOTLIN_DAEMON_JVMARGS: -Xmx1024M
       NUVIO_GRADLE_JVMARGS: -Xmx2048M -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=768M -XX:+UseG1GC
@@ -175,7 +189,7 @@ jobs:
             -Pkotlin.daemon.jvmargs="${KOTLIN_DAEMON_JVMARGS}" \
             -Pkotlin.native.jvmArgs="${NUVIO_KOTLIN_NATIVE_JVMARGS}" \
             --max-workers=1 --stacktrace
-      - name: Build unsigned full ${{ inputs.configuration || 'Release' }} IPA
+      - name: Build unsigned full ${{ inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release') }} IPA
         run: |
           (
             while sleep 60; do
@@ -223,7 +237,7 @@ jobs:
       - name: Upload test IPA
         uses: actions/upload-artifact@v7
         with:
-          name: nuvio-test-${{ inputs.configuration }}-ipa-${{ github.sha }}
+          name: nuvio-test-${{ inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release') }}-ipa-${{ github.sha }}
           path: build/ios-ipa/*.ipa
           if-no-files-found: error
           retention-days: 7
