@@ -39,7 +39,7 @@ final class PlayerAudioSessionController: NSObject, CXCallObserverDelegate {
     var onConfigurationChanged: (() -> Void)?
     var onRouteChanged: ((
         AVAudioSession.RouteChangeReason,
-        AVAudioSessionRouteDescription,
+        AVAudioSessionRouteDescription?,
         AVAudioSessionRouteDescription
     ) -> Void)?
 
