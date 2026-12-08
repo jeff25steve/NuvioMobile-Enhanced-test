@@ -369,6 +369,38 @@ class OriginalAudioPreferenceTest {
     }
 
     @Test
+    fun forcedAddonSubtitleCanReplaceAnExistingNormalTrackWhenForcedModeIsActive() {
+        val controller = RecordingController(audioTracks())
+        controller.subtitles = listOf(
+            SubtitleTrack(0, "s1", "Full subtitles", deviceLanguage, isSelected = true),
+        )
+        val runtime = runtime(controller, contentLanguage = deviceLanguage)
+        runtime.playerSettingsUiState = runtime.playerSettingsUiState.copy(
+            preferredSubtitleLanguage = deviceLanguage,
+            subtitleStyle = SubtitleStyleState(useForcedSubtitles = true),
+        )
+        runtime.addonSubtitles = listOf(
+            AddonSubtitle(
+                id = "forced-$deviceLanguage",
+                url = "https://example.com/forced-$deviceLanguage.srt",
+                language = deviceLanguage,
+                display = "Forced $deviceLanguage",
+            ),
+        )
+
+        runtime.refreshTracks()
+
+        assertEquals(
+            "https://example.com/forced-$deviceLanguage.srt",
+            runtime.selectedAddonSubtitleId,
+        )
+        assertEquals(
+            listOf("https://example.com/forced-$deviceLanguage.srt"),
+            controller.subtitleUris,
+        )
+    }
+
+    @Test
     fun secondaryLanguageAddonSubtitleArrivingAfterSelectionIsSelected() {
         val controller = RecordingController(audioTracks())
         controller.subtitles = listOf(SubtitleTrack(0, "s1", "Portuguese", "por"))
