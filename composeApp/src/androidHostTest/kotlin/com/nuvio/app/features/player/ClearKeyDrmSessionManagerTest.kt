@@ -11,6 +11,8 @@ class ClearKeyDrmSessionManagerTest {
     @Test
     fun `ClearKey HLS is rejected while DASH remains supported`() {
         assertTrue(isUnsupportedClearKeyHls("kid:key", MimeTypes.APPLICATION_M3U8))
+        assertTrue(isUnsupportedClearKeyHls("kid:key", MimeTypes.APPLICATION_MPD, MimeTypes.APPLICATION_M3U8))
+        assertFalse(isUnsupportedClearKeyHls("kid:key", MimeTypes.APPLICATION_MPD, MimeTypes.AUDIO_MP4))
         assertFalse(isUnsupportedClearKeyHls("kid:key", MimeTypes.APPLICATION_MPD))
         assertFalse(isUnsupportedClearKeyHls(null, MimeTypes.APPLICATION_M3U8))
         assertFalse(isUnsupportedClearKeyHls("   ", MimeTypes.APPLICATION_M3U8))
