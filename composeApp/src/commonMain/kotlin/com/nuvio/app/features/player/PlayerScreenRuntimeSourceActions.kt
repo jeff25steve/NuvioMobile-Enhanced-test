@@ -502,8 +502,8 @@ internal fun PlayerScreenRuntime.switchToEpisodeStream(
     episode: MetaVideo,
     serverResumeMs: Long? = null,
     saveForReuse: Boolean = true,
-    isAutoPlay: Boolean = false,
     autoSelection: PlayerSourceFallbackTried? = null,
+    isAutoPlay: Boolean = false,
 ) {
     if (
         prepareServerForPlayer(stream) {
