@@ -1,6 +1,7 @@
 package com.nuvio.app.features.streams
 
 import com.nuvio.app.features.player.clearKeyLavfOptions
+import com.nuvio.app.features.player.playbackLavfOptions
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
@@ -56,5 +57,15 @@ class StreamClearKeysTest {
         val options = clearKeyLavfOptions("$kid:$key")
         assertEquals(true, options.endsWith(",cenc_decryption_key=$key,decryption_key=$key"))
         assertEquals(false, clearKeyLavfOptions("$kid:$key,$key:$kid").contains("decryption_key="))
+    }
+
+    @Test
+    fun `ClearKey options preserve the normal playback protocol whitelist`() {
+        val whitelist = "protocol_whitelist=[file,crypto,data,http,https,tcp,tls]"
+        assertEquals(whitelist, playbackLavfOptions(null))
+        assertEquals(
+            "$whitelist,${clearKeyLavfOptions("$kid:$key")}",
+            playbackLavfOptions("$kid:$key"),
+        )
     }
 }
