@@ -241,11 +241,11 @@ class UserAgentFallbackTest {
 
     @Test
     fun extractMpvUserAgentAndHeadersSeparatesUserAgentAndDefaultsToBrowserUa() {
-        val (defaultUa, emptyHeaders) = extractMpvUserAgentAndHeaders(emptyMap())
+        val (defaultUa, emptyHeaders) = PlayerPlaybackNetworking.extractMpvUserAgentAndHeaders(emptyMap())
         assertEquals(PlayerPlaybackNetworking.DEFAULT_USER_AGENT, defaultUa)
         assertTrue(emptyHeaders.isEmpty())
 
-        val (customUa, otherHeaders) = extractMpvUserAgentAndHeaders(
+        val (customUa, otherHeaders) = PlayerPlaybackNetworking.extractMpvUserAgentAndHeaders(
             mapOf(
                 "user-agent" to "  ${PlayerPlaybackNetworking.FALLBACK_USER_AGENT}  ",
                 "Referer" to "https://addon.example/",
