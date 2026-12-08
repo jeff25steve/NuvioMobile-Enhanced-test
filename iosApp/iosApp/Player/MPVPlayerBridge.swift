@@ -663,6 +663,7 @@ final class MPVPlayerViewController: UIViewController {
     private var isRecoveringFromDeviceLoss = false
     private var isDeviceLossRecoveryPending = false
     private var hasGivenUpOnDeviceLossRecovery = false
+    private let teardownGate = MpvTeardownGate()
     private var isPlayerDestroyed = false
     private var deviceLossRecoveryAttempts = 0
     private var lastDeviceLossRecoveryTime: CFTimeInterval = 0
@@ -2268,7 +2269,7 @@ final class MPVPlayerViewController: UIViewController {
     func destroyPlayer() {
         // releaseForExit() may be followed by the normal Compose disposal path,
         // which also calls destroy(). Make terminal teardown idempotent.
-        guard !isPlayerDestroyed else { return }
+        guard teardownGate.beginTeardown() else { return }
         isPlayerDestroyed = true
         pictureInPictureController?.invalidate()
         pictureInPictureController = nil
@@ -3312,5 +3313,20 @@ enum NuvioPlayerRegistration {
     static func register() {
         NuvioPlayerBridgeFactory.shared.registerFactory(creator: MPVPlayerBridgeCreator())
         NuvioSeekPreviewRegistry.shared.registerCreator(creator: FFmpegSeekPreviewGeneratorCreator())
+    }
+}
+
+
+/// Thread-safe one-shot gate for terminal MPV teardown.
+final class MpvTeardownGate {
+    private let lock = NSLock()
+    private var hasStarted = false
+
+    func beginTeardown() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !hasStarted else { return false }
+        hasStarted = true
+        return true
     }
 }
