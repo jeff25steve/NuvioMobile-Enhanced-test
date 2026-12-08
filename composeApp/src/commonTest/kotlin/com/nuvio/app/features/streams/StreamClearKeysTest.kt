@@ -3,6 +3,7 @@ package com.nuvio.app.features.streams
 import com.nuvio.app.features.player.clearKeyLavfOptions
 import com.nuvio.app.features.player.playbackLavfOptions
 import com.nuvio.app.features.plugins.PluginRuntimeResult
+import com.nuvio.app.features.plugins.PluginSubtitleResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
@@ -29,17 +30,40 @@ class StreamClearKeysTest {
             url = "https://example.test/video?token=signed-secret",
             behaviorHints = hints,
         )
+        val subtitle = StreamSubtitle(
+            url = "https://example.test/subtitles?token=subtitle-secret",
+            language = "en",
+            headers = mapOf("Authorization" to "Bearer subtitle-header-secret"),
+        )
+        val pluginSubtitle = PluginSubtitleResult(
+            url = "https://example.test/plugin-subtitles?token=plugin-subtitle-secret",
+            language = "en",
+            headers = mapOf("Authorization" to "Bearer plugin-subtitle-header-secret"),
+        )
         val pluginResult = PluginRuntimeResult(
             title = "stream",
             url = "https://example.test/video?token=signed-secret",
             headers = mapOf("Authorization" to "Bearer header-secret"),
+            subtitles = listOf(pluginSubtitle),
             clearKeys = "$kid:$key",
         )
+        val diagnostics = listOf(
+            hints.toString(),
+            hints.proxyHeaders.toString(),
+            stream.toString(),
+            subtitle.toString(),
+            pluginSubtitle.toString(),
+            pluginResult.toString(),
+        )
 
-        listOf(hints.toString(), stream.toString(), pluginResult.toString()).forEach { diagnostic ->
+        diagnostics.forEach { diagnostic ->
             assertFalse(diagnostic.contains(key))
+            assertFalse(diagnostic.contains(kid))
+            assertFalse(diagnostic.contains("signed-secret"))
+            assertFalse(diagnostic.contains("subtitle-secret"))
             assertFalse(diagnostic.contains("header-secret"))
         }
+        assertTrue(stream.toString().contains("hasClearKeys=true"))
         assertTrue(pluginResult.toString().contains("hasClearKeys=true"))
     }
 
