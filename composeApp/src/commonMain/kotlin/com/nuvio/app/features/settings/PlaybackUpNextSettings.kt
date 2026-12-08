@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.features.downloads.DownloadsSettingsRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.player.MIN_STILL_WATCHING_EPISODE_THRESHOLD
 import com.nuvio.app.features.player.MAX_STILL_WATCHING_EPISODE_THRESHOLD
@@ -121,10 +122,20 @@ internal fun PlaybackUpNextSettings(
                     )
                 }
                 SettingsGroupDivider(isTablet = isTablet)
+                val smartDownloads by remember {
+                    DownloadsSettingsRepository.ensureLoaded()
+                    DownloadsSettingsRepository.smartDownloads
+                }.collectAsStateWithLifecycle()
+                val preloadHandledBySmartDownloads = smartDownloads.autoDownloadNext
                 SettingsSwitchRow(
                     title = stringResource(Res.string.settings_playback_preload_next_episode),
-                    description = stringResource(Res.string.settings_playback_preload_next_episode_description),
-                    checked = settings.preloadNextEpisodeSources,
+                    description = if (preloadHandledBySmartDownloads) {
+                        stringResource(Res.string.settings_playback_preload_next_episode_smart_downloads)
+                    } else {
+                        stringResource(Res.string.settings_playback_preload_next_episode_description)
+                    },
+                    checked = settings.preloadNextEpisodeSources && !preloadHandledBySmartDownloads,
+                    enabled = !preloadHandledBySmartDownloads,
                     searchAnchorKey = "playback-up-next-preload",
                     highlightedSearchAnchorKey = highlightedSearchAnchorKey,
                     isTablet = isTablet,

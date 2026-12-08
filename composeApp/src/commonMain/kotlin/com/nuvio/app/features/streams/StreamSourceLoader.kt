@@ -259,6 +259,8 @@ internal object StreamSourceLoader {
         episode: Int?,
         embeddedStreams: List<StreamItem>,
         timeoutMs: Long,
+        includeAddon: (addonName: String) -> Boolean = { true },
+        includePlugin: (scraperName: String) -> Boolean = { true },
     ): List<StreamItem> {
         val streamBadgeRules = StreamBadgeSettingsRepository.snapshot()
         val debridSettings = DebridSettingsRepository.snapshot()
@@ -271,16 +273,18 @@ internal object StreamSourceLoader {
 
         val targets = resolveTargets(type = type, videoId = videoId, season = season, episode = episode)
         val sources =
-            targets.streamAddons.map { addon ->
+            targets.streamAddons.filter { includeAddon(it.addonName) }.map { addon ->
                 StreamSource(addon.addonName, addon.addonId) {
                     val group = fetchAddonGroup(addon, type, videoId, forceRefresh = false)
                     checkDebridCache(group, targets.streamAddonIds)
                 }
-            } + targets.pluginProviderGroups.map { providerGroup ->
-                StreamSource(providerGroup.addonName, providerGroup.addonId) {
-                    loadPluginProviderGroup(providerGroup, type, videoId, season, episode)
-                }
-            } + targets.serverSources.map { source ->
+            } + targets.pluginProviderGroups
+                .filter { providerGroup -> providerGroup.scrapers.any { includePlugin(it.name) } }
+                .map { providerGroup ->
+                    StreamSource(providerGroup.addonName, providerGroup.addonId) {
+                        loadPluginProviderGroup(providerGroup, type, videoId, season, episode, includePlugin)
+                    }
+                } + targets.serverSources.filter { includeAddon(it.addonName) }.map { source ->
                 StreamSource(source.addonName, source.addonId) { source.load() }
             }
         if (sources.isEmpty()) return emptyList()
@@ -330,8 +334,10 @@ internal object StreamSourceLoader {
         videoId: String,
         season: Int?,
         episode: Int?,
+        includePlugin: (scraperName: String) -> Boolean = { true },
     ): AddonStreamGroup = supervisorScope {
         val streams = providerGroup.scrapers
+            .filter { includePlugin(it.name) }
             .map { scraper ->
                 async { executePluginScraper(scraper, providerGroup, type, videoId, season, episode) }
             }
