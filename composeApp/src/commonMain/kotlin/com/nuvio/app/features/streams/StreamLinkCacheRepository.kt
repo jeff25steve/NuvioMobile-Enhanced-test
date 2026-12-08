@@ -1,6 +1,10 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.core.storage.ProfileScopedKey
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
 
 @Serializable
@@ -23,12 +27,61 @@ data class CachedStreamLink(
     val contentLanguage: String? = null,
     val addonLogo: String? = null,
     val streamDescription: String? = null,
+    val requiresClearKey: Boolean = false,
+    // ClearKey material is memory-only; never serialize it into SharedPreferences/NSUserDefaults.
+    @Transient val clearKeys: String? = null,
 )
 
 internal expect fun epochMs(): Long
 
 object StreamLinkCacheRepository {
     private val json = Json { ignoreUnknownKeys = true }
+    private val clearKeyCacheLock = SynchronizedObject()
+    private val clearKeyCache = mutableMapOf<String, String>()
+    private var clearKeyCacheScope: String? = null
+    private const val maxInMemoryClearKeyEntries = 32
+
+    private fun scopedCacheKey(contentKey: String): Pair<String, String> {
+        val storageKey = hashedKey(contentKey)
+        return storageKey to ProfileScopedKey.of(storageKey)
+    }
+
+    private fun ensureClearKeyCacheScope(scopeKey: String) {
+        synchronized(clearKeyCacheLock) {
+            if (clearKeyCacheScope != scopeKey) {
+                clearKeyCache.clear()
+                clearKeyCacheScope = scopeKey
+            }
+        }
+    }
+
+    private fun rememberClearKeys(scopedKey: String, clearKeys: String?) {
+        val scopeKey = ProfileScopedKey.of("__clear_key_cache_scope__")
+        ensureClearKeyCacheScope(scopeKey)
+        synchronized(clearKeyCacheLock) {
+            if (clearKeys.isNullOrBlank()) {
+                clearKeyCache.remove(scopedKey)
+            } else {
+                if (clearKeyCache.size >= maxInMemoryClearKeyEntries && scopedKey !in clearKeyCache) {
+                    clearKeyCache.clear()
+                }
+                clearKeyCache[scopedKey] = clearKeys
+            }
+        }
+    }
+
+    private fun inMemoryClearKeys(scopedKey: String): String? {
+        val scopeKey = ProfileScopedKey.of("__clear_key_cache_scope__")
+        ensureClearKeyCacheScope(scopeKey)
+        return synchronized(clearKeyCacheLock) { clearKeyCache[scopedKey] }
+    }
+
+    internal fun clearInMemoryClearKeys() {
+        synchronized(clearKeyCacheLock) {
+            clearKeyCache.clear()
+            clearKeyCacheScope = null
+        }
+    }
 
     fun contentKey(
         type: String,
@@ -64,7 +117,10 @@ object StreamLinkCacheRepository {
         contentLanguage: String? = null,
         addonLogo: String? = null,
         streamDescription: String? = null,
+        clearKeys: String? = null,
     ) {
+        val (storageKey, scopedKey) = scopedCacheKey(contentKey)
+        rememberClearKeys(scopedKey, clearKeys)
         val entry = CachedStreamLink(
             url = url,
             streamName = streamName,
@@ -84,34 +140,55 @@ object StreamLinkCacheRepository {
             contentLanguage = contentLanguage,
             addonLogo = addonLogo,
             streamDescription = streamDescription,
+            requiresClearKey = !clearKeys.isNullOrBlank(),
         )
         val payload = json.encodeToString(CachedStreamLink.serializer(), entry)
-        StreamLinkCacheStorage.saveEntry(hashedKey(contentKey), payload)
+        StreamLinkCacheStorage.saveEntry(storageKey, payload)
     }
 
     fun remove(contentKey: String) {
-        StreamLinkCacheStorage.removeEntry(hashedKey(contentKey))
+        val (storageKey, scopedKey) = scopedCacheKey(contentKey)
+        rememberClearKeys(scopedKey, null)
+        StreamLinkCacheStorage.removeEntry(storageKey)
     }
 
     fun getValid(contentKey: String, maxAgeMs: Long): CachedStreamLink? {
         if (maxAgeMs <= 0L) return null
-        val raw = StreamLinkCacheStorage.loadEntry(hashedKey(contentKey)) ?: return null
+        val (storageKey, scopedKey) = scopedCacheKey(contentKey)
+        val raw = StreamLinkCacheStorage.loadEntry(storageKey) ?: return null
+        val hasLegacyPersistedKeys = runCatching {
+            (json.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject)?.containsKey("clearKeys") == true
+        }.getOrDefault(false)
+        if (hasLegacyPersistedKeys) {
+            StreamLinkCacheStorage.removeEntry(storageKey)
+            rememberClearKeys(scopedKey, null)
+            return null
+        }
         val entry = runCatching {
             json.decodeFromString(CachedStreamLink.serializer(), raw)
         }.getOrNull() ?: run {
-            StreamLinkCacheStorage.removeEntry(hashedKey(contentKey))
+            StreamLinkCacheStorage.removeEntry(storageKey)
+            rememberClearKeys(scopedKey, null)
             return null
         }
         val age = epochMs() - entry.cachedAtMs
         if (entry.cachedAtMs <= 0L || age > maxAgeMs) {
-            StreamLinkCacheStorage.removeEntry(hashedKey(contentKey))
+            StreamLinkCacheStorage.removeEntry(storageKey)
+            rememberClearKeys(scopedKey, null)
             return null
         }
         if (entry.url.isBlank() && entry.infoHash.isNullOrBlank()) {
-            StreamLinkCacheStorage.removeEntry(hashedKey(contentKey))
+            StreamLinkCacheStorage.removeEntry(storageKey)
+            rememberClearKeys(scopedKey, null)
             return null
         }
-        return entry
+        val clearKeys = inMemoryClearKeys(scopedKey)
+        if (entry.requiresClearKey && clearKeys.isNullOrBlank()) {
+            // The key was intentionally not persisted; resolve the stream again after process restart.
+            StreamLinkCacheStorage.removeEntry(storageKey)
+            return null
+        }
+        return entry.copy(clearKeys = clearKeys)
     }
 
     /**
