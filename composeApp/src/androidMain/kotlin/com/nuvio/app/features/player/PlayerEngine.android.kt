@@ -3175,6 +3175,7 @@ private fun LibmpvPlayerSurface(
                 sourceUrl = sourceUrl,
                 sourceAudioUrl = sourceAudioUrl,
                 requestHeaders = sanitizedSourceHeaders,
+                clearKeys = clearKeys,
                 externalSubtitles = externalSubtitles,
                 playWhenReady = latestPlayWhenReady.value,
             )
