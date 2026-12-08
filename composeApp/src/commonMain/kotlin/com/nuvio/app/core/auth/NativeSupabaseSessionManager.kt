@@ -23,7 +23,9 @@ internal class NativeSupabaseSessionManager(
 ) : SessionManager {
 
     private val storageKey = storageKeyFor(supabaseUrl)
-    private val mutex = Mutex()
+    // All clients share the migration marker and legacy unscoped key. A process-wide lock keeps
+    // two backend clients from concurrently claiming the same legacy session during a switch.
+    private val mutex = storageOperationsMutex
 
     override suspend fun saveSession(session: UserSession) = mutex.withLock {
         val serialized = sessionJson.encodeToString(session)
@@ -106,6 +108,8 @@ internal class NativeSupabaseSessionManager(
     }
 
     internal companion object {
+        private val storageOperationsMutex = Mutex()
+
         const val DELETED_SESSION_MARKER = "nuvio:supabase-session-deleted:v1"
         const val LEGACY_UNSCOPED_SESSION_KEY = "session"
         const val LEGACY_MIGRATION_KEY = "nuvio:supabase-session-legacy-migration:v1"
