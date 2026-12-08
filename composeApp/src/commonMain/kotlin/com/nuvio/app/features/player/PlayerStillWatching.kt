@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
@@ -35,31 +37,38 @@ internal fun PlayerScreenRuntime.enterStillWatchingPrompt() {
     shouldPlay = false
     playerController?.pause()
     controlsVisible = false
-    stillWatchingPlaybackPaused = false
     stillWatchingCountdown = STILL_WATCHING_COUNTDOWN_SECONDS
     stillWatchingJob?.cancel()
-    stillWatchingJob = scope.launch {
-        for (remaining in (STILL_WATCHING_COUNTDOWN_SECONDS - 1) downTo 0) {
-            delay(STILL_WATCHING_COUNTDOWN_TICK_MS)
-            stillWatchingCountdown = remaining
+    lateinit var countdownJob: Job
+    countdownJob = scope.launch(start = CoroutineStart.LAZY) {
+        try {
+            for (remaining in (STILL_WATCHING_COUNTDOWN_SECONDS - 1) downTo 0) {
+                delay(STILL_WATCHING_COUNTDOWN_TICK_MS)
+                stillWatchingCountdown = remaining
+            }
+        } finally {
+            // An older cancelled countdown must never clear a newer prompt's Job reference.
+            if (stillWatchingJob === countdownJob) stillWatchingJob = null
         }
-        stillWatchingJob = null
-        exitFromStillWatching()
+        if (stillWatchingCountdown == 0) exitFromStillWatching()
     }
+    stillWatchingJob = countdownJob
+    countdownJob.start()
 }
 
 // Resuming playback while the prompt is open (controls, media session, PiP) answers it.
-internal fun PlayerScreenRuntime.onStillWatchingPlaybackChanged(isPlaying: Boolean) {
-    if (stillWatchingCountdown == null) return
-    if (!isPlaying) {
-        stillWatchingPlaybackPaused = true
-    } else if (stillWatchingPlaybackPaused) {
-        cancelStillWatchingPrompt()
-        consecutiveAutoPlayCount = 0
-        shouldPlay = true
-        nextEpisodeCardDismissed = true
-        showNextEpisodeCard = false
-    }
+internal fun PlayerScreenRuntime.onStillWatchingPlaybackChanged(
+    isPlaying: Boolean,
+    playRequested: Boolean,
+) {
+    // Engine playback can briefly stop/restart during buffering or seeking. Treat only an
+    // explicit Play request as an answer to the prompt, not an isPlaying transition alone.
+    if (stillWatchingCountdown == null || !playRequested || !isPlaying) return
+    cancelStillWatchingPrompt()
+    consecutiveAutoPlayCount = 0
+    shouldPlay = true
+    nextEpisodeCardDismissed = true
+    showNextEpisodeCard = false
 }
 
 internal fun PlayerScreenRuntime.onStillWatchingContinue() {
@@ -79,5 +88,4 @@ internal fun PlayerScreenRuntime.cancelStillWatchingPrompt() {
     stillWatchingJob?.cancel()
     stillWatchingJob = null
     stillWatchingCountdown = null
-    stillWatchingPlaybackPaused = false
 }
