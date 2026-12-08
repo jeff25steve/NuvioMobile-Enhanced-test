@@ -260,7 +260,6 @@ internal class PlayerScreenRuntime(
     var consecutiveAutoPlayCount by mutableStateOf(0)
     var stillWatchingCountdown by mutableStateOf<Int?>(null)
     var stillWatchingJob by mutableStateOf<Job?>(null)
-    var stillWatchingPlaybackPaused by mutableStateOf(false)
     var showMovieRecommendationCard by mutableStateOf(false)
     var movieRecommendationDismissedStage by mutableStateOf(0)
     var movieRecommendationStage by mutableStateOf(0)
