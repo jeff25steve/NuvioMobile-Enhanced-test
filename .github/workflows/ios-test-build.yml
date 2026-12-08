@@ -186,7 +186,39 @@ jobs:
       - name: Prepare iOS dependencies
         run: ./scripts/prepare-ios-dependencies.sh
 
+      - name: Detect Kotlin Multiplatform source changes
+        id: kmp-changes
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" != "pull_request" ]]; then
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          if [[ -z "${BASE_SHA}" ]]; then
+            echo "Pull request base SHA is unavailable; running the full simulator suite."
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          changed_files="$(git diff --name-only "${BASE_SHA}" HEAD)"
+          printf '%s\n' "${changed_files}"
+
+          if printf '%s\n' "${changed_files}" | grep -Eq '^(composeApp/src/(commonMain|commonTest|iosMain|iosTest|nativeMain|nativeTest|appleMain|iosArm64Main|iosSimulatorArm64Main)/|composeApp/build.gradle.kts|gradle/|gradle.properties|settings.gradle.kts|build.gradle.kts|buildSrc/|build-logic/)'; then
+            echo "Kotlin Multiplatform changes detected; running simulator regression tests."
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "No Kotlin Multiplatform source/build changes; native XCTest and IPA validation still run."
+            echo "run=false" >> "${GITHUB_OUTPUT}"
+          fi
+
       - name: Run iOS simulator regression tests
+        if: steps.kmp-changes.outputs.run == 'true'
         run: |
           ./gradlew :composeApp:iosSimulatorArm64Test \
             -Dorg.gradle.jvmargs="${NUVIO_GRADLE_JVMARGS}" \
