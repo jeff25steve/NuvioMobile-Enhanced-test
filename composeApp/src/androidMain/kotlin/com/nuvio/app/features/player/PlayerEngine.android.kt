@@ -365,21 +365,27 @@ actual fun PlatformPlayerSurface(
         if (message == null || castBridge?.isCasting != true) onError(message)
     }
 
-    // FFmpeg's HLS demuxer cannot reliably handle SAMPLE-AES-CTR; encrypted HLS stays on ExoPlayer.
-    val clearKeysNeedExoPlayer = remember(sourceUrl, sourceResponseHeaders, streamType, clearKeys) {
-        clearKeys != null && playbackMediaItemFromUrl(
+    val sourceMimeType = remember(sourceUrl, sourceResponseHeaders, streamType) {
+        playbackMediaItemFromUrl(
             sourceUrl,
             sanitizePlaybackResponseHeaders(sourceResponseHeaders),
             normalizeStreamType(streamType),
-        ).localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8
+        ).localConfiguration?.mimeType
     }
-    val requestedEngine = if (clearKeysNeedExoPlayer) {
-        AndroidPlaybackEngine.ExoPlayer
-    } else {
-        playbackEngine ?: playerSettings.androidPlaybackEngine
-    }
+    // Media3 documents ClearKey CENC for DASH only. ClearKey HLS has no published
+    // packaging specification and is explicitly not supported by the HLS implementation.
+    val clearKeyHlsUnsupported = isUnsupportedClearKeyHls(clearKeys, sourceMimeType)
+    val requestedEngine = playbackEngine ?: playerSettings.androidPlaybackEngine
     val activeEngine by remember(playerSourceKey, requestedEngine) {
         mutableStateOf(requestedEngine.initialAndroidEngine())
+    }
+
+    LaunchedEffect(clearKeyHlsUnsupported, sourceUrl) {
+        if (clearKeyHlsUnsupported) {
+            surfaceOnError(
+                "ClearKey-protected HLS is not supported on Android. Use DASH with CENC encryption or an unencrypted stream.",
+            )
+        }
     }
 
     LaunchedEffect(activeEngine, playerSourceKey, requestedEngine) {
@@ -391,7 +397,8 @@ actual fun PlatformPlayerSurface(
         )
     }
 
-    when (activeEngine) {
+    if (!clearKeyHlsUnsupported) {
+        when (activeEngine) {
         ResolvedAndroidPlaybackEngine.ExoPlayer -> ExoPlayerSurface(
             sourceUrl = sourceUrl,
             sourceAudioUrl = sourceAudioUrl,
@@ -449,10 +456,14 @@ actual fun PlatformPlayerSurface(
             )
         }
     }
+    }
     if (castBridge != null) {
         PlayerCastOverlay(bridge = castBridge, modifier = modifier)
     }
 }
+
+internal fun isUnsupportedClearKeyHls(clearKeys: String?, mimeType: String?): Boolean =
+    !clearKeys.isNullOrBlank() && mimeType == MimeTypes.APPLICATION_M3U8
 
 private enum class ResolvedAndroidPlaybackEngine {
     ExoPlayer,
