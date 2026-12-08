@@ -42,12 +42,16 @@ class ExternalPlaybackProgressTest {
         WatchProgressStorage.initialize(context)
         PlayerSettingsStorage.initialize(context)
         ExternalPlayerPlatform.initialize(context)
+        // These repositories are process-wide singletons in Robolectric. Reset player settings
+        // after clearing preferences so private-viewing state from another test cannot leak here.
+        PlayerSettingsRepository.clearLocalState()
         WatchProgressRepository.clearLocalState()
     }
 
     @After
     fun cleanup() {
         WatchProgressRepository.clearLocalState()
+        PlayerSettingsRepository.clearLocalState()
         clearPreferences()
     }
 

@@ -3,6 +3,7 @@ package com.nuvio.app.features.party
 import com.nuvio.app.core.network.SupabaseProvider
 import io.github.jan.supabase.realtime.Presence
 import io.github.jan.supabase.realtime.RealtimeChannel
+import io.github.jan.supabase.realtime.broadcast.BroadcastPayload
 import io.github.jan.supabase.realtime.broadcastFlow
 import io.github.jan.supabase.realtime.channel
 import io.github.jan.supabase.realtime.realtime
@@ -61,7 +62,7 @@ internal class PartyChannel(
     suspend fun send(event: String, payload: JsonObject) {
         val current = channel ?: return
         if (current.status.value != RealtimeChannel.Status.SUBSCRIBED) return
-        current.broadcast(event, payload)
+        current.broadcast(event, BroadcastPayload.Json(payload))
     }
 
     suspend fun track(payload: JsonObject) {
