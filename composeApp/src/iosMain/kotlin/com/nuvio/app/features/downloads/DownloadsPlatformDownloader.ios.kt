@@ -1044,14 +1044,14 @@ private class LegacyDownloadsTaskHandle(
     }
 }
 
-private data class LegacyDownloadResult(
+internal data class LegacyDownloadResult(
     val statusCode: Int,
     val contentRange: String?,
     val contentLength: Long?,
 )
 
 @OptIn(ExperimentalForeignApi::class)
-private class LegacyDownloadDelegate(
+internal class LegacyDownloadDelegate(
     private val attemptedRangeRequest: Boolean,
     private val resumeFromBytes: Long,
     private val tempPath: String,
@@ -1105,7 +1105,8 @@ private class LegacyDownloadDelegate(
         dataTask: NSURLSessionDataTask,
         didReceiveData: NSData,
     ) {
-        if (fileError != null) return
+        val statusCode = result?.statusCode ?: return
+        if (statusCode !in 200..299 || fileError != null) return
 
         val file = outputFile ?: run {
             fileError = IllegalStateException(runBlocking { getString(Res.string.downloads_error_partial_file_not_open) })
