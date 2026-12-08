@@ -2,6 +2,7 @@ package com.nuvio.app.core.auth
 
 import io.github.jan.supabase.auth.exception.NoSessionFoundException
 import io.github.jan.supabase.auth.user.UserSession
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -59,6 +60,27 @@ class NativeSupabaseSessionManagerTest {
         assertEquals(expected, first.loadSession())
         assertNull(storage.legacyValues[NativeSupabaseSessionManager.LEGACY_UNSCOPED_SESSION_KEY])
         assertFailsWith<NoSessionFoundException> { second.loadSession() }
+    }
+
+    @Test
+    fun concurrentBackendManagersCannotBothClaimTheUnscopedLegacySession() = runTest {
+        val storage = FakeSupabaseSessionStorage(trackConcurrency = true).apply {
+            legacyValues[NativeSupabaseSessionManager.LEGACY_UNSCOPED_SESSION_KEY] =
+                NativeSupabaseSessionManager.sessionJson.encodeToString(testSession("unscoped"))
+        }
+        val first = NativeSupabaseSessionManager(URL, storage)
+        val second = NativeSupabaseSessionManager("https://other.example", storage)
+
+        val results = coroutineScope {
+            val firstLoad = async { runCatching { first.loadSession() } }
+            val secondLoad = async { runCatching { second.loadSession() } }
+            listOf(firstLoad.await(), secondLoad.await())
+        }
+
+        assertEquals(1, results.count { it.isSuccess })
+        assertEquals(1, results.count { it.exceptionOrNull() is NoSessionFoundException })
+        assertEquals(testSession("unscoped"), results.single { it.isSuccess }.getOrNull())
+        assertEquals(1, storage.maximumConcurrentOperations)
     }
 
     @Test
