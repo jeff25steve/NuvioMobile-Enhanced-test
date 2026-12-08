@@ -79,7 +79,8 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
                 checkMpvResult("set option vo", mpv.setOptionString("vo", vo))
                 initOptions()
                 checkMpvResult("set option force-window", mpv.setOptionString("force-window", "no"))
-                checkMpvResult("set option idle", mpv.setOptionString("idle", "once"))
+                // Keep libmpv alive after an end-file error so UA fallback and manual retries can loadfile.
+                checkMpvResult("set option idle", mpv.setOptionString("idle", "yes"))
                 observeProperties()
                 initialized.set(true)
             }
