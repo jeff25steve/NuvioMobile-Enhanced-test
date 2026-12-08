@@ -509,9 +509,14 @@ internal val AndroidPlaybackEngine.switchTarget: AndroidPlaybackEngine
     get() = if (this == AndroidPlaybackEngine.Libmpv) AndroidPlaybackEngine.ExoPlayer else AndroidPlaybackEngine.Libmpv
 
 // Encrypted HLS remains on ExoPlayer because the bundled libmpv/FFmpeg path cannot reliably decrypt SAMPLE-AES-CTR.
+private fun String?.isHlsPlaylistUrl(): Boolean =
+    this?.substringBefore('?')?.substringBefore('#')?.endsWith(".m3u8", ignoreCase = true) == true
+
 private val PlayerScreenRuntime.clearKeyHlsNeedsExoPlayer: Boolean
     get() = activeStream?.behaviorHints?.clearKeys != null &&
-        (activeStreamType == "hls" || activeSourceUrl.substringBefore('?').endsWith(".m3u8", ignoreCase = true))
+        (activeStreamType.equals("hls", ignoreCase = true) ||
+            activeSourceUrl.isHlsPlaylistUrl() ||
+            activeSourceAudioUrl.isHlsPlaylistUrl())
 
 internal fun PlayerScreenRuntime.switchPlaybackEngine() {
     val target = playerController?.playbackEngine?.switchTarget ?: return
