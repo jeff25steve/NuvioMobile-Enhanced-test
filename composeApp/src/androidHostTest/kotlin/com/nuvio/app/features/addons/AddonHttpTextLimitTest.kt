@@ -7,8 +7,11 @@ import okhttp3.mockwebserver.MockWebServer
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
+import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class AddonHttpTextLimitTest {
 
     @Test
@@ -35,6 +38,7 @@ class AddonHttpTextLimitTest {
 
     @Test
     fun responses_below_the_limit_are_returned_unchanged() {
+        AddonHttpClientProvider.initialize(RuntimeEnvironment.getApplication())
         val manifest = """{"id":"demo.addon","name":"Demo"}"""
 
         MockWebServer().use { server ->
