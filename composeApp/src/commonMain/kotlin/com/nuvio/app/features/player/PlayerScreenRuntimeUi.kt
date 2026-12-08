@@ -1023,6 +1023,7 @@ private fun BoxScope.RenderPlaybackOverlays(
         nextEpisodeAutoPlaySearching = nextEpisodeAutoPlaySearching,
         nextEpisodeAutoPlaySourceName = nextEpisodeAutoPlaySourceName,
         nextEpisodeAutoPlayCountdown = nextEpisodeAutoPlayCountdown,
+        stillWatchingCountdownSec = stillWatchingCountdown,
         blurUnwatchedEpisodes = metaScreenSettingsUiState.blurUnwatchedEpisodes,
         onPlayNextEpisode = {
             if (!partyBlocksControl()) playNextEpisode()
@@ -1032,6 +1033,10 @@ private fun BoxScope.RenderPlaybackOverlays(
             nextEpisodeCardDismissed = true
             showNextEpisodeCard = false
         },
+        onContinueStillWatching = {
+            if (!partyBlocksControl()) onStillWatchingContinue()
+        },
+        onExitStillWatching = { exitFromStillWatching() },
         movieRecommendations = if (isMoviePlayback && args.onOpenMetaDetails != null) {
             movieRecommendationCandidates
         } else {

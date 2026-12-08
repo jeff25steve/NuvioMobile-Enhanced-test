@@ -175,6 +175,15 @@ internal fun PlayerScreenRuntime.changeVolumeBy(delta: Float) {
 }
 
 internal fun PlayerScreenRuntime.togglePlayback() {
+    // When the still-watching prompt is open, an explicit toggle is a Play response even if
+    // the engine snapshot has not caught up with the pause request yet.
+    if (stillWatchingCountdown != null) {
+        shouldPlay = true
+        playerController?.play()
+        controlsVisible = true
+        publishPartyPlayback(positionMs = currentPlaybackPositionMs())
+        return
+    }
     if (isPartyControlLocked) {
         toggleOwnPlayback()
         return

@@ -457,6 +457,8 @@ private val PlaybackUpNextSettingsSearchAnchorKeys = setOf(
     "playback-up-next-reuse-binge",
     "playback-up-next-preload",
     "playback-up-next-threshold-mode",
+    "playback-up-next-still-watching",
+    "playback-up-next-still-watching-threshold",
 )
 
 internal fun settingsSearchAnchorListIndex(
@@ -914,6 +916,12 @@ internal fun settingsSearchEntries(
     addRow(page = SettingsPage.PlaybackUpNext, key = "playback-up-next-auto-play", title = stringResource(Res.string.settings_playback_auto_play_next_episode), description = stringResource(Res.string.settings_playback_auto_play_next_episode_description), pageLabel = playbackPage, section = upNextSection, searchTerms = listOf("autoplay", "next show", "next tv episode"))
     if (playerSettings.streamAutoPlayNextEpisodeEnabled && playerSettings.streamAutoPlayMode == StreamAutoPlayMode.MANUAL) {
         addRow(page = SettingsPage.PlaybackUpNext, key = "playback-up-next-fallback", title = stringResource(Res.string.settings_playback_auto_play_next_episode_fallback), description = stringResource(Res.string.settings_playback_auto_play_next_episode_fallback_description), pageLabel = playbackPage, section = upNextSection, searchTerms = listOf("binge group failure", "fallback stream"))
+    }
+    if (playerSettings.streamAutoPlayNextEpisodeEnabled) {
+        addRow(page = SettingsPage.PlaybackUpNext, key = "playback-up-next-still-watching", title = stringResource(Res.string.settings_playback_still_watching), description = stringResource(Res.string.settings_playback_still_watching_description), pageLabel = playbackPage, section = upNextSection, searchTerms = listOf("binge reminder", "episode limit", "watching prompt", "auto-play limit"))
+        if (playerSettings.stillWatchingEnabled) {
+            addRow(page = SettingsPage.PlaybackUpNext, key = "playback-up-next-still-watching-threshold", title = stringResource(Res.string.settings_playback_still_watching_threshold), description = stringResource(Res.string.settings_playback_still_watching_description), pageLabel = playbackPage, section = upNextSection, searchTerms = listOf("consecutive episodes", "episode count", "prompt threshold"))
+        }
     }
     addRow(page = SettingsPage.PlaybackUpNext, key = "playback-up-next-prefer-binge", title = stringResource(Res.string.settings_playback_prefer_binge_group), description = stringResource(Res.string.settings_playback_prefer_binge_group_description), pageLabel = playbackPage, section = upNextSection, searchTerms = listOf("same source", "same addon", "quality group"))
     if (playerSettings.streamAutoPlayPreferBingeGroup) {
