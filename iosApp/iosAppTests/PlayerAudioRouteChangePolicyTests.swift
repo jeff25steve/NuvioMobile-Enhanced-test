@@ -42,13 +42,11 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
             )
         )
         XCTAssertFalse(
-            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(reason: .categoryChange) == false
-                ? PlayerAudioRouteChangePolicy.shouldPausePlayback(
-                    reason: .categoryChange,
-                    previousOutputs: [.headphones],
-                    currentOutputs: [.builtInSpeaker]
-                )
-                : true
+            PlayerAudioRouteChangePolicy.shouldPausePlayback(
+                reason: .categoryChange,
+                previousOutputs: [.headphones],
+                currentOutputs: [.builtInSpeaker]
+            )
         )
     }
 
