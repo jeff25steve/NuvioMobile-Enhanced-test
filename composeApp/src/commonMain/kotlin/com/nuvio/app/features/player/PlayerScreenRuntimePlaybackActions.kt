@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.streams.isClearKeyHlsPlayback
+
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
@@ -509,14 +511,13 @@ internal val AndroidPlaybackEngine.switchTarget: AndroidPlaybackEngine
     get() = if (this == AndroidPlaybackEngine.Libmpv) AndroidPlaybackEngine.ExoPlayer else AndroidPlaybackEngine.Libmpv
 
 // Encrypted HLS remains on ExoPlayer because the bundled libmpv/FFmpeg path cannot reliably decrypt SAMPLE-AES-CTR.
-private fun String?.isHlsPlaylistUrl(): Boolean =
-    this?.substringBefore('?')?.substringBefore('#')?.endsWith(".m3u8", ignoreCase = true) == true
-
 private val PlayerScreenRuntime.clearKeyHlsNeedsExoPlayer: Boolean
-    get() = activeStream?.behaviorHints?.clearKeys != null &&
-        (activeStreamType.equals("hls", ignoreCase = true) ||
-            activeSourceUrl.isHlsPlaylistUrl() ||
-            activeSourceAudioUrl.isHlsPlaylistUrl())
+    get() = isClearKeyHlsPlayback(
+        clearKeys = activeStream?.behaviorHints?.clearKeys,
+        streamType = activeStreamType,
+        sourceUrl = activeSourceUrl,
+        sourceAudioUrl = activeSourceAudioUrl,
+    )
 
 internal fun PlayerScreenRuntime.switchPlaybackEngine() {
     val target = playerController?.playbackEngine?.switchTarget ?: return
