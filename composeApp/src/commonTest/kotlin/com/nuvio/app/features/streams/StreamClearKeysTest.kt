@@ -112,12 +112,25 @@ class StreamClearKeysTest {
     }
 
     @Test
+    fun `ClearKey HLS is detected from stream type or either playlist URL`() {
+        assertTrue(isClearKeyHlsPlayback("$kid:$key", "hls", "https://cdn.test/video.mpd", null))
+        assertTrue(isClearKeyHlsPlayback("$kid:$key", "dash", "https://cdn.test/video.m3u8?token=x", null))
+        assertTrue(isClearKeyHlsPlayback("$kid:$key", "dash", "https://cdn.test/video.mpd", "https://cdn.test/audio.m3u8#track"))
+        assertTrue(isClearKeyHlsPlayback("$kid:$key", "application/vnd.apple.mpegurl", "https://cdn.test/live", null))
+    }
+
+    @Test
+    fun `ClearKey HLS detection ignores unencrypted or non HLS sources`() {
+        assertFalse(isClearKeyHlsPlayback(null, "hls", "https://cdn.test/video.m3u8", null))
+        assertFalse(isClearKeyHlsPlayback("   ", "hls", "https://cdn.test/video.m3u8", null))
+        assertFalse(isClearKeyHlsPlayback("$kid:$key", "dash", "https://cdn.test/video.mpd", "https://cdn.test/audio.m4a"))
+    }
+
+    @Test
     fun `libmpv gets the pairs as an FFmpeg dictionary in mpv length quoting`() {
         val dict = "$kid=$key:${key}=$kid"
-        val segment = "decryption_keys=$kid\\=$key\\:$key\\=$kid"
         assertEquals(
-            "cenc_decryption_keys=%${dict.length}%$dict,decryption_keys=%${dict.length}%$dict," +
-                "seg_format_options=%${segment.length}%$segment",
+            "cenc_decryption_keys=%${dict.length}%$dict,decryption_keys=%${dict.length}%$dict",
             clearKeyLavfOptions("$kid:$key,$key:$kid"),
         )
     }
