@@ -2321,8 +2321,8 @@ final class MPVPlayerViewController: UIViewController {
         currentRoute: AVAudioSessionRouteDescription
     ) {
         guard !isPlayerDestroyed, mpv != nil else { return }
-        let previousOutputs = previousRoute?.outputs.map(\\.portType) ?? []
-        let currentOutputs = currentRoute.outputs.map(\\.portType)
+        let previousOutputs = previousRoute?.outputs.map(\.portType) ?? []
+        let currentOutputs = currentRoute.outputs.map(\.portType)
         if PlayerAudioRouteChangePolicy.shouldPausePlayback(
             reason: reason,
             previousOutputs: previousOutputs,
