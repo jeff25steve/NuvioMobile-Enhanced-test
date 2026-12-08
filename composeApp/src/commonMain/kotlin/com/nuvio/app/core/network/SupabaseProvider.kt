@@ -121,8 +121,9 @@ object SupabaseProvider {
             }
             install(Auth) {
                 sessionManager = NativeSupabaseSessionManager(configuration.backendUrl)
-                // Keep refresh and Keychain access foreground-bound on iOS.
-                enableLifecycleCallbacks = true
+                // Preserve authenticated PiP/background watch-party Realtime sessions.
+                // Native storage remains device-only and available after first unlock.
+                enableLifecycleCallbacks = false
             }
             install(Postgrest)
             install(Functions)
