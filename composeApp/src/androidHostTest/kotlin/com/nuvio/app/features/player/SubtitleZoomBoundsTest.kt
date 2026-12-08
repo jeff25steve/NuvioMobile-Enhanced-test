@@ -3,6 +3,7 @@ package com.nuvio.app.features.player
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -22,6 +23,14 @@ class SubtitleZoomBoundsTest {
             libassOverlayMargins(100, 100, -25f, 5f, 80f, 95f),
         )
         assertNull(libassOverlayMargins(100, 100, -50f, 0f, -10f, 100f))
+    }
+
+    @Test
+    fun exoAssOverlayGeometryRecoversAfterVideoLeavesViewport() {
+        val initial = assertNotNull(libassOverlayMargins(100, 100, 10f, 10f, 90f, 90f))
+        assertNull(libassOverlayMargins(100, 100, 120f, 0f, 200f, 100f))
+        val restored = assertNotNull(libassOverlayMargins(100, 100, 10f, 10f, 90f, 90f))
+        assertEquals(initial, restored)
     }
 
     @Test
