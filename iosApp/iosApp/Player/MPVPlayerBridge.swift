@@ -674,7 +674,6 @@ final class MPVPlayerViewController: UIViewController {
     private var isDeviceLossRecoveryPending = false
     private var hasGivenUpOnDeviceLossRecovery = false
     private let teardownGate = MpvTeardownGate()
-    private var isPlayerDestroyed = false
     private var deviceLossRecoveryAttempts = 0
     private var lastDeviceLossRecoveryTime: CFTimeInterval = 0
     private var deviceLossDetectedAt: CFTimeInterval = 0
@@ -1586,7 +1585,7 @@ final class MPVPlayerViewController: UIViewController {
 
     private func rebuildMpvCoreAfterDeviceLoss() {
         teardownMpvCore { [weak self] in
-            guard let self, !self.isPlayerDestroyed else { return }
+            guard let self, !self.teardownGate.isTeardownStarted() else { return }
 
             self.metalLayer.setRenderingSuspended(false, reason: "device-loss-recovery")
             self.metalLayer.releasePendingDrawable()
@@ -2278,7 +2277,6 @@ final class MPVPlayerViewController: UIViewController {
     func destroyPlayer() {
         // releaseForExit() may be followed by Compose disposal; terminal teardown is idempotent.
         guard teardownGate.beginTeardown() else { return }
-        isPlayerDestroyed = true
         cancelAudioOutputReload()
         pictureInPictureController?.invalidate()
         pictureInPictureController = nil
@@ -2329,7 +2327,7 @@ final class MPVPlayerViewController: UIViewController {
         previousRoute: AVAudioSessionRouteDescription?,
         currentRoute: AVAudioSessionRouteDescription
     ) {
-        guard !isPlayerDestroyed, mpv != nil else { return }
+        guard !teardownGate.isTeardownStarted(), mpv != nil else { return }
         let previousOutputs = previousRoute?.outputs.map(\.portType) ?? []
         let currentOutputs = currentRoute.outputs.map(\.portType)
         if PlayerAudioRouteChangePolicy.shouldPausePlayback(
@@ -2361,7 +2359,7 @@ final class MPVPlayerViewController: UIViewController {
                 self.audioRouteReloadWorkItem = nil
             }
             self.audioRouteReloadLock.unlock()
-            guard isCurrent, !self.isPlayerDestroyed else { return }
+            guard isCurrent, !self.teardownGate.isTeardownStarted() else { return }
             // Serialize the property read/write with mpv teardown and source-generation changes.
             self.onMpvQueue { [weak self] in
                 guard let self else { return }
@@ -3400,10 +3398,14 @@ final class MpvTeardownGate {
     private var hasStarted = false
 
     func beginTeardown() -> Bool {
-        lock.lock()
-        defer { lock.unlock() }
-        guard !hasStarted else { return false }
-        hasStarted = true
-        return true
+        lock.withLock {
+            guard !hasStarted else { return false }
+            hasStarted = true
+            return true
+        }
+    }
+
+    func isTeardownStarted() -> Bool {
+        lock.withLock { hasStarted }
     }
 }
