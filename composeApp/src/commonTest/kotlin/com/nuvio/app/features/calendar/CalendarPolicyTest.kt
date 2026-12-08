@@ -159,6 +159,16 @@ class CalendarPolicyTest {
     }
 
     @Test
+    fun retryDeadlineDoesNotPrecedeTheNormalRefreshDeadline() {
+        val snapshot = CalendarSnapshot(
+            series = listOf(series(nextRefreshAt = now + 3 * hour)),
+            retries = mapOf("tt1" to CalendarRetry(failures = 1, retryAt = now + hour)),
+        )
+
+        assertEquals(now + 3 * hour, nextCalendarDueAt(snapshot, now))
+    }
+
+    @Test
     fun retryPostponesAnExpiredSeriesUntilBackoffExpires() {
         val snapshot = CalendarSnapshot(
             series = listOf(series(nextRefreshAt = now - hour)),
