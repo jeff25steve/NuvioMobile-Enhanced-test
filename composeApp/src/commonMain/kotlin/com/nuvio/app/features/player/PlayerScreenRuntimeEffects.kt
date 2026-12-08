@@ -398,6 +398,8 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
             return@LaunchedEffect
         }
         if (trackPreferenceRestoreApplied && preferredAudioSelectionApplied && preferredSubtitleSelectionApplied) {
+            // Addon subtitles may arrive after the first selection pass has already settled.
+            if (addonSubtitles.isNotEmpty() && !isLoadingAddonSubtitles) refreshTracks()
             return@LaunchedEffect
         }
 
