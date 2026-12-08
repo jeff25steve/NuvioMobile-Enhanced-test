@@ -1,9 +1,20 @@
 package com.nuvio.app.features.player
 
+import androidx.media3.common.MimeTypes
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 
 class ClearKeyDrmSessionManagerTest {
+
+    @Test
+    fun `ClearKey HLS is rejected while DASH remains supported`() {
+        assertTrue(isUnsupportedClearKeyHls("kid:key", MimeTypes.APPLICATION_M3U8))
+        assertFalse(isUnsupportedClearKeyHls("kid:key", MimeTypes.APPLICATION_MPD))
+        assertFalse(isUnsupportedClearKeyHls(null, MimeTypes.APPLICATION_M3U8))
+        assertFalse(isUnsupportedClearKeyHls("   ", MimeTypes.APPLICATION_M3U8))
+    }
 
     @Test
     fun `one local license response includes every key for multi key content`() {
