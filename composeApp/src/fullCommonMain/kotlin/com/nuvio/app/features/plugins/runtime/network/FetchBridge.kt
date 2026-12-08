@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import com.dokar.quickjs.QuickJs
 import com.dokar.quickjs.binding.function
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.features.addons.NuvioClientIdentity
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.features.plugins.runtime.host.HostModule
 import kotlinx.coroutines.runBlocking
@@ -62,10 +63,7 @@ internal class FetchBridge : HostModule {
         body: String,
         followRedirects: Boolean,
     ): String {
-        val headers = parseHeaders(headersJson).toMutableMap()
-        if (!headers.containsKey("User-Agent")) {
-            headers["User-Agent"] = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
-        }
+        val headers = NuvioClientIdentity.withDefaultUserAgent(parseHeaders(headersJson))
 
         InAppLogger.info(
             "PluginRuntime/Fetch",
