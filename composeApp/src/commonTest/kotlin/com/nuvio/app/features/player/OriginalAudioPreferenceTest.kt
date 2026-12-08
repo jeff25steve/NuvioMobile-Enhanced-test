@@ -368,6 +368,115 @@ class OriginalAudioPreferenceTest {
         assertEquals(listOf(1, 0), controller.subtitleSelections)
     }
 
+    @Test
+    fun forcedAddonSubtitleCanReplaceAnExistingNormalTrackWhenForcedModeIsActive() {
+        val controller = RecordingController(audioTracks())
+        controller.subtitles = listOf(
+            SubtitleTrack(0, "s1", "Full subtitles", deviceLanguage, isSelected = true),
+        )
+        val runtime = runtime(controller, contentLanguage = deviceLanguage)
+        runtime.playerSettingsUiState = runtime.playerSettingsUiState.copy(
+            preferredAudioLanguage = deviceLanguage,
+            preferredSubtitleLanguage = deviceLanguage,
+            subtitleStyle = SubtitleStyleState(useForcedSubtitles = true),
+        )
+        // Pin the selected audio track and settle audio preference first. This test is
+        // about replacing a normal subtitle with a matching forced add-on, not about
+        // the independent original-audio selection pipeline.
+        runtime.selectedAudioIndex = 0
+        runtime.addonSubtitles = listOf(
+            AddonSubtitle(
+                id = "forced-$deviceLanguage",
+                url = "https://example.com/forced-$deviceLanguage.srt",
+                language = deviceLanguage,
+                display = "Forced $deviceLanguage",
+            ),
+        )
+
+        // First refresh sends the current language preference to the engine;
+        // the next refresh observes that the preference request has settled.
+        runtime.refreshTracks()
+        runtime.refreshTracks()
+
+        val selectedAudio = runtime.audioTracks.first { it.index == runtime.selectedAudioIndex }
+        val forcedAddon = runtime.addonSubtitles.single()
+        assertTrue(runtime.preferredAudioSelectionApplied)
+        assertTrue(runtime.hasScannedTextTracksOnce)
+        assertFalse(runtime.isUserExplicitSubtitleSelection)
+        assertTrue(addonSubtitleIsForced(forcedAddon))
+        assertTrue(addonSubtitleMatchesLanguage(forcedAddon, deviceLanguage))
+        assertTrue(addonSubtitleMatchesSelectedAudioLanguage(forcedAddon, selectedAudio))
+        val resolvedPlan = resolveSubtitleAutoSelectionPlan(
+            selectedAudioTrack = selectedAudio,
+            preferredAudioTargets = runtime.preferredAudioLanguageTargets,
+            preferredSubtitleTargets = resolvePreferredSubtitleLanguageTargets(
+                preferredSubtitleLanguage = deviceLanguage,
+                secondaryPreferredSubtitleLanguage = null,
+                deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
+            ),
+            useForcedSubtitles = true,
+        )
+        assertEquals(SubtitleAutoSelectionMode.FORCED_ONLY, resolvedPlan?.mode)
+
+        assertEquals(
+            "https://example.com/forced-$deviceLanguage.srt",
+            runtime.selectedAddonSubtitleId,
+        )
+        assertEquals(
+            listOf("https://example.com/forced-$deviceLanguage.srt"),
+            controller.subtitleUris,
+        )
+    }
+
+    @Test
+    fun secondaryLanguageAddonSubtitleArrivingAfterSelectionIsSelected() {
+        val controller = RecordingController(audioTracks())
+        controller.subtitles = listOf(SubtitleTrack(0, "s1", "Portuguese", "por"))
+        val runtime = subtitleRuntime(controller)
+        repeat(2) { runtime.refreshTracks() }
+        assertTrue(runtime.preferredSubtitleSelectionApplied)
+        assertEquals(null, runtime.selectedAddonSubtitleId)
+
+        runtime.addonSubtitles = listOf(
+            AddonSubtitle("ger", "https://example.com/ger.srt", "ger", "German"),
+            AddonSubtitle("spa", "https://example.com/spa.srt", "spa", "Spanish"),
+        )
+        runtime.refreshTracks()
+
+        assertEquals("https://example.com/spa.srt", runtime.selectedAddonSubtitleId)
+        assertEquals(listOf("https://example.com/spa.srt"), controller.subtitleUris)
+    }
+
+    @Test
+    fun secondaryLanguageAddonIsNotPickedFromPartialAddonList() {
+        val controller = RecordingController(audioTracks())
+        val runtime = subtitleRuntime(controller)
+        repeat(2) { runtime.refreshTracks() }
+
+        val spanish = AddonSubtitle("spa", "https://example.com/spa.srt", "spa", "Spanish")
+        runtime.isLoadingAddonSubtitles = true
+        runtime.addonSubtitles = listOf(spanish)
+        runtime.refreshTracks()
+        assertEquals(null, runtime.selectedAddonSubtitleId)
+
+        val norwegian = AddonSubtitle("nor", "https://example.com/nor.srt", "nor", "Norwegian")
+        runtime.addonSubtitles = listOf(spanish, norwegian)
+        runtime.isLoadingAddonSubtitles = false
+        runtime.refreshTracks()
+
+        assertEquals("https://example.com/nor.srt", runtime.selectedAddonSubtitleId)
+        assertEquals(listOf("https://example.com/nor.srt"), controller.subtitleUris)
+    }
+
+    private fun subtitleRuntime(controller: RecordingController) = runtime(controller).apply {
+        playerSettingsUiState = playerSettingsUiState.copy(
+            preferredAudioLanguage = AudioLanguageOption.DEFAULT,
+            preferredSubtitleLanguage = "no",
+            secondaryPreferredSubtitleLanguage = "es",
+        )
+        preferredSubtitleSelectionApplied = false
+    }
+
     private fun reportRequestedOriginalSelection(runtime: PlayerScreenRuntime, controller: RecordingController) {
         assertEquals(originalLanguage, controller.audioLanguagePreferences.last().first())
         assertEquals(emptyList(), controller.audioSelections)
@@ -488,7 +597,8 @@ class OriginalAudioPreferenceTest {
         override fun seekBy(offsetMs: Long) = Unit
         override fun retry() = Unit
         override fun setPlaybackSpeed(speed: Float) = Unit
-        override fun setSubtitleUri(url: String) = Unit
+        val subtitleUris = mutableListOf<String>()
+        override fun setSubtitleUri(url: String) { subtitleUris += url }
         override fun clearExternalSubtitle() = Unit
         override fun clearExternalSubtitleAndSelect(trackIndex: Int) = Unit
     }

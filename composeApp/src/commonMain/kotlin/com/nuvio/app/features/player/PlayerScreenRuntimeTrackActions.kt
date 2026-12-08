@@ -210,21 +210,6 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
             deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
         )
     }
-    val primaryTarget = preferredSubtitleTargets.firstOrNull()
-
-    if (preferredSubtitleSelectionApplied) {
-        val currentSelectedLang = when {
-            selectedAddonSubtitle != null -> selectedAddonSubtitle?.language
-            selectedSubtitleIndex >= 0 -> subtitleTracks.firstOrNull { it.index == selectedSubtitleIndex }?.language
-            else -> null
-        }
-        val isPrimarySatisfied = primaryTarget != null && currentSelectedLang != null &&
-            SubtitleLanguageMatching.matchesLanguageCode(currentSelectedLang, primaryTarget)
-        val hasBetterAddonMatch = !isPrimarySatisfied && primaryTarget != null &&
-            addonSubtitles.any { SubtitleLanguageMatching.matchesLanguageCode(it.language, primaryTarget) }
-        if (!hasBetterAddonMatch) return
-    }
-
     val selectedAudioTrack = audioTracks.firstOrNull { track -> track.index == selectedAudioIndex }
         ?: audioTracks.firstOrNull { it.isSelected }
     val selectionPlan = resolveSubtitleAutoSelectionPlan(
@@ -234,13 +219,54 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
         useForcedSubtitles = subtitleStyle.useForcedSubtitles,
     )
     if (selectionPlan == null) {
-        disableAutomaticSubtitleSelection()
+        if (!preferredSubtitleSelectionApplied) disableAutomaticSubtitleSelection()
         return
     }
     if (selectionPlan.targets.isEmpty()) {
-        disableAutomaticSubtitleSelection()
-        preferredSubtitleSelectionApplied = true
+        if (!preferredSubtitleSelectionApplied) {
+            disableAutomaticSubtitleSelection()
+            preferredSubtitleSelectionApplied = true
+        }
         return
+    }
+
+    if (preferredSubtitleSelectionApplied) {
+        // Rank against the resolved plan: forced-only mode has different eligible
+        // tracks and targets from the normal preferred-language path.
+        fun targetRank(language: String?): Int {
+            if (language == null) return Int.MAX_VALUE
+            val rank = selectionPlan.targets.indexOfFirst { target ->
+                SubtitleLanguageMatching.matchesLanguageCode(language, target)
+            }
+            return if (rank >= 0) rank else Int.MAX_VALUE
+        }
+        val forcedOnly = selectionPlan.mode == SubtitleAutoSelectionMode.FORCED_ONLY
+        val currentAddon = selectedAddonSubtitle
+        val currentInternal = subtitleTracks.firstOrNull { it.index == selectedSubtitleIndex }
+        val currentSelectedLang = currentAddon?.language ?: currentInternal?.language
+        val currentSelectionIsEligible = when {
+            currentAddon != null -> addonSubtitleIsForced(currentAddon) == forcedOnly
+            currentInternal != null -> currentInternal.isForced == forcedOnly
+            else -> false
+        }
+        val currentRank = if (currentSelectionIsEligible) {
+            targetRank(currentSelectedLang)
+        } else {
+            Int.MAX_VALUE
+        }
+        val bestAddonRank = addonSubtitles
+            .filter { subtitle ->
+                if (forcedOnly) {
+                    addonSubtitleIsForced(subtitle) &&
+                        selectedAudioTrack?.let { addonSubtitleMatchesSelectedAudioLanguage(subtitle, it) } == true
+                } else {
+                    !addonSubtitleIsForced(subtitle)
+                }
+            }
+            .minOfOrNull { targetRank(it.language) } ?: Int.MAX_VALUE
+        if (bestAddonRank >= currentRank) return
+        // Wait for the full addon list unless it already holds a primary-language match.
+        if (isLoadingAddonSubtitles && bestAddonRank > 0) return
     }
 
     val internalIndex = findPreferredSubtitleTrackIndex(
@@ -353,6 +379,7 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
     }
     if (addonMatch != null) {
         preferredSubtitleSelectionApplied = true
+        if (addonMatch.selectionKey == selectedAddonSubtitleId) return
         selectedAddonSubtitleId = addonMatch.selectionKey
         selectedSubtitleIndex = -1
         useCustomSubtitles = true
