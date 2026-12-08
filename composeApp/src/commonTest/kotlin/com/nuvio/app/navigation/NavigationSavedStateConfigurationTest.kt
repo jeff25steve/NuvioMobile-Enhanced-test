@@ -15,4 +15,12 @@ class NavigationSavedStateConfigurationTest {
 
         assertNotNull(serializer)
     }
+
+    @Test
+    fun calendarRouteIsRegisteredForSavedStateSerialization() {
+        val serializer = navigationSavedStateConfiguration.serializersModule
+            .getPolymorphic(NavKey::class, CalendarRoute)
+
+        assertNotNull(serializer)
+    }
 }

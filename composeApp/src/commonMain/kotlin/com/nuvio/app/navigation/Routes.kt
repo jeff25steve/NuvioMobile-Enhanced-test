@@ -101,6 +101,13 @@ data class DownloadsRoute(override val title: String = "") : AppRoute {
         get() = "Library"
 }
 
+/** Full-screen episode calendar, opened from the Library destination. */
+@Serializable
+data object CalendarRoute : AppRoute {
+    override val preferredTabName: String
+        get() = "Library"
+}
+
 @Serializable
 data class DownloadsSettingsRoute(override val title: String = "") : SettingsDestinationRoute {
     override val preferredTabName: String?

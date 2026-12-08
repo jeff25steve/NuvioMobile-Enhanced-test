@@ -308,6 +308,7 @@ fun LibraryScreen(
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
     onPosterClick: ((LibraryItem) -> Unit)? = null,
     onCalendarEpisodeClick: ((LibraryItem, Int?, Int?) -> Unit)? = null,
+    onOpenEpisodeCalendar: (() -> Unit)? = null,
     onPosterLongClick: ((LibraryItem, LibrarySection) -> Unit)? = null,
     onSectionViewAllClick: ((LibrarySection, LibrarySortOption) -> Unit)? = null,
     onCloudFilePlay: ((CloudLibraryItem, CloudLibraryFile) -> Unit)? = null,
@@ -1101,7 +1102,11 @@ fun LibraryScreen(
                             },
                             onClick = {
                                 showLibraryActionsMenu = false
-                                showReleaseCalendar = true
+                                if (onOpenEpisodeCalendar != null) {
+                                    onOpenEpisodeCalendar()
+                                } else {
+                                    showReleaseCalendar = true
+                                }
                             },
                         )
                         DropdownMenuItem(
