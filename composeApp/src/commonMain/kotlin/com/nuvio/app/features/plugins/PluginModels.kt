@@ -101,7 +101,12 @@ data class PluginSubtitleResult(
     val language: String,
     val name: String? = null,
     val headers: Map<String, String>? = null
-)
+) {
+    // Subtitle URLs and authorization headers can contain signed playback credentials.
+    override fun toString(): String =
+        "PluginSubtitleResult(language=$language, name=$name, hasUrl=${url.isNotBlank()}, " +
+            "hasHeaders=${!headers.isNullOrEmpty()})"
+}
 
 data class PluginsUiState(
     val pluginsEnabled: Boolean = true,
