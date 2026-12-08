@@ -74,7 +74,7 @@ jobs:
               '',
               'For that reason, this pull request is being closed as part of the wind-down of the old app.',
               '',
-              'Pull requests for the rewrite are not open yet. Once contribution intake is ready for the new codebase, maintainers will announce it clearly.',
+              'The Compose Multiplatform rewrite is actively maintained on the enhanced and main-build-testing branches. Please target rewrite changes to main-build-testing instead of this legacy branch.',
               '',
               'Thank you again for the contribution and for supporting the project.'
             ].join('\n');
