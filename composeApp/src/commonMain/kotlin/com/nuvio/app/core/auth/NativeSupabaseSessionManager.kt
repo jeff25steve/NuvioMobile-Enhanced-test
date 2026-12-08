@@ -55,6 +55,9 @@ internal class NativeSupabaseSessionManager(
         val legacy = scopedLegacy ?: readUnscopedLegacyIfAvailable()
         if (legacy == null) {
             markLegacyMigrationConsumed()
+            // A consumed unscoped key may remain if a prior cleanup was interrupted.
+            storage.deleteLegacy(storageKey)
+            storage.deleteLegacy(LEGACY_UNSCOPED_SESSION_KEY)
             throw NoSessionFoundException()
         }
 
