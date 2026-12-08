@@ -13,6 +13,9 @@ import kotlinx.serialization.json.put
 
 internal const val CALENDAR_PUSH_BATCH_SIZE = 100
 
+// Remote sync remains off until the hosted/self-hosted RPC ownership contract is verified.
+internal const val CALENDAR_REMOTE_SYNC_ENABLED = false
+
 @Serializable
 data class CalendarRemoteSeries(
     @SerialName("content_id") val contentId: String,
