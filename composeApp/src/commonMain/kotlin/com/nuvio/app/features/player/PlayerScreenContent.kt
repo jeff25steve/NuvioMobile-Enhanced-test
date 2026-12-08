@@ -115,11 +115,9 @@ internal fun PlayerScreenContent(args: PlayerScreenArgs) {
             .background(Color.Black),
     ) {
         val density = LocalDensity.current
-        val horizontalSafePadding = if (playerSettingsUiState.avoidDisplayCutout) {
-            playerHorizontalSafePadding()
-        } else {
-            0.dp
-        }
+        val horizontalSafePadding = playerHorizontalSafePadding(
+            avoidDisplayCutout = playerSettingsUiState.avoidDisplayCutout,
+        )
         val isInPip = rememberIsInPictureInPicture()
         val dockPartyPanel = LocalFold.current == null && !isInPip && maxWidth > maxHeight
         val partyPanelWidth = if (dockPartyPanel) minOf(420.dp, maxWidth * 0.45f) else 420.dp
