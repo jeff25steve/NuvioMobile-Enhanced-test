@@ -19,6 +19,8 @@ on:
     paths:
       - '.github/workflows/ios-test-build.yml'
       - 'composeApp/src/commonMain/**'
+      - 'composeApp/src/commonTest/**'
+      - 'composeApp/build.gradle.kts'
       - 'composeApp/src/iosMain/**'
       - 'composeApp/src/iosTest/**'
       - 'iosApp/**'
