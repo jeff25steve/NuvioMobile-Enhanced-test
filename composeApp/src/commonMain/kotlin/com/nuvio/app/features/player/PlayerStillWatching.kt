@@ -56,6 +56,12 @@ internal fun PlayerScreenRuntime.enterStillWatchingPrompt() {
     countdownJob.start()
 }
 
+internal fun shouldDismissStillWatchingPrompt(
+    promptActive: Boolean,
+    playRequested: Boolean,
+    isActuallyPlaying: Boolean,
+): Boolean = promptActive && playRequested && isActuallyPlaying
+
 // Resuming playback while the prompt is open (controls, media session, PiP) answers it.
 internal fun PlayerScreenRuntime.onStillWatchingPlaybackChanged(
     isPlaying: Boolean,
@@ -63,7 +69,12 @@ internal fun PlayerScreenRuntime.onStillWatchingPlaybackChanged(
 ) {
     // Engine playback can briefly stop/restart during buffering or seeking. Treat only an
     // explicit Play request as an answer to the prompt, not an isPlaying transition alone.
-    if (stillWatchingCountdown == null || !playRequested || !isPlaying) return
+    if (!shouldDismissStillWatchingPrompt(
+        promptActive = stillWatchingCountdown != null,
+        playRequested = playRequested,
+        isActuallyPlaying = isPlaying,
+    )
+) return
     cancelStillWatchingPrompt()
     consecutiveAutoPlayCount = 0
     shouldPlay = true
