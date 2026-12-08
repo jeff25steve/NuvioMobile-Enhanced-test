@@ -372,9 +372,18 @@ actual fun PlatformPlayerSurface(
             normalizeStreamType(streamType),
         ).localConfiguration?.mimeType
     }
+    val audioSourceMimeType = remember(sourceAudioUrl, sourceResponseHeaders) {
+        sourceAudioUrl?.let { audioUrl ->
+            playbackMediaItemFromUrl(
+                audioUrl,
+                sanitizePlaybackResponseHeaders(sourceResponseHeaders),
+                /* streamType= */ null,
+            ).localConfiguration?.mimeType
+        }
+    }
     // Media3 documents ClearKey CENC for DASH only. ClearKey HLS has no published
     // packaging specification and is explicitly not supported by the HLS implementation.
-    val clearKeyHlsUnsupported = isUnsupportedClearKeyHls(clearKeys, sourceMimeType)
+    val clearKeyHlsUnsupported = isUnsupportedClearKeyHls(clearKeys, sourceMimeType, audioSourceMimeType)
     val requestedEngine = playbackEngine ?: playerSettings.androidPlaybackEngine
     val activeEngine by remember(playerSourceKey, requestedEngine) {
         mutableStateOf(requestedEngine.initialAndroidEngine())
@@ -462,8 +471,13 @@ actual fun PlatformPlayerSurface(
     }
 }
 
-internal fun isUnsupportedClearKeyHls(clearKeys: String?, mimeType: String?): Boolean =
-    !clearKeys.isNullOrBlank() && mimeType == MimeTypes.APPLICATION_M3U8
+internal fun isUnsupportedClearKeyHls(
+    clearKeys: String?,
+    mimeType: String?,
+    audioMimeType: String? = null,
+): Boolean =
+    !clearKeys.isNullOrBlank() &&
+        (mimeType == MimeTypes.APPLICATION_M3U8 || audioMimeType == MimeTypes.APPLICATION_M3U8)
 
 private enum class ResolvedAndroidPlaybackEngine {
     ExoPlayer,
