@@ -25,6 +25,9 @@ enum PlayerAudioRouteChangePolicy {
         previousOutputs: [AVAudioSession.Port],
         currentOutputs: [AVAudioSession.Port]
     ) -> Bool {
+        // Apple reports routeConfigurationChange when port identities remain the same
+        // but an I/O port's configuration changes (for example its selected data source).
+        if reason == .routeConfigurationChange { return true }
         guard Set(previousOutputs) != Set(currentOutputs) else { return false }
         switch reason {
         case .oldDeviceUnavailable, .newDeviceAvailable, .override:
