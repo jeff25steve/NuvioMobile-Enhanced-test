@@ -23,6 +23,7 @@ on:
         required: true
         type: string
         default: legacy-main
+# No automatic pull_request_target closure: rewrite PRs are maintained on enhanced/main-build-testing.
   issues:
     types:
       - opened
