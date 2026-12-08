@@ -28,11 +28,6 @@ on:
       - opened
       - reopened
       - labeled
-  pull_request_target:
-    types:
-      - opened
-      - reopened
-      - edited
 
 permissions:
   contents: read
@@ -160,43 +155,6 @@ jobs:
               repo,
               issue_number: issueNumber,
               body: issueComment,
-            });
-
-            await github.rest.issues.update({
-              owner,
-              repo,
-              issue_number: issueNumber,
-              state: 'closed',
-            });
-
-  auto-close-pull-request:
-    if: github.event_name == 'pull_request_target' && github.event.pull_request.base.ref == 'legacy-main'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Close new pull requests for the legacy app
-        uses: actions/github-script@v7
-        with:
-          script: |
-            const issueNumber = context.payload.pull_request.number;
-            const owner = context.repo.owner;
-            const repo = context.repo.repo;
-            const pullRequestComment = [
-              'Thanks for the pull request and for the time put into it.',
-              '',
-              'The current Nuvio Mobile app is being discontinued in favor of a full Compose Multiplatform rewrite, so changes against the legacy React Native codebase are no longer being reviewed or merged.',
-              '',
-              'For that reason, this pull request is being closed as part of the wind-down of the old app.',
-              '',
-              'Pull requests for the rewrite are not open yet. Once contribution intake is ready for the new codebase, maintainers will announce it clearly.',
-              '',
-              'Thank you again for the contribution and for supporting the project.'
-            ].join('\n');
-
-            await github.rest.issues.createComment({
-              owner,
-              repo,
-              issue_number: issueNumber,
-              body: pullRequestComment,
             });
 
             await github.rest.issues.update({
