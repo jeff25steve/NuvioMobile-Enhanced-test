@@ -399,63 +399,63 @@ actual fun PlatformPlayerSurface(
 
     if (!clearKeyHlsUnsupported) {
         when (activeEngine) {
-        ResolvedAndroidPlaybackEngine.ExoPlayer -> ExoPlayerSurface(
-            sourceUrl = sourceUrl,
-            sourceAudioUrl = sourceAudioUrl,
-            sourceHeaders = sourceHeaders,
-            sourceResponseHeaders = sourceResponseHeaders,
-            clearKeys = clearKeys,
-            externalSubtitles = externalSubtitles,
-            streamType = streamType,
-            useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
-            modifier = modifier,
-            playWhenReady = playWhenReady && castBridge?.isCasting != true,
-            initialPositionMs = initialPositionMs,
-            initialPositionRequestKey = initialPositionRequestKey,
-            resizeMode = resizeMode,
-            useNativeController = useNativeController,
-            animeContent = animeContent,
-            discPlaybackEnabled = discPlaybackEnabled,
-            liveStream = liveStream,
-            onInitialPositionHandled = onInitialPositionHandled,
-            onControllerReady = surfaceOnControllerReady,
-            onSnapshot = surfaceOnSnapshot,
-            onError = surfaceOnError,
-        )
-        ResolvedAndroidPlaybackEngine.Libmpv -> {
-            LaunchedEffect(initialPositionRequestKey) {
-                initialPositionRequestKey?.let { key ->
-                    onInitialPositionHandled(key, false)
-                }
-            }
-            LibmpvPlayerSurface(
+            ResolvedAndroidPlaybackEngine.ExoPlayer -> ExoPlayerSurface(
                 sourceUrl = sourceUrl,
                 sourceAudioUrl = sourceAudioUrl,
                 sourceHeaders = sourceHeaders,
+                sourceResponseHeaders = sourceResponseHeaders,
                 clearKeys = clearKeys,
                 externalSubtitles = externalSubtitles,
+                streamType = streamType,
+                useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
                 modifier = modifier,
                 playWhenReady = playWhenReady && castBridge?.isCasting != true,
+                initialPositionMs = initialPositionMs,
+                initialPositionRequestKey = initialPositionRequestKey,
                 resizeMode = resizeMode,
-                videoOutput = playerSettings.androidLibmpvVideoOutput,
-                renderQuality = playerSettings.androidLibmpvRenderQuality,
-                upscaler = playerSettings.androidLibmpvUpscaler,
-                downscaler = playerSettings.androidLibmpvDownscaler,
-                chromaScaler = playerSettings.androidLibmpvChromaScaler,
-                debandEnabled = playerSettings.androidLibmpvDebandEnabled,
-                hardwareDecodingEnabled = playerSettings.androidLibmpvHardwareDecodingEnabled,
-                yuv420pEnabled = playerSettings.androidLibmpvYuv420pEnabled,
-                animeUpscaleEnabled = animeContent && playerSettings.androidAnimeUpscaleEnabled,
-                animeLineSharpenEnabled = animeContent && playerSettings.androidAnimeLineSharpenEnabled,
+                useNativeController = useNativeController,
                 animeContent = animeContent,
-                preferredSubtitleLanguage = playerSettings.preferredSubtitleLanguage,
+                discPlaybackEnabled = discPlaybackEnabled,
                 liveStream = liveStream,
+                onInitialPositionHandled = onInitialPositionHandled,
                 onControllerReady = surfaceOnControllerReady,
                 onSnapshot = surfaceOnSnapshot,
                 onError = surfaceOnError,
             )
+            ResolvedAndroidPlaybackEngine.Libmpv -> {
+                LaunchedEffect(initialPositionRequestKey) {
+                    initialPositionRequestKey?.let { key ->
+                        onInitialPositionHandled(key, false)
+                    }
+                }
+                LibmpvPlayerSurface(
+                    sourceUrl = sourceUrl,
+                    sourceAudioUrl = sourceAudioUrl,
+                    sourceHeaders = sourceHeaders,
+                    clearKeys = clearKeys,
+                    externalSubtitles = externalSubtitles,
+                    modifier = modifier,
+                    playWhenReady = playWhenReady && castBridge?.isCasting != true,
+                    resizeMode = resizeMode,
+                    videoOutput = playerSettings.androidLibmpvVideoOutput,
+                    renderQuality = playerSettings.androidLibmpvRenderQuality,
+                    upscaler = playerSettings.androidLibmpvUpscaler,
+                    downscaler = playerSettings.androidLibmpvDownscaler,
+                    chromaScaler = playerSettings.androidLibmpvChromaScaler,
+                    debandEnabled = playerSettings.androidLibmpvDebandEnabled,
+                    hardwareDecodingEnabled = playerSettings.androidLibmpvHardwareDecodingEnabled,
+                    yuv420pEnabled = playerSettings.androidLibmpvYuv420pEnabled,
+                    animeUpscaleEnabled = animeContent && playerSettings.androidAnimeUpscaleEnabled,
+                    animeLineSharpenEnabled = animeContent && playerSettings.androidAnimeLineSharpenEnabled,
+                    animeContent = animeContent,
+                    preferredSubtitleLanguage = playerSettings.preferredSubtitleLanguage,
+                    liveStream = liveStream,
+                    onControllerReady = surfaceOnControllerReady,
+                    onSnapshot = surfaceOnSnapshot,
+                    onError = surfaceOnError,
+                )
+            }
         }
-    }
     }
     if (castBridge != null) {
         PlayerCastOverlay(bridge = castBridge, modifier = modifier)
