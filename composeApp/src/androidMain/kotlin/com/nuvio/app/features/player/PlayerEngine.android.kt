@@ -3644,6 +3644,17 @@ private class NuvioLibmpvView(
 
     fun onFileLoaded() {
         fileLoaded = true
+        executeMpv {
+            val sourceUrl = currentSourceUrl
+            if (sourceUrl != null &&
+                fallbackUserAgentRetried &&
+                !PlayerPlaybackNetworking.isBrowserUserAgent(
+                    PlayerPlaybackNetworking.effectiveUserAgent(currentRequestHeaders),
+                )
+            ) {
+                PlayerPlaybackNetworking.rememberFallbackUserAgentHost(sourceUrl)
+            }
+        }
     }
 
     fun attachStartupSubtitles() {
