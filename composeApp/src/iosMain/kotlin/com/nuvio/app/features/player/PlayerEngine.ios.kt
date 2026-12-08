@@ -53,6 +53,7 @@ actual fun PlatformPlayerSurface(
     sourceAudioUrl: String?,
     sourceHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     useYoutubeChunkedPlayback: Boolean,
@@ -454,6 +455,7 @@ actual fun PlatformPlayerSurface(
         sourceUrl,
         sourceAudioUrl,
         sourceHeaders,
+        clearKeys,
         externalSubtitles,
         initialPositionMs,
         initialPositionRequestKey,
@@ -473,6 +475,8 @@ actual fun PlatformPlayerSurface(
             headersJson = encodePlaybackHeadersForBridge(sourceHeaders),
             subtitlesJson = encodeExternalSubtitlesForBridge(externalSubtitles),
             startPositionSeconds = startPositionSeconds,
+            lavfOptions = playbackLavfOptions(clearKeys),
+            lavfOptions = playbackLavfOptions(clearKeys),
         )
         initialPositionRequestKey?.let { key ->
             onInitialPositionHandled(key, startPositionSeconds != null)
