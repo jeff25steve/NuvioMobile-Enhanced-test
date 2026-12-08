@@ -50,6 +50,46 @@ class SubtitleSelectionModelTest {
         assertEquals(listOf(SubtitleOffLanguageKey, "en", "ja"), items.map { it.key })
     }
 
+
+    @Test
+    fun preferredOnlyModeKeepsUnknownAndUndeterminedLanguageTracks() {
+        val items = buildSubtitleLanguageItems(
+            subtitleTracks = listOf(
+                subtitleTrack(index = 0, language = "en"),
+                subtitleTrack(index = 1, language = "ja"),
+                subtitleTrack(index = 2, language = "und"),
+                subtitleTrack(index = 3, language = "unk"),
+            ),
+            addonSubtitles = emptyList(),
+            preferredLanguage = "en",
+            secondaryPreferredLanguage = null,
+            showOnlyPreferredLanguages = true,
+            selectedLanguageKey = SubtitleOffLanguageKey,
+        )
+
+        assertEquals(
+            listOf(SubtitleOffLanguageKey, "en", SubtitleUnknownLanguageKey),
+            items.map { it.key },
+        )
+    }
+
+    @Test
+    fun preferredOnlyModeShowsAllLanguagesWhenNoPreferredTargetsExist() {
+        val items = buildSubtitleLanguageItems(
+            subtitleTracks = listOf(
+                subtitleTrack(index = 0, language = "en"),
+                subtitleTrack(index = 1, language = "ja"),
+            ),
+            addonSubtitles = emptyList(),
+            preferredLanguage = SubtitleLanguageOption.NONE,
+            secondaryPreferredLanguage = null,
+            showOnlyPreferredLanguages = true,
+            selectedLanguageKey = SubtitleOffLanguageKey,
+        )
+
+        assertEquals(listOf(SubtitleOffLanguageKey, "en", "ja"), items.map { it.key })
+    }
+
     @Test
     fun detectsRegionalVariantsFromEmbeddedTrackLabels() {
         val items = buildSubtitleLanguageItems(
