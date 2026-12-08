@@ -139,9 +139,16 @@ internal data class PlayerLayoutMetrics(
 }
 
 @Composable
-internal fun playerHorizontalSafePadding(): Dp {
+internal fun playerHorizontalSafePadding(avoidDisplayCutout: Boolean = true): Dp {
     val layoutDirection = LocalLayoutDirection.current
-    val safePadding = WindowInsets.safeContent.asPaddingValues()
+    val safeInsets = if (avoidDisplayCutout) {
+        WindowInsets.safeContent
+    } else {
+        // Preserve gesture/system safety and rounded-corner protection when users opt out of
+        // notch avoidance. Only remove the display-cutout contribution from safeContent.
+        WindowInsets.safeContent.exclude(WindowInsets.displayCutout)
+    }
+    val safePadding = safeInsets.asPaddingValues()
     val left = safePadding.calculateLeftPadding(layoutDirection)
     val right = safePadding.calculateRightPadding(layoutDirection)
     return if (left > right) left else right
