@@ -2352,14 +2352,21 @@ final class MPVPlayerViewController: UIViewController {
                 self.audioRouteReloadWorkItem = nil
             }
             self.audioRouteReloadLock.unlock()
-            guard isCurrent,
-                  !self.isPlayerDestroyed,
-                  self.mpv != nil,
-                  self.mpvGeneration == mpvGeneration else { return }
-            // mpv v0.41.0 schedules an AO reload on every audio-device property write, even when the value is unchanged.
-            // Keep the user's configured device instead of relying on the undocumented ao-reload command.
-            if let configuredAudioDevice = self.getString("audio-device") {
-                self.setStringProperty("audio-device", configuredAudioDevice)
+            guard isCurrent, !self.isPlayerDestroyed else { return }
+            // Serialize the property read/write with mpv teardown and source-generation changes.
+            self.onMpvQueue { [weak self] in
+                guard let self else { return }
+                self.audioRouteReloadLock.lock()
+                let routeIsCurrent = self.audioRouteReloadGeneration == generation
+                self.audioRouteReloadLock.unlock()
+                guard routeIsCurrent,
+                      self.mpvGeneration == mpvGeneration,
+                      self.mpv != nil else { return }
+                // mpv v0.41.0 marks audio-device as UPDATE_AUDIO, so writing its current value
+                // requests an AO refresh without changing the configured output or using ao-reload.
+                if let configuredAudioDevice = self.getString("audio-device") {
+                    self.setStringProperty("audio-device", configuredAudioDevice)
+                }
             }
         }
         audioRouteReloadWorkItem = workItem
