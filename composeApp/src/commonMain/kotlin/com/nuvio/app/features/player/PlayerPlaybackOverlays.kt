@@ -66,9 +66,12 @@ internal fun BoxScope.PlayerPlaybackOverlays(
     nextEpisodeAutoPlaySearching: Boolean,
     nextEpisodeAutoPlaySourceName: String?,
     nextEpisodeAutoPlayCountdown: Int?,
+    stillWatchingCountdownSec: Int?,
     blurUnwatchedEpisodes: Boolean,
     onPlayNextEpisode: () -> Unit,
     onDismissNextEpisode: () -> Unit,
+    onContinueStillWatching: () -> Unit,
+    onExitStillWatching: () -> Unit,
     movieRecommendations: List<MetaPreview> = emptyList(),
     showMovieRecommendationCard: Boolean = false,
     movieRecommendationStage: Int = 0,
@@ -141,16 +144,18 @@ internal fun BoxScope.PlayerPlaybackOverlays(
     )
 
 
-    if (isSeries && !playerControlsLocked) {
+    if (isSeries && (!playerControlsLocked || stillWatchingCountdownSec != null)) {
         NextEpisodeCard(
             nextEpisode = nextEpisodeInfo,
-            visible = showNextEpisodeCard || nextEpisodeAutoPlaySearching || nextEpisodeAutoPlayCountdown != null,
+            visible = showNextEpisodeCard || nextEpisodeAutoPlaySearching ||
+                nextEpisodeAutoPlayCountdown != null || stillWatchingCountdownSec != null,
             isAutoPlaySearching = nextEpisodeAutoPlaySearching,
             autoPlaySourceName = nextEpisodeAutoPlaySourceName,
             autoPlayCountdownSec = nextEpisodeAutoPlayCountdown,
+            stillWatchingCountdownSec = stillWatchingCountdownSec,
             blurred = blurUnwatchedEpisodes && nextEpisodeInfo?.isWatched == false,
-            onPlayNext = onPlayNextEpisode,
-            onDismiss = onDismissNextEpisode,
+            onPlayNext = if (stillWatchingCountdownSec != null) onContinueStillWatching else onPlayNextEpisode,
+            onDismiss = if (stillWatchingCountdownSec != null) onExitStillWatching else onDismissNextEpisode,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = stackEnd, bottom = cardBottom),
