@@ -2,16 +2,46 @@ package com.nuvio.app.features.streams
 
 import com.nuvio.app.features.player.clearKeyLavfOptions
 import com.nuvio.app.features.player.playbackLavfOptions
+import com.nuvio.app.features.plugins.PluginRuntimeResult
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonPrimitive
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertNull
 
 class StreamClearKeysTest {
 
     private val kid = "00112233445566778899aabbccddeeff"
     private val key = "ffeeddccbbaa99887766554433221100"
+
+    @Test
+    fun `stream and plugin diagnostics redact ClearKey material and request headers`() {
+        val hints = StreamBehaviorHints(
+            proxyHeaders = StreamProxyHeaders(request = mapOf("Authorization" to "Bearer header-secret")),
+            clearKeys = "$kid:$key",
+        )
+        val stream = StreamItem(
+            name = "stream",
+            addonName = "addon",
+            addonId = "addon-id",
+            url = "https://example.test/video?token=signed-secret",
+            behaviorHints = hints,
+        )
+        val pluginResult = PluginRuntimeResult(
+            title = "stream",
+            url = "https://example.test/video?token=signed-secret",
+            headers = mapOf("Authorization" to "Bearer header-secret"),
+            clearKeys = "$kid:$key",
+        )
+
+        listOf(hints.toString(), stream.toString(), pluginResult.toString()).forEach { diagnostic ->
+            assertFalse(diagnostic.contains(key))
+            assertFalse(diagnostic.contains("header-secret"))
+        }
+        assertTrue(pluginResult.toString().contains("hasClearKeys=true"))
+    }
 
     @Test
     fun `addon streams accept the object, array and string shapes`() {
