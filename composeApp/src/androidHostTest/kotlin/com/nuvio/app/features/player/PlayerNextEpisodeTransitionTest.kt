@@ -111,6 +111,7 @@ class PlayerNextEpisodeTransitionTest {
                         nextEpisodeAutoPlaySearching = searching.value,
                         nextEpisodeAutoPlaySourceName = "Source",
                         nextEpisodeAutoPlayCountdown = countdown.value,
+                        stillWatchingCountdownSec = null,
                         blurUnwatchedEpisodes = false,
                         onPlayNextEpisode = {},
                         onDismissNextEpisode = {
@@ -118,6 +119,8 @@ class PlayerNextEpisodeTransitionTest {
                             searching.value = false
                             countdown.value = null
                         },
+                        onContinueStillWatching = {},
+                        onExitStillWatching = {},
                         errorMessage = null,
                         onDismissError = {},
                     )
