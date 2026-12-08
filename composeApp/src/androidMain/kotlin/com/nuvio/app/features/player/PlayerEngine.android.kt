@@ -4039,6 +4039,7 @@ private class NuvioLibmpvView(
     fun controller(
         context: Context,
         nowPlayingController: AndroidPlayerNowPlayingController?,
+        onRetry: () -> Unit = {},
     ): PlayerEngineController =
         object : PlayerEngineController {
             override val playbackEngine = AndroidPlaybackEngine.Libmpv
@@ -4074,7 +4075,20 @@ private class NuvioLibmpvView(
 
             override fun retry() {
                 InAppLogger.info("MPV/Android", "control retry url=${InAppLogger.redactUrl(currentSourceUrl)}")
-                executeMpv { loadCurrentSourceNow(playWhenReady = true) }
+                onRetry()
+                executeMpv {
+                    val sourceUrl = currentSourceUrl
+                    if (sourceUrl != null) {
+                        val resolved = PlayerPlaybackNetworking.resolvePlaybackHeadersForUrl(
+                            sourceUrl,
+                            originalRequestHeaders,
+                        )
+                        currentRequestHeaders = resolved
+                        startedWithCachedFallbackUa = resolved != originalRequestHeaders
+                        fallbackUserAgentRetried = false
+                    }
+                    loadCurrentSourceNow(playWhenReady = true)
+                }
             }
 
             override suspend fun getMediaInfo(): PlayerMediaInfo = mediaInfo()
