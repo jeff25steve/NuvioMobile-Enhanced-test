@@ -59,15 +59,15 @@ internal class RealtimeSocketFactory(
     private companion object {
         const val PHOENIX = "phoenix"
         const val HEARTBEAT = "heartbeat"
-        val realtimeJson = Json { ignoreUnknownKeys = true }
     }
 }
 
+@OptIn(SupabaseInternal::class)
 private fun Frame.decodeRealtimeMessage(vsn: RealtimeProtocolVersion): RealtimeMessage? {
     val text = (this as? Frame.Text)?.data?.decodeToString() ?: return null
     return runCatching {
         when (vsn) {
-            RealtimeProtocolVersion.V1 -> RealtimeSocketFactoryJson.decodeFromString<RealtimeMessage>(text)
+            RealtimeProtocolVersion.V1 -> realtimeSocketJson.decodeFromString<RealtimeMessage>(text)
             RealtimeProtocolVersion.V2 -> {
                 val array = RealtimeSocketFactoryJson.decodeFromString<JsonArray>(text)
                 if (array.size < 5) {
@@ -86,4 +86,4 @@ private fun Frame.decodeRealtimeMessage(vsn: RealtimeProtocolVersion): RealtimeM
     }.getOrNull()
 }
 
-private val RealtimeSocketFactoryJson = Json { ignoreUnknownKeys = true }
+private val realtimeSocketJson = Json { ignoreUnknownKeys = true }
