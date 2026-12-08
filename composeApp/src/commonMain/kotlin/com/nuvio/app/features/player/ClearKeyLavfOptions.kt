@@ -24,3 +24,15 @@ internal fun clearKeyLavfOptions(clearKeys: String): String {
     return "cenc_decryption_keys=${quoted(keys)},decryption_keys=${quoted(keys)}," +
         "seg_format_options=${quoted(segmentOptions)}$singleKey"
 }
+
+/**
+ * Preserve Nuvio's existing protocol whitelist when adding or clearing ClearKey options.
+ * `demuxer-lavf-o` is one option dictionary, so replacing it with only the key entries would
+ * silently remove the HTTP/TLS protocols required by normal playback.
+ */
+internal fun playbackLavfOptions(clearKeys: String?): String {
+    val protocolWhitelist = "protocol_whitelist=[file,crypto,data,http,https,tcp,tls]"
+    return clearKeys?.takeIf(String::isNotBlank)
+        ?.let { "$protocolWhitelist,${clearKeyLavfOptions(it)}" }
+        ?: protocolWhitelist
+}
