@@ -5538,8 +5538,8 @@ private fun PlayerView.applySubtitleStyle(style: SubtitleStyleState, pipVideoHei
  */
 internal fun MediaItem.isLocalFileSource(): Boolean {
     val uri = localConfiguration?.uri ?: return false
-    // Keep this aligned with DefaultLoadControl's own local-playback scheme policy.
-    return DefaultLoadControl.LOCAL_PLAYBACK_SCHEMES.contains(uri.scheme.orEmpty())
+    // Media3 treats an empty URI scheme as local too; the scheme list covers named local schemes.
+    return uri.scheme.isNullOrEmpty() || DefaultLoadControl.LOCAL_PLAYBACK_SCHEMES.contains(uri.scheme)
 }
 
 /**
