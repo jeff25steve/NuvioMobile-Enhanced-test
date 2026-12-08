@@ -381,6 +381,31 @@ class PlayerTrackSelectionTest {
         assertEquals(listOf("english"), visibleSubtitles.map { it.id })
     }
 
+
+    @Test
+    fun preferredOnlyFilteringKeepsSubtitlesWithoutLanguageAndShowsAllWithoutTargets() {
+        val subtitles = listOf(
+            addonSubtitle(id = "english", language = "en"),
+            addonSubtitle(id = "japanese", language = "ja"),
+            addonSubtitle(id = "untagged", language = ""),
+            addonSubtitle(id = "undetermined", language = "und"),
+        )
+        val settings = PlayerSettingsUiState(
+            preferredSubtitleLanguage = SubtitleLanguageOption.NONE,
+            secondaryPreferredSubtitleLanguage = null,
+            subtitleStyle = SubtitleStyleState.DEFAULT.copy(showOnlyPreferredLanguages = true),
+        )
+
+        val visibleSubtitles = filterAddonSubtitlesForSettings(
+            subtitles = subtitles,
+            settings = settings,
+            deviceLanguages = emptyList(),
+        )
+
+        assertEquals(listOf("english", "japanese", "untagged", "undetermined"), visibleSubtitles.map { it.id })
+        assertEquals(false, hasPreferredSubtitleLanguage(SubtitleLanguageOption.NONE, null, emptyList()))
+    }
+
     @Test
     fun forcedToggleKeepsPreferredLanguagesForAddonFiltering() {
         val subtitles = listOf(
