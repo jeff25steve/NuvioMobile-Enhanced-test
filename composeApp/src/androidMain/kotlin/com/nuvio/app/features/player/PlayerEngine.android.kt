@@ -6442,9 +6442,11 @@ private class DolbyVisionSoftMatchVideoRenderer(
         // fallback in its standard soft-match lookup. Keep Nuvio's existing opt-in setting:
         // when disabled, query only native Dolby Vision decoders for Profile 7.
         val isProfile7 = exoDolbyVisionProfile(format.codecs) == "Profile 7"
+        val sampleMimeType = format.sampleMimeType
+            ?: return super.getDecoderInfos(mediaCodecSelector, format, requiresSecureDecoder)
         val decoderInfos = if (isProfile7 && !mapDV7ToHevc) {
             mediaCodecSelector.getDecoderInfos(
-                format.sampleMimeType,
+                sampleMimeType,
                 requiresSecureDecoder,
                 requiresTunnelingDecoder,
             )
