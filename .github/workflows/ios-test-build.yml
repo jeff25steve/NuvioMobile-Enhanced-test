@@ -62,7 +62,8 @@ jobs:
   build:
     name: Build unsigned full ${{ inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release') }} IPA
     runs-on: xcode-27
-    timeout-minutes: ${{ (inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release')) == 'Release' && 180 || 30 }}
+# Allow time for Kotlin/Native simulator tests and the unsigned IPA build on cold hosted runners.
+    timeout-minutes: ${{ (inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release')) == 'Release' && 180 || 60 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       GRADLE_OPTS: -Dfile.encoding=UTF-8
