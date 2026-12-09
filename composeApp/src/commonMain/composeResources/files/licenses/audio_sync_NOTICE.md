@@ -29,9 +29,9 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 
-The optional speech recognizer uses sherpa-onnx v1.13.8, Apache-2.0:
-https://github.com/k2-fsa/sherpa-onnx/tree/v1.13.8
-The build pins the upstream AAR's SHA-256. The optional English model is the
+The optional speech recognizer uses the sherpa-onnx v2.0.4 Android static-link AAR, Apache-2.0:
+https://github.com/k2-fsa/sherpa-onnx/tree/v2.0.4
+The AAR statically links ONNX Runtime into the Sherpa JNI library to avoid shipping a separate shared runtime. The build pins the official release asset's SHA-256. The optional English model is the
 int8 Zipformer GigaSpeech 2023-12-12 model (Apache-2.0) from:
 https://huggingface.co/k2-fsa/sherpa-onnx-zipformer-gigaspeech-2023-12-12
 The model is not bundled with the app. Its files are downloaded on demand into private app
