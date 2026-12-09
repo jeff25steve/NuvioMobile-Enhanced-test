@@ -54,6 +54,7 @@ import com.nuvio.app.features.streams.PinnedStreamSourcesRepository
 import com.nuvio.app.features.trakt.TraktCommentsSettings
 import com.nuvio.app.features.streams.StreamLaunchStore
 import com.nuvio.app.features.streams.StreamsRepository
+import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.tracking.TrackingProviderRegistry
 import com.nuvio.app.features.tracking.TrackingSettingsRepository
 import com.nuvio.app.core.ui.CardDepthStyleRepository
@@ -310,6 +311,7 @@ internal object LocalAccountDataCleaner {
             { TraktCommentsSettings.clearLocalState() },
             { P2pSettingsRepository.clearLocalState() },
             { CatalogRepository.clear() },
+            { StreamLinkCacheRepository.clearInMemoryClearKeys() },
             { StreamsRepository.clear() },
             { MetaDetailsRepository.clear() },
             { SearchRepository.reset() },
