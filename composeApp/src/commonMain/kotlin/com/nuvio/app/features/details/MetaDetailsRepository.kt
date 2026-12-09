@@ -152,6 +152,7 @@ object MetaDetailsRepository {
                     val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
                     if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
                     val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
+                        .prioritizeMetaManifestsForVoiceSearchProvider(pinnedProviderKey)
                     if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
                     val availableProviderKeys = manifests.map(AddonManifest::voiceSearchProviderKey).toSet()
                     if (
@@ -179,9 +180,7 @@ object MetaDetailsRepository {
                     )
                     val refreshedMeta = withContext(Dispatchers.Default) {
                         runCatchingUnlessCancelled {
-                            withTimeoutOrNull(ADDON_META_TIMEOUT_MS) {
-                                tryFetchMeta(preferredManifest, type, metaLookupId, includeMdbList = false)
-                            }
+                            fetchFirstAvailableMeta(manifests, type, metaLookupId)
                         }.getOrNull()
                     }
                     if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
@@ -202,10 +201,34 @@ object MetaDetailsRepository {
                         return@launchActiveLoad
                     }
 
+                    val cachedEpisodeSource = cachedEntry.metaScreenMeta ?: cachedEntry.baseMeta
+                    val refreshedMetaWithEpisodes = if (
+                        normalizeMoreLikeThisType(type) == "series" &&
+                        refreshedMeta.meta.groupedEpisodesForDisplay().isEmpty() &&
+                        cachedEpisodeSource.groupedEpisodesForDisplay().isNotEmpty()
+                    ) {
+                        refreshedMeta.copy(
+                            meta = mergePreferredSeriesMeta(refreshedMeta.meta, cachedEpisodeSource),
+                        )
+                    } else {
+                        refreshedMeta
+                    }
+                    val preferredRefreshState = if (
+                        refreshedMetaWithEpisodes.source != MetaDetailsSource.Addon(pinnedProviderKey)
+                    ) {
+                        PreferredProviderRefreshState(
+                            providerKey = pinnedProviderKey,
+                            attemptedAtEpochMs = WatchedClock.nowEpochMs(),
+                        )
+                    } else {
+                        null
+                    }
+
                     publishLoadedMeta(
                         requestKey = requestKey,
-                        meta = refreshedMeta,
-                        source = MetaDetailsSource.Addon(pinnedProviderKey),
+                        meta = refreshedMetaWithEpisodes.meta,
+                        source = refreshedMetaWithEpisodes.source,
+                        preferredProviderRefresh = preferredRefreshState,
                         fallbackItemId = metaLookupId,
                         fallbackItemType = type,
                         mdbListSettings = mdbListSettings,
@@ -514,19 +537,19 @@ object MetaDetailsRepository {
         val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
         val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
 
-        for (manifest in manifests) {
-            val result = withTimeoutOrNull(FETCH_TIMEOUT_MS) {
+        val resolved = resolveMetaFromManifests(type, manifests) { manifest ->
+            withTimeoutOrNull(FETCH_TIMEOUT_MS) {
                 tryFetchMeta(manifest, type, metaLookupId, includeMdbList = false)
             }
-            if (result != null) {
-                if (cacheResult) {
-                    cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
-                        baseMeta = result,
-                        source = MetaDetailsSource.Addon(manifest.voiceSearchProviderKey()),
-                    )
-                }
-                return result
+        }
+        if (resolved != null) {
+            if (cacheResult) {
+                cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
+                    baseMeta = resolved.meta,
+                    source = MetaDetailsSource.Addon(resolved.manifest.voiceSearchProviderKey()),
+                )
             }
+            return resolved.meta
         }
 
         return tryFetchTmdbFallbackMeta(type = type, id = id)?.also { result ->
@@ -726,18 +749,25 @@ object MetaDetailsRepository {
                 }
             }
         }
-        var selected: Pair<AddonManifest, MetaDetails>? = null
-        for ((index, attempt) in attempts.withIndex()) {
-            val meta = attempt.await() ?: continue
-            selected = manifests[index] to meta
-            break
+        val resolved = try {
+            resolveMetaFromManifests(type, manifests.indices.toList()) { index ->
+                attempts[index].await()
+            }
+        } finally {
+            attempts.forEach { it.cancel() }
         }
-        attempts.forEach { it.cancel() }
-        val (manifest, meta) = selected ?: run {
+        val selected = resolved ?: run {
             tmdbWarmup.cancel()
             return@coroutineScope null
         }
-        val enriched = enrichFetchedMeta(manifest, meta, id, includeMdbList = false, tmdbWarmup = tmdbWarmup)
+        val manifest = manifests[selected.manifest]
+        val enriched = enrichFetchedMeta(
+            manifest,
+            selected.meta,
+            id,
+            includeMdbList = false,
+            tmdbWarmup = tmdbWarmup,
+        )
         tmdbWarmup.cancel()
         FetchedMetaDetails(
             meta = enriched,
