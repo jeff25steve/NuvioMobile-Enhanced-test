@@ -1,5 +1,7 @@
 <resources>
     <string name="calendar_title">Calendar</string>
+    <string name="calendar_episode_menu">Episode calendar</string>
+    <string name="calendar_release_menu">Release calendar</string>
     <string name="calendar_today">Today</string>
     <string name="calendar_tomorrow">Tomorrow</string>
     <string name="calendar_yesterday">Yesterday</string>
