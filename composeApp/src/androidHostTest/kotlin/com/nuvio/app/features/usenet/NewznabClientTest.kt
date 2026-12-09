@@ -57,7 +57,7 @@ class NewznabClientTest {
         }
     }
 
-    @Test fun `cross-host redirects are rejected before the API key can be forwarded`() {
+    @Test fun `cross-origin redirects are rejected before the API key can be forwarded`() {
         MockWebServer().use { indexerServer ->
             MockWebServer().use { redirectedServer ->
                 indexerServer.enqueue(
