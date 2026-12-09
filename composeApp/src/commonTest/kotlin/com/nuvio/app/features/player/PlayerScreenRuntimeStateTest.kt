@@ -35,7 +35,7 @@ class PlayerScreenRuntimeStateTest {
 
 
     @Test
-    fun clearKeyHlsIsMarkedUnsupportedInsteadOfSuggestingAnEngineSwitch() {
+    fun clearKeyHlsIsMarkedUnsupported() {
         val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply {
             activeStream = StreamItem(
                 addonName = "test",
