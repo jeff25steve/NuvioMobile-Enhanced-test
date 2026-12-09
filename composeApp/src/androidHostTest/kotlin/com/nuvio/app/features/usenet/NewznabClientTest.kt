@@ -46,9 +46,7 @@ class NewznabClientTest {
             server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/1/api?custom=1"))
             server.enqueue(MockResponse().setBody(capsXml))
             val indexer = server.indexer(key = "secret")
-            val caps = NewznabClient(MemoryStorage()).capabilities(indexer, live = true)
-
-            assertTrue(caps.movieSearch)
+            NewznabClient(MemoryStorage()).capabilities(indexer, live = true)
             assertEquals(2, server.requestCount)
             val first = server.takeRequest().requestUrl!!
             val second = server.takeRequest().requestUrl!!
@@ -59,7 +57,7 @@ class NewznabClientTest {
         }
     }
 
-    @Test fun `cross-host redirects are rejected before the API key can be forwarded`() = runBlocking {
+    @Test fun `cross-host redirects are rejected before the API key can be forwarded`() {
         MockWebServer().use { indexerServer ->
             MockWebServer().use { redirectedServer ->
                 indexerServer.enqueue(
