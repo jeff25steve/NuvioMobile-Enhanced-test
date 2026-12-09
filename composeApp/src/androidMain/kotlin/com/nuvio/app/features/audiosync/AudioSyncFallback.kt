@@ -752,13 +752,7 @@ internal object AudioSyncTaps {
             }
         })
 
-    /** Hears the player's own decoded audio where the look-ahead copy can't be decoded. */
-    fun wrapAudioSink(sink: AudioSink): AudioSink = PlaybackAudioTap(sink, object : PlaybackPcmListener {
-        override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean =
-            active?.wantsPlaybackPcm(mediaTimeUs, durationUs) == true
-
-        override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) {
-            active?.onPlaybackPcm(mono, frames, sampleRate, mediaTimeUs)
-        }
-    })
+    /** Hears only the decoded audio for [sourceKey], never another live player's sink. */
+    fun wrapAudioSink(sink: AudioSink, sourceKey: String): AudioSink =
+        PlaybackAudioTap(sink, pcmRouter.listenerFor(sourceKey))
 }
