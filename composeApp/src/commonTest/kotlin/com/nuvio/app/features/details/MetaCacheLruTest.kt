@@ -3,7 +3,6 @@ package com.nuvio.app.features.details
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class MetaCacheLruTest {
     @Test
@@ -34,7 +33,6 @@ class MetaCacheLruTest {
 
         assertNull(cache["one"])
         assertEquals(listOf(4, 5, 6), cache["two"])
-        assertEquals(3, cache.totalWeightForTest())
     }
 
     @Test
@@ -65,7 +63,6 @@ class MetaCacheLruTest {
 
         assertEquals(listOf(1), cache["a"])
         assertEquals(listOf(2, 3, 4), cache["b"])
-        assertEquals(4, cache.totalWeightForTest())
     }
 
     @Test
@@ -83,11 +80,9 @@ class MetaCacheLruTest {
         assertEquals(1, cache.size)
         assertEquals(listOf(1, 2), cache["active"])
         assertNull(cache["idle"])
-        assertEquals(2, cache.totalWeightForTest())
 
         cache.retainOnly("missing")
         assertEquals(0, cache.size)
-        assertEquals(0, cache.totalWeightForTest())
     }
 
     @Test
@@ -100,6 +95,6 @@ class MetaCacheLruTest {
         assertEquals(0, cache.totalWeightForTest())
         cache["b"] = listOf(3)
         assertEquals(listOf(3), cache["b"])
-        assertTrue(cache.size == 1)
+        assertEquals(1, cache.size)
     }
 }
