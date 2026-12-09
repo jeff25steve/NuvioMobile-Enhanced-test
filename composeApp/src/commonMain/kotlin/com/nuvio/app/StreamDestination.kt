@@ -577,7 +577,17 @@ internal fun StreamDestination(
         if (autoPlayHandled) return@LaunchedEffect
         if (streamsUiState.requestToken != expectedStreamsRequestToken) return@LaunchedEffect
         val selectedStream = streamsUiState.autoPlayStream ?: return@LaunchedEffect
-        val stream = if (selectedStream.needsServerPreparation) {
+        val stream = if (selectedStream.needsUsenetPreparation) {
+            StreamsRepository.setOverlayVisible(true, getString(Res.string.usenet_opening))
+            runCatching { UsenetPlayback.prepare(selectedStream, launch.seasonNumber, launch.episodeNumber) }
+                .onFailure { if (it is CancellationException) throw it }
+                .getOrElse { error ->
+                    if (!StreamsRepository.skipAutoPlayStream(selectedStream)) {
+                        NuvioToastController.show(UsenetPlayback.failureMessage(error))
+                    }
+                    return@LaunchedEffect
+                }
+        } else if (selectedStream.needsServerPreparation) {
             StreamsRepository.setOverlayVisible(true, getString(Res.string.player_loading_preparing))
             runCatching { ServerPlayback.prepare(selectedStream) }
                 .onFailure { if (it is CancellationException) throw it }
@@ -646,25 +656,29 @@ internal fun StreamDestination(
                 season = launch.seasonNumber,
                 episode = launch.episodeNumber,
             )
-            StreamLinkCacheRepository.save(
-                contentKey = cacheKey,
-                url = sourceUrl,
-                streamName = stream.streamLabel,
-                addonName = stream.addonName,
-                addonId = stream.addonId,
-                requestHeaders = sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request),
-                responseHeaders = sanitizePlaybackResponseHeaders(stream.behaviorHints.proxyHeaders?.response),
-                filename = stream.behaviorHints.filename,
-                videoHash = stream.behaviorHints.videoHash,
-                videoSize = stream.behaviorHints.videoSize,
-                infoHash = stream.p2pInfoHash,
-                fileIdx = stream.p2pFileIdx,
-                bingeGroup = stream.behaviorHints.bingeGroup,
-                streamType = stream.streamType,
-                contentLanguage = resolveLaunchContentLanguage(),
-                addonLogo = stream.addonLogo,
-                streamDescription = stream.streamSubtitle,
-            )
+            if (UsenetPlayback.isEngineUrl(sourceUrl)) {
+                UsenetPlayback.rememberForReuse(cacheKey, selectedStream, resolveLaunchContentLanguage())
+            } else {
+                StreamLinkCacheRepository.save(
+                    contentKey = cacheKey,
+                    url = sourceUrl,
+                    streamName = stream.streamLabel,
+                    addonName = stream.addonName,
+                    addonId = stream.addonId,
+                    requestHeaders = sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request),
+                    responseHeaders = sanitizePlaybackResponseHeaders(stream.behaviorHints.proxyHeaders?.response),
+                    filename = stream.behaviorHints.filename,
+                    videoHash = stream.behaviorHints.videoHash,
+                    videoSize = stream.behaviorHints.videoSize,
+                    infoHash = stream.p2pInfoHash,
+                    fileIdx = stream.p2pFileIdx,
+                    bingeGroup = stream.behaviorHints.bingeGroup,
+                    streamType = stream.streamType,
+                    contentLanguage = resolveLaunchContentLanguage(),
+                    addonLogo = stream.addonLogo,
+                    streamDescription = stream.streamSubtitle,
+                )
+            }
         }
         val playerLaunch = PlayerLaunch(
             profileId = launch.profileId,
