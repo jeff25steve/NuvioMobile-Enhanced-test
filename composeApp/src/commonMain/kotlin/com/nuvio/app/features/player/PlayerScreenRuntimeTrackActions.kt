@@ -371,12 +371,14 @@ private fun PlayerScreenRuntime.tryAutoSelectPreferredSubtitleFromAvailableTrack
     if (!hasScannedTextTracksOnce) return
     if (playbackSnapshot.isLoading) return
 
-    val addonMatch = selectionPlan.targets.firstNotNullOfOrNull { target ->
-        addonSubtitles.firstOrNull { subtitle ->
-            (!subtitleStyle.useForcedSubtitles || !addonSubtitleIsForced(subtitle)) &&
-                SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, target)
-        }
-    }
+    val addonMatch = preferredAddonSubtitleMatch(
+        addonSubtitles = addonSubtitles,
+        preferredTargets = selectionPlan.targets,
+        isLoading = isLoadingAddonSubtitles,
+        isAllowed = { subtitle ->
+            !subtitleStyle.useForcedSubtitles || !addonSubtitleIsForced(subtitle)
+        },
+    )
     if (addonMatch != null) {
         preferredSubtitleSelectionApplied = true
         if (addonMatch.selectionKey == selectedAddonSubtitleId) return

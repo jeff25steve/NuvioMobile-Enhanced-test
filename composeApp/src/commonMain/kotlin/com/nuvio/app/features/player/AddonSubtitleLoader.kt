@@ -108,6 +108,22 @@ internal fun addonSubtitleRequests(
     }
 }
 
+/**
+ * Restores addon request priority after concurrent subtitle responses arrive out of order.
+ * Kotlin's stable sortedBy preserves each addon's own subtitle order.
+ */
+internal fun orderAddonSubtitlesByPriority(
+    addonNamesInPriorityOrder: List<String>,
+    subtitles: List<AddonSubtitle>,
+): List<AddonSubtitle> {
+    val addonOrder = addonNamesInPriorityOrder.distinct()
+        .withIndex()
+        .associate { it.value to it.index }
+    return subtitles.sortedBy { subtitle ->
+        subtitle.addonName?.let { addonOrder[it] } ?: Int.MAX_VALUE
+    }
+}
+
 internal suspend fun loadAddonSubtitles(
     requests: List<SubtitleAddonRequest>,
     onLoaded: (SubtitleAddonRequest, List<AddonSubtitle>) -> Unit = { _, _ -> },

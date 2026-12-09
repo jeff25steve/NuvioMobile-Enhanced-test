@@ -114,12 +114,17 @@ object SubtitleRepository {
         }
 
         _loadingProgress.value = SubtitleLoadingProgress(total = requests.size)
-        loadAddonSubtitles(requests) { request, subtitles ->
-            _addonSubtitles.update { it + subtitles }
+        val addonNamesInPriorityOrder = requests.map { it.addonName }.distinct()
+        val ordered = loadAddonSubtitles(requests) { request, subtitles ->
+            _addonSubtitles.update { current ->
+                orderAddonSubtitlesByPriority(addonNamesInPriorityOrder, current + subtitles)
+            }
             _loadingProgress.update { progress ->
                 progress?.copy(completed = progress.completed + 1, addonName = request.addonName)
             }
         }
+        // awaitAll preserves request order, so the final snapshot is deterministic too.
+        _addonSubtitles.value = orderAddonSubtitlesByPriority(addonNamesInPriorityOrder, ordered)
 
         if (_addonSubtitles.value.isEmpty()) {
             _error.value = getString(Res.string.compose_player_no_subtitles_found)
