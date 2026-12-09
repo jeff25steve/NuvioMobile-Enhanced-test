@@ -19,6 +19,31 @@ internal interface PlaybackPcmListener {
     fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long)
 }
 
+/** A PCM target tied to the exact media source owned by one player session. */
+internal interface AudioSyncPcmTarget : PlaybackPcmListener {
+    val currentSourceKey: String
+}
+
+/**
+ * Routes each renderers-factory sink only to the active controller for its source.
+ * Renderers and audio sinks can outlive or overlap the screen that created them.
+ */
+internal class AudioSyncPcmRouter(
+    private val activeTarget: () -> AudioSyncPcmTarget?,
+) {
+    fun listenerFor(sourceKey: String): PlaybackPcmListener = object : PlaybackPcmListener {
+        private fun current(): AudioSyncPcmTarget? =
+            activeTarget()?.takeIf { it.currentSourceKey == sourceKey }
+
+        override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean =
+            current()?.wantsPlaybackPcm(mediaTimeUs, durationUs) == true
+
+        override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) {
+            current()?.onPlaybackPcm(mono, frames, sampleRate, mediaTimeUs)
+        }
+    }
+}
+
 /**
  * Fallback audio source: listens to the PCM that ExoPlayer's own decoder produced, just before it
  * reaches the AudioTrack. It works for every codec the device can play (including vendor-only AC3,
