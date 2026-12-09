@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.streams.isClearKeyHlsPlayback
+
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
@@ -538,8 +540,18 @@ internal fun PlayerScreenRuntime.persistPlaybackProgressTick() {
 internal val AndroidPlaybackEngine.switchTarget: AndroidPlaybackEngine
     get() = if (this == AndroidPlaybackEngine.Libmpv) AndroidPlaybackEngine.ExoPlayer else AndroidPlaybackEngine.Libmpv
 
+// ClearKey HLS is unsupported on both current engines; don't let engine switching bypass validation.
+private val PlayerScreenRuntime.clearKeyHlsUnsupported: Boolean
+    get() = isClearKeyHlsPlayback(
+        clearKeys = activeStream?.behaviorHints?.clearKeys,
+        streamType = activeStreamType,
+        sourceUrl = activeSourceUrl,
+        sourceAudioUrl = activeSourceAudioUrl,
+    )
+
 internal fun PlayerScreenRuntime.switchPlaybackEngine() {
     val target = playerController?.playbackEngine?.switchTarget ?: return
+    if (target == AndroidPlaybackEngine.Libmpv && clearKeyHlsUnsupported) return
     flushWatchProgress()
     if (initialSeekApplied) {
         activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
@@ -586,6 +598,8 @@ internal fun PlayerScreenRuntime.maybeFailoverPlaybackEngine(
     } else {
         AndroidPlaybackEngine.Libmpv
     }
+
+    if (target == AndroidPlaybackEngine.Libmpv && clearKeyHlsUnsupported) return false
 
     engineFailoverTriggered = true
     engineFailoverSourceIdentity = sourceIdentity
