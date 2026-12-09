@@ -7,6 +7,7 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
+// Supabase Kotlin 3.9.0 exposes UserSession.expiresAt as kotlin.time.Instant.
 import kotlin.time.Instant
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.encodeToString
