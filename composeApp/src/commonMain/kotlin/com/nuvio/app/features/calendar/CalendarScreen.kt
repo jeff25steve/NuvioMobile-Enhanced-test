@@ -66,6 +66,7 @@ fun CalendarScreen(
     var headerHeight by remember { mutableIntStateOf(0) }
     val showMonth = viewMode == CalendarViewMode.MONTH && state.daysByDate.isNotEmpty()
 
+    // Keep the deadline and target collectors alive only while this route is active.
     ScreenActivityEffect { screenActive ->
         if (screenActive) CalendarRepository.refreshOnTargetChanges()
     }
