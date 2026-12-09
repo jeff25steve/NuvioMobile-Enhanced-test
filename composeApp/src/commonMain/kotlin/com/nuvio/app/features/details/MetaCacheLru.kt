@@ -8,7 +8,7 @@ import kotlinx.atomicfu.locks.synchronized
  *
  * The weight is computed before taking the lock. The critical section only
  * mutates the linked map and running weight, and never suspends or performs I/O.
- * A single oversized entry is retained so the active detail page can still load.
+ * A single oversized newly inserted entry is retained rather than evicting the entire cache.
  */
 internal class MetaCacheLru<V : Any>(
     private val maxEntries: Int,
