@@ -93,6 +93,7 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.CaptionStyleCompat
 import com.nuvio.app.features.autosync.AutoSyncExtractorsFactory
+import com.nuvio.app.features.audiosync.AudioSyncTaps
 import com.nuvio.app.features.autosync.AutoSyncPreferencesRepository
 import com.nuvio.app.features.autosync.LIBMPV_AUTOSYNC_FILE_PREFIX
 import com.nuvio.app.features.autosync.rememberAutoSyncCoordinator
@@ -6242,7 +6243,9 @@ private class SubtitleOffsetRenderersFactory(
             .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
             .setAudioProcessors(arrayOf(GainAudioProcessor(audioAmplificationDbProvider), volumeBoostAudioProcessor))
             .build()
-        return if (audioPassthroughEnabled) sink else PcmOnlyAudioSink(sink)
+        val configuredSink = if (audioPassthroughEnabled) sink else PcmOnlyAudioSink(sink)
+        // The tap is inert unless an explicitly enabled AudioSync fallback is attached.
+        return AudioSyncTaps.wrapAudioSink(configuredSink)
     }
 
     override fun buildVideoRenderers(
