@@ -119,7 +119,7 @@ class ReferenceFetcherTest {
         val failedDownload = ReferenceFetcher(
             executor,
             executor,
-            ConcurrentHashMap(),
+            ConcurrentHashMap<String, List<String>>(),
             download = { requestUrl -> throw IllegalStateException("failed to fetch $requestUrl") },
             log = logs::add,
         )
@@ -129,7 +129,7 @@ class ReferenceFetcherTest {
         val failedHandler = ReferenceFetcher(
             executor,
             executor,
-            ConcurrentHashMap(),
+            ConcurrentHashMap<String, List<String>>(),
             download = { listOf("cue") },
             log = logs::add,
         )
