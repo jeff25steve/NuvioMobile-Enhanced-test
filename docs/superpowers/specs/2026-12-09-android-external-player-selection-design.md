@@ -24,8 +24,8 @@ Allow Android viewers to select an installed external video player instead of be
 ## Constraints and decisions
 - Preserve the existing Android platform implementation and app settings architecture.
 - Use API 33 ResolveInfoFlags overload with the legacy int overload below API 33.
-- Keep package visibility scoped to HTTPS, HTTP, content, and RTSP video handlers, plus HLS and DASH MIME types for HTTP(S).
-- Use lowercase MIME types because Android intent-filter MIME matching is case-sensitive.
+- Keep package visibility scoped to HTTPS, HTTP, content, and RTSP video handlers, plus both canonical and legacy HLS MIME types and DASH for HTTP(S).
+- Use lowercase MIME types because Android intent-filter MIME matching is case-sensitive. Prefer the IANA HLS MIME type and retry the legacy Android/player alias only within the selected package.
 - A saved package selection must not silently degrade to another installed app when it cannot handle the current URI.
 
 ## Verification
