@@ -732,25 +732,25 @@ internal object AudioSyncTaps {
         val sessionKey: Any,
     )
 
-    @Volatile
-    private var active: ActiveSession? = null
+    private val active = AtomicReference<ActiveSession?>(null)
 
     private val pcmRouter = AudioSyncPcmRouter {
-        active?.let { session -> AudioSyncPcmRoute(session.controller, session.sessionKey) }
+        active.get()?.let { session -> AudioSyncPcmRoute(session.controller, session.sessionKey) }
     }
 
     fun attach(controller: AudioSubtitleSyncController, sessionKey: Any) {
-        active = ActiveSession(controller, sessionKey)
+        active.set(ActiveSession(controller, sessionKey))
     }
 
     fun detach(controller: AudioSubtitleSyncController) {
-        if (active?.controller === controller) active = null
+        val current = active.get() ?: return
+        if (current.controller === controller) active.compareAndSet(current, null)
     }
 
     /** Copies samples only from the extractor factory owned by this exact ExoPlayer instance. */
     fun wrapExtractors(factory: ExtractorsFactory, sessionKey: Any): ExtractorsFactory =
         AudioSyncExtractorsFactory(factory, object : AudioSampleSink {
-            private fun current() = active?.takeIf { it.sessionKey === sessionKey }?.controller
+            private fun current() = active.get()?.takeIf { it.sessionKey === sessionKey }?.controller
 
             override fun wantsSamples(format: Format): Boolean = current()?.wantsSamples(format) == true
 
