@@ -935,8 +935,9 @@ internal fun StreamDestination(
                 streamType = stream.streamType,
                 contentLanguage = resolveLaunchContentLanguage(),
                 addonLogo = stream.addonLogo,
-                streamDescription = stream.streamSubtitle,
-            )
+                    streamDescription = stream.streamSubtitle,
+                )
+            }
         }
         val playerLaunch = PlayerLaunch(
             profileId = launch.profileId,
