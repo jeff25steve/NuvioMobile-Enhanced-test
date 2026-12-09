@@ -11,7 +11,7 @@ import io.ktor.http.parseUrl
  */
 private fun parseHttpUrl(raw: String?): Pair<String, Url>? {
     val value = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
-    if (value.any(Char::isWhitespace)) return null
+    if (value.any { it.isWhitespace() }) return null
 
     val parsed = parseUrl(value) ?: return null
     val protocol = parsed.protocolOrNull ?: return null
