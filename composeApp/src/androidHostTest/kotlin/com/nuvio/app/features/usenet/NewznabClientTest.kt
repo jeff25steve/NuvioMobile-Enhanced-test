@@ -1,5 +1,6 @@
 package com.nuvio.app.features.usenet
 
+import java.io.IOException
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -39,6 +40,44 @@ class NewznabClientTest {
     }
 
     private fun List<HttpUrl>.episodes() = map { it.queryParameter("ep") }.sortedBy { it ?: "" }
+
+    @Test fun `same-host redirects preserve Newznab API parameters`() = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/1/api?custom=1"))
+            server.enqueue(MockResponse().setBody(capsXml))
+            val indexer = server.indexer(key = "secret")
+            val caps = NewznabClient(MemoryStorage()).capabilities(indexer, live = true)
+
+            assertTrue(caps.movieSearch)
+            assertEquals(2, server.requestCount)
+            val first = server.takeRequest().requestUrl!!
+            val second = server.takeRequest().requestUrl!!
+            assertEquals("secret", first.queryParameter("apikey"))
+            assertEquals("secret", second.queryParameter("apikey"))
+            assertEquals("caps", second.queryParameter("t"))
+            assertEquals("1", second.queryParameter("custom"))
+        }
+    }
+
+    @Test fun `cross-host redirects are rejected before the API key can be forwarded`() = runBlocking {
+        MockWebServer().use { indexerServer ->
+            MockWebServer().use { redirectedServer ->
+                indexerServer.enqueue(
+                    MockResponse().setResponseCode(302)
+                        .setHeader("Location", redirectedServer.url("/capture?apikey=secret").toString()),
+                )
+                val indexer = indexerServer.indexer(key = "secret")
+                val error = assertThrows(IOException::class.java) {
+                    runBlocking { NewznabClient(MemoryStorage()).capabilities(indexer, live = true) }
+                }
+
+                assertTrue(error.message!!.contains("Unsafe indexer redirect"))
+                assertEquals(1, indexerServer.requestCount)
+                assertEquals("secret", indexerServer.takeRequest().requestUrl!!.queryParameter("apikey"))
+                assertEquals(0, redirectedServer.requestCount)
+            }
+        }
+    }
 
     @Test fun `caps are cached and bounded pagination retains complete endpoint parameters`() = runBlocking {
         MockWebServer().use { server ->
