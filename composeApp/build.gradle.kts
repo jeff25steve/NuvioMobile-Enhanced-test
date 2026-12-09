@@ -365,6 +365,9 @@ abstract class DownloadAudioSyncRuntimeTask : DefaultTask() {
     abstract val version: Property<String>
 
     @get:Input
+    abstract val artifactName: Property<String>
+
+    @get:Input
     abstract val sha256: Property<String>
 
     @get:OutputFile
@@ -376,7 +379,7 @@ abstract class DownloadAudioSyncRuntimeTask : DefaultTask() {
         aar.parentFile.mkdirs()
         val partial = File(aar.path + ".part")
         val url = URI(
-            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${version.get()}/sherpa-onnx-${version.get()}.aar"
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${version.get()}/${artifactName.get()}"
         )
         try {
             url.toURL().openConnection().apply {
@@ -385,7 +388,7 @@ abstract class DownloadAudioSyncRuntimeTask : DefaultTask() {
             }.getInputStream().use { input ->
                 partial.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
             }
-            // Stream the digest instead of loading the 50 MB AAR into Gradle heap at once.
+            // Stream the digest instead of loading the 40 MB static-link AAR into Gradle heap at once.
             val digest = MessageDigest.getInstance("SHA-256")
             Files.newInputStream(partial.toPath()).use { input ->
                 val buffer = ByteArray(64 * 1024)
@@ -406,13 +409,16 @@ abstract class DownloadAudioSyncRuntimeTask : DefaultTask() {
     }
 }
 
-// Latest stable upstream Android speech runtime. Download only during Android builds and
-// verify the official release artifact before exposing it to the compiler/runtime.
-val sherpaOnnxVersion = "2.0.3"
-val sherpaOnnxSha256 = "4c766e2e74c9d33d595338c21fe3b305c73ba45d47e96a235675c33142a2ec50"
-val sherpaOnnxAar = layout.buildDirectory.file("audio-sync/sherpa-onnx-$sherpaOnnxVersion.aar")
+// Latest stable upstream static-link Android speech runtime. ONNX Runtime is linked into the
+// Sherpa JNI library, avoiding a separate shared ORT library and reducing the packaged AAR size.
+// Download only during Android builds and verify the official release artifact before use.
+val sherpaOnnxVersion = "2.0.4"
+val sherpaOnnxAarAsset = "sherpa-onnx-static-link-onnxruntime-$sherpaOnnxVersion.aar"
+val sherpaOnnxSha256 = "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087"
+val sherpaOnnxAar = layout.buildDirectory.file("audio-sync/$sherpaOnnxAarAsset")
 val downloadAudioSyncRuntime = tasks.register<DownloadAudioSyncRuntimeTask>("downloadAudioSyncRuntime") {
     version.set(sherpaOnnxVersion)
+    artifactName.set(sherpaOnnxAarAsset)
     sha256.set(sherpaOnnxSha256)
     outputFile.set(sherpaOnnxAar)
 }
