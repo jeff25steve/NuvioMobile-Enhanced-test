@@ -22,17 +22,21 @@ internal interface PlaybackPcmListener {
 /** A PCM target tied to the exact media source owned by one player session. */
 internal interface AudioSyncPcmTarget : PlaybackPcmListener
 
+internal data class AudioSyncPcmRoute(
+    val target: AudioSyncPcmTarget,
+    val sessionKey: Any,
+)
+
 /**
  * Routes PCM only to the controller attached to the exact ExoPlayer instance that owns the sink.
  * A media URL is not a session identity: a player can be rebuilt while replaying the same URL.
  */
 internal class AudioSyncPcmRouter(
-    private val activeTarget: () -> AudioSyncPcmTarget?,
-    private val activeSessionKey: () -> Any?,
+    private val activeRoute: () -> AudioSyncPcmRoute?,
 ) {
     fun listenerFor(sessionKey: Any): PlaybackPcmListener = object : PlaybackPcmListener {
         private fun current(): AudioSyncPcmTarget? =
-            activeTarget()?.takeIf { activeSessionKey() === sessionKey }
+            activeRoute()?.takeIf { it.sessionKey === sessionKey }?.target
 
         override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean =
             current()?.wantsPlaybackPcm(mediaTimeUs, durationUs) == true
