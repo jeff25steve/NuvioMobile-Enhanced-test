@@ -23,6 +23,12 @@ data class CachedStreamLink(
     val contentLanguage: String? = null,
     val addonLogo: String? = null,
     val streamDescription: String? = null,
+    /** Built-in Usenet NZB URL, stored only after its API key has been stripped. */
+    val nzbUrl: String? = null,
+    val releaseTitle: String? = null,
+    val publishedAt: Long? = null,
+    val usenetSeason: Int? = null,
+    val usenetEpisode: Int? = null,
 )
 
 internal expect fun epochMs(): Long
@@ -64,6 +70,11 @@ object StreamLinkCacheRepository {
         contentLanguage: String? = null,
         addonLogo: String? = null,
         streamDescription: String? = null,
+        nzbUrl: String? = null,
+        releaseTitle: String? = null,
+        publishedAt: Long? = null,
+        usenetSeason: Int? = null,
+        usenetEpisode: Int? = null,
     ) {
         val entry = CachedStreamLink(
             url = url,
@@ -84,6 +95,11 @@ object StreamLinkCacheRepository {
             contentLanguage = contentLanguage,
             addonLogo = addonLogo,
             streamDescription = streamDescription,
+            nzbUrl = nzbUrl,
+            releaseTitle = releaseTitle,
+            publishedAt = publishedAt,
+            usenetSeason = usenetSeason,
+            usenetEpisode = usenetEpisode,
         )
         val payload = json.encodeToString(CachedStreamLink.serializer(), entry)
         StreamLinkCacheStorage.saveEntry(hashedKey(contentKey), payload)
@@ -107,7 +123,7 @@ object StreamLinkCacheRepository {
             StreamLinkCacheStorage.removeEntry(hashedKey(contentKey))
             return null
         }
-        if (entry.url.isBlank() && entry.infoHash.isNullOrBlank()) {
+        if (entry.url.isBlank() && entry.infoHash.isNullOrBlank() && entry.nzbUrl.isNullOrBlank()) {
             StreamLinkCacheStorage.removeEntry(hashedKey(contentKey))
             return null
         }
