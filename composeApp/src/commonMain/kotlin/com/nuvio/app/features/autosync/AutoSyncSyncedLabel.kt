@@ -30,16 +30,40 @@ import org.jetbrains.compose.resources.stringResource
  * The add-on subtitle whose on-screen timing AutoSync corrected or confirmed.
  * Cleared whenever the sidecar starts or stops a subtitle, since that renders the original timing.
  */
+internal enum class AutoSyncState { IN_PROGRESS, SYNCED, FAILED }
+
 internal object AutoSyncSyncedSubtitle {
+    class Status(val url: String, val state: AutoSyncState)
+
     private val _url = MutableStateFlow<String?>(null)
     val url: StateFlow<String?> = _url.asStateFlow()
+    private val _status = MutableStateFlow<Status?>(null)
+    val status: StateFlow<Status?> = _status.asStateFlow()
 
-    fun mark(subtitleUrl: String) {
-        _url.value = subtitleUrl
+    fun start(subtitleUrl: String): Status =
+        Status(subtitleUrl, AutoSyncState.IN_PROGRESS).also {
+            _url.value = null
+            _status.value = it
+        }
+
+    fun mark(subtitleUrl: String, state: AutoSyncState = AutoSyncState.SYNCED) {
+        _url.value = subtitleUrl.takeIf { state == AutoSyncState.SYNCED }
+        _status.value = Status(subtitleUrl, state)
+    }
+
+    fun fail(run: Status?) {
+        if (run != null && _status.compareAndSet(run, Status(run.url, AutoSyncState.FAILED))) {
+            _url.compareAndSet(run.url, null)
+        }
+    }
+
+    fun end(run: Status?) {
+        if (run != null) _status.compareAndSet(run, null)
     }
 
     fun clear() {
         _url.value = null
+        _status.value = null
     }
 }
 
