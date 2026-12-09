@@ -511,7 +511,7 @@ internal val AndroidPlaybackEngine.switchTarget: AndroidPlaybackEngine
     get() = if (this == AndroidPlaybackEngine.Libmpv) AndroidPlaybackEngine.ExoPlayer else AndroidPlaybackEngine.Libmpv
 
 // ClearKey HLS is unsupported on both Android engines: Media3 documents ClearKey CENC for DASH,
- // while the bundled FFmpeg path cannot reliably decrypt the HLS SAMPLE-AES-CTR variant.
+// while the bundled FFmpeg path cannot reliably decrypt the HLS SAMPLE-AES-CTR variant.
 internal val PlayerScreenRuntime.clearKeyHlsUnsupported: Boolean
     get() = isClearKeyHlsPlayback(
         clearKeys = activeStream?.behaviorHints?.clearKeys,
