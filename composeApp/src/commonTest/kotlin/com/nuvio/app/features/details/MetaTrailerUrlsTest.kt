@@ -16,7 +16,11 @@ class MetaTrailerUrlsTest {
         listOf(
             "file:///data/local.mp4", "content://com.example.provider/trailer",
             "data:video/mp4;base64,AAAA", "javascript:alert(1)", "magnet:?xt=urn:btih:abc",
-            "https://", "https:///trailer.mp4", "https://www.youtube.com/watch?v=abc", "https://youtu.be/abc",
+            "https://", "https:///trailer.mp4",
+            "https://:80/trailer.mp4", "https://@/trailer.mp4",
+            "https://user:pass@cdn.example/trailer.mp4",
+            "https://cdn.example:abc/trailer.mp4", "https://cdn.example:99999/trailer.mp4",
+            "https://www.youtube.com/watch?v=abc", "https://youtu.be/abc",
         ).forEach { url -> assertNull(normalizeDirectTrailerUrl(url), "Unexpectedly accepted $url") }
     }
 
