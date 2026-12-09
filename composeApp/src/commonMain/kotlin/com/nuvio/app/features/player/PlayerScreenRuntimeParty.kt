@@ -60,6 +60,7 @@ import com.nuvio.app.features.party.PartyPlayback
 import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.features.party.PartySource
 import com.nuvio.app.features.party.PartyStream
+import com.nuvio.app.features.party.canSharePartyStreamWithClearKeys
 import com.nuvio.app.features.party.isShareableStreamUrl
 import com.nuvio.app.features.party.PartySync
 import com.nuvio.app.features.party.UnreadBadge
@@ -170,6 +171,8 @@ internal fun PlayerScreenRuntime.currentPartyMedia(): PartyMedia = PartyMedia(
 internal fun PlayerScreenRuntime.currentPartyStream(): PartyStream? {
     val stream = activeStream ?: return null
     if (!isShareableStreamUrl(activeSourceUrl) || activeSourceAudioUrl != null) return null
+    // ClearKey values are not sent over Realtime until membership-scoped backend policies are verified.
+    if (!canSharePartyStreamWithClearKeys(stream.behaviorHints.clearKeys)) return null
     // A media server stream that signs in through its headers would hand the server token to every member.
     if (stream.serverTarget != null && activeSourceHeaders.isNotEmpty()) return null
     return PartyStream(
