@@ -114,3 +114,8 @@ internal class ClearKeyDrmSessionManager(clearKeys: String) : DrmSessionManager 
         }
     }
 }
+
+
+/** Media3 documents ClearKey for DASH CENC; generic CBCS MediaDrm support is not sufficient. */
+internal fun isSupportedClearKeySchemeType(schemeType: String?): Boolean =
+    schemeType == null || schemeType == C.CENC_TYPE_cenc
