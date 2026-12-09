@@ -510,8 +510,9 @@ internal fun PlayerScreenRuntime.persistPlaybackProgressTick() {
 internal val AndroidPlaybackEngine.switchTarget: AndroidPlaybackEngine
     get() = if (this == AndroidPlaybackEngine.Libmpv) AndroidPlaybackEngine.ExoPlayer else AndroidPlaybackEngine.Libmpv
 
-// Encrypted HLS remains on ExoPlayer because the bundled libmpv/FFmpeg path cannot reliably decrypt SAMPLE-AES-CTR.
-private val PlayerScreenRuntime.clearKeyHlsNeedsExoPlayer: Boolean
+// ClearKey HLS is unsupported on both Android engines: Media3 documents ClearKey CENC for DASH,
+ // while the bundled FFmpeg path cannot reliably decrypt the HLS SAMPLE-AES-CTR variant.
+internal val PlayerScreenRuntime.clearKeyHlsUnsupported: Boolean
     get() = isClearKeyHlsPlayback(
         clearKeys = activeStream?.behaviorHints?.clearKeys,
         streamType = activeStreamType,
@@ -521,7 +522,7 @@ private val PlayerScreenRuntime.clearKeyHlsNeedsExoPlayer: Boolean
 
 internal fun PlayerScreenRuntime.switchPlaybackEngine() {
     val target = playerController?.playbackEngine?.switchTarget ?: return
-    if (target == AndroidPlaybackEngine.Libmpv && clearKeyHlsNeedsExoPlayer) return
+    if (clearKeyHlsUnsupported) return
     flushWatchProgress()
     if (initialSeekApplied) {
         activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
@@ -569,7 +570,7 @@ internal fun PlayerScreenRuntime.maybeFailoverPlaybackEngine(
         AndroidPlaybackEngine.Libmpv
     }
 
-    if (target == AndroidPlaybackEngine.Libmpv && clearKeyHlsNeedsExoPlayer) return false
+    if (clearKeyHlsUnsupported) return false
 
     engineFailoverTriggered = true
     engineFailoverSourceIdentity = sourceIdentity
