@@ -49,7 +49,7 @@ internal class AudioSubtitleSyncController(
     private val onStatus: (AudioSyncStatus) -> Unit = {},
     /** Asks for the subtitle [url] to be shown instead of the current one (it fits the audio). */
     private val requestSwitch: (url: String) -> Unit,
-) : AudioSampleSink, PlaybackPcmListener {
+) : AudioSampleSink, AudioSyncPcmTarget {
     private val appContext = context.applicationContext
     private val timeline = SpeechTimeline()
     private val aligner: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
@@ -300,7 +300,7 @@ internal class AudioSubtitleSyncController(
         }
 
     /** The stream this controller listens to (see [onSourceChanged]). */
-    val currentSourceKey: String get() = sourceKey
+    override val currentSourceKey: String get() = sourceKey
 
     /** The mapping currently applied to the session's subtitle (subtitle time -> media time), if any. */
     fun currentModel(): SubtitleSyncModel? = model.takeIf { enabled && session != null }
