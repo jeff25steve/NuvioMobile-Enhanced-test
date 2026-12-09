@@ -1,6 +1,7 @@
 package com.nuvio.app.features.plugins.runtime
 
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.features.streams.toStreamClearKeys
 import com.nuvio.app.features.plugins.PluginRuntimeResult
 import com.nuvio.app.features.plugins.PluginStorage
 import com.nuvio.app.features.plugins.runtime.crypto.CryptoBridge
@@ -278,6 +279,7 @@ internal object PluginRuntime {
                     infoHash = item.stringOrNull("infoHash"),
                     headers = headers,
                     subtitles = subtitles,
+                    clearKeys = (item["behaviorHints"] as? JsonObject)?.get("clearKeys").toStreamClearKeys(),
                 )
             }.filter { it.url.isNotBlank() }
         }.getOrElse { emptyList() }

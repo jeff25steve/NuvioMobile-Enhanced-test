@@ -2,9 +2,42 @@ package com.nuvio.app.features.streams
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlinx.serialization.encoding.CompositeDecoder
 
 class StreamLinkCacheRepositoryTest {
+
+
+    @Test
+    fun `clear key material is excluded from persistent cache serialization`() {
+        val descriptor = CachedStreamLink.serializer().descriptor
+
+        assertEquals(CompositeDecoder.UNKNOWN_NAME, descriptor.getElementIndex("clearKeys"))
+        assertNotEquals(CompositeDecoder.UNKNOWN_NAME, descriptor.getElementIndex("requiresClearKey"))
+    }
+
+    @Test
+    fun `cache diagnostics redact signed urls headers and clear key material`() {
+        val cached = CachedStreamLink(
+            url = "https://example.test/video?token=signed-secret",
+            streamName = "stream",
+            addonName = "addon",
+            addonId = "addon-id",
+            cachedAtMs = 1L,
+            requestHeaders = mapOf("Authorization" to "Bearer header-secret"),
+            clearKeys = "kid-secret:key-secret",
+            requiresClearKey = true,
+        )
+
+        val diagnostic = cached.toString()
+
+        assertFalse(diagnostic.contains("signed-secret"))
+        assertFalse(diagnostic.contains("header-secret"))
+        assertFalse(diagnostic.contains("kid-secret"))
+        assertFalse(diagnostic.contains("key-secret"))
+        kotlin.test.assertTrue(diagnostic.contains("[REDACTED]"))
+    }
 
     @Test
     fun `movie cache key keeps legacy type and video id shape`() {

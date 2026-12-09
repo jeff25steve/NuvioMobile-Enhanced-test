@@ -12,7 +12,12 @@ data class StreamSubtitle(
     val language: String,
     val name: String? = null,
     val headers: Map<String, String>? = null
-)
+) {
+    // Subtitle URLs and authorization headers can contain signed playback credentials.
+    override fun toString(): String =
+        "StreamSubtitle(language=$language, name=$name, hasUrl=${url.isNotBlank()}, " +
+            "hasHeaders=${!headers.isNullOrEmpty()})"
+}
 
 data class StreamItem(
     val name: String? = null,
@@ -138,6 +143,14 @@ data class StreamItem(
 
     val needsServerPreparation: Boolean
         get() = serverTarget != null && playableDirectUrl == null
+
+    // URLs, resolver payloads, server targets and nested subtitle headers can contain credentials.
+    override fun toString(): String =
+        "StreamItem(name=$name, title=$title, addonName=$addonName, addonId=$addonId, " +
+            "streamType=$streamType, hasDirectUrl=${!url.isNullOrBlank()}, " +
+            "hasExternalUrl=${!externalUrl.isNullOrBlank()}, hasInfoHash=${!infoHash.isNullOrBlank()}, " +
+            "hasClientResolve=${clientResolve != null}, subtitleCount=${externalSubtitles.size}, " +
+            "hasServerTarget=${serverTarget != null}, hasClearKeys=${!behaviorHints.clearKeys.isNullOrBlank()})"
 }
 
 @Serializable
@@ -214,12 +227,25 @@ data class StreamBehaviorHints(
     val videoSize: Long? = null,
     val filename: String? = null,
     val proxyHeaders: StreamProxyHeaders? = null,
-)
+    // Normalized ClearKey pairs as kid:key,kid:key (hex); never persist outside the active session.
+    val clearKeys: String? = null,
+) {
+    // Default data-class diagnostics would expose ClearKey bytes and proxy authorization headers.
+    override fun toString(): String =
+        "StreamBehaviorHints(bingeGroup=$bingeGroup, notWebReady=$notWebReady, videoHash=$videoHash, " +
+            "videoSize=$videoSize, filename=$filename, hasProxyHeaders=${proxyHeaders != null}, " +
+            "hasClearKeys=${!clearKeys.isNullOrBlank()})"
+}
 
 data class StreamProxyHeaders(
     val request: Map<String, String>? = null,
     val response: Map<String, String>? = null,
-)
+) {
+    // Header values may be bearer tokens or signed request credentials.
+    override fun toString(): String =
+        "StreamProxyHeaders(requestHeaderCount=${request?.size ?: 0}, " +
+            "responseHeaderCount=${response?.size ?: 0})"
+}
 
 enum class StreamDebridCacheState {
     CHECKING,
