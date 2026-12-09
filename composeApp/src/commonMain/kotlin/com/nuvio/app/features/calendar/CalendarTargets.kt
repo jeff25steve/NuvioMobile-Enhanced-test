@@ -75,7 +75,7 @@ internal fun calendarTargets(
     history.forEach { (_, target) -> follow(target) }
     completedLibrary.forEach { follow(it.toCalendarTarget()) }
     val upcomingPastLimit = targets.drop(limit).filter { target ->
-        siblings.validSiblingIds(target.contentId).any { it in upcomingIds }
+        validCalendarSiblingIds(siblings, target.contentId).any { it in upcomingIds }
     }
     return targets.take(limit) + upcomingPastLimit
 }
