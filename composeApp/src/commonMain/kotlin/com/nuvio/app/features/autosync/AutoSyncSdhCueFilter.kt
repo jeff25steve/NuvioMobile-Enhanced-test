@@ -60,8 +60,8 @@ internal object AutoSyncSdhCueFilter {
 
         while (lineStart <= len) {
             val lineEnd = text.indexOf('\n', lineStart).let { if (it < 0) len else it }
-            val s = AutoSyncSubtitleCueParser.trimStartIndex(text, lineStart, lineEnd)
-            val e = AutoSyncSubtitleCueParser.trimEndIndex(text, s, lineEnd)
+            val s = trimStartIndex(text, lineStart, lineEnd)
+            val e = trimEndIndex(text, s, lineEnd)
             if (s < e) {
                 nonBlankLines++
                 if (!isPureSdhLine(text, s, e)) return false
@@ -77,7 +77,7 @@ internal object AutoSyncSdhCueFilter {
         val e = rawEnd
         // Optional speaker dash prefix: "- [groans]" or "— (sighs)"
         if (s < e && (text[s] == '-' || text[s] == '\u2013' || text[s] == '\u2014')) {
-            s = AutoSyncSubtitleCueParser.trimStartIndex(text, s + 1, e)
+            s = trimStartIndex(text, s + 1, e)
         }
         if (s >= e) return false
 
@@ -115,6 +115,18 @@ internal object AutoSyncSdhCueFilter {
             }
         }
         return foundGroup
+    }
+
+    private fun trimStartIndex(text: String, start: Int, end: Int): Int {
+        var index = start
+        while (index < end && text[index].isWhitespace()) index++
+        return index
+    }
+
+    private fun trimEndIndex(text: String, start: Int, end: Int): Int {
+        var index = end
+        while (index > start && text[index - 1].isWhitespace()) index--
+        return index
     }
 
     private fun isMusicSymbol(ch: Char): Boolean = ch in '\u2669'..'\u266C'
