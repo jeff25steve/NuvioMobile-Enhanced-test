@@ -46,6 +46,29 @@ class AudioSyncPcmRouterTest {
     }
 
     @Test
+    fun sameSourceUrlFromPreviousPlayerSessionCannotFeedCurrentController() {
+        var active: AudioSyncPcmTarget? = null
+        var activeSession: Any? = null
+        val router = AudioSyncPcmRouter({ active }) { activeSession }
+        val oldSession = Any()
+        val currentSession = Any()
+        val oldSink = router.listenerFor(oldSession)
+        val currentSink = router.listenerFor(currentSession)
+        val controller = FakeTarget("same-source-url")
+        val samples = FloatArray(4)
+
+        active = controller
+        activeSession = currentSession
+
+        assertFalse(oldSink.wantsPlaybackPcm(0L, 250_000L))
+        assertTrue(currentSink.wantsPlaybackPcm(0L, 250_000L))
+        oldSink.onPlaybackPcm(samples, 4, 16_000, 0L)
+        currentSink.onPlaybackPcm(samples, 4, 16_000, 0L)
+
+        assertEquals(1, controller.receivedBuffers)
+    }
+
+    @Test
     fun detachedControllerLeavesEverySinkInert() {
         val router = AudioSyncPcmRouter { null }
         val sink = router.listenerFor("source-a")
