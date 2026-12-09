@@ -1,5 +1,6 @@
 package com.nuvio.app.features.watchprogress
 
+import com.nuvio.app.core.memory.PlaybackActivity
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
@@ -1147,6 +1148,7 @@ object WatchProgressRepository {
                     (1L shl (attempt - 2))
                 delay(retryDelayMs)
             }
+            PlaybackActivity.awaitIdle()
             meta = try {
                 MetaDetailsRepository.fetch(key.metaType, key.metaId)
             } catch (error: CancellationException) {
