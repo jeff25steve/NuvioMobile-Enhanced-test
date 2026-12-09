@@ -20,7 +20,7 @@
 ## Review Focus
 - A selected package is uninstalled or no longer handles the stream: return NoPlayerAvailable, not an implicit chooser.
 - HTTP sources must be discoverable as well as HTTPS.
-- HLS and DASH streams use application MIME types, not video/*.
+- HLS and DASH streams use application MIME types, not video/*; HLS supports both canonical and legacy MIME aliases.
 - Duplicate activities from one package must yield one picker row.
 - The app must not list itself as an external player.
 
@@ -52,6 +52,7 @@
 - [ ] Add narrow ACTION_VIEW query signatures for HTTPS/HTTP video/* and HLS/DASH, content video/*, and RTSP video/*.
 - [ ] Probe those matching URI/MIME combinations and pass ResolveInfo labels through the pure candidate helper.
 - [ ] Use ResolveInfoFlags on API 33+ and the int overload below API 33.
+- [ ] Prefer the canonical IANA HLS MIME type, with a selected-package-only retry using the legacy alias.
 - [ ] Explicitly target the selected package; return NoPlayerAvailable/Failed when the selected package cannot resolve the current intent rather than falling back.
 - [ ] Show the app-selection row on Android when external playback is enabled, and avoid re-querying PackageManager on every recomposition.
 - [ ] Run Android host tests and inspect the complete diff.
