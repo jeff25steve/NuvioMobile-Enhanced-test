@@ -59,23 +59,27 @@ internal class ClearKeyDrmSessionManager(clearKeys: String) : DrmSessionManager 
     override fun setPlayer(playbackLooper: Looper, playerId: PlayerId) =
         delegate.setPlayer(playbackLooper, playerId)
 
-    override fun preacquireSession(
-        eventDispatcher: DrmSessionEventListener.EventDispatcher?,
-        format: Format
-    ): DrmSessionManager.DrmSessionReference = delegate.preacquireSession(eventDispatcher, format.withClearKey())
-
     override fun acquireSession(
         eventDispatcher: DrmSessionEventListener.EventDispatcher?,
         format: Format
-    ): DrmSession? = delegate.acquireSession(eventDispatcher, format.withClearKey())
+    ): DrmSession? {
+        if (!isSupportedClearKeySchemeType(format.drmInitData?.schemeType)) return null
+        return delegate.acquireSession(eventDispatcher, format.withClearKey())
+    }
 
-    override fun getCryptoType(format: Format): Int = delegate.getCryptoType(format.withClearKey())
+    override fun getCryptoType(format: Format): Int {
+        if (!isSupportedClearKeySchemeType(format.drmInitData?.schemeType)) {
+            return C.CRYPTO_TYPE_UNSUPPORTED
+        }
+        return delegate.getCryptoType(format.withClearKey())
+    }
 
     private fun Format.withClearKey(): Format {
         val protectedTrack = drmInitData != null ||
             MimeTypes.isVideo(sampleMimeType) || MimeTypes.isAudio(sampleMimeType)
         if (!protectedTrack) return this
-        // The scheme type (cenc/cbcs) stays: the session manager checks the device supports it.
+        // ClearKey support in Media3 DASH is specified for CENC only. Do not rely on the
+        // generic MediaDrm scheme check, which also accepts CBCS on supported API levels.
         val initData = DrmInitData(drmInitData?.schemeType ?: C.CENC_TYPE_cenc, schemeData)
         return buildUpon().setDrmInitData(initData).build()
     }
