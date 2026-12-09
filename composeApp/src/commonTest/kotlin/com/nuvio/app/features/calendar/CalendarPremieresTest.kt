@@ -32,7 +32,6 @@ class CalendarPremieresTest {
             ),
             progressContentIds = setOf("in-progress"),
             progressSeriesIds = emptySet(),
-            progressSeriesIds = emptySet(),
             watchedContentIds = setOf("tmdb:7", "watched"),
             siblings = mapOf("watched-sibling" to setOf("tmdb:7")),
             isDropped = { it == "dropped" },
