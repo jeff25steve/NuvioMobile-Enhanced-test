@@ -877,7 +877,7 @@ internal fun PlayerScreenRuntime.saveDirectStreamForReuse(
     season: Int?,
     episode: Int?,
 ) {
-    if (stream.serverTarget != null || UsenetPlayback.isEngineUrl(url)) return
+    if (stream.serverTarget != null) return
     val cacheKey = StreamLinkCacheRepository.contentKey(
         type = contentType ?: parentMetaType,
         videoId = videoId,
@@ -885,6 +885,12 @@ internal fun PlayerScreenRuntime.saveDirectStreamForReuse(
         season = season,
         episode = episode,
     )
+    if (!stream.nzbUrl.isNullOrBlank()) {
+        // Keep the original NZB (with provider keys removed), never the short-lived engine URL.
+        UsenetPlayback.rememberForReuse(cacheKey, stream, contentLanguage)
+        return
+    }
+    if (UsenetPlayback.isEngineUrl(url)) return
     StreamLinkCacheRepository.save(
         contentKey = cacheKey,
         url = url,
