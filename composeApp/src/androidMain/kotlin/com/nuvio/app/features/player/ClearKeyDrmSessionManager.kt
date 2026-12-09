@@ -59,6 +59,16 @@ internal class ClearKeyDrmSessionManager(clearKeys: String) : DrmSessionManager 
     override fun setPlayer(playbackLooper: Looper, playerId: PlayerId) =
         delegate.setPlayer(playbackLooper, playerId)
 
+    override fun preacquireSession(
+        eventDispatcher: DrmSessionEventListener.EventDispatcher?,
+        format: Format
+    ): DrmSessionManager.DrmSessionReference {
+        if (!isSupportedClearKeySchemeType(format.drmInitData?.schemeType)) {
+            return DrmSessionManager.DrmSessionReference.EMPTY
+        }
+        return delegate.preacquireSession(eventDispatcher, format.withClearKey())
+    }
+
     override fun acquireSession(
         eventDispatcher: DrmSessionEventListener.EventDispatcher?,
         format: Format
