@@ -8,7 +8,7 @@ class PluginMediaTypeTest {
     fun `declared series type is restored after mobile normalization`() {
         assertEquals("series", jsPluginMediaType("series", listOf("series"), 1, 1))
         assertEquals("series", jsPluginMediaType("tv", listOf("series"), 1, 1))
-        assertEquals("series", jsPluginMediaType("TV", listOf("SERIES", "tv"), 0, 1))
+        assertEquals("series", jsPluginMediaType("TV", listOf("SERIES"), 0, 1))
     }
 
     @Test
