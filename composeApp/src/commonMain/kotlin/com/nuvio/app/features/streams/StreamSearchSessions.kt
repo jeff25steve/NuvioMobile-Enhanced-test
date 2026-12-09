@@ -6,6 +6,7 @@ import com.nuvio.app.features.addons.buildAddonResourceUrl
 import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.debrid.LocalDebridAvailabilityService
 import com.nuvio.app.features.plugins.PluginRepository
+import com.nuvio.app.features.plugins.PluginScraperLimiter
 import com.nuvio.app.features.plugins.pluginContentId
 import com.nuvio.app.features.servers.ServerStreamSource
 import kotlinx.coroutines.CoroutineScope
@@ -80,6 +81,8 @@ internal object StreamSearchSessions {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val mutex = Mutex()
     private val sessions = LinkedHashMap<StreamSearchKey, Session>()
+    // Shared across sessions so rapid title/episode changes cannot multiply plugin runtime pressure.
+    private val pluginScraperLimiter = PluginScraperLimiter()
 
     private data class Progress(
         val completions: List<StreamLoadCompletion> = emptyList(),
@@ -147,7 +150,7 @@ internal object StreamSearchSessions {
                 session.job = scope.launch(start = CoroutineStart.LAZY) {
                     try {
                         coroutineScope {
-                            launchStreamSearchTasks(targets, forceRefresh) { completion ->
+                            launchStreamSearchTasks(targets, forceRefresh, pluginScraperLimiter) { completion ->
                                 session.progress.update { it.copy(completions = it.completions + completion) }
                             }
                         }
@@ -230,6 +233,7 @@ internal object StreamSearchSessions {
 private fun CoroutineScope.launchStreamSearchTasks(
     targets: StreamSearchTargets,
     forceRefresh: Boolean,
+    pluginScraperLimiter: PluginScraperLimiter,
     onCompletion: (StreamLoadCompletion) -> Unit,
 ) {
     val log = Logger.withTag("StreamSearch")
@@ -281,17 +285,20 @@ private fun CoroutineScope.launchStreamSearchTasks(
                     "Streams/PluginFetch",
                     "Executing scraper=${scraper.name} provider=${providerGroup.addonName} type=${targets.type} id=${targets.videoId} season=${targets.season ?: -1} episode=${targets.episode ?: -1}",
                 )
-                val completion = PluginRepository.executeScraper(
-                    scraper = scraper,
-                    tmdbId = pluginContentId(
-                        videoId = targets.videoId,
+                val pluginResult = pluginScraperLimiter.withSlot {
+                    PluginRepository.executeScraper(
+                        scraper = scraper,
+                        tmdbId = pluginContentId(
+                            videoId = targets.videoId,
+                            season = targets.season,
+                            episode = targets.episode,
+                        ),
+                        mediaType = targets.type,
                         season = targets.season,
                         episode = targets.episode,
-                    ),
-                    mediaType = targets.type,
-                    season = targets.season,
-                    episode = targets.episode,
-                ).fold(
+                    )
+                }
+                val completion = pluginResult.fold(
                     onSuccess = { results ->
                         InAppLogger.info("Streams/PluginFetch", "Scraper loaded scraper=${scraper.name} provider=${providerGroup.addonName} count=${results.size}")
                         StreamLoadCompletion.PluginScraper(
