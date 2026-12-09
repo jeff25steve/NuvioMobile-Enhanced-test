@@ -13,6 +13,14 @@ private fun parseHttpUrl(raw: String?): Pair<String, Url>? {
     val value = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
     if (value.any { it.isWhitespace() }) return null
 
+    // Ktor may recover a host from a triple-slash URL (https:///path); require an explicit,
+    // non-empty authority before accepting the parsed URL.
+    val authorityStart = value.indexOf("://") + 3
+    if (authorityStart < 3) return null
+    val authorityEnd = value.indexOfAny(charArrayOf('/', '?', '#'), startIndex = authorityStart)
+        .let { if (it < 0) value.length else it }
+    if (authorityStart >= authorityEnd) return null
+
     val parsed = parseUrl(value) ?: return null
     val protocol = parsed.protocolOrNull ?: return null
     if (protocol != URLProtocol.HTTP && protocol != URLProtocol.HTTPS) return null
