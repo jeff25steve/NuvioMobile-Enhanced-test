@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.streams.isClearKeyHlsPlayback
+
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.CoroutineScope
@@ -532,8 +534,19 @@ internal fun PlayerScreenRuntime.persistPlaybackProgressTick() {
 internal val AndroidPlaybackEngine.switchTarget: AndroidPlaybackEngine
     get() = if (this == AndroidPlaybackEngine.Libmpv) AndroidPlaybackEngine.ExoPlayer else AndroidPlaybackEngine.Libmpv
 
+// ClearKey HLS is unsupported on both Android engines: Media3 documents ClearKey CENC for DASH,
+// while the bundled FFmpeg path cannot reliably decrypt the HLS SAMPLE-AES-CTR variant.
+internal val PlayerScreenRuntime.clearKeyHlsUnsupported: Boolean
+    get() = isClearKeyHlsPlayback(
+        clearKeys = activeStream?.behaviorHints?.clearKeys,
+        streamType = activeStreamType,
+        sourceUrl = activeSourceUrl,
+        sourceAudioUrl = activeSourceAudioUrl,
+    )
+
 internal fun PlayerScreenRuntime.switchPlaybackEngine() {
     val target = playerController?.playbackEngine?.switchTarget ?: return
+    if (clearKeyHlsUnsupported) return
     flushWatchProgress()
     if (initialSeekApplied) {
         activeInitialPositionMs = playbackSnapshot.positionMs.coerceAtLeast(0L)
@@ -580,6 +593,8 @@ internal fun PlayerScreenRuntime.maybeFailoverPlaybackEngine(
     } else {
         AndroidPlaybackEngine.Libmpv
     }
+
+    if (clearKeyHlsUnsupported) return false
 
     engineFailoverTriggered = true
     engineFailoverSourceIdentity = sourceIdentity

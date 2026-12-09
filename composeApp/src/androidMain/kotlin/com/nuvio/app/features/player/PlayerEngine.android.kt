@@ -35,6 +35,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import com.nuvio.app.features.streams.redactedForLogs
+import com.nuvio.app.features.streams.isClearKeyHlsPlayback
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -68,6 +69,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
@@ -305,6 +307,7 @@ actual fun PlatformPlayerSurface(
     sourceAudioUrl: String?,
     sourceHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     useYoutubeChunkedPlayback: Boolean,
@@ -335,9 +338,11 @@ actual fun PlatformPlayerSurface(
         normalizeStreamType(streamType).orEmpty(),
         useYoutubeChunkedPlayback,
         initialPositionRequestKey.orEmpty(),
+        clearKeys.orEmpty(),
     )
 
-    val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback)
+    // Cast providers are not given ClearKey material, so encrypted streams stay local.
+    val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback && clearKeys.isNullOrBlank())
     if (castBridge != null) {
         SideEffect {
             castBridge.bind(
@@ -361,9 +366,38 @@ actual fun PlatformPlayerSurface(
         if (message == null || castBridge?.isCasting != true) onError(message)
     }
 
+    val sourceMimeType = remember(sourceUrl, sourceResponseHeaders, streamType) {
+        playbackMediaItemFromUrl(
+            sourceUrl,
+            sanitizePlaybackResponseHeaders(sourceResponseHeaders),
+            normalizeStreamType(streamType),
+        ).localConfiguration?.mimeType
+    }
+    val audioSourceMimeType = remember(sourceAudioUrl, sourceResponseHeaders) {
+        sourceAudioUrl?.let { audioUrl ->
+            playbackMediaItemFromUrl(
+                audioUrl,
+                sanitizePlaybackResponseHeaders(sourceResponseHeaders),
+                /* streamType= */ null,
+            ).localConfiguration?.mimeType
+        }
+    }
+    // Media3 documents ClearKey CENC for DASH only. ClearKey HLS has no published
+    // packaging specification and is explicitly not supported by the HLS implementation.
+    val clearKeyHlsUnsupported =
+        isUnsupportedClearKeyHls(clearKeys, sourceMimeType, audioSourceMimeType) ||
+            isClearKeyHlsPlayback(clearKeys, streamType, sourceUrl, sourceAudioUrl)
     val requestedEngine = playbackEngine ?: playerSettings.androidPlaybackEngine
     val activeEngine by remember(playerSourceKey, requestedEngine) {
         mutableStateOf(requestedEngine.initialAndroidEngine())
+    }
+
+    LaunchedEffect(clearKeyHlsUnsupported, sourceUrl) {
+        if (clearKeyHlsUnsupported) {
+            surfaceOnError(
+                "ClearKey-protected HLS is not supported on Android. Use DASH with CENC encryption or an unencrypted stream.",
+            )
+        }
     }
 
     LaunchedEffect(activeEngine, playerSourceKey, requestedEngine) {
@@ -375,66 +409,78 @@ actual fun PlatformPlayerSurface(
         )
     }
 
-    when (activeEngine) {
-        ResolvedAndroidPlaybackEngine.ExoPlayer -> ExoPlayerSurface(
-            sourceUrl = sourceUrl,
-            sourceAudioUrl = sourceAudioUrl,
-            sourceHeaders = sourceHeaders,
-            sourceResponseHeaders = sourceResponseHeaders,
-            externalSubtitles = externalSubtitles,
-            streamType = streamType,
-            useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
-            modifier = modifier,
-            playWhenReady = playWhenReady && castBridge?.isCasting != true,
-            initialPositionMs = initialPositionMs,
-            initialPositionRequestKey = initialPositionRequestKey,
-            resizeMode = resizeMode,
-            useNativeController = useNativeController,
-            animeContent = animeContent,
-            discPlaybackEnabled = discPlaybackEnabled,
-            liveStream = liveStream,
-            onInitialPositionHandled = onInitialPositionHandled,
-            onControllerReady = surfaceOnControllerReady,
-            onSnapshot = surfaceOnSnapshot,
-            onError = surfaceOnError,
-        )
-        ResolvedAndroidPlaybackEngine.Libmpv -> {
-            LaunchedEffect(initialPositionRequestKey) {
-                initialPositionRequestKey?.let { key ->
-                    onInitialPositionHandled(key, false)
-                }
-            }
-            LibmpvPlayerSurface(
+    if (!clearKeyHlsUnsupported) {
+        when (activeEngine) {
+            ResolvedAndroidPlaybackEngine.ExoPlayer -> ExoPlayerSurface(
                 sourceUrl = sourceUrl,
                 sourceAudioUrl = sourceAudioUrl,
                 sourceHeaders = sourceHeaders,
+                sourceResponseHeaders = sourceResponseHeaders,
+                clearKeys = clearKeys,
                 externalSubtitles = externalSubtitles,
+                streamType = streamType,
+                useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
                 modifier = modifier,
                 playWhenReady = playWhenReady && castBridge?.isCasting != true,
+                initialPositionMs = initialPositionMs,
+                initialPositionRequestKey = initialPositionRequestKey,
                 resizeMode = resizeMode,
-                videoOutput = playerSettings.androidLibmpvVideoOutput,
-                renderQuality = playerSettings.androidLibmpvRenderQuality,
-                upscaler = playerSettings.androidLibmpvUpscaler,
-                downscaler = playerSettings.androidLibmpvDownscaler,
-                chromaScaler = playerSettings.androidLibmpvChromaScaler,
-                debandEnabled = playerSettings.androidLibmpvDebandEnabled,
-                hardwareDecodingEnabled = playerSettings.androidLibmpvHardwareDecodingEnabled,
-                yuv420pEnabled = playerSettings.androidLibmpvYuv420pEnabled,
-                animeUpscaleEnabled = animeContent && playerSettings.androidAnimeUpscaleEnabled,
-                animeLineSharpenEnabled = animeContent && playerSettings.androidAnimeLineSharpenEnabled,
+                useNativeController = useNativeController,
                 animeContent = animeContent,
-                preferredSubtitleLanguage = playerSettings.preferredSubtitleLanguage,
+                discPlaybackEnabled = discPlaybackEnabled,
                 liveStream = liveStream,
+                onInitialPositionHandled = onInitialPositionHandled,
                 onControllerReady = surfaceOnControllerReady,
                 onSnapshot = surfaceOnSnapshot,
                 onError = surfaceOnError,
             )
+            ResolvedAndroidPlaybackEngine.Libmpv -> {
+                LaunchedEffect(initialPositionRequestKey) {
+                    initialPositionRequestKey?.let { key ->
+                        onInitialPositionHandled(key, false)
+                    }
+                }
+                LibmpvPlayerSurface(
+                    sourceUrl = sourceUrl,
+                    sourceAudioUrl = sourceAudioUrl,
+                    sourceHeaders = sourceHeaders,
+                    clearKeys = clearKeys,
+                    externalSubtitles = externalSubtitles,
+                    modifier = modifier,
+                    playWhenReady = playWhenReady && castBridge?.isCasting != true,
+                    resizeMode = resizeMode,
+                    videoOutput = playerSettings.androidLibmpvVideoOutput,
+                    renderQuality = playerSettings.androidLibmpvRenderQuality,
+                    upscaler = playerSettings.androidLibmpvUpscaler,
+                    downscaler = playerSettings.androidLibmpvDownscaler,
+                    chromaScaler = playerSettings.androidLibmpvChromaScaler,
+                    debandEnabled = playerSettings.androidLibmpvDebandEnabled,
+                    hardwareDecodingEnabled = playerSettings.androidLibmpvHardwareDecodingEnabled,
+                    yuv420pEnabled = playerSettings.androidLibmpvYuv420pEnabled,
+                    animeUpscaleEnabled = animeContent && playerSettings.androidAnimeUpscaleEnabled,
+                    animeLineSharpenEnabled = animeContent && playerSettings.androidAnimeLineSharpenEnabled,
+                    animeContent = animeContent,
+                    preferredSubtitleLanguage = playerSettings.preferredSubtitleLanguage,
+                    liveStream = liveStream,
+                    onControllerReady = surfaceOnControllerReady,
+                    onSnapshot = surfaceOnSnapshot,
+                    onError = surfaceOnError,
+                )
+            }
         }
     }
     if (castBridge != null) {
         PlayerCastOverlay(bridge = castBridge, modifier = modifier)
     }
 }
+
+internal fun isUnsupportedClearKeyHls(
+    clearKeys: String?,
+    mimeType: String?,
+    audioMimeType: String? = null,
+): Boolean =
+    !clearKeys.isNullOrBlank() &&
+        (mimeType == MimeTypes.APPLICATION_M3U8 || audioMimeType == MimeTypes.APPLICATION_M3U8)
 
 private enum class ResolvedAndroidPlaybackEngine {
     ExoPlayer,
@@ -455,6 +501,7 @@ private fun ExoPlayerSurface(
     sourceAudioUrl: String?,
     sourceHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     useYoutubeChunkedPlayback: Boolean,
@@ -509,7 +556,15 @@ private fun ExoPlayerSurface(
         normalizedStreamType.orEmpty(),
         useYoutubeChunkedPlayback,
         initialPositionRequestKey.orEmpty(),
+        clearKeys.orEmpty(),
     )
+    // ClearKey DRM is answered locally from the stream's validated key pairs.
+    val drmSessionManagerProvider = remember(clearKeys) {
+        clearKeys?.takeIf(String::isNotBlank)?.let { keys ->
+            Log.i(TAG, "DRM: ClearKey with ${keys.count { it == ',' } + 1} key(s)")
+            DrmSessionManagerProvider { ClearKeyDrmSessionManager(keys) }
+        }
+    }
     // Tracks whether an ASS track was actively selected and video effects need activation.
     // When this flips to true, the player remember key changes and player rebuilds with effects.
     var videoEffectsNeeded by remember(playerSourceKey) { mutableStateOf(false) }
@@ -758,6 +813,7 @@ private fun ExoPlayerSurface(
         sourceAudioUrl,
         sanitizedSourceHeaders,
         sanitizedSourceResponseHeaders,
+        drmSessionManagerProvider,
         normalizedStreamType,
         useYoutubeChunkedPlayback,
         effectiveDecoderPriority,
@@ -919,6 +975,7 @@ private fun ExoPlayerSurface(
                 extractorsFactory = extractorsFactory,
                 renderersFactory = renderersFactory,
                 audioDelayUsProvider = audioDelayUs::get,
+                drmSessionManagerProvider = drmSessionManagerProvider,
             ).also { builtPlayer ->
                 builtPlayer.getAssHandlerCompat()?.applyAssFontScaleCompat(
                     playerSettings.subtitleStyle.assScale.toFloat(),
@@ -955,7 +1012,7 @@ private fun ExoPlayerSurface(
             val mediaSourceFactory = DefaultMediaSourceFactory(
                 dataSourceFactory,
                 extractorsFactory,
-            )
+            ).apply { drmSessionManagerProvider?.let(::setDrmSessionManagerProvider) }
             aiostreamsAss?.let { mediaSourceFactory.setSubtitleParserFactory(it.scripts()) }
 
             playerBuilder
@@ -2743,6 +2800,7 @@ private fun LibmpvPlayerSurface(
     sourceUrl: String,
     sourceAudioUrl: String?,
     sourceHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     modifier: Modifier,
     playWhenReady: Boolean,
@@ -3128,7 +3186,7 @@ private fun LibmpvPlayerSurface(
         }
     }
 
-    LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, externalSubtitles) {
+    LaunchedEffect(playerViewRef, sourceUrl, sourceAudioUrl, sanitizedSourceHeaders, clearKeys, externalSubtitles) {
         val view = playerViewRef ?: return@LaunchedEffect
         startupErrorReported.set(false)
         errorLog.clear()
@@ -3146,6 +3204,7 @@ private fun LibmpvPlayerSurface(
                 sourceUrl = sourceUrl,
                 sourceAudioUrl = sourceAudioUrl,
                 requestHeaders = sanitizedSourceHeaders,
+                clearKeys = clearKeys,
                 externalSubtitles = externalSubtitles,
                 playWhenReady = latestPlayWhenReady.value,
             )
@@ -3517,6 +3576,7 @@ private class NuvioLibmpvView(
     private var currentSourceAudioUrl: String? = null
     private var originalRequestHeaders: Map<String, String> = emptyMap()
     private var currentRequestHeaders: Map<String, String> = emptyMap()
+    private var currentClearKeys: String? = null
     private var fallbackUserAgentRetried: Boolean = false
     private var startedWithCachedFallbackUa: Boolean = false
     private var currentExternalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList()
@@ -3695,6 +3755,7 @@ private class NuvioLibmpvView(
         sourceUrl: String,
         sourceAudioUrl: String?,
         requestHeaders: Map<String, String>,
+        clearKeys: String?,
         externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
         playWhenReady: Boolean,
     ) {
@@ -3706,10 +3767,12 @@ private class NuvioLibmpvView(
                         currentSourceUrl == sourceUrl &&
                             currentSourceAudioUrl == sourceAudioUrl &&
                             originalRequestHeaders == requestHeaders &&
+                            currentClearKeys == clearKeys &&
                             currentExternalSubtitles == externalSubtitles
                     currentSourceUrl = sourceUrl
                     currentSourceAudioUrl = sourceAudioUrl
                     originalRequestHeaders = requestHeaders
+                    currentClearKeys = clearKeys
                     currentExternalSubtitles = externalSubtitles
                     if (!sameSource) {
                         InAppLogger.info(
@@ -3771,6 +3834,8 @@ private class NuvioLibmpvView(
         startupIdleActive = true
         startupDemuxerCacheDurationSec = 0.0
         applyRequestHeadersNow(currentRequestHeaders)
+        // Set or clear this global option before every file so keys cannot leak to the next stream.
+        mpv.setPropertyString("demuxer-lavf-o", playbackLavfOptions(currentClearKeys))
         setPausedNow(!playWhenReady)
         mpv.setPropertyString("aid", "auto")
         fileLoaded = false

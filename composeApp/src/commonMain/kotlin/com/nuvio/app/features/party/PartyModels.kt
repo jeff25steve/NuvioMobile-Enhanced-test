@@ -263,3 +263,12 @@ internal fun isPartySnapshotCurrent(
 ): Boolean =
     isPartySessionCurrent(expectedPartyId, currentPartyId) &&
         (responsePartyId == null || responsePartyId == expectedPartyId)
+
+
+/**
+ * ClearKey material must not be copied into party Realtime payloads until the backend enforces
+ * authenticated party membership for both publishing and subscribing. Local playback remains
+ * supported; encrypted streams are deliberately not shareable with other party members yet.
+ */
+internal fun canSharePartyStreamWithClearKeys(clearKeys: String?): Boolean =
+    clearKeys.isNullOrBlank()

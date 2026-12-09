@@ -87,7 +87,13 @@ data class PluginRuntimeResult(
     val infoHash: String? = null,
     val headers: Map<String, String>? = null,
     val subtitles: List<PluginSubtitleResult>? = null,
-)
+    val clearKeys: String? = null,
+) {
+    // Do not expose signed stream URLs, request headers or ClearKey material in diagnostics.
+    override fun toString(): String =
+        "PluginRuntimeResult(title=$title, name=$name, provider=$provider, type=$type, " +
+            "hasRequestHeaders=${!headers.isNullOrEmpty()}, hasClearKeys=${!clearKeys.isNullOrBlank()})"
+}
 
 @Serializable
 data class PluginSubtitleResult(
@@ -95,7 +101,12 @@ data class PluginSubtitleResult(
     val language: String,
     val name: String? = null,
     val headers: Map<String, String>? = null
-)
+) {
+    // Subtitle URLs and authorization headers can contain signed playback credentials.
+    override fun toString(): String =
+        "PluginSubtitleResult(language=$language, name=$name, hasUrl=${url.isNotBlank()}, " +
+            "hasHeaders=${!headers.isNullOrEmpty()})"
+}
 
 data class PluginsUiState(
     val pluginsEnabled: Boolean = true,
