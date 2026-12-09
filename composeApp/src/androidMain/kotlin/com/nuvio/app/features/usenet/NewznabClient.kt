@@ -5,6 +5,7 @@ import java.security.MessageDigest
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -47,7 +48,9 @@ internal class NewznabClient(
     // API keys are in query strings: use a dedicated client without URL logging,
     // Sentry breadcrumbs or a disk response cache.
     private val client = OkHttpClient.Builder().connectTimeout(10, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS).callTimeout(25, TimeUnit.SECONDS).build()
+        .readTimeout(20, TimeUnit.SECONDS).callTimeout(25, TimeUnit.SECONDS)
+        // Newznab API keys are query parameters; never let OkHttp forward them to another host.
+        .followRedirects(false).followSslRedirects(false).build()
     private val states = NewznabIndexerStates(storage, ::now)
     private val seasons = object : LinkedHashMap<String, Pair<Long, List<UsenetRelease>>>(16, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Pair<Long, List<UsenetRelease>>>) =
@@ -263,31 +266,92 @@ internal class NewznabClient(
     private class IndexerResponse(val code: Int, val headers: Headers, val body: String)
 
     private suspend fun get(url: HttpUrl): IndexerResponse = suspendCancellableCoroutine { continuation ->
-        val call = client.newCall(Request.Builder().url(url).header(USER_AGENT, agent())
-            .header("Cache-Control", "no-store").build())
-        continuation.invokeOnCancellation { call.cancel() }
-        call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) {
-                if (continuation.isActive) continuation.resumeWithException(IOException("Could not reach indexer"))
+        val activeCall = AtomicReference<Call?>(null)
+        continuation.invokeOnCancellation { activeCall.getAndSet(null)?.cancel() }
+
+        fun enqueue(target: HttpUrl, redirectsRemaining: Int) {
+            if (!continuation.isActive) return
+            val call = client.newCall(Request.Builder().url(target).header(USER_AGENT, agent())
+                .header("Cache-Control", "no-store").build())
+            activeCall.set(call)
+            if (!continuation.isActive) {
+                call.cancel()
+                return
             }
-            override fun onResponse(call: Call, response: Response) {
-                try {
-                    val result = response.use {
-                        val source = it.body?.source() ?: error("Empty indexer response")
-                        source.request(MAX_XML_BYTES + 1)
-                        check(source.buffer.size <= MAX_XML_BYTES) { "Indexer response is too large" }
-                        IndexerResponse(it.code, it.headers, source.readByteArray().toString(Charsets.UTF_8))
-                    }
-                    if (continuation.isActive) continuation.resume(result)
-                } catch (e: Exception) {
-                    if (continuation.isActive) continuation.resumeWithException(e)
+            call.enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) continuation.resumeWithException(IOException("Could not reach indexer"))
                 }
+
+                override fun onResponse(call: Call, response: Response) {
+                    if (!continuation.isActive) {
+                        response.close()
+                        return
+                    }
+                    if (response.code in REDIRECT_CODES) {
+                        val location = response.header("Location")
+                        val next = location?.let(target::resolve)
+                        val error = when {
+                            redirectsRemaining <= 0 -> IOException("Too many indexer redirects")
+                            next == null -> IOException("Invalid indexer redirect")
+                            !isSafeRedirect(target, next) -> IOException("Unsafe indexer redirect")
+                            else -> null
+                        }
+                        if (error != null) {
+                            response.close()
+                            if (continuation.isActive) continuation.resumeWithException(error)
+                            return
+                        }
+                        val nextUrl = preserveQueryParameters(target, next!!)
+                        response.close()
+                        enqueue(nextUrl, redirectsRemaining - 1)
+                        return
+                    }
+                    try {
+                        val result = response.use {
+                            val source = it.body?.source() ?: error("Empty indexer response")
+                            source.request(MAX_XML_BYTES + 1)
+                            check(source.buffer.size <= MAX_XML_BYTES) { "Indexer response is too large" }
+                            IndexerResponse(it.code, it.headers, source.readByteArray().toString(Charsets.UTF_8))
+                        }
+                        if (continuation.isActive) continuation.resume(result)
+                    } catch (e: Exception) {
+                        if (continuation.isActive) continuation.resumeWithException(e)
+                    }
+                }
+            })
+        }
+
+        enqueue(url, MAX_REDIRECTS)
+    }
+
+    private fun isSafeRedirect(from: HttpUrl, to: HttpUrl): Boolean {
+        if (from.host != to.host || to.username.isNotEmpty() || to.password.isNotEmpty()) return false
+        if (from.scheme == "https" && to.scheme != "https") return false
+        if (from.scheme == to.scheme && from.port != to.port) return false
+        return from.scheme == to.scheme || (from.scheme == "http" && to.scheme == "https")
+    }
+
+    /** Keep Newznab query parameters (especially apikey) on same-host redirects only. */
+    private fun preserveQueryParameters(from: HttpUrl, to: HttpUrl): HttpUrl {
+        val builder = to.newBuilder()
+        val names = (0 until from.querySize).map(from::queryParameterName).distinct()
+        names.forEach { name ->
+            val values = from.queryParameterValues(name)
+            if (name.equals("apikey", ignoreCase = true)) {
+                builder.removeAllQueryParameters(name)
+                values.forEach { builder.addQueryParameter(name, it) }
+            } else if (to.queryParameterValues(name).isNullOrEmpty()) {
+                values.forEach { builder.addQueryParameter(name, it) }
             }
-        })
+        }
+        return builder.build()
     }
 
     private companion object {
         const val MAX_XML_BYTES = 4L * 1024 * 1024
+        const val MAX_REDIRECTS = 5
+        val REDIRECT_CODES = setOf(301, 302, 303, 307, 308)
         const val CAPS_TTL_MS = 7L * 24 * 3600 * 1000
         const val THROTTLE_MS = 60_000L
         const val MAX_THROTTLE_MS = 15 * 60_000L
