@@ -99,6 +99,7 @@ object StreamAutoPlaySelector {
         regexPattern: String,
         source: StreamAutoPlaySource,
         installedAddonNames: Set<String>,
+        installedAddonIds: Set<String> = emptySet(),
         selectedAddons: Set<String>,
         selectedPlugins: Set<String>,
         preferredBingeGroup: String? = null,
