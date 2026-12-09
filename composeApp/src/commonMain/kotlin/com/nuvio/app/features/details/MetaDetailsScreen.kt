@@ -925,7 +925,7 @@ fun MetaDetailsScreen(
                             if (directUrl == null) {
                                 selectedTrailer = trailer
                                 trailerPlaybackSource = null
-                                trailerErrorMessage = getString(Res.string.trailer_no_playable_stream)
+                                trailerErrorMessage = stringResource(Res.string.trailer_no_playable_stream)
                                 trailerLoading = false
                                 trailerRequestToken += 1
                             } else if (!inAppTrailerPlaybackEnabled) {
