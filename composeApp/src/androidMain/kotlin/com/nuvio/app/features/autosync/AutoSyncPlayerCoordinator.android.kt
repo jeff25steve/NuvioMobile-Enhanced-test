@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.ExoPlayer
+import com.nuvio.app.features.audiosync.AudioSyncFallback
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerSubtitleUtils
 import com.nuvio.app.features.player.SidecarSubtitleController
@@ -45,12 +46,14 @@ internal class AutoSyncPlayerCoordinator(
     private var operationToken = 0L
     private var candidates: List<AutoSyncSubtitleCandidate> = emptyList()
     private var appliedListener: ((subtitleUrl: String, delayMs: Int) -> Unit)? = null
+    private var audioFallback: AudioSyncFallback? = null
 
     fun wrap(controller: PlayerEngineController): PlayerEngineController =
         AutoSyncPlayerEngineController(controller, this)
 
     fun setCandidates(value: List<AutoSyncSubtitleCandidate>) {
         candidates = value.distinctBy { it.url }
+        audioFallback?.setCandidates(candidates)
     }
 
     fun setAppliedListener(listener: ((subtitleUrl: String, delayMs: Int) -> Unit)?) {
@@ -63,12 +66,31 @@ internal class AutoSyncPlayerCoordinator(
         job = null
         selectedBodyJob?.cancel()
         selectedBodyJob = null
+        audioFallback?.stop()
     }
 
     fun dispose() {
         cancel()
+        audioFallback?.release()
+        audioFallback = null
         forgetLibassCopies()
         appliedListener = null
+    }
+
+    private fun ensureAudioFallback(): AudioSyncFallback? {
+        audioFallback?.let { return it }
+        return AudioSyncFallback.forExoPlayer(
+            context = context,
+            scope = scope,
+            player = player,
+            sidecar = sidecar,
+            sourceUrl = sourceUrl,
+            sourceHeaders = sourceHeaders,
+            getSubtitleHeaders = getSubtitleHeaders,
+            onMimeTypeSelected = onMimeTypeSelected,
+            onSubtitleDelayChanged = onSubtitleDelayChanged,
+            getAppliedListener = { appliedListener },
+        )?.also { audioFallback = it }
     }
 
     /** The subtitle is replaced or cleared: libass must load the original again next time. */
@@ -140,6 +162,12 @@ internal class AutoSyncPlayerCoordinator(
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .build()
 
+        // Audio sampling starts only while an AutoSync attempt is active and only when
+        // the viewer explicitly enabled the fallback in Playback settings.
+        val fallback = ensureAudioFallback()
+        fallback?.setCandidates(candidates)
+        fallback?.arm()
+
         selectedBodyJob = scope.launch {
             val body = try {
                 AutomaticSubtitleSync.downloadSubtitleBody(url, subtitleHeaders, subtitleLanguage)
@@ -186,7 +214,12 @@ internal class AutoSyncPlayerCoordinator(
                 if (token != operationToken) return@launch
                 if (resolved == null) {
                     restoreOriginalIfRelevant()
-                    showNoFit(token, outcome)
+                    val audioTookOver = outcome != AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE &&
+                        fallback?.takeOver(url) == true
+                    if (!audioTookOver) {
+                        fallback?.disarm()
+                        showNoFit(token, outcome)
+                    }
                     return@launch
                 }
 
@@ -217,8 +250,12 @@ internal class AutoSyncPlayerCoordinator(
                 if (token != operationToken) return@launch
                 if (!applied) {
                     restoreOriginalIfRelevant()
+                    val audioTookOver = outcome != AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE &&
+                        fallback?.takeOver(url) == true
+                    if (!audioTookOver) fallback?.disarm()
                     return@launch
                 }
+                fallback?.disarm()
                 onMimeTypeSelected(PlayerSubtitleUtils.mimeTypeFromUrl(chosenUrl))
                 onSubtitleDelayChanged(0)
                 appliedListener?.invoke(chosenUrl, 0)
@@ -226,6 +263,7 @@ internal class AutoSyncPlayerCoordinator(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
+                fallback?.disarm()
                 if (token != operationToken) return@launch
                 restoreOriginalIfRelevant()
             }
