@@ -35,6 +35,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import com.nuvio.app.features.streams.redactedForLogs
+import com.nuvio.app.features.usenet.UsenetPlayback
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
@@ -1150,6 +1151,7 @@ private fun ExoPlayerSurface(
         )
         exoPlayer.setPlaybackMediaItem(mediaItem, requestedStartPositionMs)
         exoPlayer.prepare()
+        UsenetPlayback.markStartup(sourceUrl, "prepare")
         if (!stallSession.isReopening(fallbackStartPositionMs)) {
             initialPositionRequestKey?.let { key ->
                 latestOnInitialPositionHandled.value(
@@ -1624,7 +1626,10 @@ private fun ExoPlayerSurface(
                 Log.d(TAG, "onPlaybackStateChanged: $stateName")
                 InAppLogger.debug("ExoPlayer/Android", "state=$stateName playWhenReady=${exoPlayer.playWhenReady}")
                 if (playbackState == Player.STATE_BUFFERING) playbackDiagnostics.markRebufferStarted()
-                if (playbackState == Player.STATE_READY) playbackDiagnostics.markReady()
+                if (playbackState == Player.STATE_READY) {
+                    playbackDiagnostics.markReady()
+                    UsenetPlayback.markStartup(sourceUrl, "player_ready")
+                }
                 Log.i(
                     PLAYER_DIAGNOSTIC_TAG,
                     "state=$stateName attempt=${playbackDiagnostics.attempt} " +
@@ -1672,6 +1677,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onRenderedFirstFrame() {
+                UsenetPlayback.onFirstFrame(sourceUrl)
                 InAppLogger.info(
                     "ExoPlayer/Android",
                     "firstFrame attempt=${playbackDiagnostics.attempt} " +
@@ -1718,6 +1724,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                if (!tracks.isEmpty) UsenetPlayback.markStartup(sourceUrl, "tracks_known")
                 Log.d(TAG, "onTracksChanged: ${tracks.groups.size} groups total")
                 InAppLogger.info("ExoPlayer/Android", "tracksChanged groups=${tracks.groups.size}")
                 selectedAudioTrack.set(
@@ -2003,6 +2010,8 @@ private fun ExoPlayerSurface(
                 initializedTimestampMs: Long,
                 initializationDurationMs: Long,
             ) {
+                UsenetPlayback.markStartup(sourceUrl, "decoder_ready")
+                UsenetPlayback.markStartupValue(sourceUrl, "decoder_init_duration", initializationDurationMs)
                 initializedVideoDecoderName = decoderName
                 InAppLogger.info(
                     "ExoPlayer/Android",
@@ -2017,6 +2026,8 @@ private fun ExoPlayerSurface(
                 initializedTimestampMs: Long,
                 initializationDurationMs: Long,
             ) {
+                UsenetPlayback.markStartup(sourceUrl, "decoder_ready")
+                UsenetPlayback.markStartupValue(sourceUrl, "decoder_init_duration", initializationDurationMs)
                 initializedAudioDecoderName = decoderName
                 InAppLogger.info(
                     "ExoPlayer/Android",
