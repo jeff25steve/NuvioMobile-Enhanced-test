@@ -1093,6 +1093,7 @@ internal fun StreamDestination(
                 resolvingYouTubeStream = resolvingYouTubeStream,
                 onBack = onBack,
                 preparingPlayback = preparingServerStream,
+                preparingMessage = usenetFallbackMessage,
             )
         }
     }
