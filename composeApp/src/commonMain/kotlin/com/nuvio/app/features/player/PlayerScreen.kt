@@ -1,7 +1,9 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.features.details.MetaLookupOutcome
+import com.nuvio.app.core.memory.PlaybackActivity
 import com.nuvio.app.features.details.MetaDetailsRepository
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.getValue
@@ -56,6 +58,10 @@ fun PlayerScreen(
     sourceFromLinkCache: Boolean = false,
     sourceAutoSelected: Boolean = false,
 ) {
+    DisposableEffect(Unit) {
+        PlaybackActivity.enter()
+        onDispose { PlaybackActivity.exit() }
+    }
     LaunchedEffect(Unit) {
         MetaDetailsRepository.trimCachedMetadata()
     }
