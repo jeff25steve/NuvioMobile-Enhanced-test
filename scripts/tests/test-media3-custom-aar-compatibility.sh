@@ -17,8 +17,8 @@ fail() {
 [ -d "$SOURCE_ROOT" ] || fail "Android player source directory is missing."
 [ -d "$HOST_TEST_ROOT" ] || fail "Android host-test source directory is missing."
 
-grep -Eq '^androidx-media3 = "1\.8\.0"$' "$CATALOG" \
-    || fail "Nuvio custom Media3 AARs require the verified 1.8.0 dependency baseline."
+grep -Eq '^androidx-media3 = "1\.11\.1"$' "$CATALOG" \
+    || fail "Nuvio Android playback must use the stable Media3 1.11.1 baseline."
 MIN_SDK="$(sed -nE 's/^android-minSdk = "([0-9]+)"$/\1/p' "$CATALOG" | head -n 1)"
 [ "$MIN_SDK" = "24" ] || fail "Expected the existing minSdk 24 baseline; found ${MIN_SDK:-missing}."
 
@@ -28,71 +28,95 @@ if awk '/module = "androidx.media3:/ && $0 !~ /version.ref = "androidx-media3"/ 
     fail "Every catalog-managed Media3 module must use the shared androidx-media3 version."
 fi
 
-grep -Fq 'fileTree(mapOf("dir" to "libs", "include" to listOf("lib-*.aar")))' "$ANDROID_BUILD" \
-    || fail "The local custom Media3 AARs are not wired into composeApp."
-grep -Fq 'exclude(group = "androidx.media3", module = "media3-common")' "$ANDROID_BUILD" \
-    || fail "The Maven Media3 common module must be excluded when the custom common AAR is present."
-grep -Fq 'exclude(group = "androidx.media3", module = "media3-extractor")' "$ANDROID_BUILD" \
-    || fail "The Maven Media3 extractor module must be excluded when the custom extractor AAR is present."
+grep -Fq 'implementation(libs.androidx.media3.exoplayer)' "$ANDROID_BUILD" \
+    || fail "Media3 1.11.1 ExoPlayer core must come from the aligned Maven module."
+grep -Fq 'implementation(libs.androidx.media3.ui)' "$ANDROID_BUILD" \
+    || fail "Media3 1.11.1 UI must come from the aligned Maven module."
+grep -Fq 'include("lib-decoder-*.aar", "lib-nuvio-engine-android-*.aar")' "$ANDROID_BUILD" \
+    || fail "Only the Nuvio engine and custom decoder AARs may be loaded from composeApp/libs."
+if grep -Eq 'lib-\*\.aar|lib-(common|exoplayer|extractor|ui)-release\.aar' "$ANDROID_BUILD"; then
+    fail "Obsolete local Media3 1.8.0 AARs must not bypass the aligned Maven dependency."
+fi
+if grep -Fq 'exclude(group = "androidx.media3"' "$ANDROID_BUILD"; then
+    fail "Media3 core modules must not be globally excluded from the 1.11.1 dependency graph."
+fi
 grep -Fq 'implementation("com.google.guava:guava:33.3.1-android")' "$ANDROID_BUILD" \
-    || fail "The custom Media3 common/extractor AARs require the pinned Guava runtime."
+    || fail "The retained custom decoder AARs require the pinned Guava runtime."
 grep -Fq 'implementation("androidx.annotation:annotation-experimental:1.3.1")' "$ANDROID_BUILD" \
-    || fail "The custom Media3 AARs require annotation-experimental."
+    || fail "The retained custom decoder AARs require annotation-experimental."
 
 while IFS=' ' read -r file expected; do
     [ -n "$file" ] || continue
     path="$ROOT_DIR/composeApp/libs/$file"
-    [ -s "$path" ] || fail "Required custom AAR is missing or empty: $file"
+    [ -s "$path" ] || fail "Required Nuvio engine/decoder AAR is missing or empty: $file"
     actual="$(git -C "$ROOT_DIR" hash-object "$path")"
-    [ "$actual" = "$expected" ] || fail "Custom AAR fingerprint mismatch for $file: expected $expected, found $actual"
+    [ "$actual" = "$expected" ] || fail "Nuvio engine/decoder AAR fingerprint mismatch for $file: expected $expected, found $actual"
 done <<'AARS'
 lib-decoder-av1-release.aar 4caa18a79339cf5b0e7560b2c8068cffda478f01
 lib-decoder-ffmpeg-release.aar 75ec0a868a99b87d3ee3e1ccd4d191c3a49560e4
 lib-decoder-mpegh-release.aar e2b019207b80c838a4dbb73976d8120ff101d18f
-lib-exoplayer-release.aar f55ad58cae1242d51036cf980a2332c50f620b50
-lib-ui-release.aar 073f9b6be8e8cc2f95a6934dfff5c232f61451af
-lib-common-release.aar 698c8940b9487ead519d0b4391b457514b1f4e14
-lib-extractor-release.aar 77f6cc09f13b291caf52b23ed3eb52dd111e93c8
+lib-nuvio-engine-android-0.1.6.aar c8d348fce387f4b2bbc4a815f1e1e109fd0f6b89
 AARS
 
-if grep -R -n -E 'StuckPlayerException|androidx\.media3\.common\.Flags|androidx\.media3\.common\.util\.ExperimentalApi|endOfInputReached|Decoder\.Callback' "$HOST_TEST_ROOT"; then
-    fail "Android host tests contain Media3 APIs unavailable on the pinned 1.8.0 baseline."
+if grep -R -n -E 'StuckPlayerException|androidx\.media3\.common\.Flags|androidx\.media3\.common\.util\.ExperimentalApi|Decoder\.Callback' "$HOST_TEST_ROOT"; then
+    fail "Android host tests contain optional or newer Media3 APIs outside the reviewed 1.11.1 baseline."
 fi
 
-grep -Fq 'it.isFormatFunctionallySupported(format)' "$SOURCE_ROOT/PlayerEngine.android.kt" \
+grep -Fq 'override fun getAllocator(playerId: PlayerId)' "$SOURCE_ROOT/LivePlayback.android.kt" \
+    || fail "Live LoadControl must forward the Media3 1.11.1 player-scoped allocator."
+grep -Fq 'override fun shouldContinuePreloading(' "$SOURCE_ROOT/LivePlayback.android.kt" \
+    || fail "Live LoadControl must forward the Media3 1.11.1 player-scoped preload decision."
+grep -Fq 'definitions: Array<ExoTrackSelection.Definition?>' "$SOURCE_ROOT/DisplayAwareDefaultTrackSelector.kt" \
+    || fail "Display-aware track selection must use Media3 1.10+ pre-populated output definitions."
+grep -Fq 'setParameters(getParameters())' "$SOURCE_ROOT/DisplayAwareDefaultTrackSelector.kt" \
+    || fail "Display-aware track selector must trigger a fresh selection through the public Media3 parameter API."
+grep -Fq '.setBufferDurationsMsForLocalPlayback(' "$SOURCE_ROOT/PlaybackBuffering.android.kt" \
+    || fail "Local playback must use Media3's dedicated buffer-duration policy."
+grep -Fq '.setPrioritizeTimeOverSizeThresholdsForLocalPlayback(false)' "$SOURCE_ROOT/PlaybackBuffering.android.kt" \
+    || fail "Local playback must preserve the configured byte-target policy."
+grep -Fq 'uri.scheme.isNullOrEmpty() || DefaultLoadControl.LOCAL_PLAYBACK_SCHEMES.contains(uri.scheme)' "$SOURCE_ROOT/PlayerEngine.android.kt" \
+    || fail "Local-source classification must include Media3's empty-scheme rule and its 1.11.1 local scheme list."
+
+grep -Fq 'it.isFormatFunctionallySupported(context, format)' "$SOURCE_ROOT/PlayerEngine.android.kt" \
     || fail "Dolby Vision support promotion must validate the decoder profile while ignoring under-reported performance level."
 grep -Fq 'sampleMimeType == MimeTypes.VIDEO_DOLBY_VISION && displaySupportsDolbyVision()' "$SOURCE_ROOT/PlayerEngine.android.kt" \
     || fail "Display HDR capability queries must be lazy and limited to Dolby Vision formats."
-grep -Fq 'MediaCodecUtil.getDecoderInfosSortedByFormatSupport(decoderInfos, format)' "$SOURCE_ROOT/PlayerEngine.android.kt" \
-    || fail "Dolby Vision renderer must retain Media3 1.8 functional-support decoder ordering."
+grep -Fq 'MediaCodecUtil.getDecoderInfosSortedByFormatSupport(context, decoderInfos, format)' "$SOURCE_ROOT/PlayerEngine.android.kt" \
+    || fail "Dolby Vision renderer must retain Media3 1.11.1 functional-support decoder ordering."
 grep -Fq 'displaySetBuffer.reset(displaySet, displaySetLength)' "$SOURCE_ROOT/bluray/BdavPgsReader.kt" \
     || fail "BDAV PGS reader must reuse its display-set buffer."
 grep -Fq 'chunkBuffer.reset(chunk, chunkLength)' "$SOURCE_ROOT/bluray/BdavTrueHdReader.kt" \
     || fail "BDAV TrueHD reader must reuse its chunk buffer."
 
 if grep -Fq 'StuckPlayerException' "$SOURCE_ROOT/PlaybackStallResume.android.kt"; then
-    fail "PlaybackStallResume references a post-1.8.0 StuckPlayerException API."
+    fail "PlaybackStallResume keeps its reviewed custom stall policy rather than relying on an optional Media3 exception."
 fi
 if grep -Eq 'ExperimentalApi|Flags\.' "$SOURCE_ROOT/PlaybackVideoScheduling.android.kt"; then
-    fail "Playback scheduling references Media3 APIs introduced after 1.8.0."
+    fail "Playback scheduling references experimental or Media3 1.12-only APIs."
 fi
 if grep -Fq 'ExperimentalApi::class' "$SOURCE_ROOT/PlayerEngine.android.kt"; then
-    fail "PlayerEngine opts into an ExperimentalApi type absent from Media3 1.8.0."
+    fail "PlayerEngine must not opt into an unrelated Media3 ExperimentalApi."
 fi
 if grep -R -n -E 'enableMedia3VideoRendererDurationToProgress|FLAG_VIDEO_RENDERER_DURATION_TO_PROGRESS|androidx\.media3\.common\.Flags' "$ROOT_DIR/composeApp/src/androidMain"; then
     fail "Android source still references the Media3 1.12-only renderer duration-to-progress flag."
 fi
 if grep -Eq 'Decoder\.Callback|setCallback\(|onInputBufferAvailable|onOutputBufferAvailable' "$SOURCE_ROOT/swdecoder/SoftwareVideoDecoder.kt"; then
-    fail "SoftwareVideoDecoder must use Media3 1.8.0's polled Decoder interface, not callback APIs."
+    fail "SoftwareVideoDecoder must retain the reviewed polled Decoder contract."
 fi
 for reader in BdavPgsReader.kt BdavTrueHdReader.kt; do
-    grep -Fq 'override fun packetFinished(isEndOfInput: Boolean)' "$SOURCE_ROOT/bluray/$reader" \
-        || fail "$reader does not implement the Media3 1.8.0 ElementaryStreamReader signature."
-    if grep -Fq 'endOfInputReached' "$SOURCE_ROOT/bluray/$reader"; then
-        fail "$reader still implements the post-1.8.0 endOfInputReached method."
+    grep -Fq 'override fun packetFinished()' "$SOURCE_ROOT/bluray/$reader" \
+        || fail "$reader does not implement the Media3 1.11.1 packetFinished signature."
+    grep -Fq 'override fun endOfInputReached()' "$SOURCE_ROOT/bluray/$reader" \
+        || fail "$reader does not flush/reset on the Media3 1.11.1 endOfInputReached callback."
+    if grep -Fq 'packetFinished(isEndOfInput: Boolean)' "$SOURCE_ROOT/bluray/$reader"; then
+        fail "$reader still implements the removed Media3 packetFinished Boolean parameter."
     fi
 done
-grep -Fq 'override fun onPositionReset(positionUs: Long, joining: Boolean)' "$SOURCE_ROOT/seekpreview/SeekPreviewFrameSource.android.kt" \
-    || fail "Seek preview does not implement the Media3 1.8.0 renderer reset signature."
+grep -Fq 'sampleStreamIsResetToKeyFrame: Boolean' "$SOURCE_ROOT/seekpreview/SeekPreviewFrameSource.android.kt" \
+    || fail "Seek preview does not implement the Media3 1.11.1 renderer reset signature."
+grep -Fq 'super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame)' "$SOURCE_ROOT/seekpreview/SeekPreviewFrameSource.android.kt" \
+    || fail "Seek preview must forward the Media3 1.11.1 keyframe-reset state."
+grep -Fq 'exoDolbyVisionProfile(format.codecs) == "Profile 7"' "$SOURCE_ROOT/PlayerEngine.android.kt" \
+    || fail "The existing Dolby Vision Profile 7 opt-in must be preserved after removing the deprecated factory setter."
 
-printf 'PASS: Media3 1.8.0 catalog, minSdk 24, seven custom AAR fingerprints, dependency exclusions, Dolby Vision profile filtering, BDAV buffer reuse and host-test API compatibility verified before Gradle.\n'
+printf 'PASS: Media3 1.11.1 dependency alignment, minSdk 24, retained engine/decoder AAR fingerprints, player-scoped LoadControl, local URI policy, Dolby Vision profile filtering, BDAV buffer reuse and 1.11.1 stream-reader API verified before Gradle.\n'
