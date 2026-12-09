@@ -97,6 +97,25 @@ internal fun buildSubtitleLanguageItems(
         sortedEntries.map { SubtitleLanguageItem(it.key, it.value) }
 }
 
+/**
+ * Selects an addon subtitle only after every provider has finished, so an early response
+ * cannot outrank a preferred provider that is still loading.
+ */
+internal fun preferredAddonSubtitleMatch(
+    addonSubtitles: List<AddonSubtitle>,
+    preferredTargets: List<String>,
+    isLoading: Boolean,
+    isAllowed: (AddonSubtitle) -> Boolean,
+): AddonSubtitle? {
+    if (isLoading) return null
+    return preferredTargets.firstNotNullOfOrNull { target ->
+        addonSubtitles.firstOrNull { subtitle ->
+            isAllowed(subtitle) &&
+                SubtitleLanguageMatching.matchesLanguageCode(subtitle.language, target)
+        }
+    }
+}
+
 internal fun buildSubtitleSelectionOptions(
     languageKey: String,
     subtitleTracks: List<SubtitleTrack>,
