@@ -819,6 +819,7 @@ private fun ExoPlayerSurface(
             shouldStripSdhProvider = { currentSubtitleStyle.stripSdh },
             volumeBoostAudioProcessor = volumeBoostAudioProcessor,
             audioPassthroughEnabled = playerSettings.androidAudioPassthroughEnabled,
+            audioSyncSourceKey = sourceUrl,
             excludedVideoMediaCodecs = excludedVideoMediaCodecs,
             excludedAudioMediaCodecs = excludedAudioMediaCodecs,
             mapDV7ToHevc = playerSettings.mapDV7ToHevc,
@@ -6224,6 +6225,7 @@ private class SubtitleOffsetRenderersFactory(
     private val shouldStripSdhProvider: () -> Boolean,
     private val volumeBoostAudioProcessor: PlayerOutputAudioProcessor,
     private val audioPassthroughEnabled: Boolean,
+    private val audioSyncSourceKey: String,
     private val presentCues: (List<Cue>) -> List<Cue>,
     private val videoBoundsFractionProvider: () -> RectF?,
     private val excludedVideoMediaCodecs: Set<FailedMediaCodecIdentity>,
@@ -6245,7 +6247,7 @@ private class SubtitleOffsetRenderersFactory(
             .build()
         val configuredSink = if (audioPassthroughEnabled) sink else PcmOnlyAudioSink(sink)
         // The tap is inert unless an explicitly enabled AudioSync fallback is attached.
-        return AudioSyncTaps.wrapAudioSink(configuredSink)
+        return AudioSyncTaps.wrapAudioSink(configuredSink, audioSyncSourceKey)
     }
 
     override fun buildVideoRenderers(
