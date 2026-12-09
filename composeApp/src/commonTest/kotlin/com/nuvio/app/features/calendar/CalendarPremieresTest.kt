@@ -51,7 +51,6 @@ class CalendarPremieresTest {
             ),
             progressContentIds = emptySet(),
             progressSeriesIds = emptySet(),
-            progressSeriesIds = emptySet(),
             watchedContentIds = emptySet(),
             siblings = emptyMap(),
             isDropped = { false },
