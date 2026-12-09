@@ -166,13 +166,14 @@ internal class AutoSyncPlayerCoordinator(
         // the viewer explicitly enabled the fallback in Playback settings.
         var fallback = runCatching { ensureAudioFallback() }.getOrNull()
         if (fallback != null) {
+            val activeFallback = fallback
             val armed = runCatching {
-                fallback.setCandidates(candidates)
-                fallback.arm()
+                activeFallback.setCandidates(candidates)
+                activeFallback.arm()
             }.isSuccess
             if (!armed) {
-                runCatching { fallback.release() }
-                if (audioFallback === fallback) audioFallback = null
+                runCatching { activeFallback.release() }
+                if (audioFallback === activeFallback) audioFallback = null
                 fallback = null
             }
         }
