@@ -1,54 +1,34 @@
 package com.nuvio.app.features.addons
 
 import com.nuvio.app.core.network.API_RESPONSE_MAX_BYTES
-import kotlinx.coroutines.runBlocking
-import okhttp3.mockwebserver.MockResponse
-import okhttp3.mockwebserver.MockWebServer
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import org.junit.runner.RunWith
-import org.robolectric.RuntimeEnvironment
-import org.robolectric.RobolectricTestRunner
 
-@RunWith(RobolectricTestRunner::class)
 class AddonHttpTextLimitTest {
-
     @Test
-    fun text_responses_above_the_limit_are_truncated_instead_of_buffered_whole() {
-        AddonHttpClientProvider.initialize(RuntimeEnvironment.getApplication())
-        val oversizedBody = "a".repeat(API_RESPONSE_MAX_BYTES + 4_096)
+    fun oversizedTextResponsesAreBoundedAndMarkedAsTruncated() {
+        val oversized = "a".repeat(API_RESPONSE_MAX_BYTES + 4_096)
+        val response = oversized.toResponseBody("text/plain; charset=utf-8".toMediaType())
 
-        MockWebServer().use { server ->
-            server.enqueue(
-                MockResponse()
-                    .setHeader("Content-Type", "application/json")
-                    .setBody(oversizedBody),
-            )
+        val text = readResponseBody(response)
 
-            val body = runBlocking { httpGetText(server.url("/manifest.json").toString()) }
-
-            assertTrue(body.endsWith("[truncated]"), "oversized addon responses must be cut off")
-            assertTrue(
-                body.length <= API_RESPONSE_MAX_BYTES + 32,
-                "kept ${body.length} chars, expected at most ${API_RESPONSE_MAX_BYTES + 32}",
-            )
-        }
+        assertTrue(text.length <= API_RESPONSE_MAX_BYTES + 32)
+        assertTrue(text.endsWith("...[truncated]"))
     }
 
     @Test
-    fun responses_below_the_limit_are_returned_unchanged() {
-        AddonHttpClientProvider.initialize(RuntimeEnvironment.getApplication())
+    fun responsesBelowTheLimitAreReturnedUnchanged() {
         val manifest = """{"id":"demo.addon","name":"Demo"}"""
+        val response = manifest.toResponseBody("application/json".toMediaType())
 
-        MockWebServer().use { server ->
-            server.enqueue(
-                MockResponse()
-                    .setHeader("Content-Type", "application/json")
-                    .setBody(manifest),
-            )
+        assertEquals(manifest, readResponseBody(response))
+    }
 
-            assertEquals(manifest, runBlocking { httpGetText(server.url("/manifest.json").toString()) })
-        }
+    @Test
+    fun missingResponseBodyReturnsAnEmptyString() {
+        assertEquals("", readResponseBody(null))
     }
 }
