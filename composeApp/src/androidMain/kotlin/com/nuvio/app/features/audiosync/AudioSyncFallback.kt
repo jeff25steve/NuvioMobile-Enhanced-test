@@ -726,6 +726,8 @@ internal object AudioSyncTaps {
     @Volatile
     private var active: AudioSubtitleSyncController? = null
 
+    private val pcmRouter = AudioSyncPcmRouter { active }
+
     fun attach(controller: AudioSubtitleSyncController) {
         active = controller
     }
