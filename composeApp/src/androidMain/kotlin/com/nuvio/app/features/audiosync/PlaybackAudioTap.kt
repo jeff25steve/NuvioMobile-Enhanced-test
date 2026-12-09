@@ -61,7 +61,7 @@ internal class PlaybackAudioTap(
             pendingBuffer = buffer
             try {
                 tap(buffer, format, presentationTimeUs - outputStreamOffsetUs)
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 // Never let sync analysis disturb playback.
             }
         }
