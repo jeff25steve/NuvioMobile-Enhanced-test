@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.features.streams.isClearKeyHlsPlayback
 import com.nuvio.app.core.ui.collectAfterPlayback
 import com.nuvio.app.core.ui.trimImageMemoryForPlayback
 import com.nuvio.app.features.autosync.AutoSyncMpvCoordinator
@@ -41,6 +42,7 @@ import kotlinx.serialization.json.Json
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.action_play
 import nuvio.composeapp.generated.resources.player_error_mpv_unavailable
+import nuvio.composeapp.generated.resources.player_error_unable_to_play_stream
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
 
@@ -53,6 +55,7 @@ actual fun PlatformPlayerSurface(
     sourceAudioUrl: String?,
     sourceHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
+    clearKeys: String?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     useYoutubeChunkedPlayback: Boolean,
@@ -84,6 +87,17 @@ actual fun PlatformPlayerSurface(
     var subtitleText by remember { mutableStateOf("") }
     LaunchedEffect(sourceUrl) { subtitleText = "" }
     var subtitleStyle by remember { mutableStateOf(SubtitleStyleState.DEFAULT) }
+
+    if (isClearKeyHlsPlayback(clearKeys, streamType, sourceUrl, sourceAudioUrl)) {
+        LaunchedEffect(sourceUrl, sourceAudioUrl, clearKeys, streamType) {
+            InAppLogger.error(
+                "Player/iOS",
+                "ClearKey HLS is disabled: pinned MPVKit FFmpeg n8.1.2 does not support SAMPLE-AES-CTR.",
+            )
+            latestOnError.value(getString(Res.string.player_error_unable_to_play_stream))
+        }
+        return
+    }
 
     LaunchedEffect(Unit) { trimImageMemoryForPlayback() }
     DisposableEffect(Unit) { onDispose { collectAfterPlayback() } }
@@ -458,6 +472,7 @@ actual fun PlatformPlayerSurface(
         sourceUrl,
         sourceAudioUrl,
         sourceHeaders,
+        clearKeys,
         externalSubtitles,
         initialPositionMs,
         initialPositionRequestKey,
@@ -477,6 +492,7 @@ actual fun PlatformPlayerSurface(
             headersJson = encodePlaybackHeadersForBridge(sourceHeaders),
             subtitlesJson = encodeExternalSubtitlesForBridge(externalSubtitles),
             startPositionSeconds = startPositionSeconds,
+            lavfOptions = playbackLavfOptions(clearKeys),
         )
         initialPositionRequestKey?.let { key ->
             onInitialPositionHandled(key, startPositionSeconds != null)
