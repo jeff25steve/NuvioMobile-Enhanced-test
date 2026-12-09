@@ -19,6 +19,16 @@ class ClearKeyDrmSessionManagerTest {
     }
 
     @Test
+    fun `ClearKey accepts only CENC scheme types`() {
+        assertTrue(isSupportedClearKeySchemeType(null))
+        assertTrue(isSupportedClearKeySchemeType("cenc"))
+        assertFalse(isSupportedClearKeySchemeType("cbcs"))
+        assertFalse(isSupportedClearKeySchemeType("cbc1"))
+        assertFalse(isSupportedClearKeySchemeType("cens"))
+        assertFalse(isSupportedClearKeySchemeType("unknown"))
+    }
+
+    @Test
     fun `one local license response includes every key for multi key content`() {
         val firstKid = ByteArray(16) { (it * 0x11).toByte() }
         val firstKey = ByteArray(16) { (0xff - it * 0x11).toByte() }
