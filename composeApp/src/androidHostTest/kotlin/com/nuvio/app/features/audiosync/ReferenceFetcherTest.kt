@@ -112,6 +112,35 @@ class ReferenceFetcherTest {
     }
 
     @Test
+    fun failureDiagnosticsDoNotExposeSignedSubtitleUrlsOrExceptionMessages() {
+        val executor = ManualExecutor()
+        val url = "https://subtitles.example/track.srt?token=super-secret"
+        val logs = mutableListOf<String>()
+        val failedDownload = ReferenceFetcher(
+            executor,
+            executor,
+            ConcurrentHashMap(),
+            download = { requestUrl -> throw IllegalStateException("failed to fetch $requestUrl") },
+            log = logs::add,
+        )
+        failedDownload.fetch(url, onReady = {})
+        executor.runAll()
+
+        val failedHandler = ReferenceFetcher(
+            executor,
+            executor,
+            ConcurrentHashMap(),
+            download = { listOf("cue") },
+            log = logs::add,
+        )
+        failedHandler.fetch(url) { throw IllegalStateException("handler failed for $url") }
+        executor.runAll()
+
+        assertEquals(2, logs.size)
+        assertTrue(logs.none { url in it || "super-secret" in it || "token=" in it })
+    }
+
+    @Test
     fun aShutDownExecutorDoesNotThrow() {
         val rejecting = Executor { throw RejectedExecutionException("shut down") }
         val fetcher = fetcher(rejecting, rejecting) { listOf("cue") }
