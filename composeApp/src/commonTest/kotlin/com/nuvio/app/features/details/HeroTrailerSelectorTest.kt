@@ -54,6 +54,22 @@ class HeroTrailerSelectorTest {
         assertNull(selectHeroTrailer(listOf(trailer(id = "other", site = "Vimeo"))))
     }
 
+    @Test
+    fun `selects a direct URL trailer when no TMDB trailer is available`() {
+        val trailers = listOf(
+            trailer(id = "addon-youtube", type = "Trailer", official = false),
+            MetaTrailer(
+                id = "direct",
+                key = "https://cdn.example.com/trailer.mp4",
+                name = "Direct trailer",
+                site = "Direct",
+                type = "Trailer",
+            ),
+        )
+
+        assertEquals("direct", selectHeroTrailer(trailers)?.id)
+    }
+
     private fun trailer(
         id: String,
         key: String = id,
