@@ -589,16 +589,22 @@ internal class AudioSyncFallback private constructor(
         /** Settings persistence and the speech model. Safe to call more than once. */
         fun initialize(context: Context) {
             if (!initialized.compareAndSet(false, true)) return
-            val appContext = context.applicationContext
-            SyncLog.debugEnabled = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
-            val preferences = appContext.getSharedPreferences("nuvio_audio_sync_settings", Context.MODE_PRIVATE)
-            AudioSyncSettings.installPersistence(
-                load = { key -> if (preferences.contains(key)) preferences.getBoolean(key, false) else null },
-                save = { key, value -> preferences.edit().putBoolean(key, value).apply() },
-                loadString = { key -> preferences.getString(key, null) },
-                saveString = { key, value -> preferences.edit().putString(key, value).apply() },
-            )
-            AsrModel.initialize(appContext)
+            try {
+                val appContext = context.applicationContext
+                SyncLog.debugEnabled = (appContext.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                val preferences = appContext.getSharedPreferences("nuvio_audio_sync_settings", Context.MODE_PRIVATE)
+                AudioSyncSettings.installPersistence(
+                    load = { key -> if (preferences.contains(key)) preferences.getBoolean(key, false) else null },
+                    save = { key, value -> preferences.edit().putBoolean(key, value).apply() },
+                    loadString = { key -> preferences.getString(key, null) },
+                    saveString = { key, value -> preferences.edit().putString(key, value).apply() },
+                )
+                AsrModel.initialize(appContext)
+            } catch (error: Exception) {
+                // Initialization is optional; allow a later settings visit to retry it.
+                initialized.set(false)
+                throw error
+            }
         }
 
         fun forExoPlayer(
