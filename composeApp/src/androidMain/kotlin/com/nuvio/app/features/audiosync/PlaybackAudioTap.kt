@@ -30,10 +30,23 @@ internal interface AudioSyncPcmTarget : PlaybackPcmListener {
  */
 internal class AudioSyncPcmRouter(
     private val activeTarget: () -> AudioSyncPcmTarget?,
+    private val activeSessionKey: () -> Any? = { null },
 ) {
     fun listenerFor(sourceKey: String): PlaybackPcmListener = object : PlaybackPcmListener {
         private fun current(): AudioSyncPcmTarget? =
             activeTarget()?.takeIf { it.currentSourceKey == sourceKey }
+
+        override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean =
+            current()?.wantsPlaybackPcm(mediaTimeUs, durationUs) == true
+
+        override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) {
+            current()?.onPlaybackPcm(mono, frames, sampleRate, mediaTimeUs)
+        }
+    }
+
+    // Test-first contract: the session token must isolate old sinks even when the media URL is identical.
+    fun listenerFor(sessionKey: Any): PlaybackPcmListener = object : PlaybackPcmListener {
+        private fun current(): AudioSyncPcmTarget? = activeTarget()
 
         override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean =
             current()?.wantsPlaybackPcm(mediaTimeUs, durationUs) == true
