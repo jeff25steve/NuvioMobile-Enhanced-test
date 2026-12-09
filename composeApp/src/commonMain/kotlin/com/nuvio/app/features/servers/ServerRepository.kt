@@ -26,6 +26,9 @@ import kotlinx.serialization.json.Json
 import kotlin.concurrent.Volatile
 import kotlin.random.Random
 
+internal fun profileScopedDeviceId(clientId: String, profileId: Int): String =
+    if (profileId == 1) clientId else "$clientId-p$profileId"
+
 data class ServersUiState(
     val connections: List<ServerConnection> = emptyList(),
     val failures: Map<String, ServerFailure> = emptyMap(),
@@ -64,6 +67,10 @@ object ServerRepository {
     fun onProfileChanged() {
         load(ProfileRepository.activeProfileId)
     }
+
+    /** Stable server identity per profile; the primary profile keeps the installation ID. */
+    internal fun profileDeviceId(clientId: String): String =
+        profileScopedDeviceId(clientId, loadedProfileId ?: ProfileRepository.activeProfileId)
 
     fun clearLocalState() {
         generation++
