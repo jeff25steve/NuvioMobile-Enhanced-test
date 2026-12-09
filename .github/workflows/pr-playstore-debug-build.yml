@@ -1,9 +1,20 @@
-name: PR Full Debug Build
+name: PR Play Store Debug Build
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    branches: [enhanced, main-build-testing]
+    branches: [main-build-testing]
+    paths:
+      - 'androidApp/**'
+      - 'composeApp/src/androidMain/**'
+      - 'composeApp/src/androidPlaystore/**'
+      - 'composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/**'
+      - 'composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/MetaScreenSettingsPage.kt'
+      - 'composeApp/src/commonMain/kotlin/com/nuvio/app/core/build/AppFeaturePolicy.kt'
+      - 'composeApp/src/commonMain/kotlin/com/nuvio/app/features/streams/YouTubeStreamResolver.kt'
+      - 'composeApp/src/commonMain/kotlin/com/nuvio/app/features/tmdb/TmdbMetadataService.kt'
+      - 'gradle/**'
+      - '.github/workflows/pr-playstore-debug-build.yml'
   workflow_dispatch:
 
 permissions:
@@ -14,9 +25,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  full-debug-build:
+  playstore-debug-build:
     name: Build Play Store debug APK
     runs-on: ubuntu-latest
+    timeout-minutes: 60
 
     steps:
       - name: Checkout
@@ -79,7 +91,7 @@ jobs:
             -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
-      - name: Upload fullDebug APK
+      - name: Upload Play Store debug APK
         uses: actions/upload-artifact@v7
         with:
           path: androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
