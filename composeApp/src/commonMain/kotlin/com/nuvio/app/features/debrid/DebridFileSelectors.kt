@@ -93,7 +93,12 @@ private fun <T> selectDebridFile(
         if (matches.isNotEmpty()) return matches.singleOrNull()
     }
 
-    if (names.isNotEmpty() || episodePattern != null) return null
+    if (episodePattern != null) return null
+    if (names.isNotEmpty()) {
+        // A provider can rename the only real movie file. Ignore obvious samples/extras, but
+        // never guess between multiple remaining feature videos.
+        return playable.filterNot { path(it).isLikelyNonMainVideo() }.singleOrNull()
+    }
 
     resolve.fileIdx?.let { index ->
         return files.getOrNull(index)?.takeIf(isPlayable)
@@ -101,6 +106,14 @@ private fun <T> selectDebridFile(
 
     return playable.maxByOrNull(size)
 }
+
+private val nonMainVideoMarker = Regex(
+    """(?:^|[^a-z0-9])(?:sample|trailer|teaser|preview|extras?|bonus|featurette|interview|clip|promo|behind[ ._-]+the[ ._-]+scenes|deleted[ ._-]+scenes)(?:$|[^a-z0-9])""",
+    RegexOption.IGNORE_CASE,
+)
+
+private fun String.isLikelyNonMainVideo(): Boolean =
+    normalizedPath().split('/').any(nonMainVideoMarker::containsMatchIn)
 
 private fun String.normalizedPath(): String = trim().replace('\\', '/').removePrefix("/")
 
