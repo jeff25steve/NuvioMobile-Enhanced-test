@@ -41,9 +41,9 @@
 **Interfaces:**
 - Produces `CalendarLayoutType` with `PHONE`, `COMPACT_LANDSCAPE`, and `WIDE`.
 - Produces `resolveCalendarLayout(width: Dp, height: Dp): CalendarLayoutType`.
-- Use a 600.dp minimum short-side threshold for wide layouts; landscape phones below that threshold use compact layout.
+- Use a 600.dp minimum short-side threshold for wide landscape/tablet agenda layouts. Portrait month view uses the wide split only from 840.dp width so the fixed-width day panel does not squeeze the month grid.
 
-- [ ] Write tests for phone portrait, phone landscape, tablet portrait, tablet landscape and the 599/600.dp boundary.
+- [ ] Write tests for phone portrait, phone landscape, portrait tablet agenda, portrait tablet month at 800/840.dp, landscape tablet and the 599/600.dp boundary.
 - [ ] Run the layout policy tests and confirm they fail because the resolver is absent.
 - [ ] Implement the pure resolver.
 - [ ] Run the layout policy tests and confirm they pass.
@@ -86,7 +86,7 @@
 - [ ] Extract the existing phone behavior without changing its scroll/collapse semantics.
 - [ ] Add compact and wide layouts from the reviewed Enhanced implementation.
 - [ ] Preserve `ScreenActivityEffect` and invoke `CalendarRepository.refreshOnTargetChanges()` only while the route is active.
-- [ ] Use wide layout on tablets in both orientations; do not make portrait tablets fall back to the phone layout.
+- [ ] Use wide layout for landscape tablets and tablet agenda; use the portrait month split only when width is at least 840.dp.
 - [ ] Run Android host regression tests and fullDebug build.
 
 ### Task 4: Review and visual verification
