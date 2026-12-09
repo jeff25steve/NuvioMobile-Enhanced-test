@@ -89,6 +89,23 @@ private fun LibraryItem.toCalendarTarget(): CalendarTarget = CalendarTarget(
     logo = logo,
 )
 
+private val VIDEO_SERIES_NAMESPACES = setOf("kitsu", "mal", "anilist", "anidb", "tmdb", "tvdb", "trakt", "simkl")
+
+internal fun videoSeriesId(videoId: String): String? {
+    val first = videoId.indexOf(':')
+    if (first <= 0) return null
+    if (videoId.startsWith("tt") && first > 2 && (2 until first).all { videoId[it].isDigit() }) {
+        return videoId.substring(0, first)
+    }
+    val second = videoId.indexOf(':', first + 1)
+    if (second <= first + 1) return null
+    if (VIDEO_SERIES_NAMESPACES.none { namespace ->
+            namespace.length == first && videoId.regionMatches(0, namespace, 0, first, ignoreCase = true)
+        }
+    ) return null
+    return videoId.substring(0, second)
+}
+
 private val readOnlyMdbListPrefixes = listOf(
     MDBLIST_DYNAMIC_LIST_KEY_PREFIX,
     MDBLIST_EXTERNAL_LIST_KEY_PREFIX,

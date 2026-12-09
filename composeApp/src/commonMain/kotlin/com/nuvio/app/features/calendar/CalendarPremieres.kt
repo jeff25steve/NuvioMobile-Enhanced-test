@@ -29,7 +29,7 @@ internal fun calendarPremiereCandidates(
     }
     .filter { item -> releaseStartYear(item.releaseInfo)?.let { it >= currentYear - 1 } ?: true }
     .filterNot { item ->
-        item.id in progressSeriesIds || siblings.validSiblingIds(item.id).any { id ->
+        item.id in progressSeriesIds || (siblings[item.id].orEmpty() + item.id).any { id ->
             id in progressContentIds || id in watchedContentIds
         }
     }
