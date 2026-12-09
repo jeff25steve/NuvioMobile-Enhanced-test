@@ -1,12 +1,52 @@
 import AVFoundation
 import CallKit
 
+enum PlayerAudioRouteChangePolicy {
+    private static let personalAudioPorts: Set<AVAudioSession.Port> = [
+        .headphones,
+        .bluetoothA2DP,
+        .bluetoothHFP,
+        .bluetoothLE,
+    ]
+
+    static func shouldPausePlayback(
+        reason: AVAudioSession.RouteChangeReason,
+        previousOutputs: [AVAudioSession.Port],
+        currentOutputs: [AVAudioSession.Port]
+    ) -> Bool {
+        guard reason == .oldDeviceUnavailable else { return false }
+        let previousHadPersonalOutput = previousOutputs.contains { personalAudioPorts.contains($0) }
+        let currentHasPersonalOutput = currentOutputs.contains { personalAudioPorts.contains($0) }
+        return previousHadPersonalOutput && !currentHasPersonalOutput
+    }
+
+    static func shouldReloadAudioOutput(
+        reason: AVAudioSession.RouteChangeReason,
+        previousOutputs: [AVAudioSession.Port],
+        currentOutputs: [AVAudioSession.Port]
+    ) -> Bool {
+        // Apple can report route changes caused by category changes, device wake, or
+        // unavailable routes as well as device plug/unplug. Any actual output-port change
+        // needs mpv's audio output rebuilt, regardless of which system reason caused it.
+        // routeConfigurationChange is special: port identity can stay the same while its
+        // I/O configuration (for example the selected data source) changes.
+        if reason == .routeConfigurationChange { return true }
+        return Set(previousOutputs) != Set(currentOutputs)
+    }
+}
+
 /// Keeps normal playback eligible for Now Playing without taking audio away from calls.
 final class PlayerAudioSessionController: NSObject, CXCallObserverDelegate {
     private let callObserver = CXCallObserver()
     private var isActive = false
     private var interruptionObserver: NSObjectProtocol?
+    private var routeChangeObserver: NSObjectProtocol?
     var onConfigurationChanged: (() -> Void)?
+    var onRouteChanged: ((
+        AVAudioSession.RouteChangeReason,
+        AVAudioSessionRouteDescription?,
+        AVAudioSessionRouteDescription
+    ) -> Void)?
 
     func activate() {
         if !isActive {
@@ -22,6 +62,18 @@ final class PlayerAudioSessionController: NSObject, CXCallObserverDelegate {
                 // Restore the session, but leave the player's play/pause decision unchanged.
                 self.configure()
             }
+            routeChangeObserver = NotificationCenter.default.addObserver(
+                forName: AVAudioSession.routeChangeNotification,
+                object: AVAudioSession.sharedInstance(),
+                queue: .main
+            ) { [weak self] notification in
+                guard let self, self.isActive,
+                      let value = notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
+                      let reason = AVAudioSession.RouteChangeReason(rawValue: value) else { return }
+                let previousRoute = notification.userInfo?[AVAudioSessionRouteChangePreviousRouteKey]
+                    as? AVAudioSessionRouteDescription
+                self.onRouteChanged?(reason, previousRoute, AVAudioSession.sharedInstance().currentRoute)
+            }
         }
         configure()
     }
@@ -32,6 +84,10 @@ final class PlayerAudioSessionController: NSObject, CXCallObserverDelegate {
         if let interruptionObserver {
             NotificationCenter.default.removeObserver(interruptionObserver)
             self.interruptionObserver = nil
+        }
+        if let routeChangeObserver {
+            NotificationCenter.default.removeObserver(routeChangeObserver)
+            self.routeChangeObserver = nil
         }
         do {
             try AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
@@ -71,6 +127,9 @@ final class PlayerAudioSessionController: NSObject, CXCallObserverDelegate {
     deinit {
         if let interruptionObserver {
             NotificationCenter.default.removeObserver(interruptionObserver)
+        }
+        if let routeChangeObserver {
+            NotificationCenter.default.removeObserver(routeChangeObserver)
         }
     }
 }

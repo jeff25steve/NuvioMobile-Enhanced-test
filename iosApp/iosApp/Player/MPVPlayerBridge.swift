@@ -289,6 +289,13 @@ final class MPVPlayerBridgeImpl: NSObject, NuvioPlayerBridge {
     func getMediaInfoJson() -> String { playerVC?.getMediaInfoJson() ?? "{}" }
     func getProperty(name: String) -> String { playerVC?.getString(name) ?? "" }
 
+    func releaseForExit() {
+        guard let playerVC, !playerVC.isPictureInPictureActive() else { return }
+        InAppLogBridge.shared.info(tag: "MPV/iOS", message: "Releasing the player before leaving it")
+        playerVC.systemControlHandler = nil
+        playerVC.destroyPlayer()
+    }
+
     func destroy() {
         playerVC?.systemControlHandler = nil
         playerVC?.destroyPlayer()
@@ -546,8 +553,18 @@ final class MPVPlayerViewController: UIViewController {
             self.publishCachedNowPlayingInfoIfNeeded()
             self.syncNowPlayingPlaybackState(isPlaying: self.isPlayerPlaying)
         }
+        controller.onRouteChanged = { [weak self] reason, previousRoute, currentRoute in
+            self?.handleAudioRouteChange(
+                reason: reason,
+                previousRoute: previousRoute,
+                currentRoute: currentRoute
+            )
+        }
         return controller
     }()
+    private let audioRouteReloadLock = NSLock()
+    private var audioRouteReloadGeneration: UInt64 = 0
+    private var audioRouteReloadWorkItem: DispatchWorkItem?
     private let eventQueue = DispatchQueue(label: "mpv-events", qos: .userInitiated)
     private let mpvQueue: DispatchQueue = {
         let queue = DispatchQueue(label: "mpv-properties", qos: .userInitiated)
@@ -656,7 +673,7 @@ final class MPVPlayerViewController: UIViewController {
     private var isRecoveringFromDeviceLoss = false
     private var isDeviceLossRecoveryPending = false
     private var hasGivenUpOnDeviceLossRecovery = false
-    private var isPlayerDestroyed = false
+    private let teardownGate = MpvTeardownGate()
     private var deviceLossRecoveryAttempts = 0
     private var lastDeviceLossRecoveryTime: CFTimeInterval = 0
     private var deviceLossDetectedAt: CFTimeInterval = 0
@@ -1568,7 +1585,7 @@ final class MPVPlayerViewController: UIViewController {
 
     private func rebuildMpvCoreAfterDeviceLoss() {
         teardownMpvCore { [weak self] in
-            guard let self, !self.isPlayerDestroyed else { return }
+            guard let self, !self.teardownGate.isTeardownStarted() else { return }
 
             self.metalLayer.setRenderingSuspended(false, reason: "device-loss-recovery")
             self.metalLayer.releasePendingDrawable()
@@ -2258,6 +2275,9 @@ final class MPVPlayerViewController: UIViewController {
     }
 
     func destroyPlayer() {
+        // releaseForExit() may be followed by Compose disposal; terminal teardown is idempotent.
+        guard teardownGate.beginTeardown() else { return }
+        cancelAudioOutputReload()
         pictureInPictureController?.invalidate()
         pictureInPictureController = nil
         NotificationCenter.default.removeObserver(self)
@@ -2287,7 +2307,6 @@ final class MPVPlayerViewController: UIViewController {
         if !isEmbeddedPreviewMode {
             deactivateAudioSession()
         }
-        isPlayerDestroyed = true
         isRecoveringFromDeviceLoss = false
         releaseGpuProbeResources()
         flushPendingCoalescedLog()
@@ -2299,7 +2318,75 @@ final class MPVPlayerViewController: UIViewController {
     }
 
     private func deactivateAudioSession() {
+        cancelAudioOutputReload()
         audioSessionController.deactivate()
+    }
+
+    private func handleAudioRouteChange(
+        reason: AVAudioSession.RouteChangeReason,
+        previousRoute: AVAudioSessionRouteDescription?,
+        currentRoute: AVAudioSessionRouteDescription
+    ) {
+        guard !teardownGate.isTeardownStarted(), mpv != nil else { return }
+        let previousOutputs = previousRoute?.outputs.map(\.portType) ?? []
+        let currentOutputs = currentRoute.outputs.map(\.portType)
+        if PlayerAudioRouteChangePolicy.shouldPausePlayback(
+            reason: reason,
+            previousOutputs: previousOutputs,
+            currentOutputs: currentOutputs
+        ) {
+            pausePlayback()
+        }
+        guard PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+            reason: reason,
+            previousOutputs: previousOutputs,
+            currentOutputs: currentOutputs
+        ) else { return }
+        scheduleAudioOutputReload()
+    }
+
+    private func scheduleAudioOutputReload() {
+        audioRouteReloadLock.lock()
+        audioRouteReloadGeneration &+= 1
+        let generation = audioRouteReloadGeneration
+        let mpvGeneration = self.mpvGeneration
+        audioRouteReloadWorkItem?.cancel()
+        let workItem = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            self.audioRouteReloadLock.lock()
+            let isCurrent = self.audioRouteReloadGeneration == generation
+            if isCurrent {
+                self.audioRouteReloadWorkItem = nil
+            }
+            self.audioRouteReloadLock.unlock()
+            guard isCurrent, !self.teardownGate.isTeardownStarted() else { return }
+            // Serialize the property read/write with mpv teardown and source-generation changes.
+            self.onMpvQueue { [weak self] in
+                guard let self else { return }
+                self.audioRouteReloadLock.lock()
+                let routeIsCurrent = self.audioRouteReloadGeneration == generation
+                self.audioRouteReloadLock.unlock()
+                guard routeIsCurrent,
+                      self.mpvGeneration == mpvGeneration,
+                      self.mpv != nil else { return }
+                // mpv v0.41.0 marks audio-device as UPDATE_AUDIO, so writing its current value
+                // requests an AO refresh without changing the configured output or using ao-reload.
+                if let configuredAudioDevice = self.getString("audio-device") {
+                    self.setStringProperty("audio-device", configuredAudioDevice)
+                }
+            }
+        }
+        audioRouteReloadWorkItem = workItem
+        audioRouteReloadLock.unlock()
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(350), execute: workItem)
+    }
+
+    private func cancelAudioOutputReload() {
+        audioRouteReloadLock.lock()
+        audioRouteReloadGeneration &+= 1
+        audioRouteReloadWorkItem?.cancel()
+        audioRouteReloadWorkItem = nil
+        audioRouteReloadLock.unlock()
     }
 
     // MARK: - Media Info
@@ -3301,5 +3388,24 @@ enum NuvioPlayerRegistration {
     static func register() {
         NuvioPlayerBridgeFactory.shared.registerFactory(creator: MPVPlayerBridgeCreator())
         NuvioSeekPreviewRegistry.shared.registerCreator(creator: FFmpegSeekPreviewGeneratorCreator())
+    }
+}
+
+
+/// Thread-safe one-shot gate for terminal MPV teardown.
+final class MpvTeardownGate {
+    private let lock = NSLock()
+    private var hasStarted = false
+
+    func beginTeardown() -> Bool {
+        lock.withLock {
+            guard !hasStarted else { return false }
+            hasStarted = true
+            return true
+        }
+    }
+
+    func isTeardownStarted() -> Bool {
+        lock.withLock { hasStarted }
     }
 }
