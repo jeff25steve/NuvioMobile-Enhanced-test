@@ -9,6 +9,8 @@ class MetaTrailerUrlsTest {
     fun `accepts HTTP and HTTPS direct media URLs with a host`() {
         assertEquals("https://cdn.example/trailer.mp4", normalizeDirectTrailerUrl("  https://cdn.example/trailer.mp4  "))
         assertEquals("http://cdn.example/trailer.m3u8", normalizeDirectTrailerUrl("http://cdn.example/trailer.m3u8"))
+        assertEquals("https://cdn.example:8443/trailer.mp4", normalizeDirectTrailerUrl("https://cdn.example:8443/trailer.mp4"))
+        assertEquals("https://youtube.com.evil/trailer.mp4", normalizeDirectTrailerUrl("https://youtube.com.evil/trailer.mp4"))
     }
 
     @Test
@@ -21,6 +23,8 @@ class MetaTrailerUrlsTest {
             "https://user:pass@cdn.example/trailer.mp4",
             "https://cdn.example:abc/trailer.mp4", "https://cdn.example:99999/trailer.mp4",
             "https://www.youtube.com/watch?v=abc", "https://youtu.be/abc",
+            "https://www.youtube.com./watch?v=abc", "https://m.youtube.com/watch?v=abc",
+            "https://youtube-nocookie.com/embed/abc",
         ).forEach { url -> assertNull(normalizeDirectTrailerUrl(url), "Unexpectedly accepted $url") }
     }
 
