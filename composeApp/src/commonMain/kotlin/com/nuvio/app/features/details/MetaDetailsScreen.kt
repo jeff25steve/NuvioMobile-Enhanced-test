@@ -913,8 +913,10 @@ fun MetaDetailsScreen(
                     stopHeroTrailerForNavigation()
                     onBack()
                 }
+                val trailerNoPlayableStreamMessage = stringResource(Res.string.trailer_no_playable_stream)
                 val resolveTrailer: (MetaTrailer) -> Unit = remember(
                     meta.id,
+                    trailerNoPlayableStreamMessage,
                     inAppTrailerPlaybackEnabled,
                     AppFeaturePolicy.youTubeTrailerPlaybackEnabled,
                     uriHandler,
@@ -925,7 +927,7 @@ fun MetaDetailsScreen(
                             if (directUrl == null) {
                                 selectedTrailer = trailer
                                 trailerPlaybackSource = null
-                                trailerErrorMessage = stringResource(Res.string.trailer_no_playable_stream)
+                                trailerErrorMessage = trailerNoPlayableStreamMessage
                                 trailerLoading = false
                                 trailerRequestToken += 1
                             } else if (!inAppTrailerPlaybackEnabled) {
