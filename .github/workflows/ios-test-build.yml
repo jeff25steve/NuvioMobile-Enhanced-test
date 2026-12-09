@@ -13,6 +13,11 @@ on:
       - 'settings.gradle.kts'
       - 'build.gradle.kts'
       - 'scripts/**'
+      - 'MPVKit'
+      - 'MPVKit/**'
+      - '.gitmodules'
+      - 'buildSrc/**'
+      - 'build-logic/**'
   pull_request:
     branches:
       - main-build-testing
@@ -38,11 +43,6 @@ on:
       - 'settings.gradle.kts'
       - 'build.gradle.kts'
       - 'scripts/**'
-      - 'MPVKit'
-      - 'MPVKit/**'
-      - '.gitmodules'
-      - 'buildSrc/**'
-      - 'build-logic/**'
   workflow_dispatch:
     inputs:
       configuration:
