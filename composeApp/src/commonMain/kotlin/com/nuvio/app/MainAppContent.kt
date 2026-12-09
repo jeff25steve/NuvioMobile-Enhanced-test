@@ -57,6 +57,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import com.nuvio.app.core.ui.LocalPosterClickAnchor
+import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.navigation.PosterNavigationState
@@ -1985,10 +1986,12 @@ internal fun MainAppContent(
                     )
                 }
                 entry<CalendarRoute> {
-                    CalendarScreen(
-                        onBack = { navController.popBackStack() },
-                        onOpenSeries = openCalendarEpisode,
-                    )
+                    CompositionLocalProvider(LocalScreenActive provides (currentRoute is CalendarRoute)) {
+                        CalendarScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenSeries = openCalendarEpisode,
+                        )
+                    }
                 }
                 entry<DownloadsSettingsRoute> { route ->
                     SettingsDestination(route, navController) { onBack ->
