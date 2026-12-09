@@ -175,3 +175,17 @@ private fun String.videoMimeType(): String {
         else -> "video/*"
     }
 }
+
+internal data class VideoPlayerCandidate(
+    val packageName: String,
+    val label: String?,
+)
+
+internal fun externalPlayerApps(
+    ownPackage: String,
+    candidates: Iterable<VideoPlayerCandidate>,
+): List<ExternalPlayerApp> = emptyList()
+
+internal fun externalPlayerPackageName(playerId: String?): String? = null
+
+internal fun externalVideoMimeType(url: String): String = "video/*"
