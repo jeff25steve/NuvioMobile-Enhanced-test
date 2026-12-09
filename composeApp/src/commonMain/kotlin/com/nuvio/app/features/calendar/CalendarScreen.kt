@@ -81,7 +81,7 @@ fun CalendarScreen(
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        when (resolveCalendarLayout(maxWidth, maxHeight)) {
+        when (resolveCalendarLayout(maxWidth, maxHeight, viewMode)) {
             CalendarLayoutType.WIDE -> CalendarWideLayout(
                 state = state,
                 viewMode = viewMode,
