@@ -20,33 +20,19 @@ internal interface PlaybackPcmListener {
 }
 
 /** A PCM target tied to the exact media source owned by one player session. */
-internal interface AudioSyncPcmTarget : PlaybackPcmListener {
-    val currentSourceKey: String
-}
+internal interface AudioSyncPcmTarget : PlaybackPcmListener
 
 /**
- * Routes each renderers-factory sink only to the active controller for its source.
- * Renderers and audio sinks can outlive or overlap the screen that created them.
+ * Routes PCM only to the controller attached to the exact ExoPlayer instance that owns the sink.
+ * A media URL is not a session identity: a player can be rebuilt while replaying the same URL.
  */
 internal class AudioSyncPcmRouter(
     private val activeTarget: () -> AudioSyncPcmTarget?,
-    private val activeSessionKey: () -> Any? = { null },
+    private val activeSessionKey: () -> Any?,
 ) {
-    fun listenerFor(sourceKey: String): PlaybackPcmListener = object : PlaybackPcmListener {
-        private fun current(): AudioSyncPcmTarget? =
-            activeTarget()?.takeIf { it.currentSourceKey == sourceKey }
-
-        override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean =
-            current()?.wantsPlaybackPcm(mediaTimeUs, durationUs) == true
-
-        override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) {
-            current()?.onPlaybackPcm(mono, frames, sampleRate, mediaTimeUs)
-        }
-    }
-
-    // Test-first contract: the session token must isolate old sinks even when the media URL is identical.
     fun listenerFor(sessionKey: Any): PlaybackPcmListener = object : PlaybackPcmListener {
-        private fun current(): AudioSyncPcmTarget? = activeTarget()
+        private fun current(): AudioSyncPcmTarget? =
+            activeTarget()?.takeIf { activeSessionKey() === sessionKey }
 
         override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean =
             current()?.wantsPlaybackPcm(mediaTimeUs, durationUs) == true
