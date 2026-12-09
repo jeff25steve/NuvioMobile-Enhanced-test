@@ -61,6 +61,7 @@ class ExternalPlayerDiscoveryTest {
         assertNull(externalPlayerPackageName("android_system"))
         assertNull(externalPlayerPackageName("pkg:"))
         assertNull(externalPlayerPackageName("pkg:   "))
+        assertNull(externalPlayerPackageName("pkg:bad package"))
     }
 
     @Test
