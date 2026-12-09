@@ -490,7 +490,7 @@ object DownloadsRepository {
             ?: return DownloadEnqueueResult.MissingUrl
 
         // ClearKey files remain encrypted; downloads cannot safely persist the key material.
-        if (!sourceUrl.isSupportedDownloadUrl() || stream.behaviorHints.clearKeys != null) {
+        if (!sourceUrl.isSupportedDownloadUrl() || !stream.behaviorHints.clearKeys.isNullOrBlank()) {
             return DownloadEnqueueResult.UnsupportedFormat
         }
 
