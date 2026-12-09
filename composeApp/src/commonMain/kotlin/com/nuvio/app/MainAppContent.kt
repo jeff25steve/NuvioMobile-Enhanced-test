@@ -57,6 +57,7 @@ import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
 import com.nuvio.app.core.ui.LocalPosterClickAnchor
+import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.LocalVerticalBarPadding
 import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.navigation.PosterNavigationState
@@ -114,6 +115,8 @@ import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadSubtitles
 import com.nuvio.app.features.downloads.DownloadsRepository
+import com.nuvio.app.features.calendar.CalendarEntry
+import com.nuvio.app.features.calendar.CalendarScreen
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.HomeRepository
@@ -1395,6 +1398,18 @@ internal fun MainAppContent(
             )
         }
 
+        val openCalendarEpisode: (CalendarEntry) -> Unit = { entry ->
+            navController.navigate(
+                DetailRoute(
+                    type = entry.contentType,
+                    id = entry.contentId,
+                    title = entry.name,
+                    initialSeasonNumber = entry.episode.season,
+                    initialEpisodeNumber = entry.episode.episode,
+                ),
+            )
+        }
+
         val resolveLibrarySectionTitle = rememberLibrarySectionTitleResolver()
 
         val onLibrarySectionViewAllClick: (LibrarySection, LibrarySortOption) -> Unit = { section, sortOption ->
@@ -1695,6 +1710,7 @@ internal fun MainAppContent(
                                 },
                                 onLibraryPosterClick = openLibraryItem,
                                 onLibraryCalendarEpisodeClick = openLibraryCalendarEpisode,
+                                onOpenEpisodeCalendar = { navController.navigate(CalendarRoute) },
                                 onLibraryPosterLongClick = { item, section ->
                                     openPosterActions(
                                         PosterActionTarget(
@@ -1968,6 +1984,14 @@ internal fun MainAppContent(
                         useNativeNavigation = useNativeNavigation,
                         onOpenDownload = ::openDownloadedItem,
                     )
+                }
+                entry<CalendarRoute> {
+                    CompositionLocalProvider(LocalScreenActive provides (currentRoute is CalendarRoute)) {
+                        CalendarScreen(
+                            onBack = { navController.popBackStack() },
+                            onOpenSeries = openCalendarEpisode,
+                        )
+                    }
                 }
                 entry<DownloadsSettingsRoute> { route ->
                     SettingsDestination(route, navController) { onBack ->

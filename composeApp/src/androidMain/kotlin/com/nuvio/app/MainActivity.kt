@@ -53,6 +53,7 @@ import com.nuvio.app.features.downloads.DownloadsStoragePlatform
 import com.nuvio.app.features.library.LibraryDisplaySettingsStorage
 import com.nuvio.app.features.library.LibraryReleaseScheduleStorage
 import com.nuvio.app.features.membership.MemberAssetStorage
+import com.nuvio.app.features.calendar.CalendarStorage
 import com.nuvio.app.features.library.LibraryStorage
 import com.nuvio.app.core.storage.AppFileCache
 import com.nuvio.app.features.livetv.LiveTvStorage
@@ -157,6 +158,7 @@ open class MainActivity : AppCompatActivity() {
         }
         traceStartupSection("Nuvio.Startup.coreStorage") {
             LibraryStorage.initialize(applicationContext)
+            CalendarStorage.initialize(applicationContext)
             LiveTvStorage.initialize(applicationContext)
             AppFileCache.initialize(applicationContext)
             WatchedStorage.initialize(applicationContext)

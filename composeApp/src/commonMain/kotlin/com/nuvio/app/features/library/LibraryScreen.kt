@@ -308,6 +308,7 @@ fun LibraryScreen(
     scrollToTopRequests: Flow<Unit> = emptyFlow(),
     onPosterClick: ((LibraryItem) -> Unit)? = null,
     onCalendarEpisodeClick: ((LibraryItem, Int?, Int?) -> Unit)? = null,
+    onOpenEpisodeCalendar: (() -> Unit)? = null,
     onPosterLongClick: ((LibraryItem, LibrarySection) -> Unit)? = null,
     onSectionViewAllClick: ((LibrarySection, LibrarySortOption) -> Unit)? = null,
     onCloudFilePlay: ((CloudLibraryItem, CloudLibraryFile) -> Unit)? = null,
@@ -1094,8 +1095,27 @@ fun LibraryScreen(
                         expanded = showLibraryActionsMenu,
                         onDismissRequest = { showLibraryActionsMenu = false },
                     ) {
+                        if (onOpenEpisodeCalendar != null) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(Res.string.calendar_episode_menu)) },
+                                leadingIcon = {
+                                    Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
+                                },
+                                onClick = {
+                                    showLibraryActionsMenu = false
+                                    onOpenEpisodeCalendar()
+                                },
+                            )
+                        }
                         DropdownMenuItem(
-                            text = { Text(stringResource(Res.string.library_calendar_open)) },
+                            text = {
+                                Text(
+                                    stringResource(
+                                        if (onOpenEpisodeCalendar != null) Res.string.calendar_release_menu
+                                        else Res.string.library_calendar_open,
+                                    ),
+                                )
+                            },
                             leadingIcon = {
                                 Icon(Icons.Rounded.CalendarMonth, contentDescription = null)
                             },
