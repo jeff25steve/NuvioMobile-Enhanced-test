@@ -2,6 +2,8 @@ package com.nuvio.app.features.player
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Modifier
+import com.nuvio.app.features.streams.StreamBehaviorHints
+import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamsUiState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.test.runTest
@@ -31,6 +33,24 @@ class PlayerScreenRuntimeStateTest {
         assertFalse(runtime.isAnyOverlayVisible)
     }
 
+
+    @Test
+    fun clearKeyHlsIsMarkedUnsupported() {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply {
+            activeStream = StreamItem(
+                addonName = "test",
+                addonId = "test",
+                url = "https://cdn.example/video.m3u8",
+                behaviorHints = StreamBehaviorHints(
+                    clearKeys = "00112233445566778899aabbccddeeff:ffeeddccbbaa99887766554433221100",
+                ),
+            )
+            activeStreamType = "hls"
+            activeSourceUrl = "https://cdn.example/video.m3u8"
+        }
+
+        assertTrue(runtime.clearKeyHlsUnsupported)
+    }
 
     @Test
     fun controlsStartHidden() {
