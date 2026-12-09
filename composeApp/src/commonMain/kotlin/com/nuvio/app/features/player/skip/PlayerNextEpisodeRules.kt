@@ -111,6 +111,21 @@ object PlayerNextEpisodeRules {
     }
 
     /**
+     * Earliest point at which the outro skip action would skip to post-credits.
+     * Preloading from this point avoids starting source discovery only when the skip button appears.
+     */
+    internal fun postCreditsSkipStartMs(
+        skipIntervals: List<SkipInterval>,
+        durationMs: Long,
+    ): Long? =
+        skipIntervals
+            .filter {
+                it.startTime.isFinite() &&
+                    it.internalSkipAction(skipIntervals, durationMs)?.skipsToPostCredits == true
+            }
+            .minOfOrNull { (it.startTime * 1_000.0).toLong() }
+
+    /**
      * How far a movie is into its ending, for the More Like This card:
      * 0 = not yet, 1 = last 4 minutes, 2 = last 30 seconds, 3 = playback ended.
      * The card shows while the stage is above the one the user last dismissed it at, so a
