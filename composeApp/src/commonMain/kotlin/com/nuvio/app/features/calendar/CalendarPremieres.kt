@@ -14,7 +14,7 @@ private val YEAR_PATTERN = Regex("\\d{4}")
 internal fun calendarPremiereCandidates(
     library: List<LibraryItem>,
     progressContentIds: Set<String>,
-    progressSeriesIds: Set<String>,
+    progressSeriesIds: Set<String> = emptySet(),
     watchedContentIds: Set<String>,
     siblings: Map<String, Set<String>>,
     isDropped: (String) -> Boolean,
