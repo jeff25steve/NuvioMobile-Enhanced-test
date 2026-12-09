@@ -1,4 +1,5 @@
 import AVFoundation
+import Foundation
 import XCTest
 @testable import Nuvio
 
@@ -133,6 +134,22 @@ final class MpvTeardownGateTests: XCTestCase {
         XCTAssertTrue(gate.beginTeardown())
         XCTAssertTrue(gate.isTeardownStarted())
         XCTAssertFalse(gate.beginTeardown())
+        XCTAssertTrue(gate.isTeardownStarted())
+    }
+
+    func testConcurrentTeardownAttemptsOnlyBeginOnce() {
+        let gate = MpvTeardownGate()
+        let countLock = NSLock()
+        var successfulBegins = 0
+
+        DispatchQueue.concurrentPerform(iterations: 64) { _ in
+            guard gate.beginTeardown() else { return }
+            countLock.lock()
+            successfulBegins += 1
+            countLock.unlock()
+        }
+
+        XCTAssertEqual(successfulBegins, 1)
         XCTAssertTrue(gate.isTeardownStarted())
     }
 }
