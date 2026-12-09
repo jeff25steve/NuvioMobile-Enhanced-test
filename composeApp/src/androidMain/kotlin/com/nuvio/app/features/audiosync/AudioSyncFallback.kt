@@ -81,6 +81,7 @@ internal class AudioSyncFallback private constructor(
     private val sidecar: SidecarSubtitleController?,
     private val mpvHost: MpvAudioSyncHost?,
     private val sourceUrl: String,
+    private val audioSyncSessionKey: Any?,
     sourceHeaders: Map<String, String>,
     private val getSubtitleHeaders: (String) -> Map<String, String>,
     private val onMimeTypeSelected: (String) -> Unit,
@@ -157,7 +158,7 @@ internal class AudioSyncFallback private constructor(
         if (player != null) {
             player.addListener(trackListener)
             controller.onAudioTrackSelected(player.currentTracks.selectedAudioFormat())
-            AudioSyncTaps.attach(controller)
+            AudioSyncTaps.attach(controller, requireNotNull(audioSyncSessionKey))
         }
         // Turned off in Settings mid-playback: the subtitle goes back to AutoSync's (original) timing.
         settingsJob = scope.launch {
@@ -612,6 +613,7 @@ internal class AudioSyncFallback private constructor(
             scope: CoroutineScope,
             player: ExoPlayer,
             sidecar: SidecarSubtitleController,
+            audioSyncSessionKey: Any,
             sourceUrl: String,
             sourceHeaders: Map<String, String>,
             getSubtitleHeaders: (String) -> Map<String, String>,
@@ -628,6 +630,7 @@ internal class AudioSyncFallback private constructor(
                 sidecar = sidecar,
                 mpvHost = null,
                 sourceUrl = sourceUrl,
+                audioSyncSessionKey = audioSyncSessionKey,
                 sourceHeaders = sourceHeaders,
                 getSubtitleHeaders = getSubtitleHeaders,
                 onMimeTypeSelected = onMimeTypeSelected,
@@ -654,6 +657,7 @@ internal class AudioSyncFallback private constructor(
                 sidecar = null,
                 mpvHost = mpvHost,
                 sourceUrl = sourceUrl,
+                audioSyncSessionKey = null,
                 sourceHeaders = sourceHeaders,
                 getSubtitleHeaders = getSubtitleHeaders,
                 onMimeTypeSelected = {},
@@ -723,23 +727,31 @@ internal class AudioSyncFallback private constructor(
  * player's extractors and audio output are created before the fallback, so they look it up here.
  */
 internal object AudioSyncTaps {
+    private data class ActiveSession(
+        val controller: AudioSubtitleSyncController,
+        val sessionKey: Any,
+    )
+
     @Volatile
-    private var active: AudioSubtitleSyncController? = null
+    private var active: ActiveSession? = null
 
-    private val pcmRouter = AudioSyncPcmRouter { active }
+    private val pcmRouter = AudioSyncPcmRouter(
+        activeTarget = { active?.controller },
+        activeSessionKey = { active?.sessionKey },
+    )
 
-    fun attach(controller: AudioSubtitleSyncController) {
-        active = controller
+    fun attach(controller: AudioSubtitleSyncController, sessionKey: Any) {
+        active = ActiveSession(controller, sessionKey)
     }
 
     fun detach(controller: AudioSubtitleSyncController) {
-        if (active === controller) active = null
+        if (active?.controller === controller) active = null
     }
 
-    /** Copies the audio of [sourceKey]'s stream while it is demuxed (look-ahead). */
-    fun wrapExtractors(factory: ExtractorsFactory, sourceKey: String): ExtractorsFactory =
+    /** Copies samples only from the extractor factory owned by this exact ExoPlayer instance. */
+    fun wrapExtractors(factory: ExtractorsFactory, sessionKey: Any): ExtractorsFactory =
         AudioSyncExtractorsFactory(factory, object : AudioSampleSink {
-            private fun current() = active?.takeIf { it.currentSourceKey == sourceKey }
+            private fun current() = active?.takeIf { it.sessionKey === sessionKey }?.controller
 
             override fun wantsSamples(format: Format): Boolean = current()?.wantsSamples(format) == true
 
@@ -752,7 +764,7 @@ internal object AudioSyncTaps {
             }
         })
 
-    /** Hears only the decoded audio for [sourceKey], never another live player's sink. */
-    fun wrapAudioSink(sink: AudioSink, sourceKey: String): AudioSink =
-        PlaybackAudioTap(sink, pcmRouter.listenerFor(sourceKey))
+    /** Hears only decoded audio from the exact ExoPlayer instance that owns this sink. */
+    fun wrapAudioSink(sink: AudioSink, sessionKey: Any): AudioSink =
+        PlaybackAudioTap(sink, pcmRouter.listenerFor(sessionKey))
 }
