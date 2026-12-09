@@ -235,8 +235,9 @@ internal fun StreamDestination(
                 bingeGroup = stream.behaviorHints.bingeGroup,
                 contentLanguage = resolveLaunchContentLanguage(),
                 addonLogo = stream.addonLogo,
-                streamDescription = stream.streamSubtitle,
-            )
+                    streamDescription = stream.streamSubtitle,
+                )
+            }
         }
         val playerLaunch = PlayerLaunch(
             profileId = launch.profileId,
@@ -756,6 +757,57 @@ internal fun StreamDestination(
         forceInternal: Boolean,
         saveForReuse: Boolean = true,
     ) {
+        if (stream.needsUsenetPreparation) {
+            if (preparingServerStream) return
+            streamRouteScope.launch {
+                preparingServerStream = true
+                val prepared = try {
+                    val session = UsenetPlayback.fallbackSession(stream, streamsUiState.allStreams)
+                    UsenetPlayback.prepareWithFallback(
+                        session,
+                        stream,
+                        launch.seasonNumber,
+                        launch.episodeNumber,
+                    ) { message ->
+                        usenetFallbackMessage = message
+                    }.also {
+                        if (saveForReuse && playerSettings.streamReuseLastLinkEnabled) {
+                            val cacheKey = StreamLinkCacheRepository.contentKey(
+                                type = launch.type,
+                                videoId = effectiveVideoId,
+                                parentMetaId = launch.parentMetaId,
+                                season = launch.seasonNumber,
+                                episode = launch.episodeNumber,
+                            )
+                            // The session may have selected a different release after fallback.
+                            UsenetPlayback.rememberForReuse(
+                                cacheKey,
+                                session.current,
+                                resolveLaunchContentLanguage(),
+                            )
+                        }
+                    }
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (error: Exception) {
+                    NuvioToastController.show(UsenetPlayback.failureMessage(error))
+                    return@launch
+                } finally {
+                    preparingServerStream = false
+                    usenetFallbackMessage = null
+                }
+                openSelectedStream(
+                    stream = prepared,
+                    resolvedResumePositionMs = resolvedResumePositionMs,
+                    resolvedResumeProgressFraction = resolvedResumeProgressFraction,
+                    forceExternal = forceExternal,
+                    forceInternal = forceInternal,
+                    // The engine URL expires with its session; the NZB was saved above.
+                    saveForReuse = false,
+                )
+            }
+            return
+        }
         if (stream.needsServerPreparation) {
             if (preparingServerStream) return
             streamRouteScope.launch {
@@ -863,7 +915,10 @@ internal fun StreamDestination(
                 season = launch.seasonNumber,
                 episode = launch.episodeNumber,
             )
-            StreamLinkCacheRepository.save(
+            if (UsenetPlayback.isEngineUrl(sourceUrl)) {
+                UsenetPlayback.rememberForReuse(cacheKey, stream, resolveLaunchContentLanguage())
+            } else {
+                StreamLinkCacheRepository.save(
                 contentKey = cacheKey,
                 url = sourceUrl,
                 streamName = stream.streamLabel,
