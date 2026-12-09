@@ -528,6 +528,35 @@ internal fun StreamDestination(
         settings = playerSettings,
         manualSelection = launch.manualSelection,
     )
+    val usenetPrefetchOwner = remember(route.launchId) { Any() }
+    var usenetPrefetchToken by remember(route.launchId) { mutableStateOf<String?>(null) }
+    val canPrefetchUsenet = !showLoadingScreen &&
+        !streamsUiState.isDirectAutoPlayFlow &&
+        streamsUiState.requestToken == expectedStreamsRequestToken &&
+        streamsUiState.groups.none { it.addonId == BUILT_IN_USENET_GROUP_ID && it.isLoading }
+
+    LaunchedEffect(canPrefetchUsenet, streamsUiState.requestToken) {
+        val token = streamsUiState.requestToken
+        if (!canPrefetchUsenet || token == null || token == usenetPrefetchToken) return@LaunchedEffect
+        usenetPrefetchToken = token
+        UsenetPlayback.cancelPrefetch(usenetPrefetchOwner)
+        UsenetPlayback.prefetchFirst(
+            usenetPrefetchOwner,
+            streamsUiState.allStreams,
+            launch.seasonNumber,
+            launch.episodeNumber,
+        )
+    }
+    LaunchedEffect(showLoadingScreen) {
+        if (showLoadingScreen) {
+            UsenetPlayback.cancelPrefetch(usenetPrefetchOwner)
+            usenetPrefetchToken = null
+        }
+    }
+    DisposableEffect(usenetPrefetchOwner) {
+        onDispose { UsenetPlayback.cancelPrefetch(usenetPrefetchOwner) }
+    }
+
     val useLandscapeLoading = autoPlayNavigationStarted || streamsUiState.shouldUseLandscapeAutoPlayLoading(
         expectedRequestToken = expectedStreamsRequestToken,
         settings = playerSettings,
