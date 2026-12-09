@@ -1,0 +1,27 @@
+package com.nuvio.app.features.details
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class MetaTrailerUrlsTest {
+    @Test
+    fun `accepts HTTP and HTTPS direct media URLs with a host`() {
+        assertEquals("https://cdn.example/trailer.mp4", normalizeDirectTrailerUrl("  https://cdn.example/trailer.mp4  "))
+        assertEquals("http://cdn.example/trailer.m3u8", normalizeDirectTrailerUrl("http://cdn.example/trailer.m3u8"))
+    }
+
+    @Test
+    fun `rejects unsupported schemes malformed URLs and YouTube pages`() {
+        listOf(
+            "file:///data/local.mp4", "content://com.example.provider/trailer",
+            "data:video/mp4;base64,AAAA", "javascript:alert(1)", "magnet:?xt=urn:btih:abc",
+            "https://", "https:///trailer.mp4", "https://www.youtube.com/watch?v=abc", "https://youtu.be/abc",
+        ).forEach { url -> assertNull(normalizeDirectTrailerUrl(url), "Unexpectedly accepted $url") }
+    }
+
+    @Test
+    fun `allows HTTPS image URLs for trailer thumbnails`() {
+        assertEquals("https://img.youtube.com/vi/abc/hqdefault.jpg", normalizeHttpUrl("https://img.youtube.com/vi/abc/hqdefault.jpg"))
+    }
+}

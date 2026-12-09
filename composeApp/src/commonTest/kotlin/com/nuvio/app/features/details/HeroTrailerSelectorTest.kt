@@ -58,16 +58,19 @@ class HeroTrailerSelectorTest {
     fun `selects a direct URL trailer when no TMDB trailer is available`() {
         val trailers = listOf(
             trailer(id = "addon-youtube", type = "Trailer", official = false),
-            MetaTrailer(
-                id = "direct",
-                key = "https://cdn.example.com/trailer.mp4",
-                name = "Direct trailer",
-                site = "Direct",
-                type = "Trailer",
-            ),
+            trailer(id = "direct", site = "Direct", url = "https://cdn.example.com/trailer.mp4"),
         )
 
         assertEquals("direct", selectHeroTrailer(trailers)?.id)
+    }
+
+    @Test
+    fun `prefers a TMDB trailer over a direct URL trailer`() {
+        val trailers = listOf(
+            trailer(id = "direct", site = "Direct", url = "https://cdn.example.com/trailer.mp4"),
+            trailer(id = "tmdb", type = "Teaser", fromTmdb = true),
+        )
+        assertEquals("tmdb", selectHeroTrailer(trailers)?.id)
     }
 
     private fun trailer(
@@ -78,6 +81,8 @@ class HeroTrailerSelectorTest {
         official: Boolean = false,
         publishedAt: String? = null,
         seasonNumber: Int? = null,
+        url: String? = null,
+        fromTmdb: Boolean = false,
     ): MetaTrailer =
         MetaTrailer(
             id = id,
@@ -88,5 +93,7 @@ class HeroTrailerSelectorTest {
             official = official,
             publishedAt = publishedAt,
             seasonNumber = seasonNumber,
+            url = url,
+            fromTmdb = fromTmdb,
         )
 }
