@@ -13,6 +13,7 @@ import nuvio.composeapp.generated.resources.external_player_android_system
 import org.jetbrains.compose.resources.getString
 import java.io.File
 import java.net.URI
+import java.util.Locale
 
 private const val AndroidSystemPlayerId = "android_system"
 private const val AndroidPackagePlayerPrefix = "pkg:"
@@ -73,7 +74,9 @@ internal actual object ExternalPlayerPlatform {
         }
 
     private fun Intent.targetPlayer(context: Context, playerId: String?): Intent? {
-        val packageName = externalPlayerPackageName(playerId) ?: return this
+        val selectedId = playerId ?: return this
+        if (!selectedId.startsWith(AndroidPackagePlayerPrefix)) return this
+        val packageName = externalPlayerPackageName(selectedId) ?: return null
         val targeted = Intent(this).setPackage(packageName)
         val canHandle = runCatching { context.packageManager.queryVideoActivities(targeted).isNotEmpty() }
             .getOrDefault(false)
@@ -227,7 +230,7 @@ internal fun externalPlayerApps(
         byPackage.putIfAbsent(packageName, ExternalPlayerApp(AndroidPackagePlayerPrefix + packageName, label))
     }
     return byPackage.values.sortedWith(
-        compareBy<ExternalPlayerApp> { it.name.lowercase() }.thenBy { it.id },
+        compareBy<ExternalPlayerApp> { it.name.lowercase(Locale.ROOT) }.thenBy { it.id },
     )
 }
 
