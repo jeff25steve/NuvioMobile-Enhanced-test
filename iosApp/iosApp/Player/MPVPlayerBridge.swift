@@ -2328,8 +2328,10 @@ final class MPVPlayerViewController: UIViewController {
         currentRoute: AVAudioSessionRouteDescription
     ) {
         guard !teardownGate.isTeardownStarted(), mpv != nil else { return }
-        let previousOutputs = previousRoute?.outputs.map(\.portType) ?? []
-        let currentOutputs = currentRoute.outputs.map(\.portType)
+        let previousRouteOutputs = previousRoute?.outputs ?? []
+        let currentRouteOutputs = currentRoute.outputs
+        let previousOutputs = previousRouteOutputs.map(\.portType)
+        let currentOutputs = currentRouteOutputs.map(\.portType)
         if PlayerAudioRouteChangePolicy.shouldPausePlayback(
             reason: reason,
             previousOutputs: previousOutputs,
@@ -2339,8 +2341,8 @@ final class MPVPlayerViewController: UIViewController {
         }
         guard PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
             reason: reason,
-            previousOutputs: previousOutputs,
-            currentOutputs: currentOutputs
+            previousOutputUIDs: previousRouteOutputs.map(\.uid),
+            currentOutputUIDs: currentRouteOutputs.map(\.uid)
         ) else { return }
         scheduleAudioOutputReload()
     }
@@ -2369,11 +2371,11 @@ final class MPVPlayerViewController: UIViewController {
                 guard routeIsCurrent,
                       self.mpvGeneration == mpvGeneration,
                       self.mpv != nil else { return }
-                // mpv v0.41.0 marks audio-device as UPDATE_AUDIO, so writing its current value
-                // requests an AO refresh without changing the configured output or using ao-reload.
-                if let configuredAudioDevice = self.getString("audio-device") {
-                    self.setStringProperty("audio-device", configuredAudioDevice)
-                }
+                // The bundled MPVKit is pinned to 0.41.0-n8.1.2-nuvio.7. Reassigning
+                // audio-device to its existing value is ignored by mpv's option cache, so
+                // use the explicit AO reload command instead of relying on UPDATE_AUDIO.
+                // Re-check this command when the bundled MPVKit version changes.
+                self.command("ao-reload", args: [])
             }
         }
         audioRouteReloadWorkItem = workItem

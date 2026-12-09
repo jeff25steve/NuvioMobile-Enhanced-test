@@ -7,8 +7,8 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
         XCTAssertTrue(
             PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
                 reason: .routeConfigurationChange,
-                previousOutputs: [.bluetoothA2DP],
-                currentOutputs: [.bluetoothA2DP]
+                previousOutputUIDs: ["bluetooth-device"],
+                currentOutputUIDs: ["bluetooth-device"]
             )
         )
     }
@@ -19,6 +19,16 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
                 reason: .routeConfigurationChange,
                 previousOutputs: [.bluetoothA2DP],
                 currentOutputs: [.bluetoothA2DP]
+            )
+        )
+    }
+
+    func testPausesWhenUSBPersonalAudioOutputIsRemoved() {
+        XCTAssertTrue(
+            PlayerAudioRouteChangePolicy.shouldPausePlayback(
+                reason: .oldDeviceUnavailable,
+                previousOutputs: [.usbAudio],
+                currentOutputs: [.builtInSpeaker]
             )
         )
     }
@@ -47,8 +57,8 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
         XCTAssertTrue(
             PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
                 reason: .newDeviceAvailable,
-                previousOutputs: [.builtInSpeaker],
-                currentOutputs: [.headphones]
+                previousOutputUIDs: ["built-in-speaker"],
+                currentOutputUIDs: ["wired-headphones"]
             )
         )
     }
@@ -57,8 +67,8 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
         XCTAssertTrue(
             PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
                 reason: .categoryChange,
-                previousOutputs: [.builtInSpeaker],
-                currentOutputs: [.bluetoothA2DP]
+                previousOutputUIDs: ["built-in-speaker"],
+                currentOutputUIDs: ["bluetooth-device"]
             )
         )
     }
@@ -67,8 +77,8 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
         XCTAssertTrue(
             PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
                 reason: .wakeFromSleep,
-                previousOutputs: [.builtInSpeaker],
-                currentOutputs: [.headphones]
+                previousOutputUIDs: ["built-in-speaker"],
+                currentOutputUIDs: ["wired-headphones"]
             )
         )
     }
@@ -77,8 +87,8 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
         XCTAssertFalse(
             PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
                 reason: .categoryChange,
-                previousOutputs: [.bluetoothA2DP],
-                currentOutputs: [.bluetoothA2DP]
+                previousOutputUIDs: ["bluetooth-device"],
+                currentOutputUIDs: ["bluetooth-device"]
             )
         )
     }

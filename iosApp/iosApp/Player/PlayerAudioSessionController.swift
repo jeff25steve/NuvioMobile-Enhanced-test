@@ -7,6 +7,7 @@ enum PlayerAudioRouteChangePolicy {
         .bluetoothA2DP,
         .bluetoothHFP,
         .bluetoothLE,
+        .usbAudio,
     ]
 
     static func shouldPausePlayback(
@@ -22,16 +23,14 @@ enum PlayerAudioRouteChangePolicy {
 
     static func shouldReloadAudioOutput(
         reason: AVAudioSession.RouteChangeReason,
-        previousOutputs: [AVAudioSession.Port],
-        currentOutputs: [AVAudioSession.Port]
+        previousOutputUIDs: [String],
+        currentOutputUIDs: [String]
     ) -> Bool {
-        // Apple can report route changes caused by category changes, device wake, or
-        // unavailable routes as well as device plug/unplug. Any actual output-port change
-        // needs mpv's audio output rebuilt, regardless of which system reason caused it.
-        // routeConfigurationChange is special: port identity can stay the same while its
-        // I/O configuration (for example the selected data source) changes.
+        // A physical device can change while its port type stays the same (for example,
+        // one Bluetooth A2DP device replacing another). Compare system-assigned UIDs.
+        // routeConfigurationChange is special: the same port can change I/O configuration.
         if reason == .routeConfigurationChange { return true }
-        return Set(previousOutputs) != Set(currentOutputs)
+        return Set(previousOutputUIDs) != Set(currentOutputUIDs)
     }
 }
 
