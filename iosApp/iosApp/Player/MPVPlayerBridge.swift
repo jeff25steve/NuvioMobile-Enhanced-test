@@ -2369,11 +2369,10 @@ final class MPVPlayerViewController: UIViewController {
                 guard routeIsCurrent,
                       self.mpvGeneration == mpvGeneration,
                       self.mpv != nil else { return }
-                // mpv v0.41.0 marks audio-device as UPDATE_AUDIO, so writing its current value
-                // requests an AO refresh without changing the configured output or using ao-reload.
-                if let configuredAudioDevice = self.getString("audio-device") {
-                    self.setStringProperty("audio-device", configuredAudioDevice)
-                }
+                // A same-value audio-device write is skipped by mpv's option cache. The pinned
+                // MPVKit build (0.41.0-n8.1.2-nuvio.7) exposes ao-reload; revalidate this internal
+                // command whenever the bundled MPVKit/libmpv version changes.
+                MpvAudioOutputReloadCommand.execute { self.command($0) }
             }
         }
         audioRouteReloadWorkItem = workItem
@@ -3391,6 +3390,15 @@ enum NuvioPlayerRegistration {
     }
 }
 
+
+/// The pinned MPVKit/libmpv build's explicit audio-output reload command.
+enum MpvAudioOutputReloadCommand {
+    static let name = "ao-reload"
+
+    static func execute(using send: (String) -> Void) {
+        send(name)
+    }
+}
 
 /// Thread-safe one-shot gate for terminal MPV teardown.
 final class MpvTeardownGate {
