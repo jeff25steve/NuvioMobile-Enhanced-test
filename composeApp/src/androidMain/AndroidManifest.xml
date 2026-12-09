@@ -14,7 +14,9 @@
         android:name="android.hardware.microphone"
         android:required="false" />
 
-    <application>
+    <application
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules">
         <meta-data
             android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME"
             android:value="com.nuvio.app.features.player.PlayerCastOptionsProvider" />

@@ -1,5 +1,8 @@
 package com.nuvio.app.features.addons
 
+import com.nuvio.app.core.auth.AuthRepository
+import com.nuvio.app.core.auth.AuthState
+
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
@@ -67,6 +70,9 @@ internal suspend fun loadAddonRefreshFailureFallback(
 } catch (_: Exception) {
     null
 }
+
+internal fun shouldPushAddonsToServer(authState: AuthState): Boolean =
+    authState is AuthState.Authenticated && !authState.isAnonymous
 
 object AddonRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -586,6 +592,9 @@ object AddonRepository {
         client: io.github.jan.supabase.SupabaseClient = SupabaseProvider.client,
     ) {
         if (isUsingPrimaryAddonsFromSecondaryProfile()) return
+        if (!shouldPushAddonsToServer(AuthRepository.state.value)) return
+        val authIdentity = AuthRepository.captureSessionIdentity() ?: return
+        if (authIdentity.isAnonymous) return
         var addons: List<AddonPushItem>? = null
         val captured = runIfCurrent(operation) {
             addons = _uiState.value.addons
@@ -609,6 +618,13 @@ object AddonRepository {
         pushJob = scope.launch(start = CoroutineStart.LAZY) {
             try {
                 delay(ADDON_PUSH_DEBOUNCE_MS)
+                if (
+                    !shouldPushAddonsToServer(AuthRepository.state.value) ||
+                    AuthRepository.captureSessionIdentity() != authIdentity
+                ) {
+                    log.d { "pushToServer() — skipping because the authenticated session changed or became anonymous" }
+                    return@launch
+                }
                 log.d { "pushToServer() — profileId=$profileId, pushing ${snapshot.size} addons" }
                 InAppLogger.debug("Addons/Repository", "pushToServer profile=$profileId count=${snapshot.size}")
                 val params = buildJsonObject {
