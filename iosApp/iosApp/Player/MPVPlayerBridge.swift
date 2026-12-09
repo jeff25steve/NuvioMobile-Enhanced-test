@@ -62,13 +62,14 @@ final class MPVPlayerBridgeImpl: NSObject, NuvioPlayerBridge {
     }
 
     func loadFile(url: String) { ensurePlayerViewController().loadFile(url) }
-    func loadFileWithAudio(videoUrl: String, audioUrl: String?, headersJson: String?, subtitlesJson: String?, startPositionSeconds: String?) {
+    func loadFileWithAudio(videoUrl: String, audioUrl: String?, headersJson: String?, subtitlesJson: String?, startPositionSeconds: String?, lavfOptions: String?) {
         ensurePlayerViewController().loadFile(
             videoUrl,
             audioUrl: audioUrl,
             requestHeaders: parseRequestHeaders(headersJson),
             subtitles: parseSubtitles(subtitlesJson),
-            startPositionSeconds: startPositionSeconds
+            startPositionSeconds: startPositionSeconds,
+            lavfOptions: lavfOptions
         )
     }
 
@@ -346,6 +347,7 @@ struct PendingLoadRequest {
     let requestHeaders: [String: String]
     let subtitles: [PluginSubtitle]
     let startPositionSeconds: String?
+    let lavfOptions: String?
     let queuedAtUptime: TimeInterval
 
     func retrying(atPositionSeconds seconds: Double) -> PendingLoadRequest {
@@ -355,6 +357,7 @@ struct PendingLoadRequest {
             requestHeaders: requestHeaders,
             subtitles: subtitles,
             startPositionSeconds: mpvRetryStartPositionSeconds(seconds),
+            lavfOptions: lavfOptions,
             queuedAtUptime: queuedAtUptime
         )
     }
@@ -1273,13 +1276,14 @@ final class MPVPlayerViewController: UIViewController {
 
     // MARK: - Playback API
 
-    func loadFile(_ urlString: String, audioUrl: String? = nil, requestHeaders: [String: String] = [:], subtitles: [PluginSubtitle] = [], startPositionSeconds: String? = nil) {
+    func loadFile(_ urlString: String, audioUrl: String? = nil, requestHeaders: [String: String] = [:], subtitles: [PluginSubtitle] = [], startPositionSeconds: String? = nil, lavfOptions: String? = nil) {
         let request = PendingLoadRequest(
             urlString: urlString,
             audioUrl: audioUrl,
             requestHeaders: requestHeaders,
             subtitles: subtitles,
             startPositionSeconds: startPositionSeconds,
+            lavfOptions: lavfOptions,
             queuedAtUptime: ProcessInfo.processInfo.systemUptime
         )
 
@@ -1335,6 +1339,8 @@ final class MPVPlayerViewController: UIViewController {
         )
         activeRequestHeaders = sanitizedHeaders
         applyRequestHeaders(sanitizedHeaders)
+        // Per-load value includes the base protocol whitelist and optional local ClearKey keys.
+        setStringProperty("demuxer-lavf-o", request.lavfOptions ?? "protocol_whitelist=[file,crypto,data,http,https,tcp,tls]")
         isPlayerLoading = true
         isPlayerEnded = false
         playbackStateGeneration &+= 1
