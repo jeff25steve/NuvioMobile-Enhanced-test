@@ -154,10 +154,10 @@ class CalendarTargetsTest {
             "series-d" to setOf("series-c", "__ambiguous__"),
         )
 
-        assertEquals(setOf("series-a"), siblings.validSiblingIds("series-a"))
-        assertEquals(setOf("series-b"), siblings.validSiblingIds("series-b"))
-        assertEquals(setOf("series-c"), siblings.validSiblingIds("series-c"))
-        assertEquals(setOf("series-d"), siblings.validSiblingIds("series-d"))
+        assertEquals(setOf("series-a"), validCalendarSiblingIds(siblings, "series-a"))
+        assertEquals(setOf("series-b"), validCalendarSiblingIds(siblings, "series-b"))
+        assertEquals(setOf("series-c"), validCalendarSiblingIds(siblings, "series-c"))
+        assertEquals(setOf("series-d"), validCalendarSiblingIds(siblings, "series-d"))
     }
 
     @Test
