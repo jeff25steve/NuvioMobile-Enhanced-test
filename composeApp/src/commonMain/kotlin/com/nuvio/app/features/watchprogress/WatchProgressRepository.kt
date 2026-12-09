@@ -1141,7 +1141,6 @@ object WatchProgressRepository {
         key: WatchProgressMetadataKey,
         entries: List<WatchProgressEntry>,
     ): RemoteMetadataResolutionResult {
-        PlaybackActivity.awaitIdle()
         var meta: MetaDetails? = null
         for (attempt in 1..WATCH_PROGRESS_METADATA_FETCH_ATTEMPTS) {
             if (attempt > 1) {
@@ -1149,6 +1148,7 @@ object WatchProgressRepository {
                     (1L shl (attempt - 2))
                 delay(retryDelayMs)
             }
+            PlaybackActivity.awaitIdle()
             meta = try {
                 MetaDetailsRepository.fetch(key.metaType, key.metaId)
             } catch (error: CancellationException) {
