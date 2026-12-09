@@ -77,24 +77,6 @@ class CalendarPremieresTest {
     }
 
     @Test
-    fun progressUnderAnAmbiguousIdDoesNotHideOtherSeasons() {
-        val candidates = calendarPremiereCandidates(
-            library = listOf(library("tmdb:2")),
-            progressContentIds = setOf("tt-anthology"),
-            progressSeriesIds = emptySet(),
-            watchedContentIds = emptySet(),
-            siblings = mapOf(
-                "tt-anthology" to setOf("__ambiguous__"),
-                "tmdb:2" to setOf("tt-anthology", "trakt:2"),
-            ),
-            isDropped = { false },
-            currentYear = 2026,
-        )
-
-        assertEquals(listOf("tmdb:2"), candidates.map { it.contentId })
-    }
-
-    @Test
     fun releaseStartYearIsReadFromTheFirstYearInTheReleaseInfo() {
         assertEquals(2019, releaseStartYear("2019-2023"))
         assertEquals(2026, releaseStartYear("2026"))

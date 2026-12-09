@@ -13,7 +13,6 @@ import com.nuvio.app.features.watchprogress.WatchProgressEntry
 
 internal const val CALENDAR_MAX_TARGETS = 150
 internal const val CALENDAR_RECENT_PROGRESS_MS = 90L * CALENDAR_DAY_MS
-private const val AMBIGUOUS_SIBLING = "__ambiguous__"
 
 internal fun calendarTargets(
     library: List<LibraryItem>,
@@ -89,12 +88,6 @@ private fun LibraryItem.toCalendarTarget(): CalendarTarget = CalendarTarget(
     background = banner,
     logo = logo,
 )
-
-internal fun Map<String, Set<String>>.validSiblingIds(id: String): Set<String> {
-    val known = this[id] ?: return setOf(id)
-    if (AMBIGUOUS_SIBLING in known) return setOf(id)
-    return known.filterTo(HashSet()) { sibling -> this[sibling]?.contains(AMBIGUOUS_SIBLING) != true } + id
-}
 
 private val VIDEO_SERIES_NAMESPACES = setOf("kitsu", "mal", "anilist", "anidb", "tmdb", "tvdb", "trakt", "simkl")
 
