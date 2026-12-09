@@ -28,7 +28,7 @@ internal fun resolveCalendarLayout(
         width >= 840.dp
 
     return when {
-        largeScreen && (landscape || viewMode == CalendarViewMode.AGENDA) || widePortraitMonth ->
+        (largeScreen && (landscape || viewMode == CalendarViewMode.AGENDA)) || widePortraitMonth ->
             CalendarLayoutType.WIDE
         landscape -> CalendarLayoutType.COMPACT_LANDSCAPE
         else -> CalendarLayoutType.PHONE
