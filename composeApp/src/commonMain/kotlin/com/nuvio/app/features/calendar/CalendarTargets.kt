@@ -14,6 +14,19 @@ import com.nuvio.app.features.watchprogress.WatchProgressEntry
 internal const val CALENDAR_MAX_TARGETS = 150
 internal const val CALENDAR_RECENT_PROGRESS_MS = 90L * CALENDAR_DAY_MS
 
+private const val AMBIGUOUS_SIBLING_ID = "__ambiguous__"
+
+internal fun Map<String, Set<String>>.validSiblingIds(contentId: String): Set<String> {
+    val siblings = this[contentId].orEmpty()
+    if (AMBIGUOUS_SIBLING_ID in siblings) return setOf(contentId)
+    return siblings.asSequence()
+        .filter { siblingId ->
+            siblingId != AMBIGUOUS_SIBLING_ID && AMBIGUOUS_SIBLING_ID !in this[siblingId].orEmpty()
+        }
+        .toMutableSet()
+        .apply { add(contentId) }
+}
+
 internal fun calendarTargets(
     library: List<LibraryItem>,
     progress: List<WatchProgressEntry>,
