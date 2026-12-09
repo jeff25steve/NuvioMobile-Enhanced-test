@@ -800,7 +800,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             },
             onOpenInExternalPlayer = args.onOpenInExternalPlayer
                 // External players cannot be handed ClearKey keys.
-                ?.takeUnless { ServerStreams.isServerSourceId(activeProviderAddonId) || activeStream?.behaviorHints?.clearKeys != null }
+                ?.takeUnless { ServerStreams.isServerSourceId(activeProviderAddonId) || !activeStream?.behaviorHints?.clearKeys.isNullOrBlank() }
                 ?.let { openExternal ->
                 {
                     val loadedSubtitles = addonSubtitles
