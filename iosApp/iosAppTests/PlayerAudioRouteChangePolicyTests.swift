@@ -85,6 +85,15 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
 }
 
 
+final class MpvAudioOutputReloadCommandTests: XCTestCase {
+    func testReloadUsesTheExplicitMpvAudioOutputCommand() {
+        var commands: [String] = []
+        MpvAudioOutputReloadCommand.execute { commands.append($0) }
+        XCTAssertEqual(commands, ["ao-reload"])
+    }
+}
+
+
 final class MpvTeardownGateTests: XCTestCase {
     func testTeardownGatePublishesStateAndBeginsOnlyOnce() {
         let gate = MpvTeardownGate()
