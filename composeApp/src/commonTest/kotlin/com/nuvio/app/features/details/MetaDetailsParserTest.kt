@@ -409,6 +409,43 @@ class MetaDetailsParserCommonTest {
         }
     }
 
+    @Test
+    fun `parse reads direct HTTP trailer URLs from both trailer fields`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1234567",
+                "type": "movie",
+                "name": "Movie",
+                "trailers": [
+                  {
+                    "url": "https://cdn.example.com/trailer.mp4",
+                    "title": "Direct MP4",
+                    "thumbnail": "https://cdn.example.com/trailer.jpg"
+                  }
+                ],
+                "trailerStreams": [
+                  {
+                    "url": "https://cdn.example.com/trailer.m3u8",
+                    "title": "Direct HLS",
+                    "thumbnail": "https://cdn.example.com/hls.jpg"
+                  }
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            setOf(
+                "https://cdn.example.com/trailer.mp4",
+                "https://cdn.example.com/trailer.m3u8",
+            ),
+            result.trailers.map { it.key }.toSet(),
+        )
+    }
+
     private fun parseEpisode(runtime: JsonElement?): MetaVideo {
         val payload = buildJsonObject {
             put("id", "show")
