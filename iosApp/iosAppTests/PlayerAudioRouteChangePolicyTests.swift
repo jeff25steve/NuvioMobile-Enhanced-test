@@ -53,6 +53,26 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
         )
     }
 
+    func testReloadsWhenSamePortTypeSwitchesToDifferentPhysicalDevice() {
+        XCTAssertTrue(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .newDeviceAvailable,
+                previousOutputUIDs: ["bluetooth-headphones-a"],
+                currentOutputUIDs: ["bluetooth-headphones-b"]
+            )
+        )
+    }
+
+    func testDoesNotReloadWhenOnlyOutputOrderChanges() {
+        XCTAssertFalse(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .categoryChange,
+                previousOutputUIDs: ["built-in-speaker", "bluetooth-device"],
+                currentOutputUIDs: ["bluetooth-device", "built-in-speaker"]
+            )
+        )
+    }
+
     func testReloadsWhenNewOutputPortBecomesAvailable() {
         XCTAssertTrue(
             PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
