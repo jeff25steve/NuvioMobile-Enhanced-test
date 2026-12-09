@@ -62,7 +62,7 @@ internal class ReferenceFetcher<T : Any>(
         val result = parsed[url]?.takeIf { it.isNotEmpty() } ?: try {
             download(url)
         } catch (error: Exception) {
-            log("reference download failed for $url: ${error.message}")
+            log("reference download failed")
             emptyList()
         }
         finish(url, result)
@@ -87,7 +87,7 @@ internal class ReferenceFetcher<T : Any>(
         try {
             onReady(result)
         } catch (error: Exception) {
-            log("reference handler failed for $url: ${error.message}")
+            log("reference handler failed")
         }
     }
 }
