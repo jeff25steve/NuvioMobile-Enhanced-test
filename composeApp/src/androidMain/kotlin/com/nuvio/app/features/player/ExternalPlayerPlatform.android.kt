@@ -3,7 +3,9 @@ package com.nuvio.app.features.player
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.Res
@@ -13,6 +15,18 @@ import java.io.File
 import java.net.URI
 
 private const val AndroidSystemPlayerId = "android_system"
+private const val AndroidPackagePlayerPrefix = "pkg:"
+private data class VideoProbe(val uri: String, val mimeType: String)
+private val VideoProbes = listOf(
+    VideoProbe("https://example.com/video.mp4", "video/*"),
+    VideoProbe("http://example.com/video.mp4", "video/*"),
+    VideoProbe("content://media/external/video/media/1", "video/*"),
+    VideoProbe("rtsp://example.com/video", "video/*"),
+    VideoProbe("https://example.com/video.m3u8", "application/x-mpegurl"),
+    VideoProbe("http://example.com/video.m3u8", "application/x-mpegurl"),
+    VideoProbe("https://example.com/video.mpd", "application/dash+xml"),
+    VideoProbe("http://example.com/video.mpd", "application/dash+xml"),
+)
 
 internal actual object ExternalPlayerPlatform {
     private var appContext: Context? = null
@@ -23,13 +37,48 @@ internal actual object ExternalPlayerPlatform {
 
     actual fun defaultPlayerId(): String? = AndroidSystemPlayerId
 
-    actual fun availablePlayers(): List<ExternalPlayerApp> =
-        listOf(
-            ExternalPlayerApp(
-                AndroidSystemPlayerId,
-                runBlocking { getString(Res.string.external_player_android_system) },
-            ),
+    actual fun availablePlayers(): List<ExternalPlayerApp> {
+        val systemDefault = ExternalPlayerApp(
+            AndroidSystemPlayerId,
+            runBlocking { getString(Res.string.external_player_android_system) },
         )
+        val context = appContext ?: return listOf(systemDefault)
+        return listOf(systemDefault) + installedVideoPlayers(context)
+    }
+
+    private fun installedVideoPlayers(context: Context): List<ExternalPlayerApp> {
+        val packageManager = context.packageManager
+        val candidates = VideoProbes.flatMap { probe ->
+            val probeIntent = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(Uri.parse(probe.uri), probe.mimeType)
+                addCategory(Intent.CATEGORY_DEFAULT)
+            }
+            runCatching { packageManager.queryVideoActivities(probeIntent) }
+                .getOrDefault(emptyList())
+                .mapNotNull { info ->
+                    val packageName = info.activityInfo?.packageName ?: return@mapNotNull null
+                    val label = runCatching { info.loadLabel(packageManager).toString() }.getOrNull()
+                    VideoPlayerCandidate(packageName, label)
+                }
+        }
+        return externalPlayerApps(context.packageName, candidates)
+    }
+
+    private fun PackageManager.queryVideoActivities(intent: Intent) =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            queryIntentActivities(intent, PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+        }
+
+    private fun Intent.targetPlayer(context: Context, playerId: String?): Intent? {
+        val packageName = externalPlayerPackageName(playerId) ?: return this
+        val targeted = Intent(this).setPackage(packageName)
+        val canHandle = runCatching { context.packageManager.queryVideoActivities(targeted).isNotEmpty() }
+            .getOrDefault(false)
+        return targeted.takeIf { canHandle }
+    }
 
     actual fun open(
         request: ExternalPlayerPlaybackRequest,
@@ -38,10 +87,9 @@ internal actual object ExternalPlayerPlatform {
         val context = appContext ?: return ExternalPlayerOpenResult.Failed
         val uri = request.sourceUrl.toExternalPlaybackUri(context)
             ?: return ExternalPlayerOpenResult.Failed
-        val intent = buildExternalPlayerIntent(context, request, uri).apply {
-            // Required when launching from application context (fire-and-forget path)
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
+        val intent = buildExternalPlayerIntent(context, request, uri).targetPlayer(context, playerId)
+            ?: return ExternalPlayerOpenResult.NoPlayerAvailable
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 
         return try {
             context.startActivity(intent)
@@ -60,7 +108,8 @@ internal actual object ExternalPlayerPlatform {
         val context = appContext ?: return ExternalPlayerIntentResult.Failed
         val uri = request.sourceUrl.toExternalPlaybackUri(context)
             ?: return ExternalPlayerIntentResult.Failed
-        val intent = buildExternalPlayerIntent(context, request, uri)
+        val intent = buildExternalPlayerIntent(context, request, uri).targetPlayer(context, playerId)
+            ?: return ExternalPlayerIntentResult.Failed
         return ExternalPlayerIntentResult.Success(intent)
     }
 
@@ -69,7 +118,7 @@ internal actual object ExternalPlayerPlatform {
         request: ExternalPlayerPlaybackRequest,
         uri: Uri,
     ): Intent = Intent(Intent.ACTION_VIEW).apply {
-        setDataAndType(uri, request.sourceUrl.videoMimeType())
+        setDataAndType(uri, externalVideoMimeType(request.sourceUrl))
         addCategory(Intent.CATEGORY_DEFAULT)
         if (uri.scheme.equals("content", ignoreCase = true)) {
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
@@ -163,29 +212,40 @@ internal actual object ExternalPlayerPlatform {
     }
 }
 
-private fun String.videoMimeType(): String {
-    val normalized = substringBefore('?').substringBefore('#').lowercase()
-    return when {
-        normalized.endsWith(".m3u8") -> "application/x-mpegURL"
-        normalized.endsWith(".mpd") -> "application/dash+xml"
-        normalized.endsWith(".mkv") -> "video/x-matroska"
-        normalized.endsWith(".webm") -> "video/webm"
-        normalized.endsWith(".avi") -> "video/x-msvideo"
-        normalized.endsWith(".mov") -> "video/quicktime"
-        else -> "video/*"
-    }
-}
 
-internal data class VideoPlayerCandidate(
-    val packageName: String,
-    val label: String?,
-)
+internal data class VideoPlayerCandidate(val packageName: String, val label: String?)
 
 internal fun externalPlayerApps(
     ownPackage: String,
     candidates: Iterable<VideoPlayerCandidate>,
-): List<ExternalPlayerApp> = emptyList()
+): List<ExternalPlayerApp> {
+    val byPackage = linkedMapOf<String, ExternalPlayerApp>()
+    candidates.forEach { candidate ->
+        val packageName = candidate.packageName.trim()
+        if (packageName.isBlank() || packageName == ownPackage) return@forEach
+        val label = candidate.label?.trim()?.takeIf(String::isNotBlank) ?: packageName
+        byPackage.putIfAbsent(packageName, ExternalPlayerApp(AndroidPackagePlayerPrefix + packageName, label))
+    }
+    return byPackage.values.sortedWith(
+        compareBy<ExternalPlayerApp> { it.name.lowercase() }.thenBy { it.id },
+    )
+}
 
-internal fun externalPlayerPackageName(playerId: String?): String? = null
+internal fun externalPlayerPackageName(playerId: String?): String? {
+    val packageName = playerId?.takeIf { it.startsWith(AndroidPackagePlayerPrefix) }
+        ?.removePrefix(AndroidPackagePlayerPrefix)?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    return packageName.takeIf { it.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*")) }
+}
 
-internal fun externalVideoMimeType(url: String): String = "video/*"
+internal fun externalVideoMimeType(url: String): String {
+    val path = url.substringBefore('?').substringBefore('#').lowercase()
+    return when {
+        path.endsWith(".m3u8") -> "application/x-mpegurl"
+        path.endsWith(".mpd") -> "application/dash+xml"
+        path.endsWith(".mkv") -> "video/x-matroska"
+        path.endsWith(".webm") -> "video/webm"
+        path.endsWith(".avi") -> "video/x-msvideo"
+        path.endsWith(".mov") -> "video/quicktime"
+        else -> "video/*"
+    }
+}
