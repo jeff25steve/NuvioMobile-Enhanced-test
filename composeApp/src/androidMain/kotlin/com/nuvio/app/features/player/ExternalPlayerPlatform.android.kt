@@ -25,6 +25,8 @@ private val VideoProbes = listOf(
     VideoProbe("rtsp://example.com/video", "video/*"),
     VideoProbe("https://example.com/video.m3u8", "application/x-mpegurl"),
     VideoProbe("http://example.com/video.m3u8", "application/x-mpegurl"),
+    VideoProbe("https://example.com/video.m3u8", "application/vnd.apple.mpegurl"),
+    VideoProbe("http://example.com/video.m3u8", "application/vnd.apple.mpegurl"),
     VideoProbe("https://example.com/video.mpd", "application/dash+xml"),
     VideoProbe("http://example.com/video.mpd", "application/dash+xml"),
 )
@@ -78,9 +80,16 @@ internal actual object ExternalPlayerPlatform {
         if (!selectedId.startsWith(AndroidPackagePlayerPrefix)) return this
         val packageName = externalPlayerPackageName(selectedId) ?: return null
         val targeted = Intent(this).setPackage(packageName)
-        val canHandle = runCatching { context.packageManager.queryVideoActivities(targeted).isNotEmpty() }
-            .getOrDefault(false)
-        return targeted.takeIf { canHandle }
+        val candidates = buildList {
+            add(targeted)
+            externalPlayerAlternateMimeType(targeted.type)?.let { alternateMimeType ->
+                add(Intent(targeted).setDataAndType(targeted.data, alternateMimeType).setPackage(packageName))
+            }
+        }
+        return candidates.firstOrNull { candidate ->
+            runCatching { context.packageManager.queryVideoActivities(candidate).isNotEmpty() }
+                .getOrDefault(false)
+        }
     }
 
     actual fun open(
@@ -238,6 +247,12 @@ internal fun externalPlayerPackageName(playerId: String?): String? {
     val packageName = playerId?.takeIf { it.startsWith(AndroidPackagePlayerPrefix) }
         ?.removePrefix(AndroidPackagePlayerPrefix)?.trim()?.takeIf { it.isNotBlank() } ?: return null
     return packageName.takeIf { it.matches(Regex("[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*")) }
+}
+
+internal fun externalPlayerAlternateMimeType(mimeType: String?): String? = when (mimeType) {
+    "application/x-mpegurl" -> "application/vnd.apple.mpegurl"
+    "application/vnd.apple.mpegurl" -> "application/x-mpegurl"
+    else -> null
 }
 
 internal fun externalVideoMimeType(url: String): String {
