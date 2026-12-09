@@ -167,9 +167,9 @@ object CalendarRepository {
             siblings,
             upcoming,
         )
-        val followedIds = followed.flatMapTo(HashSet()) { siblings.validSiblingIds(it.contentId) }
+        val followedIds = followed.flatMapTo(HashSet()) { validCalendarSiblingIds(siblings, it.contentId) }
         followed + premieres.filter { premiere ->
-            siblings.validSiblingIds(premiere.contentId).none { it in followedIds }
+            validCalendarSiblingIds(siblings, premiere.contentId).none { it in followedIds }
         }
     }.distinctUntilChanged()
         .shareIn(scope, SharingStarted.WhileSubscribed(TARGETS_SHARE_TIMEOUT_MS), replay = 1)
