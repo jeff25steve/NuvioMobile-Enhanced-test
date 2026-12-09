@@ -6,9 +6,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AudioSyncPcmRouterTest {
-    private class FakeTarget(
-        override val currentSourceKey: String,
-    ) : AudioSyncPcmTarget {
+    private class FakeTarget : AudioSyncPcmTarget {
         var receivedBuffers = 0
 
         override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean = true
@@ -19,16 +17,20 @@ class AudioSyncPcmRouterTest {
     }
 
     @Test
-    fun simultaneousPlayerSinksOnlyFeedTheActiveControllersMatchingSource() {
+    fun simultaneousPlayerSinksOnlyFeedTheActivePlayerSession() {
         var active: AudioSyncPcmTarget? = null
-        val router = AudioSyncPcmRouter { active }
-        val firstSink = router.listenerFor("source-a")
-        val secondSink = router.listenerFor("source-b")
-        val firstController = FakeTarget("source-a")
-        val secondController = FakeTarget("source-b")
+        var activeSession: Any? = null
+        val router = AudioSyncPcmRouter({ active }) { activeSession }
+        val firstSession = Any()
+        val secondSession = Any()
+        val firstSink = router.listenerFor(firstSession)
+        val secondSink = router.listenerFor(secondSession)
+        val firstController = FakeTarget()
+        val secondController = FakeTarget()
         val samples = FloatArray(4)
 
         active = firstController
+        activeSession = firstSession
         assertTrue(firstSink.wantsPlaybackPcm(0L, 250_000L))
         assertFalse(secondSink.wantsPlaybackPcm(0L, 250_000L))
         firstSink.onPlaybackPcm(samples, 4, 16_000, 0L)
@@ -37,6 +39,7 @@ class AudioSyncPcmRouterTest {
         assertEquals(0, secondController.receivedBuffers)
 
         active = secondController
+        activeSession = secondSession
         assertFalse(firstSink.wantsPlaybackPcm(250_000L, 250_000L))
         assertTrue(secondSink.wantsPlaybackPcm(250_000L, 250_000L))
         firstSink.onPlaybackPcm(samples, 4, 16_000, 250_000L)
@@ -54,7 +57,7 @@ class AudioSyncPcmRouterTest {
         val currentSession = Any()
         val oldSink = router.listenerFor(oldSession)
         val currentSink = router.listenerFor(currentSession)
-        val controller = FakeTarget("same-source-url")
+        val controller = FakeTarget()
         val samples = FloatArray(4)
 
         active = controller
@@ -70,8 +73,8 @@ class AudioSyncPcmRouterTest {
 
     @Test
     fun detachedControllerLeavesEverySinkInert() {
-        val router = AudioSyncPcmRouter { null }
-        val sink = router.listenerFor("source-a")
+        val router = AudioSyncPcmRouter({ null }) { null }
+        val sink = router.listenerFor(Any())
 
         assertFalse(sink.wantsPlaybackPcm(0L, 250_000L))
         sink.onPlaybackPcm(FloatArray(4), 4, 16_000, 0L)
