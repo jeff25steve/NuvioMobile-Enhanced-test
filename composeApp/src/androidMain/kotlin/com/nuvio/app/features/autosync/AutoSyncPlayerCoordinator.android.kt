@@ -66,12 +66,12 @@ internal class AutoSyncPlayerCoordinator(
         job = null
         selectedBodyJob?.cancel()
         selectedBodyJob = null
-        audioFallback?.stop()
+        audioFallback?.let { runCatching { it.stop() } }
     }
 
     fun dispose() {
         cancel()
-        audioFallback?.release()
+        audioFallback?.let { runCatching { it.release() } }
         audioFallback = null
         forgetLibassCopies()
         appliedListener = null
@@ -164,9 +164,18 @@ internal class AutoSyncPlayerCoordinator(
 
         // Audio sampling starts only while an AutoSync attempt is active and only when
         // the viewer explicitly enabled the fallback in Playback settings.
-        val fallback = ensureAudioFallback()
-        fallback?.setCandidates(candidates)
-        fallback?.arm()
+        var fallback = runCatching { ensureAudioFallback() }.getOrNull()
+        if (fallback != null) {
+            val armed = runCatching {
+                fallback.setCandidates(candidates)
+                fallback.arm()
+            }.isSuccess
+            if (!armed) {
+                runCatching { fallback.release() }
+                if (audioFallback === fallback) audioFallback = null
+                fallback = null
+            }
+        }
 
         selectedBodyJob = scope.launch {
             val body = try {
@@ -215,9 +224,9 @@ internal class AutoSyncPlayerCoordinator(
                 if (resolved == null) {
                     restoreOriginalIfRelevant()
                     val audioTookOver = outcome != AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE &&
-                        fallback?.takeOver(url) == true
+                        runCatching { fallback?.takeOver(url) == true }.getOrDefault(false)
                     if (!audioTookOver) {
-                        fallback?.disarm()
+                        fallback?.let { runCatching { it.disarm() } }
                         showNoFit(token, outcome)
                     }
                     return@launch
@@ -251,11 +260,11 @@ internal class AutoSyncPlayerCoordinator(
                 if (!applied) {
                     restoreOriginalIfRelevant()
                     val audioTookOver = outcome != AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE &&
-                        fallback?.takeOver(url) == true
-                    if (!audioTookOver) fallback?.disarm()
+                        runCatching { fallback?.takeOver(url) == true }.getOrDefault(false)
+                    if (!audioTookOver) fallback?.let { runCatching { it.disarm() } }
                     return@launch
                 }
-                fallback?.disarm()
+                fallback?.let { runCatching { it.disarm() } }
                 onMimeTypeSelected(PlayerSubtitleUtils.mimeTypeFromUrl(chosenUrl))
                 onSubtitleDelayChanged(0)
                 appliedListener?.invoke(chosenUrl, 0)
@@ -263,7 +272,7 @@ internal class AutoSyncPlayerCoordinator(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                fallback?.disarm()
+                fallback?.let { runCatching { it.disarm() } }
                 if (token != operationToken) return@launch
                 restoreOriginalIfRelevant()
             }
