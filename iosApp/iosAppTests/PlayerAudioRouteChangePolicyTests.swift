@@ -43,6 +43,16 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
         )
     }
 
+    func testDoesNotPauseWhenAnotherPersonalOutputRemainsAvailable() {
+        XCTAssertFalse(
+            PlayerAudioRouteChangePolicy.shouldPausePlayback(
+                reason: .oldDeviceUnavailable,
+                previousOutputs: [.bluetoothA2DP],
+                currentOutputs: [.bluetoothLE]
+            )
+        )
+    }
+
     func testDoesNotPauseWhenOutputIsOverridden() {
         XCTAssertFalse(
             PlayerAudioRouteChangePolicy.shouldPausePlayback(
@@ -103,7 +113,7 @@ final class PlayerAudioRouteChangePolicyTests: XCTestCase {
         )
     }
 
-    func testDoesNotReloadForUnchangedPortsOnUnrelatedReason() {
+    func testDoesNotReloadForUnchangedOutputUIDsOnUnrelatedReason() {
         XCTAssertFalse(
             PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
                 reason: .categoryChange,

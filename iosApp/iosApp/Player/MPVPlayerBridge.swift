@@ -2327,7 +2327,7 @@ final class MPVPlayerViewController: UIViewController {
         previousRoute: AVAudioSessionRouteDescription?,
         currentRoute: AVAudioSessionRouteDescription
     ) {
-        guard !teardownGate.isTeardownStarted(), mpv != nil else { return }
+        guard !teardownGate.isTeardownStarted() else { return }
         let previousRouteOutputs = previousRoute?.outputs ?? []
         let currentRouteOutputs = currentRoute.outputs
         let previousOutputs = previousRouteOutputs.map(\.portType)
