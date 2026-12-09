@@ -146,6 +146,31 @@ class CalendarTargetsTest {
     }
 
     @Test
+    fun ambiguousSiblingMappingsNeverHideOrMergeUnrelatedSeries() {
+        val siblings = mapOf(
+            "series-a" to setOf("series-b", "__ambiguous__"),
+            "series-b" to setOf("series-a"),
+            "series-c" to setOf("series-d"),
+            "series-d" to setOf("series-c", "__ambiguous__"),
+        )
+
+        assertEquals(setOf("series-a"), validCalendarSiblingIds(siblings, "series-a"))
+        assertEquals(setOf("series-b"), validCalendarSiblingIds(siblings, "series-b"))
+        assertEquals(setOf("series-c"), validCalendarSiblingIds(siblings, "series-c"))
+        assertEquals(setOf("series-d"), validCalendarSiblingIds(siblings, "series-d"))
+    }
+
+    @Test
+    fun seriesIdIsReadFromKnownVideoIdNamespaces() {
+        assertEquals("tt7441658", videoSeriesId("tt7441658:1:2"))
+        assertEquals("kitsu:13209", videoSeriesId("kitsu:13209:42"))
+        assertEquals("mal:63292", videoSeriesId("mal:63292:1"))
+        assertEquals(null, videoSeriesId("tt7441658"))
+        assertEquals(null, videoSeriesId("custom:abc:1"))
+        assertEquals(null, videoSeriesId("kitsu::1"))
+    }
+
+    @Test
     fun seriesPastTheLimitStaysFollowedWhileAnEpisodeIsAnnounced() {
         val targets = calendarTargets(
             library = (1..5).map { library("tt$it", savedAt = now - it) },
@@ -157,6 +182,26 @@ class CalendarTargetsTest {
         )
 
         assertEquals(listOf("tt1", "tt2", "tt4", "tt5"), targets.map { it.contentId })
+    }
+
+    @Test
+    fun ambiguousSiblingDoesNotKeepAnUnrelatedSeriesPastTheLimit() {
+        val targets = calendarTargets(
+            library = listOf(
+                library("series-a", savedAt = now),
+                library("series-b", savedAt = now - 1),
+            ),
+            progress = emptyList(),
+            nowMs = now,
+            siblings = mapOf(
+                "series-a" to setOf("series-b", "__ambiguous__"),
+                "series-b" to setOf("series-a"),
+            ),
+            upcomingIds = setOf("series-a"),
+            limit = 1,
+        )
+
+        assertEquals(listOf("series-a"), targets.map { it.contentId })
     }
 
     @Test

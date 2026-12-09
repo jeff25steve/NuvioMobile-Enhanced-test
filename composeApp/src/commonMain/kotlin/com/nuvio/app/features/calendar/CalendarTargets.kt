@@ -27,7 +27,7 @@ internal fun calendarTargets(
     val targets = ArrayList<CalendarTarget>()
     val followedIds = HashSet<String>()
     fun follow(target: CalendarTarget) {
-        val ids = siblings[target.contentId].orEmpty() + target.contentId
+        val ids = validCalendarSiblingIds(siblings, target.contentId)
         if (ids.any { it in followedIds }) return
         followedIds += ids
         targets += target
@@ -75,7 +75,7 @@ internal fun calendarTargets(
     history.forEach { (_, target) -> follow(target) }
     completedLibrary.forEach { follow(it.toCalendarTarget()) }
     val upcomingPastLimit = targets.drop(limit).filter { target ->
-        (siblings[target.contentId].orEmpty() + target.contentId).any { it in upcomingIds }
+        validCalendarSiblingIds(siblings, target.contentId).any { it in upcomingIds }
     }
     return targets.take(limit) + upcomingPastLimit
 }
@@ -88,6 +88,23 @@ private fun LibraryItem.toCalendarTarget(): CalendarTarget = CalendarTarget(
     background = banner,
     logo = logo,
 )
+
+private val VIDEO_SERIES_NAMESPACES = setOf("kitsu", "mal", "anilist", "anidb", "tmdb", "tvdb", "trakt", "simkl")
+
+internal fun videoSeriesId(videoId: String): String? {
+    val first = videoId.indexOf(':')
+    if (first <= 0) return null
+    if (videoId.startsWith("tt") && first > 2 && (2 until first).all { videoId[it].isDigit() }) {
+        return videoId.substring(0, first)
+    }
+    val second = videoId.indexOf(':', first + 1)
+    if (second <= first + 1) return null
+    if (VIDEO_SERIES_NAMESPACES.none { namespace ->
+            namespace.length == first && videoId.regionMatches(0, namespace, 0, first, ignoreCase = true)
+        }
+    ) return null
+    return videoId.substring(0, second)
+}
 
 private val readOnlyMdbListPrefixes = listOf(
     MDBLIST_DYNAMIC_LIST_KEY_PREFIX,
