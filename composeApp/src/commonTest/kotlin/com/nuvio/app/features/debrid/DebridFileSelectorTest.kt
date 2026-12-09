@@ -335,6 +335,57 @@ class DebridFileSelectorTest {
         assertEquals(1, TorboxFileSelector().selectFile(files, resolve(filename = "Movie.2026.1080p"), null, null)?.id)
     }
 
+    @Test
+    fun `single playable main video is selected when filename hint does not match`() {
+        val files = listOf(
+            TorboxTorrentFileDto(id = 0, name = "Release/Info.nfo", size = 2_000),
+            TorboxTorrentFileDto(id = 1, name = "Release/Movie.2026.2160p.mkv", size = 19_000),
+        )
+
+        assertEquals(
+            1,
+            TorboxFileSelector().selectFile(files, resolve(filename = "Unrelated.Release.2160p.mkv"), null, null)?.id,
+        )
+    }
+
+    @Test
+    fun `single main video wins over a sample when filename hint does not match`() {
+        val files = listOf(
+            TorboxTorrentFileDto(id = 0, name = "Release/Sample/Movie.sample.mkv", size = 50),
+            TorboxTorrentFileDto(id = 1, name = "Release/Movie.2026.2160p.mkv", size = 19_000),
+        )
+
+        assertEquals(
+            1,
+            TorboxFileSelector().selectFile(files, resolve(filename = "Unrelated.Release.2160p.mkv"), null, null)?.id,
+        )
+    }
+
+    @Test
+    fun `multiple main videos remain ambiguous after excluding samples`() {
+        val files = listOf(
+            TorboxTorrentFileDto(id = 0, name = "Release/Sample/Movie.sample.mkv", size = 50),
+            TorboxTorrentFileDto(id = 1, name = "Release/Movie.Theatrical.mkv", size = 19_000),
+            TorboxTorrentFileDto(id = 2, name = "Release/Movie.Directors.Cut.mkv", size = 20_000),
+        )
+
+        assertNull(TorboxFileSelector().selectFile(files, resolve(filename = "Unrelated.Release"), null, null))
+    }
+
+    @Test
+    fun `episode request never falls back to a lone different episode`() {
+        val files = listOf(TorboxTorrentFileDto(id = 0, name = "Show.S01E01.mkv", size = 900))
+
+        assertNull(
+            TorboxFileSelector().selectFile(
+                files = files,
+                resolve(filename = "Show.S01E05.mkv"),
+                season = 1,
+                episode = 5,
+            ),
+        )
+    }
+
     private fun resolve(
         fileIdx: Int? = null,
         season: Int? = null,
