@@ -102,7 +102,13 @@ object MetaDetailsRepository {
     val uiState: StateFlow<MetaDetailsUiState> = _uiState.asStateFlow()
     private var activeRequestKey: String? = null
     private var activeLoadJob: Job? = null
-    private val cachedMetaByRequestKey = mutableMapOf<String, CachedMetaEntry>()
+    private val cachedMetaByRequestKey = MetaCacheLru<CachedMetaEntry>(
+        maxEntries = MAX_CACHED_META_ENTRIES,
+        maxWeight = MAX_CACHED_META_VIDEOS,
+        weigh = { entry ->
+            1 + maxOf(entry.baseMeta.videos.size, entry.metaScreenMeta?.videos?.size ?: 0)
+        },
+    )
 
     fun load(type: String, id: String, preferredMetaProviderKey: String? = null) {
         log.d { "load() called — type=$type id=$id" }
@@ -503,6 +509,11 @@ object MetaDetailsRepository {
         cachedMetaByRequestKey.clear()
     }
 
+    /** Retains only the metadata associated with the currently displayed detail request. */
+    fun trimCachedMetadata() {
+        cachedMetaByRequestKey.retainOnly(activeRequestKey)
+    }
+
     fun clear() {
         cancelActiveLoad()
         activeRequestKey = null
@@ -720,6 +731,8 @@ object MetaDetailsRepository {
     private fun isCurrentLoad(requestKey: String, requestJob: Job): Boolean =
         isCurrentMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob, requestJob)
 
+    private const val MAX_CACHED_META_ENTRIES = 30
+    private const val MAX_CACHED_META_VIDEOS = 1_500
     private const val FETCH_TIMEOUT_MS = 5_000L
     private const val ADDON_META_TIMEOUT_MS = 10_000L
     private const val METADATA_PROVIDER_READY_TIMEOUT_MS = 10_000L
