@@ -185,6 +185,26 @@ class CalendarTargetsTest {
     }
 
     @Test
+    fun ambiguousSiblingDoesNotKeepAnUnrelatedSeriesPastTheLimit() {
+        val targets = calendarTargets(
+            library = listOf(
+                library("series-a", savedAt = now),
+                library("series-b", savedAt = now - 1),
+            ),
+            progress = emptyList(),
+            nowMs = now,
+            siblings = mapOf(
+                "series-a" to setOf("series-b", "__ambiguous__"),
+                "series-b" to setOf("series-a"),
+            ),
+            upcomingIds = setOf("series-a"),
+            limit = 1,
+        )
+
+        assertEquals(listOf("series-a"), targets.map { it.contentId })
+    }
+
+    @Test
     fun capsTheNumberOfTargets() {
         val library = (1..200).map { library("tt$it", savedAt = now - it) }
 
