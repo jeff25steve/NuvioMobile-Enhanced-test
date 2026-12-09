@@ -1,5 +1,6 @@
 package com.nuvio.app.features.library
 
+import com.nuvio.app.core.memory.PlaybackActivity
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.items
 import androidx.compose.runtime.Composable
@@ -969,6 +970,7 @@ private suspend fun buildLibraryEpisodeCalendarEvents(
             .map { item ->
                 async {
                     permits.withPermit {
+                        PlaybackActivity.awaitIdle()
                         val details = try {
                             MetaDetailsRepository.fetch(item.type, item.id, useCache = !bypassMetaCacheFor(item))
                         } catch (error: CancellationException) {
