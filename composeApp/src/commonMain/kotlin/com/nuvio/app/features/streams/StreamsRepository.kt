@@ -209,7 +209,7 @@ object StreamsRepository {
             repositories = pluginUiState.repositories,
             groupByRepository = pluginUiState.groupStreamsByRepository,
         )
-        val usenetSource = if (isNativeServerRequest) null else {
+        val usenetSource = if (AppFeaturePolicy.usenetEnabled && !isNativeServerRequest) {
             UsenetStreamSource.create(type, videoId, season, episode, parentMetaId)
         }
 
