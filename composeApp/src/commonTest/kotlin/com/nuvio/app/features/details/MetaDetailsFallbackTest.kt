@@ -16,6 +16,8 @@ class MetaDetailsFallbackTest {
             poster = "preferred-poster.jpg",
             description = "Preferred description",
             seasonPosters = mapOf(1 to "preferred-season.jpg"),
+            defaultVideoId = "stale-video-id",
+            videos = listOf(MetaVideo(id = "extra", title = "Extra video")),
         )
         val episodeSource = MetaDetails(
             id = "tt123",
