@@ -2371,10 +2371,10 @@ final class MPVPlayerViewController: UIViewController {
                 guard routeIsCurrent,
                       self.mpvGeneration == mpvGeneration,
                       self.mpv != nil else { return }
-                // The bundled MPVKit is pinned to 0.41.0-n8.1.2-nuvio.7. Reassigning
-                // audio-device to its existing value is ignored by mpv's option cache, so
-                // use the explicit AO reload command instead of relying on UPDATE_AUDIO.
-                // Re-check this command when the bundled MPVKit version changes.
+                // The bundled MPVKit is pinned to 0.41.0-n8.1.2-nuvio.7. mpv's option
+                // cache skips UPDATE_AUDIO when audio-device is unchanged; ao-reload directly
+                // recreates the output. This command is internal/experimental in mpv, so keep
+                // this call version-pinned and re-verify it whenever MPVKit is upgraded.
                 self.command("ao-reload", args: [])
             }
         }
