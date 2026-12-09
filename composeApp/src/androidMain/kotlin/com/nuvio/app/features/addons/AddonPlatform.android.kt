@@ -217,7 +217,7 @@ private fun readResponseBodyLimited(body: ResponseBody?, maxBytes: Int): String 
     return if (readResult.truncated) "$decoded\n...[truncated]" else decoded
 }
 
-private fun readResponseBody(body: ResponseBody?): String =
+internal fun readResponseBody(body: ResponseBody?): String =
     readResponseBodyLimited(body, API_RESPONSE_MAX_BYTES)
 
 private suspend fun executeTextRequest(
