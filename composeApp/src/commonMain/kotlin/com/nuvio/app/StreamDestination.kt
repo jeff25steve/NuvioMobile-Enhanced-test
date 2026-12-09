@@ -416,7 +416,7 @@ internal fun StreamDestination(
                 sourceFromLinkCache = true,
                 sourceAutoSelected = true,
             )
-            if (playerSettings.externalPlayerEnabled && cached.clearKeys == null) {
+            if (playerSettings.externalPlayerEnabled && cached.clearKeys.isNullOrBlank()) {
                 openExternalPlayback(playerLaunch)
                 StreamsRepository.cancelLoading()
                 StreamsRepository.setOverlayVisible(false)
@@ -589,7 +589,7 @@ internal fun StreamDestination(
             stream = stream,
             sourceAutoSelected = true,
         )
-        if (playerSettings.externalPlayerEnabled && stream.serverTarget == null && stream.behaviorHints.clearKeys == null) {
+        if (playerSettings.externalPlayerEnabled && stream.serverTarget == null && stream.behaviorHints.clearKeys.isNullOrBlank()) {
             openExternalPlayback(playerLaunch)
             StreamsRepository.consumeAutoPlay()
             StreamsRepository.cancelLoading()
@@ -794,7 +794,7 @@ internal fun StreamDestination(
         )
 
         // External players cannot be handed ClearKey keys.
-        if (!forceInternal && stream.behaviorHints.clearKeys == null && (forceExternal || playerSettings.externalPlayerEnabled)) {
+        if (!forceInternal && stream.behaviorHints.clearKeys.isNullOrBlank() && (forceExternal || playerSettings.externalPlayerEnabled)) {
             streamRouteScope.launch {
                 openExternalPlayback(playerLaunch)
                 StreamsRepository.cancelLoading()
