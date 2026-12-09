@@ -33,6 +33,7 @@ import com.nuvio.app.core.format.firstDayOfWeek
 import com.nuvio.app.core.ui.NuvioLoadingIndicator
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
+import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.nuvioConsumePointerEvents
 import com.nuvio.app.features.home.components.HomeEmptyStateCard
@@ -65,8 +66,8 @@ fun CalendarScreen(
     var headerHeight by remember { mutableIntStateOf(0) }
     val showMonth = viewMode == CalendarViewMode.MONTH && state.daysByDate.isNotEmpty()
 
-    LaunchedEffect(Unit) {
-        CalendarRepository.refreshOnTargetChanges()
+    ScreenActivityEffect { screenActive ->
+        if (screenActive) CalendarRepository.refreshOnTargetChanges()
     }
 
     LaunchedEffect(viewMode, state.days.isNotEmpty()) {
