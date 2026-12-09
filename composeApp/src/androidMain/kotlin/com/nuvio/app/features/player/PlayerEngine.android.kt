@@ -754,6 +754,24 @@ private fun ExoPlayerSurface(
         }
     }
 
+    // One identity per actual ExoPlayer build. URL-based routing can collide when a player is
+    // rebuilt for the same source while its previous renderer/sink is still releasing.
+    val audioSyncSessionKey = remember(
+        sourceUrl,
+        sourceAudioUrl,
+        sanitizedSourceHeaders,
+        sanitizedSourceResponseHeaders,
+        normalizedStreamType,
+        useYoutubeChunkedPlayback,
+        effectiveDecoderPriority,
+        audioDecoderPriorityOverride,
+        initialPositionRequestKey,
+        videoEffectsNeeded,
+        animeRebuildGeneration,
+        decoderExclusionGeneration,
+        liveStream,
+    ) { Any() }
+
     val exoPlayer = remember(
         sourceUrl,
         sourceAudioUrl,
@@ -819,7 +837,7 @@ private fun ExoPlayerSurface(
             shouldStripSdhProvider = { currentSubtitleStyle.stripSdh },
             volumeBoostAudioProcessor = volumeBoostAudioProcessor,
             audioPassthroughEnabled = playerSettings.androidAudioPassthroughEnabled,
-            audioSyncSourceKey = sourceUrl,
+            audioSyncSourceKey = audioSyncSessionKey,
             excludedVideoMediaCodecs = excludedVideoMediaCodecs,
             excludedAudioMediaCodecs = excludedAudioMediaCodecs,
             mapDV7ToHevc = playerSettings.mapDV7ToHevc,
@@ -1194,7 +1212,7 @@ private fun ExoPlayerSurface(
         scope = coroutineScope,
         player = exoPlayer,
         sidecar = sidecarController,
-        playerSourceKey = playerSourceKey,
+        audioSyncSessionKey = audioSyncSessionKey,
         sourceUrl = sourceUrl,
         sourceHeaders = sanitizedSourceHeaders,
         externalSubtitles = externalSubtitles,
@@ -6225,7 +6243,7 @@ private class SubtitleOffsetRenderersFactory(
     private val shouldStripSdhProvider: () -> Boolean,
     private val volumeBoostAudioProcessor: PlayerOutputAudioProcessor,
     private val audioPassthroughEnabled: Boolean,
-    private val audioSyncSourceKey: String,
+    private val audioSyncSourceKey: Any,
     private val presentCues: (List<Cue>) -> List<Cue>,
     private val videoBoundsFractionProvider: () -> RectF?,
     private val excludedVideoMediaCodecs: Set<FailedMediaCodecIdentity>,
