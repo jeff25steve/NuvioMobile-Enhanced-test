@@ -409,6 +409,59 @@ class MetaDetailsParserCommonTest {
         }
     }
 
+    @Test
+    fun `parse reads direct HTTP trailer URLs from both trailer fields and rejects unsafe schemes`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id": "tt1234567", "type": "movie", "name": "Movie",
+                "trailers": [
+                  {"url":"https://cdn.example.com/trailer.mp4","title":"Direct MP4","thumbnail":"https://cdn.example.com/trailer.jpg"},
+                  {"url":"file:///data/local.mp4","title":"Local file"},
+                  {"url":"javascript:alert(1)","title":"Script"}
+                ],
+                "trailerStreams": [
+                  {"url":"https://cdn.example.com/trailer.m3u8","title":"Direct HLS","thumbnail":"https://cdn.example.com/hls.jpg"},
+                  {"url":"magnet:?xt=urn:btih:abc","title":"Torrent"},
+                  {"url":"content://com.example.provider/trailer","title":"Content URI"},
+                  {"url":"https://www.youtube.com/watch?v=abc","title":"YouTube page"}
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+        val direct = result.trailers.filter { it.url != null }
+        assertEquals(
+            setOf("https://cdn.example.com/trailer.mp4", "https://cdn.example.com/trailer.m3u8"),
+            direct.mapNotNull { it.url }.toSet(),
+        )
+        assertEquals("Direct MP4", direct.first { it.url?.endsWith(".mp4") == true }.name)
+        assertEquals("https://cdn.example.com/trailer.jpg", direct.first { it.url?.endsWith(".mp4") == true }.thumbnail)
+    }
+
+    @Test
+    fun `parse names a legacy trailer from its matching trailer stream`() {
+        val result = MetaDetailsParser.parse(
+            """
+            {
+              "meta": {
+                "id":"tt1","type":"movie","name":"Movie",
+                "trailers":[
+                  {"source":"aaaaaaaaaaa","type":"Trailer"},
+                  {"source":"bbbbbbbbbbb","type":"Trailer","name":"Own name"}
+                ],
+                "trailerStreams":[
+                  {"title":"The Matrix","ytId":"aaaaaaaaaaa"},
+                  {"title":"Stream name","ytId":"bbbbbbbbbbb"}
+                ]
+              }
+            }
+            """.trimIndent(),
+        )
+        assertEquals(listOf("The Matrix", "Own name"), result.trailers.map { it.name })
+    }
+
     private fun parseEpisode(runtime: JsonElement?): MetaVideo {
         val payload = buildJsonObject {
             put("id", "show")
