@@ -3,6 +3,7 @@ package com.nuvio.app.features.plugins
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -11,7 +12,7 @@ class PluginScraperLimiterTest {
 
     @Test
     fun limitsConcurrentScrapersAcrossAllCallers() = runTest {
-        val limiter = PluginScraperLimiter(permits = 2)
+        val limiter = PluginScraperLimiter()
         val release = CompletableDeferred<Unit>()
         val enteredLimit = CompletableDeferred<Unit>()
         var active = 0
@@ -22,7 +23,7 @@ class PluginScraperLimiterTest {
                 limiter.withSlot {
                     active += 1
                     peak = maxOf(peak, active)
-                    if (active == 2) enteredLimit.complete(Unit)
+                    if (active == MAX_CONCURRENT_PLUGIN_SCRAPERS) enteredLimit.complete(Unit)
                     try {
                         release.await()
                     } finally {
@@ -33,11 +34,11 @@ class PluginScraperLimiterTest {
         }
 
         enteredLimit.await()
-        assertEquals(2, active)
+        assertEquals(MAX_CONCURRENT_PLUGIN_SCRAPERS, active)
         release.complete(Unit)
         jobs.awaitAll()
 
-        assertEquals(2, peak)
+        assertEquals(MAX_CONCURRENT_PLUGIN_SCRAPERS, peak)
         assertEquals(0, active)
     }
 
@@ -55,6 +56,7 @@ class PluginScraperLimiterTest {
         firstEntered.await()
 
         val waiting = async { limiter.withSlot { "unexpected" } }
+        runCurrent() // Let the waiter reach Semaphore.acquire() before cancellation.
         waiting.cancel()
         release.complete(Unit)
         first.await()
