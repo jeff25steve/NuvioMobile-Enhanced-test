@@ -106,7 +106,14 @@ object MetaDetailsRepository {
         maxEntries = MAX_CACHED_META_ENTRIES,
         maxWeight = MAX_CACHED_META_VIDEOS,
         weigh = { entry ->
-            1 + maxOf(entry.baseMeta.videos.size, entry.metaScreenMeta?.videos?.size ?: 0)
+            val baseVideos = entry.baseMeta.videos
+            val enrichedVideos = entry.metaScreenMeta?.videos
+            val retainedEpisodeLists = if (enrichedVideos == null || enrichedVideos === baseVideos) {
+                baseVideos.size
+            } else {
+                baseVideos.size + enrichedVideos.size
+            }
+            1 + retainedEpisodeLists
         },
     )
 
