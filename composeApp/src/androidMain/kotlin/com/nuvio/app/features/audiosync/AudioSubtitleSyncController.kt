@@ -300,7 +300,6 @@ internal class AudioSubtitleSyncController(
         }
 
     /** The stream this controller listens to (see [onSourceChanged]). */
-    override val currentSourceKey: String get() = sourceKey
 
     /** The mapping currently applied to the session's subtitle (subtitle time -> media time), if any. */
     fun currentModel(): SubtitleSyncModel? = model.takeIf { enabled && session != null }
