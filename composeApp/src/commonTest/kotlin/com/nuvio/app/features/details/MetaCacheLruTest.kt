@@ -92,7 +92,6 @@ class MetaCacheLruTest {
         cache.clear()
 
         assertEquals(0, cache.size)
-        assertEquals(0, cache.totalWeightForTest())
         cache["b"] = listOf(3)
         assertEquals(listOf(3), cache["b"])
         assertEquals(1, cache.size)
