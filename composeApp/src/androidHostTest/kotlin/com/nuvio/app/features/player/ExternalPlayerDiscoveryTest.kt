@@ -65,6 +65,19 @@ class ExternalPlayerDiscoveryTest {
     }
 
     @Test
+    fun hlsMimeFallbackSupportsCanonicalAndLegacyAliases() {
+        assertEquals(
+            "application/vnd.apple.mpegurl",
+            externalPlayerAlternateMimeType("application/x-mpegurl"),
+        )
+        assertEquals(
+            "application/x-mpegurl",
+            externalPlayerAlternateMimeType("application/vnd.apple.mpegurl"),
+        )
+        assertNull(externalPlayerAlternateMimeType("video/mp4"))
+    }
+
+    @Test
     fun hlsAndDashMimeTypesAreLowercaseAndQuerySafe() {
         assertEquals("application/x-mpegurl", externalVideoMimeType("https://cdn.example/show.M3U8?token=abc"))
         assertEquals("application/dash+xml", externalVideoMimeType("https://cdn.example/show.MPD#segment"))
