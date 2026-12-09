@@ -49,6 +49,7 @@ import com.nuvio.app.features.servers.ServerRepository
 import com.nuvio.app.features.settings.ThemeSettingsRepository
 import com.nuvio.app.features.settings.ThemeSettingsStorage
 import com.nuvio.app.features.streams.StreamContextStore
+import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.PinnedStreamSourcesRepository
 import com.nuvio.app.features.trakt.TraktCommentsSettings
@@ -215,6 +216,9 @@ internal object LocalAccountDataCleaner {
             ?: (AuthRepository.state.value as? AuthState.Authenticated)?.userId
 
         val steps = listOf<suspend () -> Unit>(
+            // Clear ephemeral DRM key material immediately, then clear it again after stream
+            // work has been cancelled so an in-flight resolver cannot leave keys behind.
+            { StreamLinkCacheRepository.clearInMemoryClearKeys() },
             {
                 val cleared = DownloadsRepository.clearAccountData(cleanupUserId)
                 check(cleared) { "Download manifests or downloaded files could not all be cleared" }
@@ -317,6 +321,7 @@ internal object LocalAccountDataCleaner {
             { PlayerLaunchStore.clear() },
             { StreamLaunchStore.clear() },
             { StreamContextStore.clear() },
+            { StreamLinkCacheRepository.clearInMemoryClearKeys() },
         )
 
         val allFailures = mutableListOf<Exception>()
