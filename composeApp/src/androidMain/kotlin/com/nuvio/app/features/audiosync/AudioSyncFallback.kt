@@ -735,10 +735,9 @@ internal object AudioSyncTaps {
     @Volatile
     private var active: ActiveSession? = null
 
-    private val pcmRouter = AudioSyncPcmRouter(
-        activeTarget = { active?.controller },
-        activeSessionKey = { active?.sessionKey },
-    )
+    private val pcmRouter = AudioSyncPcmRouter {
+        active?.let { session -> AudioSyncPcmRoute(session.controller, session.sessionKey) }
+    }
 
     fun attach(controller: AudioSubtitleSyncController, sessionKey: Any) {
         active = ActiveSession(controller, sessionKey)
