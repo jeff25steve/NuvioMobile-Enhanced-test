@@ -146,6 +146,21 @@ class CalendarTargetsTest {
     }
 
     @Test
+    fun ambiguousSiblingMappingsNeverHideOrMergeUnrelatedSeries() {
+        val siblings = mapOf(
+            "series-a" to setOf("series-b", "__ambiguous__"),
+            "series-b" to setOf("series-a"),
+            "series-c" to setOf("series-d"),
+            "series-d" to setOf("series-c", "__ambiguous__"),
+        )
+
+        assertEquals(setOf("series-a"), siblings.validSiblingIds("series-a"))
+        assertEquals(setOf("series-b"), siblings.validSiblingIds("series-b"))
+        assertEquals(setOf("series-c"), siblings.validSiblingIds("series-c"))
+        assertEquals(setOf("series-d"), siblings.validSiblingIds("series-d"))
+    }
+
+    @Test
     fun seriesIdIsReadFromKnownVideoIdNamespaces() {
         assertEquals("tt7441658", videoSeriesId("tt7441658:1:2"))
         assertEquals("kitsu:13209", videoSeriesId("kitsu:13209:42"))
