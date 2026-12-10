@@ -2,6 +2,7 @@ package com.nuvio.app.features.watching.domain
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -412,5 +413,71 @@ class SeriesContinuityTest {
         assertNotNull(action)
         assertEquals("Next Up • S2 E2", action.label)
         assertEquals("show:2:2", action.videoId)
+    }
+    @Test
+    fun continueWatchingProgressEntriesReturnsEmptyForZeroLimit() {
+        val result = continueWatchingProgressEntries(
+            progressRecords = listOf(
+                WatchingProgressRecord(
+                    content = show,
+                    videoId = "show:1:1",
+                    seasonNumber = 1,
+                    episodeNumber = 1,
+                    lastUpdatedEpochMs = 100L,
+                    lastPositionMs = 1_000L,
+                ),
+            ),
+            limit = 0,
+        )
+
+        assertEquals(emptyList(), result)
+    }
+
+    @Test
+    fun continueWatchingProgressEntriesRejectsNegativeLimits() {
+        assertFailsWith<IllegalArgumentException> {
+            continueWatchingProgressEntries(
+                progressRecords = emptyList(),
+                limit = -1,
+            )
+        }
+    }
+
+    @Test
+    fun continueWatchingProgressEntriesReturnsOnlyTheNewestEntriesWithinLimit() {
+        val movies = listOf("movie-a", "movie-b", "movie-c").mapIndexed { index, id ->
+            WatchingProgressRecord(
+                content = WatchingContentRef(type = "movie", id = id),
+                videoId = id,
+                lastUpdatedEpochMs = (index + 1L) * 100L,
+                lastPositionMs = 1_000L,
+            )
+        }
+
+        val result = continueWatchingProgressEntries(movies, limit = 2)
+
+        assertEquals(listOf("movie-c", "movie-b"), result.map { it.videoId })
+    }
+
+
+    @Test
+    fun nextReleasedEpisodeAfter_skips_unavailable_episode_and_returns_first_eligible_main_episode() {
+        val episodesWithPhantom = listOf(
+            WatchingReleasedEpisode(videoId = "s1e1", seasonNumber = 1, episodeNumber = 1, title = "Episode 1", releasedDate = "2026-07-01"),
+            WatchingReleasedEpisode(videoId = "s1e2", seasonNumber = 1, episodeNumber = 2, title = "Episode 2", releasedDate = null, available = false),
+            WatchingReleasedEpisode(videoId = "s1e3", seasonNumber = 1, episodeNumber = 3, title = "Episode 3", releasedDate = "2026-07-15"),
+        )
+
+        val nextEpisode = nextReleasedEpisodeAfter(
+            content = show,
+            episodes = episodesWithPhantom,
+            seasonNumber = 1,
+            episodeNumber = 1,
+            todayIsoDate = "2026-07-20",
+            showUnairedNextUp = true,
+        )
+
+        assertNotNull(nextEpisode)
+        assertEquals("s1e3", nextEpisode.videoId)
     }
 }

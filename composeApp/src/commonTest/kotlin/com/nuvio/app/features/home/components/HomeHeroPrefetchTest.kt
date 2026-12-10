@@ -334,4 +334,97 @@ class HomeHeroPrefetchTest {
 
         assertEquals(emptyList(), targets)
     }
+
+    @Test
+    fun staleRequestsAreRemovedBeforeDisposalCallbacksRun() {
+        val staleFirst = HeroPrefetchTarget(
+            url = "https://example.test/stale-first.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val staleSecond = HeroPrefetchTarget(
+            url = "https://example.test/stale-second.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val addedDuringDisposal = HeroPrefetchTarget(
+            url = "https://example.test/added-during-disposal.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val active = linkedMapOf(
+            staleFirst to "stale-first-request",
+            staleSecond to "stale-second-request",
+        )
+        val disposed = mutableListOf<String>()
+
+        disposeHeroPrefetchRequestsOutsideWindow(
+            activeRequests = active,
+            requiredTargets = emptySet(),
+            dispose = { request ->
+                disposed += request
+                active[addedDuringDisposal] = "new-request"
+            },
+        )
+
+        assertEquals(mapOf(addedDuringDisposal to "new-request"), active)
+        assertEquals(listOf("stale-first-request", "stale-second-request"), disposed)
+    }
+
+    @Test
+    fun staleHeroPrefetchRequestsAreRemovedInOnePassWithoutTouchingRetainedRequests() {
+        val retained = HeroPrefetchTarget(
+            url = "https://example.test/retained.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val staleFirst = HeroPrefetchTarget(
+            url = "https://example.test/stale-first.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val staleSecond = HeroPrefetchTarget(
+            url = "https://example.test/stale-second.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val active = linkedMapOf(
+            retained to "retained-request",
+            staleFirst to "stale-first-request",
+            staleSecond to "stale-second-request",
+        )
+        val disposed = mutableListOf<String>()
+
+        disposeHeroPrefetchRequestsOutsideWindow(
+            activeRequests = active,
+            requiredTargets = setOf(retained),
+            dispose = disposed::add,
+        )
+
+        assertEquals(mapOf(retained to "retained-request"), active)
+        assertEquals(listOf("stale-first-request", "stale-second-request"), disposed)
+    }
+
+    @Test
+    fun heroActivePrefetchTargetsCanReuseAnAlreadyComputedNeighbourSet() {
+        val current = HeroPrefetchTarget(
+            url = "https://example.test/current.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val precomputedNeighbour = HeroPrefetchTarget(
+            url = "https://example.test/neighbour.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+
+        assertEquals(
+            setOf(current, precomputedNeighbour),
+            heroActivePrefetchTargets(
+                settledPage = 1,
+                targetsByItem = listOf(emptyList(), listOf(current), emptyList()),
+                neighbourTargets = setOf(precomputedNeighbour),
+            ),
+        )
+    }
 }

@@ -355,19 +355,22 @@ fun MetaDetailsScreen(
     ) {
         val meta = displayedMeta ?: return@LaunchedEffect
         val posterKey = watchedItemKey(meta.type, meta.id)
-        val expectedEpisodeKeys = meta.videos.map { episode ->
-            watchedItemKey(meta.type, meta.id, episode.season, episode.episode)
-        }
-        val matchedEpisodeKeys = expectedEpisodeKeys.filter(watchedUiState.watchedKeys::contains)
-        val completedProgressMatches = meta.videos.count { episode ->
-            val videoId = buildPlaybackVideoId(
-                parentMetaId = meta.id,
-                seasonNumber = episode.season,
-                episodeNumber = episode.episode,
-                fallbackVideoId = episode.id,
-            )
-            progressByVideoId[videoId]?.isEffectivelyCompleted == true
-        }
+        val episodeMarkerSummary = summarizeEpisodeMarkerState(
+            episodes = meta.videos,
+            watchedKeys = watchedUiState.watchedKeys,
+            keyOf = { episode ->
+                watchedItemKey(meta.type, meta.id, episode.season, episode.episode)
+            },
+            isEffectivelyCompleted = { episode ->
+                val videoId = buildPlaybackVideoId(
+                    parentMetaId = meta.id,
+                    seasonNumber = episode.season,
+                    episodeNumber = episode.episode,
+                    fallbackVideoId = episode.id,
+                )
+                progressByVideoId[videoId]?.isEffectivelyCompleted == true
+            },
+        )
         val directItemKeys = watchedUiState.items
             .asSequence()
             .filter { item -> item.id == meta.id }
@@ -388,9 +391,9 @@ fun MetaDetailsScreen(
                 "remoteLoaded=${watchedUiState.hasLoadedRemoteItems} repositoryItems=${watchedUiState.items.size} " +
                 "posterKey=$posterKey posterInWatched=${posterKey in watchedUiState.watchedKeys} " +
                 "posterInFullyWatched=${posterKey in fullyWatchedSeriesKeys} videos=${meta.videos.size} " +
-                "episodeMarkerMatches=${matchedEpisodeKeys.size} completedProgressMatches=$completedProgressMatches " +
+                "episodeMarkerMatches=${episodeMarkerSummary.matchCount} completedProgressMatches=${episodeMarkerSummary.completedProgressCount} " +
                 "directItemKeys=[$directItemKeys] titleCandidateKeys=[$titleCandidateKeys] " +
-                "expectedEpisodeKeys=[${expectedEpisodeKeys.take(10).joinToString(",")}] " +
+                "expectedEpisodeKeys=[${episodeMarkerSummary.sampleKeys.joinToString(",")}] " +
                 "repositoryKeySample=[${watchedUiState.watchedKeys.take(10).joinToString(",")}]"
         }
     }
@@ -1553,9 +1556,7 @@ fun MetaDetailsScreen(
                                                 try {
                                                     val nextPage = commentsCurrentPage + 1
                                                     val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
-                                                    val existingIds = comments.map { it.id }.toSet()
-                                                    val newComments = result.items.filter { it.id !in existingIds }
-                                                    comments = comments + newComments
+                                                    comments = appendUniqueByKey(comments, result.items) { it.id }
                                                     commentsCurrentPage = result.currentPage
                                                     commentsPageCount = result.pageCount
                                                 } catch (_: Exception) { }

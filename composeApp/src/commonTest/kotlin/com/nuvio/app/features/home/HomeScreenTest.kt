@@ -1099,4 +1099,26 @@ class HomeScreenTest {
     private companion object {
         const val MILLIS_PER_DAY = 24L * 60L * 60L * 1000L
     }
+
+    @Test
+    fun heroProviderIndexRetainsSharedProvidersAndExcludesAmbiguousItems() {
+        val providers = uniqueProviderKeysByItem(
+            sequenceOf(
+                "movie:one" to "provider-a",
+                "movie:two" to "provider-b",
+                "movie:one" to "provider-a",
+                "movie:two" to "provider-c",
+                "movie:two" to "provider-b",
+                "series:three" to "provider-c",
+            ),
+        )
+
+        assertEquals(
+            mapOf(
+                "movie:one" to "provider-a",
+                "series:three" to "provider-c",
+            ),
+            providers,
+        )
+    }
 }

@@ -27,9 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.*
-import org.jetbrains.compose.resources.getString
 
 object StreamsRepository {
     private val log = Logger.withTag("StreamsRepo")
@@ -49,7 +47,7 @@ object StreamsRepository {
     ): String =
         "$type::$videoId::$season::$episode::$manualSelection"
 
-    fun load(type: String, videoId: String, parentMetaId: String? = null, season: Int? = null, episode: Int? = null, manualSelection: Boolean = false) {
+    fun load(type: String, videoId: String, parentMetaId: String? = null, season: Int? = null, episode: Int? = null, manualSelection: Boolean = false, downloadedProviderLabel: String = "Downloaded") {
         PluginRepository.setLocalPluginSearchPaused(false)
         load(
             type = type,
@@ -58,11 +56,12 @@ object StreamsRepository {
             season = season,
             episode = episode,
             manualSelection = manualSelection,
+            downloadedProviderLabel = downloadedProviderLabel,
             forceRefresh = false,
         )
     }
 
-    fun reload(type: String, videoId: String, parentMetaId: String? = null, season: Int? = null, episode: Int? = null, manualSelection: Boolean = false) {
+    fun reload(type: String, videoId: String, parentMetaId: String? = null, season: Int? = null, episode: Int? = null, manualSelection: Boolean = false, downloadedProviderLabel: String = "Downloaded") {
         PluginRepository.setLocalPluginSearchPaused(false)
         load(
             type = type,
@@ -71,11 +70,12 @@ object StreamsRepository {
             season = season,
             episode = episode,
             manualSelection = manualSelection,
+            downloadedProviderLabel = downloadedProviderLabel,
             forceRefresh = true,
         )
     }
 
-    private fun load(type: String, videoId: String, parentMetaId: String?, season: Int?, episode: Int?, manualSelection: Boolean, forceRefresh: Boolean) {
+    private fun load(type: String, videoId: String, parentMetaId: String?, season: Int?, episode: Int?, manualSelection: Boolean, downloadedProviderLabel: String, forceRefresh: Boolean) {
         val pluginUiState = if (AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.initialize()
             PluginRepository.uiState.value
@@ -153,7 +153,7 @@ object StreamsRepository {
             )
         }
 
-        val downloadedGroup = findDownloadedStreamGroup(type, videoId, parentMetaId, season, episode)
+        val downloadedGroup = findDownloadedStreamGroup(type, videoId, parentMetaId, season, episode, downloadedProviderLabel)
 
         val embeddedStreams = MetaDetailsRepository.findEmbeddedStreams(videoId)
         if (embeddedStreams.isNotEmpty()) {
@@ -693,6 +693,7 @@ object StreamsRepository {
         parentMetaId: String?,
         season: Int?,
         episode: Int?,
+        downloadedProviderLabel: String,
     ): AddonStreamGroup? {
         DownloadsRepository.ensureLoaded()
         val downloadedItem = DownloadsRepository.findPlayableDownload(
@@ -703,22 +704,11 @@ object StreamsRepository {
         ) ?: return null
         val localUri = DownloadsRepository.playableLocalFileUri(downloadedItem) ?: return null
 
-        val streamTitle = downloadedItem.streamTitle.ifBlank { downloadedItem.displayTitle() }
-        val streamSubtitle = downloadedItem.streamSubtitle
-            ?: downloadedItem.providerName.takeIf { it.isNotBlank() }
-        val streamItem = StreamItem(
-            name = streamTitle,
-            title = downloadedItem.episodeTitle ?: downloadedItem.title,
-            description = streamSubtitle,
-            url = localUri,
-            // StreamDestination forwards this name to the player as its provider label.
-            addonName = runBlocking { getString(Res.string.provider_downloaded) },
-            addonId = DOWNLOADED_ADDON_ID,
-            streamType = type,
-            behaviorHints = StreamBehaviorHints(
-                videoSize = downloadedItem.totalBytes?.takeIf { it > 0L } ?: downloadedItem.downloadedBytes,
-            ),
-            externalSubtitles = DownloadSubtitles.localSubtitles(localUri),
+        val streamItem = createDownloadedStreamItem(
+            type = type,
+            downloadedItem = downloadedItem,
+            localUri = localUri,
+            downloadedProviderLabel = downloadedProviderLabel,
         )
         return AddonStreamGroup(
             addonName = DOWNLOADED_ADDON_ID,
@@ -727,6 +717,31 @@ object StreamsRepository {
             isLoading = false,
         )
     }
+}
+
+internal fun createDownloadedStreamItem(
+    type: String,
+    downloadedItem: com.nuvio.app.features.downloads.DownloadItem,
+    localUri: String,
+    downloadedProviderLabel: String,
+): StreamItem {
+    val streamTitle = downloadedItem.streamTitle.ifBlank { downloadedItem.displayTitle() }
+    val streamSubtitle = downloadedItem.streamSubtitle
+        ?: downloadedItem.providerName.takeIf { it.isNotBlank() }
+    return StreamItem(
+        name = streamTitle,
+        title = downloadedItem.episodeTitle ?: downloadedItem.title,
+        description = streamSubtitle,
+        url = localUri,
+        // StreamDestination forwards this name to the player as its provider label.
+        addonName = downloadedProviderLabel,
+        addonId = DOWNLOADED_ADDON_ID,
+        streamType = type,
+        behaviorHints = StreamBehaviorHints(
+            videoSize = downloadedItem.totalBytes?.takeIf { it > 0L } ?: downloadedItem.downloadedBytes,
+        ),
+        externalSubtitles = DownloadSubtitles.localSubtitles(localUri),
+    )
 }
 
 private const val SMART_AUTOPLAY_UNLIMITED_WAIT_MS = 60_000L
