@@ -16,6 +16,7 @@ import com.nuvio.app.core.ui.NuvioShelfSection
 import com.nuvio.app.core.ui.NuvioViewAllPillSize
 import com.nuvio.app.core.ui.ScopedDisintegrationTracker
 import com.nuvio.app.features.home.components.HomePosterCard
+import com.nuvio.app.features.watched.watchedItemKeys
 import com.nuvio.app.features.watching.application.WatchingState
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
@@ -80,11 +81,15 @@ internal fun LazyListScope.librarySections(
                     val posterItem = remember(item, posterPattern, releaseInfoFor) {
                         item.toPosterPreview(releaseInfoFor, posterPattern)
                     }
+                    val posterKeys = remember(posterItem.type, posterItem.id) {
+                        watchedItemKeys(type = posterItem.type, id = posterItem.id)
+                    }
                     HomePosterCard(
                         item = posterItem,
-                        isWatched = WatchingState.isPosterWatched(
+                        isWatched = WatchingState.isPosterWatchedByKeys(
                             watchedKeys = watchedKeys,
-                            item = posterItem,
+                            posterKeys = posterKeys,
+                            itemType = posterItem.type,
                             fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                         ),
                         onClick = if (entry.exiting) null else onPosterClick?.let { { it(item) } },
