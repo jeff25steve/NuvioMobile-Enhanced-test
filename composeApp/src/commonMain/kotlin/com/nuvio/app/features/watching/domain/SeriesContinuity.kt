@@ -64,10 +64,17 @@ fun continueWatchingProgressEntries(
         }
     }
 
-    return (nonSeriesEntries + latestPerSeries.values)
-        .filterNot { record -> record.isCompleted }
-        .sortedByDescending { record -> record.lastUpdatedEpochMs }
-        .take(limit)
+    val candidates = ArrayList<WatchingProgressRecord>(nonSeriesEntries.size + latestPerSeries.size)
+    candidates.addAll(nonSeriesEntries)
+    candidates.addAll(latestPerSeries.values)
+
+    val iterator = candidates.iterator()
+    while (iterator.hasNext()) {
+        if (iterator.next().isCompleted) iterator.remove()
+    }
+
+    candidates.sortByDescending { record -> record.lastUpdatedEpochMs }
+    return candidates.take(limit)
 }
 
 fun shouldPreferResume(
