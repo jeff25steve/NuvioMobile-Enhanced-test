@@ -285,4 +285,12 @@ final class ParkedPlayerOrientationReleaseStateTests: XCTestCase {
         XCTAssertFalse(state.canApplyRelease(oldRelease, hasParkedPlayer: false))
         XCTAssertTrue(state.canApplyRelease(latestRelease, hasParkedPlayer: false))
     }
+
+    func testTeardownCanBeginOnlyOnce() {
+        let gate = MpvTeardownGate()
+
+        XCTAssertTrue(gate.beginTeardown())
+        XCTAssertFalse(gate.beginTeardown())
+        XCTAssertFalse(gate.beginTeardown())
+    }
 }
