@@ -42,13 +42,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 
+internal fun ownsSourceRequest(currentGeneration: Long, expectedGeneration: Long): Boolean =
+    currentGeneration == expectedGeneration
+
 /**
  * Dedicated stream fetcher for use inside the player (sources & episodes panels).
  * Uses its own state so it doesn't interfere with the main [StreamsRepository].
  */
-internal fun ownsSourceRequest(currentGeneration: Long, expectedGeneration: Long): Boolean =
-    currentGeneration == expectedGeneration
-
 object PlayerStreamsRepository {
     private val log = Logger.withTag("PlayerStreamsRepo")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
