@@ -41,30 +41,30 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.atomicfu.locks.SynchronizedObject
-import kotlinx.atomicfu.locks.synchronized
+import kotlinx.atomicfu.locks.reentrantLock
+import kotlinx.atomicfu.locks.withLock
 
 internal class SourceSearchOwnership {
-    private val lock = SynchronizedObject()
+    private val lock = reentrantLock()
     private var generation = 0L
 
-    fun <T> withLock(action: () -> T): T = synchronized(lock) { action() }
+    fun <T> withLock(action: () -> T): T = lock.withLock(action)
 
-    fun begin(): Long = synchronized(lock) { ++generation }
+    fun begin(): Long = lock.withLock { ++generation }
 
     fun invalidate() {
-        synchronized(lock) { generation++ }
+        lock.withLock { generation++ }
     }
 
     fun invalidateAndRun(action: () -> Unit) {
-        synchronized(lock) {
+        lock.withLock {
             generation++
             action()
         }
     }
 
     fun stopIfOwned(expectedGeneration: Long, stop: () -> Unit): Boolean =
-        synchronized(lock) {
+        lock.withLock {
             if (generation != expectedGeneration) {
                 false
             } else {
@@ -75,7 +75,7 @@ internal class SourceSearchOwnership {
         }
 
     fun owns(expectedGeneration: Long): Boolean =
-        synchronized(lock) { generation == expectedGeneration }
+        lock.withLock { generation == expectedGeneration }
 }
 
 /**
