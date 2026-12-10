@@ -55,6 +55,7 @@ object PlayerStreamsRepository {
     val sourceState: StateFlow<StreamsUiState> = _sourceState.asStateFlow()
     private var sourceJob: Job? = null
     private var sourceRequestKey: String? = null
+    private val sourceSearchOwnership = SourceSearchOwnership()
 
     // episode streams panel
     private val _episodeStreamsState = MutableStateFlow(StreamsUiState())
@@ -68,7 +69,8 @@ object PlayerStreamsRepository {
         season: Int? = null,
         episode: Int? = null,
         forceRefresh: Boolean = false,
-    ) {
+    ): Long? {
+        var ownedGeneration: Long? = null
         fetchStreams(
             type = type,
             videoId = videoId,
@@ -80,7 +82,9 @@ object PlayerStreamsRepository {
             setRequestKey = { sourceRequestKey = it },
             jobHolder = { sourceJob },
             setJob = { sourceJob = it },
+            onRequestStarted = { ownedGeneration = sourceSearchOwnership.begin() },
         )
+        return ownedGeneration
     }
 
     fun loadEpisodeStreams(
@@ -140,11 +144,22 @@ object PlayerStreamsRepository {
     }
 
     fun stopSourcesLoading() {
+        sourceSearchOwnership.invalidate()
         PluginRepository.setLocalPluginSearchPaused(true)
         cancelSourceJob()
     }
 
+    /**
+     * Stops source loading only while [expectedGeneration] still owns the active request.
+     * Cleanup from an older fallback must not cancel a newer player's source search.
+     */
+    fun stopSourcesLoading(expectedGeneration: Long) {
+        if (!sourceSearchOwnership.owns(expectedGeneration)) return
+        stopSourcesLoading()
+    }
+
     fun pauseSearchForPlayback() {
+        sourceSearchOwnership.invalidate()
         PluginRepository.setLocalPluginSearchPaused(true)
         cancelSourceJob()
         cancelEpisodeStreamsJob()
@@ -203,6 +218,7 @@ object PlayerStreamsRepository {
 
     fun clearAll() {
         PluginRepository.setLocalPluginSearchPaused(true)
+        sourceSearchOwnership.invalidate()
         sourceJob?.cancel()
         sourceRequestKey = null
         _sourceState.value = StreamsUiState()
@@ -220,6 +236,7 @@ object PlayerStreamsRepository {
         setRequestKey: (String?) -> Unit,
         jobHolder: () -> Job?,
         setJob: (Job) -> Unit,
+        onRequestStarted: () -> Unit = {},
     ) {
         val pluginUiState = if (AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.initialize()
@@ -239,6 +256,7 @@ object PlayerStreamsRepository {
             return
         }
 
+        onRequestStarted()
         setRequestKey(requestKey)
         jobHolder()?.cancel()
         stateFlow.value = StreamsUiState()
