@@ -685,6 +685,35 @@ class WatchProgressIdentityTest {
             lastWatched = lastWatched,
         )
 
+
+    @Test
+    fun `watch progress publication sort reuses detached mutable snapshot and preserves timestamp tie order`() {
+        val firstAtSameTime = entry(
+            parentMetaId = "movie-a",
+            videoId = "movie-a",
+            progressKey = "a",
+            lastUpdatedEpochMs = 100L,
+        )
+        val older = entry(
+            parentMetaId = "movie-old",
+            videoId = "movie-old",
+            progressKey = "old",
+            lastUpdatedEpochMs = 50L,
+        )
+        val secondAtSameTime = entry(
+            parentMetaId = "movie-b",
+            videoId = "movie-b",
+            progressKey = "b",
+            lastUpdatedEpochMs = 100L,
+        )
+        val snapshot = mutableListOf(firstAtSameTime, older, secondAtSameTime)
+
+        val sorted = sortWatchProgressSnapshot(snapshot)
+
+        assertSame(snapshot, sorted)
+        assertEquals(listOf("movie-a", "movie-b", "movie-old"), sorted.map { it.videoId })
+    }
+
     private fun entry(
         parentMetaId: String = "show",
         videoId: String = "show:1:2",
