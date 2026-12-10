@@ -156,7 +156,13 @@ internal fun <T> disposeHeroPrefetchRequestsOutsideWindow(
     requiredTargets: Set<HeroPrefetchTarget>,
     dispose: (T) -> Unit,
 ) {
-    activeRequests.keys
-        .filterNot { target -> target in requiredTargets }
-        .forEach { target -> activeRequests.remove(target)?.let(dispose) }
+    val iterator = activeRequests.entries.iterator()
+    while (iterator.hasNext()) {
+        val entry = iterator.next()
+        if (entry.key !in requiredTargets) {
+            val request = entry.value
+            iterator.remove()
+            dispose(request)
+        }
+    }
 }
