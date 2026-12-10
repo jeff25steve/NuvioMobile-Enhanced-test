@@ -55,6 +55,7 @@ class PinnedStreamGroupingCacheTest {
         assertEquals(1, normal.remainingGroups.size)
         assertEquals(emptyList(), smart.pinnedGroups)
         assertEquals(emptyList(), smart.remainingGroups)
-        assertSame(normal, restored)
+        assertNotSame(normal, restored)
+        assertEquals(normal, restored)
     }
 }
