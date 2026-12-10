@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamsUiState
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -8,22 +9,40 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.junit.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class PlayerSourceFallbackWaitTest {
     @Test
-    fun waitsForSourceStateChangesInsteadOfPolling() = runBlocking {
+    fun waitsForSourceUpdatesAndKeepsTheCandidateFromThatEmission() = runBlocking {
         val state = MutableStateFlow(StreamsUiState(isAnyLoading = true))
-        val result = CompletableDeferred<StreamsUiState>()
+        val candidate = StreamItem(
+            name = "Fallback",
+            url = "https://example.com/fallback.mkv",
+            addonName = "Test",
+            addonId = "test",
+        )
+        var evaluations = 0
+        val result = CompletableDeferred<SourceFallbackWaitResult>()
 
         val waiter = launch(start = CoroutineStart.UNDISPATCHED) {
-            result.complete(awaitSourceFallbackState(state, timeoutMs = 5_000L) { !it.isAnyLoading }!!)
+            result.complete(
+                requireNotNull(
+                    awaitSourceFallbackCandidate(state, timeoutMs = 5_000L) { current ->
+                        evaluations++
+                        candidate.takeUnless { current.isAnyLoading }
+                    },
+                ),
+            )
         }
 
-        // Undispatched start ensures the collector has observed the loading state and suspended.
+        // The current loading state is inspected once; collection then suspends for the next update.
         assertEquals(false, waiter.isCompleted)
         state.value = StreamsUiState(isAnyLoading = false)
         waiter.join()
 
-        assertEquals(false, result.await().isAnyLoading)
+        val waitResult = result.await()
+        assertEquals(candidate, waitResult.candidate)
+        assertEquals(2, evaluations)
+        assertTrue(waitResult.waitedMs >= 0L)
     }
 }
