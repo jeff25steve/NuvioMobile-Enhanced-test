@@ -193,6 +193,7 @@ fun StreamsScreen(
     val isEpisode = seasonNumber != null && episodeNumber != null
     val clipboardManager = LocalClipboardManager.current
     val streamLinkCopiedText = stringResource(Res.string.streams_link_copied)
+    val downloadedProviderLabel = stringResource(Res.string.provider_downloaded)
     val noDirectStreamLinkText = stringResource(Res.string.streams_no_direct_link)
     var streamActionsTarget by remember(videoId) { mutableStateOf<StreamItem?>(null) }
     var streamSearchQuery by rememberSaveable(videoId) { mutableStateOf("") }
@@ -227,6 +228,7 @@ fun StreamsScreen(
             season = seasonNumber,
             episode = episodeNumber,
             manualSelection = manualSelection,
+            downloadedProviderLabel = downloadedProviderLabel,
         )
     }
 
@@ -260,6 +262,7 @@ fun StreamsScreen(
             season = seasonNumber,
             episode = episodeNumber,
             manualSelection = manualSelection,
+            downloadedProviderLabel = downloadedProviderLabel,
         )
     }
 

@@ -75,11 +75,38 @@ class PosterImagePrefetchTest {
 
         disposePosterPrefetchRequestsOutsideWindow(
             activeRequests = active,
-            requiredIndexes = setOf(5, 6, 7),
+            requiredIndexes = 5..7,
             dispose = disposed::add,
         )
 
         assertEquals(setOf("three", "four"), disposed.toSet())
         assertEquals(mapOf(5 to "five"), active)
+    }
+
+    @Test
+    fun leavingThePrefetchWindowDisposesEveryOutstandingRequest() {
+        val active = mutableMapOf(3 to "three", 4 to "four")
+        val disposed = mutableListOf<String>()
+
+        disposePosterPrefetchRequestsOutsideWindow(
+            activeRequests = active,
+            requiredIndexes = null,
+            dispose = disposed::add,
+        )
+
+        assertEquals(setOf("three", "four"), disposed.toSet())
+        assertEquals(emptyMap(), active)
+    }
+
+    @Test
+    fun stalePosterRequestsAreRemovedBeforeDisposalCallbacksRun() {
+        val active = mutableMapOf(3 to "stale-first", 4 to "stale-second")
+        val disposed = mutableListOf<String>()
+        disposePosterPrefetchRequestsOutsideWindow(active, null) { request ->
+            disposed += request
+            active[9] = "replacement"
+        }
+        assertEquals(mapOf(9 to "replacement"), active)
+        assertEquals(listOf("stale-first", "stale-second"), disposed)
     }
 }

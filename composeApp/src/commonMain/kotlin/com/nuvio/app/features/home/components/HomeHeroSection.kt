@@ -433,13 +433,14 @@ internal fun HomeHeroSection(
                     snapshotFlow { pagerState.settledPage }.collect { settled ->
                         // Keep a prefetched request alive when its page becomes visible,
                         // but only enqueue artwork for pages that are still neighbours.
-                        val retainedTargets = heroActivePrefetchTargets(
-                            settledPage = settled,
-                            targetsByItem = heroPrefetchTargetsByItem,
-                        )
                         val neighbourTargets = heroNeighbourPrefetchTargets(
                             settledPage = settled,
                             targetsByItem = heroPrefetchTargetsByItem,
+                        )
+                        val retainedTargets = heroActivePrefetchTargets(
+                            settledPage = settled,
+                            targetsByItem = heroPrefetchTargetsByItem,
+                            neighbourTargets = neighbourTargets,
                         )
                         disposeHeroPrefetchRequestsOutsideWindow(
                             activeRequests = activeRequests,
