@@ -6,7 +6,10 @@ on:
     branches: [enhanced, main-build-testing]
     paths:
       - 'androidApp/**'
-      - 'composeApp/**'
+      - 'composeApp/src/commonMain/**'
+      - 'composeApp/src/androidMain/**'
+      - 'composeApp/build.gradle.kts'
+      - 'androidApp/build.gradle.kts'
       - 'gradle/**'
       - 'gradle.properties'
       - 'gradlew'
