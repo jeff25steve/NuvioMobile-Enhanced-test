@@ -221,8 +221,13 @@ object StreamLinkCacheRepository {
      * entry without touching any other fields or resetting cachedAtMs.
      * Does nothing when no entry exists for [contentKey].
      */
-    fun updateVideoHash(contentKey: String, videoHash: String?, videoSize: Long?) {
-        val storageKey = scopedStorageKey(contentKey, ProfileRepository.activeProfileId)
+    fun updateVideoHash(
+        contentKey: String,
+        videoHash: String?,
+        videoSize: Long?,
+        profileId: Int = ProfileRepository.activeProfileId,
+    ) {
+        val storageKey = scopedStorageKey(contentKey, profileId)
         val raw = StreamLinkCacheStorage.loadEntry(storageKey) ?: return
         val payload = updatedVideoHashPayload(raw, videoHash, videoSize) ?: return
         StreamLinkCacheStorage.saveEntry(storageKey, payload)
