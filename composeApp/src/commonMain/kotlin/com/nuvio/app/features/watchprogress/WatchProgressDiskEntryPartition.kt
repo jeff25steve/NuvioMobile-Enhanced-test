@@ -1,3 +1,5 @@
+package com.nuvio.app.features.watchprogress
+
 internal data class WatchProgressDiskEntryPartition(
     val progressEntries: List<WatchProgressEntry>,
     val liveTvEntries: List<WatchProgressEntry>,
