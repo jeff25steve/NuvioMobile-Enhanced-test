@@ -7,12 +7,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -25,12 +27,14 @@ class PlayerSystemBarsTest {
 
     @Test
     fun playbackHidesSystemBarsAgainWhenWindowFocusReturnsAndStopsAfterDisposal() {
+        val window = compose.activity.window
+        val decor = window.decorView
+        val controller = WindowCompat.getInsetsController(window, decor)
+        val previousBehavior = controller.systemBarsBehavior
         val playerVisible = mutableStateOf(true)
         compose.setContent {
             if (playerVisible.value) HidePlayerSystemBars()
         }
-        val window = compose.activity.window
-        val decor = window.decorView
 
         compose.runOnIdle {
             assertTrue(decor.systemBarsAreHidden())
@@ -41,11 +45,16 @@ class PlayerSystemBarsTest {
 
             decor.dispatchWindowFocus(true)
             assertTrue(decor.systemBarsAreHidden())
+            assertEquals(
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE,
+                controller.systemBarsBehavior,
+            )
             playerVisible.value = false
         }
 
         compose.runOnIdle {
             assertFalse(decor.systemBarsAreHidden())
+            assertEquals(previousBehavior, controller.systemBarsBehavior)
             decor.dispatchWindowFocus(true)
             assertFalse(decor.systemBarsAreHidden())
         }
