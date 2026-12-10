@@ -141,12 +141,13 @@ internal fun heroNeighbourPrefetchTargets(
 internal fun heroActivePrefetchTargets(
     settledPage: Int,
     targetsByItem: List<List<HeroPrefetchTarget>>,
+    neighbourTargets: Set<HeroPrefetchTarget> = heroNeighbourPrefetchTargets(settledPage, targetsByItem),
 ): Set<HeroPrefetchTarget> {
     if (targetsByItem.isEmpty()) return emptySet()
 
     return buildSet {
         addAll(targetsByItem[settledPage % targetsByItem.size])
-        addAll(heroNeighbourPrefetchTargets(settledPage, targetsByItem))
+        addAll(neighbourTargets)
     }
 }
 
