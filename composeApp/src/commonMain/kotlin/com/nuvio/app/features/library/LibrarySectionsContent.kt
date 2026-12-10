@@ -100,6 +100,22 @@ internal fun LazyListScope.librarySections(
     }
 }
 
+/**
+ * Visits only the visible preview prefix without materializing the temporary list returned by take().
+ * The callback receives the original index so exiting items retain their shelf position.
+ */
+internal inline fun forEachLibraryPreviewItem(
+    items: List<LibraryItem>,
+    previewLimit: Int,
+    action: (index: Int, item: LibraryItem) -> Unit,
+) {
+    require(previewLimit >= 0) { "previewLimit must be non-negative" }
+    val endExclusive = minOf(items.size, previewLimit)
+    for (index in 0 until endExclusive) {
+        action(index, items[index])
+    }
+}
+
 internal const val LIBRARY_SECTION_PREVIEW_LIMIT = 18
 
 internal data class LibraryDisplayEntry(
@@ -142,9 +158,11 @@ internal class LibraryDisintegrationHolder {
         previewLimit: Int,
         request: DisintegrationRequest<String>?,
     ): List<LibraryDisplaySection> {
-        val current = ArrayList<LibraryExitingEntry>()
+        require(previewLimit >= 0) { "previewLimit must be non-negative" }
+        val previewCapacity = sections.sumOf { section -> minOf(section.items.size, previewLimit) }
+        val current = ArrayList<LibraryExitingEntry>(previewCapacity)
         sections.forEach { section ->
-            section.items.take(previewLimit).forEachIndexed { index, item ->
+            forEachLibraryPreviewItem(section.items, previewLimit) { index, item ->
                 current += LibraryExitingEntry(item, section.type, section.displayTitle, index)
             }
         }
@@ -158,18 +176,22 @@ internal class LibraryDisintegrationHolder {
 
         for (section in sections) {
             seenTypes += section.type
-            val entries = ArrayList<LibraryDisplayEntry>(previewLimit + 1)
-            section.items.take(previewLimit).forEach { item ->
-                entries += LibraryDisplayEntry(
-                    globalKey = librarySectionItemKey(section.type, item),
-                    item = item,
-                    section = section,
-                    exiting = false,
-                )
+            val entries = ArrayList<LibraryDisplayEntry>(minOf(section.items.size, previewLimit) + 1)
+            val entryKeys = HashSet<String>(minOf(section.items.size, previewLimit) + 1)
+            forEachLibraryPreviewItem(section.items, previewLimit) { _, item ->
+                val key = librarySectionItemKey(section.type, item)
+                if (entryKeys.add(key)) {
+                    entries += LibraryDisplayEntry(
+                        globalKey = key,
+                        item = item,
+                        section = section,
+                        exiting = false,
+                    )
+                }
             }
             exitingBySection[section.type]?.sortedBy { it.index }?.forEach { ex ->
                 val key = librarySectionItemKey(section.type, ex.item)
-                if (entries.none { it.globalKey == key }) {
+                if (entryKeys.add(key)) {
                     entries.add(
                         ex.index.coerceIn(0, entries.size),
                         LibraryDisplayEntry(key, ex.item, section, exiting = true),

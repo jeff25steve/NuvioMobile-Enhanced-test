@@ -29,4 +29,11 @@ class LibraryPreviewIterationTest {
         assertEquals(listOf("item-0", "item-1", "item-2"), visited)
         assertEquals(3, reads)
     }
+
+    @Test
+    fun previewIterationRejectsNegativeLimitsLikeTake() {
+        kotlin.test.assertFailsWith<IllegalArgumentException> {
+            forEachLibraryPreviewItem(emptyList(), previewLimit = -1) { _, _ -> }
+        }
+    }
 }
