@@ -202,22 +202,30 @@ object StreamLinkCacheRepository {
     }
 
     /**
+     * Produces an updated serialized entry without changing cache lifetime or unrelated metadata.
+     * Returning null keeps malformed or incompatible persisted records untouched.
+     */
+    internal fun updatedVideoHashPayload(raw: String, videoHash: String?, videoSize: Long?): String? {
+        val existing = runCatching {
+            json.decodeFromString(CachedStreamLink.serializer(), raw)
+        }.getOrNull() ?: return null
+        val updated = existing.copy(
+            videoHash = videoHash ?: existing.videoHash,
+            videoSize = videoSize ?: existing.videoSize,
+        )
+        return json.encodeToString(CachedStreamLink.serializer(), updated)
+    }
+
+    /**
      * Patches only the videoHash (and optionally videoSize) on an existing cache
      * entry without touching any other fields or resetting cachedAtMs.
      * Does nothing when no entry exists for [contentKey].
      */
     fun updateVideoHash(contentKey: String, videoHash: String?, videoSize: Long?) {
-        val hashed = scopedStorageKey(contentKey, ProfileRepository.activeProfileId)
-        val raw = StreamLinkCacheStorage.loadEntry(hashed) ?: return
-        val existing = runCatching {
-            json.decodeFromString(CachedStreamLink.serializer(), raw)
-        }.getOrNull() ?: return
-        val updated = existing.copy(
-            videoHash = videoHash ?: existing.videoHash,
-            videoSize = videoSize ?: existing.videoSize,
-        )
-        val payload = json.encodeToString(CachedStreamLink.serializer(), updated)
-        StreamLinkCacheStorage.saveEntry(hashed, payload)
+        val storageKey = scopedStorageKey(contentKey, ProfileRepository.activeProfileId)
+        val raw = StreamLinkCacheStorage.loadEntry(storageKey) ?: return
+        val payload = updatedVideoHashPayload(raw, videoHash, videoSize) ?: return
+        StreamLinkCacheStorage.saveEntry(storageKey, payload)
     }
 
     private fun hashedKey(contentKey: String): String {
