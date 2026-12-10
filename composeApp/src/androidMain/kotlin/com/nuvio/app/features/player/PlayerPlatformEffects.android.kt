@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import android.os.Build
 import android.provider.Settings
 import android.view.WindowManager
+import android.view.ViewTreeObserver
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.SideEffect
@@ -78,14 +79,26 @@ actual fun HidePlayerSystemBars() {
     val window = (view.parent as? DialogWindowProvider)?.window ?: activity.window
 
     DisposableEffect(window) {
-        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        val decorView = window.decorView
+        val controller = WindowCompat.getInsetsController(window, decorView)
         val previousBehavior = controller.systemBarsBehavior
+        val focusObserver = decorView.viewTreeObserver
+        val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
+            if (hasFocus) controller.hide(WindowInsetsCompat.Type.systemBars())
+        }
+        val focusListenerRegistered = focusObserver.isAlive
+        if (focusListenerRegistered) {
+            focusObserver.addOnWindowFocusChangeListener(focusListener)
+        }
 
         controller.hide(WindowInsetsCompat.Type.systemBars())
         controller.systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
 
         onDispose {
+            if (focusListenerRegistered && focusObserver.isAlive) {
+                focusObserver.removeOnWindowFocusChangeListener(focusListener)
+            }
             controller.show(WindowInsetsCompat.Type.systemBars())
             controller.systemBarsBehavior = previousBehavior
         }
