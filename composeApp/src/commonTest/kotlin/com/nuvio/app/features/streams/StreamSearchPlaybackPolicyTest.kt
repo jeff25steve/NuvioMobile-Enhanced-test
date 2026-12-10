@@ -139,21 +139,27 @@ class StreamSearchPlaybackPolicyTest {
         assertFalse(shouldCacheStreamSearchResults(hasResults = false, pluginWorkSkipped = false))
     }
     @Test
-    fun promotesQueuedBackgroundScraperWhenPlayerRequestJoinsDuringPlayback() = runTest {
-        var playbackActive = true
-        var playerRequestJoined = false
-        var idleWaitCount = 0
+    fun resumesWaitWhenPlayerRequestJoinsBeforePlaybackEnds() = runTest {
+        val playbackIdle = CompletableDeferred<Unit>()
+        val playerPriority = CompletableDeferred<Unit>()
+        var shouldPause = true
 
-        awaitPluginScraperTurn(
-            shouldPause = { playbackActive && !playerRequestJoined },
-            awaitIdle = {
-                idleWaitCount += 1
-                playerRequestJoined = true
-            },
-        )
+        val wait = async {
+            awaitPluginScraperTurn(
+                shouldPause = { shouldPause },
+                awaitIdle = { playbackIdle.await() },
+                awaitPriority = { playerPriority.await() },
+            )
+        }
 
-        assertEquals(1, idleWaitCount)
-        assertTrue(playbackActive)
+        runCurrent()
+        assertFalse(wait.isCompleted)
+
+        shouldPause = false
+        playerPriority.complete(Unit)
+        wait.await()
+
+        assertFalse(playbackIdle.isCompleted)
     }
 
 }
