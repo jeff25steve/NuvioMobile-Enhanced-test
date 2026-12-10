@@ -183,13 +183,14 @@ internal object StreamSearchSessions {
                                 forceRefresh = forceRefresh,
                                 pluginScraperLimiter = pluginScraperLimiter,
                                 skipPlugins = {
-                                    val skip = shouldSkipPluginScraperSearch(
-                                        searchStartedDuringPlayback = searchStartedDuringPlayback,
-                                        playbackActive = PlaybackActivity.isActive,
-                                        allowPluginScrapingDuringPlayback = session.progress.value.allowPluginScrapingDuringPlayback,
-                                    )
-                                    if (skip) {
-                                        session.progress.update { it.copy(pluginWorkSkipped = true) }
+                                    var skip = false
+                                    session.progress.update { progress ->
+                                        skip = shouldSkipPluginScraperSearch(
+                                            searchStartedDuringPlayback = searchStartedDuringPlayback,
+                                            playbackActive = PlaybackActivity.isActive,
+                                            allowPluginScrapingDuringPlayback = progress.allowPluginScrapingDuringPlayback,
+                                        )
+                                        if (skip) progress.copy(pluginWorkSkipped = true) else progress
                                     }
                                     skip
                                 },
