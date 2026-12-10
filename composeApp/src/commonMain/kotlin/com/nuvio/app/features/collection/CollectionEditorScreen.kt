@@ -511,7 +511,7 @@ private fun FolderReorderableList(
         state = lazyListState,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        itemsIndexed(folders, key = { _, folder -> folder.id }) { _, folder ->
+        itemsIndexed(folders, key = { _, folder -> folder.id }, contentType = { _, _ -> COLLECTION_EDITOR_FOLDER_CONTENT_TYPE }) { _, folder ->
             ReorderableItem(reorderableLazyListState, key = folder.id) { isDragging ->
                 val elevation by animateDpAsState(if (isDragging) 4.dp else 0.dp)
 
@@ -2622,3 +2622,6 @@ private fun GenrePickerOptionRow(
         }
     }
 }
+
+
+private const val COLLECTION_EDITOR_FOLDER_CONTENT_TYPE = "collection_editor_folder"
