@@ -8,6 +8,7 @@ import com.nuvio.app.features.watching.sync.ProgressDeltaEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class WatchProgressIdentityTest {
@@ -708,6 +709,35 @@ class WatchProgressIdentityTest {
         assertEquals(listOf("opaque-a", "opaque-b"), result.keys.toList())
         assertEquals(20L, result.getValue("opaque-a").lastUpdatedEpochMs)
         assertEquals(240_000L, result.getValue("opaque-a").lastPositionMs)
+    }
+
+
+    @Test
+    fun `watch progress publication sort reuses detached mutable snapshot and preserves timestamp tie order`() {
+        val firstAtSameTime = entry(
+            parentMetaId = "movie-a",
+            videoId = "movie-a",
+            progressKey = "a",
+            lastUpdatedEpochMs = 100L,
+        )
+        val older = entry(
+            parentMetaId = "movie-old",
+            videoId = "movie-old",
+            progressKey = "old",
+            lastUpdatedEpochMs = 50L,
+        )
+        val secondAtSameTime = entry(
+            parentMetaId = "movie-b",
+            videoId = "movie-b",
+            progressKey = "b",
+            lastUpdatedEpochMs = 100L,
+        )
+        val snapshot = mutableListOf(firstAtSameTime, older, secondAtSameTime)
+
+        val sorted = sortWatchProgressSnapshot(snapshot)
+
+        assertSame(snapshot, sorted)
+        assertEquals(listOf("movie-a", "movie-b", "movie-old"), sorted.map { it.videoId })
     }
 
     private fun entry(
