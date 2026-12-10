@@ -1,5 +1,9 @@
 package com.nuvio.app.features.streams
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.selects.*
+
 /**
  * Skip non-player plugin searches whenever a player surface is active.
  * Player-originated source and next-episode searches explicitly opt in.
@@ -29,9 +33,19 @@ internal fun shouldCacheStreamSearchResults(
 internal suspend fun awaitPluginScraperTurn(
     shouldPause: () -> Boolean,
     awaitIdle: suspend () -> Unit,
+    awaitPriority: suspend () -> Unit,
 ) {
     while (shouldPause()) {
-        awaitIdle()
+        coroutineScope {
+            val idleWait = async { awaitIdle() }
+            val priorityWait = async { awaitPriority() }
+            select<Unit> {
+                idleWait.onAwait { }
+                priorityWait.onAwait { }
+            }
+            idleWait.cancel()
+            priorityWait.cancel()
+        }
     }
 }
 
@@ -43,9 +57,10 @@ internal suspend fun awaitPluginScraperTurn(
 internal suspend fun <T> runAfterPlaybackIdle(
     shouldPause: () -> Boolean,
     awaitIdle: suspend () -> Unit,
+    awaitPriority: suspend () -> Unit,
     block: suspend () -> T,
 ): T {
-    awaitPluginScraperTurn(shouldPause, awaitIdle)
+    awaitPluginScraperTurn(shouldPause, awaitIdle, awaitPriority)
     return block()
 }
 
