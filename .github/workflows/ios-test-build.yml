@@ -91,14 +91,14 @@ jobs:
           grep -Eq '^Launcher JVM:[[:space:]]+17([.]|[[:space:]])' <<< "$gradle_output"
           echo 'Temurin 17 and Gradle 9.9.3 verified.'
 
-      - name: Cache Kotlin Native
-        uses: actions/cache@v6
+      - name: Restore Kotlin Native cache
+        id: konan-cache-restore
+        uses: actions/cache/restore@v6
         with:
           path: ~/.konan
           key: konan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('gradle/libs.versions.toml') }}
           restore-keys: |
             konan-${{ runner.os }}-${{ runner.arch }}-
-          save-always: true
 
       - name: Verify Apple toolchain
         run: |
@@ -176,6 +176,13 @@ jobs:
             -Pkotlin.daemon.jvmargs="${KOTLIN_DAEMON_JVMARGS}" \
             -Pkotlin.native.jvmArgs="${NUVIO_KOTLIN_NATIVE_JVMARGS}" \
             --max-workers=1 --stacktrace
+      - name: Save Kotlin Native cache
+        if: always() && steps.konan-cache-restore.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: ~/.konan
+          key: ${{ steps.konan-cache-restore.outputs.cache-primary-key }}
+
       - name: Build unsigned full ${{ inputs.configuration || 'Release' }} IPA
         run: |
           (
