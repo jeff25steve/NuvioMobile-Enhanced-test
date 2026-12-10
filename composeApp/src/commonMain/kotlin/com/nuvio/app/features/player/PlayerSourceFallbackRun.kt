@@ -67,6 +67,7 @@ internal fun PlayerScreenRuntime.restartSourceFallback(
     autoSelection: PlayerSourceFallbackTried?,
 ) {
     sourceFallbackJob?.cancel()
+    sourceFallbackJob = null
     autoSelectedSourceUrl = sourceUrl.takeIf { autoSelection != null && it.isNotBlank() }
     sourceFallbackAttempts = autoSelection?.attempts ?: 0
     sourceFallbackTriedKeys.clear()
