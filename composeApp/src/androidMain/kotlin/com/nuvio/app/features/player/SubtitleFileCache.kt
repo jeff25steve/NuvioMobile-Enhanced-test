@@ -26,12 +26,12 @@ object SubtitleFileCache {
     private const val SUBTITLE_CACHE_DIR = "subtitles"
 internal const val MAX_SUBTITLE_FILE_BYTES = 20L * 1024L * 1024L
 
-internal fun isSubtitleContentLengthAllowed(contentLengthBytes: Long, maxBytes: Long): Boolean {
+fun isSubtitleContentLengthAllowed(contentLengthBytes: Long, maxBytes: Long): Boolean {
     require(maxBytes > 0L)
     return contentLengthBytes < 0L || contentLengthBytes <= maxBytes
 }
 
-internal fun copySubtitleStream(input: InputStream, output: OutputStream, maxBytes: Long): Long {
+fun copySubtitleStream(input: InputStream, output: OutputStream, maxBytes: Long): Long {
     require(maxBytes > 0L)
     val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
     var totalBytes = 0L
