@@ -343,6 +343,10 @@ private fun CoroutineScope.launchStreamSearchTasks(
                 }
 
                 val completion = pluginScraperLimiter.withSlot {
+                    awaitPluginScraperTurn(
+                        shouldPause = { PlaybackActivity.isActive },
+                        awaitIdle = { PlaybackActivity.awaitIdle() },
+                    )
                     if (skipPlugins()) {
                         skippedCompletion()
                     } else {
