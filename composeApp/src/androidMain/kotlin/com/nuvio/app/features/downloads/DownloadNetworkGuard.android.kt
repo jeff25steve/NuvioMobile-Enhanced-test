@@ -7,7 +7,7 @@ import android.net.NetworkCapabilities
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
-internal class DefaultNetworkStateTracker<K : Any> {
+class DefaultNetworkStateTracker<K : Any> {
     var activeNetwork: K? = null
         private set
     var isUnmetered: Boolean = false
