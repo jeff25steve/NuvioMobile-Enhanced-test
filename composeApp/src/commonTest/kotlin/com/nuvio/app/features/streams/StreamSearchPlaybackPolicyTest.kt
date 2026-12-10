@@ -4,6 +4,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import com.nuvio.app.features.plugins.PluginScraperLimiter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -98,6 +99,32 @@ class StreamSearchPlaybackPolicyTest {
         secondIdleSignal.complete(Unit)
         task.await()
         assertEquals(2, waits)
+    }
+
+    @Test
+    fun waitingForPlaybackDoesNotReservePluginScraperPermit() = runTest {
+        val limiter = PluginScraperLimiter(permits = 1)
+        val playbackIdle = CompletableDeferred<Unit>()
+        var playbackActive = true
+
+        val backgroundSearch = async {
+            runAfterPlaybackIdle(
+                shouldPause = { playbackActive },
+                awaitIdle = { playbackIdle.await() },
+            ) {
+                limiter.withSlot { "background" }
+            }
+        }
+
+        runCurrent()
+        assertFalse(backgroundSearch.isCompleted)
+
+        // Another eligible scraper can use the only permit while this search waits for playback.
+        assertEquals("player", limiter.withSlot { "player" })
+
+        playbackActive = false
+        playbackIdle.complete(Unit)
+        assertEquals("background", backgroundSearch.await())
     }
 
     @Test
