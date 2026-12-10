@@ -1678,13 +1678,15 @@ object WatchProgressRepository {
             nuvioEntries = localEntriesSnapshot(),
             providerEntries = providerEntries,
         )
-        val entries = if (activeSource.providerId == null) {
-            projectedEntries
+        return if (activeSource.providerId == null) {
+            projectedEntries.filterNotTo(ArrayList(projectedEntries.size)) { it.isLiveTvEntry() }
         } else {
-            providerMetadataOverlay.project(source = activeSource, entries = projectedEntries)
+            providerMetadataOverlay.project(
+                source = activeSource,
+                entries = projectedEntries,
+                exclude = { it.isLiveTvEntry() },
+            )
         }
-
-        return entries.filterNotTo(ArrayList(entries.size)) { it.isLiveTvEntry() }
     }
 
     private fun localEntriesSnapshot(): List<WatchProgressEntry> =

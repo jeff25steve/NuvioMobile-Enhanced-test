@@ -56,6 +56,33 @@ class WatchProgressMetadataProjectionTest {
         assertNull(projected.episodeThumbnail)
     }
 
+
+    @Test
+    fun `projection can exclude rows after metadata enrichment in the same pass`() {
+        val raw = entry(source = WatchProgressSourceSimklPlayback)
+        val excluded = raw.copy(
+            parentMetaId = "live-tv-channel",
+            parentMetaType = "tv",
+            progressKey = "live-tv-row",
+            title = "Live channel",
+        )
+        val overlay = ProviderProgressMetadataOverlay()
+        overlay.put(
+            source = WatchProgressSource.SIMKL,
+            key = raw.metadataKey(),
+            metadata = metadata(),
+        )
+
+        val projected = overlay.project(
+            source = WatchProgressSource.SIMKL,
+            entries = listOf(excluded, raw),
+            exclude = { it.parentMetaId == "live-tv-channel" },
+        )
+
+        assertEquals(listOf(raw.progressKey), projected.map { it.progressKey })
+        assertEquals("Addon title", projected.single().title)
+    }
+
     private fun entry(source: String): WatchProgressEntry = WatchProgressEntry(
         contentType = "series",
         parentMetaId = "tt1234567",
