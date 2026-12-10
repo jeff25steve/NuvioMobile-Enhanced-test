@@ -1,6 +1,11 @@
 package com.nuvio.app.features.streams
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runCurrent
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -55,6 +60,44 @@ class StreamSearchPlaybackPolicyTest {
                 pluginWorkSkipped = true,
             ),
         )
+    }
+
+    @Test
+    fun waitsForPlaybackToBecomeIdleBeforeRunningQueuedScrapers() = runTest {
+        var playbackActive = true
+        var waits = 0
+        val firstIdleSignal = CompletableDeferred<Unit>()
+        val secondIdleSignal = CompletableDeferred<Unit>()
+
+        val task = async {
+            awaitPluginScraperTurn(
+                shouldPause = { playbackActive },
+                awaitIdle = {
+                    waits += 1
+                    if (waits == 1) {
+                        firstIdleSignal.await()
+                        // Playback became active again before the scraper could start.
+                        playbackActive = true
+                    } else {
+                        secondIdleSignal.await()
+                        playbackActive = false
+                    }
+                },
+            )
+        }
+
+        runCurrent()
+        assertEquals(1, waits)
+        assertFalse(task.isCompleted)
+
+        firstIdleSignal.complete(Unit)
+        runCurrent()
+        assertEquals(2, waits)
+        assertFalse(task.isCompleted)
+
+        secondIdleSignal.complete(Unit)
+        task.await()
+        assertEquals(2, waits)
     }
 
     @Test
