@@ -45,7 +45,7 @@ internal fun LazyListScope.discoverContent(
     onPosterLongClick: ((MetaPreview) -> Unit)? = null,
 ) {
     state.selectedCatalog?.let { selectedCatalog ->
-        item {
+        item(key = "discover-catalog-context", contentType = "discover_catalog_context") {
             Text(
                 text = stringResource(
                     Res.string.discover_catalog_context,
