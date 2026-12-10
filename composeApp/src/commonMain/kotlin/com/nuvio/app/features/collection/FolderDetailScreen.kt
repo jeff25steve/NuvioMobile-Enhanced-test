@@ -299,6 +299,7 @@ private fun TabbedGridContent(
                         items(
                             items = selectedTab.items.withDuplicateSafeLazyKeys { item -> item.stableKey() },
                             key = { item -> item.lazyKey },
+                            contentType = { FOLDER_POSTER_CONTENT_TYPE },
                         ) { keyedItem ->
                             val item = keyedItem.value
                             NuvioPosterCard(
@@ -316,7 +317,7 @@ private fun TabbedGridContent(
                         }
 
                         if (uiState.selectedTabIsLoadingMore) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
+                            item(span = { GridItemSpan(maxLineSpan) }, contentType = FOLDER_PAGINATION_FOOTER_CONTENT_TYPE) {
                                 PaginationLoadingFooter()
                             }
                         }
@@ -357,6 +358,7 @@ private fun RowsContent(
         items(
             items = sections.withDuplicateSafeLazyKeys { it.key },
             key = { it.lazyKey },
+            contentType = { FOLDER_ROW_SECTION_CONTENT_TYPE },
         ) { keyedSection ->
             val section = keyedSection.value
             HomeCatalogRowSection(
@@ -436,3 +438,8 @@ private fun PosterShape.toNuvioPosterShape(): NuvioPosterShape =
         PosterShape.Square -> NuvioPosterShape.Square
         PosterShape.Landscape -> NuvioPosterShape.Landscape
     }
+
+
+private const val FOLDER_POSTER_CONTENT_TYPE = "folder_poster"
+private const val FOLDER_PAGINATION_FOOTER_CONTENT_TYPE = "folder_pagination_footer"
+private const val FOLDER_ROW_SECTION_CONTENT_TYPE = "folder_row_section"
