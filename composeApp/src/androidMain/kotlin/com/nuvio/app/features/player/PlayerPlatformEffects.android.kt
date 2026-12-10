@@ -82,9 +82,13 @@ actual fun HidePlayerSystemBars() {
         val decorView = window.decorView
         val controller = WindowCompat.getInsetsController(window, decorView)
         val previousBehavior = controller.systemBarsBehavior
+        val transientBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         val focusObserver = decorView.viewTreeObserver
         val focusListener = ViewTreeObserver.OnWindowFocusChangeListener { hasFocus ->
-            if (hasFocus) controller.hide(WindowInsetsCompat.Type.systemBars())
+            if (hasFocus) {
+                controller.systemBarsBehavior = transientBarsBehavior
+                controller.hide(WindowInsetsCompat.Type.systemBars())
+            }
         }
         val focusListenerRegistered = focusObserver.isAlive
         if (focusListenerRegistered) {
@@ -92,8 +96,7 @@ actual fun HidePlayerSystemBars() {
         }
 
         controller.hide(WindowInsetsCompat.Type.systemBars())
-        controller.systemBarsBehavior =
-            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        controller.systemBarsBehavior = transientBarsBehavior
 
         onDispose {
             if (focusListenerRegistered && focusObserver.isAlive) {
