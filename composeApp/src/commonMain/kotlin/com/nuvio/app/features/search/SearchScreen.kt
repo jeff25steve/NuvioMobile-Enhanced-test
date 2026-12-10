@@ -1,5 +1,9 @@
 package com.nuvio.app.features.search
 
+private const val SEARCH_SKELETON_CONTENT_TYPE = "search_skeleton"
+private const val SEARCH_EMPTY_CONTENT_TYPE = "search_empty"
+private const val SEARCH_CATALOG_SECTION_CONTENT_TYPE = "search_catalog_section"
+
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -370,7 +374,7 @@ fun SearchScreen(
                         val isWaitingForSearch = normalizedQuery.isNotBlank() && lastRequestedQuery != normalizedQuery
                         when {
                             isWaitingForSearch -> {
-                                items(2) {
+                                items(2, contentType = { SEARCH_SKELETON_CONTENT_TYPE }) {
                                     HomeSkeletonRow(
                                         modifier = Modifier.padding(horizontal = homeSectionPadding),
                                     )
@@ -378,7 +382,7 @@ fun SearchScreen(
                             }
     
                             (uiState.isLoading || addonManifestsLoading) && uiState.sections.isEmpty() -> {
-                                items(2) {
+                                items(2, contentType = { SEARCH_SKELETON_CONTENT_TYPE }) {
                                     HomeSkeletonRow(
                                         modifier = Modifier.padding(horizontal = homeSectionPadding),
                                     )
@@ -386,7 +390,7 @@ fun SearchScreen(
                             }
     
                             uiState.sections.isEmpty() -> {
-                                item {
+                                item(contentType = SEARCH_EMPTY_CONTENT_TYPE) {
                                     SearchEmptyStateCard(
                                         reason = uiState.emptyStateReason,
                                         errorMessage = uiState.errorMessage,
@@ -414,6 +418,7 @@ fun SearchScreen(
                                 items(
                                     items = uiState.sections.withDuplicateSafeLazyKeys { section -> section.key },
                                     key = { section -> section.lazyKey },
+                                    contentType = { SEARCH_CATALOG_SECTION_CONTENT_TYPE },
                                 ) { keyedSection ->
                                     val section = keyedSection.value
                                     HomeCatalogRowSection(
@@ -426,7 +431,7 @@ fun SearchScreen(
                                     )
                                 }
                                 if (uiState.isLoading) {
-                                    item(key = "search_loading_more") {
+                                    item(key = "search_loading_more", contentType = SEARCH_SKELETON_CONTENT_TYPE) {
                                         HomeSkeletonRow(
                                             modifier = Modifier.padding(horizontal = homeSectionPadding),
                                         )
