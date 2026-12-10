@@ -40,6 +40,37 @@ import kotlinx.coroutines.withContext
 
 private const val STORAGE_REFRESH_INTERVAL_MS = 10_000L
 
+internal data class StorageBarFractions(
+    val downloads: Float,
+    val other: Float,
+    val free: Float,
+)
+
+internal fun calculateStorageBarFractions(
+    totalBytes: Long,
+    appDownloadsBytes: Long,
+    usedBytes: Long,
+): StorageBarFractions {
+    if (totalBytes <= 0L) return StorageBarFractions(0f, 0f, 0f)
+
+    val downloadsFraction = (
+        appDownloadsBytes.coerceAtLeast(0L).toDouble() / totalBytes.toDouble()
+    ).coerceIn(0.0, 1.0).toFloat()
+    val otherUsedBytes = (
+        usedBytes.coerceAtLeast(0L) - appDownloadsBytes.coerceAtLeast(0L)
+    ).coerceAtLeast(0L)
+    val otherFraction = (
+        otherUsedBytes.toDouble() / totalBytes.toDouble()
+    ).coerceIn(0.0, (1f - downloadsFraction).toDouble()).toFloat()
+    val freeFraction = (1f - downloadsFraction - otherFraction).coerceIn(0f, 1f)
+
+    return StorageBarFractions(
+        downloads = downloadsFraction,
+        other = otherFraction,
+        free = freeFraction,
+    )
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DeviceStorageBar(
@@ -55,7 +86,11 @@ fun DeviceStorageBar(
     }
     val totalBytes = stats.totalBytes
     val freeBytes = stats.freeBytes
-    val otherUsedBytes = (stats.usedBytes - appDownloadsBytes).coerceAtLeast(0L)
+    val fractions = calculateStorageBarFractions(
+        totalBytes = totalBytes,
+        appDownloadsBytes = appDownloadsBytes,
+        usedBytes = stats.usedBytes,
+    )
 
     val tokens = MaterialTheme.nuvio
     val downloadsColor = tokens.colors.accent
@@ -98,9 +133,9 @@ fun DeviceStorageBar(
             }
 
             if (totalBytes > 0L) {
-                val downloadsFraction = (appDownloadsBytes.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0).toFloat()
-                val otherFraction = (otherUsedBytes.toDouble() / totalBytes.toDouble()).coerceIn(0.0, 1.0).toFloat()
-                val freeFraction = (1f - downloadsFraction - otherFraction).coerceAtLeast(0.01f)
+                val downloadsFraction = fractions.downloads
+                val otherFraction = fractions.other
+                val freeFraction = fractions.free
 
                 Row(
                     modifier = Modifier
