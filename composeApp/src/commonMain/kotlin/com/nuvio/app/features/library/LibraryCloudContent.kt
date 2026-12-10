@@ -265,7 +265,7 @@ internal fun LazyListScope.cloudLibraryContent(
                     !providerState.errorMessage.isNullOrBlank() && providerState.items.isEmpty()
                 }
                 failedProviderStates.forEach { providerState ->
-                    item(key = "cloud-error-${providerState.providerId}") {
+                    item(key = "cloud-error-${providerState.providerId}", contentType = "cloud_error") {
                         HomeEmptyStateCard(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             title = stringResource(Res.string.cloud_library_load_failed, providerState.providerName),
@@ -277,7 +277,7 @@ internal fun LazyListScope.cloudLibraryContent(
                 }
 
                 if (filteredItems.isNotEmpty()) {
-                    item(key = "cloud-library-results-count") {
+                    item(key = "cloud-library-results-count", contentType = "cloud_results_header") {
                         CloudLibraryResultsHeader(resultCount = filteredItems.size)
                     }
                 }
@@ -285,7 +285,7 @@ internal fun LazyListScope.cloudLibraryContent(
                 if (uiState.isRefreshing && filteredItems.isEmpty()) {
                     cloudLibrarySkeletonItems()
                 } else if (filteredItems.isEmpty() && failedProviderStates.isEmpty()) {
-                    item {
+                    item(contentType = "library_empty_state") {
                         HomeEmptyStateCard(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             title = stringResource(
@@ -324,6 +324,7 @@ internal fun LazyListScope.cloudLibraryContent(
                     items(
                         items = filteredItems,
                         key = { item -> item.stableKey },
+                        contentType = { "cloud_library_row" },
                     ) { item ->
                         CloudLibraryRow(
                             item = item,
@@ -458,7 +459,7 @@ private fun LazyListScope.cloudLibraryTorboxApiKeyConnectItem(
     onClick: (() -> Unit)?,
 ) {
     if (onClick == null) return
-    item(key = "cloud-library-connect-torbox-api-key") {
+    item(key = "cloud-library-connect-torbox-api-key", contentType = "cloud_connect_button") {
         DialogButton(
             text = stringResource(Res.string.cloud_library_connect_torbox_api_key),
             onClick = onClick,
@@ -471,12 +472,12 @@ private fun LazyListScope.cloudLibraryTorboxApiKeyConnectItem(
 }
 
 private fun LazyListScope.cloudLibrarySkeletonItems() {
-    item(key = "cloud-library-skeleton-toolbar") {
+    item(key = "cloud-library-skeleton-toolbar", contentType = "cloud_skeleton_toolbar") {
         CloudLibrarySkeletonToolbar(
             modifier = Modifier.padding(horizontal = 16.dp),
         )
     }
-    items(3) {
+    items(count = 3, contentType = { "cloud_skeleton_row" }) {
         CloudLibrarySkeletonRow()
     }
 }

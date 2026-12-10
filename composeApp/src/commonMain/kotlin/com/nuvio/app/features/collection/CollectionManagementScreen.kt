@@ -248,7 +248,7 @@ private fun CollectionReorderableList(
         state = lazyListState,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        itemsIndexed(keyedCollections, key = { _, collection -> collection.lazyKey }) { _, keyedCollection ->
+        itemsIndexed(keyedCollections, key = { _, collection -> collection.lazyKey }, contentType = { _, _ -> COLLECTION_MANAGEMENT_ITEM_CONTENT_TYPE }) { _, keyedCollection ->
             val collection = keyedCollection.value
             ReorderableItem(reorderableLazyListState, key = keyedCollection.lazyKey) { isDragging ->
                 val elevation by animateDpAsState(if (isDragging) 4.dp else 0.dp)
@@ -419,3 +419,6 @@ private fun ImportDialog(
         }
     }
 }
+
+
+private const val COLLECTION_MANAGEMENT_ITEM_CONTENT_TYPE = "collection_management_item"
