@@ -300,7 +300,7 @@ private fun LiveTvCategoryOptionsSheet(
                 .fillMaxWidth(),
             contentPadding = PaddingValues(bottom = tokens.spacing.screenHorizontal),
         ) {
-            item(key = "live_tv_filter_title") {
+            item(key = "live_tv_filter_title", contentType = LIVE_TV_FILTER_TITLE_CONTENT_TYPE) {
                 Text(
                     text = title,
                     modifier = Modifier.padding(
@@ -313,7 +313,7 @@ private fun LiveTvCategoryOptionsSheet(
                 )
                 LiveTvFilterSheetDivider()
             }
-            item(key = "live_tv_filter_search") {
+            item(key = "live_tv_filter_search", contentType = LIVE_TV_FILTER_SEARCH_CONTENT_TYPE) {
                 NuvioInputField(
                     value = categoryQuery,
                     onValueChange = { categoryQuery = it },
@@ -343,7 +343,7 @@ private fun LiveTvCategoryOptionsSheet(
                 LiveTvFilterSheetDivider()
             }
             if (!isSearchingCategories) {
-                item(key = "live_tv_filter_all") {
+                item(key = "live_tv_filter_all", contentType = LIVE_TV_FILTER_ALL_CONTENT_TYPE) {
                     LiveTvFilterSheetRow(
                         title = allLabel,
                         icon = Icons.Rounded.Tv,
@@ -352,7 +352,7 @@ private fun LiveTvCategoryOptionsSheet(
                     )
                     LiveTvFilterSheetDivider()
                 }
-                item(key = "live_tv_filter_favorites") {
+                item(key = "live_tv_filter_favorites", contentType = LIVE_TV_FILTER_FAVORITES_CONTENT_TYPE) {
                     LiveTvFilterSheetRow(
                         title = favoritesLabel,
                         icon = Icons.Rounded.Star,
@@ -362,7 +362,7 @@ private fun LiveTvCategoryOptionsSheet(
                     LiveTvFilterSheetDivider()
                 }
             }
-            item(key = "live_tv_filter_categories_header") {
+            item(key = "live_tv_filter_categories_header", contentType = LIVE_TV_FILTER_CATEGORIES_HEADER_CONTENT_TYPE) {
                 Text(
                     text = stringResource(Res.string.live_tv_categories),
                     modifier = Modifier.padding(
@@ -376,7 +376,7 @@ private fun LiveTvCategoryOptionsSheet(
                 LiveTvFilterSheetDivider()
             }
             if (filteredGroups.isEmpty() && isSearchingCategories) {
-                item(key = "live_tv_filter_no_matching_categories") {
+                item(key = "live_tv_filter_no_matching_categories", contentType = LIVE_TV_FILTER_EMPTY_CONTENT_TYPE) {
                     Text(
                         text = stringResource(Res.string.live_tv_no_matching_categories),
                         modifier = Modifier.padding(
@@ -391,6 +391,7 @@ private fun LiveTvCategoryOptionsSheet(
             items(
                 items = filteredGroups,
                 key = { group -> group },
+                contentType = { LIVE_TV_FILTER_CATEGORY_CONTENT_TYPE },
             ) { group ->
                 LiveTvFilterSheetRow(
                     title = group,
@@ -452,3 +453,12 @@ private fun LiveTvFilterSheetRow(
 private fun LiveTvFilterSheetDivider() {
     HorizontalDivider(color = MaterialTheme.nuvio.colors.borderSubtle.copy(alpha = 0.7f))
 }
+
+
+private const val LIVE_TV_FILTER_TITLE_CONTENT_TYPE = "live_tv_filter_title"
+private const val LIVE_TV_FILTER_SEARCH_CONTENT_TYPE = "live_tv_filter_search"
+private const val LIVE_TV_FILTER_ALL_CONTENT_TYPE = "live_tv_filter_all"
+private const val LIVE_TV_FILTER_FAVORITES_CONTENT_TYPE = "live_tv_filter_favorites"
+private const val LIVE_TV_FILTER_CATEGORIES_HEADER_CONTENT_TYPE = "live_tv_filter_categories_header"
+private const val LIVE_TV_FILTER_EMPTY_CONTENT_TYPE = "live_tv_filter_empty"
+private const val LIVE_TV_FILTER_CATEGORY_CONTENT_TYPE = "live_tv_filter_category"
