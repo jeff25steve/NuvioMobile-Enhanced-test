@@ -48,6 +48,9 @@ for expected in \
   'fun heroActivePrefetchTargetsKeepCurrentAndAdjacentPages()' \
   'fun heroNeighbourPrefetchTargetsAreEmptyWhenThereIsOnlyOneItem()' \
   'fun staleHeroPrefetchRequestsAreDisposedButStillAdjacentRequestsAreKept()' \
+  'fun staleRequestsAreRemovedBeforeDisposalCallbacksRun()' \
+  'fun staleHeroPrefetchRequestsAreRemovedInOnePassWithoutTouchingRetainedRequests()' \
+  'fun heroActivePrefetchTargetsCanReuseAnAlreadyComputedNeighbourSet()' \
   'fun allHeroPrefetchRequestsAreDisposedWhenTheWindowBecomesEmpty()'; do
   grep -Fq "$expected" "$UNIT_TEST_SOURCE" ||
     fail "Hero prefetch lifecycle regression tests are missing '$expected'."
