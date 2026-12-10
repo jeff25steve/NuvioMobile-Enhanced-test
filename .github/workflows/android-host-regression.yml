@@ -26,6 +26,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Validate Home, Library and Details lazy layouts
+        run: bash scripts/tests/test-home-library-details-lazy-content-types.sh
+
       - name: Set up Java
         uses: actions/setup-java@v6
         with:

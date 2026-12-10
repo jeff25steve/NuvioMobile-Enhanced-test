@@ -1214,7 +1214,7 @@ fun HomeScreen(
                             onItemLongPress = onContinueWatchingLongPress,
                         disintegrationRequest = continueWatchingDisintegrationRequest,
                         )
-                        items(3, contentType = { HOME_SKELETON_ROW_CONTENT_TYPE }) {
+                        items(3, key = { "home_skeleton_row:$it" }, contentType = { HOME_SKELETON_ROW_CONTENT_TYPE }) {
                             HomeSkeletonRow(
                                 modifier = Modifier.padding(horizontal = 16.dp),
                             )
@@ -1235,7 +1235,7 @@ fun HomeScreen(
                             onItemLongPress = onContinueWatchingLongPress,
                         disintegrationRequest = continueWatchingDisintegrationRequest,
                         )
-                        item {
+                        item(key = "home_addon_error", contentType = "home_error_state") {
                             when {
                                 networkStatusUiState.isOfflineLike && addonManifestErrorMessage != null -> {
                                     NuvioNetworkOfflineCard(
@@ -1275,7 +1275,7 @@ fun HomeScreen(
                     homeUiState.sections.isEmpty() && homeUiState.heroItems.isEmpty() &&
                         (!continueWatchingPreferences.isVisible || !hasContinueWatchingRows) &&
                         !hasRenderableCollectionRows -> {
-                        item {
+                        item(key = "home_empty_state", contentType = "home_error_state") {
                             val loadFailed = !homeUiState.errorMessage.isNullOrBlank()
                             if (networkStatusUiState.isOfflineLike && loadFailed) {
                                 NuvioNetworkOfflineCard(
