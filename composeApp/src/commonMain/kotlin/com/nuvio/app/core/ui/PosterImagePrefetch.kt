@@ -87,12 +87,18 @@ internal fun posterPrefetchRange(lastVisibleIndex: Int, itemCount: Int): IntRang
 /** Cancel prefetched requests as soon as their items leave the current ahead window. */
 internal fun <T> disposePosterPrefetchRequestsOutsideWindow(
     activeRequests: MutableMap<Int, T>,
-    requiredIndexes: Set<Int>,
+    requiredIndexes: IntRange?,
     dispose: (T) -> Unit,
 ) {
-    activeRequests.keys
-        .filterNot { index -> index in requiredIndexes }
-        .forEach { index -> activeRequests.remove(index)?.let(dispose) }
+    val iterator = activeRequests.entries.iterator()
+    while (iterator.hasNext()) {
+        val entry = iterator.next()
+        if (requiredIndexes == null || entry.key !in requiredIndexes) {
+            val request = entry.value
+            iterator.remove()
+            dispose(request)
+        }
+    }
 }
 
 @Composable
@@ -114,13 +120,13 @@ internal fun PosterRowImagePrefetchEffect(
                 .distinctUntilChanged()
                 .collect { lastVisible ->
                     val items = targets
-                    val requestedIndexes = posterPrefetchRange(lastVisible, items.size)?.toSet().orEmpty()
+                    val requestedRange = posterPrefetchRange(lastVisible, items.size)
                     disposePosterPrefetchRequestsOutsideWindow(
                         activeRequests = activeRequests,
-                        requiredIndexes = requestedIndexes,
+                        requiredIndexes = requestedRange,
                         dispose = { request -> request.dispose() },
                     )
-                    requestedIndexes.forEach { index ->
+                    requestedRange?.forEach { index ->
                         if (activeRequests.containsKey(index)) return@forEach
                         val target = items.getOrNull(index) ?: return@forEach
                         val (widthPx, heightPx) = target.sizeDp?.let { sizeDp ->
