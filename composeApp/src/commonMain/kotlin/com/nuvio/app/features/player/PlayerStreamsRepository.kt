@@ -41,6 +41,19 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.atomicfu.atomic
+
+internal class SourceSearchOwnership {
+    private val generation = atomic(0L)
+
+    fun begin(): Long = generation.incrementAndGet()
+
+    fun invalidate() {
+        generation.incrementAndGet()
+    }
+
+    fun owns(expectedGeneration: Long): Boolean = generation.value == expectedGeneration
+}
 
 /**
  * Dedicated stream fetcher for use inside the player (sources & episodes panels).
