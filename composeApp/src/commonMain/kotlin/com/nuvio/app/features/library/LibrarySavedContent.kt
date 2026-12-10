@@ -637,7 +637,7 @@ internal fun LazyListScope.libraryVerticalContent(
     items(
         count = projection.rowCount(columns),
         key = { rowIndex ->
-            val firstEntry = projection.rowAt(rowIndex, columns).first()
+            val firstEntry = requireNotNull(projection.firstEntryAtRow(rowIndex, columns))
             "library-vertical:${firstEntry.item.type}:${firstEntry.item.id}"
         },
         contentType = { "library_poster_row" },
