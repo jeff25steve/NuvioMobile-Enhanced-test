@@ -40,6 +40,42 @@ class WatchProgressSourceProjectionTest {
         assertEquals(nuvioEntries, projected)
     }
 
+
+    @Test
+    fun `local source reuses its detached snapshot without reading provider state`() {
+        val localEntries = listOf(entry(parentMetaId = "local-a"), entry(parentMetaId = "local-b"))
+        var localReads = 0
+        var providerReads = 0
+
+        val selected = selectWatchProgressSourceEntries(
+            source = WatchProgressSource.NUVIO_SYNC,
+            nuvioEntries = { localReads++; localEntries },
+            providerEntries = { providerReads++; emptyList() },
+        )
+
+        assertSame(localEntries, selected)
+        assertEquals(1, localReads)
+        assertEquals(0, providerReads)
+    }
+
+    @Test
+    fun `provider source detaches provider snapshot without reading local state`() {
+        val providerEntries = mutableListOf(entry(parentMetaId = "provider-a"), entry(parentMetaId = "provider-b"))
+        var localReads = 0
+        var providerReads = 0
+
+        val selected = selectWatchProgressSourceEntries(
+            source = WatchProgressSource.TRAKT,
+            nuvioEntries = { localReads++; emptyList() },
+            providerEntries = { providerReads++; providerEntries },
+        )
+
+        assertEquals(providerEntries, selected)
+        assertNotSame(providerEntries, selected)
+        assertEquals(0, localReads)
+        assertEquals(1, providerReads)
+    }
+
     private fun entry(
         parentMetaId: String,
         updatedAt: Long = 1L,
