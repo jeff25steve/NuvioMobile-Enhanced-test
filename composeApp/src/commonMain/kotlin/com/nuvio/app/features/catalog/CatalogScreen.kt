@@ -88,6 +88,11 @@ import kotlinx.coroutines.flow.map
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
+private const val CATALOG_SKELETON_CONTENT_TYPE = "catalog_skeleton"
+private const val CATALOG_EMPTY_CONTENT_TYPE = "catalog_empty"
+private const val CATALOG_POSTER_CONTENT_TYPE = "catalog_poster"
+private const val CATALOG_FOOTER_CONTENT_TYPE = "catalog_footer"
+
 @Composable
 fun CatalogScreen(
     title: String,
@@ -217,7 +222,7 @@ fun CatalogScreen(
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     if (uiState.items.isEmpty() && uiState.isLoading) {
-                        items(columns * 3) {
+                        items(count = columns * 3, contentType = { CATALOG_SKELETON_CONTENT_TYPE }) {
                             SkeletonPoster(
                                 modifier = Modifier.fillMaxWidth(),
                                 cornerRadius = posterCardStyle.cornerRadiusDp.dp,
@@ -225,7 +230,7 @@ fun CatalogScreen(
                             )
                         }
                     } else if (uiState.items.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }) {
+                        item(span = { GridItemSpan(maxLineSpan) }, contentType = CATALOG_EMPTY_CONTENT_TYPE) {
                             CatalogEmptyState(
                                 errorMessage = uiState.errorMessage,
                                 networkCondition = networkStatusUiState.condition,
@@ -242,6 +247,7 @@ fun CatalogScreen(
                         items(
                             items = keyedCatalogItems,
                             key = { item -> item.lazyKey },
+                            contentType = { CATALOG_POSTER_CONTENT_TYPE },
                         ) { keyedItem ->
                             val item = keyedItem.value
                             CatalogPosterTile(
@@ -258,7 +264,7 @@ fun CatalogScreen(
                             )
                         }
                         if (uiState.isLoading) {
-                            item(span = { GridItemSpan(maxLineSpan) }) {
+                            item(span = { GridItemSpan(maxLineSpan) }, contentType = CATALOG_FOOTER_CONTENT_TYPE) {
                                 CatalogLoadingFooter()
                             }
                         }
@@ -373,6 +379,7 @@ internal fun CatalogHeaderPreviewGrid(modifier: Modifier = Modifier) {
             items(
                 items = previewItems,
                 key = { item -> item.stableKey() },
+                contentType = { CATALOG_POSTER_CONTENT_TYPE },
             ) { item ->
                 CatalogPosterTile(
                     item = item,
