@@ -1597,7 +1597,7 @@ fun LibraryScreen(
                                 LibraryLayoutMode.VERTICAL -> libraryVerticalSkeletonItems(gridColumns)
                                 LibraryLayoutMode.LIST -> libraryListSkeletonItems(displaySettings.listDensity)
                                 LibraryLayoutMode.HORIZONTAL -> {
-                                    items(count = 3, contentType = { "library_skeleton_row" }) {
+                                    items(count = 3, key = { "library-horizontal-skeleton:$it" }, contentType = { "library_skeleton_row" }) {
                                         HomeSkeletonRow(modifier = Modifier.padding(horizontal = 16.dp))
                                     }
                                 }
@@ -1607,7 +1607,7 @@ fun LibraryScreen(
                         sourceMode == LibraryViewMode.Saved &&
                             (!uiState.errorMessage.isNullOrBlank() || uiState.storedDataCorrupted) &&
                             uiState.sections.isEmpty() -> {
-                            item(contentType = "library_empty_state") {
+                            item(key = "library-load-error", contentType = "library_empty_state") {
                                 if (networkStatusUiState.isOfflineLike && !uiState.storedDataCorrupted) {
                                     NuvioNetworkOfflineCard(
                                         condition = networkStatusUiState.condition,
@@ -1665,7 +1665,7 @@ fun LibraryScreen(
                         }
 
                         displayedModeSections.isEmpty() -> {
-                            item {
+                            item(key = "library-empty", contentType = "library_empty_state") {
                                 HomeEmptyStateCard(
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                     title = if (sourceMode == LibraryViewMode.Downloaded) {

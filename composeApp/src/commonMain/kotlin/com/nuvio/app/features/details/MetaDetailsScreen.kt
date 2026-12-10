@@ -1421,7 +1421,7 @@ fun MetaDetailsScreen(
                                         .nestedScroll(heroStretchState.nestedScrollConnection)
                                         .zIndex(1f),
                                 ) {
-                                    item(key = "detail-hero") {
+                                    item(key = "detail-hero", contentType = "detail_hero") {
                                         if (useTabletLayout) {
                                             TabletDetailHero(
                                                 meta = meta,
@@ -1594,7 +1594,7 @@ fun MetaDetailsScreen(
                                         hasEpisodes &&
                                         meta.hasEpisodeRatingMap()
                                     ) {
-                                        item(key = "detail-rating-map") {
+                                        item(key = "detail-rating-map", contentType = "detail_rating_map") {
                                             val ratingMapWatchedKeys = watchedUiState.watchedKeys
                                             val isRatingMapEpisodeWatched = remember(meta, ratingMapWatchedKeys, progressByVideoId) {
                                                 { episode: MetaVideo ->
@@ -1624,7 +1624,7 @@ fun MetaDetailsScreen(
                                         }
                                     }
 
-                                    item(key = "detail-bottom-spacer") {
+                                    item(key = "detail-bottom-spacer", contentType = "detail_bottom_spacer") {
                                         Spacer(modifier = Modifier.height(nuvioSafeBottomPadding(32.dp)))
                                     }
                                 }
@@ -2395,7 +2395,7 @@ private fun LazyListScope.configuredMetaSectionItems(
         forceTabLayout: Boolean = settings.tabLayout,
     ) {
         emittedItemCount += 1
-        item(key = key) {
+        item(key = key, contentType = "detail_configured_section") {
             DetailSectionContainer(
                 horizontalPadding = contentHorizontalPadding,
                 contentMaxWidth = contentMaxWidth,
