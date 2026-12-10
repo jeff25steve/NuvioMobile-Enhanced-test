@@ -355,22 +355,22 @@ fun MetaDetailsScreen(
     ) {
         val meta = displayedMeta ?: return@LaunchedEffect
         val posterKey = watchedItemKey(meta.type, meta.id)
-        val episodeMarkerSummary = summarizeEpisodeMarkerKeys(
-            episodeCount = meta.videos.size,
+        val episodeMarkerSummary = summarizeEpisodeMarkerState(
+            episodes = meta.videos,
             watchedKeys = watchedUiState.watchedKeys,
-        ) { index ->
-            val episode = meta.videos[index]
-            watchedItemKey(meta.type, meta.id, episode.season, episode.episode)
-        }
-        val completedProgressMatches = meta.videos.count { episode ->
-            val videoId = buildPlaybackVideoId(
-                parentMetaId = meta.id,
-                seasonNumber = episode.season,
-                episodeNumber = episode.episode,
-                fallbackVideoId = episode.id,
-            )
-            progressByVideoId[videoId]?.isEffectivelyCompleted == true
-        }
+            keyOf = { episode ->
+                watchedItemKey(meta.type, meta.id, episode.season, episode.episode)
+            },
+            isEffectivelyCompleted = { episode ->
+                val videoId = buildPlaybackVideoId(
+                    parentMetaId = meta.id,
+                    seasonNumber = episode.season,
+                    episodeNumber = episode.episode,
+                    fallbackVideoId = episode.id,
+                )
+                progressByVideoId[videoId]?.isEffectivelyCompleted == true
+            },
+        )
         val directItemKeys = watchedUiState.items
             .asSequence()
             .filter { item -> item.id == meta.id }
@@ -391,7 +391,7 @@ fun MetaDetailsScreen(
                 "remoteLoaded=${watchedUiState.hasLoadedRemoteItems} repositoryItems=${watchedUiState.items.size} " +
                 "posterKey=$posterKey posterInWatched=${posterKey in watchedUiState.watchedKeys} " +
                 "posterInFullyWatched=${posterKey in fullyWatchedSeriesKeys} videos=${meta.videos.size} " +
-                "episodeMarkerMatches=${episodeMarkerSummary.matchCount} completedProgressMatches=$completedProgressMatches " +
+                "episodeMarkerMatches=${episodeMarkerSummary.matchCount} completedProgressMatches=${episodeMarkerSummary.completedProgressCount} " +
                 "directItemKeys=[$directItemKeys] titleCandidateKeys=[$titleCandidateKeys] " +
                 "expectedEpisodeKeys=[${episodeMarkerSummary.sampleKeys.joinToString(",")}] " +
                 "repositoryKeySample=[${watchedUiState.watchedKeys.take(10).joinToString(",")}]"
