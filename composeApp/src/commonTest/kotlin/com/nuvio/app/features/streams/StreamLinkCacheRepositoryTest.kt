@@ -4,6 +4,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertTrue
 import kotlinx.serialization.encoding.CompositeDecoder
 
 class StreamLinkCacheRepositoryTest {
@@ -36,7 +37,28 @@ class StreamLinkCacheRepositoryTest {
         assertFalse(diagnostic.contains("header-secret"))
         assertFalse(diagnostic.contains("kid-secret"))
         assertFalse(diagnostic.contains("key-secret"))
-        kotlin.test.assertTrue(diagnostic.contains("[REDACTED]"))
+        assertTrue(diagnostic.contains("[REDACTED]"))
+    }
+
+    @Test
+    fun `fresh cache entry is accepted at exact maximum age boundary`() {
+        assertTrue(isCachedStreamLinkFresh(cachedAtMs = 1_000L, nowMs = 2_000L, maxAgeMs = 1_000L))
+    }
+
+    @Test
+    fun `cache entry older than maximum age is rejected`() {
+        assertFalse(isCachedStreamLinkFresh(cachedAtMs = 999L, nowMs = 2_000L, maxAgeMs = 1_000L))
+    }
+
+    @Test
+    fun `future timestamp is rejected after wall clock moves backwards`() {
+        assertFalse(isCachedStreamLinkFresh(cachedAtMs = 2_000L, nowMs = 1_000L, maxAgeMs = 60_000L))
+    }
+
+    @Test
+    fun `non positive timestamps and age limits are rejected`() {
+        assertFalse(isCachedStreamLinkFresh(cachedAtMs = 0L, nowMs = 1_000L, maxAgeMs = 1_000L))
+        assertFalse(isCachedStreamLinkFresh(cachedAtMs = 1_000L, nowMs = 1_000L, maxAgeMs = 0L))
     }
 
     @Test
