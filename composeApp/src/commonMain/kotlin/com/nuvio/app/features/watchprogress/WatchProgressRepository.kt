@@ -1670,14 +1670,10 @@ object WatchProgressRepository {
         }
 
     private fun currentEntries(): List<WatchProgressEntry> {
-        val providerEntries = activeProgressProvider()
-            ?.snapshot()
-            ?.entries
-            .orEmpty()
-        val projectedEntries = projectWatchProgressSourceEntries(
+        val projectedEntries = selectWatchProgressSourceEntries(
             source = activeSource,
-            nuvioEntries = localEntriesSnapshot(),
-            providerEntries = providerEntries,
+            nuvioEntries = ::localEntriesSnapshot,
+            providerEntries = { activeProgressProvider()?.snapshot()?.entries.orEmpty() },
         )
         val entries = if (activeSource.providerId == null) {
             projectedEntries
