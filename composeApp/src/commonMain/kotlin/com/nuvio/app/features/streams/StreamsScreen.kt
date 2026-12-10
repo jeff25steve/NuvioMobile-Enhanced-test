@@ -856,6 +856,13 @@ internal fun StreamList(
         }
     }
 
+    val groupedSections = remember(pinnedFirst) {
+        GroupedStreamSections(
+            pinnedGroups = pinnedFirst.pinnedGroups.map { groupStreamItemsBySource(it.streams) },
+            remainingGroups = pinnedFirst.remainingGroups.map { groupStreamItemsBySource(it.streams) },
+        )
+    }
+
     val listState = rememberLazyListState()
     // As on TV, picking another addon filter starts at the top of its results. Only a change of
     // filter does it, so the position kept when coming back from the player stays.
@@ -924,6 +931,7 @@ internal fun StreamList(
                     streamSection(
                         sectionKey = "pinned:" + streamSectionRenderKey(groupIndex = pinnedIndex, group = group),
                         group = group,
+                        sourceGroups = groupedSections.pinnedGroups[pinnedIndex],
                         showHeader = true,
                         debridEnabled = debridEnabled,
                         appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
@@ -942,6 +950,7 @@ internal fun StreamList(
                     streamSection(
                         sectionKey = streamSectionRenderKey(groupIndex = groupIndex, group = group),
                         group = group,
+                        sourceGroups = groupedSections.remainingGroups[groupIndex],
                         showHeader = uiState.selectedFilter == null,
                         debridEnabled = debridEnabled,
                         appendInstantServiceToDefaultName = appendInstantServiceToDefaultName,
@@ -989,6 +998,7 @@ internal fun StreamList(
 private fun LazyListScope.streamSection(
     sectionKey: String,
     group: AddonStreamGroup,
+    sourceGroups: StreamSourceGroups,
     showHeader: Boolean,
     debridEnabled: Boolean,
     appendInstantServiceToDefaultName: Boolean,
@@ -1013,10 +1023,8 @@ private fun LazyListScope.streamSection(
         }
     }
 
-    val streamsBySource = group.streams.groupBy { stream ->
-        stream.sourceName?.takeIf { it.isNotBlank() } ?: stream.addonName
-    }
-    val sortedSources = streamsBySource.keys.sortedBy { it.lowercase() }
+    val streamsBySource = sourceGroups.streamsBySource
+    val sortedSources = sourceGroups.sortedSourceNames
     val showSourceHeaders = sortedSources.size > 1
 
     sortedSources.forEachIndexed { sourceIndex, sourceName ->
