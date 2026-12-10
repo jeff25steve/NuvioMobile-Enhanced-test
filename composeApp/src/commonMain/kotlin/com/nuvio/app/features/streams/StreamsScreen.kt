@@ -262,6 +262,7 @@ fun StreamsScreen(
             season = seasonNumber,
             episode = episodeNumber,
             manualSelection = manualSelection,
+            downloadedProviderLabel = downloadedProviderLabel,
         )
     }
 
