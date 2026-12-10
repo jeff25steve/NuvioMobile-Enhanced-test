@@ -1,9 +1,5 @@
 package com.nuvio.app.features.search
 
-private const val SEARCH_SKELETON_CONTENT_TYPE = "search_skeleton"
-private const val SEARCH_EMPTY_CONTENT_TYPE = "search_empty"
-private const val SEARCH_CATALOG_SECTION_CONTENT_TYPE = "search_catalog_section"
-
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -124,6 +120,10 @@ import nuvio.composeapp.generated.resources.compose_search_placeholder
 import nuvio.composeapp.generated.resources.compose_search_recent_searches
 import nuvio.composeapp.generated.resources.compose_search_remove_recent_search
 import org.jetbrains.compose.resources.stringResource
+
+private const val SEARCH_SKELETON_CONTENT_TYPE = "search_skeleton"
+private const val SEARCH_EMPTY_CONTENT_TYPE = "search_empty"
+private const val SEARCH_CATALOG_SECTION_CONTENT_TYPE = "search_catalog_section"
 
 @Composable
 fun SearchScreen(
