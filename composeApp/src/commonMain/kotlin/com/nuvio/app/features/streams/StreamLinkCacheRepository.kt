@@ -1,6 +1,7 @@
 package com.nuvio.app.features.streams
 
 import com.nuvio.app.core.storage.ProfileScopedKey
+import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.serialization.Serializable
@@ -47,9 +48,12 @@ object StreamLinkCacheRepository {
     private val clearKeyCache = BoundedAccessOrderedCache<String, String>(maxEntries = 32)
     private var clearKeyCacheScope: String? = null
 
+    internal fun scopedStorageKey(contentKey: String, profileId: Int): String =
+        ProfileScopedKey.of(hashedKey(contentKey), profileId)
+
     private fun scopedCacheKey(contentKey: String): Pair<String, String> {
         val storageKey = hashedKey(contentKey)
-        return storageKey to ProfileScopedKey.of(storageKey)
+        return storageKey to scopedStorageKey(contentKey, ProfileRepository.activeProfileId)
     }
 
     private fun ensureClearKeyCacheScope(scopeKey: String) {
@@ -203,7 +207,7 @@ object StreamLinkCacheRepository {
      * Does nothing when no entry exists for [contentKey].
      */
     fun updateVideoHash(contentKey: String, videoHash: String?, videoSize: Long?) {
-        val hashed = hashedKey(contentKey)
+        val hashed = scopedStorageKey(contentKey, ProfileRepository.activeProfileId)
         val raw = StreamLinkCacheStorage.loadEntry(hashed) ?: return
         val existing = runCatching {
             json.decodeFromString(CachedStreamLink.serializer(), raw)
