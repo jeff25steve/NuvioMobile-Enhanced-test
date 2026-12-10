@@ -1509,8 +1509,7 @@ object WatchProgressRepository {
     }
 
     private fun publish() {
-        val entries = currentEntries()
-        val sortedEntries = entries.sortedByDescending { it.lastUpdatedEpochMs }
+        val sortedEntries = sortWatchProgressSnapshot(currentEntries())
         val providerSnapshot = activeProgressProvider()?.snapshot()
         _uiState.value = projectWatchProgressUiState(
             source = activeSource,
@@ -1669,7 +1668,7 @@ object WatchProgressRepository {
             )
         }
 
-    private fun currentEntries(): List<WatchProgressEntry> {
+    private fun currentEntries(): MutableList<WatchProgressEntry> {
         val providerEntries = activeProgressProvider()
             ?.snapshot()
             ?.entries
@@ -1685,7 +1684,7 @@ object WatchProgressRepository {
             providerMetadataOverlay.project(source = activeSource, entries = projectedEntries)
         }
 
-        return entries.filterNot { it.isLiveTvEntry() }
+        return entries.filterNotTo(ArrayList(entries.size)) { it.isLiveTvEntry() }
     }
 
     private fun localEntriesSnapshot(): List<WatchProgressEntry> =
