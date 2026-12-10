@@ -15,7 +15,7 @@ class ResolvePlayerLogoUrlTest {
 
     @Test
     fun `treats a failed optional logo lookup as missing artwork`() = kotlinx.coroutines.test.runTest {
-        assertEquals(null, resolvePlayerLogoUrl<String> {
+        assertEquals(null, resolvePlayerLogoUrl {
             throw IllegalStateException("metadata unavailable")
         })
     }
@@ -24,7 +24,7 @@ class ResolvePlayerLogoUrlTest {
     fun `propagates cancellation instead of swallowing it as a missing logo`() = kotlinx.coroutines.test.runTest {
         val cancellation = CancellationException("player screen left composition")
         val thrown = assertFailsWith<CancellationException> {
-            resolvePlayerLogoUrl<String> { throw cancellation }
+            resolvePlayerLogoUrl { throw cancellation }
         }
         kotlin.test.assertSame(cancellation, thrown)
     }
