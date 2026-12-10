@@ -81,6 +81,28 @@ data class DiscoverCatalogOption(
     val server: CatalogTarget.Server? = null,
 )
 
+internal data class DiscoverCatalogChoices(
+    val typeOptions: List<String>,
+    val catalogOptions: List<DiscoverCatalogOption>,
+)
+
+/** Builds both Discover option lists in one pass while retaining source order. */
+internal fun buildDiscoverCatalogChoices(
+    sources: List<DiscoverCatalogOption>,
+    selectedType: String,
+): DiscoverCatalogChoices {
+    val typeOptions = ArrayList<String>()
+    val seenTypes = HashSet<String>()
+    val catalogOptions = ArrayList<DiscoverCatalogOption>()
+
+    for (source in sources) {
+        if (seenTypes.add(source.type)) typeOptions += source.type
+        if (source.type == selectedType) catalogOptions += source
+    }
+
+    return DiscoverCatalogChoices(typeOptions, catalogOptions)
+}
+
 data class DiscoverUiState(
     val typeOptions: List<String> = emptyList(),
     val selectedType: String? = null,
