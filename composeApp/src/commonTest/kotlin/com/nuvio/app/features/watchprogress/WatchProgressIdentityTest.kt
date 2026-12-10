@@ -685,6 +685,31 @@ class WatchProgressIdentityTest {
             lastWatched = lastWatched,
         )
 
+
+    @Test
+    fun `newest progress map retains insertion order and is directly reusable as a mutable snapshot`() {
+        val olderA = entry(
+            parentMetaId = "movie-a",
+            videoId = "movie-a",
+            progressKey = "opaque-a",
+            lastUpdatedEpochMs = 10L,
+        )
+        val entryB = entry(
+            parentMetaId = "movie-b",
+            videoId = "movie-b",
+            progressKey = "opaque-b",
+            lastUpdatedEpochMs = 15L,
+        )
+        val newerA = olderA.copy(lastUpdatedEpochMs = 20L, lastPositionMs = 240_000L)
+
+        val result = listOf(olderA, entryB, newerA).newestByProgressKey()
+
+        assertTrue(result is LinkedHashMap<*, *>)
+        assertEquals(listOf("opaque-a", "opaque-b"), result.keys.toList())
+        assertEquals(20L, result.getValue("opaque-a").lastUpdatedEpochMs)
+        assertEquals(240_000L, result.getValue("opaque-a").lastPositionMs)
+    }
+
     private fun entry(
         parentMetaId: String = "show",
         videoId: String = "show:1:2",
