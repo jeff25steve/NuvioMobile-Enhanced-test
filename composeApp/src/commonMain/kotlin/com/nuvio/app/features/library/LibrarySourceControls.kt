@@ -140,6 +140,7 @@ internal fun LibrarySourceSwitch(
                 items(
                     count = sourceModes.size,
                     key = { index -> sourceModes[index].name },
+                    contentType = { "library_source_chip" },
                 ) { index ->
                     val mode = sourceModes[index]
                     LibraryChip(

@@ -306,7 +306,7 @@ internal fun LibraryCalendarGlassPreview(
                             },
                         )
                     }
-                    item(key = "library-calendar-preview-empty") {
+                    item(key = "library-calendar-preview-empty", contentType = "calendar_empty_state") {
                         LibraryCalendarEmptyState()
                     }
                 }
@@ -562,7 +562,7 @@ internal fun LibraryReleaseCalendarPanel(
                                     modifier = Modifier.weight(1f),
                                 ) {
                                     if (events.isEmpty()) {
-                                            item(key = "library-calendar-empty-selected-day") {
+                                            item(key = "library-calendar-empty-selected-day", contentType = "calendar_empty_state") {
                                                 LibraryCalendarEmptyState()
                                             }
                                         } else {
@@ -639,7 +639,7 @@ internal fun LibraryReleaseCalendarPanel(
                                             .fillMaxWidth(),
                                     ) {
                                         if (events.isEmpty()) {
-                                            item(key = "library-calendar-empty-selected-day") {
+                                            item(key = "library-calendar-empty-selected-day", contentType = "calendar_empty_state") {
                                                 LibraryCalendarEmptyState()
                                             }
                                         } else {
@@ -659,7 +659,7 @@ internal fun LibraryReleaseCalendarPanel(
                                         .weight(1f)
                                         .fillMaxWidth(),
                                 ) {
-                                    item(key = "library-calendar-month") {
+                                    item(key = "library-calendar-month", contentType = "calendar_month") {
                                         AnimatedContent(
                                             targetState = visibleMonth,
                                             transitionSpec = {
@@ -710,7 +710,7 @@ internal fun LibraryReleaseCalendarPanel(
                                         }
                                     }
                                     if (events.isEmpty()) {
-                                            item(key = "library-calendar-empty-selected-day") {
+                                            item(key = "library-calendar-empty-selected-day", contentType = "calendar_empty_state") {
                                                 LibraryCalendarEmptyState()
                                             }
                                         } else {
@@ -815,7 +815,7 @@ private fun LazyListScope.libraryCalendarTimelineContent(
     val eventsByDate = events.groupBy { event -> event.date.iso }
     val orderedDates = libraryCalendarTimelineDateOrder(events.map { event -> event.date.iso })
     if (orderedDates.isEmpty()) {
-        item(key = "library-calendar-agenda-empty") {
+        item(key = "library-calendar-agenda-empty", contentType = "calendar_empty_state") {
             LibraryCalendarEmptyState()
         }
     } else {
@@ -823,7 +823,7 @@ private fun LazyListScope.libraryCalendarTimelineContent(
             val dayEvents = eventsByDate[dateIso].orEmpty()
                 .sortedBy { event -> event.sortTitle.lowercase() }
             val date = parseLibraryCalendarDate(dateIso)
-            item(key = "library-calendar-agenda-date-$dateIso") {
+            item(key = "library-calendar-agenda-date-$dateIso", contentType = "calendar_date_header") {
                 Spacer(modifier = Modifier.height(8.dp))
                 LibraryCalendarTimelineDateHeader(
                     date = date,
@@ -832,7 +832,7 @@ private fun LazyListScope.libraryCalendarTimelineContent(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
             }
-            items(items = dayEvents, key = { event -> event.key }) { event ->
+            items(items = dayEvents, key = { event -> event.key }, contentType = { "calendar_event" }) { event ->
                 LibraryCalendarEventRow(
                     event = event,
                     todayIso = todayIso,
@@ -842,11 +842,11 @@ private fun LazyListScope.libraryCalendarTimelineContent(
         }
     }
     if (isLoading) {
-        item(key = "library-calendar-agenda-loading") {
+        item(key = "library-calendar-agenda-loading", contentType = "calendar_loading") {
             LibraryCalendarInlineLoading()
         }
     }
-    item(key = "library-calendar-agenda-bottom-space") {
+    item(key = "library-calendar-agenda-bottom-space", contentType = "calendar_spacer") {
         Spacer(modifier = Modifier.height(16.dp))
     }
 }
@@ -858,7 +858,7 @@ private fun LazyListScope.libraryCalendarAgendaContent(
     isLoading: Boolean,
     onEventClick: ((LibraryCalendarEvent) -> Unit)?,
 ) {
-    item {
+    item(contentType = "calendar_agenda_header") {
         Spacer(modifier = Modifier.height(4.dp))
         LibraryCalendarAgendaHeader(
             selectedDate = selectedDate,
@@ -867,9 +867,9 @@ private fun LazyListScope.libraryCalendarAgendaContent(
         Spacer(modifier = Modifier.height(12.dp))
     }
     if (selectedEvents.isEmpty()) {
-        item { LibraryCalendarNoDayEvents() }
+        item(contentType = "calendar_empty_state") { LibraryCalendarNoDayEvents() }
     } else {
-        items(items = selectedEvents, key = { event -> event.key }) { event ->
+        items(items = selectedEvents, key = { event -> event.key }, contentType = { "calendar_event" }) { event ->
             LibraryCalendarEventRow(
                 event = event,
                 todayIso = todayIso,
@@ -878,9 +878,9 @@ private fun LazyListScope.libraryCalendarAgendaContent(
         }
     }
     if (isLoading) {
-        item { LibraryCalendarInlineLoading() }
+        item(contentType = "calendar_loading") { LibraryCalendarInlineLoading() }
     }
-    item { Spacer(modifier = Modifier.height(12.dp)) }
+    item(contentType = "calendar_spacer") { Spacer(modifier = Modifier.height(12.dp)) }
 }
 
 @Composable

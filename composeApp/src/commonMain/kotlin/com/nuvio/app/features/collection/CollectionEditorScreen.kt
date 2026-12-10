@@ -245,7 +245,7 @@ fun CollectionEditorScreen(
         NuvioScreen(
             modifier = Modifier.fillMaxSize(),
         ) {
-            stickyHeader {
+            stickyHeader(key = "collection_editor_header", contentType = COLLECTION_EDITOR_HEADER_CONTENT_TYPE) {
                 NuvioScreenHeader(
                     title = if (state.isNew) {
                         stringResource(Res.string.collections_new)
@@ -256,7 +256,7 @@ fun CollectionEditorScreen(
                 )
             }
 
-            item {
+            item(key = "collection_editor_title", contentType = COLLECTION_EDITOR_TEXT_INPUT_CONTENT_TYPE) {
                 NuvioInputField(
                     value = state.title,
                     onValueChange = { CollectionEditorRepository.setTitle(it) },
@@ -264,7 +264,7 @@ fun CollectionEditorScreen(
                 )
             }
 
-            item {
+            item(key = "collection_editor_backdrop", contentType = COLLECTION_EDITOR_TEXT_INPUT_CONTENT_TYPE) {
                 NuvioInputField(
                     value = state.backdropImageUrl,
                     onValueChange = { CollectionEditorRepository.setBackdropImageUrl(it) },
@@ -272,7 +272,7 @@ fun CollectionEditorScreen(
                 )
             }
 
-            item {
+            item(key = "collection_editor_pin", contentType = COLLECTION_EDITOR_PIN_CONTENT_TYPE) {
                 NuvioSurfaceCard {
                     Row(
                         modifier = Modifier
@@ -311,7 +311,7 @@ fun CollectionEditorScreen(
 
 
             // View Mode
-        item {
+        item(key = "collection_editor_view_mode", contentType = COLLECTION_EDITOR_VIEW_MODE_CONTENT_TYPE) {
                 NuvioSurfaceCard {
                     Text(
                         text = stringResource(Res.string.collections_editor_view_mode),
@@ -355,7 +355,7 @@ fun CollectionEditorScreen(
             }
 
             // Show All Tab
-        item {
+        item(key = "collection_editor_show_all", contentType = COLLECTION_EDITOR_SHOW_ALL_CONTENT_TYPE) {
                 NuvioSurfaceCard {
                     Row(
                         modifier = Modifier
@@ -392,7 +392,7 @@ fun CollectionEditorScreen(
             }
 
             // Folders Section Header
-        item {
+        item(key = "collection_editor_folders_header", contentType = COLLECTION_EDITOR_FOLDER_HEADER_CONTENT_TYPE) {
                 val newFolderTitle = stringResource(Res.string.collections_editor_new_folder)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -419,7 +419,7 @@ fun CollectionEditorScreen(
 
             // Folder Items
         if (state.folders.isNotEmpty()) {
-            item {
+            item(key = "collection_editor_folder_list", contentType = COLLECTION_EDITOR_FOLDER_LIST_CONTENT_TYPE) {
                 val editFolderTitle = stringResource(Res.string.collections_editor_edit_folder)
                 FolderReorderableList(
                     folders = state.folders,
@@ -433,7 +433,7 @@ fun CollectionEditorScreen(
         }
 
         if (state.folders.isEmpty()) {
-            item {
+            item(key = "collection_editor_empty_folders", contentType = COLLECTION_EDITOR_EMPTY_FOLDERS_CONTENT_TYPE) {
                 NuvioSurfaceCard(
                     modifier = Modifier.padding(top = 8.dp),
                 ) {
@@ -452,7 +452,7 @@ fun CollectionEditorScreen(
             }
         }
 
-            item {
+            item(key = "collection_editor_bottom_spacer", contentType = COLLECTION_EDITOR_SPACER_CONTENT_TYPE) {
                 Spacer(modifier = Modifier.height(96.dp + bottomInset))
             }
         }
@@ -511,7 +511,7 @@ private fun FolderReorderableList(
         state = lazyListState,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        itemsIndexed(folders, key = { _, folder -> folder.id }) { _, folder ->
+        itemsIndexed(folders, key = { _, folder -> folder.id }, contentType = { _, _ -> COLLECTION_EDITOR_FOLDER_CONTENT_TYPE }) { _, folder ->
             ReorderableItem(reorderableLazyListState, key = folder.id) { isDragging ->
                 val elevation by animateDpAsState(if (isDragging) 4.dp else 0.dp)
 
@@ -647,7 +647,7 @@ private fun FolderEditorPage(
 
     Box(modifier = Modifier.fillMaxSize()) {
         NuvioScreen(modifier = Modifier.fillMaxSize()) {
-            stickyHeader {
+            stickyHeader(key = "folder_editor_header", contentType = COLLECTION_EDITOR_HEADER_CONTENT_TYPE) {
                 NuvioScreenHeader(
                     title = if (state.folders.any { it.id == folder.id }) {
                         stringResource(Res.string.collections_editor_edit_folder)
@@ -658,7 +658,7 @@ private fun FolderEditorPage(
                 )
             }
 
-            item {
+            item(key = "folder_editor_help", contentType = FOLDER_EDITOR_HELP_CONTENT_TYPE) {
                 NuvioSurfaceCard {
                     Text(
                         text = stringResource(Res.string.collections_editor_folder_editor_help),
@@ -668,7 +668,7 @@ private fun FolderEditorPage(
                 }
             }
 
-            item {
+            item(key = "folder_editor_basics", contentType = FOLDER_EDITOR_BASICS_CONTENT_TYPE) {
                 FolderEditorSection(title = stringResource(Res.string.collections_editor_section_basics)) {
                     NuvioSurfaceCard {
                         NuvioInputField(
@@ -680,7 +680,7 @@ private fun FolderEditorPage(
                 }
             }
 
-            item {
+            item(key = "folder_editor_appearance", contentType = FOLDER_EDITOR_APPEARANCE_CONTENT_TYPE) {
                 FolderEditorSection(title = stringResource(Res.string.collections_editor_section_appearance)) {
                     NuvioSurfaceCard {
                         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -796,7 +796,7 @@ private fun FolderEditorPage(
                 }
             }
 
-            item {
+            item(key = "folder_editor_catalog_sources", contentType = FOLDER_EDITOR_SOURCES_CONTENT_TYPE) {
                 FolderEditorSection(
                     title = stringResource(Res.string.collections_editor_section_catalog_sources),
                     actions = {
@@ -910,7 +910,7 @@ private fun FolderEditorPage(
                 }
             }
 
-            item {
+            item(key = "folder_editor_bottom_spacer", contentType = COLLECTION_EDITOR_SPACER_CONTENT_TYPE) {
                 Spacer(modifier = Modifier.height(96.dp + bottomInset))
             }
         }
@@ -2622,3 +2622,21 @@ private fun GenrePickerOptionRow(
         }
     }
 }
+
+
+private const val COLLECTION_EDITOR_FOLDER_CONTENT_TYPE = "collection_editor_folder"
+
+
+private const val COLLECTION_EDITOR_HEADER_CONTENT_TYPE = "collection_editor_header"
+private const val COLLECTION_EDITOR_TEXT_INPUT_CONTENT_TYPE = "collection_editor_text_input"
+private const val COLLECTION_EDITOR_PIN_CONTENT_TYPE = "collection_editor_pin"
+private const val COLLECTION_EDITOR_VIEW_MODE_CONTENT_TYPE = "collection_editor_view_mode"
+private const val COLLECTION_EDITOR_SHOW_ALL_CONTENT_TYPE = "collection_editor_show_all"
+private const val COLLECTION_EDITOR_FOLDER_HEADER_CONTENT_TYPE = "collection_editor_folder_header"
+private const val COLLECTION_EDITOR_FOLDER_LIST_CONTENT_TYPE = "collection_editor_folder_list"
+private const val COLLECTION_EDITOR_EMPTY_FOLDERS_CONTENT_TYPE = "collection_editor_empty_folders"
+private const val COLLECTION_EDITOR_SPACER_CONTENT_TYPE = "collection_editor_spacer"
+private const val FOLDER_EDITOR_HELP_CONTENT_TYPE = "folder_editor_help"
+private const val FOLDER_EDITOR_BASICS_CONTENT_TYPE = "folder_editor_basics"
+private const val FOLDER_EDITOR_APPEARANCE_CONTENT_TYPE = "folder_editor_appearance"
+private const val FOLDER_EDITOR_SOURCES_CONTENT_TYPE = "folder_editor_sources"

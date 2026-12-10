@@ -46,7 +46,7 @@ internal fun LibraryListRows(
         return
     }
     LazyColumn(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        items(tabs, key = { it.key }) { tab ->
+        items(tabs, key = { it.key }, contentType = { "library_list_tab" }) { tab ->
             Surface(onClick = { onEdit(tab) }, shape = tokens.shapes.compactCard,
                 color = tokens.colors.surfaceCard, contentColor = tokens.colors.textPrimary) {
                 Row(

@@ -191,7 +191,7 @@ private fun MessageList(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(vertical = 8.dp),
         ) {
-            items(rows, key = { it.message.key }) { row ->
+            items(rows, key = { it.message.key }, contentType = { PARTY_CHAT_MESSAGE_CONTENT_TYPE }) { row ->
                 MessageRow(
                     row = row,
                     members = members,
@@ -614,3 +614,6 @@ private val BUBBLE_JOIN_RADIUS = 6.dp
 private val CONTROL_SIZE = 44.dp
 private val CROWDED_HEIGHT = 340.dp
 private const val TIME_GAP_MS = 10 * 60 * 1000L
+
+
+private const val PARTY_CHAT_MESSAGE_CONTENT_TYPE = "party_chat_message"
