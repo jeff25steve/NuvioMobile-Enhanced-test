@@ -94,12 +94,13 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
     sourceFallbackJob = scope.launch {
         try {
             // Joins the shared source search, so results the stream screen already found are reused.
-            val sourceRequestGeneration = PlayerStreamsRepository.loadSources(
+            PlayerStreamsRepository.loadSources(
                 type = contentType ?: parentMetaType,
                 videoId = videoId,
                 season = season,
                 episode = episode,
             )
+            val sourceRequestGeneration = PlayerStreamsRepository.currentSourceRequestGeneration()
             var polls = 0
             while (sourceFallbackAttempts < playerSettingsUiState.streamAutoPlayFallbackMaxSources) {
                 val state = PlayerStreamsRepository.sourceState.value

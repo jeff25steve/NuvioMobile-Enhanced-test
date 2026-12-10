@@ -72,7 +72,7 @@ object PlayerStreamsRepository {
         season: Int? = null,
         episode: Int? = null,
         forceRefresh: Boolean = false,
-    ): Long {
+    ) {
         fetchStreams(
             type = type,
             videoId = videoId,
@@ -88,8 +88,9 @@ object PlayerStreamsRepository {
             jobHolder = { sourceJob },
             setJob = { sourceJob = it },
         )
-        return sourceRequestGeneration
     }
+
+    fun currentSourceRequestGeneration(): Long = sourceRequestGeneration
 
     fun loadEpisodeStreams(
         type: String,
