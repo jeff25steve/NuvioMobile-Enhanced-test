@@ -41,41 +41,18 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.atomicfu.locks.SynchronizedObject
-import kotlinx.atomicfu.locks.synchronized
+import kotlinx.atomicfu.atomic
 
 internal class SourceSearchOwnership {
-    private val lock = SynchronizedObject()
-    private var generation = 0L
+    private val generation = atomic(0L)
 
-    fun <T> withLock(action: () -> T): T = synchronized(lock) { action() }
-
-    fun begin(): Long = synchronized(lock) { ++generation }
+    fun begin(): Long = generation.incrementAndGet()
 
     fun invalidate() {
-        synchronized(lock) { generation++ }
+        generation.incrementAndGet()
     }
 
-    fun invalidateAndRun(action: () -> Unit) {
-        synchronized(lock) {
-            generation++
-            action()
-        }
-    }
-
-    fun stopIfOwned(expectedGeneration: Long, stop: () -> Unit): Boolean =
-        synchronized(lock) {
-            if (generation != expectedGeneration) {
-                false
-            } else {
-                generation++
-                stop()
-                true
-            }
-        }
-
-    fun owns(expectedGeneration: Long): Boolean =
-        synchronized(lock) { generation == expectedGeneration }
+    fun owns(expectedGeneration: Long): Boolean = generation.value == expectedGeneration
 }
 
 /**
@@ -105,7 +82,7 @@ object PlayerStreamsRepository {
         season: Int? = null,
         episode: Int? = null,
         forceRefresh: Boolean = false,
-    ): Long? = sourceSearchOwnership.withLock {
+    ): Long? {
         var ownedGeneration: Long? = null
         fetchStreams(
             type = type,
@@ -120,7 +97,7 @@ object PlayerStreamsRepository {
             setJob = { sourceJob = it },
             onRequestStarted = { ownedGeneration = sourceSearchOwnership.begin() },
         )
-        ownedGeneration
+        return ownedGeneration
     }
 
     fun loadEpisodeStreams(
@@ -180,30 +157,25 @@ object PlayerStreamsRepository {
     }
 
     fun stopSourcesLoading() {
-        sourceSearchOwnership.invalidateAndRun {
-            PluginRepository.setLocalPluginSearchPaused(true)
-            cancelSourceJob()
-        }
+        sourceSearchOwnership.invalidate()
+        PluginRepository.setLocalPluginSearchPaused(true)
+        cancelSourceJob()
     }
 
     /**
      * Stops source loading only while [expectedGeneration] still owns the active request.
-     * Ownership validation and cancellation are one critical section, so a newer request cannot
-     * start between the check and cancellation.
+     * Cleanup from an older fallback must not cancel a newer player's source search.
      */
     fun stopSourcesLoading(expectedGeneration: Long) {
-        sourceSearchOwnership.stopIfOwned(expectedGeneration) {
-            PluginRepository.setLocalPluginSearchPaused(true)
-            cancelSourceJob()
-        }
+        if (!sourceSearchOwnership.owns(expectedGeneration)) return
+        stopSourcesLoading()
     }
 
     fun pauseSearchForPlayback() {
-        sourceSearchOwnership.invalidateAndRun {
-            PluginRepository.setLocalPluginSearchPaused(true)
-            cancelSourceJob()
-            cancelEpisodeStreamsJob()
-        }
+        sourceSearchOwnership.invalidate()
+        PluginRepository.setLocalPluginSearchPaused(true)
+        cancelSourceJob()
+        cancelEpisodeStreamsJob()
     }
 
     private fun cancelSourceJob() {
@@ -258,13 +230,11 @@ object PlayerStreamsRepository {
     }
 
     fun clearAll() {
-        sourceSearchOwnership.invalidateAndRun {
-            PluginRepository.setLocalPluginSearchPaused(true)
-            sourceJob?.cancel()
-            sourceJob = null
-            sourceRequestKey = null
-            _sourceState.value = StreamsUiState()
-        }
+        PluginRepository.setLocalPluginSearchPaused(true)
+        sourceSearchOwnership.invalidate()
+        sourceJob?.cancel()
+        sourceRequestKey = null
+        _sourceState.value = StreamsUiState()
         clearEpisodeStreams()
     }
 
