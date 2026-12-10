@@ -6,12 +6,12 @@ import kotlin.test.assertSame
 
 class DetailCommentsPaginationTest {
     @Test
-    fun appendsOnlyNewIdsAndKeepsFirstIncomingOccurrence() {
+    fun appendsIdsMissingFromExistingPageAndPreservesIncomingPageOrder() {
         val existing = listOf("one", "two")
         val incoming = listOf("two", "three", "three", "four")
 
         assertEquals(
-            listOf("one", "two", "three", "four"),
+            listOf("one", "two", "three", "three", "four"),
             appendUniqueByKey(existing, incoming) { it },
         )
     }
