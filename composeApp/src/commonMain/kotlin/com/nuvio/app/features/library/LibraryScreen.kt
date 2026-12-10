@@ -1537,7 +1537,7 @@ fun LibraryScreen(
                         sourceMode == LibraryViewMode.Downloaded &&
                         (downloadedProjection.activeEntries.isNotEmpty() || displayedModeSections.isNotEmpty())
                     ) {
-                        item(key = "library-downloads-summary") {
+                        item(key = "library-downloads-summary", contentType = "library_download_summary") {
                             LibraryDownloadedSummary(
                                 completedTitleCount = displayedModeSections.sumOf { section -> section.items.size },
                                 unfinishedTitleCount = downloadedProjection.activeEntries.size,
@@ -1545,7 +1545,7 @@ fun LibraryScreen(
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                             )
                         }
-                        item(key = "library-downloads-storage-usage") {
+                        item(key = "library-downloads-storage-usage", contentType = "library_download_storage") {
                             DeviceStorageBar(
                                 appDownloadsBytes = downloadedLibraryStorageBytes(downloadsUiState.items),
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
@@ -1553,7 +1553,7 @@ fun LibraryScreen(
                         }
                     }
                     if (sourceMode == LibraryViewMode.Downloaded && downloadedProjection.activeEntries.isNotEmpty()) {
-                        item(key = "library-downloads-active-heading") {
+                        item(key = "library-downloads-active-heading", contentType = "library_section_header") {
                             Text(
                                 text = stringResource(Res.string.downloads_section_active),
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -1561,7 +1561,7 @@ fun LibraryScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
-                        item(key = "library-downloads-active-shelf") {
+                        item(key = "library-downloads-active-shelf", contentType = "library_download_shelf") {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1582,7 +1582,7 @@ fun LibraryScreen(
                         }
                     }
                     if (sourceMode == LibraryViewMode.Downloaded && displayedModeSections.isNotEmpty()) {
-                        item(key = "library-downloads-completed-heading") {
+                        item(key = "library-downloads-completed-heading", contentType = "library_section_header") {
                             Text(
                                 text = stringResource(Res.string.downloads_section_downloaded),
                                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
@@ -1597,7 +1597,7 @@ fun LibraryScreen(
                                 LibraryLayoutMode.VERTICAL -> libraryVerticalSkeletonItems(gridColumns)
                                 LibraryLayoutMode.LIST -> libraryListSkeletonItems(displaySettings.listDensity)
                                 LibraryLayoutMode.HORIZONTAL -> {
-                                    items(3) {
+                                    items(count = 3, contentType = { "library_skeleton_row" }) {
                                         HomeSkeletonRow(modifier = Modifier.padding(horizontal = 16.dp))
                                     }
                                 }
@@ -1607,7 +1607,7 @@ fun LibraryScreen(
                         sourceMode == LibraryViewMode.Saved &&
                             (!uiState.errorMessage.isNullOrBlank() || uiState.storedDataCorrupted) &&
                             uiState.sections.isEmpty() -> {
-                            item {
+                            item(contentType = "library_empty_state") {
                                 if (networkStatusUiState.isOfflineLike && !uiState.storedDataCorrupted) {
                                     NuvioNetworkOfflineCard(
                                         condition = networkStatusUiState.condition,
@@ -1642,7 +1642,7 @@ fun LibraryScreen(
                             downloadedProjection.activeEntries.isNotEmpty() -> Unit
     
                         sourceMode == LibraryViewMode.Saved && savedHasNoMatchingResults -> {
-                            item(key = "library-saved-no-matches") {
+                            item(key = "library-saved-no-matches", contentType = "library_empty_state") {
                                 HomeEmptyStateCard(
                                     modifier = Modifier.padding(horizontal = 16.dp),
                                     title = stringResource(Res.string.library_saved_no_results_title),

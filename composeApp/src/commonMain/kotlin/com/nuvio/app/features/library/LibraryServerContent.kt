@@ -104,11 +104,11 @@ internal fun LazyListScope.serverLibraryContent(
     onRetry: (ServerLibraryRef) -> Unit,
 ) {
     when {
-        shelves == null -> items(3) {
+        shelves == null -> items(count = 3, contentType = { "server_skeleton_row" }) {
             HomeSkeletonRow(modifier = Modifier.padding(horizontal = 16.dp))
         }
 
-        shelves.isEmpty() -> item {
+        shelves.isEmpty() -> item(contentType = "library_empty_state") {
             HomeEmptyStateCard(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 title = stringResource(Res.string.library_source_servers_empty_title),
@@ -122,14 +122,14 @@ internal fun LazyListScope.serverLibraryContent(
             // moves between loading, content, empty and failure.
             val shelfKey = libraryServerShelfKey(shelf.ref, "content")
             when {
-                shelf.isLoading -> item(key = shelfKey) {
+                shelf.isLoading -> item(key = shelfKey, contentType = "library_server_shelf") {
                     HomeSkeletonRow(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         title = shelf.ref.title,
                     )
                 }
 
-                section != null && section.items.isNotEmpty() -> item(key = shelfKey) {
+                section != null && section.items.isNotEmpty() -> item(key = shelfKey, contentType = "library_server_shelf") {
                     HomeCatalogRowSection(
                         section = section,
                         watchedKeys = watchedKeys,
@@ -140,7 +140,7 @@ internal fun LazyListScope.serverLibraryContent(
                     )
                 }
 
-                section != null -> item(key = shelfKey) {
+                section != null -> item(key = shelfKey, contentType = "library_server_shelf") {
                     HomeEmptyStateCard(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         title = stringResource(Res.string.library_server_library_empty_title, shelf.ref.title),
@@ -148,7 +148,7 @@ internal fun LazyListScope.serverLibraryContent(
                     )
                 }
 
-                shelf.failure != null -> item(key = shelfKey) {
+                shelf.failure != null -> item(key = shelfKey, contentType = "library_server_shelf") {
                     HomeEmptyStateCard(
                         modifier = Modifier.padding(horizontal = 16.dp),
                         title = stringResource(Res.string.library_source_server_load_failed, shelf.ref.title),
