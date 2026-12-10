@@ -326,6 +326,27 @@ class SeriesContinuityTest {
     }
 
     @Test
+    fun nextReleasedEpisodeAfter_skips_unavailable_episode_and_returns_first_eligible_main_episode() {
+        val episodesWithPhantom = listOf(
+            WatchingReleasedEpisode(videoId = "s1e1", seasonNumber = 1, episodeNumber = 1, title = "Episode 1", releasedDate = "2026-07-01"),
+            WatchingReleasedEpisode(videoId = "s1e2", seasonNumber = 1, episodeNumber = 2, title = "Episode 2", releasedDate = null, available = false),
+            WatchingReleasedEpisode(videoId = "s1e3", seasonNumber = 1, episodeNumber = 3, title = "Episode 3", releasedDate = "2026-07-15"),
+        )
+
+        val nextEpisode = nextReleasedEpisodeAfter(
+            content = show,
+            episodes = episodesWithPhantom,
+            seasonNumber = 1,
+            episodeNumber = 1,
+            todayIsoDate = "2026-07-20",
+            showUnairedNextUp = true,
+        )
+
+        assertNotNull(nextEpisode)
+        assertEquals("s1e3", nextEpisode.videoId)
+    }
+
+    @Test
     fun nextReleasedEpisodeAfter_surfaces_dated_unavailable_upcoming_episode_when_enabled() {
         val episodes = listOf(
             WatchingReleasedEpisode(videoId = "s1e1", seasonNumber = 1, episodeNumber = 1, title = "Episode 1", releasedDate = "2026-07-01"),
