@@ -385,8 +385,9 @@ object WatchProgressRepository {
             lastSuccessfulPushEpochMs = storedPayload.lastSuccessfulPushEpochMs
             deltaCursorEventId = storedPayload.deltaCursorEventId
             deltaInitialized = storedPayload.deltaInitialized
-            val liveTvEntries = storedPayload.entries.filter { it.isLiveTvEntry() }
-            replaceLocalEntries(storedPayload.entries.filterNot { it.isLiveTvEntry() })
+            val partition = partitionWatchProgressDiskEntries(storedPayload.entries)
+            val liveTvEntries = partition.liveTvEntries
+            replaceLocalEntries(partition.progressEntries)
             replaceDirtyProgressKeys(storedPayload.dirtyProgressKeys)
             if (liveTvEntries.isNotEmpty()) {
                 persist()
