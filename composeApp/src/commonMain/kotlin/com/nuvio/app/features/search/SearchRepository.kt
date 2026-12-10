@@ -343,9 +343,10 @@ object SearchRepository {
                 currentCatalogKey = current.selectedCatalogKey,
             ),
         )
-        val typeOptions = sources.map { it.type }.distinct()
         val selectedType = selectedCatalog.type
-        val catalogOptions = sources.filter { it.type == selectedType }
+        val choices = buildDiscoverCatalogChoices(sources, selectedType)
+        val typeOptions = choices.typeOptions
+        val catalogOptions = choices.catalogOptions
         val selectedGenre = selectedCatalog.resolveGenreSelection(current.selectedGenre)
 
         _discoverUiState.value = DiscoverUiState(
