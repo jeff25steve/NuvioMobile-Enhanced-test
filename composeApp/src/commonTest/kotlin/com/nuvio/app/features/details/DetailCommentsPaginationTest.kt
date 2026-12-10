@@ -39,4 +39,17 @@ class DetailCommentsPaginationTest {
             appendUniqueByKey(emptyList(), listOf("one", "one", "two")) { it },
         )
     }
+    @Test
+    fun deduplicatesNumericKeysWithoutConvertingThemToStrings() {
+        data class Comment(val id: Long)
+
+        val existing = listOf(Comment(1L))
+        val incoming = listOf(Comment(1L), Comment(2L), Comment(2L))
+
+        assertEquals(
+            listOf(Comment(1L), Comment(2L)),
+            appendUniqueByKey(existing, incoming) { it.id },
+        )
+    }
+
 }
