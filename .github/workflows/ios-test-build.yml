@@ -177,7 +177,7 @@ jobs:
             -Pkotlin.native.jvmArgs="${NUVIO_KOTLIN_NATIVE_JVMARGS}" \
             --max-workers=1 --stacktrace
       - name: Save Kotlin Native cache
-        if: always() && steps.konan-cache-restore.outputs.cache-hit != 'true'
+        if: always() && steps.konan-cache-restore.outcome == 'success' && steps.konan-cache-restore.outputs.cache-hit != 'true'
         uses: actions/cache/save@v6
         with:
           path: ~/.konan
