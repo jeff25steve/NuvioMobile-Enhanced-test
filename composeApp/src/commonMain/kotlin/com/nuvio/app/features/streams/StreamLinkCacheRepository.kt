@@ -41,6 +41,15 @@ data class CachedStreamLink(
 
 internal expect fun epochMs(): Long
 
+/**
+ * Reject future-dated entries after a backwards wall-clock adjustment.
+ * The maximum-age boundary remains inclusive for previously valid cache entries.
+ */
+internal fun isCachedStreamLinkFresh(cachedAtMs: Long, nowMs: Long, maxAgeMs: Long): Boolean {
+    if (maxAgeMs <= 0L || cachedAtMs <= 0L || cachedAtMs > nowMs) return false
+    return nowMs - cachedAtMs <= maxAgeMs
+}
+
 object StreamLinkCacheRepository {
     private val json = Json { ignoreUnknownKeys = true }
     private val clearKeyCacheLock = SynchronizedObject()
@@ -177,8 +186,7 @@ object StreamLinkCacheRepository {
             rememberClearKeys(scopedKey, null)
             return null
         }
-        val age = epochMs() - entry.cachedAtMs
-        if (entry.cachedAtMs <= 0L || age > maxAgeMs) {
+        if (!isCachedStreamLinkFresh(entry.cachedAtMs, epochMs(), maxAgeMs)) {
             StreamLinkCacheStorage.removeEntry(storageKey)
             rememberClearKeys(scopedKey, null)
             return null
