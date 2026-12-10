@@ -12,13 +12,26 @@ import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.isIos
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
 
-private const val SOURCE_FALLBACK_POLL_COUNT = 30
-private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
+private const val SOURCE_FALLBACK_WAIT_TIMEOUT_MS = 15_000L
 
 private val log = Logger.withTag("PlayerSourceFallback")
+
+/**
+ * Waits for a meaningful source-state update instead of waking the player every 500 ms
+ * to repeat stream flattening and auto-play ranking while addon searches are idle.
+ */
+internal suspend fun awaitSourceFallbackState(
+    sourceState: StateFlow<com.nuvio.app.features.streams.StreamsUiState>,
+    timeoutMs: Long = SOURCE_FALLBACK_WAIT_TIMEOUT_MS,
+    shouldStopWaiting: (com.nuvio.app.features.streams.StreamsUiState) -> Boolean,
+): com.nuvio.app.features.streams.StreamsUiState? = withTimeoutOrNull(timeoutMs) {
+    sourceState.first(shouldStopWaiting)
+}
 
 /**
  * Plays [stream] at [url] in place of the current source. Before playback has started the
@@ -100,9 +113,18 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                 season = season,
                 episode = episode,
             )
-            var polls = 0
             while (sourceFallbackAttempts < playerSettingsUiState.streamAutoPlayFallbackMaxSources) {
-                val state = PlayerStreamsRepository.sourceState.value
+                val state = awaitSourceFallbackState(PlayerStreamsRepository.sourceState) { current ->
+                    nextSourceFallbackCandidate(
+                        streams = current.groups.flatMap { it.streams },
+                        settings = playerSettingsUiState,
+                        triedKeys = sourceFallbackTriedKeys,
+                        failedAddonId = failedAddonId,
+                        failedInfoHash = failedInfoHash,
+                        isEpisode = season != null,
+                    ) != null || current.emptyStateReason != null ||
+                        (!current.isAnyLoading && current.groups.isNotEmpty())
+                } ?: break
                 val next = nextSourceFallbackCandidate(
                     streams = state.groups.flatMap { it.streams },
                     settings = playerSettingsUiState,
@@ -110,14 +132,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                     failedAddonId = failedAddonId,
                     failedInfoHash = failedInfoHash,
                     isEpisode = season != null,
-                )
-                if (next == null) {
-                    val searchDone = state.emptyStateReason != null || (!state.isAnyLoading && state.groups.isNotEmpty())
-                    if (searchDone || polls >= SOURCE_FALLBACK_POLL_COUNT) break
-                    delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
-                    polls++
-                    continue
-                }
+                ) ?: break
                 next.playerSourceIdentityKey()?.let(sourceFallbackTriedKeys::add)
                 sourceFallbackAttempts++
 
