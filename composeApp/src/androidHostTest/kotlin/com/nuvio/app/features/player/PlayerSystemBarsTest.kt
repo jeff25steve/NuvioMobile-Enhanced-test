@@ -62,7 +62,7 @@ class PlayerSystemBarsTest {
 
     private fun View.systemBarsAreHidden(): Boolean {
         val requiredFlags = View.SYSTEM_UI_FLAG_FULLSCREEN or View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
-        return systemUiVisibility and requiredFlags == requiredFlags
+        return (systemUiVisibility and requiredFlags) == requiredFlags
     }
 
     private fun View.dispatchWindowFocus(focused: Boolean) {
