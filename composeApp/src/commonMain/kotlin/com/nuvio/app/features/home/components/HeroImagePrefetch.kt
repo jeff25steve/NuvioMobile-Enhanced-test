@@ -141,12 +141,13 @@ internal fun heroNeighbourPrefetchTargets(
 internal fun heroActivePrefetchTargets(
     settledPage: Int,
     targetsByItem: List<List<HeroPrefetchTarget>>,
+    neighbourTargets: Set<HeroPrefetchTarget> = heroNeighbourPrefetchTargets(settledPage, targetsByItem),
 ): Set<HeroPrefetchTarget> {
     if (targetsByItem.isEmpty()) return emptySet()
 
     return buildSet {
         addAll(targetsByItem[settledPage % targetsByItem.size])
-        addAll(heroNeighbourPrefetchTargets(settledPage, targetsByItem))
+        addAll(neighbourTargets)
     }
 }
 
@@ -156,8 +157,7 @@ internal fun <T> disposeHeroPrefetchRequestsOutsideWindow(
     requiredTargets: Set<HeroPrefetchTarget>,
     dispose: (T) -> Unit,
 ) {
-    // Remove every stale entry before invoking callbacks: a disposer may re-enter
-    // this owner and add requests, which must not invalidate an active map iterator.
+    // Remove stale entries before callbacks: a disposer can re-enter this owner.
     var staleRequests: ArrayList<T>? = null
     val iterator = activeRequests.entries.iterator()
     while (iterator.hasNext()) {

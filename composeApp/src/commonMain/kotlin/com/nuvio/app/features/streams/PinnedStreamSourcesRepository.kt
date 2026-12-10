@@ -52,7 +52,14 @@ object PinnedStreamSourcesRepository {
     }
 
     fun toggle(sourceKey: String) {
-        setPinned(sourceKey, !isPinned(sourceKey))
+        // Load persisted pins before reading the current value. Otherwise the first toggle
+        // after process start sees the empty placeholder and cannot unpin an existing source.
+        ensureLoaded()
+        val current = _pinnedSourceIds.value
+        val updated = togglePinnedSourceIds(current, sourceKey)
+        if (updated == current) return
+        persist(updated)
+        _pinnedSourceIds.value = updated
     }
 
     private fun loadFromDisk() {
@@ -68,4 +75,12 @@ object PinnedStreamSourcesRepository {
     private fun persist(ids: List<String>) {
         StreamBadgeSettingsStorage.savePinnedStreamSources(ids.joinToString(SEPARATOR))
     }
+}
+
+
+/** Pure read-modify-write step used after persisted pin state has been initialized. */
+internal fun togglePinnedSourceIds(current: List<String>, sourceKey: String): List<String> {
+    val normalized = sourceKey.trim()
+    if (normalized.isEmpty()) return current
+    return if (normalized in current) current.filterNot { it == normalized } else current + normalized
 }

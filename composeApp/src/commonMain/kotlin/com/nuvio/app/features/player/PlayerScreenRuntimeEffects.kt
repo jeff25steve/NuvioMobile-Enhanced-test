@@ -1084,8 +1084,9 @@ internal fun PlayerScreenRuntime.tryRefreshCredentialedSourceAfterError(message:
     controlsVisible = !playerControlsLocked
 
     credentialRefreshJob = scope.launch {
+        var ownedSourceSearchGeneration: Long? = null
         try {
-            PlayerStreamsRepository.loadSources(
+            ownedSourceSearchGeneration = PlayerStreamsRepository.loadSources(
                 type = type,
                 videoId = currentVideoId,
                 season = season,
@@ -1150,7 +1151,7 @@ internal fun PlayerScreenRuntime.tryRefreshCredentialedSourceAfterError(message:
             showSourcesPanel = false
             controlsVisible = true
         } finally {
-            PlayerStreamsRepository.stopSourcesLoading()
+            ownedSourceSearchGeneration?.let(PlayerStreamsRepository::stopSourcesLoading)
         }
     }
     return true

@@ -322,6 +322,18 @@ class HomeHeroPrefetchTest {
         assertEquals(listOf("stale-request"), disposed)
     }
 
+    @Test
+    fun blankUrlsAndInvalidSizesDoNotCreateOriginalSizeFallbacks() {
+        val targets = homeHeroPrefetchTargets(
+            artworkUrl = " ",
+            logoUrl = "https://example.test/logo.png",
+            isCardStyle = false,
+            artworkSize = HeroPrefetchSize(widthPx = 0, heightPx = 720),
+            logoSize = HeroPrefetchSize(widthPx = 320, heightPx = -1),
+        )
+
+        assertEquals(emptyList(), targets)
+    }
 
     @Test
     fun staleRequestsAreRemovedBeforeDisposalCallbacksRun() {
@@ -360,19 +372,6 @@ class HomeHeroPrefetchTest {
     }
 
     @Test
-    fun blankUrlsAndInvalidSizesDoNotCreateOriginalSizeFallbacks() {
-        val targets = homeHeroPrefetchTargets(
-            artworkUrl = " ",
-            logoUrl = "https://example.test/logo.png",
-            isCardStyle = false,
-            artworkSize = HeroPrefetchSize(widthPx = 0, heightPx = 720),
-            logoSize = HeroPrefetchSize(widthPx = 320, heightPx = -1),
-        )
-
-        assertEquals(emptyList(), targets)
-    }
-
-    @Test
     fun staleHeroPrefetchRequestsAreRemovedInOnePassWithoutTouchingRetainedRequests() {
         val retained = HeroPrefetchTarget(
             url = "https://example.test/retained.jpg",
@@ -404,5 +403,28 @@ class HomeHeroPrefetchTest {
 
         assertEquals(mapOf(retained to "retained-request"), active)
         assertEquals(listOf("stale-first-request", "stale-second-request"), disposed)
+    }
+
+    @Test
+    fun heroActivePrefetchTargetsCanReuseAnAlreadyComputedNeighbourSet() {
+        val current = HeroPrefetchTarget(
+            url = "https://example.test/current.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val precomputedNeighbour = HeroPrefetchTarget(
+            url = "https://example.test/neighbour.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+
+        assertEquals(
+            setOf(current, precomputedNeighbour),
+            heroActivePrefetchTargets(
+                settledPage = 1,
+                targetsByItem = listOf(emptyList(), listOf(current), emptyList()),
+                neighbourTargets = setOf(precomputedNeighbour),
+            ),
+        )
     }
 }

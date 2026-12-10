@@ -77,6 +77,24 @@ class PinnedStreamSourcesTest {
     }
 
     @Test
+    fun `toggle removes a source that was already persisted before the repository was loaded`() {
+        val persistedPins = listOf("addon:usenet", "plugin-repo:d3adly|NetMirror")
+
+        val updated = togglePinnedSourceIds(persistedPins, "plugin-repo:d3adly|NetMirror")
+
+        assertEquals(listOf("addon:usenet"), updated)
+    }
+
+    @Test
+    fun `toggle adds an unpinned source and ignores blank keys`() {
+        assertEquals(
+            listOf("addon:usenet", "plugin-repo:d3adly|NetMirror"),
+            togglePinnedSourceIds(listOf("addon:usenet"), "plugin-repo:d3adly|NetMirror"),
+        )
+        assertEquals(listOf("addon:usenet"), togglePinnedSourceIds(listOf("addon:usenet"), "  "))
+    }
+
+    @Test
     fun `sourceKeyFor falls back to the addon id when a stream has no source name`() {
         assertEquals("addon:usenet", PinnedStreamSourcesRepository.sourceKeyFor("addon:usenet", null))
         assertEquals("addon:usenet", PinnedStreamSourcesRepository.sourceKeyFor("addon:usenet", "  "))

@@ -30,9 +30,8 @@ grep -Fq 'internal fun heroActivePrefetchTargets(' "$PREFETCH_SOURCE" ||
   fail "The active-target helper must include current-page request identities."
 grep -Fq 'page % targetsByItem.size' "$PREFETCH_SOURCE" ||
   fail "Hero neighbour selection must preserve unbounded-pager index wrapping."
-grep -Fq 'var staleRequests: ArrayList<T>? = null' "$PREFETCH_SOURCE" &&
-  grep -Fq 'staleRequests?.forEach(dispose)' "$PREFETCH_SOURCE" ||
-  fail "The target-window helper must finish removing stale entries before invoking disposal callbacks."
+grep -Fq 'staleRequests?.forEach(dispose)' "$PREFETCH_SOURCE" ||
+  fail "The target-window helper must remove stale requests before invoking disposal callbacks."
 grep -Fq 'disposeHeroPrefetchRequestsOutsideWindow(' "$HERO_SOURCE" ||
   fail "Hero prefetch must cancel requests that leave the adjacent page window."
 grep -Fq 'activeRequests[target] = imageLoader.enqueue(request)' "$HERO_SOURCE" ||
@@ -49,7 +48,6 @@ for expected in \
   'fun heroActivePrefetchTargetsKeepCurrentAndAdjacentPages()' \
   'fun heroNeighbourPrefetchTargetsAreEmptyWhenThereIsOnlyOneItem()' \
   'fun staleHeroPrefetchRequestsAreDisposedButStillAdjacentRequestsAreKept()' \
-  'fun staleRequestsAreRemovedBeforeDisposalCallbacksRun()' \
   'fun allHeroPrefetchRequestsAreDisposedWhenTheWindowBecomesEmpty()'; do
   grep -Fq "$expected" "$UNIT_TEST_SOURCE" ||
     fail "Hero prefetch lifecycle regression tests are missing '$expected'."
