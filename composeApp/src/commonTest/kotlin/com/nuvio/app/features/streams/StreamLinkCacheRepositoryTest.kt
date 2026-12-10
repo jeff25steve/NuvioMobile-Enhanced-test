@@ -40,6 +40,18 @@ class StreamLinkCacheRepositoryTest {
     }
 
     @Test
+    fun `stream cache storage keys are isolated by profile`() {
+        val firstProfileKey = StreamLinkCacheRepository.scopedStorageKey("movie|tt123", profileId = 1)
+        val secondProfileKey = StreamLinkCacheRepository.scopedStorageKey("movie|tt123", profileId = 2)
+
+        assertNotEquals(firstProfileKey, secondProfileKey)
+        assertEquals(
+            firstProfileKey,
+            StreamLinkCacheRepository.scopedStorageKey("movie|tt123", profileId = 1),
+        )
+    }
+
+    @Test
     fun `movie cache key keeps legacy type and video id shape`() {
         val key = StreamLinkCacheRepository.contentKey(
             type = "movie",
