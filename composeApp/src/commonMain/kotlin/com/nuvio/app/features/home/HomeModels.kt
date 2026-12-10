@@ -93,3 +93,26 @@ internal data class CatalogRequest(
     val type: String,
     val supportsPagination: Boolean,
 )
+
+/**
+ * Builds the provider lookup for Home hero cards without allocating intermediate grouped
+ * lists. A key is kept only when every occurrence points to the same provider.
+ */
+internal fun uniqueProviderKeysByItem(entries: Sequence<Pair<String, String>>): Map<String, String> {
+    val uniqueProviders = LinkedHashMap<String, String>()
+    val ambiguousKeys = HashSet<String>()
+
+    for ((itemKey, providerKey) in entries) {
+        if (itemKey in ambiguousKeys) continue
+
+        val existingProvider = uniqueProviders[itemKey]
+        if (existingProvider == null) {
+            uniqueProviders[itemKey] = providerKey
+        } else if (existingProvider != providerKey) {
+            uniqueProviders.remove(itemKey)
+            ambiguousKeys += itemKey
+        }
+    }
+
+    return uniqueProviders
+}

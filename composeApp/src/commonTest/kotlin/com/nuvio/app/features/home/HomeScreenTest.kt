@@ -30,6 +30,27 @@ import kotlin.test.assertTrue
 class HomeScreenTest {
 
     @Test
+    fun heroProviderIndexRetainsSharedProvidersAndExcludesAmbiguousItems() {
+        val providers = uniqueProviderKeysByItem(
+            sequenceOf(
+                "movie:one" to "provider-a",
+                "movie:two" to "provider-b",
+                "movie:one" to "provider-a",
+                "movie:two" to "provider-c",
+                "movie:two" to "provider-b",
+                "series:three" to "provider-c",
+            ),
+        )
+
+        assertEquals(
+            mapOf(
+                "movie:one" to "provider-a",
+                "series:three" to "provider-c",
+            ),
+            providers,
+        )
+    }
+    @Test
     fun `latest completed timestamp is accumulated once per series`() {
         val firstSeries = WatchingContentRef(type = "series", id = "series-a")
         val secondSeries = WatchingContentRef(type = "series", id = "series-b")
