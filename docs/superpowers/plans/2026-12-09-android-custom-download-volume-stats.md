@@ -6,7 +6,7 @@
 - Keep app-private `filesDir` stats for the default download location.
 - Resolve only Storage Access Framework tree URIs from Android's ExternalStorageProvider.
 - Extract and validate the volume ID before constructing any filesystem path.
-- Use `StorageVolume.getDirectory()` on API 30+ and a best-effort `/storage/<UUID>` fallback on API 24-29.
+- Require the selected volume to be mounted (read-write or read-only); use `StorageVolume.getDirectory()` on API 30+ and a best-effort `/storage/<UUID>` fallback on API 24-29.
 - Return unavailable stats for custom document providers whose backing volume cannot be safely determined.
 
 **Verification:**
