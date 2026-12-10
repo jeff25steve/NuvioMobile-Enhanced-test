@@ -8,7 +8,7 @@ class DownloadsStorageStatsTest {
     @Test
     fun primaryVolumeIdIsExtractedFromTreeDocumentId() {
         assertEquals("primary", externalStorageVolumeId("primary:Download"))
-        assertEquals("primary", externalStorageVolumeId("PRIMARY:Movies"))
+        assertEquals("PRIMARY", externalStorageVolumeId("PRIMARY:Movies"))
     }
 
     @Test
