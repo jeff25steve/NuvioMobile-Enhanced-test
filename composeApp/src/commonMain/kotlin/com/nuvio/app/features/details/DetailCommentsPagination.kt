@@ -5,14 +5,14 @@ package com.nuvio.app.features.details
  * Avoids materializing an ID list, filtered page and concatenated list for every page.
  * If the page contributes nothing, the existing list instance is retained.
  */
-internal fun <T> appendUniqueByKey(
+internal fun <T, K> appendUniqueByKey(
     existing: List<T>,
     incoming: List<T>,
-    keyOf: (T) -> String,
+    keyOf: (T) -> K,
 ): List<T> {
     if (incoming.isEmpty()) return existing
 
-    val seenKeys = HashSet<String>(existing.size + incoming.size)
+    val seenKeys = HashSet<K>(existing.size + incoming.size)
     existing.forEach { item -> seenKeys += keyOf(item) }
 
     var merged: ArrayList<T>? = null
