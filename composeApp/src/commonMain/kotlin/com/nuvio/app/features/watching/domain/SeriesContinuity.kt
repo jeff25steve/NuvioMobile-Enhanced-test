@@ -36,15 +36,25 @@ private fun WatchingContentRef.matchesWatchingContent(content: WatchingContentRe
 fun resumeProgressForSeries(
     content: WatchingContentRef,
     progressRecords: List<WatchingProgressRecord>,
-): WatchingProgressRecord? = progressRecords
-    .filter { record -> record.content.matchesWatchingContent(content) }
-    .maxWithOrNull(watchingProgressRecencyComparator)
-    ?.takeUnless { record -> record.isCompleted }
+): WatchingProgressRecord? {
+    var latest: WatchingProgressRecord? = null
+    for (record in progressRecords) {
+        if (!record.content.matchesWatchingContent(content)) continue
+        val currentLatest = latest
+        if (currentLatest == null || watchingProgressRecencyComparator.compare(record, currentLatest) > 0) {
+            latest = record
+        }
+    }
+    return latest?.takeUnless { record -> record.isCompleted }
+}
 
 fun continueWatchingProgressEntries(
     progressRecords: List<WatchingProgressRecord>,
     limit: Int = DefaultContinueWatchingLimit,
 ): List<WatchingProgressRecord> {
+    require(limit >= 0) { "Requested element count $limit is less than zero." }
+    if (limit == 0) return emptyList()
+
     val nonSeriesEntries = ArrayList<WatchingProgressRecord>()
     val latestPerSeries = linkedMapOf<String, WatchingProgressRecord>()
 
@@ -64,10 +74,20 @@ fun continueWatchingProgressEntries(
         }
     }
 
-    return (nonSeriesEntries + latestPerSeries.values)
-        .filterNot { record -> record.isCompleted }
-        .sortedByDescending { record -> record.lastUpdatedEpochMs }
-        .take(limit)
+    val candidates = ArrayList<WatchingProgressRecord>(nonSeriesEntries.size + latestPerSeries.size)
+    candidates.addAll(nonSeriesEntries)
+    candidates.addAll(latestPerSeries.values)
+
+    val iterator = candidates.iterator()
+    while (iterator.hasNext()) {
+        if (iterator.next().isCompleted) iterator.remove()
+    }
+
+    candidates.sortByDescending { record -> record.lastUpdatedEpochMs }
+    if (candidates.size > limit) {
+        candidates.subList(limit, candidates.size).clear()
+    }
+    return candidates
 }
 
 fun shouldPreferResume(
