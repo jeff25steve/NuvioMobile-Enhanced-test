@@ -21,6 +21,7 @@ require "$CLOUD" 'stickyHeader(key = "cloud-library-search", contentType = "clou
 require "$CLOUD" 'item(key = "cloud-library-empty-state", contentType = "library_empty_state")'
 require "$CLOUD" 'key = { "cloud-library-skeleton-row:$it" }'
 
+require "$DISCOVER" 'item(key = "discover-catalog-context", contentType = "discover_catalog_context")'
 require "$DISCOVER" 'key = { "discover-skeleton:$it" }'
 require "$DISCOVER" 'item(key = "discover-empty", contentType = "discover_empty_state")'
 require "$DISCOVER" '"discover-row:${firstItem.type}:${firstItem.id}"'
