@@ -397,6 +397,7 @@ object PlayerStreamsRepository {
                 profileId = ProfileRepository.activeProfileId,
                 targets = searchTargets,
                 forceRefresh = forceRefresh,
+                allowPluginScrapingDuringPlayback = true,
             ).collect { completion ->
                 when (completion) {
                     is StreamLoadCompletion.Addon -> {
