@@ -42,6 +42,7 @@ internal fun LazyListScope.librarySections(
     items(
         items = displaySections,
         key = { section -> "library-horizontal:${section.type}" },
+        contentType = { "library_horizontal_section" },
     ) { section ->
         val shelfState = rememberLazyListState()
         DisposableEffect(section.type, shelfState) {
