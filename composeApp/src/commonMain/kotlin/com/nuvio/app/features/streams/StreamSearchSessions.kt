@@ -310,10 +310,6 @@ private fun CoroutineScope.launchStreamSearchTasks(
                     error = null,
                 )
 
-                InAppLogger.info(
-                    "Streams/PluginFetch",
-                    "Queued scraper=${scraper.name} provider=${providerGroup.addonName} type=${targets.type} id=${targets.videoId} season=${targets.season ?: -1} episode=${targets.episode ?: -1}",
-                )
                 if (skipPlugins()) {
                     onCompletion(skippedCompletion())
                     return@launch
@@ -323,6 +319,10 @@ private fun CoroutineScope.launchStreamSearchTasks(
                     if (skipPlugins()) {
                         skippedCompletion()
                     } else {
+                        InAppLogger.info(
+                            "Streams/PluginFetch",
+                            "Executing scraper=${scraper.name} provider=${providerGroup.addonName} type=${targets.type} id=${targets.videoId} season=${targets.season ?: -1} episode=${targets.episode ?: -1}",
+                        )
                         PluginRepository.executeScraper(
                             scraper = scraper,
                             tmdbId = pluginContentId(
