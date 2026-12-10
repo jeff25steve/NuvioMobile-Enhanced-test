@@ -44,9 +44,8 @@ internal expect fun epochMs(): Long
 object StreamLinkCacheRepository {
     private val json = Json { ignoreUnknownKeys = true }
     private val clearKeyCacheLock = SynchronizedObject()
-    private val clearKeyCache = mutableMapOf<String, String>()
+    private val clearKeyCache = BoundedAccessOrderedCache<String, String>(maxEntries = 32)
     private var clearKeyCacheScope: String? = null
-    private const val maxInMemoryClearKeyEntries = 32
 
     private fun scopedCacheKey(contentKey: String): Pair<String, String> {
         val storageKey = hashedKey(contentKey)
@@ -69,10 +68,7 @@ object StreamLinkCacheRepository {
             if (clearKeys.isNullOrBlank()) {
                 clearKeyCache.remove(scopedKey)
             } else {
-                if (clearKeyCache.size >= maxInMemoryClearKeyEntries && scopedKey !in clearKeyCache) {
-                    clearKeyCache.clear()
-                }
-                clearKeyCache[scopedKey] = clearKeys
+                clearKeyCache.put(scopedKey, clearKeys)
             }
         }
     }
@@ -80,7 +76,7 @@ object StreamLinkCacheRepository {
     private fun inMemoryClearKeys(scopedKey: String): String? {
         val scopeKey = ProfileScopedKey.of("__clear_key_cache_scope__")
         ensureClearKeyCacheScope(scopeKey)
-        return synchronized(clearKeyCacheLock) { clearKeyCache[scopedKey] }
+        return synchronized(clearKeyCacheLock) { clearKeyCache.get(scopedKey) }
     }
 
     internal fun clearInMemoryClearKeys() {
@@ -223,5 +219,45 @@ object StreamLinkCacheRepository {
     private fun hashedKey(contentKey: String): String {
         val hash = contentKey.fold(0L) { acc, c -> acc * 31 + c.code }.toULong()
         return "stream_link_$hash"
+    }
+}
+
+
+/**
+ * Small access-ordered cache for memory-only playback credentials.
+ *
+ * A full cache evicts just its least-recently-used entry instead of flushing every
+ * profile entry, so opening one more stream does not invalidate all retained keys.
+ * The caller owns synchronization around this helper.
+ */
+internal class BoundedAccessOrderedCache<K : Any, V : Any>(
+    private val maxEntries: Int,
+) {
+    private val entries = linkedMapOf<K, V>()
+
+    init {
+        require(maxEntries > 0) { "Cache capacity must be positive" }
+    }
+
+    fun get(key: K): V? {
+        val value = entries.remove(key) ?: return null
+        entries[key] = value
+        return value
+    }
+
+    fun put(key: K, value: V) {
+        entries.remove(key)
+        entries[key] = value
+        if (entries.size > maxEntries) {
+            entries.remove(entries.keys.first())
+        }
+    }
+
+    fun remove(key: K) {
+        entries.remove(key)
+    }
+
+    fun clear() {
+        entries.clear()
     }
 }

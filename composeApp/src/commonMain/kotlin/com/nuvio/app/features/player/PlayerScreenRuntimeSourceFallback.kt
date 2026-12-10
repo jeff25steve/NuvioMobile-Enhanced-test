@@ -12,13 +12,47 @@ import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.isIos
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.first
+import kotlin.time.TimeSource
 
-private const val SOURCE_FALLBACK_POLL_COUNT = 30
-private const val SOURCE_FALLBACK_POLL_INTERVAL_MS = 500L
+private const val SOURCE_FALLBACK_WAIT_TIMEOUT_MS = 15_000L
 
 private val log = Logger.withTag("PlayerSourceFallback")
+
+/**
+ * Waits for a meaningful source-state update instead of waking the player every 500 ms
+ * to repeat stream flattening and auto-play ranking while addon searches are idle.
+ */
+internal data class SourceFallbackWaitResult(
+    val candidate: StreamItem?,
+    val waitedMs: Long,
+)
+
+/**
+ * Waits for a playable fallback candidate or a terminal source-search state.
+ * The selected candidate is retained from the StateFlow predicate so ranking/flattening
+ * is not repeated for the same emission.
+ */
+internal suspend fun awaitSourceFallbackCandidate(
+    sourceState: StateFlow<com.nuvio.app.features.streams.StreamsUiState>,
+    timeoutMs: Long,
+    candidateFor: (com.nuvio.app.features.streams.StreamsUiState) -> StreamItem?,
+): SourceFallbackWaitResult? = withTimeoutOrNull(timeoutMs) {
+    val startedAt = TimeSource.Monotonic.markNow()
+    var candidate: StreamItem? = null
+    sourceState.first { current ->
+        candidate = candidateFor(current)
+        candidate != null || current.emptyStateReason != null ||
+            (!current.isAnyLoading && current.groups.isNotEmpty())
+    }
+    SourceFallbackWaitResult(
+        candidate = candidate,
+        waitedMs = startedAt.elapsedNow().inWholeMilliseconds,
+    )
+}
 
 /**
  * Plays [stream] at [url] in place of the current source. Before playback has started the
@@ -100,24 +134,23 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                 season = season,
                 episode = episode,
             )
-            var polls = 0
+            var remainingSearchWaitMs = SOURCE_FALLBACK_WAIT_TIMEOUT_MS
             while (sourceFallbackAttempts < playerSettingsUiState.streamAutoPlayFallbackMaxSources) {
-                val state = PlayerStreamsRepository.sourceState.value
-                val next = nextSourceFallbackCandidate(
-                    streams = state.groups.flatMap { it.streams },
-                    settings = playerSettingsUiState,
-                    triedKeys = sourceFallbackTriedKeys,
-                    failedAddonId = failedAddonId,
-                    failedInfoHash = failedInfoHash,
-                    isEpisode = season != null,
-                )
-                if (next == null) {
-                    val searchDone = state.emptyStateReason != null || (!state.isAnyLoading && state.groups.isNotEmpty())
-                    if (searchDone || polls >= SOURCE_FALLBACK_POLL_COUNT) break
-                    delay(SOURCE_FALLBACK_POLL_INTERVAL_MS)
-                    polls++
-                    continue
-                }
+                val waitResult = awaitSourceFallbackCandidate(
+                    sourceState = PlayerStreamsRepository.sourceState,
+                    timeoutMs = remainingSearchWaitMs,
+                ) { current ->
+                    nextSourceFallbackCandidate(
+                        streams = current.groups.flatMap { it.streams },
+                        settings = playerSettingsUiState,
+                        triedKeys = sourceFallbackTriedKeys,
+                        failedAddonId = failedAddonId,
+                        failedInfoHash = failedInfoHash,
+                        isEpisode = season != null,
+                    )
+                } ?: break
+                remainingSearchWaitMs = (remainingSearchWaitMs - waitResult.waitedMs).coerceAtLeast(0L)
+                val next = waitResult.candidate ?: break
                 next.playerSourceIdentityKey()?.let(sourceFallbackTriedKeys::add)
                 sourceFallbackAttempts++
 

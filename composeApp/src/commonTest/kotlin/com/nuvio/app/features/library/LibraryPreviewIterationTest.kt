@@ -36,4 +36,28 @@ class LibraryPreviewIterationTest {
             forEachLibraryPreviewItem(emptyList(), previewLimit = -1) { _, _ -> }
         }
     }
+    @Test
+    fun disintegrationHolderPreservesDuplicateCurrentPreviewItems() {
+        val duplicate = LibraryItem(
+            id = "duplicate",
+            type = "movie",
+            name = "Duplicate",
+            savedAtEpochMs = 1L,
+        )
+        val section = LibrarySection(
+            type = "movie",
+            displayTitle = "Movies",
+            items = listOf(duplicate, duplicate),
+        )
+
+        val result = LibraryDisintegrationHolder().sync(
+            sourceMode = LibrarySourceMode.LOCAL,
+            sections = listOf(section),
+            previewLimit = LIBRARY_SECTION_PREVIEW_LIMIT,
+            request = null,
+        )
+
+        assertEquals(listOf(duplicate, duplicate), result.single().previewEntries.map { it.item })
+    }
+
 }

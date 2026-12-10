@@ -46,6 +46,7 @@ import com.nuvio.app.core.ui.resolvePosterImageUrls
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.PosterShape
+import com.nuvio.app.features.watched.watchedItemKeys
 import com.nuvio.app.features.watching.application.WatchingState
 
 @Composable
@@ -150,11 +151,8 @@ internal fun PosterGridRow(
                 cornerRadiusDp = posterCardStyle.cornerRadiusDp,
                 hideLabels = posterCardStyle.hideLabelsEnabled,
                 modifier = cellModifier,
-                isWatched = WatchingState.isPosterWatched(
-                    watchedKeys = watchedKeys,
-                    item = item,
-                    fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
-                ),
+                watchedKeys = watchedKeys,
+                fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                 onClick = onItemClick,
                 onTitleClick = onItemClick,
                 onLongClick = onPosterLongClick?.let { { it(item) } },
@@ -194,11 +192,21 @@ private fun PosterGridTile(
     cornerRadiusDp: Int,
     hideLabels: Boolean,
     modifier: Modifier = Modifier,
-    isWatched: Boolean = false,
+    watchedKeys: Set<String>,
+    fullyWatchedSeriesKeys: Set<String>,
     onClick: (() -> Unit)? = null,
     onTitleClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
+    val posterKeys = remember(item.type, item.id) {
+        watchedItemKeys(type = item.type, id = item.id)
+    }
+    val isWatched = WatchingState.isPosterWatchedByKeys(
+        watchedKeys = watchedKeys,
+        posterKeys = posterKeys,
+        itemType = item.type,
+        fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+    )
     val posterImageUrls = remember(item.poster, item.rawPosterUrl) {
         resolvePosterImageUrls(item.poster, item.rawPosterUrl)
     }
