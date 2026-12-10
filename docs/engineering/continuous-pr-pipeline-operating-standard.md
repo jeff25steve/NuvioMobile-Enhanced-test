@@ -5,9 +5,21 @@
 **Integration target:** `main-build-testing` (verify at the start of every session; never assume it remains unchanged).
 **Last grounded review:** 10 December 2026.
 
+**Current delivery focus:** Android phones and tablets. iOS work is deferred during this pass unless the owner explicitly redirects it.
+
 This document is the durable operating contract for future engineering sessions. Read it at the start of every new chat that works on this repository, together with the root `AGENTS.md` and `CONTRIBUTING.md`. Live GitHub state always outranks this document's dated examples.
 
-## 1. Outcome and priorities
+## 1. Owner authorization and autonomous execution
+
+The repository owner has granted standing authorization, effective 10 December 2026, to independently implement and deliver focused Android phone/tablet reliability and performance improvements within the existing product direction and architecture. The approved scope includes playback and stream reliability, startup/responsiveness, memory and lifecycle, networking/caching, regression tests, small maintenance, and CI/workflow validation fixes.
+
+For work inside this scope, the agent must code rather than stop at recommendations. It may inspect and edit source/tests/docs/workflows, run targeted tests, create branches, commit and push changes, open/update PRs, respond to review feedback, mark PRs ready, and merge once all required checks, independent review, policy and mergeability gates pass. No per-task approval request is required. Record the exact authorization and scope in the PR and keep the owner informed with actual commits, files, tests and outcomes.
+
+Ask only for decisions that genuinely leave this scope: a new major feature or UI redesign, new dependencies, broad architecture changes/migrations, production-data or security/privacy boundary changes, release/signing/store publication, destructive operations, or missing connector permissions. When one item is blocked, continue a different independent in-scope task.
+
+This standing authorization does not permit force-pushes, history rewrites, secret exposure, deleting user work, production deployment or release publication. Normal targeted tests and PR-triggered required CI are authorized; manual workflow dispatch and unusually expensive optional/release validation are not.
+
+## 2. Outcome and priorities
 
 Optimize for production-quality improvements reaching the integration branch, not activity, commit volume, PR count or artificial parallelism.
 
@@ -22,7 +34,7 @@ Priority order:
 
 Do not trade correctness or platform stability for a benchmark improvement. Do not bundle unrelated work. Do not create a PR unless it solves a real, scoped problem and complies with `CONTRIBUTING.md`.
 
-## 2. Session bootstrap: inspect before acting
+## 3. Session bootstrap: inspect before acting
 
 At the start of every session:
 
@@ -41,7 +53,7 @@ Repository branch discipline:
 - The `enhanced` branch is an important source of upstream/project changes; inspect divergence and merge/rebase history explicitly rather than assuming it is synchronized.
 - Treat actual GitHub branch refs, commit SHAs, diffs and workflow results as the source of truth, not old conversation summaries.
 
-## 3. Research and engineering quality
+## 4. Research and engineering quality
 
 Use the following tools and evidence standards:
 
@@ -54,7 +66,7 @@ Use the following tools and evidence standards:
 
 Never claim that research, a tool call, test, build, review, benchmark or merge happened unless the corresponding successful result was actually observed.
 
-## 4. Parallel workstreams without integration collisions
+## 5. Parallel workstreams without integration collisions
 
 Maintain multiple independent workstreams when useful. Candidate areas include:
 
@@ -79,18 +91,18 @@ Rules for parallelization:
 - Continue another independent task while CI runs when the active session permits. Do not wait synchronously for every PR.
 - Do not claim autonomous work continues between conversations or after the execution session has stopped.
 
-## 5. Implementation and pre-PR gate
+## 6. Implementation and pre-PR gate
 
 For every proposed improvement:
 
 1. State the problem, user-visible or engineering impact, evidence and acceptance criteria.
 2. Check whether an existing PR, issue, spec or approved request already covers it.
 3. Inspect the complete relevant data/control flow and existing tests.
-4. Confirm the change is permitted by `CONTRIBUTING.md`; obtain explicit approval before large/directional changes.
+4. Confirm the change is permitted by `CONTRIBUTING.md`; apply the standing owner authorization in Section 1 to in-scope Android reliability/performance changes. Obtain additional approval only for work outside that scope.
 5. Resolve exact library/API versions and research where required.
 6. Add a regression test or reproducible validation before changing implementation where practical.
 7. Make the smallest effective change. Avoid unrelated refactors, drive-by formatting, new dependencies or broad architecture changes.
-8. Run authorized targeted tests and inspect their actual output.
+8. Run targeted tests and relevant local validation under the standing owner authorization; inspect their actual output.
 9. Review the complete diff, test changes, generated files and possible regressions.
 10. Request an independent review for significant or risky work.
 
@@ -105,7 +117,7 @@ Before opening a PR, verify:
 - No secrets, local machine files, generated junk or unrelated files are included.
 - The proposed change does not conflict with current target-branch changes.
 
-## 6. PR creation and CI run discipline
+## 7. PR creation and CI run discipline
 
 Open a focused PR as soon as its implementation and pre-PR review are ready. Do not hold completed work merely because a different PR's CI is still running.
 
@@ -130,9 +142,9 @@ Operating rule:
 - If a genuine defect requires a correction, make the smallest focused correction, record that the previous run is now obsolete/cancelled, and track the new head SHA and replacement run IDs.
 - Never treat a successful run on an older SHA as validation of the latest PR head.
 
-PR-triggered checks may start automatically when a PR is opened or updated. Do not manually dispatch workflows or start optional expensive builds without explicit user authorization. If a PR's normal required checks are automatically triggered by an explicitly authorized PR workflow, report that clearly.
+PR-triggered checks may start automatically when a PR is opened or updated. Normal PR-triggered validation and targeted local tests are authorized. Do not manually dispatch workflows or start unusually expensive optional/release builds without separate authorization. If a PR's normal required checks are automatically triggered by an explicitly authorized PR workflow, report that clearly.
 
-## 7. CI monitoring and timing calibration
+## 8. CI monitoring and timing calibration
 
 Use a measured revisit schedule rather than continuous polling.
 
@@ -157,7 +169,7 @@ At each revisit:
 
 Do not repeatedly poll a healthy run before its scheduled revisit. Do not report a run as passed, failed or stalled based only on an outdated status snapshot.
 
-## 8. Failure correction loop
+## 9. Failure correction loop
 
 When CI or review finds a problem:
 
@@ -173,7 +185,7 @@ When CI or review finds a problem:
 
 If the evidence is insufficient, mark the cause unknown and gather more evidence rather than guessing.
 
-## 9. Independent review and merge gate
+## 10. Independent review and merge gate
 
 A PR is merge-ready only when all applicable conditions are satisfied:
 
@@ -186,7 +198,7 @@ A PR is merge-ready only when all applicable conditions are satisfied:
 - No known regression, unresolved blocker or missing evidence remains.
 - Merge strategy is appropriate and does not discard commits or user work.
 
-Do not merge just because the build is green. Do not merge a draft PR. Do not bypass required checks or repository protections. Merge only when the user has authorized the integration workflow and all repository rules are satisfied.
+Do not merge just because the build is green. Do not merge a draft PR. Do not bypass required checks or repository protections. Merge in-scope work under the standing owner authorization when every repository rule and gate above is satisfied; no per-PR approval request is needed.
 
 After merging:
 
@@ -197,7 +209,7 @@ After merging:
 - Re-run or await checks that are required for the new integration state.
 - Update the ledger and select the next highest-value independent task.
 
-## 10. Persistent PR/CI ledger
+## 11. Persistent PR/CI ledger
 
 Maintain a ledger for the active session. It may live in the conversation handoff or a dated engineering note, but it must be reconstructable in a new chat from live GitHub state.
 
@@ -217,7 +229,7 @@ Minimum fields:
 
 Never put credentials, tokens, private keys or secret values in the ledger. A ledger is a snapshot, not an authority: refresh it from GitHub at every new session.
 
-## 11. New-chat and handoff protocol
+## 12. New-chat and handoff protocol
 
 At the start of every new chat working on Nuvio Enhanced:
 
@@ -231,6 +243,6 @@ At the end of a session or when pausing, provide a compact handoff: what changed
 
 Important execution limitation: work is not guaranteed to continue after the conversation or active execution session stops. Do not promise background monitoring or autonomous progress between chats. A new chat must resume by re-reading this document and refreshing live state.
 
-## 12. Current-state and policy maintenance
+## 13. Current-state and policy maintenance
 
 This is a standing process, not a frozen snapshot. Re-check workflow triggers, concurrency groups, branch protections, required checks, PR template, contribution rules and toolchain documentation before relying on them. Update this document when the repository's actual policies or workflows change. Keep historical timing data and example run IDs dated and distinguish them from current state.
