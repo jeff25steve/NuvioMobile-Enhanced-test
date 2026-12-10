@@ -976,15 +976,18 @@ private fun CatalogPickerScreen(
             }
         }
 
-        val grouped = availableCatalogs.groupBy { it.addonName }
+        val grouped = remember(availableCatalogs) {
+            groupAvailableCatalogsByAddon(availableCatalogs)
+        }
+        val selectedCatalogKeys = remember(selectedSources) {
+            selectedSources.mapTo(HashSet(selectedSources.size)) {
+                it.catalogPickerSelectionKey()
+            }
+        }
         grouped.forEach { (addonName, catalogs) ->
             item(key = "catalog_group_$addonName", contentType = CATALOG_PICKER_GROUP_CONTENT_TYPE) {
                 val selectedCount = catalogs.count { catalog ->
-                    selectedSources.any {
-                        it.addonId == catalog.addonId &&
-                            it.type == catalog.type &&
-                            it.catalogId == catalog.catalogId
-                    }
+                    catalog.catalogPickerSelectionKey() in selectedCatalogKeys
                 }
                 PickerPanel(
                     title = addonName,
@@ -995,11 +998,7 @@ private fun CatalogPickerScreen(
                     },
                 ) {
                     catalogs.forEachIndexed { index, catalog ->
-                        val isSelected = selectedSources.any {
-                            it.addonId == catalog.addonId &&
-                                it.type == catalog.type &&
-                                it.catalogId == catalog.catalogId
-                        }
+                        val isSelected = catalog.catalogPickerSelectionKey() in selectedCatalogKeys
                         PickerOptionRow(
                             title = catalog.catalogName,
                             subtitle = catalog.type.replaceFirstChar {
