@@ -10,6 +10,7 @@ require_pattern() {
 
 require_pattern "$FILE" 'contentType = { FOLDER_POSTER_CONTENT_TYPE }'
 require_pattern "$FILE" 'contentType = FOLDER_PAGINATION_FOOTER_CONTENT_TYPE'
+require_pattern "$FILE" 'key = "folder_pagination_footer"'
 require_pattern "$FILE" 'contentType = { FOLDER_ROW_SECTION_CONTENT_TYPE }'
 
 echo "PASS: Folder detail grid, pagination footer and row sections declare reusable content types."
