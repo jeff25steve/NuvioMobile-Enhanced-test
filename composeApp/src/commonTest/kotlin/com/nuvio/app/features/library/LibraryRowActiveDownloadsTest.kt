@@ -6,7 +6,7 @@ import kotlin.test.assertNull
 
 class LibraryRowActiveDownloadsTest {
     @Test
-    fun noResolverMeansNoPerRowDownloadList() {
+    fun resolverMapsEachVisibleEntryOnce() {
         val entries = listOf(entry("one"), entry("two"), entry("three"))
         var calls = 0
 

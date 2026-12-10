@@ -621,6 +621,13 @@ private fun FacetSlot(fillWidth: Boolean, content: @Composable () -> Unit) {
     }
 }
 
+internal fun resolveRowActiveDownloads(
+    entries: List<LibraryVerticalEntry>,
+    activeDownloadItemFor: ((LibraryItem) -> ActiveDownloadCard?)?,
+): List<ActiveDownloadCard?>? = activeDownloadItemFor?.let { resolver ->
+    entries.map { entry -> resolver(entry.item) }
+}
+
 internal fun LazyListScope.libraryVerticalContent(
     projection: LibraryVerticalProjection,
     columns: Int,
@@ -643,7 +650,7 @@ internal fun LazyListScope.libraryVerticalContent(
         contentType = { "library_poster_row" },
     ) { rowIndex ->
         val rowEntries = projection.rowAt(rowIndex, columns)
-        val activeDownloads = rowEntries.map { activeDownloadItemFor?.invoke(it.item) }
+        val activeDownloads = resolveRowActiveDownloads(rowEntries, activeDownloadItemFor)
         val previews = remember(rowEntries, posterPattern, releaseInfoFor) {
             rowEntries.map { it.item.toPosterPreview(releaseInfoFor, posterPattern) }
         }
@@ -665,7 +672,7 @@ internal fun LazyListScope.libraryVerticalContent(
                     { preview -> rowEntries.findEntry(preview)?.let { callback(it.item, it.section) } }
                 },
                 cellOverride = { index, cellModifier ->
-                    activeDownloads[index]?.let { download ->
+                    activeDownloads?.getOrNull(index)?.let { download ->
                         @Composable {
                             ActiveDownloadPosterCard(
                                 item = download,
