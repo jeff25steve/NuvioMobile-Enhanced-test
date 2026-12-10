@@ -4,6 +4,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.decodeFromString
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.encoding.CompositeDecoder
 
 class StreamLinkCacheRepositoryTest {
@@ -36,7 +41,7 @@ class StreamLinkCacheRepositoryTest {
         assertFalse(diagnostic.contains("header-secret"))
         assertFalse(diagnostic.contains("kid-secret"))
         assertFalse(diagnostic.contains("key-secret"))
-        kotlin.test.assertTrue(diagnostic.contains("[REDACTED]"))
+        assertTrue(diagnostic.contains("[REDACTED]"))
     }
 
     @Test
@@ -49,6 +54,69 @@ class StreamLinkCacheRepositoryTest {
             firstProfileKey,
             StreamLinkCacheRepository.scopedStorageKey("movie|tt123", profileId = 1),
         )
+    }
+
+    @Test
+    fun `video hash update changes only requested metadata and preserves cache lifetime`() {
+        val original = CachedStreamLink(
+            url = "https://example.test/video?token=signed-secret",
+            streamName = "stream",
+            addonName = "addon",
+            addonId = "addon-id",
+            cachedAtMs = 123_456L,
+            requestHeaders = mapOf("Authorization" to "Bearer header-secret"),
+            responseHeaders = mapOf("Content-Type" to "video/mp4"),
+            filename = "episode.mkv",
+            videoHash = "old-hash",
+            videoSize = 100L,
+            infoHash = "torrent-info-hash",
+            sources = listOf("source-a", "source-b"),
+        )
+        val raw = Json.encodeToString(CachedStreamLink.serializer(), original)
+
+        val updatedPayload = StreamLinkCacheRepository.updatedVideoHashPayload(
+            raw = raw,
+            videoHash = "new-hash",
+            videoSize = 250L,
+        )
+
+        assertTrue(updatedPayload != null)
+        val updated = Json.decodeFromString(CachedStreamLink.serializer(), updatedPayload!!)
+        assertEquals("new-hash", updated.videoHash)
+        assertEquals(250L, updated.videoSize)
+        assertEquals(original.url, updated.url)
+        assertEquals(original.cachedAtMs, updated.cachedAtMs)
+        assertEquals(original.requestHeaders, updated.requestHeaders)
+        assertEquals(original.responseHeaders, updated.responseHeaders)
+        assertEquals(original.filename, updated.filename)
+        assertEquals(original.infoHash, updated.infoHash)
+        assertEquals(original.sources, updated.sources)
+    }
+
+    @Test
+    fun `video hash update keeps existing metadata when optional values are null`() {
+        val original = CachedStreamLink(
+            streamName = "stream",
+            addonName = "addon",
+            addonId = "addon-id",
+            cachedAtMs = 123L,
+            videoHash = "existing-hash",
+            videoSize = 456L,
+        )
+        val raw = Json.encodeToString(CachedStreamLink.serializer(), original)
+
+        val updatedPayload = StreamLinkCacheRepository.updatedVideoHashPayload(raw, null, null)
+
+        assertTrue(updatedPayload != null)
+        val updated = Json.decodeFromString(CachedStreamLink.serializer(), updatedPayload!!)
+        assertEquals("existing-hash", updated.videoHash)
+        assertEquals(456L, updated.videoSize)
+        assertEquals(original.cachedAtMs, updated.cachedAtMs)
+    }
+
+    @Test
+    fun `video hash update ignores malformed persisted payloads`() {
+        assertNull(StreamLinkCacheRepository.updatedVideoHashPayload("not-json", "new-hash", 100L))
     }
 
     @Test
