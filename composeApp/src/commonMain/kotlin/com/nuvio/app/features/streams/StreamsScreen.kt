@@ -880,7 +880,7 @@ internal fun StreamList(
             item(key = "list_header", contentType = "list_header") { listHeader() }
         }
         sharedStream?.let { shared ->
-            item(key = "shared_stream") {
+            item(key = "shared_stream", contentType = STREAM_SHARED_CONTENT_TYPE) {
                 Column {
                     StreamSectionHeader(
                         group = AddonStreamGroup(
@@ -906,14 +906,14 @@ internal fun StreamList(
         }
         when {
             hasGroups && anyLoading && !hasAnyStreams -> {
-                item {
+                item(key = "loading_state", contentType = STREAM_LOADING_STATE_CONTENT_TYPE) {
                     LoadingStateBlock(findingStreamsText = findingStreamsText)
                 }
             }
 
             !hasAnyStreams && !uiState.isAnyLoading -> {
                 if (sharedStream == null) {
-                    item {
+                    item(key = "empty_state", contentType = STREAM_EMPTY_STATE_CONTENT_TYPE) {
                         EmptyStateBlock(reason = uiState.emptyStateReason)
                     }
                 }
@@ -973,11 +973,11 @@ internal fun StreamList(
                     )
                 }
                 if (anyLoading) {
-                    item {
+                    item(key = "loading_footer", contentType = STREAM_LOADING_FOOTER_CONTENT_TYPE) {
                         FooterLoadingBlock(checkingMoreAddonsText = checkingMoreAddonsText)
                     }
                 }
-                item {
+                item(key = "bottom_spacer", contentType = STREAM_BOTTOM_SPACER_CONTENT_TYPE) {
                     Spacer(modifier = Modifier.height(nuvioSafeBottomPadding(80.dp)))
                 }
             }
@@ -1005,7 +1005,7 @@ private fun LazyListScope.streamSection(
     if (group.streams.isEmpty() && !group.isLoading) return
 
     if (showHeader) {
-        item(key = "header_$sectionKey") {
+        item(key = "header_$sectionKey", contentType = STREAM_GROUP_HEADER_CONTENT_TYPE) {
             StreamSectionHeader(
                 group = group,
                 fetchingText = fetchingText,
@@ -1022,7 +1022,7 @@ private fun LazyListScope.streamSection(
     sortedSources.forEachIndexed { sourceIndex, sourceName ->
         val sourceStreams = streamsBySource[sourceName].orEmpty()
         if (showSourceHeaders) {
-            item(key = "source_${sectionKey}_$sourceIndex") {
+            item(key = "source_${sectionKey}_$sourceIndex", contentType = STREAM_SOURCE_HEADER_CONTENT_TYPE) {
                 StreamSourceHeader(
                     sourceName = sourceName,
                     pinTarget = PinTarget(
@@ -1050,6 +1050,7 @@ private fun LazyListScope.streamSection(
                     stream = stream,
                 )
             },
+            contentType = { _, _ -> STREAM_CARD_CONTENT_TYPE },
         ) { _, stream ->
             val isDownloaded = stream.isLocalDownload
             val isSelectable = stream.isSelectableForPlayback(debridEnabled)
@@ -1702,3 +1703,13 @@ internal fun StreamItem.displayAddonName(): String =
 @Composable
 internal fun displayAddonName(addonId: String, addonName: String): String =
     if (addonId == DOWNLOADED_ADDON_ID) stringResource(Res.string.provider_downloaded) else addonName
+
+
+private const val STREAM_SHARED_CONTENT_TYPE = "stream_shared"
+private const val STREAM_LOADING_STATE_CONTENT_TYPE = "stream_loading_state"
+private const val STREAM_EMPTY_STATE_CONTENT_TYPE = "stream_empty_state"
+private const val STREAM_GROUP_HEADER_CONTENT_TYPE = "stream_group_header"
+private const val STREAM_SOURCE_HEADER_CONTENT_TYPE = "stream_source_header"
+private const val STREAM_CARD_CONTENT_TYPE = "stream_card"
+private const val STREAM_LOADING_FOOTER_CONTENT_TYPE = "stream_loading_footer"
+private const val STREAM_BOTTOM_SPACER_CONTENT_TYPE = "stream_bottom_spacer"
