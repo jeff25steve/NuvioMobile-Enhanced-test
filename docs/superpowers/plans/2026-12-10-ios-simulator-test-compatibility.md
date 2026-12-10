@@ -8,6 +8,8 @@
 - Keep the existing cache key and restore prefixes unchanged, and save only when there was no exact cache hit.
 - Trigger the iOS workflow for pull requests that touch common/iOS sources, default PR validation to Debug with a 60-minute timeout, and retain Release defaults for pushes and manual dispatch.
 - Populate `CFBundleVersion` from the existing `CURRENT_PROJECT_VERSION` xcconfig value so the iOS test host and unsigned IPA have valid bundle version metadata.
+- Correct the app test host executable path, register the SubtitleTests testable in the shared Xcode scheme, and repair the Swift/Metal compile blockers found in the iOS host sources.
+- Run native XCTest after the Kotlin/Native simulator suite; skip only the Kotlin/Native suite for PRs that do not change KMP sources/build configuration.
 
 **Verification:**
 - Run the iOS simulator regression task and confirm it advances beyond test-name generation.

@@ -1,5 +1,6 @@
 name: Build Test IPA
 
+# PRs use Debug for bounded feedback; pushes and manual dispatch retain the Release default.
 on:
   push:
     branches:
@@ -20,9 +21,9 @@ on:
       - '.github/workflows/ios-test-build.yml'
       - 'composeApp/src/commonMain/**'
       - 'composeApp/src/commonTest/**'
+      - 'composeApp/build.gradle.kts'
       - 'composeApp/src/iosMain/**'
       - 'composeApp/src/iosTest/**'
-      - 'composeApp/build.gradle.kts'
       - 'iosApp/**'
       - 'gradle/**'
       - 'gradle.properties'
@@ -61,7 +62,8 @@ jobs:
   build:
     name: Build unsigned full ${{ inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release') }} IPA
     runs-on: xcode-27
-    timeout-minutes: ${{ (inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release')) == 'Release' && 180 || 60 }}
+# Allow time for Kotlin/Native simulator tests and the unsigned IPA build on cold hosted runners.
+    timeout-minutes: ${{ (inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release')) == 'Release' && 180 || 120 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_27.1.app/Contents/Developer
       GRADLE_OPTS: -Dfile.encoding=UTF-8
@@ -185,7 +187,39 @@ jobs:
       - name: Prepare iOS dependencies
         run: ./scripts/prepare-ios-dependencies.sh
 
+      - name: Detect Kotlin Multiplatform source changes
+        id: kmp-changes
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "${EVENT_NAME}" != "pull_request" ]]; then
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          if [[ -z "${BASE_SHA}" ]]; then
+            echo "Pull request base SHA is unavailable; running the full simulator suite."
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+            exit 0
+          fi
+
+          git fetch --no-tags --depth=1 origin "${BASE_SHA}"
+          changed_files="$(git diff --name-only "${BASE_SHA}" HEAD)"
+          printf '%s\n' "${changed_files}"
+
+          if printf '%s\n' "${changed_files}" | grep -Eq '^(composeApp/src/(commonMain|commonTest|ios[^/]*|native[^/]*|apple[^/]*)/|composeApp/build.gradle.kts|gradle/|gradle.properties|settings.gradle.kts|build.gradle.kts|buildSrc/|build-logic/)'; then
+            echo "Kotlin Multiplatform changes detected; running simulator regression tests."
+            echo "run=true" >> "${GITHUB_OUTPUT}"
+          else
+            echo "No Kotlin Multiplatform source/build changes; native XCTest and IPA validation still run."
+            echo "run=false" >> "${GITHUB_OUTPUT}"
+          fi
+
       - name: Run iOS simulator regression tests
+        if: steps.kmp-changes.outputs.run == 'true'
         run: |
           ./gradlew :composeApp:iosSimulatorArm64Test \
             -Dorg.gradle.jvmargs="${NUVIO_GRADLE_JVMARGS}" \
@@ -199,6 +233,28 @@ jobs:
           path: ~/.konan
           key: ${{ steps.konan-cache-restore.outputs.cache-primary-key }}
 
+      - name: Run native iOS unit tests
+        shell: bash
+        env:
+          NUVIO_IOS_DISTRIBUTION: full
+        run: |
+          set -euo pipefail
+          simulator_id="$(xcrun simctl list devices available | awk -F '[()]' '/iPhone/{print $2; exit}')"
+          if [[ -z "${simulator_id}" ]]; then
+            echo "No available iPhone simulator was found." >&2
+            xcrun simctl list devices available
+            exit 1
+          fi
+          xcodebuild test \
+            -project iosApp/iosApp.xcodeproj \
+            -scheme iosApp \
+            -configuration Debug \
+            -destination "platform=iOS Simulator,id=${simulator_id}" \
+            -derivedDataPath build/ios-derived-full-debug \
+            -parallel-testing-enabled NO \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY=
       - name: Build unsigned full ${{ inputs.configuration || (github.event_name == 'pull_request' && 'Debug' || 'Release') }} IPA
         run: |
           (
