@@ -4,7 +4,7 @@
 
 **Implementation:**
 - Add a pull-request path filter to the Full Debug APK workflow.
-- Include Android app sources, shared Compose sources/resources, Gradle/build logic, native Android dependencies, build scripts, packaged assets/configuration, and the workflow itself.
+- Include Android app sources, shared `commonMain` and Android `androidMain` sources/resources, module/root Gradle build logic, native Android dependencies, build scripts, packaged assets/configuration, and the workflow itself. Exclude iOS-only and test-only source sets.
 - Preserve the existing branch filters, workflow_dispatch behavior, and build steps.
 
 **Verification:**
