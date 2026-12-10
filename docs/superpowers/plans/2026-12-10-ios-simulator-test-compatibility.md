@@ -4,8 +4,8 @@
 
 **Implementation:**
 - Rename the common test whose backtick name contains a comma; Kotlin/Native rejects that character when generating native test names.
-- Set `save-always: true` on the existing `~/.konan` cache so the downloaded Kotlin/Native toolchain is retained even when a test fails.
-- Keep the existing cache key and restore prefixes unchanged.
+- Split the Kotlin/Native cache into explicit restore and save steps; run the save step with `if: always()` after a successful restore so downloaded toolchain files are retained even when a test fails.
+- Keep the existing cache key and restore prefixes unchanged, and save only when there was no exact cache hit.
 
 **Verification:**
 - Run the iOS simulator regression task and confirm it advances beyond test-name generation.
