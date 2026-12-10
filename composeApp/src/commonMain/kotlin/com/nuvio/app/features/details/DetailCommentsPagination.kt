@@ -17,7 +17,7 @@ internal fun <T, K> appendUniqueByKey(
 
     var merged: ArrayList<T>? = null
     for (item in incoming) {
-        if (keyOf(item) !in seenKeys) {
+        if (seenKeys.add(keyOf(item))) {
             val destination = merged ?: ArrayList<T>(existing.size + incoming.size).also { list ->
                 list.addAll(existing)
                 merged = list
