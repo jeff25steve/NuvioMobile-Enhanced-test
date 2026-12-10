@@ -64,67 +64,72 @@ class StreamSearchPlaybackPolicyTest {
     }
 
     @Test
-    fun waitsForPlaybackToBecomeIdleBeforeRunningQueuedScrapers() = runTest {
-        var playbackActive = true
-        var waits = 0
-        val firstIdleSignal = CompletableDeferred<Unit>()
-        val secondIdleSignal = CompletableDeferred<Unit>()
+    fun skipsQueuedBackgroundScraperWhenPlaybackStartsWhileWaitingForPermit() = runTest {
+        val limiter = PluginScraperLimiter(permits = 1)
+        val permitHeld = CompletableDeferred<Unit>()
+        val releasePermit = CompletableDeferred<Unit>()
 
-        val task = async {
-            awaitPluginScraperTurn(
-                shouldPause = { playbackActive },
-                awaitIdle = {
-                    waits += 1
-                    if (waits == 1) {
-                        firstIdleSignal.await()
-                        // Playback became active again before the scraper could start.
-                        playbackActive = true
-                    } else {
-                        secondIdleSignal.await()
-                        playbackActive = false
-                    }
+        val existingScraper = async {
+            limiter.withSlot {
+                permitHeld.complete(Unit)
+                releasePermit.await()
+            }
+        }
+        runCurrent()
+        assertTrue(permitHeld.isCompleted)
+
+        var playbackActive = false
+        var executionCount = 0
+        val queuedBackgroundScraper = async {
+            runPluginScraperIfAllowed(
+                shouldSkip = {
+                    shouldSkipPluginScraperSearch(
+                        playbackActive = playbackActive,
+                        allowPluginScrapingDuringPlayback = false,
+                    )
+                },
+                onSkipped = { "skipped" },
+                withSlot = { block -> limiter.withSlot { block() } },
+                execute = {
+                    executionCount += 1
+                    "executed"
                 },
             )
         }
 
         runCurrent()
-        assertEquals(1, waits)
-        assertFalse(task.isCompleted)
+        assertFalse(queuedBackgroundScraper.isCompleted)
 
-        firstIdleSignal.complete(Unit)
-        runCurrent()
-        assertEquals(2, waits)
-        assertFalse(task.isCompleted)
+        playbackActive = true
+        releasePermit.complete(Unit)
+        existingScraper.await()
 
-        secondIdleSignal.complete(Unit)
-        task.await()
-        assertEquals(2, waits)
+        assertEquals("skipped", queuedBackgroundScraper.await())
+        assertEquals(0, executionCount)
     }
 
     @Test
-    fun waitingForPlaybackDoesNotReservePluginScraperPermit() = runTest {
+    fun playerRequestedScraperStillRunsDuringActivePlayback() = runTest {
         val limiter = PluginScraperLimiter(permits = 1)
-        val playbackIdle = CompletableDeferred<Unit>()
-        var playbackActive = true
+        var executionCount = 0
 
-        val backgroundSearch = async {
-            runAfterPlaybackIdle(
-                shouldPause = { playbackActive },
-                awaitIdle = { playbackIdle.await() },
-            ) {
-                limiter.withSlot { "background" }
-            }
-        }
+        val result = runPluginScraperIfAllowed(
+            shouldSkip = {
+                shouldSkipPluginScraperSearch(
+                    playbackActive = true,
+                    allowPluginScrapingDuringPlayback = true,
+                )
+            },
+            onSkipped = { "skipped" },
+            withSlot = { block -> limiter.withSlot { block() } },
+            execute = {
+                executionCount += 1
+                "executed"
+            },
+        )
 
-        runCurrent()
-        assertFalse(backgroundSearch.isCompleted)
-
-        // Another eligible scraper can use the only permit while this search waits for playback.
-        assertEquals("player", limiter.withSlot { "player" })
-
-        playbackActive = false
-        playbackIdle.complete(Unit)
-        assertEquals("background", backgroundSearch.await())
+        assertEquals("executed", result)
+        assertEquals(1, executionCount)
     }
 
     @Test
