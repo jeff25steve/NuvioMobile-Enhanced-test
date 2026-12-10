@@ -19,6 +19,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.transformWhile
 import kotlinx.coroutines.flow.flow
@@ -182,6 +183,9 @@ internal object StreamSearchSessions {
                                 forceRefresh = forceRefresh,
                                 pluginScraperLimiter = pluginScraperLimiter,
                                 allowPluginScrapingDuringPlayback = { session.progress.value.allowPluginScrapingDuringPlayback },
+                                awaitPlayerPriority = {
+                                    session.progress.first { it.allowPluginScrapingDuringPlayback }
+                                },
                                 skipPlugins = {
                                     mutex.withLock {
                                         val progress = session.progress.value
@@ -285,6 +289,7 @@ private fun CoroutineScope.launchStreamSearchTasks(
     forceRefresh: Boolean,
     pluginScraperLimiter: PluginScraperLimiter,
     allowPluginScrapingDuringPlayback: () -> Boolean,
+    awaitPlayerPriority: suspend () -> Unit,
     skipPlugins: suspend () -> Boolean,
     onCompletion: (StreamLoadCompletion) -> Unit,
 ) {
@@ -347,6 +352,7 @@ private fun CoroutineScope.launchStreamSearchTasks(
                 val completion = runAfterPlaybackIdle(
                     shouldPause = { PlaybackActivity.isActive && !allowPluginScrapingDuringPlayback() },
                     awaitIdle = { PlaybackActivity.awaitIdle() },
+                    awaitPriority = awaitPlayerPriority,
                 ) {
                     runPluginScraperIfAllowed(
                         shouldSkip = { skipPlugins() },
