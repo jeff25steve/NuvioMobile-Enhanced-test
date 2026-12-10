@@ -126,9 +126,10 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
     errorMessage = null
 
     sourceFallbackJob = scope.launch {
+        var ownedSourceSearchGeneration: Long? = null
         try {
             // Joins the shared source search, so results the stream screen already found are reused.
-            PlayerStreamsRepository.loadSources(
+            ownedSourceSearchGeneration = PlayerStreamsRepository.loadSources(
                 type = contentType ?: parentMetaType,
                 videoId = videoId,
                 season = season,
@@ -170,7 +171,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                 return@launch
             }
         } finally {
-            PlayerStreamsRepository.stopSourcesLoading()
+            ownedSourceSearchGeneration?.let(PlayerStreamsRepository::stopSourcesLoading)
         }
         // The last source that failed may have been saved for reuse.
         removeFailedStreamFromCache()
