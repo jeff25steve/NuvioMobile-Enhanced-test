@@ -327,7 +327,7 @@ fun SearchScreen(
                 ) {
                     if (query.isBlank()) {
                         if (isSearchFocused && recentSearches.isNotEmpty()) {
-                            item(key = "recent_searches") {
+                            item(key = "recent_searches", contentType = "search_recent_searches") {
                                 SearchRecentSection(
                                     recentSearches = recentSearches,
                                     onSearchPress = { recentQuery -> query = recentQuery },
@@ -374,7 +374,7 @@ fun SearchScreen(
                         val isWaitingForSearch = normalizedQuery.isNotBlank() && lastRequestedQuery != normalizedQuery
                         when {
                             isWaitingForSearch -> {
-                                items(2, contentType = { SEARCH_SKELETON_CONTENT_TYPE }) {
+                                items(2, key = { "search-waiting-skeleton:$it" }, contentType = { SEARCH_SKELETON_CONTENT_TYPE }) {
                                     HomeSkeletonRow(
                                         modifier = Modifier.padding(horizontal = homeSectionPadding),
                                     )
@@ -382,7 +382,7 @@ fun SearchScreen(
                             }
     
                             (uiState.isLoading || addonManifestsLoading) && uiState.sections.isEmpty() -> {
-                                items(2, contentType = { SEARCH_SKELETON_CONTENT_TYPE }) {
+                                items(2, key = { "search-loading-skeleton:$it" }, contentType = { SEARCH_SKELETON_CONTENT_TYPE }) {
                                     HomeSkeletonRow(
                                         modifier = Modifier.padding(horizontal = homeSectionPadding),
                                     )
@@ -390,7 +390,7 @@ fun SearchScreen(
                             }
     
                             uiState.sections.isEmpty() -> {
-                                item(contentType = SEARCH_EMPTY_CONTENT_TYPE) {
+                                item(key = "search-empty-state", contentType = SEARCH_EMPTY_CONTENT_TYPE) {
                                     SearchEmptyStateCard(
                                         reason = uiState.emptyStateReason,
                                         errorMessage = uiState.errorMessage,

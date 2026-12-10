@@ -12,6 +12,9 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStream
 import java.net.URI
 
 /**
@@ -21,6 +24,28 @@ import java.net.URI
 object SubtitleFileCache {
     private const val TAG = "SubtitleFileCache"
     private const val SUBTITLE_CACHE_DIR = "subtitles"
+internal const val MAX_SUBTITLE_FILE_BYTES = 20L * 1024L * 1024L
+
+fun isSubtitleContentLengthAllowed(contentLengthBytes: Long, maxBytes: Long): Boolean {
+    require(maxBytes > 0L)
+    return contentLengthBytes < 0L || contentLengthBytes <= maxBytes
+}
+
+fun copySubtitleStream(input: InputStream, output: OutputStream, maxBytes: Long): Long {
+    require(maxBytes > 0L)
+    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+    var totalBytes = 0L
+    while (true) {
+        val bytesRead = input.read(buffer)
+        if (bytesRead < 0) return totalBytes
+        if (bytesRead == 0) continue
+        if (bytesRead.toLong() > maxBytes - totalBytes) {
+            throw IOException("Subtitle file exceeds the $maxBytes byte cache limit")
+        }
+        output.write(buffer, 0, bytesRead)
+        totalBytes += bytesRead
+    }
+}
 
     private var appContext: Context? = null
     private val okHttpClient: OkHttpClient by lazy {
@@ -82,7 +107,16 @@ object SubtitleFileCache {
 
             try {
                 if (input.url.startsWith("file:")) {
-                    File(URI(input.url)).copyTo(file, overwrite = true)
+                    val sourceFile = File(URI(input.url))
+                    if (!isSubtitleContentLengthAllowed(sourceFile.length(), MAX_SUBTITLE_FILE_BYTES)) {
+                        Log.w(TAG, "Skipping oversized local subtitle file: ${input.name}")
+                        return@withContext null
+                    }
+                    sourceFile.inputStream().use { inputStream ->
+                        file.outputStream().use { outputStream ->
+                            copySubtitleStream(inputStream, outputStream, MAX_SUBTITLE_FILE_BYTES)
+                        }
+                    }
                     return@withContext FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
                 }
                 val request = Request.Builder().url(input.url).build()
@@ -93,8 +127,14 @@ object SubtitleFileCache {
                     }
 
                     val body = response.body ?: return@withContext null
+                    if (!isSubtitleContentLengthAllowed(body.contentLength(), MAX_SUBTITLE_FILE_BYTES)) {
+                        Log.w(TAG, "Skipping oversized subtitle response: ${input.url.redactedForLogs()}")
+                        return@withContext null
+                    }
                     file.outputStream().use { output ->
-                        body.byteStream().copyTo(output)
+                        body.byteStream().use { inputStream ->
+                            copySubtitleStream(inputStream, output, MAX_SUBTITLE_FILE_BYTES)
+                        }
                     }
                 }
 
