@@ -950,6 +950,16 @@ private fun CatalogPickerScreen(
         onBack()
     }
 
+    // These derived snapshots belong to the composable scope, not the LazyListScope DSL.
+    val grouped = remember(availableCatalogs) {
+        groupAvailableCatalogsByAddon(availableCatalogs)
+    }
+    val selectedCatalogKeys = remember(selectedSources) {
+        selectedSources.mapTo(HashSet(selectedSources.size)) {
+            it.catalogPickerSelectionKey()
+        }
+    }
+
     NuvioScreen(modifier = Modifier.fillMaxSize()) {
         stickyHeader(key = "catalog_picker_header", contentType = COLLECTION_PICKER_HEADER_CONTENT_TYPE) {
             NuvioScreenHeader(
@@ -976,14 +986,6 @@ private fun CatalogPickerScreen(
             }
         }
 
-        val grouped = remember(availableCatalogs) {
-            groupAvailableCatalogsByAddon(availableCatalogs)
-        }
-        val selectedCatalogKeys = remember(selectedSources) {
-            selectedSources.mapTo(HashSet(selectedSources.size)) {
-                it.catalogPickerSelectionKey()
-            }
-        }
         grouped.forEach { (addonName, catalogs) ->
             item(key = "catalog_group_$addonName", contentType = CATALOG_PICKER_GROUP_CONTENT_TYPE) {
                 val selectedCount = catalogs.count { catalog ->
