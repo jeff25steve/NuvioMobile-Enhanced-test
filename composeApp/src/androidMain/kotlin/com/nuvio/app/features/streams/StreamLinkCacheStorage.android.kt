@@ -29,4 +29,14 @@ actual object StreamLinkCacheStorage {
             ?.remove(ProfileScopedKey.of(hashedKey))
             ?.apply()
     }
+
+    actual fun loadEntryForProfile(hashedKey: String, profileId: Int): String? =
+        preferences?.getString(streamLinkCacheStorageKey(hashedKey, profileId), null)
+
+    actual fun saveEntryForProfile(hashedKey: String, payload: String, profileId: Int) {
+        preferences
+            ?.edit()
+            ?.putString(streamLinkCacheStorageKey(hashedKey, profileId), payload)
+            ?.apply()
+    }
 }

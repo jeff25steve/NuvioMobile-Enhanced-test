@@ -49,7 +49,7 @@ object StreamLinkCacheRepository {
     private var clearKeyCacheScope: String? = null
 
     internal fun scopedStorageKey(contentKey: String, profileId: Int): String =
-        ProfileScopedKey.of(hashedKey(contentKey), profileId)
+        streamLinkCacheStorageKey(hashedKey(contentKey), profileId)
 
     private fun scopedCacheKey(contentKey: String): Pair<String, String> {
         val storageKey = hashedKey(contentKey)
@@ -227,10 +227,10 @@ object StreamLinkCacheRepository {
         videoSize: Long?,
         profileId: Int = ProfileRepository.activeProfileId,
     ) {
-        val storageKey = scopedStorageKey(contentKey, profileId)
-        val raw = StreamLinkCacheStorage.loadEntry(storageKey) ?: return
+        val storageKey = hashedKey(contentKey)
+        val raw = StreamLinkCacheStorage.loadEntryForProfile(storageKey, profileId) ?: return
         val payload = updatedVideoHashPayload(raw, videoHash, videoSize) ?: return
-        StreamLinkCacheStorage.saveEntry(storageKey, payload)
+        StreamLinkCacheStorage.saveEntryForProfile(storageKey, payload, profileId)
     }
 
     private fun hashedKey(contentKey: String): String {
