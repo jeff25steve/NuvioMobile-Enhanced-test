@@ -44,6 +44,7 @@ import com.nuvio.app.core.ui.resolvePosterImageUrls
 import com.nuvio.app.features.downloads.DownloadStatus
 import com.nuvio.app.features.downloads.formatDownloadPercent
 import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.watched.watchedItemKeys
 import com.nuvio.app.features.watching.application.WatchingState
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.downloads_status_downloading
@@ -79,9 +80,13 @@ internal fun LazyListScope.libraryListContent(
         val preview = remember(entry, posterPattern, releaseInfoFor) {
             entry.item.toPosterPreview(releaseInfoFor, posterPattern)
         }
-        val isWatched = WatchingState.isPosterWatched(
+        val posterKeys = remember(preview.type, preview.id) {
+            watchedItemKeys(type = preview.type, id = preview.id)
+        }
+        val isWatched = WatchingState.isPosterWatchedByKeys(
             watchedKeys = watchedKeys,
-            item = preview,
+            posterKeys = posterKeys,
+            itemType = preview.type,
             fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
         )
         val sectionLabel = if (projection.availableSections.size > 1) {
