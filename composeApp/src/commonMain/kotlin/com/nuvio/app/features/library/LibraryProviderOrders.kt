@@ -19,6 +19,30 @@ internal data class LibraryProviderOrders(
 internal fun LibrarySourceMode.librarySorter(): TrackingLibrarySorter? =
     providerId?.let(TrackingProviderRegistry::libraryProvider)?.listSorter
 
+/**
+ * Derive the provider-list identities used by Library sorting.
+ *
+ * The horizontal layout observes every section; the vertical/list layouts observe only
+ * the selected section (falling back to the first section). Cloud and Servers do not
+ * consume saved-library provider ordering.
+ */
+internal fun libraryProviderOrderListKeys(
+    sections: List<LibrarySection>,
+    sourceMode: LibraryViewMode,
+    layoutMode: LibraryLayoutMode,
+    selectedSectionKey: String?,
+): List<String> {
+    if (!sourceMode.showsLibrarySections) return emptyList()
+    return if (layoutMode == LibraryLayoutMode.HORIZONTAL) {
+        sections.map(LibrarySection::type)
+    } else {
+        listOfNotNull(
+            sections.firstOrNull { it.type == selectedSectionKey }?.type
+                ?: sections.firstOrNull()?.type,
+        )
+    }
+}
+
 internal fun observeLibraryProviderOrders(
     sorter: TrackingLibrarySorter?,
     listKeys: List<String>,
