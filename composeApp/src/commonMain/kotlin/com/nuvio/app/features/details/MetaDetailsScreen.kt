@@ -355,10 +355,13 @@ fun MetaDetailsScreen(
     ) {
         val meta = displayedMeta ?: return@LaunchedEffect
         val posterKey = watchedItemKey(meta.type, meta.id)
-        val expectedEpisodeKeys = meta.videos.map { episode ->
+        val episodeMarkerSummary = summarizeEpisodeMarkerKeys(
+            episodeCount = meta.videos.size,
+            watchedKeys = watchedUiState.watchedKeys,
+        ) { index ->
+            val episode = meta.videos[index]
             watchedItemKey(meta.type, meta.id, episode.season, episode.episode)
         }
-        val matchedEpisodeKeys = expectedEpisodeKeys.filter(watchedUiState.watchedKeys::contains)
         val completedProgressMatches = meta.videos.count { episode ->
             val videoId = buildPlaybackVideoId(
                 parentMetaId = meta.id,
@@ -388,9 +391,9 @@ fun MetaDetailsScreen(
                 "remoteLoaded=${watchedUiState.hasLoadedRemoteItems} repositoryItems=${watchedUiState.items.size} " +
                 "posterKey=$posterKey posterInWatched=${posterKey in watchedUiState.watchedKeys} " +
                 "posterInFullyWatched=${posterKey in fullyWatchedSeriesKeys} videos=${meta.videos.size} " +
-                "episodeMarkerMatches=${matchedEpisodeKeys.size} completedProgressMatches=$completedProgressMatches " +
+                "episodeMarkerMatches=${episodeMarkerSummary.matchCount} completedProgressMatches=$completedProgressMatches " +
                 "directItemKeys=[$directItemKeys] titleCandidateKeys=[$titleCandidateKeys] " +
-                "expectedEpisodeKeys=[${expectedEpisodeKeys.take(10).joinToString(",")}] " +
+                "expectedEpisodeKeys=[${episodeMarkerSummary.sampleKeys.joinToString(",")}] " +
                 "repositoryKeySample=[${watchedUiState.watchedKeys.take(10).joinToString(",")}]"
         }
     }
