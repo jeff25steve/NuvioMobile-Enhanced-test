@@ -64,7 +64,11 @@ internal fun LazyListScope.discoverContent(
 
     when {
         (state.isLoading || isSourceLoading) && state.items.isEmpty() -> {
-            items(2, contentType = { DiscoverSkeletonRowContentType }) {
+            items(
+                count = 2,
+                key = { "discover-skeleton:$it" },
+                contentType = { DiscoverSkeletonRowContentType },
+            ) {
                 PosterGridSkeletonRow(
                     columns = columns,
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -73,7 +77,7 @@ internal fun LazyListScope.discoverContent(
         }
 
         state.items.isEmpty() -> {
-            item {
+            item(key = "discover-empty", contentType = "discover_empty_state") {
                 DiscoverEmptyStateCard(
                     reason = state.emptyStateReason,
                     errorMessage = state.errorMessage,
@@ -87,6 +91,10 @@ internal fun LazyListScope.discoverContent(
         else -> {
             items(
                 count = (state.items.size + columns - 1) / columns,
+                key = { rowIndex ->
+                    val firstItem = state.items[rowIndex * columns]
+                    "discover-row:${firstItem.type}:${firstItem.id}"
+                },
                 contentType = { DiscoverPosterRowContentType },
             ) { rowIndex ->
                 val firstIndex = rowIndex * columns
@@ -101,7 +109,7 @@ internal fun LazyListScope.discoverContent(
                 )
             }
             if (state.isLoading) {
-                item {
+                item(key = "discover-loading-footer", contentType = "discover_loading_footer") {
                     CatalogLoadingFooter(
                         modifier = Modifier.padding(horizontal = 16.dp),
                     )
