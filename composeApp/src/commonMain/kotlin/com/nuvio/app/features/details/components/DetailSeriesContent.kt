@@ -737,7 +737,7 @@ private fun SeasonTextChipScrollRow(
         contentPadding = PaddingValues(horizontal = horizontalScrollPadding),
         horizontalArrangement = Arrangement.spacedBy(sizing.seasonChipGap),
     ) {
-        items(seasons, key = { season -> season }) { season ->
+        items(seasons, key = { season -> season }, contentType = { DETAIL_SEASON_CHIP_CONTENT_TYPE }) { season ->
             val isSelected = season == currentSeason
             val seasonChipGlassEnabled = isSelected && isLiquidGlassSurfaceEffectivelyEnabled(
                 surface = LiquidGlassSurface.DETAIL_CHIPS,
@@ -832,7 +832,7 @@ private fun SeasonPosterScrollRow(
         contentPadding = PaddingValues(horizontal = horizontalScrollPadding),
         horizontalArrangement = Arrangement.spacedBy(sizing.seasonChipGap),
     ) {
-        items(seasons, key = { season -> season }) { season ->
+        items(seasons, key = { season -> season }, contentType = { DETAIL_SEASON_POSTER_CONTENT_TYPE }) { season ->
             SeasonPosterButton(
                 label = seasonLabel(season),
                 imageUrl = resolveSeasonPoster(
@@ -998,6 +998,7 @@ private fun EpisodeHorizontalRow(
         itemsIndexed(
             items = episodes,
             key = { index, episode -> "${episode.season}:${episode.episode}:${episode.id}#$index" },
+            contentType = { _, _ -> DETAIL_EPISODE_CARD_CONTENT_TYPE },
         ) { _, episode ->
             val episodeVideoId = buildPlaybackVideoId(
                 parentMetaId = parentMetaId,
@@ -2118,3 +2119,8 @@ private fun rememberEpisodeImageState(thumbnail: String?, fallbackImage: String?
         if (primary != null && url == primary && fallback != null && fallback != primary) primaryFailed = true
     }
 }
+
+
+private const val DETAIL_SEASON_CHIP_CONTENT_TYPE = "detail_season_chip"
+private const val DETAIL_SEASON_POSTER_CONTENT_TYPE = "detail_season_poster"
+private const val DETAIL_EPISODE_CARD_CONTENT_TYPE = "detail_episode_card"
