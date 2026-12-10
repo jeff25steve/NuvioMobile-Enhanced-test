@@ -119,20 +119,40 @@ internal fun List<WatchProgressEntry>.resumeEntryForSeries(metaId: String): Watc
 internal fun List<WatchProgressEntry>.continueWatchingEntries(
     limit: Int = ContinueWatchingLimit,
 ): List<WatchProgressEntry> {
-    val selectionEntries = filter { entry ->
-        entry.isEffectivelyCompleted || entry.shouldTreatAsInProgressForContinueWatching()
-    }.newestByProgressKey().values.toList()
+    val selectionByProgressKey = LinkedHashMap<String, WatchProgressEntry>(size)
+    for (rawEntry in this) {
+        if (!rawEntry.isEffectivelyCompleted && !rawEntry.shouldTreatAsInProgressForContinueWatching()) {
+            continue
+        }
+
+        val entry = rawEntry.withResolvedProgressKey()
+        val key = entry.resolvedProgressKey()
+        val existing = selectionByProgressKey[key]
+        if (existing == null || entry.isFresherThan(existing)) {
+            selectionByProgressKey[key] = entry
+        }
+    }
+
+    val domainRecords = ArrayList<WatchingProgressRecord>(selectionByProgressKey.size)
+    for (entry in selectionByProgressKey.values) {
+        domainRecords += entry.toDomainProgressRecord()
+    }
     val domainEntries = continueWatchingProgressEntries(
-        progressRecords = selectionEntries.map(WatchProgressEntry::toDomainProgressRecord),
+        progressRecords = domainRecords,
         limit = limit,
     )
     val identityKeys = domainEntries.mapTo(mutableSetOf()) { record -> record.identityKey }
-    return selectionEntries
-        .filter { entry ->
-            entry.resolvedProgressKey() in identityKeys &&
-                entry.shouldTreatAsInProgressForContinueWatching()
+
+    val result = ArrayList<WatchProgressEntry>(minOf(selectionByProgressKey.size, identityKeys.size))
+    for (entry in selectionByProgressKey.values) {
+        if (entry.resolvedProgressKey() in identityKeys &&
+            entry.shouldTreatAsInProgressForContinueWatching()
+        ) {
+            result += entry
         }
-        .sortedByDescending { it.lastUpdatedEpochMs }
+    }
+    result.sortByDescending { it.lastUpdatedEpochMs }
+    return result
 }
 
 internal fun WatchProgressEntry.shouldTreatAsInProgressForContinueWatching(): Boolean {
