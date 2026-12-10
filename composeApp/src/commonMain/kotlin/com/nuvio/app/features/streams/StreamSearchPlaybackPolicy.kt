@@ -34,3 +34,17 @@ internal suspend fun awaitPluginScraperTurn(
         awaitIdle()
     }
 }
+
+/**
+ * Waits for playback to be idle before entering a potentially contended scraper slot.
+ * Keeping the wait outside the semaphore prevents paused background work from starving
+ * player-originated or otherwise eligible scraper tasks.
+ */
+internal suspend fun <T> runAfterPlaybackIdle(
+    shouldPause: () -> Boolean,
+    awaitIdle: suspend () -> Unit,
+    block: suspend () -> T,
+): T {
+    awaitPluginScraperTurn(shouldPause, awaitIdle)
+    return block()
+}
