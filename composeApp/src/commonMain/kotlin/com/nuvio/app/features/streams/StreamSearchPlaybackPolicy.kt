@@ -20,3 +20,17 @@ internal fun shouldCacheStreamSearchResults(
     hasResults: Boolean,
     pluginWorkSkipped: Boolean,
 ): Boolean = hasResults && !pluginWorkSkipped
+
+/**
+ * Waits until playback remains idle across the hand-off to queued scraper work.
+ * Re-check after every idle signal because playback can become active again
+ * before the waiting coroutine resumes.
+ */
+internal suspend fun awaitPluginScraperTurn(
+    shouldPause: () -> Boolean,
+    awaitIdle: suspend () -> Unit,
+) {
+    while (shouldPause()) {
+        awaitIdle()
+    }
+}
