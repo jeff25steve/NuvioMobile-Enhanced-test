@@ -2,6 +2,7 @@ package com.nuvio.app.features.watching.domain
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
@@ -413,4 +414,58 @@ class SeriesContinuityTest {
         assertEquals("Next Up • S2 E2", action.label)
         assertEquals("show:2:2", action.videoId)
     }
+
+    @Test
+    fun continueWatchingProgressEntriesPreservesStableOrderForEqualTimestampsBeforeApplyingLimit() {
+        val movieA = WatchingContentRef(type = "movie", id = "movie-a")
+        val movieB = WatchingContentRef(type = "movie", id = "movie-b")
+        val result = continueWatchingProgressEntries(
+            progressRecords = listOf(
+                WatchingProgressRecord(
+                    content = show,
+                    videoId = "show:1:1",
+                    seasonNumber = 1,
+                    episodeNumber = 1,
+                    lastUpdatedEpochMs = 100L,
+                    lastPositionMs = 1_000L,
+                ),
+                WatchingProgressRecord(content = movieA, videoId = "movie-a", lastUpdatedEpochMs = 100L, lastPositionMs = 1_000L),
+                WatchingProgressRecord(content = movieB, videoId = "movie-b", lastUpdatedEpochMs = 100L, lastPositionMs = 1_000L),
+            ),
+            limit = 2,
+        )
+
+        assertEquals(listOf("movie-a", "movie-b"), result.map { it.videoId })
+    }
+
+    @Test
+    fun continueWatchingProgressEntriesReturnsEmptyForZeroLimit() {
+        val result = continueWatchingProgressEntries(
+            progressRecords = listOf(
+                WatchingProgressRecord(
+                    content = show,
+                    videoId = "show:1:1",
+                    seasonNumber = 1,
+                    episodeNumber = 1,
+                    lastUpdatedEpochMs = 100L,
+                    lastPositionMs = 1_000L,
+                ),
+            ),
+            limit = 0,
+        )
+
+        assertEquals(emptyList(), result)
+    }
+
+    @Test
+    fun continueWatchingProgressEntriesRejectsNegativeLimits() {
+        assertFailsWith<IllegalArgumentException> {
+            continueWatchingProgressEntries(
+                progressRecords = emptyList(),
+                limit = -1,
+            )
+        }
+    }
+
+
 }
