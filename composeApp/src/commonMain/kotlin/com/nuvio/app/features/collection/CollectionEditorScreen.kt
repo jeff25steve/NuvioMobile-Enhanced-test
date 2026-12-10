@@ -951,14 +951,14 @@ private fun CatalogPickerScreen(
     }
 
     NuvioScreen(modifier = Modifier.fillMaxSize()) {
-        stickyHeader {
+        stickyHeader(key = "catalog_picker_header", contentType = COLLECTION_PICKER_HEADER_CONTENT_TYPE) {
             NuvioScreenHeader(
                 title = stringResource(Res.string.collections_editor_select_catalogs),
                 onBack = onBack,
             )
         }
 
-        item {
+        item(key = "catalog_picker_description", contentType = CATALOG_PICKER_DESCRIPTION_CONTENT_TYPE) {
             NuvioSurfaceCard {
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text(
@@ -976,15 +976,18 @@ private fun CatalogPickerScreen(
             }
         }
 
-        val grouped = availableCatalogs.groupBy { it.addonName }
+        val grouped = remember(availableCatalogs) {
+            groupAvailableCatalogsByAddon(availableCatalogs)
+        }
+        val selectedCatalogKeys = remember(selectedSources) {
+            selectedSources.mapTo(HashSet(selectedSources.size)) {
+                it.catalogPickerSelectionKey()
+            }
+        }
         grouped.forEach { (addonName, catalogs) ->
-            item {
+            item(key = "catalog_group_$addonName", contentType = CATALOG_PICKER_GROUP_CONTENT_TYPE) {
                 val selectedCount = catalogs.count { catalog ->
-                    selectedSources.any {
-                        it.addonId == catalog.addonId &&
-                            it.type == catalog.type &&
-                            it.catalogId == catalog.catalogId
-                    }
+                    catalog.catalogPickerSelectionKey() in selectedCatalogKeys
                 }
                 PickerPanel(
                     title = addonName,
@@ -995,11 +998,7 @@ private fun CatalogPickerScreen(
                     },
                 ) {
                     catalogs.forEachIndexed { index, catalog ->
-                        val isSelected = selectedSources.any {
-                            it.addonId == catalog.addonId &&
-                                it.type == catalog.type &&
-                                it.catalogId == catalog.catalogId
-                        }
+                        val isSelected = catalog.catalogPickerSelectionKey() in selectedCatalogKeys
                         PickerOptionRow(
                             title = catalog.catalogName,
                             subtitle = catalog.type.replaceFirstChar {
@@ -1016,7 +1015,7 @@ private fun CatalogPickerScreen(
             }
         }
 
-        item {
+        item(key = "catalog_picker_bottom_spacer", contentType = COLLECTION_PICKER_SPACER_CONTENT_TYPE) {
             Spacer(modifier = Modifier.height(24.dp + nuvioSafeBottomPadding()))
         }
     }
@@ -1057,14 +1056,14 @@ private fun TmdbSourcePickerScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         NuvioScreen(modifier = Modifier.fillMaxSize()) {
-            stickyHeader {
+            stickyHeader(key = "tmdb_source_picker_header", contentType = COLLECTION_PICKER_HEADER_CONTENT_TYPE) {
                 NuvioScreenHeader(
                     title = stringResource(Res.string.collections_editor_tmdb_sources),
                     onBack = onBack,
                 )
             }
 
-            item {
+            item(key = "tmdb_builder_mode", contentType = TMDB_BUILDER_MODE_CONTENT_TYPE) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1088,7 +1087,7 @@ private fun TmdbSourcePickerScreen(
                 }
             }
 
-            item {
+            item(key = "tmdb_builder_help", contentType = TMDB_BUILDER_HELP_CONTENT_TYPE) {
                 NuvioSurfaceCard {
                     Text(
                         text = tmdbModeHelpText(state.tmdbBuilderMode),
@@ -1098,7 +1097,7 @@ private fun TmdbSourcePickerScreen(
                 }
             }
 
-            if (state.tmdbBuilderMode != TmdbBuilderMode.PRESETS) item {
+            if (state.tmdbBuilderMode != TmdbBuilderMode.PRESETS) item(key = "tmdb_source_input", contentType = TMDB_SOURCE_INPUT_CONTENT_TYPE) {
                 NuvioSurfaceCard {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (requiresId) {
@@ -1129,12 +1128,13 @@ private fun TmdbSourcePickerScreen(
             }
 
             if (state.tmdbBuilderMode == TmdbBuilderMode.PRODUCTION && state.tmdbCompanyResults.isNotEmpty()) {
-                item {
+                item(key = "tmdb_company_results_header", contentType = COLLECTION_PICKER_SECTION_HEADER_CONTENT_TYPE) {
                     PickerSectionLabel(stringResource(Res.string.collections_editor_tmdb_search_results))
                 }
                 items(
                     items = state.tmdbCompanyResults.withDuplicateSafeLazyKeys { "tmdb_company_${it.id}" },
                     key = { it.lazyKey },
+                    contentType = { TMDB_SEARCH_RESULT_CONTENT_TYPE },
                 ) { keyedResult ->
                     val result = keyedResult.value
                     val title = result.name ?: stringResource(Res.string.collections_editor_tmdb_company_fallback, result.id)
@@ -1166,12 +1166,13 @@ private fun TmdbSourcePickerScreen(
             }
 
             if (state.tmdbBuilderMode == TmdbBuilderMode.COLLECTION && state.tmdbCollectionResults.isNotEmpty()) {
-                item {
+                item(key = "tmdb_collection_results_header", contentType = COLLECTION_PICKER_SECTION_HEADER_CONTENT_TYPE) {
                     PickerSectionLabel(stringResource(Res.string.collections_editor_tmdb_search_results))
                 }
                 items(
                     items = state.tmdbCollectionResults.withDuplicateSafeLazyKeys { "tmdb_collection_${it.id}" },
                     key = { it.lazyKey },
+                    contentType = { TMDB_SEARCH_RESULT_CONTENT_TYPE },
                 ) { keyedResult ->
                     val result = keyedResult.value
                     val title = result.name ?: stringResource(Res.string.collections_editor_tmdb_collection_fallback, result.id)
@@ -1196,7 +1197,7 @@ private fun TmdbSourcePickerScreen(
             }
 
             if (showMediaControls) {
-                item {
+                item(key = "tmdb_media_controls", contentType = TMDB_MEDIA_CONTROLS_CONTENT_TYPE) {
                     PickerPanel(
                         title = stringResource(Res.string.collections_editor_tmdb_type),
                     ) {
@@ -1231,7 +1232,7 @@ private fun TmdbSourcePickerScreen(
             }
 
             if (showSortControls) {
-                item {
+                item(key = "tmdb_sort_controls", contentType = TMDB_SORT_CONTROLS_CONTENT_TYPE) {
                     PickerPanel(
                         title = stringResource(Res.string.collections_editor_tmdb_sort),
                     ) {
@@ -1262,7 +1263,7 @@ private fun TmdbSourcePickerScreen(
             }
 
             if (showFilterControls) {
-                item {
+                item(key = "tmdb_filter_controls", contentType = TMDB_FILTER_CONTROLS_CONTENT_TYPE) {
                     PickerPanel(
                         title = stringResource(Res.string.collections_editor_tmdb_filters),
                         subtitle = stringResource(Res.string.collections_editor_tmdb_filters_helper),
@@ -1572,11 +1573,15 @@ private fun TmdbSourcePickerScreen(
                 }
             }
 
-            if (state.tmdbBuilderMode == TmdbBuilderMode.PRESETS) item {
+            if (state.tmdbBuilderMode == TmdbBuilderMode.PRESETS) item(key = "tmdb_presets_header", contentType = COLLECTION_PICKER_SECTION_HEADER_CONTENT_TYPE) {
                 PickerSectionLabel(stringResource(Res.string.collections_editor_tmdb_presets))
             }
             if (state.tmdbBuilderMode == TmdbBuilderMode.PRESETS) {
-                itemsIndexed(TmdbCollectionSourceResolver.presets()) { _, preset ->
+                itemsIndexed(
+                    items = TmdbCollectionSourceResolver.presets(),
+                    key = { _, preset -> preset.source.tmdbId ?: preset.label },
+                    contentType = { _, _ -> TMDB_PRESET_CONTENT_TYPE },
+                ) { _, preset ->
                     PickerOptionRow(
                         title = preset.label,
                         subtitle = tmdbSourceSubtitle(preset.source),
@@ -1586,7 +1591,7 @@ private fun TmdbSourcePickerScreen(
                 }
             }
 
-            item {
+            item(key = "tmdb_source_picker_bottom_spacer", contentType = COLLECTION_PICKER_SPACER_CONTENT_TYPE) {
                 val spacerHeight = if (state.tmdbBuilderMode == TmdbBuilderMode.PRESETS) {
                     24.dp + bottomInset
                 } else {
@@ -1659,7 +1664,7 @@ private fun TraktSourcePickerScreen(
 
     Box(modifier = Modifier.fillMaxSize()) {
         NuvioScreen(modifier = Modifier.fillMaxSize()) {
-            stickyHeader {
+            stickyHeader(key = "trakt_source_picker_header", contentType = COLLECTION_PICKER_HEADER_CONTENT_TYPE) {
                 NuvioScreenHeader(
                     title = if (state.editingTraktSourceIndex != null) {
                         stringResource(Res.string.collections_editor_edit_trakt_source)
@@ -1670,7 +1675,7 @@ private fun TraktSourcePickerScreen(
                 )
             }
 
-            item {
+            item(key = "trakt_source_input", contentType = TRAKT_SOURCE_INPUT_CONTENT_TYPE) {
                 NuvioSurfaceCard {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         TmdbLabeledField(
@@ -1698,7 +1703,7 @@ private fun TraktSourcePickerScreen(
                 }
             }
 
-            item {
+            item(key = "trakt_media_controls", contentType = TMDB_MEDIA_CONTROLS_CONTENT_TYPE) {
                 PickerPanel(title = stringResource(Res.string.collections_editor_tmdb_type)) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1729,7 +1734,7 @@ private fun TraktSourcePickerScreen(
                 }
             }
 
-            item {
+            item(key = "trakt_sort_controls", contentType = TRAKT_SORT_CONTROLS_CONTENT_TYPE) {
                 PickerPanel(title = stringResource(Res.string.collections_editor_tmdb_sort)) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1783,7 +1788,7 @@ private fun TraktSourcePickerScreen(
                 results = state.traktPopularResults,
             )
 
-            item {
+            item(key = "trakt_source_picker_bottom_spacer", contentType = COLLECTION_PICKER_SPACER_CONTENT_TYPE) {
                 Spacer(modifier = Modifier.height(96.dp + bottomInset))
             }
         }
@@ -1831,12 +1836,13 @@ private fun LazyListScope.TraktResultSection(
     results: List<TraktPublicListSearchResult>,
 ) {
     if (results.isEmpty()) return
-    item {
+    item(key = "trakt_result_header:$title", contentType = COLLECTION_PICKER_SECTION_HEADER_CONTENT_TYPE) {
         PickerSectionLabel(title)
     }
     items(
         items = results.withDuplicateSafeLazyKeys { "trakt_list_${title}_${it.traktListId}" },
         key = { it.lazyKey },
+        contentType = { TRAKT_RESULT_CONTENT_TYPE },
     ) { keyedResult ->
         val result = keyedResult.value
         PickerOptionRow(
@@ -2094,7 +2100,7 @@ private fun GenrePickerSheet(
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            item {
+            item(key = "genre_picker_header", contentType = GENRE_PICKER_HEADER_CONTENT_TYPE) {
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = stringResource(Res.string.collections_editor_genre_filter),
@@ -2111,7 +2117,7 @@ private fun GenrePickerSheet(
             }
 
             if (allowAll) {
-                item {
+                item(key = "genre_picker_all", contentType = GENRE_PICKER_ROW_CONTENT_TYPE) {
                     GenrePickerOptionRow(
                         title = stringResource(Res.string.collections_editor_all_genres),
                         selected = selectedGenre == null,
@@ -2120,7 +2126,11 @@ private fun GenrePickerSheet(
                 }
             }
 
-            itemsIndexed(genreOptions) { _, genre ->
+            itemsIndexed(
+                items = genreOptions,
+                key = { _, genre -> genre },
+                contentType = { _, _ -> GENRE_PICKER_ROW_CONTENT_TYPE },
+            ) { _, genre ->
                 GenrePickerOptionRow(
                     title = genre,
                     selected = selectedGenre == genre,
@@ -2128,7 +2138,7 @@ private fun GenrePickerSheet(
                 )
             }
 
-            item {
+            item(key = "genre_picker_bottom_spacer", contentType = COLLECTION_PICKER_SPACER_CONTENT_TYPE) {
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
@@ -2640,3 +2650,23 @@ private const val FOLDER_EDITOR_HELP_CONTENT_TYPE = "folder_editor_help"
 private const val FOLDER_EDITOR_BASICS_CONTENT_TYPE = "folder_editor_basics"
 private const val FOLDER_EDITOR_APPEARANCE_CONTENT_TYPE = "folder_editor_appearance"
 private const val FOLDER_EDITOR_SOURCES_CONTENT_TYPE = "folder_editor_sources"
+
+
+private const val COLLECTION_PICKER_HEADER_CONTENT_TYPE = "collection_picker_header"
+private const val COLLECTION_PICKER_SECTION_HEADER_CONTENT_TYPE = "collection_picker_section_header"
+private const val COLLECTION_PICKER_SPACER_CONTENT_TYPE = "collection_picker_spacer"
+private const val CATALOG_PICKER_DESCRIPTION_CONTENT_TYPE = "catalog_picker_description"
+private const val CATALOG_PICKER_GROUP_CONTENT_TYPE = "catalog_picker_group"
+private const val TMDB_BUILDER_MODE_CONTENT_TYPE = "tmdb_builder_mode"
+private const val TMDB_BUILDER_HELP_CONTENT_TYPE = "tmdb_builder_help"
+private const val TMDB_SOURCE_INPUT_CONTENT_TYPE = "tmdb_source_input"
+private const val TMDB_SEARCH_RESULT_CONTENT_TYPE = "tmdb_search_result"
+private const val TMDB_MEDIA_CONTROLS_CONTENT_TYPE = "tmdb_media_controls"
+private const val TMDB_SORT_CONTROLS_CONTENT_TYPE = "tmdb_sort_controls"
+private const val TMDB_FILTER_CONTROLS_CONTENT_TYPE = "tmdb_filter_controls"
+private const val TMDB_PRESET_CONTENT_TYPE = "tmdb_preset"
+private const val TRAKT_SOURCE_INPUT_CONTENT_TYPE = "trakt_source_input"
+private const val TRAKT_SORT_CONTROLS_CONTENT_TYPE = "trakt_sort_controls"
+private const val TRAKT_RESULT_CONTENT_TYPE = "trakt_result"
+private const val GENRE_PICKER_HEADER_CONTENT_TYPE = "genre_picker_header"
+private const val GENRE_PICKER_ROW_CONTENT_TYPE = "genre_picker_row"
