@@ -30,8 +30,8 @@ require "$CATALOG_FILE" 'item(key = "catalog-loading-footer", span = { GridItemS
 
 require "$SEARCH_FILE" 'item(key = "recent_searches", contentType = "search_recent_searches")'
 require "$SEARCH_FILE" 'DuplicateSafeLazyKeysCache<HomeCatalogSection> { section -> section.key }'
-require "$SEARCH_FILE" 'val keyedSearchSections = lazyKeyCache.getOrCreate(uiState.sections)'
-require "$SEARCH_FILE" 'items(items = keyedSearchSections,'
+require "$SEARCH_FILE" 'val keyedSearchSections = searchSectionKeyCache.getOrCreate(uiState.sections)'
+require "$SEARCH_FILE" 'items = keyedSearchSections,'
 require "$SEARCH_FILE" 'items(2, key = { "search-waiting-skeleton:$it" }, contentType = { SEARCH_SKELETON_CONTENT_TYPE })'
 require "$SEARCH_FILE" 'items(2, key = { "search-loading-skeleton:$it" }, contentType = { SEARCH_SKELETON_CONTENT_TYPE })'
 require "$SEARCH_FILE" 'item(key = "search-empty-state", contentType = SEARCH_EMPTY_CONTENT_TYPE)'
