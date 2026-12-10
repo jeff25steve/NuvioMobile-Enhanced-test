@@ -10,9 +10,40 @@ import com.nuvio.app.features.watching.domain.WatchingCompletedEpisode
 import com.nuvio.app.features.watching.domain.WatchingContentRef
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class WatchingStateTest {
+
+    @Test
+    fun cachedPosterKeysKeepMovieAndSeriesWatchedRules() {
+        val movieKeys = com.nuvio.app.features.watched.watchedItemKeys(type = "film", id = "tt1234567")
+        val seriesKeys = com.nuvio.app.features.watched.watchedItemKeys(type = "tv", id = "show-1")
+
+        assertTrue(
+            WatchingState.isPosterWatchedByKeys(
+                watchedKeys = setOf(watchedItemKey("movie", "tt1234567")),
+                posterKeys = movieKeys,
+                itemType = "film",
+            ),
+        )
+        assertFalse(
+            WatchingState.isPosterWatchedByKeys(
+                watchedKeys = emptySet(),
+                posterKeys = movieKeys,
+                itemType = "film",
+                fullyWatchedSeriesKeys = movieKeys,
+            ),
+        )
+        assertTrue(
+            WatchingState.isPosterWatchedByKeys(
+                watchedKeys = emptySet(),
+                posterKeys = seriesKeys,
+                itemType = "tv",
+                fullyWatchedSeriesKeys = setOf(watchedItemKey("series", "show-1")),
+            ),
+        )
+    }
     @Test
     fun `tv poster matches fully watched series key`() {
         val result = WatchingState.isPosterWatched(

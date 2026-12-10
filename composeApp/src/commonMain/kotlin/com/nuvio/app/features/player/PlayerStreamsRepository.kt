@@ -41,6 +41,42 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.atomicfu.locks.reentrantLock
+import kotlinx.atomicfu.locks.withLock
+
+internal class SourceSearchOwnership {
+    private val lock = reentrantLock()
+    private var generation = 0L
+
+    fun <T> withLock(action: () -> T): T = lock.withLock(action)
+
+    fun begin(): Long = lock.withLock { ++generation }
+
+    fun invalidate() {
+        lock.withLock { generation++ }
+    }
+
+    fun invalidateAndRun(action: () -> Unit) {
+        lock.withLock {
+            generation++
+            action()
+        }
+    }
+
+    fun stopIfOwned(expectedGeneration: Long, stop: () -> Unit): Boolean =
+        lock.withLock {
+            if (generation != expectedGeneration) {
+                false
+            } else {
+                generation++
+                stop()
+                true
+            }
+        }
+
+    fun owns(expectedGeneration: Long): Boolean =
+        lock.withLock { generation == expectedGeneration }
+}
 
 /**
  * Dedicated stream fetcher for use inside the player (sources & episodes panels).
@@ -55,6 +91,7 @@ object PlayerStreamsRepository {
     val sourceState: StateFlow<StreamsUiState> = _sourceState.asStateFlow()
     private var sourceJob: Job? = null
     private var sourceRequestKey: String? = null
+    private val sourceSearchOwnership = SourceSearchOwnership()
 
     // episode streams panel
     private val _episodeStreamsState = MutableStateFlow(StreamsUiState())
@@ -68,7 +105,8 @@ object PlayerStreamsRepository {
         season: Int? = null,
         episode: Int? = null,
         forceRefresh: Boolean = false,
-    ) {
+    ): Long? = sourceSearchOwnership.withLock {
+        var ownedGeneration: Long? = null
         fetchStreams(
             type = type,
             videoId = videoId,
@@ -80,7 +118,9 @@ object PlayerStreamsRepository {
             setRequestKey = { sourceRequestKey = it },
             jobHolder = { sourceJob },
             setJob = { sourceJob = it },
+            onRequestStarted = { ownedGeneration = sourceSearchOwnership.begin() },
         )
+        ownedGeneration
     }
 
     fun loadEpisodeStreams(
@@ -140,14 +180,30 @@ object PlayerStreamsRepository {
     }
 
     fun stopSourcesLoading() {
-        PluginRepository.setLocalPluginSearchPaused(true)
-        cancelSourceJob()
+        sourceSearchOwnership.invalidateAndRun {
+            PluginRepository.setLocalPluginSearchPaused(true)
+            cancelSourceJob()
+        }
+    }
+
+    /**
+     * Stops source loading only while [expectedGeneration] still owns the active request.
+     * Ownership validation and cancellation are one critical section, so a newer request cannot
+     * start between the check and cancellation.
+     */
+    fun stopSourcesLoading(expectedGeneration: Long) {
+        sourceSearchOwnership.stopIfOwned(expectedGeneration) {
+            PluginRepository.setLocalPluginSearchPaused(true)
+            cancelSourceJob()
+        }
     }
 
     fun pauseSearchForPlayback() {
-        PluginRepository.setLocalPluginSearchPaused(true)
-        cancelSourceJob()
-        cancelEpisodeStreamsJob()
+        sourceSearchOwnership.invalidateAndRun {
+            PluginRepository.setLocalPluginSearchPaused(true)
+            cancelSourceJob()
+            cancelEpisodeStreamsJob()
+        }
     }
 
     private fun cancelSourceJob() {
@@ -202,10 +258,13 @@ object PlayerStreamsRepository {
     }
 
     fun clearAll() {
-        PluginRepository.setLocalPluginSearchPaused(true)
-        sourceJob?.cancel()
-        sourceRequestKey = null
-        _sourceState.value = StreamsUiState()
+        sourceSearchOwnership.invalidateAndRun {
+            PluginRepository.setLocalPluginSearchPaused(true)
+            sourceJob?.cancel()
+            sourceJob = null
+            sourceRequestKey = null
+            _sourceState.value = StreamsUiState()
+        }
         clearEpisodeStreams()
     }
 
@@ -220,6 +279,7 @@ object PlayerStreamsRepository {
         setRequestKey: (String?) -> Unit,
         jobHolder: () -> Job?,
         setJob: (Job) -> Unit,
+        onRequestStarted: () -> Unit = {},
     ) {
         val pluginUiState = if (AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.initialize()
@@ -239,6 +299,7 @@ object PlayerStreamsRepository {
             return
         }
 
+        onRequestStarted()
         setRequestKey(requestKey)
         jobHolder()?.cancel()
         stateFlow.value = StreamsUiState()
@@ -397,6 +458,7 @@ object PlayerStreamsRepository {
                 profileId = ProfileRepository.activeProfileId,
                 targets = searchTargets,
                 forceRefresh = forceRefresh,
+                allowPluginScrapingDuringPlayback = true,
             ).collect { completion ->
                 when (completion) {
                     is StreamLoadCompletion.Addon -> {

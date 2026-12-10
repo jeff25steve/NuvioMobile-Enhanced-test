@@ -385,8 +385,9 @@ object WatchProgressRepository {
             lastSuccessfulPushEpochMs = storedPayload.lastSuccessfulPushEpochMs
             deltaCursorEventId = storedPayload.deltaCursorEventId
             deltaInitialized = storedPayload.deltaInitialized
-            val liveTvEntries = storedPayload.entries.filter { it.isLiveTvEntry() }
-            replaceLocalEntries(storedPayload.entries.filterNot { it.isLiveTvEntry() })
+            val partition = partitionWatchProgressDiskEntries(storedPayload.entries)
+            val liveTvEntries = partition.liveTvEntries
+            replaceLocalEntries(partition.progressEntries)
             replaceDirtyProgressKeys(storedPayload.dirtyProgressKeys)
             if (liveTvEntries.isNotEmpty()) {
                 persist()
@@ -1509,8 +1510,7 @@ object WatchProgressRepository {
     }
 
     private fun publish() {
-        val entries = currentEntries()
-        val sortedEntries = entries.sortedByDescending { it.lastUpdatedEpochMs }
+        val sortedEntries = sortWatchProgressSnapshot(currentEntries())
         val providerSnapshot = activeProgressProvider()?.snapshot()
         _uiState.value = projectWatchProgressUiState(
             source = activeSource,
@@ -1669,7 +1669,7 @@ object WatchProgressRepository {
             )
         }
 
-    private fun currentEntries(): List<WatchProgressEntry> {
+    private fun currentEntries(): MutableList<WatchProgressEntry> {
         val providerEntries = activeProgressProvider()
             ?.snapshot()
             ?.entries
@@ -1679,13 +1679,15 @@ object WatchProgressRepository {
             nuvioEntries = localEntriesSnapshot(),
             providerEntries = providerEntries,
         )
-        val entries = if (activeSource.providerId == null) {
-            projectedEntries
+        return if (activeSource.providerId == null) {
+            projectedEntries.filterNotTo(ArrayList(projectedEntries.size)) { it.isLiveTvEntry() }
         } else {
-            providerMetadataOverlay.project(source = activeSource, entries = projectedEntries)
+            providerMetadataOverlay.project(
+                source = activeSource,
+                entries = projectedEntries,
+                exclude = { it.isLiveTvEntry() },
+            )
         }
-
-        return entries.filterNot { it.isLiveTvEntry() }
     }
 
     private fun localEntriesSnapshot(): List<WatchProgressEntry> =
@@ -1779,13 +1781,13 @@ object WatchProgressRepository {
 
     private fun replaceLocalEntries(entries: Collection<WatchProgressEntry>) {
         synchronized(entriesLock) {
-            entriesByProgressKey = entries.newestByProgressKey().toMutableMap()
+            entriesByProgressKey = entries.newestByProgressKey()
         }
     }
 
     private fun replaceLocalEntries(entries: Map<String, WatchProgressEntry>) {
         synchronized(entriesLock) {
-            entriesByProgressKey = entries.values.newestByProgressKey().toMutableMap()
+            entriesByProgressKey = entries.values.newestByProgressKey()
         }
     }
 
@@ -1878,7 +1880,7 @@ private fun WatchProgressPlaybackSession.isLiveTvSession(): Boolean =
         providerName.equals("Live TV", ignoreCase = true) ||
         providerAddonId?.equals("live-tv", ignoreCase = true) == true
 
-private fun WatchProgressEntry.isLiveTvEntry(): Boolean =
+internal fun WatchProgressEntry.isLiveTvEntry(): Boolean =
     contentType.equals("live", ignoreCase = true) ||
         parentMetaType.equals("live", ignoreCase = true) ||
         providerName?.equals("Live TV", ignoreCase = true) == true ||

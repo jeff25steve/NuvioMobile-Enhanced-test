@@ -8,6 +8,7 @@ import com.nuvio.app.features.watching.sync.ProgressDeltaEvent
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class WatchProgressIdentityTest {
@@ -684,6 +685,60 @@ class WatchProgressIdentityTest {
             duration = 1_000L,
             lastWatched = lastWatched,
         )
+
+
+    @Test
+    fun `newest progress map retains insertion order and is directly reusable as a mutable snapshot`() {
+        val olderA = entry(
+            parentMetaId = "movie-a",
+            videoId = "movie-a",
+            progressKey = "opaque-a",
+            lastUpdatedEpochMs = 10L,
+        )
+        val entryB = entry(
+            parentMetaId = "movie-b",
+            videoId = "movie-b",
+            progressKey = "opaque-b",
+            lastUpdatedEpochMs = 15L,
+        )
+        val newerA = olderA.copy(lastUpdatedEpochMs = 20L, lastPositionMs = 240_000L)
+
+        val result = listOf(olderA, entryB, newerA).newestByProgressKey()
+
+        assertTrue(result is LinkedHashMap<*, *>)
+        assertEquals(listOf("opaque-a", "opaque-b"), result.keys.toList())
+        assertEquals(20L, result.getValue("opaque-a").lastUpdatedEpochMs)
+        assertEquals(240_000L, result.getValue("opaque-a").lastPositionMs)
+    }
+
+
+    @Test
+    fun `watch progress publication sort reuses detached mutable snapshot and preserves timestamp tie order`() {
+        val firstAtSameTime = entry(
+            parentMetaId = "movie-a",
+            videoId = "movie-a",
+            progressKey = "a",
+            lastUpdatedEpochMs = 100L,
+        )
+        val older = entry(
+            parentMetaId = "movie-old",
+            videoId = "movie-old",
+            progressKey = "old",
+            lastUpdatedEpochMs = 50L,
+        )
+        val secondAtSameTime = entry(
+            parentMetaId = "movie-b",
+            videoId = "movie-b",
+            progressKey = "b",
+            lastUpdatedEpochMs = 100L,
+        )
+        val snapshot = mutableListOf(firstAtSameTime, older, secondAtSameTime)
+
+        val sorted = sortWatchProgressSnapshot(snapshot)
+
+        assertSame(snapshot, sorted)
+        assertEquals(listOf("movie-a", "movie-b", "movie-old"), sorted.map { it.videoId })
+    }
 
     private fun entry(
         parentMetaId: String = "show",

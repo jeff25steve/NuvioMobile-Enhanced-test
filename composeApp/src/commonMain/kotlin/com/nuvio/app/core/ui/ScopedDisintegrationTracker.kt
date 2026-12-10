@@ -20,6 +20,11 @@ internal class ScopedDisintegrationTracker<S, K, T>(
     private var hasActiveScope = false
     private var lastRequest: DisintegrationRequest<K>? = null
     private var invalidations by mutableStateOf(0)
+    private var cachedEntries: List<DisintegrationTrackedItem<K, T>>? = null
+    private var cachedItems: List<T>? = null
+    private var cachedScope: S? = null
+    private var cachedRequest: DisintegrationRequest<K>? = null
+    private var cachedInvalidations: Int = 0
 
     fun onDisintegrated(key: K) {
         if (exiting.remove(key) != null) invalidations++
@@ -31,6 +36,47 @@ internal class ScopedDisintegrationTracker<S, K, T>(
         previous = LinkedHashMap()
         activeScope = null
         hasActiveScope = false
+        clearCachedEntries()
+    }
+
+    private fun clearCachedEntries() {
+        cachedEntries = null
+        cachedItems = null
+        cachedScope = null
+        cachedRequest = null
+        cachedInvalidations = 0
+    }
+
+    /**
+     * Reuses the last immutable display projection only when its input snapshot is still
+     * identical. Checking keys, positions and item identities also catches callers that
+     * mutate a backing List in place instead of publishing a replacement list.
+     */
+    private fun cachedEntriesFor(
+        scope: S,
+        items: List<T>,
+        request: DisintegrationRequest<K>?,
+        invalidationVersion: Int,
+    ): List<DisintegrationTrackedItem<K, T>>? {
+        val entries = cachedEntries ?: return null
+        if (
+            cachedItems !== items ||
+            cachedScope != scope ||
+            cachedRequest != request ||
+            cachedInvalidations != invalidationVersion ||
+            previous.size != items.size
+        ) {
+            return null
+        }
+
+        for (index in items.indices) {
+            val item = items[index]
+            val key = itemKey(item)
+            val previousItem = previous[key] ?: return null
+            if (previousItem.second != index || previousItem.first !== item) return null
+        }
+
+        return entries
     }
 
     fun sync(
@@ -38,13 +84,13 @@ internal class ScopedDisintegrationTracker<S, K, T>(
         items: List<T>,
         request: DisintegrationRequest<K>? = null,
     ): List<DisintegrationTrackedItem<K, T>> {
-        @Suppress("UNUSED_EXPRESSION")
-        invalidations
+        val invalidationVersion = invalidations
 
         if (!hasActiveScope || activeScope != scope) {
             exiting.clear()
             armedRequests.clear()
             previous = LinkedHashMap()
+            clearCachedEntries()
             activeScope = scope
             hasActiveScope = true
         }
@@ -59,6 +105,13 @@ internal class ScopedDisintegrationTracker<S, K, T>(
             }
             lastRequest = request
         }
+
+        cachedEntriesFor(
+            scope = scope,
+            items = items,
+            request = request,
+            invalidationVersion = invalidationVersion,
+        )?.let { return it }
 
         val current = LinkedHashMap<K, Pair<T, Int>>()
         items.forEachIndexed { index, item -> current[itemKey(item)] = item to index }
@@ -85,6 +138,11 @@ internal class ScopedDisintegrationTracker<S, K, T>(
                 entries.add(insertAt, DisintegrationTrackedItem(key, info.first, exiting = true))
             }
 
+        cachedEntries = entries
+        cachedItems = items
+        cachedScope = scope
+        cachedRequest = request
+        cachedInvalidations = invalidationVersion
         return entries
     }
 }

@@ -1006,19 +1006,16 @@ fun HomeScreen(
         homeUiState.sections.associateBy(HomeCatalogSection::key)
     }
     val heroDetailsProviderKeys = remember(homeUiState.sections) {
-        homeUiState.sections.flatMap { section ->
-            val providerKey = (section.target as? CatalogTarget.Addon)
-                ?.manifestUrl
-                ?.takeIf(String::isNotBlank)
-                ?.let(::voiceSearchProviderKey)
-                ?: return@flatMap emptyList()
-            section.items.map { preview -> preview.stableKey() to providerKey }
-        }.groupBy(
-            keySelector = { it.first },
-            valueTransform = { it.second },
-        ).mapNotNull { (key, providers) ->
-            providers.distinct().singleOrNull()?.let { key to it }
-        }.toMap()
+        uniqueProviderKeysByItem(
+            homeUiState.sections.asSequence().flatMap { section ->
+                val providerKey = (section.target as? CatalogTarget.Addon)
+                    ?.manifestUrl
+                    ?.takeIf(String::isNotBlank)
+                    ?.let(::voiceSearchProviderKey)
+                    ?: return@flatMap emptySequence()
+                section.items.asSequence().map { preview -> preview.stableKey() to providerKey }
+            },
+        )
     }
     val onHeroPosterClick = onPosterClick?.let { click ->
         { preview: MetaPreview ->
