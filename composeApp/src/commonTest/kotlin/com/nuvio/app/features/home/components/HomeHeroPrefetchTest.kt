@@ -334,4 +334,38 @@ class HomeHeroPrefetchTest {
 
         assertEquals(emptyList(), targets)
     }
+
+    @Test
+    fun staleHeroPrefetchRequestsAreRemovedInOnePassWithoutTouchingRetainedRequests() {
+        val retained = HeroPrefetchTarget(
+            url = "https://example.test/retained.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val staleFirst = HeroPrefetchTarget(
+            url = "https://example.test/stale-first.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val staleSecond = HeroPrefetchTarget(
+            url = "https://example.test/stale-second.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val active = linkedMapOf(
+            retained to "retained-request",
+            staleFirst to "stale-first-request",
+            staleSecond to "stale-second-request",
+        )
+        val disposed = mutableListOf<String>()
+
+        disposeHeroPrefetchRequestsOutsideWindow(
+            activeRequests = active,
+            requiredTargets = setOf(retained),
+            dispose = disposed::add,
+        )
+
+        assertEquals(mapOf(retained to "retained-request"), active)
+        assertEquals(listOf("stale-first-request", "stale-second-request"), disposed)
+    }
 }
