@@ -18,9 +18,23 @@ object WatchingState {
         item: MetaPreview,
         fullyWatchedSeriesKeys: Set<String> = emptySet(),
     ): Boolean {
-        val posterKeys = watchedItemKeys(type = item.type, id = item.id)
+        return isPosterWatchedByKeys(
+            watchedKeys = watchedKeys,
+            posterKeys = watchedItemKeys(type = item.type, id = item.id),
+            itemType = item.type,
+            fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
+        )
+    }
+
+ 
+    internal fun isPosterWatchedByKeys(
+        watchedKeys: Set<String>,
+        posterKeys: Set<String>,
+        itemType: String,
+        fullyWatchedSeriesKeys: Set<String> = emptySet(),
+    ): Boolean {
         if (posterKeys.any(watchedKeys::contains)) return true
-        return item.type.isSeriesLikePosterType() && posterKeys.any(fullyWatchedSeriesKeys::contains)
+        return itemType.isSeriesLikePosterType() && posterKeys.any(fullyWatchedSeriesKeys::contains)
     }
 
     fun isEpisodeWatched(
