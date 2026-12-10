@@ -257,6 +257,22 @@ data class AvailableCatalog(
     val genreRequired: Boolean = false,
 )
 
+internal data class CatalogPickerSelectionKey(
+    val addonId: String,
+    val type: String,
+    val catalogId: String,
+)
+
+internal fun CollectionCatalogSource.catalogPickerSelectionKey(): CatalogPickerSelectionKey =
+    CatalogPickerSelectionKey(addonId = addonId, type = type, catalogId = catalogId)
+
+internal fun AvailableCatalog.catalogPickerSelectionKey(): CatalogPickerSelectionKey =
+    CatalogPickerSelectionKey(addonId = addonId, type = type, catalogId = catalogId)
+
+internal fun groupAvailableCatalogsByAddon(
+    catalogs: List<AvailableCatalog>,
+): Map<String, List<AvailableCatalog>> = catalogs.groupBy(AvailableCatalog::addonName)
+
 @Serializable
 data class SupabaseCollectionBlob(
     @SerialName("profile_id") val profileId: Int = 1,
