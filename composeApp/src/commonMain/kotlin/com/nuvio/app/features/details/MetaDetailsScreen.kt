@@ -1553,9 +1553,7 @@ fun MetaDetailsScreen(
                                                 try {
                                                     val nextPage = commentsCurrentPage + 1
                                                     val result = TraktCommentsRepository.getCommentsPage(meta, page = nextPage)
-                                                    val existingIds = comments.map { it.id }.toSet()
-                                                    val newComments = result.items.filter { it.id !in existingIds }
-                                                    comments = comments + newComments
+                                                    comments = appendUniqueByKey(comments, result.items) { it.id }
                                                     commentsCurrentPage = result.currentPage
                                                     commentsPageCount = result.pageCount
                                                 } catch (_: Exception) { }
