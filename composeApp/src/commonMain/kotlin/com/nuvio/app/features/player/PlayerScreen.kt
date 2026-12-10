@@ -2,6 +2,7 @@ package com.nuvio.app.features.player
 
 import com.nuvio.app.features.details.MetaLookupOutcome
 import com.nuvio.app.core.memory.PlaybackActivity
+import com.nuvio.app.core.concurrency.resolvePlayerLogoUrl
 import com.nuvio.app.features.details.MetaDetailsRepository
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -73,10 +74,10 @@ fun PlayerScreen(
         parentMetaId,
     ) {
         if (value != null || parentMetaType in PlayerLogoLookupSkippedTypes) return@produceState
-        val lookup = runCatching {
-            MetaDetailsRepository.fetchLightweight(type = parentMetaType, id = parentMetaId)
-        }.getOrNull()
-        value = (lookup as? MetaLookupOutcome.Loaded)?.meta?.logo?.takeIf { it.isNotBlank() }
+        value = resolvePlayerLogoUrl {
+            val lookup = MetaDetailsRepository.fetchLightweight(type = parentMetaType, id = parentMetaId)
+            (lookup as? MetaLookupOutcome.Loaded)?.meta?.logo
+        }
     }
     PlayerScreenContent(
         PlayerScreenArgs(

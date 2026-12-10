@@ -192,6 +192,14 @@ internal data class LibraryVerticalProjection(
         val end = minOf(start + columns, entries.size.toLong())
         return entries.subList(start.toInt(), end.toInt())
     }
+
+    /** Returns the first visible entry for a grid row without creating a subList view. */
+    fun firstEntryAtRow(index: Int, columns: Int): LibraryVerticalEntry? {
+        if (columns <= 0 || index < 0) return null
+        val firstIndex = index.toLong() * columns
+        if (firstIndex >= entries.size.toLong()) return null
+        return entries[firstIndex.toInt()]
+    }
 }
 
 private val ReleaseSortOptions = setOf(LibrarySortOption.RELEASED_DESC, LibrarySortOption.RELEASED_ASC)
