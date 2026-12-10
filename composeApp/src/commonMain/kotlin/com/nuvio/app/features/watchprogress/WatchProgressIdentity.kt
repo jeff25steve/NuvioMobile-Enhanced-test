@@ -84,7 +84,7 @@ internal fun WatchProgressEntry.isFresherThan(other: WatchProgressEntry): Boolea
     watchProgressEntryFreshnessComparator.compare(this, other) > 0
 
 /** Keeps one newest row per logical progress key, independent of input order. */
-internal fun Collection<WatchProgressEntry>.newestByProgressKey(): Map<String, WatchProgressEntry> {
+internal fun Collection<WatchProgressEntry>.newestByProgressKey(): LinkedHashMap<String, WatchProgressEntry> {
     val result = linkedMapOf<String, WatchProgressEntry>()
     forEach { rawEntry ->
         val entry = rawEntry.withResolvedProgressKey()

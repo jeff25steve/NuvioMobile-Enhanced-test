@@ -11,7 +11,7 @@ class DetailCommentsPaginationTest {
         val incoming = listOf("two", "three", "three", "four")
 
         assertEquals(
-            listOf("one", "two", "three", "three", "four"),
+            listOf("one", "two", "three", "four"),
             appendUniqueByKey(existing, incoming) { it },
         )
     }
@@ -39,6 +39,7 @@ class DetailCommentsPaginationTest {
             appendUniqueByKey(emptyList(), listOf("one", "one", "two")) { it },
         )
     }
+
     @Test
     fun deduplicatesNumericKeysWithoutConvertingThemToStrings() {
         data class Comment(val id: Long)

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import com.nuvio.app.core.logging.InAppLogger
+import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
@@ -346,9 +347,17 @@ internal fun PlayerScreenRuntime.switchToP2pEpisodeStream(
     )
 }
 
+internal suspend fun prepareLiveChannelForPlayer(
+    channel: LiveTvChannel,
+    prepare: suspend (LiveTvChannel) -> LiveTvChannel,
+): LiveTvChannel =
+    runCatchingUnlessCancelled { prepare(channel) }.getOrDefault(channel)
+
 internal fun PlayerScreenRuntime.switchToLiveChannel(channel: LiveTvChannel) {
     scope.launch {
-        val playableChannel = runCatching { LiveTvRepository.prepareForPlayback(channel) }.getOrDefault(channel)
+        val playableChannel = prepareLiveChannelForPlayer(channel) { candidate ->
+            LiveTvRepository.prepareForPlayback(candidate)
+        }
         switchToPreparedLiveChannel(playableChannel)
     }
 }

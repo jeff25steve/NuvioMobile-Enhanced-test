@@ -23,9 +23,9 @@ object StreamParser {
         val streamsArray = root["streams"] as? JsonArray ?: return emptyList()
         return streamsArray.mapNotNull { element ->
             val obj = element as? JsonObject ?: return@mapNotNull null
-            val url = obj.string("url")
-            val infoHash = obj.string("infoHash")
-            val externalUrl = obj.string("externalUrl")
+            val url = obj.nonBlankString("url")
+            val infoHash = obj.nonBlankString("infoHash")
+            val externalUrl = obj.nonBlankString("externalUrl")
             val ytId = obj.string("ytId")?.trim()?.takeIf { it.isNotEmpty() }
             val clientResolve = obj.objectValue("clientResolve")?.toClientResolve()
 
@@ -79,6 +79,13 @@ object StreamParser {
         }.orEmpty()
 
     private fun JsonObject.subtitleText(name: String): String? =
+        (this[name] as? JsonPrimitive)
+            ?.takeIf { it.isString }
+            ?.contentOrNull
+            ?.trim()
+            ?.takeIf(String::isNotEmpty)
+
+    private fun JsonObject.nonBlankString(name: String): String? =
         (this[name] as? JsonPrimitive)
             ?.takeIf { it.isString }
             ?.contentOrNull

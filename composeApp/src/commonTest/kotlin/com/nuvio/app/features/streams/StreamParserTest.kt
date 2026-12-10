@@ -208,6 +208,30 @@ class StreamParserTest {
     }
 
     @Test
+    fun `parse trims source URLs and rejects blank or non-string source fields`() {
+        val streams = StreamParser.parse(
+            payload = """
+                {
+                  "streams": [
+                    {"url": "  https://example.com/video.mp4  "},
+                    {"url": "   "},
+                    {"url": 42},
+                    {"infoHash": "  abc123  "},
+                    {"externalUrl": "  https://example.com/watch  "}
+                  ]
+                }
+            """.trimIndent(),
+            addonName = "Addon",
+            addonId = "addon.id",
+        )
+
+        assertEquals(3, streams.size)
+        assertEquals("https://example.com/video.mp4", streams[0].url)
+        assertEquals("abc123", streams[1].infoHash)
+        assertEquals("https://example.com/watch", streams[2].externalUrl)
+    }
+
+    @Test
     fun `parse keeps addon-declared streamType`() {
         val streams = StreamParser.parse(
             payload =
