@@ -38,21 +38,28 @@ actual object DownloadsStoragePlatform {
         val documentId = DocumentsContract.getTreeDocumentId(treeUri)
         val volumeId = externalStorageVolumeId(documentId) ?: return@runCatching null
         if (volumeId.equals("primary", ignoreCase = true)) {
+            val state = Environment.getExternalStorageState()
+            if (state != Environment.MEDIA_MOUNTED && state != Environment.MEDIA_MOUNTED_READ_ONLY) {
+                return@runCatching null
+            }
             return@runCatching Environment.getExternalStorageDirectory()
         }
 
-        val volumeDirectory = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            context.getSystemService(StorageManager::class.java)
-                ?.storageVolumes
-                ?.firstOrNull { it.uuid.equals(volumeId, ignoreCase = true) }
-                ?.directory
-        } else {
-            null
+        val volume = context.getSystemService(StorageManager::class.java)
+            ?.storageVolumes
+            ?.firstOrNull { it.uuid.equals(volumeId, ignoreCase = true) }
+            ?: return@runCatching null
+        if (volume.state != Environment.MEDIA_MOUNTED && volume.state != Environment.MEDIA_MOUNTED_READ_ONLY) {
+            return@runCatching null
         }
 
-        // StorageVolume.getDirectory() is only public from API 30. Older releases mount
-        // external volumes under /storage/<volume UUID>; treat this as best-effort.
-        volumeDirectory ?: File("/storage/$volumeId").takeIf { it.exists() }
+        // StorageVolume.getDirectory() is public from API 30. Older releases mount
+        // external volumes under /storage/<volume UUID>; treat that path as best-effort.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            volume.directory
+        } else {
+            File("/storage/$volumeId").takeIf { it.exists() }
+        }
     }.getOrNull()
 }
 
