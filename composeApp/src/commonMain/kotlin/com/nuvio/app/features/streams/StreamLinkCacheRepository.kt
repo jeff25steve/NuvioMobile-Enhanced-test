@@ -41,6 +41,16 @@ data class CachedStreamLink(
 
 internal expect fun epochMs(): Long
 
+/**
+ * A persisted link must not be considered fresh when its timestamp is in the future.
+ * A backwards wall-clock adjustment can otherwise keep an already-expired signed URL alive
+ * until the device clock catches up.
+ */
+internal fun isCachedStreamLinkFresh(cachedAtMs: Long, nowMs: Long, maxAgeMs: Long): Boolean {
+    if (maxAgeMs <= 0L || cachedAtMs <= 0L || cachedAtMs > nowMs) return false
+    return nowMs - cachedAtMs <= maxAgeMs
+}
+
 object StreamLinkCacheRepository {
     private val json = Json { ignoreUnknownKeys = true }
     private val clearKeyCacheLock = SynchronizedObject()
@@ -177,8 +187,7 @@ object StreamLinkCacheRepository {
             rememberClearKeys(scopedKey, null)
             return null
         }
-        val age = epochMs() - entry.cachedAtMs
-        if (entry.cachedAtMs <= 0L || age > maxAgeMs) {
+        if (!isCachedStreamLinkFresh(entry.cachedAtMs, epochMs(), maxAgeMs)) {
             StreamLinkCacheStorage.removeEntry(storageKey)
             rememberClearKeys(scopedKey, null)
             return null
