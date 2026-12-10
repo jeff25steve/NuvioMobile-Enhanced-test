@@ -508,6 +508,35 @@ class WatchProgressRulesTest {
         assertNull(parseReleaseDateToEpochMs("invalid-date"))
     }
 
+
+    @Test
+    fun `continue watching keeps the freshest row for duplicate progress keys`() {
+        val stale = entry(
+            videoId = "shared-video",
+            parentMetaId = "movie-shared",
+            lastUpdatedEpochMs = 10L,
+            lastPositionMs = 120_000L,
+            progressKey = "stable-movie-key",
+        )
+        val other = entry(
+            videoId = "movie-other",
+            parentMetaId = "movie-other",
+            lastUpdatedEpochMs = 15L,
+            progressKey = "other-movie-key",
+        )
+        val freshest = stale.copy(
+            title = "Fresh title",
+            lastUpdatedEpochMs = 20L,
+            lastPositionMs = 240_000L,
+        )
+
+        val result = listOf(stale, other, freshest).continueWatchingEntries()
+
+        assertEquals(listOf("shared-video", "movie-other"), result.map { it.videoId })
+        assertEquals("Fresh title", result.first().title)
+        assertEquals(240_000L, result.first().lastPositionMs)
+    }
+
     private fun entry(
         videoId: String,
         parentMetaId: String = videoId.substringBefore(':'),

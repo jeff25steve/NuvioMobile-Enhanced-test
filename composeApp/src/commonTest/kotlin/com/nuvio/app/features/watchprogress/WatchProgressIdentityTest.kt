@@ -687,27 +687,31 @@ class WatchProgressIdentityTest {
 
 
     @Test
-    fun `newest progress map retains insertion order and is directly reusable as a mutable snapshot`() {
-        val olderA = entry(
+    fun `watch progress publication sort reuses detached mutable snapshot and preserves timestamp tie order`() {
+        val firstAtSameTime = entry(
             parentMetaId = "movie-a",
             videoId = "movie-a",
-            progressKey = "opaque-a",
-            lastUpdatedEpochMs = 10L,
+            progressKey = "a",
+            lastUpdatedEpochMs = 100L,
         )
-        val entryB = entry(
+        val older = entry(
+            parentMetaId = "movie-old",
+            videoId = "movie-old",
+            progressKey = "old",
+            lastUpdatedEpochMs = 50L,
+        )
+        val secondAtSameTime = entry(
             parentMetaId = "movie-b",
             videoId = "movie-b",
-            progressKey = "opaque-b",
-            lastUpdatedEpochMs = 15L,
+            progressKey = "b",
+            lastUpdatedEpochMs = 100L,
         )
-        val newerA = olderA.copy(lastUpdatedEpochMs = 20L, lastPositionMs = 240_000L)
+        val snapshot = mutableListOf(firstAtSameTime, older, secondAtSameTime)
 
-        val result = listOf(olderA, entryB, newerA).newestByProgressKey()
+        val sorted = sortWatchProgressSnapshot(snapshot)
 
-        assertTrue(result is LinkedHashMap<*, *>)
-        assertEquals(listOf("opaque-a", "opaque-b"), result.keys.toList())
-        assertEquals(20L, result.getValue("opaque-a").lastUpdatedEpochMs)
-        assertEquals(240_000L, result.getValue("opaque-a").lastPositionMs)
+        assertSame(snapshot, sorted)
+        assertEquals(listOf("movie-a", "movie-b", "movie-old"), sorted.map { it.videoId })
     }
 
     private fun entry(
