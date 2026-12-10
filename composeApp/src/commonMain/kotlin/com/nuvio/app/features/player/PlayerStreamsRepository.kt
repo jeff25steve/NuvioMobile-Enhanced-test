@@ -46,6 +46,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Dedicated stream fetcher for use inside the player (sources & episodes panels).
  * Uses its own state so it doesn't interfere with the main [StreamsRepository].
  */
+internal fun ownsSourceRequest(currentGeneration: Long, expectedGeneration: Long): Boolean =
+    currentGeneration == expectedGeneration
+
 object PlayerStreamsRepository {
     private val log = Logger.withTag("PlayerStreamsRepo")
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -55,6 +58,7 @@ object PlayerStreamsRepository {
     val sourceState: StateFlow<StreamsUiState> = _sourceState.asStateFlow()
     private var sourceJob: Job? = null
     private var sourceRequestKey: String? = null
+    private var sourceRequestGeneration: Long = 0L
 
     // episode streams panel
     private val _episodeStreamsState = MutableStateFlow(StreamsUiState())
@@ -68,7 +72,7 @@ object PlayerStreamsRepository {
         season: Int? = null,
         episode: Int? = null,
         forceRefresh: Boolean = false,
-    ) {
+    ): Long {
         fetchStreams(
             type = type,
             videoId = videoId,
@@ -77,10 +81,14 @@ object PlayerStreamsRepository {
             forceRefresh = forceRefresh,
             stateFlow = _sourceState,
             requestKeyHolder = { sourceRequestKey },
-            setRequestKey = { sourceRequestKey = it },
+            setRequestKey = {
+                sourceRequestKey = it
+                sourceRequestGeneration += 1L
+            },
             jobHolder = { sourceJob },
             setJob = { sourceJob = it },
         )
+        return sourceRequestGeneration
     }
 
     fun loadEpisodeStreams(
@@ -142,6 +150,15 @@ object PlayerStreamsRepository {
     fun stopSourcesLoading() {
         PluginRepository.setLocalPluginSearchPaused(true)
         cancelSourceJob()
+    }
+
+    /**
+     * Stops source loading only while the caller still owns the request it started or joined.
+     * A stale fallback's finally block must not cancel a newer player's source search.
+     */
+    fun stopSourcesLoading(expectedGeneration: Long) {
+        if (!ownsSourceRequest(sourceRequestGeneration, expectedGeneration)) return
+        stopSourcesLoading()
     }
 
     fun pauseSearchForPlayback() {
