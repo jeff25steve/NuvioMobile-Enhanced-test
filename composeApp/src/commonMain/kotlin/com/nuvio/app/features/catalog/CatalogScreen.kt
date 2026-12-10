@@ -222,7 +222,7 @@ fun CatalogScreen(
                     verticalArrangement = Arrangement.spacedBy(18.dp),
                 ) {
                     if (uiState.items.isEmpty() && uiState.isLoading) {
-                        items(count = columns * 3, contentType = { CATALOG_SKELETON_CONTENT_TYPE }) {
+                        items(count = columns * 3, key = { "catalog-skeleton:$it" }, contentType = { CATALOG_SKELETON_CONTENT_TYPE }) {
                             SkeletonPoster(
                                 modifier = Modifier.fillMaxWidth(),
                                 cornerRadius = posterCardStyle.cornerRadiusDp.dp,
@@ -230,7 +230,7 @@ fun CatalogScreen(
                             )
                         }
                     } else if (uiState.items.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }, contentType = CATALOG_EMPTY_CONTENT_TYPE) {
+                        item(key = "catalog-empty-state", span = { GridItemSpan(maxLineSpan) }, contentType = CATALOG_EMPTY_CONTENT_TYPE) {
                             CatalogEmptyState(
                                 errorMessage = uiState.errorMessage,
                                 networkCondition = networkStatusUiState.condition,
@@ -264,7 +264,7 @@ fun CatalogScreen(
                             )
                         }
                         if (uiState.isLoading) {
-                            item(span = { GridItemSpan(maxLineSpan) }, contentType = CATALOG_FOOTER_CONTENT_TYPE) {
+                            item(key = "catalog-loading-footer", span = { GridItemSpan(maxLineSpan) }, contentType = CATALOG_FOOTER_CONTENT_TYPE) {
                                 CatalogLoadingFooter()
                             }
                         }

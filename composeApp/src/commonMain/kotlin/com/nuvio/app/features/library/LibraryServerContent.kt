@@ -104,11 +104,11 @@ internal fun LazyListScope.serverLibraryContent(
     onRetry: (ServerLibraryRef) -> Unit,
 ) {
     when {
-        shelves == null -> items(count = 3, contentType = { "server_skeleton_row" }) {
+        shelves == null -> items(count = 3, key = { "server-skeleton:$it" }, contentType = { "server_skeleton_row" }) {
             HomeSkeletonRow(modifier = Modifier.padding(horizontal = 16.dp))
         }
 
-        shelves.isEmpty() -> item(contentType = "library_empty_state") {
+        shelves.isEmpty() -> item(key = "server-library-empty", contentType = "library_empty_state") {
             HomeEmptyStateCard(
                 modifier = Modifier.padding(horizontal = 16.dp),
                 title = stringResource(Res.string.library_source_servers_empty_title),
