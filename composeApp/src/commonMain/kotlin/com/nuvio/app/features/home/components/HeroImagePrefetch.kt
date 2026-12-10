@@ -156,13 +156,17 @@ internal fun <T> disposeHeroPrefetchRequestsOutsideWindow(
     requiredTargets: Set<HeroPrefetchTarget>,
     dispose: (T) -> Unit,
 ) {
+    // Remove every stale entry before invoking callbacks: a disposer may re-enter
+    // this owner and add requests, which must not invalidate an active map iterator.
+    var staleRequests: ArrayList<T>? = null
     val iterator = activeRequests.entries.iterator()
     while (iterator.hasNext()) {
         val entry = iterator.next()
         if (entry.key !in requiredTargets) {
-            val request = entry.value
+            val requests = staleRequests ?: ArrayList<T>().also { staleRequests = it }
+            requests.add(entry.value)
             iterator.remove()
-            dispose(request)
         }
     }
+    staleRequests?.forEach(dispose)
 }
