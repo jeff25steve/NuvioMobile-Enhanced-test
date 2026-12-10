@@ -129,7 +129,7 @@ internal fun PlayerStreamList(
                 contentPadding = contentPadding,
             ) {
                 sharedStream?.let { shared ->
-                    item(key = "shared_stream") {
+                    item(key = "shared_stream", contentType = PLAYER_STREAM_CARD_CONTENT_TYPE) {
                         StreamCard(
                             stream = shared.stream,
                             enabled = true,
@@ -146,6 +146,7 @@ internal fun PlayerStreamList(
                 itemsIndexed(
                     items = streams,
                     key = { index, _ -> streamKeys[index] },
+                    contentType = { _, _ -> PLAYER_STREAM_CARD_CONTENT_TYPE },
                 ) { index, stream ->
                     StreamCard(
                         stream = stream,
@@ -161,7 +162,7 @@ internal fun PlayerStreamList(
                     )
                 }
                 if (streamsUiState.isAnyLoading) {
-                    item {
+                    item(contentType = PLAYER_STREAM_SKELETON_CONTENT_TYPE) {
                         StreamCardSkeleton()
                     }
                 }
@@ -170,3 +171,7 @@ internal fun PlayerStreamList(
         }
     }
 }
+
+
+private const val PLAYER_STREAM_CARD_CONTENT_TYPE = "player_stream_card"
+private const val PLAYER_STREAM_SKELETON_CONTENT_TYPE = "player_stream_skeleton"

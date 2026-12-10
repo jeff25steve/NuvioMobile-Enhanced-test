@@ -74,6 +74,7 @@ jobs:
           sh scripts/tests/test-android-benchmark-bundle-assembly.sh
           sh scripts/tests/test-android-startup-metric-contract.sh
           bash scripts/tests/test-library-lazy-content-types.sh
+          bash scripts/tests/test-detail-player-lazy-content-types.sh
 
   # Reuse the exact same Android host gate that blocks the automatic main-branch
   # benchmark pipeline. Pull requests cannot merge with these regressions red.
