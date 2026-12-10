@@ -322,6 +322,43 @@ class HomeHeroPrefetchTest {
         assertEquals(listOf("stale-request"), disposed)
     }
 
+
+    @Test
+    fun staleRequestsAreRemovedBeforeDisposalCallbacksRun() {
+        val staleFirst = HeroPrefetchTarget(
+            url = "https://example.test/stale-first.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val staleSecond = HeroPrefetchTarget(
+            url = "https://example.test/stale-second.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val addedDuringDisposal = HeroPrefetchTarget(
+            url = "https://example.test/added-during-disposal.jpg",
+            size = HeroPrefetchSize(640, 360),
+            scale = HeroPrefetchScale.CROP,
+        )
+        val active = linkedMapOf(
+            staleFirst to "stale-first-request",
+            staleSecond to "stale-second-request",
+        )
+        val disposed = mutableListOf<String>()
+
+        disposeHeroPrefetchRequestsOutsideWindow(
+            activeRequests = active,
+            requiredTargets = emptySet(),
+            dispose = { request ->
+                disposed += request
+                active[addedDuringDisposal] = "new-request"
+            },
+        )
+
+        assertEquals(mapOf(addedDuringDisposal to "new-request"), active)
+        assertEquals(listOf("stale-first-request", "stale-second-request"), disposed)
+    }
+
     @Test
     fun blankUrlsAndInvalidSizesDoNotCreateOriginalSizeFallbacks() {
         val targets = homeHeroPrefetchTargets(
