@@ -4,6 +4,26 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches: [enhanced, main-build-testing]
+    paths:
+      - 'androidApp/**'
+      - 'composeApp/**'
+      - 'gradle/**'
+      - 'gradle.properties'
+      - 'settings.gradle.kts'
+      - 'build.gradle.kts'
+      - 'buildSrc/**'
+      - 'native/**'
+      - 'libass-android/**'
+      - 'third_party/**'
+      - 'vendor/**'
+      - 'scripts/**'
+      - 'tools/**'
+      - 'assets/**'
+      - 'baselineProfile/**'
+      - 'NuvioEnhanced.json'
+      - 'NuvioFull.json'
+      - '.gitmodules'
+      - '.github/workflows/pr-full-debug-build.yml'
   workflow_dispatch:
 
 permissions:
