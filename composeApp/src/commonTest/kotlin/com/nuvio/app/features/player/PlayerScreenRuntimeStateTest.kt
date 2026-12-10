@@ -206,6 +206,33 @@ class PlayerScreenRuntimeStateTest {
     }
 
     @Test
+    fun manualSourceSelectionCancelsPendingAutomaticFallback() {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply {
+            autoSelectedSourceUrl = activeSourceUrl
+            sourceFallbackAttempts = 2
+            sourceFallbackTriedKeys += "previous-source"
+        }
+        val pendingFallback = Job()
+        runtime.sourceFallbackJob = pendingFallback
+
+        runtime.switchToSource(
+            StreamItem(
+                addonName = "Manual provider",
+                addonId = "manual-provider",
+                url = "https://example.com/manual.mp4",
+            ),
+        )
+
+        assertFalse(pendingFallback.isActive)
+        assertNull(runtime.sourceFallbackJob)
+        assertNull(runtime.autoSelectedSourceUrl)
+        assertEquals(0, runtime.sourceFallbackAttempts)
+        assertTrue(runtime.sourceFallbackTriedKeys.isEmpty())
+        assertEquals("https://example.com/manual.mp4", runtime.activeSourceUrl)
+    }
+
+
+    @Test
     fun parentalGuideDoesNotRevealPlaybackControls() {
         val runtime = PlayerScreenRuntime(testPlayerScreenArgs())
         runtime.parentalWarnings = listOf(ParentalWarning(label = "Violence", severity = "Mild"))
