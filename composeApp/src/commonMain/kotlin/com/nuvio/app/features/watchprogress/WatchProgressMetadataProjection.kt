@@ -78,15 +78,20 @@ internal class ProviderProgressMetadataOverlay {
     fun project(
         source: WatchProgressSource,
         entries: Collection<WatchProgressEntry>,
-    ): List<WatchProgressEntry> {
+        exclude: ((WatchProgressEntry) -> Boolean)? = null,
+    ): MutableList<WatchProgressEntry> {
         val metadata = synchronized(lock) {
             if (this.source == source) metadataByKey.toMap() else emptyMap()
         }
-        if (metadata.isEmpty()) return entries.toList()
-        return entries.map { entry ->
-            metadata[entry.metadataKey()]
+        val projectedEntries = ArrayList<WatchProgressEntry>(entries.size)
+        for (entry in entries) {
+            val projected = metadata[entry.metadataKey()]
                 ?.let { meta -> enrichWatchProgressEntry(current = entry, meta = meta) }
                 ?: entry
+            if (exclude?.invoke(projected) != true) {
+                projectedEntries += projected
+            }
         }
+        return projectedEntries
     }
 }
