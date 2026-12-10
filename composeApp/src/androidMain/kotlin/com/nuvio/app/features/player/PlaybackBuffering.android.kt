@@ -279,7 +279,9 @@ internal fun calculateVodDiskCacheMaxBytes(
     autoSize: Boolean,
     configuredSizeMb: Int,
 ): Long = if (autoSize) {
-    (usableSpaceBytes / 5L).coerceIn(256L * MB, 10_240L * MB)
+    // Auto sizing promises a fraction of free space. Do not retain the old 256 MiB floor
+    // when the device has less than 1.25 GiB free, or the cache limit can exceed available disk.
+    (usableSpaceBytes.coerceAtLeast(0L) / 5L).coerceIn(1L, 10_240L * MB)
 } else {
     configuredSizeMb.coerceAtLeast(1).toLong() * MB
 }
