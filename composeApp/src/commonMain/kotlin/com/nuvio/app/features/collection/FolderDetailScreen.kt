@@ -317,7 +317,7 @@ private fun TabbedGridContent(
                         }
 
                         if (uiState.selectedTabIsLoadingMore) {
-                            item(span = { GridItemSpan(maxLineSpan) }, contentType = FOLDER_PAGINATION_FOOTER_CONTENT_TYPE) {
+                            item(key = "folder_pagination_footer", span = { GridItemSpan(maxLineSpan) }, contentType = FOLDER_PAGINATION_FOOTER_CONTENT_TYPE) {
                                 PaginationLoadingFooter()
                             }
                         }
