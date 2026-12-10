@@ -183,16 +183,18 @@ internal object StreamSearchSessions {
                                 forceRefresh = forceRefresh,
                                 pluginScraperLimiter = pluginScraperLimiter,
                                 skipPlugins = {
-                                    var skip = false
-                                    session.progress.update { progress ->
-                                        skip = shouldSkipPluginScraperSearch(
+                                    mutex.withLock {
+                                        val progress = session.progress.value
+                                        val skip = shouldSkipPluginScraperSearch(
                                             searchStartedDuringPlayback = searchStartedDuringPlayback,
                                             playbackActive = PlaybackActivity.isActive,
                                             allowPluginScrapingDuringPlayback = progress.allowPluginScrapingDuringPlayback,
                                         )
-                                        if (skip) progress.copy(pluginWorkSkipped = true) else progress
+                                        if (skip) {
+                                            session.progress.update { it.copy(pluginWorkSkipped = true) }
+                                        }
+                                        skip
                                     }
-                                    skip
                                 },
                             ) { completion ->
                                 session.progress.update { it.copy(completions = it.completions + completion) }
@@ -283,7 +285,7 @@ private fun CoroutineScope.launchStreamSearchTasks(
     targets: StreamSearchTargets,
     forceRefresh: Boolean,
     pluginScraperLimiter: PluginScraperLimiter,
-    skipPlugins: () -> Boolean,
+    skipPlugins: suspend () -> Boolean,
     onCompletion: (StreamLoadCompletion) -> Unit,
 ) {
     val log = Logger.withTag("StreamSearch")
