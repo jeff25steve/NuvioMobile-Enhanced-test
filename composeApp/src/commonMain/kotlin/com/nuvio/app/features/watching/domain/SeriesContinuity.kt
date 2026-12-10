@@ -110,9 +110,10 @@ fun nextReleasedEpisodeAfter(
     if (watchedIndex < 0) return null
 
     val watchedEpisodeSeason = sortedEpisodes[watchedIndex].seasonNumber
-    val candidates = sortedEpisodes
-        .drop(watchedIndex + 1)
-        .filter { episode ->
+    for (index in (watchedIndex + 1) until sortedEpisodes.size) {
+        val episode = sortedEpisodes[index]
+        if (normalizeSeasonNumber(episode.seasonNumber) <= 0) continue
+        if (
             shouldSurfaceNextEpisode(
                 watchedSeasonNumber = watchedEpisodeSeason,
                 candidateSeasonNumber = episode.seasonNumber,
@@ -121,8 +122,11 @@ fun nextReleasedEpisodeAfter(
                 showUnairedNextUp = showUnairedNextUp,
                 available = episode.available,
             )
+        ) {
+            return episode
         }
-    return candidates.firstOrNull { normalizeSeasonNumber(it.seasonNumber) > 0 }
+    }
+    return null
 }
 
 fun decideSeriesPrimaryAction(
