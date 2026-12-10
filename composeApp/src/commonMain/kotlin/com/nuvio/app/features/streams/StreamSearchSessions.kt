@@ -177,7 +177,6 @@ internal object StreamSearchSessions {
                 session.job = scope.launch(start = CoroutineStart.LAZY) {
                     try {
                         coroutineScope {
-                            val searchStartedDuringPlayback = PlaybackActivity.isActive
                             launchStreamSearchTasks(
                                 targets = targets,
                                 forceRefresh = forceRefresh,
@@ -186,7 +185,6 @@ internal object StreamSearchSessions {
                                     mutex.withLock {
                                         val progress = session.progress.value
                                         val skip = shouldSkipPluginScraperSearch(
-                                            searchStartedDuringPlayback = searchStartedDuringPlayback,
                                             playbackActive = PlaybackActivity.isActive,
                                             allowPluginScrapingDuringPlayback = progress.allowPluginScrapingDuringPlayback,
                                         )

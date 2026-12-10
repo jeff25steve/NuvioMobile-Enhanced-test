@@ -6,27 +6,31 @@ import kotlin.test.assertTrue
 
 class StreamSearchPlaybackPolicyTest {
     @Test
-    fun skipsPendingPluginWorkWhenPlaybackStartsAfterSearch() {
-        assertTrue(shouldSkipPluginScraperSearch(searchStartedDuringPlayback = false, playbackActive = true))
+    fun skipsPluginWorkWheneverPlaybackIsActiveWithoutPlayerOptIn() {
+        assertTrue(
+            shouldSkipPluginScraperSearch(
+                playbackActive = true,
+                allowPluginScrapingDuringPlayback = false,
+            ),
+        )
     }
 
     @Test
-    fun keepsPluginSearchWhenItWasStartedForAnActivePlayer() {
-        assertFalse(shouldSkipPluginScraperSearch(searchStartedDuringPlayback = true, playbackActive = true))
-    }
-
-    @Test
-    fun keepsPluginSearchWhenPlaybackHasNotStarted() {
-        assertFalse(shouldSkipPluginScraperSearch(searchStartedDuringPlayback = false, playbackActive = false))
-    }
-
-    @Test
-    fun doesNotSkipPluginSearchesRequestedByTheActivePlayer() {
+    fun keepsPluginSearchesRequestedByTheActivePlayer() {
         assertFalse(
             shouldSkipPluginScraperSearch(
-                searchStartedDuringPlayback = false,
                 playbackActive = true,
                 allowPluginScrapingDuringPlayback = true,
+            ),
+        )
+    }
+
+    @Test
+    fun keepsPluginSearchesWhenPlaybackIsInactive() {
+        assertFalse(
+            shouldSkipPluginScraperSearch(
+                playbackActive = false,
+                allowPluginScrapingDuringPlayback = false,
             ),
         )
     }
