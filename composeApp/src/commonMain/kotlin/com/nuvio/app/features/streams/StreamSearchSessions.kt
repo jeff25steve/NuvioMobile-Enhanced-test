@@ -89,6 +89,7 @@ internal object StreamSearchSessions {
         val completions: List<StreamLoadCompletion> = emptyList(),
         val isComplete: Boolean = false,
         val pluginWorkSkipped: Boolean = false,
+        val allowPluginScrapingDuringPlayback: Boolean = false,
     )
 
     private class Session(val totalTasks: Int) {
@@ -107,6 +108,7 @@ internal object StreamSearchSessions {
         profileId: Int,
         targets: StreamSearchTargets,
         forceRefresh: Boolean,
+        allowPluginScrapingDuringPlayback: Boolean = false,
     ): Flow<StreamLoadCompletion> = flow {
         val key = StreamSearchKey(
             profileId = profileId,
@@ -116,7 +118,7 @@ internal object StreamSearchSessions {
             episode = targets.episode,
             sourceConfiguration = targets.sourceConfiguration,
         )
-        val session = acquire(key, targets, forceRefresh)
+        val session = acquire(key, targets, forceRefresh, allowPluginScrapingDuringPlayback)
         var emitted = 0
         emitAll(
             session.progress.transformWhile { progress ->
@@ -135,7 +137,12 @@ internal object StreamSearchSessions {
         sessions.clear()
     }
 
-    private suspend fun acquire(key: StreamSearchKey, targets: StreamSearchTargets, forceRefresh: Boolean): Session {
+    private suspend fun acquire(
+        key: StreamSearchKey,
+        targets: StreamSearchTargets,
+        forceRefresh: Boolean,
+        allowPluginScrapingDuringPlayback: Boolean,
+    ): Session {
         var created: Session? = null
         val selected = mutex.withLock {
             removeExpiredLocked()
@@ -143,12 +150,30 @@ internal object StreamSearchSessions {
             if (forceRefresh) {
                 sessions.remove(key)?.cancel()
             } else {
-                sessions[key]?.let { existing ->
-                    log.d { "Joining source search for ${key.type} ${key.videoId}" }
-                    return@withLock existing
+                val existing = sessions[key]
+                if (existing != null) {
+                    if (allowPluginScrapingDuringPlayback) {
+                        existing.progress.update { it.copy(allowPluginScrapingDuringPlayback = true) }
+                        if (shouldRestartStreamSearchForPlayer(
+                                allowPluginScrapingDuringPlayback = true,
+                                pluginWorkSkipped = existing.progress.value.pluginWorkSkipped,
+                            )
+                        ) {
+                            sessions.remove(key)?.cancel()
+                        } else {
+                            log.d { "Joining player source search for ${key.type} ${key.videoId}" }
+                            return@withLock existing
+                        }
+                    } else {
+                        log.d { "Joining source search for ${key.type} ${key.videoId}" }
+                        return@withLock existing
+                    }
                 }
             }
             Session(targets.totalTasks).also { session ->
+                if (allowPluginScrapingDuringPlayback) {
+                    session.progress.update { it.copy(allowPluginScrapingDuringPlayback = true) }
+                }
                 session.job = scope.launch(start = CoroutineStart.LAZY) {
                     try {
                         coroutineScope {
@@ -161,6 +186,7 @@ internal object StreamSearchSessions {
                                     val skip = shouldSkipPluginScraperSearch(
                                         searchStartedDuringPlayback = searchStartedDuringPlayback,
                                         playbackActive = PlaybackActivity.isActive,
+                                        allowPluginScrapingDuringPlayback = session.progress.value.allowPluginScrapingDuringPlayback,
                                     )
                                     if (skip) {
                                         session.progress.update { it.copy(pluginWorkSkipped = true) }

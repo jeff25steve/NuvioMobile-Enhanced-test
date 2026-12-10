@@ -7,7 +7,14 @@ package com.nuvio.app.features.streams
 internal fun shouldSkipPluginScraperSearch(
     searchStartedDuringPlayback: Boolean,
     playbackActive: Boolean,
-): Boolean = !searchStartedDuringPlayback && playbackActive
+    allowPluginScrapingDuringPlayback: Boolean = false,
+): Boolean = !allowPluginScrapingDuringPlayback && !searchStartedDuringPlayback && playbackActive
+
+/** A player source request must not reuse a session whose plugin results were intentionally skipped. */
+internal fun shouldRestartStreamSearchForPlayer(
+    allowPluginScrapingDuringPlayback: Boolean,
+    pluginWorkSkipped: Boolean,
+): Boolean = allowPluginScrapingDuringPlayback && pluginWorkSkipped
 
 /** A search with skipped plugin work is partial and must be fetched again before it is cached. */
 internal fun shouldCacheStreamSearchResults(

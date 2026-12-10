@@ -21,6 +21,39 @@ class StreamSearchPlaybackPolicyTest {
     }
 
     @Test
+    fun doesNotSkipPluginSearchesRequestedByTheActivePlayer() {
+        assertFalse(
+            shouldSkipPluginScraperSearch(
+                searchStartedDuringPlayback = false,
+                playbackActive = true,
+                allowPluginScrapingDuringPlayback = true,
+            ),
+        )
+    }
+
+    @Test
+    fun restartsAPlayerSearchWhenAnEarlierSessionAlreadySkippedPluginWork() {
+        assertTrue(
+            shouldRestartStreamSearchForPlayer(
+                allowPluginScrapingDuringPlayback = true,
+                pluginWorkSkipped = true,
+            ),
+        )
+        assertFalse(
+            shouldRestartStreamSearchForPlayer(
+                allowPluginScrapingDuringPlayback = true,
+                pluginWorkSkipped = false,
+            ),
+        )
+        assertFalse(
+            shouldRestartStreamSearchForPlayer(
+                allowPluginScrapingDuringPlayback = false,
+                pluginWorkSkipped = true,
+            ),
+        )
+    }
+
+    @Test
     fun doesNotCacheIncompleteResultsAfterPluginWorkWasSkipped() {
         assertFalse(shouldCacheStreamSearchResults(hasResults = true, pluginWorkSkipped = true))
         assertTrue(shouldCacheStreamSearchResults(hasResults = true, pluginWorkSkipped = false))
