@@ -33,6 +33,7 @@ import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Add
+import com.nuvio.app.core.memory.PlaybackActivity
 import com.nuvio.app.features.downloads.DownloadsQueueDialog
 import com.nuvio.app.features.downloads.DownloadItem
 import com.nuvio.app.features.downloads.DownloadStatus
@@ -873,6 +874,7 @@ fun LibraryScreen(
                             val peeked = MetaDetailsRepository.peek(item.type, item.id)
                                 ?.releaseInfo?.trim()?.takeIf(String::isNotBlank)
                             val fetched = if (peeked != null) peeked else try {
+                                PlaybackActivity.awaitIdle()
                                 MetaDetailsRepository.fetch(item.type, item.id)
                                     ?.releaseInfo?.trim()?.takeIf(String::isNotBlank)
                             } catch (error: CancellationException) {
