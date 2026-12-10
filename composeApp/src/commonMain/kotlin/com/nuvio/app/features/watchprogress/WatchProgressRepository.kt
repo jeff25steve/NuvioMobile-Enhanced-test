@@ -1779,13 +1779,13 @@ object WatchProgressRepository {
 
     private fun replaceLocalEntries(entries: Collection<WatchProgressEntry>) {
         synchronized(entriesLock) {
-            entriesByProgressKey = entries.newestByProgressKey().toMutableMap()
+            entriesByProgressKey = entries.newestByProgressKey()
         }
     }
 
     private fun replaceLocalEntries(entries: Map<String, WatchProgressEntry>) {
         synchronized(entriesLock) {
-            entriesByProgressKey = entries.values.newestByProgressKey().toMutableMap()
+            entriesByProgressKey = entries.values.newestByProgressKey()
         }
     }
 
