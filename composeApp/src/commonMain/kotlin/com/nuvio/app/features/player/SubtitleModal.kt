@@ -105,14 +105,16 @@ fun SubtitleModal(
         selectedSubtitleIndex = selectedSubtitleIndex,
         selectedAddonSubtitle = effectiveSelectedAddonSubtitle,
     )
+    val deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes()
     val preferredLanguageTargets = remember(
         preferredSubtitleLanguage,
         secondaryPreferredSubtitleLanguage,
+        deviceLanguages,
     ) {
         resolvePreferredSubtitleLanguageTargets(
             preferredSubtitleLanguage = preferredSubtitleLanguage,
             secondaryPreferredSubtitleLanguage = secondaryPreferredSubtitleLanguage,
-            deviceLanguages = DeviceLanguagePreferences.preferredLanguageCodes(),
+            deviceLanguages = deviceLanguages,
         )
     }
     val filtersToPreferredLanguages = subtitleStyle.showOnlyPreferredLanguages &&
