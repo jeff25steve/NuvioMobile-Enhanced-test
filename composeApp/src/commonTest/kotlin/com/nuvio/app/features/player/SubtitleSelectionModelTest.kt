@@ -92,6 +92,34 @@ class SubtitleSelectionModelTest {
 
 
     @Test
+    fun preferredOnlyModeShowsDeviceLanguagesAlongsideSecondaryPreference() {
+        val preferredLanguageTargets = resolvePreferredSubtitleLanguageTargets(
+            preferredSubtitleLanguage = SubtitleLanguageOption.DEVICE,
+            secondaryPreferredSubtitleLanguage = "pl",
+            deviceLanguages = listOf("en"),
+        )
+        val items = buildSubtitleLanguageItems(
+            subtitleTracks = listOf(
+                subtitleTrack(index = 0, language = "en"),
+                subtitleTrack(index = 1, language = "ja"),
+                subtitleTrack(index = 2, language = "pl"),
+                subtitleTrack(index = 3, language = "und"),
+            ),
+            addonSubtitles = emptyList(),
+            preferredLanguage = SubtitleLanguageOption.DEVICE,
+            secondaryPreferredLanguage = "pl",
+            showOnlyPreferredLanguages = true,
+            selectedLanguageKey = SubtitleOffLanguageKey,
+            preferredLanguageTargets = preferredLanguageTargets,
+        )
+
+        assertEquals(
+            listOf(SubtitleOffLanguageKey, "en", "pl", SubtitleUnknownLanguageKey),
+            items.map { it.key },
+        )
+    }
+
+    @Test
     fun preferredOnlyModeUsesDeviceLanguageTargetsWhenExplicitPreferencesAreUnset() {
         val items = buildSubtitleLanguageItems(
             subtitleTracks = listOf(
