@@ -62,4 +62,32 @@ class DownloadsTransferWorkerTest {
             }
         }
     }
+
+    @Test
+    fun transientHttpFailureReturnsRetryAndKeepsTheTransferActive(): Unit = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val scheduler = DownloadsPlatformDownloader.scheduler(context)
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(503))
+            val id = UUID.randomUUID().toString()
+            val item = downloadItem(server.url("/video").toString(), id).copy(fileName = "$id.mkv")
+            val transfer = scheduler.store.begin(item)
+            val worker = TestListenableWorkerBuilder<DownloadsTransferWorker>(context)
+                .setInputData(workDataOf(
+                    AndroidDownloadScheduler.FILE_NAME to item.fileName,
+                    AndroidDownloadScheduler.GENERATION to transfer.generation,
+                ))
+                .setForegroundUpdater { _, _, _ ->
+                    SettableFuture.create<Void>().apply { set(null) }
+                }
+                .build()
+
+            assertEquals(ListenableWorker.Result.retry(), worker.doWork())
+
+            val current = assertNotNull(scheduler.store.get(item.fileName))
+            assertEquals(DownloadStatus.Downloading, current.item.status)
+            assertEquals(1, current.retryCount)
+            assertEquals("/video", server.takeRequest().path)
+        }
+    }
 }
