@@ -15,7 +15,12 @@ for expected in \
   'cp -R buildSrc/build/test-results benchmark-diagnostics/host-tests/buildSrc-test-results' \
   'Not generated: buildSrc/build/test-results' \
   'if [[ -d buildSrc/build/reports/tests ]]; then' \
-  'cp -R buildSrc/build/reports/tests benchmark-diagnostics/host-tests/buildSrc-reports'; do
+  'cp -R buildSrc/build/reports/tests benchmark-diagnostics/host-tests/buildSrc-reports' \\
+  'name: nuvio-android-host-regression-${{ github.sha }}-${{ github.run_attempt }}' \\
+  'uses: actions/upload-artifact@v7' \\
+  'path: benchmark-diagnostics/' \\
+  'if-no-files-found: warn' \\
+  'retention-days: 14'; do
   grep -Fq "$expected" "$WORKFLOW" || {
     echo "FAIL: Android host CI must retain buildSrc test diagnostics ('$expected')." >&2
     exit 1
