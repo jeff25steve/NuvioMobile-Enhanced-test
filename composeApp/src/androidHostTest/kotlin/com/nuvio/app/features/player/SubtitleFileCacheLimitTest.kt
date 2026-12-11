@@ -126,8 +126,8 @@ class SubtitleFileCacheLimitTest {
     fun cacheCleanupPreservesLocalSubtitleSourcesUntilTheyAreCopied() {
         val directory = java.nio.file.Files.createTempDirectory("subtitle-cache").toFile()
         try {
-            val source = File(directory, "incoming.srt").apply { writeText("subtitle source") }
-            val staleCacheEntry = File(directory, "old-cache.srt").apply { writeText("stale") }
+            val source = java.io.File(directory, "incoming.srt").apply { writeText("subtitle source") }
+            val staleCacheEntry = java.io.File(directory, "old-cache.srt").apply { writeText("stale") }
 
             val filesToDelete = SubtitleFileCache.filesToDelete(
                 cacheFiles = directory.listFiles()?.toList().orEmpty(),
