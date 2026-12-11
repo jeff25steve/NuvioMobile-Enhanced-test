@@ -123,6 +123,9 @@ internal actual object EpisodeReleaseNotificationPlatform {
         grantResults: IntArray,
     ): Boolean {
         if (requestCode != permissionRequestCode) return false
+        // A callback delivered after its Activity was unbound belongs to an obsolete
+        // permission session; never let it complete a newer request.
+        if (pendingPermissionActivity == null) return true
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         pendingPermissionActivity = null
         pendingPermissionResult.complete(granted)
@@ -168,6 +171,12 @@ internal actual object EpisodeReleaseNotificationPlatform {
         }
 
         val activity = currentActivity ?: return false
+        if (pendingPermissionActivity === activity) {
+            // The caller may have been cancelled while Android's permission dialog
+            // remained visible. Reattach to that request instead of launching another.
+            return pendingPermissionResult.await {}
+        }
+
         pendingPermissionActivity = activity
         return pendingPermissionResult.await {
             ActivityCompat.requestPermissions(
