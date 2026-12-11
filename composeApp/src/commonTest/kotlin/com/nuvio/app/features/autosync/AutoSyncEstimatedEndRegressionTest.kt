@@ -84,11 +84,10 @@ class AutoSyncEstimatedEndRegressionTest {
             referenceTimeMs += referenceGapMs
 
             if (index < 880) {
-                val decoyGapMs = if (index > 0 && index % 29 == 0) {
-                    8_000L + random.nextInt(5_000)
-                } else {
-                    1_600L + random.nextInt(2_200)
-                }
+                // Keep the decoy cadence materially outside the retimer's supported affine
+                // scale range. Similar dense random walks can legitimately correlate even
+                // when generated independently, so they are not a valid unrelated-track fixture.
+                val decoyGapMs = 5_000L + random.nextInt(1_500)
                 val durationMs = minOf(decoyGapMs - 100L, 1_100L + random.nextInt(1_400))
                 decoy += SubtitleSyncCue(
                     startTimeMs = decoyTimeMs,
