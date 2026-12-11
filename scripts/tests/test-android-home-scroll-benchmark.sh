@@ -54,6 +54,19 @@ grep -Fq ':baselineProfile:assembleFullBenchmarkRelease ' "$WORKFLOW" || {
   echo "FAIL: PR CI must assemble the fullDebug standalone Macrobenchmark instrumentation APK." >&2
   exit 1
 }
+# Profile generation uses non-minified release app/test APK pairs; compile every
+# flavor in PR CI so source/configuration drift cannot hide until device collection.
+for task in \
+  ':androidApp:assembleFullNonMinifiedRelease' \
+  ':baselineProfile:assembleFullNonMinifiedRelease' \
+  ':androidApp:assemblePlaystoreNonMinifiedRelease' \
+  ':baselineProfile:assemblePlaystoreNonMinifiedRelease'; do
+  grep -Fq "$task" "$WORKFLOW" || {
+    echo "FAIL: PR CI must compile the profile-capture task '$task'." >&2
+    exit 1
+  }
+done
+
 grep -Fq ':baselineProfile:assemblePlaystoreBenchmarkRelease ' "$WORKFLOW" || {
   echo "FAIL: PR CI must also assemble the Play Store Macrobenchmark instrumentation APK." >&2
   exit 1
