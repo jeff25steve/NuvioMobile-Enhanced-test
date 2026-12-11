@@ -76,14 +76,14 @@ for expected in \
   'Verify both Macrobenchmark instrumentation APK variants' \
   'baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk' \
   'baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk' \
-  'path: |' \\
-  'baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk' \\
-  'baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk' \\
-  'expected exactly two distribution-specific instrumentation APKs' \\
+  'path: |' \
+  'baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk' \
+  'baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk' \
+  'expected exactly two distribution-specific instrumentation APKs' \
   'Upload Macrobenchmark instrumentation APKs' \
   'name: macrobenchmark-instrumentation-apks' \
-  "actual_count=\"\$(find baselineProfile/build/outputs/apk -type f -name '*.apk' -path '*/benchmarkRelease/*.apk' | wc -l)\"" \\
-  "*/benchmarkRelease/*.apk" \\
+  "actual_count=\"\$(find baselineProfile/build/outputs/apk -type f -name '*.apk' -path '*/benchmarkRelease/*.apk' | wc -l)\"" \
+  "*/benchmarkRelease/*.apk" \
   'if-no-files-found: error' \
   'retention-days: 7'; do
   grep -Fq "$expected" "$WORKFLOW" || {
