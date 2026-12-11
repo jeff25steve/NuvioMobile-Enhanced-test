@@ -60,6 +60,10 @@ grep -Fq ':baselineProfile:assemblePlaystoreBenchmarkRelease ' "$WORKFLOW" || {
 }
 
 for expected in \
+  'Verify both Macrobenchmark instrumentation APK variants' \
+  'baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk' \
+  'baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk' \
+  'expected exactly two distribution-specific instrumentation APKs' \
   'Upload Macrobenchmark instrumentation APKs' \
   'name: macrobenchmark-instrumentation-apks' \
   'path: baselineProfile/build/outputs/apk/**/*.apk' \
