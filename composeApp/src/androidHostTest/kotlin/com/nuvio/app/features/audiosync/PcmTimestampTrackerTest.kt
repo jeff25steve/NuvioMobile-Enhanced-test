@@ -60,6 +60,7 @@ class PcmTimestampTrackerTest {
         val analyzer = analyzer(timeline)
         var deliveredFrames = 0
         val tap = PlaybackAudioTap(sink { buffer -> buffer.position(buffer.limit()); true }, object : PlaybackPcmListener {
+            override fun isPlaybackPcmActive() = true
             override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long) = timeline.needsAnalysis(mediaTimeUs, durationUs)
             override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) {
                 deliveredFrames += frames
@@ -92,6 +93,7 @@ class PcmTimestampTrackerTest {
                 true
             }
         }, object : PlaybackPcmListener {
+            override fun isPlaybackPcmActive() = true
             override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long) = true
             override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) {
                 assertEquals(960, frames)
