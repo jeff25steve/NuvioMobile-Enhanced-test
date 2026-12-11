@@ -10,11 +10,21 @@ DEST="$TMP/destination"
 FULL="$SOURCE/fullBenchmarkReleaseAndroidTest/connected/device"
 PLAYSTORE="$SOURCE/playstoreBenchmarkReleaseAndroidTest/connected/device"
 mkdir -p "$FULL" "$PLAYSTORE"
+write_valid_report() {
+  python3 - "$1" <<PY
+import json, sys
+names = ["startupNoCompilation", "startupPartialWithoutBaselineProfile", "startupWithBaselineProfile"]
+metric_names = ["timeToInitialDisplayMs", "timeToFullDisplayMs", "artJitCount", "artJitSumMs", "artVerifyClassCount", "artVerifyClassSumMs"]
+metrics = {name: {"minimum": 1.0, "median": 2.0, "maximum": 3.0, "coefficientOfVariation": 0.1, "runs": [1.0, 2.0, 3.0]} for name in metric_names}
+data = {"context": {"build": {"model": "Fixture device", "fingerprint": "fixture/fingerprint", "version": {"sdk": 35}}}, "benchmarks": [{"name": name, "className": "com.nuvio.StartupBenchmark", "totalRunTimeNs": 1000000, "repeatIterations": 3, "metrics": metrics} for name in names]}
+with open(sys.argv[1], "w", encoding="utf-8") as output: json.dump(data, output)
+PY
+}
 printf '{"stale":true}\n' > "$FULL/stale-benchmarkData.json"
 MARKER="$TMP/started"
 touch "$MARKER"
 sleep 1
-printf '{"fresh":"full"}\n' > "$FULL/full-benchmarkData.json"
+write_valid_report "$FULL/full-benchmarkData.json"
 printf "full-trace\n" > "$FULL/iter001.perfetto-trace"
 printf "full-trace-two\n" > "$FULL/iter002.perfetto-trace"
 
@@ -32,7 +42,7 @@ fi
 
 # Once the correct variant output exists, Play Store collection succeeds and
 # contains only Play Store paths.
-printf '{"fresh":"playstore"}\n' > "$PLAYSTORE/playstore-benchmarkData.json"
+write_valid_report "$PLAYSTORE/playstore-benchmarkData.json"
 printf "playstore-trace\n" > "$PLAYSTORE/iter001.perfetto-trace"
 bash "$COLLECTOR" "$SOURCE" "$DEST/playstore" "$MARKER" playstore
 [[ -s "$DEST/playstore/playstoreBenchmarkReleaseAndroidTest/connected/device/playstore-benchmarkData.json" ]]
