@@ -71,6 +71,7 @@ internal object AutoSyncTimelineRetimer {
     private const val ACTIVITY_ONSET_MATCH_TOLERANCE_MS = 250L
     private const val ESTIMATED_END_UNIT_SCALE_MIN_START_AGREEMENT = 0.28
     private const val ESTIMATED_END_UNIT_SCALE_START_AGREEMENT_MARGIN = 0.10
+    private const val START_AGREEMENT_TOLERANCE_MS = 200L
     private const val ACTIVITY_MAX_CUE_DURATION_MS = 20_000L
     private const val ACTIVITY_MAX_TIMELINE_MS = 8L * 60L * 60L * 1_000L
     private const val ACTIVITY_MIN_SCORE = 0.55
