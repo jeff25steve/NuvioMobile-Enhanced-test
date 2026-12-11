@@ -1549,30 +1549,23 @@ internal fun rememberStreamSearchResult(
     uiState: StreamsUiState,
     query: String,
     enabled: Boolean,
-): StreamSearchResult = remember(uiState, query, enabled) {
-    val terms = if (enabled) query.trim().lowercase().split(' ').filter { it.isNotEmpty() } else emptyList()
-    if (terms.isEmpty()) return@remember StreamSearchResult(uiState, isEmptyBecauseOfSearch = false)
-    val groups = uiState.groups.map { group ->
-        group.copy(streams = group.streams.filter { it.matchesSearchTerms(terms) })
+): StreamSearchResult {
+    val indexCache = remember { StreamSearchIndexCache() }
+    val normalizedQuery = if (enabled) query.trim().lowercase() else ""
+    val terms = remember(normalizedQuery) {
+        normalizedQuery.split(' ').filter(String::isNotEmpty)
     }
-    val filtered = uiState.copy(groups = groups)
-    StreamSearchResult(
+    val filteredGroups = indexCache.filter(uiState.groups, terms)
+
+    if (terms.isEmpty()) {
+        return StreamSearchResult(uiState, isEmptyBecauseOfSearch = false)
+    }
+
+    val filtered = uiState.copy(groups = filteredGroups)
+    return StreamSearchResult(
         uiState = filtered,
         isEmptyBecauseOfSearch = uiState.hasAnyStreams && !filtered.hasAnyStreams,
     )
-}
-
-private fun StreamItem.matchesSearchTerms(terms: List<String>): Boolean {
-    val haystack = buildString {
-        name?.let { append(it).append(' ') }
-        title?.let { append(it).append(' ') }
-        description?.let { append(it).append(' ') }
-        sourceName?.let { append(it).append(' ') }
-        append(addonName).append(' ')
-        behaviorHints.filename?.let { append(it).append(' ') }
-        badges.forEach { badge -> append(badge.name).append(' ') }
-    }.lowercase()
-    return terms.all { haystack.contains(it) }
 }
 
 @Composable
