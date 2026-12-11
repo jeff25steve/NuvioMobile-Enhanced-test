@@ -1090,6 +1090,30 @@ for documented_flavor in full playstore; do
   done
 done
 
+# Separate collect/measure commands must stage their BenchmarkRelease APK pair
+# before the runner re-execs from shell-readable temporary storage.
+for stage_flavor in full playstore; do
+  for stage_action in collect measure; do
+    stage_dir="$TMP/stage-$stage_action-$stage_flavor"
+    rm -rf "$stage_dir"
+    if FAKE_API=32 NUVIO_PHONE_STAGE_DIR="$stage_dir" sh "$BUNDLE/nuvio-phone-benchmark.sh" "$stage_action" "$stage_flavor" >/dev/null 2>&1; then
+      echo "FAIL: API 32 should be rejected after staging $stage_action/$stage_flavor." >&2
+      exit 1
+    fi
+    case "$stage_flavor" in
+      full) stage_prefix="Nuvio-full" ;;
+      playstore) stage_prefix="Nuvio-playstore" ;;
+    esac
+    for suffix in "" "-Tests"; do
+      staged_apk="$stage_dir/$stage_prefix-BenchmarkRelease$suffix.apk"
+      [ -s "$staged_apk" ] || {
+        echo "FAIL: $stage_action/$stage_flavor did not stage required APK: $staged_apk" >&2
+        exit 1
+      }
+    done
+  done
+done
+
 # Unsupported devices must fail before any APK installation.
 if FAKE_API=32 sh "$BUNDLE/nuvio-phone-benchmark.sh" install-profile full >/dev/null 2>&1; then
   echo 'FAIL: API 32 should be rejected.' >&2
