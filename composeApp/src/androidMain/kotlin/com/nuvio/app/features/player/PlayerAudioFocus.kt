@@ -14,10 +14,33 @@ internal val playbackAudioAttributes: AudioAttributes = AudioAttributes.Builder(
     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
     .build()
 
+/** Tracks whether a transient interruption may resume playback after focus returns. */
+internal class AudioFocusResumePolicy {
+    private var resumeOnGain = false
+
+    fun onTransientLoss(wasPlaying: Boolean) {
+        resumeOnGain = resumeOnGain || wasPlaying
+    }
+
+    fun onUserPause() {
+        resumeOnGain = false
+    }
+
+    fun consumeResumeOnGain(): Boolean {
+        val shouldResume = resumeOnGain
+        resumeOnGain = false
+        return shouldResume
+    }
+
+    fun reset() {
+        resumeOnGain = false
+    }
+}
+
 /**
  * Requests audio focus when playback starts so other apps pause. A denied request (e.g. while a
  * call holds focus) doesn't stop playback. Pauses on focus loss and resumes after a transient loss
- * (e.g. an incoming call) if it was playing. Ducking is left to the system.
+ * only when the user has not manually paused in the meantime. Ducking is left to the system.
  */
 @OptIn(UnstableApi::class)
 internal class PlayerAudioFocus(
@@ -28,7 +51,7 @@ internal class PlayerAudioFocus(
 ) {
     private val audioManager = AudioManagerCompat.getAudioManager(context)
     private var hasFocus = false
-    private var resumeOnGain = false
+    private val resumePolicy = AudioFocusResumePolicy()
 
     private val request = AudioFocusRequestCompat.Builder(AudioManagerCompat.AUDIOFOCUS_GAIN)
         .setAudioAttributes(playbackAudioAttributes)
@@ -36,18 +59,15 @@ internal class PlayerAudioFocus(
             when (focusChange) {
                 AudioManager.AUDIOFOCUS_GAIN -> {
                     hasFocus = true
-                    if (resumeOnGain) {
-                        resumeOnGain = false
-                        resume()
-                    }
+                    if (resumePolicy.consumeResumeOnGain()) resume()
                 }
                 AudioManager.AUDIOFOCUS_LOSS -> {
                     abandon()
                     pause()
                 }
                 AudioManager.AUDIOFOCUS_LOSS_TRANSIENT -> {
+                    resumePolicy.onTransientLoss(playWhenReady())
                     hasFocus = false
-                    resumeOnGain = resumeOnGain || playWhenReady()
                     pause()
                 }
             }
@@ -55,15 +75,20 @@ internal class PlayerAudioFocus(
         .build()
 
     fun request() {
-        resumeOnGain = false
+        resumePolicy.reset()
         if (hasFocus) return
         hasFocus = AudioManagerCompat.requestAudioFocus(audioManager, request) ==
             AudioManager.AUDIOFOCUS_REQUEST_GRANTED
     }
 
+    /** Clears an automatic-resume request when the user explicitly pauses playback. */
+    fun onUserPause() {
+        resumePolicy.onUserPause()
+    }
+
     fun abandon() {
         hasFocus = false
-        resumeOnGain = false
+        resumePolicy.reset()
         AudioManagerCompat.abandonAudioFocusRequest(audioManager, request)
     }
 }
