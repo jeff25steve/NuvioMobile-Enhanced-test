@@ -31,6 +31,7 @@ import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
 import io.ktor.client.engine.okhttp.OkHttp
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.*
@@ -40,7 +41,6 @@ import io.ktor.client.request.get
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -84,7 +84,8 @@ internal actual object EpisodeReleaseNotificationPlatform {
     }
     private val requestListSerializer = ListSerializer(EpisodeReleaseNotificationRequest.serializer())
     private var currentActivity: ComponentActivity? = null
-    private var pendingPermissionContinuation: kotlin.coroutines.Continuation<Boolean>? = null
+    private val pendingPermissionResult = PendingBooleanResult()
+    private var pendingPermissionActivity: ComponentActivity? = null
     private val httpClient by lazy {
         HttpClient(OkHttp) {
             install(HttpTimeout) {
@@ -111,6 +112,10 @@ internal actual object EpisodeReleaseNotificationPlatform {
         if (currentActivity === activity) {
             currentActivity = null
         }
+        if (pendingPermissionActivity === activity) {
+            pendingPermissionActivity = null
+            pendingPermissionResult.cancel()
+        }
     }
 
     fun handlePermissionRequestResult(
@@ -119,8 +124,8 @@ internal actual object EpisodeReleaseNotificationPlatform {
     ): Boolean {
         if (requestCode != permissionRequestCode) return false
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        pendingPermissionContinuation?.resume(granted)
-        pendingPermissionContinuation = null
+        pendingPermissionActivity = null
+        pendingPermissionResult.complete(granted)
         return true
     }
 
@@ -163,8 +168,8 @@ internal actual object EpisodeReleaseNotificationPlatform {
         }
 
         val activity = currentActivity ?: return false
-        return suspendCancellableCoroutine { continuation ->
-            pendingPermissionContinuation = continuation
+        pendingPermissionActivity = activity
+        return pendingPermissionResult.await {
             ActivityCompat.requestPermissions(
                 activity,
                 arrayOf(Manifest.permission.POST_NOTIFICATIONS),
@@ -605,4 +610,52 @@ internal actual object EpisodeReleaseNotificationPlatform {
         }
         notificationManager.createNotificationChannel(channel)
     }
+}
+
+
+/**
+ * Owns the single in-flight notification permission result. Cancellation removes the
+ * continuation immediately, so an Activity destroyed while the system dialog is open
+ * cannot leave its caller suspended or allow a late result to resume stale work.
+ */
+internal class PendingBooleanResult {
+    private val lock = Any()
+    private var continuation: CancellableContinuation<Boolean>? = null
+
+    suspend fun await(onRegistered: () -> Unit): Boolean =
+        suspendCancellableCoroutine { pending ->
+            synchronized(lock) {
+                check(continuation == null) { "A permission request is already pending" }
+                continuation = pending
+            }
+            pending.invokeOnCancellation {
+                synchronized(lock) {
+                    if (continuation === pending) continuation = null
+                }
+            }
+            try {
+                onRegistered()
+            } catch (error: Throwable) {
+                synchronized(lock) {
+                    if (continuation === pending) continuation = null
+                }
+                pending.resumeWith(Result.failure(error))
+            }
+        }
+
+    fun complete(value: Boolean) {
+        val pending = synchronized(lock) {
+            continuation.also { continuation = null }
+        }
+        if (pending?.isActive == true) pending.resumeWith(Result.success(value))
+    }
+
+    fun cancel() {
+        val pending = synchronized(lock) {
+            continuation.also { continuation = null }
+        }
+        pending?.cancel()
+    }
+
+    fun hasPendingResult(): Boolean = synchronized(lock) { continuation != null }
 }
