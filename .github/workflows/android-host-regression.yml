@@ -148,12 +148,12 @@ jobs:
           if [[ -d buildSrc/build/test-results ]]; then
             cp -R buildSrc/build/test-results benchmark-diagnostics/host-tests/buildSrc-test-results
           else
-            printf 'Not generated: buildSrc/build/test-results\\n' >> benchmark-diagnostics/report-status.txt
+            printf 'Not generated: buildSrc/build/test-results\n' >> benchmark-diagnostics/report-status.txt
           fi
           if [[ -d buildSrc/build/reports/tests ]]; then
             cp -R buildSrc/build/reports/tests benchmark-diagnostics/host-tests/buildSrc-reports
           else
-            printf 'Not generated: buildSrc/build/reports/tests\\n' >> benchmark-diagnostics/report-status.txt
+            printf 'Not generated: buildSrc/build/reports/tests\n' >> benchmark-diagnostics/report-status.txt
           fi
           if [[ -d build/reports/profile ]]; then
             cp -R build/reports/profile benchmark-diagnostics/host-tests/gradle-profiles
