@@ -666,7 +666,7 @@ internal class PendingBooleanResult {
         val pending = synchronized(lock) {
             continuations.toList().also { continuations.clear() }
         }
-        pending.forEach(CancellableContinuation<Boolean>::cancel)
+        pending.forEach { it.cancel() }
     }
 
     fun hasPendingResult(): Boolean = synchronized(lock) { continuations.isNotEmpty() }
