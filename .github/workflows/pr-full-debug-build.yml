@@ -22,6 +22,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
+      - name: Validate Downloads, Cloud Library and Discover lazy layouts
+        run: bash scripts/tests/test-downloads-discover-lazy-content-types.sh
+
       - name: Set up Java
         uses: actions/setup-java@v5
         with:

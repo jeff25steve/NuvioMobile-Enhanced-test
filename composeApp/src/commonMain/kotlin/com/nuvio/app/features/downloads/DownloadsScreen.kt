@@ -221,7 +221,7 @@ private fun LazyListScope.downloadsRootContent(
 ) {
     val items = uiState.items
     if (items.isEmpty()) {
-        item(key = "empty") {
+        item(key = "empty", contentType = "downloads_empty") {
             if (uiState.isLoaded) {
                 DownloadsEmptyState(
                     title = stringResource(Res.string.downloads_empty_title),
@@ -244,7 +244,7 @@ private fun LazyListScope.downloadsRootContent(
     val activeItems = items.filter { it.status != DownloadStatus.Completed }
     val entries = items.downloadedEntries()
 
-    item(key = "summary") {
+    item(key = "summary", contentType = "downloads_summary") {
         val titleCount = items.distinctBy { it.parentMetaId }.size
         SummaryText(
             listOf(
@@ -255,10 +255,14 @@ private fun LazyListScope.downloadsRootContent(
     }
 
     if (activeItems.isNotEmpty()) {
-        item(key = "active_header") {
+        item(key = "active_header", contentType = "downloads_section_header") {
             SectionHeader(title = stringResource(Res.string.downloads_section_active))
         }
-        items(items = activeItems, key = { it.id }) { item ->
+        items(
+            items = activeItems,
+            key = { it.id },
+            contentType = { "downloads_active_row" },
+        ) { item ->
             ActiveDownloadRow(
                 item = item,
                 speedBytesPerSecond = speeds[item.id],
@@ -276,10 +280,19 @@ private fun LazyListScope.downloadsRootContent(
     }
 
     if (entries.isNotEmpty()) {
-        item(key = "downloaded_header") {
+        item(key = "downloaded_header", contentType = "downloads_section_header") {
             SectionHeader(title = stringResource(Res.string.downloads_section_downloaded))
         }
-        items(items = entries, key = { it.key }) { entry ->
+        items(
+            items = entries,
+            key = { it.key },
+            contentType = { entry ->
+                when (entry) {
+                    is DownloadedEntry.Movie -> "downloads_movie_row"
+                    is DownloadedEntry.Show -> "downloads_show_row"
+                }
+            },
+        ) { entry ->
             when (entry) {
                 is DownloadedEntry.Movie -> DownloadedMovieRow(
                     item = entry.item,
@@ -313,13 +326,13 @@ private fun LazyListScope.downloadsShowContent(
         .sortedForSeriesDownloads()
 
     if (showEpisodes.isEmpty()) {
-        item(key = "empty") {
+        item(key = "empty", contentType = "downloads_empty") {
             DownloadsEmptyState(title = stringResource(Res.string.downloads_empty_episodes))
         }
         return
     }
 
-    item(key = "summary") {
+    item(key = "summary", contentType = "downloads_summary") {
         val watchedCount = showEpisodes.count { watchStatusOf(it).isWatched }
         SummaryText(
             listOfNotNull(
@@ -338,7 +351,7 @@ private fun LazyListScope.downloadsShowContent(
                 .thenBy { (season, _) -> if (season == 0) 0 else season },
         )
         .forEach { (season, seasonEpisodes) ->
-            item(key = "season_$season") {
+            item(key = "season_$season", contentType = "downloads_season_header") {
                 SectionHeader(
                     title = if (season == 0) {
                         stringResource(Res.string.episodes_specials)
@@ -351,7 +364,17 @@ private fun LazyListScope.downloadsShowContent(
                     ).joinToString(DownloadTextSeparator),
                 )
             }
-            items(items = seasonEpisodes, key = { it.id }) { item ->
+            items(
+                items = seasonEpisodes,
+                key = { it.id },
+                contentType = { item ->
+                    if (item.status == DownloadStatus.Completed) {
+                        "downloads_completed_episode"
+                    } else {
+                        "downloads_active_episode"
+                    }
+                },
+            ) { item ->
                 if (item.status == DownloadStatus.Completed) {
                     DownloadedEpisodeRow(
                         item = item,
