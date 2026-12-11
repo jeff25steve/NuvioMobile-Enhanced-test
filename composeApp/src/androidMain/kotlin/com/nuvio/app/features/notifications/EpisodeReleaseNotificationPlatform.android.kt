@@ -30,8 +30,8 @@ import io.ktor.client.HttpClient
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import nuvio.composeapp.generated.resources.*
@@ -45,7 +45,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -629,45 +628,47 @@ internal actual object EpisodeReleaseNotificationPlatform {
  */
 internal class PendingBooleanResult {
     private val lock = Any()
-    private val continuations = LinkedHashSet<CancellableContinuation<Boolean>>()
+    private var result: CompletableDeferred<Boolean>? = null
 
-    suspend fun await(onRegistered: () -> Unit = {}): Boolean =
-        suspendCancellableCoroutine { pending ->
-            synchronized(lock) {
-                continuations.add(pending)
+    suspend fun await(onRegistered: () -> Unit = {}): Boolean {
+        val (pending, shouldRegister) = synchronized(lock) {
+            val current = result
+            if (current != null) {
+                current to false
+            } else {
+                CompletableDeferred<Boolean>().also { result = it } to true
             }
-            pending.invokeOnCancellation {
-                synchronized(lock) {
-                    continuations.remove(pending)
-                }
-            }
+        }
+
+        if (shouldRegister) {
             try {
                 onRegistered()
             } catch (error: Throwable) {
                 synchronized(lock) {
-                    continuations.remove(pending)
+                    if (result === pending) {
+                        pending.completeExceptionally(error)
+                        result = null
+                    }
                 }
-                pending.resumeWith(Result.failure(error))
             }
         }
 
+        return pending.await()
+    }
+
     fun complete(value: Boolean) {
-        val pending = synchronized(lock) {
-            continuations.toList().also { continuations.clear() }
-        }
-        pending.forEach { continuation ->
-            if (continuation.isActive) {
-                continuation.resumeWith(Result.success(value))
-            }
+        synchronized(lock) {
+            result?.complete(value)
+            result = null
         }
     }
 
     fun cancel() {
-        val pending = synchronized(lock) {
-            continuations.toList().also { continuations.clear() }
+        synchronized(lock) {
+            result?.cancel()
+            result = null
         }
-        pending.forEach { it.cancel() }
     }
 
-    fun hasPendingResult(): Boolean = synchronized(lock) { continuations.isNotEmpty() }
+    fun hasPendingResult(): Boolean = synchronized(lock) { result?.isActive == true }
 }
