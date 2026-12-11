@@ -43,6 +43,25 @@ class PendingBooleanResultTest {
     }
 
     @Test
+    fun registrationFailureClearsPendingResultAndAllowsRetry() = runBlocking {
+        val pending = PendingBooleanResult()
+        val failure = runCatching {
+            pending.await { throw IllegalStateException("permission request could not be registered") }
+        }.exceptionOrNull()
+
+        assertTrue(failure is IllegalStateException)
+        assertFalse(pending.hasPendingResult())
+
+        var registrations = 0
+        val retry = async { pending.await { registrations++ } }
+        yield()
+
+        assertEquals(1, registrations)
+        pending.complete(true)
+        assertTrue(retry.await())
+    }
+
+    @Test
     fun cancellingOneWaiterDoesNotCancelOtherWaiters() = runBlocking {
         val pending = PendingBooleanResult()
         val cancelled = async { pending.await() }
