@@ -14,13 +14,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.ArrowDownward
-import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Extension
+import androidx.compose.material.icons.rounded.Menu
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Switch
@@ -29,6 +29,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -37,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
@@ -58,6 +60,9 @@ import com.nuvio.app.core.ui.NuvioSurfaceCard
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
+import sh.calvin.reorderable.ReorderableColumn
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.draggableHandle
 
 @Composable
 fun AddonsScreen(
@@ -150,44 +155,47 @@ internal fun AddonsSettingsPageContent(
         if (uiState.addons.isEmpty()) {
             EmptyStateCard(usePersonalMediaCopy = usePersonalMediaCopy)
         } else {
-            val lastIndex = uiState.addons.lastIndex
-            uiState.addons.forEachIndexed { index, addon ->
-                val manifest = addon.manifest
-                val behaviorHints = manifest?.behaviorHints
-                val showConfigureAction = behaviorHints?.configurable == true || behaviorHints?.configurationRequired == true
-                val configureUrl = addon.manifestUrl.toConfigureUrl()
-                InstalledAddonCard(
-                    addon = addon,
-                    onMoveUpClick = if (index > 0) {
-                        { AddonRepository.moveAddon(index, index - 1) }
-                    } else {
-                        null
-                    },
-                    onMoveDownClick = if (index < lastIndex) {
-                        { AddonRepository.moveAddon(index, index + 1) }
-                    } else {
-                        null
-                    },
-                    onRefreshClick = {
-                        AddonRepository.refreshAddon(
-                            manifestUrl = addon.manifestUrl,
-                            forceRefresh = true,
+            ReorderableColumn(
+                list = uiState.addons,
+                onSettle = { fromIndex, toIndex ->
+                    AddonRepository.moveAddon(fromIndex, toIndex)
+                },
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) { _, addon, isDragging ->
+                key(addon.manifestUrl) {
+                    ReorderableItem {
+                        val manifest = addon.manifest
+                        val behaviorHints = manifest?.behaviorHints
+                        val showConfigureAction = behaviorHints?.configurable == true ||
+                            behaviorHints?.configurationRequired == true
+                        val configureUrl = addon.manifestUrl.toConfigureUrl()
+                        InstalledAddonCard(
+                            addon = addon,
+                            dragHandleModifier = Modifier.draggableHandle(),
+                            isDragging = isDragging,
+                            onRefreshClick = {
+                                AddonRepository.refreshAddon(
+                                    manifestUrl = addon.manifestUrl,
+                                    forceRefresh = true,
+                                )
+                            },
+                            onEnabledChange = { enabled ->
+                                AddonRepository.setAddonEnabled(addon.manifestUrl, enabled)
+                            },
+                            onConfigureClick = if (showConfigureAction && !configureUrl.isNullOrBlank()) {
+                                {
+                                    runCatching {
+                                        uriHandler.openUri(configureUrl)
+                                    }
+                                }
+                            } else {
+                                null
+                            },
+                            onDeleteClick = { addonPendingDeletionUrl = addon.manifestUrl },
                         )
-                    },
-                    onEnabledChange = { enabled ->
-                        AddonRepository.setAddonEnabled(addon.manifestUrl, enabled)
-                    },
-                    onConfigureClick = if (showConfigureAction && !configureUrl.isNullOrBlank()) {
-                        {
-                            runCatching {
-                                uriHandler.openUri(configureUrl)
-                            }
-                        }
-                    } else {
-                        null
-                    },
-                    onDeleteClick = { addonPendingDeletionUrl = addon.manifestUrl },
-                )
+                    }
+                }
             }
         }
     }
@@ -274,7 +282,13 @@ private fun SectionHeader(text: String) {
 
 @Composable
 private fun OverviewCard(overview: AddonOverview) {
-    NuvioSurfaceCard {
+    NuvioSurfaceCard(
+        modifier = Modifier.shadow(
+            elevation = if (isDragging) 8.dp else 0.dp,
+            shape = RoundedCornerShape(20.dp),
+            clip = false,
+        ),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -439,8 +453,8 @@ private fun EmptyStateCard(
 @Composable
 private fun InstalledAddonCard(
     addon: ManagedAddon,
-    onMoveUpClick: (() -> Unit)?,
-    onMoveDownClick: (() -> Unit)?,
+    dragHandleModifier: Modifier,
+    isDragging: Boolean,
     onRefreshClick: () -> Unit,
     onEnabledChange: (Boolean) -> Unit,
     onConfigureClick: (() -> Unit)?,
@@ -496,20 +510,14 @@ private fun InstalledAddonCard(
             horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            onMoveUpClick?.let { onMoveUp ->
-                NuvioIconActionButton(
-                    icon = Icons.Rounded.ArrowUpward,
-                    contentDescription = stringResource(Res.string.addons_move_up),
+            IconButton(
+                modifier = dragHandleModifier,
+                onClick = {},
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Menu,
+                    contentDescription = stringResource(Res.string.settings_homescreen_reorder),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    onClick = onMoveUp,
-                )
-            }
-            onMoveDownClick?.let { onMoveDown ->
-                NuvioIconActionButton(
-                    icon = Icons.Rounded.ArrowDownward,
-                    contentDescription = stringResource(Res.string.addons_move_down),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    onClick = onMoveDown,
                 )
             }
             NuvioIconActionButton(
