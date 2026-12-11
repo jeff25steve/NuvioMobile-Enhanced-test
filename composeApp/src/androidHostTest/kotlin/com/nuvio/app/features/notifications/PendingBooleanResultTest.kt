@@ -59,14 +59,20 @@ class PendingBooleanResultTest {
     }
 
     @Test
-    fun cancellingWaitingActivityRequestClearsContinuation() = runBlocking {
+    fun activityTeardownClearsSharedResultAfterCallerCancellation() = runBlocking {
         val pending = PendingBooleanResult()
         val waiting = launch { pending.await() }
         yield()
 
         waiting.cancelAndJoin()
 
+        // The system permission dialog may still be open after its caller is cancelled.
+        assertTrue(pending.hasPendingResult())
+
+        // Activity teardown invalidates the outstanding callback session.
+        pending.cancel()
         assertFalse(pending.hasPendingResult())
+
         // A late Android permission callback after Activity teardown is harmless.
         pending.complete(true)
         assertFalse(pending.hasPendingResult())
