@@ -20,7 +20,7 @@ internal fun rememberAutoSyncCoordinator(
     scope: CoroutineScope,
     player: ExoPlayer,
     sidecar: SidecarSubtitleController,
-    playerSourceKey: Any,
+    audioSyncSessionKey: Any,
     sourceUrl: String,
     sourceHeaders: Map<String, String>,
     externalSubtitles: List<StreamSubtitle>,
@@ -33,13 +33,14 @@ internal fun rememberAutoSyncCoordinator(
     val latestExternalSubtitles = rememberUpdatedState(externalSubtitles)
     val latestUseLibass = rememberUpdatedState(useLibass)
     val latestPreferredLanguage = rememberUpdatedState(preferredSubtitleLanguage)
-    val coordinator = remember(playerSourceKey, player, sidecar, scope) {
+    val coordinator = remember(audioSyncSessionKey, player, sidecar, scope) {
         AutoSyncPlayerCoordinator(
             context = context,
             scope = scope,
             player = player,
             sidecar = sidecar,
             sourceUrl = sourceUrl,
+            audioSyncSessionKey = audioSyncSessionKey,
             sourceHeaders = sourceHeaders,
             getSubtitleHeaders = { subtitleUrl ->
                 latestExternalSubtitles.value

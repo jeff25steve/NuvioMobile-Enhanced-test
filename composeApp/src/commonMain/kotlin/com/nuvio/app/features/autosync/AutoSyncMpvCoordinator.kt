@@ -28,6 +28,18 @@ internal interface AutoSyncMpvPlatform {
     fun showMessage(text: String)
 }
 
+/** Optional audio-based fallback used when embedded subtitle timing cannot be aligned. */
+internal interface AutoSyncMpvAudioFallback {
+    fun setContent(contentType: String?, videoId: String?) {}
+    fun setCandidates(candidates: List<AutoSyncSubtitleCandidate>) {}
+    fun setAppliedListener(listener: ((subtitleUrl: String, delayMs: Int) -> Unit)?) {}
+    fun arm()
+    fun disarm()
+    fun takeOver(url: String): Boolean
+    fun stop(restoreOriginalOnMpv: Boolean = false)
+    fun release()
+}
+
 /**
  * AutoSync for one mpv source (Android libmpv, iOS MPVKit). mpv exposes no embedded subtitle
  * timing while it plays, so only the container's own subtitle index serves as the reference.

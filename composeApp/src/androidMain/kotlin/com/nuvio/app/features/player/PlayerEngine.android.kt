@@ -95,6 +95,7 @@ import androidx.media3.ui.PlayerView
 import androidx.media3.ui.SubtitleView
 import androidx.media3.ui.CaptionStyleCompat
 import com.nuvio.app.features.autosync.AutoSyncExtractorsFactory
+import com.nuvio.app.features.audiosync.AudioSyncTaps
 import com.nuvio.app.features.autosync.AutoSyncPreferencesRepository
 import com.nuvio.app.features.autosync.LIBMPV_AUTOSYNC_FILE_PREFIX
 import com.nuvio.app.features.autosync.rememberAutoSyncCoordinator
@@ -808,7 +809,27 @@ private fun ExoPlayerSurface(
         }
     }
 
+    // Identity belongs to this concrete ExoPlayer build, not just its URL.
+    // Rebuilt players may briefly overlap while the old renderer is releasing.
+    val audioSyncSessionKey = remember(
+        sourceUrl,
+        drmSessionManagerProvider,
+        sourceAudioUrl,
+        sanitizedSourceHeaders,
+        sanitizedSourceResponseHeaders,
+        normalizedStreamType,
+        useYoutubeChunkedPlayback,
+        effectiveDecoderPriority,
+        audioDecoderPriorityOverride,
+        initialPositionRequestKey,
+        videoEffectsNeeded,
+        animeRebuildGeneration,
+        decoderExclusionGeneration,
+        liveStream,
+    ) { Any() }
+
     val exoPlayer = remember(
+        audioSyncSessionKey,
         sourceUrl,
         sourceAudioUrl,
         sanitizedSourceHeaders,
@@ -874,6 +895,7 @@ private fun ExoPlayerSurface(
             shouldStripSdhProvider = { currentSubtitleStyle.stripSdh },
             volumeBoostAudioProcessor = volumeBoostAudioProcessor,
             audioPassthroughEnabled = playerSettings.androidAudioPassthroughEnabled,
+            audioSyncSourceKey = audioSyncSessionKey,
             excludedVideoMediaCodecs = excludedVideoMediaCodecs,
             excludedAudioMediaCodecs = excludedAudioMediaCodecs,
             mapDV7ToHevc = playerSettings.mapDV7ToHevc,
@@ -1249,7 +1271,7 @@ private fun ExoPlayerSurface(
         scope = coroutineScope,
         player = exoPlayer,
         sidecar = sidecarController,
-        playerSourceKey = playerSourceKey,
+        audioSyncSessionKey = audioSyncSessionKey,
         sourceUrl = sourceUrl,
         sourceHeaders = sanitizedSourceHeaders,
         externalSubtitles = externalSubtitles,
@@ -6263,6 +6285,7 @@ private class SubtitleOffsetRenderersFactory(
     private val shouldStripSdhProvider: () -> Boolean,
     private val volumeBoostAudioProcessor: PlayerOutputAudioProcessor,
     private val audioPassthroughEnabled: Boolean,
+    private val audioSyncSourceKey: Any,
     private val presentCues: (List<Cue>) -> List<Cue>,
     private val videoBoundsFractionProvider: () -> RectF?,
     private val excludedVideoMediaCodecs: Set<FailedMediaCodecIdentity>,
@@ -6290,7 +6313,9 @@ private class SubtitleOffsetRenderersFactory(
                 ),
             )
             .build()
-        return if (audioPassthroughEnabled) sink else PcmOnlyAudioSink(sink)
+        val configuredSink = if (audioPassthroughEnabled) sink else PcmOnlyAudioSink(sink)
+        // The tap checks an active fallback before inspecting or copying decoded buffers.
+        return AudioSyncTaps.wrapAudioSink(configuredSink, audioSyncSourceKey)
     }
 
     override fun buildVideoRenderers(

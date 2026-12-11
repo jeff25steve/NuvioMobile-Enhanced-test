@@ -6,6 +6,7 @@ import org.gradle.api.provider.Property
 import org.gradle.api.tasks.Input
 import org.gradle.api.tasks.InputFiles
 import org.gradle.api.tasks.OutputDirectory
+import org.gradle.api.tasks.OutputFile
 import org.gradle.api.tasks.TaskAction
 import org.gradle.process.CommandLineArgumentProvider
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
@@ -13,6 +14,10 @@ import org.jetbrains.kotlin.gradle.plugin.mpp.TestExecutable
 import org.jetbrains.kotlin.gradle.targets.native.tasks.KotlinNativeSimulatorTest
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompilationTask
 import java.util.Properties
+import java.net.URI
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
 
 abstract class GenerateRuntimeConfigsTask : DefaultTask() {
     @get:OutputDirectory
@@ -354,6 +359,70 @@ composeCompiler {
     }
 }
 
+
+abstract class DownloadAudioSyncRuntimeTask : DefaultTask() {
+    @get:Input
+    abstract val version: Property<String>
+
+    @get:Input
+    abstract val artifactName: Property<String>
+
+    @get:Input
+    abstract val sha256: Property<String>
+
+    @get:OutputFile
+    abstract val outputFile: RegularFileProperty
+
+    @TaskAction
+    fun download() {
+        val aar = outputFile.get().asFile
+        aar.parentFile.mkdirs()
+        val partial = File(aar.path + ".part")
+        val url = URI(
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v${version.get()}/${artifactName.get()}"
+        )
+        try {
+            url.toURL().openConnection().apply {
+                connectTimeout = 30_000
+                readTimeout = 60_000
+            }.getInputStream().use { input ->
+                partial.outputStream().use { output -> input.copyTo(output, 64 * 1024) }
+            }
+            // Stream the digest instead of loading the 40 MB static-link AAR into Gradle heap at once.
+            val digest = MessageDigest.getInstance("SHA-256")
+            Files.newInputStream(partial.toPath()).use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    digest.update(buffer, 0, count)
+                }
+            }
+            val actualSha256 = digest.digest().joinToString("") { "%02x".format(it) }
+            check(actualSha256 == sha256.get()) {
+                "Checksum mismatch for $url: expected ${sha256.get()}, got $actualSha256"
+            }
+            Files.move(partial.toPath(), aar.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            partial.delete()
+        }
+    }
+}
+
+// Latest stable upstream static-link Android speech runtime. ONNX Runtime is linked into the
+// Sherpa JNI library, avoiding a separate shared ORT library and reducing the packaged AAR size.
+// Download only during Android builds and verify the official release artifact before use.
+val sherpaOnnxVersion = "2.0.4"
+val sherpaOnnxAarAsset = "sherpa-onnx-static-link-onnxruntime-$sherpaOnnxVersion.aar"
+val sherpaOnnxSha256 = "0a8a733aeec4da28f0a22375606ee1c7d8b9c7125babd707a9a0d4e3a3975087"
+val sherpaOnnxAar = layout.buildDirectory.file("audio-sync/$sherpaOnnxAarAsset")
+val downloadAudioSyncRuntime = tasks.register<DownloadAudioSyncRuntimeTask>("downloadAudioSyncRuntime") {
+    version.set(sherpaOnnxVersion)
+    artifactName.set(sherpaOnnxAarAsset)
+    sha256.set(sherpaOnnxSha256)
+    outputFile.set(sherpaOnnxAar)
+}
+
 kotlin {
     android {
         namespace = "com.nuvio.app"
@@ -476,6 +545,7 @@ kotlin {
             }
 
             dependencies {
+                implementation(files(sherpaOnnxAar).builtBy(downloadAudioSyncRuntime))
                 implementation(libs.compose.uiToolingPreview)
                 implementation(libs.androidx.appcompat)
                 implementation(libs.androidx.documentfile)
@@ -510,6 +580,7 @@ kotlin {
                 implementation(libs.androidx.media3.common)
                 implementation(libs.androidx.media3.container)
                 implementation(libs.androidx.media3.extractor)
+                implementation(libs.androidx.media3.inspector)
                 implementation("com.google.guava:guava:33.3.1-android")
                 implementation("androidx.annotation:annotation-experimental:1.3.1")
                 implementation(libs.mpv.android.lib)
