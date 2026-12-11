@@ -261,10 +261,10 @@ BUNDLE="$TMP/bundle"
 mkdir -p "$BUNDLE" "$TMP/media" "$TMP/bin"
 cp "$RUNNER_SOURCE" "$BUNDLE/nuvio-phone-benchmark.sh"
 for flavor in full playstore; do
-  : > "$BUNDLE/Nuvio-$flavor-BenchmarkRelease.apk"
-  : > "$BUNDLE/Nuvio-$flavor-BenchmarkRelease-Tests.apk"
-  : > "$BUNDLE/Nuvio-$flavor-NonMinifiedRelease.apk"
-  : > "$BUNDLE/Nuvio-$flavor-NonMinifiedRelease-Tests.apk"
+  printf 'fixture-apk\\n' > "$BUNDLE/Nuvio-$flavor-BenchmarkRelease.apk"
+  printf 'fixture-apk\\n' > "$BUNDLE/Nuvio-$flavor-BenchmarkRelease-Tests.apk"
+  printf 'fixture-apk\\n' > "$BUNDLE/Nuvio-$flavor-NonMinifiedRelease.apk"
+  printf 'fixture-apk\\n' > "$BUNDLE/Nuvio-$flavor-NonMinifiedRelease-Tests.apk"
 done
 
 cat > "$TMP/bin/getprop" <<'STUB'
