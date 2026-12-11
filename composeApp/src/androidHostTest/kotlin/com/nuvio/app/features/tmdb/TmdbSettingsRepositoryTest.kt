@@ -35,14 +35,14 @@ class TmdbSettingsRepositoryTest {
     }
 
     @Test
-    fun enrichmentCanBeEnabledAndReloadedWithoutAPersonalKey() {
-        assertFalse(TmdbSettingsRepository.snapshot().enabled)
+    fun enrichmentDefaultsToEnabledAndCanBeDisabledWithoutAPersonalKey() {
+        assertTrue(TmdbSettingsRepository.snapshot().enabled)
 
-        TmdbSettingsRepository.setEnabled(true)
+        TmdbSettingsRepository.setEnabled(false)
         TmdbSettingsRepository.onProfileChanged()
 
         val settings = TmdbSettingsRepository.snapshot()
-        assertTrue(settings.enabled)
+        assertFalse(settings.enabled)
         assertEquals("", settings.apiKey)
         assertTrue(TmdbSettingsRepository.effectiveApiKey() == TmdbConfig.API_KEY)
         assertNull(TmdbSettingsStorage.exportToSyncPayload()["tmdb_api_key"])
@@ -50,6 +50,7 @@ class TmdbSettingsRepositoryTest {
 
     @Test
     fun savedPersonalKeyOverridesBundledKeyAndSurvivesReload() {
+        TmdbSettingsRepository.setEnabled(false)
         TmdbSettingsRepository.setApiKey("  personal-key  ")
         TmdbSettingsRepository.onProfileChanged()
 
