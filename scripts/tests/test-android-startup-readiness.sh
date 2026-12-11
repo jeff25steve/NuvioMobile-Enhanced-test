@@ -41,7 +41,8 @@ sh "$STARTUP_INITIALIZATION_TEST" "$ROOT_DIR"
 
 # Home visibility is independently observable, but Android TTFD must follow the full
 # product readiness chain: Home -> MainAppContent -> AppGate -> Activity ReportDrawnWhen.
-grep -Fq 'App(onAppReady = { ready -> appReady.value = ready })' "$MAIN_ACTIVITY_SOURCE" || {
+app_ready_callback="$(sed -n '/App(onAppReady = { ready ->/,/^[[:space:]]*})/p' "$MAIN_ACTIVITY_SOURCE")"
+printf '%s\n' "$app_ready_callback" | grep -Fq 'appReady.value = ready' || {
   echo "FAIL: MainActivity must pass the product app-ready state into the Activity draw reporter." >&2
   exit 1
 }
