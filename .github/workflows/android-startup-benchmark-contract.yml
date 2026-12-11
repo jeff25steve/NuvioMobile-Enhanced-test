@@ -74,6 +74,8 @@ jobs:
           sh scripts/tests/test-android-benchmark-bundle-assembly.sh
           sh scripts/tests/test-android-startup-metric-contract.sh
           bash scripts/tests/test-android-startup-device-preflight.sh
+          sh scripts/tests/test-android-baseline-profile.sh
+          sh scripts/tests/test-android-benchmark-run-directory.sh
           for contract in scripts/tests/test-*-lazy-content-type*.sh; do
             bash "$contract"
           done
