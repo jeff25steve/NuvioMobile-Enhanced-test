@@ -1,9 +1,12 @@
 package com.nuvio.app
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
 import com.nuvio.app.features.autosync.AutoSyncPreferencesAndroid
 import android.os.Bundle
+import android.util.Log
+import android.os.SystemClock
 import android.os.Trace
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.activity.compose.setContent
@@ -115,20 +118,38 @@ import kotlinx.coroutines.MainScope
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 
-private inline fun traceStartupSection(sectionName: String, block: () -> Unit) {
+private inline fun MainActivity.traceStartupSection(sectionName: String, block: () -> Unit) {
+    val debugDiagnosticsEnabled =
+        applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+    val startedAtNanos = if (debugDiagnosticsEnabled) {
+        SystemClock.elapsedRealtimeNanos()
+    } else {
+        0L
+    }
     Trace.beginSection(sectionName)
     try {
         block()
     } finally {
         Trace.endSection()
+        if (debugDiagnosticsEnabled) {
+            val durationMs = (SystemClock.elapsedRealtimeNanos() - startedAtNanos) / 1_000_000L
+            Log.d("NuvioPerformance", "$sectionName completed in ${durationMs}ms")
+        }
     }
 }
 
 open class MainActivity : AppCompatActivity() {
     private val startupScope = MainScope()
     private var contentReady = false
+    private var startupStartedAtNanos = 0L
+    private var appReadyLogged = false
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        startupStartedAtNanos = if (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+            SystemClock.elapsedRealtimeNanos()
+        } else {
+            0L
+        }
         installSplashScreen().setKeepOnScreenCondition { !contentReady }
         enableEdgeToEdge(
             statusBarStyle = SystemBarStyle.dark(
@@ -268,7 +289,17 @@ open class MainActivity : AppCompatActivity() {
                     },
             ) {
                 NuvioSheetBackdropHost(sheetBackdrop = sheetBackdrop) {
-                    App(onAppReady = { ready -> appReady.value = ready })
+                    App(onAppReady = { ready ->
+                        appReady.value = ready
+                        if (ready && !appReadyLogged &&
+                            applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0
+                        ) {
+                            appReadyLogged = true
+                            val elapsedMs =
+                                (SystemClock.elapsedRealtimeNanos() - startupStartedAtNanos) / 1_000_000L
+                            Log.d("NuvioPerformance", "Home usable after ${elapsedMs}ms from Activity.onCreate")
+                        }
+                    })
                 }
             }
         }

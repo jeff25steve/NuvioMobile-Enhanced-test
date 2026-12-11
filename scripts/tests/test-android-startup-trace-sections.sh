@@ -16,7 +16,7 @@ grep -Fq 'import android.os.Trace' "$SOURCE" || {
 
 # Trace sections must be balanced in a finally block so thrown initializer
 # failures cannot leave the thread's trace stack unbalanced.
-trace_helper="$(sed -n '/^private inline fun traceStartupSection(/,/^}$/p' "$SOURCE")"
+trace_helper="$(sed -nE '/^private inline fun (MainActivity\.)?traceStartupSection\(/,/^}$/p' "$SOURCE")"
 [ -n "$trace_helper" ] || {
   echo "FAIL: startup trace helper is missing." >&2
   exit 1
