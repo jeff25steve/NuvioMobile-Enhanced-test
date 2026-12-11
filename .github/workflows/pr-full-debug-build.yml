@@ -95,6 +95,35 @@ jobs:
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
 
+      - name: Verify both Macrobenchmark instrumentation APK variants
+        shell: bash
+        run: |
+          set -euo pipefail
+          expected_apks=(
+            baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk
+            baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk
+          )
+          for apk in "${expected_apks[@]}"; do
+            if [[ ! -s "$apk" ]]; then
+              echo "FAIL: expected Macrobenchmark instrumentation APK is missing or empty: $apk" >&2
+              exit 1
+            fi
+            printf 'Verified instrumentation APK: %s (%s bytes)\n' "$apk" "$(stat -c '%s' "$apk")"
+          done
+          actual_count="$(find baselineProfile/build/outputs/apk -type f -name '*.apk' | wc -l)"
+          if [[ "$actual_count" -ne 2 ]]; then
+            echo "FAIL: expected exactly two distribution-specific instrumentation APKs, found $actual_count." >&2
+            find baselineProfile/build/outputs/apk -type f -name '*.apk' -print >&2
+            exit 1
+          fi
+      - name: Upload Macrobenchmark instrumentation APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: macrobenchmark-instrumentation-apks
+          path: baselineProfile/build/outputs/apk/**/*.apk
+          if-no-files-found: error
+          retention-days: 7
+
       - name: Build fullDebug APK
         shell: bash
         run: |
