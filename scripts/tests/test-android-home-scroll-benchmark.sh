@@ -83,7 +83,8 @@ for expected in \
   'expected exactly two distribution-specific instrumentation APKs' \\
   'Upload Macrobenchmark instrumentation APKs' \
   'name: macrobenchmark-instrumentation-apks' \
-  'path: baselineProfile/build/outputs/apk/**/*.apk' \
+  "actual_count=\"\$(find baselineProfile/build/outputs/apk -type f -name '*.apk' -path '*/benchmarkRelease/*.apk' | wc -l)\"" \\
+  "*/benchmarkRelease/*.apk" \\
   'if-no-files-found: error' \
   'retention-days: 7'; do
   grep -Fq "$expected" "$WORKFLOW" || {
