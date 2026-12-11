@@ -55,13 +55,13 @@ class AutoSyncEstimatedEndRegressionTest {
         ) { "dense estimated-end SDH pair returned null" }
 
         assertTrue(
+            result.confident,
             "expected confident lock, got rejectReason=${result.rejectReason} " +
                 "scale=${result.alignmentScale} margin=${result.activityMargin}",
-            result.confident,
         )
-        assertTrue("expected scale 1.0, got ${result.alignmentScale}", abs(result.alignmentScale - 1.0) < 1e-6)
+        assertTrue(abs(result.alignmentScale - 1.0) < 1e-6, "expected scale 1.0, got ${result.alignmentScale}")
         val shiftMs = result.cues.first().startTimeMs - result.cues.first().originalStartTimeMs
-        assertTrue("expected ~0ms shift, got $shiftMs", abs(shiftMs) <= 100L)
+        assertTrue(abs(shiftMs) <= 100L, "expected ~0ms shift, got $shiftMs")
     }
 
     @Test
@@ -110,6 +110,6 @@ class AutoSyncEstimatedEndRegressionTest {
             referenceEstimatedEndStartsMs = estimatedStarts,
         )
 
-        assertTrue("unrelated decoy must not lock confidently", result == null || !result.confident)
+        assertTrue(result == null || !result.confident, "unrelated decoy must not lock confidently")
     }
 }
