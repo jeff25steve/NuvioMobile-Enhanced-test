@@ -34,6 +34,36 @@ bash "$COLLECTOR" "$SOURCE" "$DEST/full" "$MARKER" full
 [[ ! -e "$DEST/full/fullBenchmarkReleaseAndroidTest/connected/device/stale-benchmarkData.json" ]]
 [[ "$(wc -l < "$DEST/full/copied-results.txt" | tr -d " ")" -eq 3 ]]
 
+
+# A parseable but incomplete report must also be rejected (not just invalid JSON).
+INCOMPLETE_REPORT="$TMP/incomplete-benchmarkData.json"
+cp "$FULL/full-benchmarkData.json" "$INCOMPLETE_REPORT"
+python3 - "$INCOMPLETE_REPORT" <<PY
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path, encoding="utf-8"))
+data["benchmarks"].pop()
+with open(path, "w", encoding="utf-8") as output: json.dump(data, output)
+PY
+if python3 "$ROOT_DIR/scripts/validate-android-macrobenchmark-json.py" "$INCOMPLETE_REPORT" >/dev/null 2>&1; then
+  echo "FAIL: a report missing one startup case was accepted." >&2
+  exit 1
+fi
+
+ITERATION_REPORT="$TMP/iteration-mismatch-benchmarkData.json"
+cp "$FULL/full-benchmarkData.json" "$ITERATION_REPORT"
+python3 - "$ITERATION_REPORT" <<PY
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path, encoding="utf-8"))
+data["benchmarks"][0]["metrics"]["timeToInitialDisplayMs"]["runs"].pop()
+with open(path, "w", encoding="utf-8") as output: json.dump(data, output)
+PY
+if python3 "$ROOT_DIR/scripts/validate-android-macrobenchmark-json.py" "$ITERATION_REPORT" >/dev/null 2>&1; then
+  echo "FAIL: a metric with fewer runs than repeatIterations was accepted." >&2
+  exit 1
+fi
+
 # Full-flavor output must not satisfy a Play Store collection.
 if bash "$COLLECTOR" "$SOURCE" "$DEST/playstore-missing" "$MARKER" playstore >/dev/null 2>&1; then
   echo "FAIL: Full-flavor results were accepted as Play Store results." >&2
