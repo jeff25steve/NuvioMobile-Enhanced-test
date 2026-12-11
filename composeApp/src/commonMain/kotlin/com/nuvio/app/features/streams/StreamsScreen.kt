@@ -270,7 +270,7 @@ fun StreamsScreen(
     }
 
     val startStreamDownload: (StreamItem) -> Unit = { stream ->
-        fun enqueueDownload(downloadStream: StreamItem) {
+        suspend fun enqueueDownload(downloadStream: StreamItem) {
             val result = DownloadsRepository.enqueueFromStream(
                 contentType = type,
                 videoId = videoId,
@@ -314,7 +314,9 @@ fun StreamsScreen(
                 }
             }
         } else {
-            enqueueDownload(stream)
+            downloadScope.launch {
+                enqueueDownload(stream)
+            }
         }
     }
 
