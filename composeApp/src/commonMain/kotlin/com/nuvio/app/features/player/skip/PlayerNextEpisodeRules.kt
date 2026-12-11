@@ -6,7 +6,7 @@ import com.nuvio.app.features.watching.domain.isShortPlaceholderDuration
 object PlayerNextEpisodeRules {
 
     /** Adds a look-ahead without allowing a large media position to wrap negative. */
-    fun preloadPositionMs(positionMs: Long, preloadLeadMs: Long): Long = when {
+    internal fun preloadPositionMs(positionMs: Long, preloadLeadMs: Long): Long = when {
         preloadLeadMs > 0L && positionMs > Long.MAX_VALUE - preloadLeadMs -> Long.MAX_VALUE
         preloadLeadMs < 0L && positionMs < Long.MIN_VALUE - preloadLeadMs -> Long.MIN_VALUE
         else -> positionMs + preloadLeadMs
