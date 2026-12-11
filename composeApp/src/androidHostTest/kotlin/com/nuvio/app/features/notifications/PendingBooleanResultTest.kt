@@ -6,6 +6,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.yield
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -19,6 +20,41 @@ class PendingBooleanResultTest {
         pending.complete(true)
 
         assertTrue(result.await())
+        assertFalse(pending.hasPendingResult())
+    }
+
+    @Test
+    fun concurrentCallersShareOnePermissionResult() = runBlocking {
+        val pending = PendingBooleanResult()
+        var promptRegistrations = 0
+        val first = async { pending.await { promptRegistrations++ } }
+        yield()
+        val second = async { pending.await() }
+        yield()
+
+        assertEquals(1, promptRegistrations)
+        assertTrue(pending.hasPendingResult())
+
+        pending.complete(true)
+
+        assertTrue(first.await())
+        assertTrue(second.await())
+        assertFalse(pending.hasPendingResult())
+    }
+
+    @Test
+    fun cancellingOneWaiterDoesNotCancelOtherWaiters() = runBlocking {
+        val pending = PendingBooleanResult()
+        val cancelled = async { pending.await() }
+        val remaining = async { pending.await() }
+        yield()
+
+        cancelled.cancelAndJoin()
+        assertTrue(pending.hasPendingResult())
+
+        pending.complete(true)
+
+        assertTrue(remaining.await())
         assertFalse(pending.hasPendingResult())
     }
 
