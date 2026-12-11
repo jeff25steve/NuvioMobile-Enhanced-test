@@ -408,11 +408,8 @@ object AddonRepository {
         val applied = runIfCurrent(operation) {
             _uiState.update { current ->
                 val addons = current.addons
-                if (
-                    fromIndex !in addons.indices ||
-                    toIndex !in addons.indices ||
-                    fromIndex == toIndex
-                ) {
+                val reordered = moveListItem(addons, fromIndex, toIndex)
+                if (reordered == null) {
                     InAppLogger.debug(
                         "Addons/Repository",
                         "moveAddon ignored from=$fromIndex to=$toIndex count=${addons.size}",
@@ -420,10 +417,7 @@ object AddonRepository {
                     return@update current
                 }
 
-                val reordered = addons.toMutableList()
-                val movingAddon = reordered.removeAt(fromIndex)
-                movedUrl = movingAddon.manifestUrl
-                reordered.add(toIndex, movingAddon)
+                movedUrl = addons[fromIndex].manifestUrl
                 changed = true
                 current.copy(addons = reordered)
             }
