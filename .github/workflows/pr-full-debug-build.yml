@@ -129,7 +129,7 @@ jobs:
             fi
             printf 'Verified instrumentation APK: %s (%s bytes)\n' "$apk" "$(stat -c '%s' "$apk")"
           done
-          actual_count="$(find baselineProfile/build/outputs/apk -type f -name '*.apk' | wc -l)"
+          actual_count="$(find baselineProfile/build/outputs/apk -type f -name '*.apk' -path '*/benchmarkRelease/*.apk' | wc -l)"
           if [[ "$actual_count" -ne 2 ]]; then
             echo "FAIL: expected exactly two distribution-specific instrumentation APKs, found $actual_count." >&2
             find baselineProfile/build/outputs/apk -type f -name '*.apk' -print >&2
@@ -139,7 +139,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: macrobenchmark-instrumentation-apks
-          path: baselineProfile/build/outputs/apk/**/*.apk
+          path: |
+            baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk
+            baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk
           if-no-files-found: error
           retention-days: 7
 
