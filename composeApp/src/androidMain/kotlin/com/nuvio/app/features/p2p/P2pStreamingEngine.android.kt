@@ -58,17 +58,24 @@ internal fun buildNuvioEngineConfig(
     streamInactivityTimeoutMilliseconds = 0,
 )
 
-internal fun migrateNestedPayloadDirectory(cacheDirectory: File) {
+internal fun migrateNestedPayloadDirectory(
+    cacheDirectory: File,
+    rename: (File, File) -> Boolean = { source, target -> source.renameTo(target) },
+) {
     val payloadDirectory = File(cacheDirectory, "payload")
     val nestedDirectory = File(payloadDirectory, "payload")
     val entries = nestedDirectory.listFiles() ?: return
     entries.forEach { entry ->
         val target = File(payloadDirectory, entry.name)
-        if (target.exists() || !entry.renameTo(target)) {
-            entry.deleteRecursively()
+        when {
+            // A current payload wins over a stale nested duplicate.
+            target.exists() -> entry.deleteRecursively()
+            // If migration cannot move an entry, leave it in place for a later retry.
+            rename(entry, target) -> Unit
         }
     }
-    nestedDirectory.deleteRecursively()
+    // Never recursively delete the legacy directory: failed moves must remain recoverable.
+    if (nestedDirectory.listFiles().isNullOrEmpty()) nestedDirectory.delete()
 }
 
 internal fun unexpectedStreamStopError(
