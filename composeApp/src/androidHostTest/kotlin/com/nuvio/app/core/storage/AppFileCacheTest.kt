@@ -66,6 +66,13 @@ class AppFileCacheTest {
     }
 
     @Test
+    fun readsEmptyPayloadAfterWrite() {
+        AppFileCache.write("metadata/empty.txt", "")
+
+        assertEquals("", AppFileCache.read("metadata/empty.txt"))
+    }
+
+    @Test
     fun concurrentWritersUseIndependentTemporaryFiles() {
         val executor = Executors.newFixedThreadPool(2)
         val ready = CountDownLatch(2)
