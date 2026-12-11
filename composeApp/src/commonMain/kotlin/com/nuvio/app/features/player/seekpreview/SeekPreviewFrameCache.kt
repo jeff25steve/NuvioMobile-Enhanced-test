@@ -53,3 +53,27 @@ internal fun isSeekPreviewFrameWithinDistance(
     }
     return distance <= maxDistanceMs
 }
+
+/**
+ * Produces bounded seek-preview prefetch positions without overflowing timeline arithmetic.
+ * The anchor is emitted first, followed by symmetric forward/backward positions.
+ */
+internal fun seekPreviewPrefetchTargets(
+    anchorMs: Long,
+    durationMs: Long,
+    stepMs: Long,
+): Sequence<Long> = sequence {
+    if (durationMs < 0L || stepMs <= 0L) return@sequence
+    val anchor = anchorMs.coerceIn(0L, durationMs)
+    yield(anchor)
+
+    var offset = stepMs
+    while (offset <= durationMs - anchor || offset <= anchor) {
+        if (offset <= durationMs - anchor) yield(anchor + offset)
+        if (offset <= anchor) yield(anchor - offset)
+
+        // Stop before the next increment can wrap negative and keep the sequence alive forever.
+        if (Long.MAX_VALUE - offset < stepMs) break
+        offset += stepMs
+    }
+}
