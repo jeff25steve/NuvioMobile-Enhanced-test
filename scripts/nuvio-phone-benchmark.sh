@@ -63,10 +63,10 @@ if [ "$SCRIPT_DIR" != "$STAGING_DIR" ]; then
     install-profile:playstore)
       STAGE_APKS="Nuvio-playstore-NonMinifiedRelease.apk Nuvio-playstore-NonMinifiedRelease-Tests.apk"
       ;;
-    run:full|install:full|memory-profile:full)
+    run:full|install:full|collect:full|measure:full|memory-profile:full)
       STAGE_APKS="Nuvio-full-BenchmarkRelease.apk Nuvio-full-BenchmarkRelease-Tests.apk"
       ;;
-    run:playstore|install:playstore|memory-profile:playstore)
+    run:playstore|install:playstore|collect:playstore|measure:playstore|memory-profile:playstore)
       STAGE_APKS="Nuvio-playstore-BenchmarkRelease.apk Nuvio-playstore-BenchmarkRelease-Tests.apk"
       ;;
     *)
