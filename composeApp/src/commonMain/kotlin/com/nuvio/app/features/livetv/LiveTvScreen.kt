@@ -809,7 +809,7 @@ fun LiveTvScreen(
 }
 
 private fun LazyListScope.liveTvLoadingItem() {
-    item(key = "live-tv-loading") {
+    item(key = "live-tv-loading", contentType = LIVE_TV_LOADING_CONTENT_TYPE) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -825,6 +825,24 @@ private fun LazyListScope.liveTvLoadingItem() {
 }
 
 private const val ChannelControlsKey = "channel-controls"
+private const val LIVE_TV_LOADING_CONTENT_TYPE = "live_tv_loading"
+private const val LIVE_TV_CHANNEL_GRID_ROW_CONTENT_TYPE = "live_tv_channel_grid_row"
+private const val LIVE_TV_CHANNEL_LIST_ITEM_CONTENT_TYPE = "live_tv_channel_list_item"
+private const val LIVE_TV_SEARCH_HEADER_CONTENT_TYPE = "live_tv_search_header"
+private const val LIVE_TV_SEARCH_CATEGORY_CONTENT_TYPE = "live_tv_search_category"
+
+internal fun liveTvChannelGridRowCount(channelCount: Int, columns: Int): Int {
+    require(columns > 0) { "columns must be greater than zero" }
+    return if (channelCount <= 0) 0 else (channelCount - 1) / columns + 1
+}
+
+internal fun liveTvChannelGridRowStartIndex(rowIndex: Int, channelCount: Int, columns: Int): Int {
+    require(columns > 0) { "columns must be greater than zero" }
+    require(rowIndex >= 0) { "rowIndex must not be negative" }
+    val startIndex = rowIndex.toLong() * columns
+    require(startIndex < channelCount.toLong()) { "rowIndex is outside the channel list" }
+    return startIndex.toInt()
+}
 
 private fun Modifier.liveTvBlockPointerPassThrough(): Modifier =
     pointerInput(Unit) {
@@ -848,17 +866,22 @@ private fun LazyListScope.liveTvChannelGrid(
     epgPrograms: Map<String, List<LiveTvEpgProgram>>,
     nowMillis: Long,
 ) {
-    val rows = channels.chunked(columns)
     items(
-        count = rows.size,
-        key = { index -> "channel-grid:$columns:${rows[index].first().id}" },
+        count = liveTvChannelGridRowCount(channels.size, columns),
+        key = { index ->
+            val rowStartIndex = liveTvChannelGridRowStartIndex(index, channels.size, columns)
+            "channel-grid:$columns:${channels[rowStartIndex].id}"
+        },
+        contentType = { LIVE_TV_CHANNEL_GRID_ROW_CONTENT_TYPE },
     ) { index ->
-        val row = rows[index]
+        val rowStartIndex = liveTvChannelGridRowStartIndex(index, channels.size, columns)
+        val rowEndExclusive = rowStartIndex + minOf(columns, channels.size - rowStartIndex)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(LiveTvGridGap),
         ) {
-            row.forEach { channel ->
+            for (channelIndex in rowStartIndex until rowEndExclusive) {
+                val channel = channels[channelIndex]
                 LiveTvChannelGridCell(
                     channel = channel,
                     isFavorite = channel.id in favoriteChannelIds,
@@ -870,7 +893,7 @@ private fun LazyListScope.liveTvChannelGrid(
                     modifier = Modifier.weight(1f),
                 )
             }
-            repeat(columns - row.size) {
+            repeat(columns - (rowEndExclusive - rowStartIndex)) {
                 Spacer(modifier = Modifier.weight(1f))
             }
         }
@@ -1331,12 +1354,13 @@ private fun LazyListScope.liveTvCategorySearchResults(
     showChannelsHeader: Boolean,
     onCategoryClick: (String) -> Unit,
 ) {
-    item(key = "category_results_header") {
+    item(key = "category_results_header", contentType = LIVE_TV_SEARCH_HEADER_CONTENT_TYPE) {
         LiveTvSearchResultsHeader(text = stringResource(Res.string.live_tv_categories))
     }
     items(
         items = categories,
         key = { (category, _) -> "category_result:${category.lowercase()}" },
+        contentType = { LIVE_TV_SEARCH_CATEGORY_CONTENT_TYPE },
     ) { (category, count) ->
         LiveTvCategoryResultCard(
             categoryName = category,
@@ -1345,7 +1369,7 @@ private fun LazyListScope.liveTvCategorySearchResults(
         )
     }
     if (showChannelsHeader) {
-        item(key = "channel_results_header") {
+        item(key = "channel_results_header", contentType = LIVE_TV_SEARCH_HEADER_CONTENT_TYPE) {
             LiveTvSearchResultsHeader(text = stringResource(Res.string.live_tv_section_channels))
         }
     }
@@ -1435,6 +1459,7 @@ private fun LazyListScope.liveTvChannelList(
     items(
         items = channels,
         key = { channel -> "channel:${channel.id}" },
+        contentType = { LIVE_TV_CHANNEL_LIST_ITEM_CONTENT_TYPE },
     ) { channel ->
         LiveTvChannelCard(
             channel = channel,
