@@ -69,6 +69,8 @@ internal object AutoSyncTimelineRetimer {
     // reference cue starts, which is sharp to a single bin.
     private const val ACTIVITY_FINE_TIE_SCORE_EPSILON = 0.005
     private const val ACTIVITY_ONSET_MATCH_TOLERANCE_MS = 250L
+    private const val ESTIMATED_END_UNIT_SCALE_MIN_START_AGREEMENT = 0.28
+    private const val ESTIMATED_END_UNIT_SCALE_START_AGREEMENT_MARGIN = 0.10
     private const val ACTIVITY_MAX_CUE_DURATION_MS = 20_000L
     private const val ACTIVITY_MAX_TIMELINE_MS = 8L * 60L * 60L * 1_000L
     private const val ACTIVITY_MIN_SCORE = 0.55
@@ -314,7 +316,7 @@ internal object AutoSyncTimelineRetimer {
         activitySearchMs += elapsedMs(activityMark)
 
         val delayMark = if (timingEnabled) TimeSource.Monotonic.markNow() else null
-        val delayOnly = if (abs(alignment.scale - 1.0) <= DELAY_ONLY_SCALE_TOLERANCE) {
+        var delayOnly = if (abs(alignment.scale - 1.0) <= DELAY_ONLY_SCALE_TOLERANCE) {
             precomputedDelayOnly ?: findDelayOnlyAlignmentPrepared(
                 referenceActivity = referenceActivity,
                 targetActivity = targetActivity,
@@ -329,10 +331,63 @@ internal object AutoSyncTimelineRetimer {
         }
         delayValidationMs += elapsedMs(delayMark)
 
-        val candidateScale = if (delayOnly != null) 1.0 else alignment.scale
-        val candidateInterceptMs = delayOnly?.offsetMs ?: alignment.interceptMs
-        val candidateActivityScore = delayOnly?.score ?: alignment.score
-        val candidateActivityMargin = delayOnly?.margin ?: alignment.margin
+        var candidateScale = if (delayOnly != null) 1.0 else alignment.scale
+        var candidateInterceptMs = delayOnly?.offsetMs ?: alignment.interceptMs
+        var candidateActivityScore = delayOnly?.score ?: alignment.score
+        var candidateActivityMargin = delayOnly?.margin ?: alignment.margin
+
+        // Estimated MKV cue ends can saturate a dense reference activity curve. A near-unit
+        // stretch may win overlap by a fraction while failing the normal confidence margin.
+        // Only retry scale 1.0 when the guessed-end marker is present, the stretched candidate
+        // is already rejected, and the unit-scale delay clearly wins on cue-start agreement.
+        if (
+            candidateActivityMargin < ACTIVITY_MIN_MARGIN &&
+            delayOnly == null &&
+            referenceEstimatedEndStartsMs.isNotEmpty() &&
+            alignment.scale != 1.0 &&
+            abs(alignment.scale - 1.0) <= DELAY_ONLY_SCALE_TOLERANCE &&
+            alignment.delayOnlySeed != null &&
+            referenceActivity.starts.isNotEmpty() &&
+            targetActivity.starts.isNotEmpty()
+        ) {
+            val unitDelayOnly = precomputedDelayOnly ?: findDelayOnlyAlignmentPrepared(
+                referenceActivity = referenceActivity,
+                targetActivity = targetActivity,
+                targetSize = target.size,
+                allowAmbiguousMargin = allowAmbiguousDelayOnlyMargin,
+                seed = alignment.delayOnlySeed,
+                allowStableSegmentMarginOverride = !allowAmbiguousDelayOnlyMargin,
+                cancellationCheck = cancellationCheck,
+            )
+            if (
+                unitDelayOnly != null &&
+                alignment.score - unitDelayOnly.score <= ACTIVITY_FINE_TIE_SCORE_EPSILON
+            ) {
+                val unitStartAgreement = startAgreement(
+                    referenceActivity.starts,
+                    targetActivity.starts,
+                    1.0,
+                    unitDelayOnly.offsetMs.roundToLong(),
+                )
+                val stretchedStartAgreement = startAgreement(
+                    referenceActivity.starts,
+                    targetActivity.starts,
+                    alignment.scale,
+                    alignment.interceptMs.roundToLong(),
+                )
+                if (
+                    unitStartAgreement >= ESTIMATED_END_UNIT_SCALE_MIN_START_AGREEMENT &&
+                    unitStartAgreement >= stretchedStartAgreement +
+                        ESTIMATED_END_UNIT_SCALE_START_AGREEMENT_MARGIN
+                ) {
+                    delayOnly = unitDelayOnly
+                    candidateScale = 1.0
+                    candidateInterceptMs = unitDelayOnly.offsetMs
+                    candidateActivityScore = unitDelayOnly.score
+                    candidateActivityMargin = unitDelayOnly.margin
+                }
+            }
+        }
 
         val dpMark = if (timingEnabled) TimeSource.Monotonic.markNow() else null
         val result = retimeWithSeed(
@@ -1324,6 +1379,39 @@ internal object AutoSyncTimelineRetimer {
             }
         }
         return agreement
+    }
+
+    /**
+     * Average proximity of mapped target cue starts to their nearest reference cue start.
+     * Each target start within [START_AGREEMENT_TOLERANCE_MS] contributes more when closer.
+     */
+    private fun startAgreement(
+        referenceStarts: LongArray,
+        targetStarts: LongArray,
+        scale: Double,
+        interceptMs: Long,
+    ): Double {
+        if (referenceStarts.isEmpty() || targetStarts.isEmpty()) return 0.0
+        var agreement = 0.0
+        var low = 0
+        val refSize = referenceStarts.size
+        val invTolerance = 1.0 / (START_AGREEMENT_TOLERANCE_MS + 1).toDouble()
+        for (start in targetStarts) {
+            val mapped = (start * scale).roundToLong() + interceptMs
+            while (low < refSize && referenceStarts[low] < mapped) {
+                low++
+            }
+            var nearest = Long.MAX_VALUE
+            if (low < refSize) nearest = referenceStarts[low] - mapped
+            if (low > 0) {
+                val leftDistance = mapped - referenceStarts[low - 1]
+                if (leftDistance < nearest) nearest = leftDistance
+            }
+            if (nearest <= START_AGREEMENT_TOLERANCE_MS) {
+                agreement += 1.0 - nearest.toDouble() * invTolerance
+            }
+        }
+        return agreement / targetStarts.size.toDouble()
     }
 
     private fun buildDelayOnlySearchSeed(
