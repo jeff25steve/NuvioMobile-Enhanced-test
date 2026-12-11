@@ -1048,6 +1048,15 @@ private fun ExoPlayerSurface(
     val framePlaybackContextStore = remember(exoPlayer) { VideoFramePlaybackContextStore() }
     var isExoPlayerPlaying by remember(exoPlayer) { mutableStateOf(exoPlayer.isPlaying) }
 
+    val audioFocus = remember(context, exoPlayer) {
+        PlayerAudioFocus(
+            context = context,
+            playWhenReady = { exoPlayer.playWhenReady },
+            pause = exoPlayer::pause,
+            resume = exoPlayer::play,
+        )
+    }
+
     val nowPlayingController = remember(context, exoPlayer) {
         AndroidPlayerNowPlayingController(
             context = context,
@@ -1056,7 +1065,7 @@ private fun ExoPlayerSurface(
                     exoPlayer.playWhenReady = true
                     exoPlayer.play()
                 },
-                pause = exoPlayer::pause,
+                pause = { audioFocus.onUserPause(); exoPlayer.pause() },
                 seekTo = { positionMs -> exoPlayer.seekTo(positionMs.coerceAtLeast(0L)) },
                 seekBy = { offsetMs ->
                     exoPlayer.seekTo((exoPlayer.currentPosition + offsetMs).coerceAtLeast(0L))
@@ -1131,15 +1140,6 @@ private fun ExoPlayerSurface(
 
     DisposableEffect(nowPlayingController) {
         onDispose { nowPlayingController.release() }
-    }
-
-    val audioFocus = remember(context, exoPlayer) {
-        PlayerAudioFocus(
-            context = context,
-            playWhenReady = { exoPlayer.playWhenReady },
-            pause = exoPlayer::pause,
-            resume = exoPlayer::play,
-        )
     }
 
     DisposableEffect(audioFocus) {
@@ -1378,6 +1378,7 @@ private fun ExoPlayerSurface(
 
     DisposableEffect(exoPlayer) {
         PlayerPictureInPictureManager.registerPausePlaybackCallback {
+            audioFocus.onUserPause()
             exoPlayer.pause()
         }
 
@@ -2301,6 +2302,7 @@ private fun ExoPlayerSurface(
 
                 override fun pause() {
                     InAppLogger.debug("ExoPlayer/Android", "control pause positionMs=${exoPlayer.currentPosition.coerceAtLeast(0L)}")
+                    audioFocus.onUserPause()
                     exoPlayer.pause()
                 }
 
@@ -2840,13 +2842,25 @@ private fun LibmpvPlayerSurface(
         preferredSubtitleLanguage = preferredSubtitleLanguage,
     )
     var playerViewRef by remember { mutableStateOf<NuvioLibmpvView?>(null) }
+    val mpvPaused = remember { AtomicBoolean(true) }
+    val audioFocus = remember(context) {
+        PlayerAudioFocus(
+            context = context,
+            playWhenReady = { !mpvPaused.get() },
+            pause = { playerViewRef?.setPaused(true) },
+            resume = { playerViewRef?.setPaused(false) },
+        )
+    }
     val nowPlayingController = remember(context, playerViewRef) {
         playerViewRef?.let { view ->
             AndroidPlayerNowPlayingController(
                 context = context,
                 controls = AndroidPlayerNowPlayingController.PlaybackControls(
                     play = { view.setPaused(false) },
-                    pause = { view.setPaused(true) },
+                    pause = {
+                        audioFocus.onUserPause()
+                        view.setPaused(true)
+                    },
                     seekTo = { positionMs -> view.seekToMs(positionMs) },
                     seekBy = { offsetMs -> view.seekByMs(offsetMs) },
                 ),
@@ -2857,23 +2871,12 @@ private fun LibmpvPlayerSurface(
     DisposableEffect(nowPlayingController) {
         onDispose { nowPlayingController?.release() }
     }
-
-    val mpvPaused = remember { AtomicBoolean(true) }
     val isForeground = remember(lifecycleOwner) {
         AtomicBoolean(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
     }
     val latestSourceUrl = rememberUpdatedState(sourceUrl)
     val errorLog = remember { MpvErrorLog() }
     val startupErrorReported = remember { AtomicBoolean(false) }
-    val audioFocus = remember(context) {
-        PlayerAudioFocus(
-            context = context,
-            playWhenReady = { !mpvPaused.get() },
-            pause = { playerViewRef?.setPaused(true) },
-            resume = { playerViewRef?.setPaused(false) },
-        )
-    }
-
     DisposableEffect(audioFocus) {
         onDispose { audioFocus.abandon() }
     }
@@ -3178,6 +3181,7 @@ private fun LibmpvPlayerSurface(
     DisposableEffect(playerViewRef) {
         val view = playerViewRef ?: return@DisposableEffect onDispose {}
         PlayerPictureInPictureManager.registerPausePlaybackCallback {
+            audioFocus.onUserPause()
             view.setPaused(true)
         }
         onDispose {
@@ -3260,9 +3264,12 @@ private fun LibmpvPlayerSurface(
         val view = playerViewRef ?: return@LaunchedEffect
         onControllerReady(
             autoSyncCoordinator.wrap( // AutoSync hook
-                view.controller(context, nowPlayingController) {
-                    startupErrorReported.set(false)
-                },
+                view.controller(
+                    context,
+                    nowPlayingController,
+                    onRetry = { startupErrorReported.set(false) },
+                    onUserPause = audioFocus::onUserPause,
+                ),
                 view::replaceExternalSubtitle,
             ),
         )
@@ -4280,6 +4287,7 @@ private class NuvioLibmpvView(
         context: Context,
         nowPlayingController: AndroidPlayerNowPlayingController?,
         onRetry: () -> Unit = {},
+        onUserPause: () -> Unit = {},
     ): PlayerEngineController =
         object : PlayerEngineController {
             override val playbackEngine = AndroidPlaybackEngine.Libmpv
@@ -4297,6 +4305,7 @@ private class NuvioLibmpvView(
 
             override fun pause() {
                 InAppLogger.debug("MPV/Android", "control pause positionMs=${latestSnapshot.positionMs}")
+                onUserPause()
                 setPaused(true)
             }
 
