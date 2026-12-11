@@ -134,7 +134,8 @@ class SubtitleFileCacheLimitTest {
                 preservedFiles = setOf(source),
             )
 
-            assertEquals(listOf(staleCacheEntry), filesToDelete)
+            assertEquals(1, filesToDelete.size)
+            assertEquals(staleCacheEntry.canonicalFile, filesToDelete.single().canonicalFile)
             assertTrue(source.exists())
         } finally {
             directory.deleteRecursively()
