@@ -82,6 +82,7 @@ import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioContinueWatchingActionSheet
 import com.nuvio.app.core.ui.NuvioFloatingPrompt
 import com.nuvio.app.core.ui.NuvioPosterZoomActionOverlay
+import com.nuvio.app.core.ui.PosterCardStyleRepository
 import com.nuvio.app.core.ui.NuvioStatusModal
 import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.core.ui.NuvioToastHost
@@ -127,6 +128,8 @@ import com.nuvio.app.features.home.components.shouldBlurContinueWatchingArtwork
 import com.nuvio.app.features.library.refreshLibraryReleaseScheduleIfStale
 import com.nuvio.app.features.library.warmLibraryReleaseSchedule
 import com.nuvio.app.features.library.LibraryItem
+import com.nuvio.app.features.library.LibraryMembershipLookup
+import com.nuvio.app.features.library.LocalLibraryMembershipLookup
 import com.nuvio.app.features.library.LibraryRepository
 import com.nuvio.app.features.library.LibrarySection
 import com.nuvio.app.features.library.rememberLibrarySectionTitleResolver
@@ -325,6 +328,17 @@ internal fun MainAppContent(
             LibraryRepository.uiState
         }.collectMappedAsState { it.sourceMode }
         val libraryItems by LibraryRepository.uiState.collectMappedAsState { it.items }
+        val libraryUiStateForBadge by remember {
+            LibraryRepository.ensureLoaded()
+            LibraryRepository.uiState
+        }.collectAsStateWithLifecycle()
+        val showLibraryBadge by remember {
+            PosterCardStyleRepository.ensureLoaded()
+            PosterCardStyleRepository.uiState
+        }.collectMappedAsState { it.showLibraryBadge }
+        val libraryMembershipLookup = remember(libraryUiStateForBadge, showLibraryBadge) {
+            if (showLibraryBadge) LibraryRepository.membershipLookup() else LibraryMembershipLookup.NONE
+        }
         LaunchedEffect(libraryItems) {
             warmLibraryReleaseSchedule(libraryItems)
         }
@@ -1639,6 +1653,7 @@ internal fun MainAppContent(
                     LocalUseNativeNavigation provides useNativeNavigation,
                     LocalNativeNavigationBarHidden provides (currentRoute?.hidesNavigationBar == true),
                     LocalVerticalBarPadding provides if (drawsUnderVerticalBar) verticalBarPadding else PaddingValues(),
+                    LocalLibraryMembershipLookup provides libraryMembershipLookup,
                 ) {
                 NavDisplay(
                     backStack = navBackStack,
@@ -2153,6 +2168,7 @@ internal fun MainAppContent(
                                 if (char.isLowerCase()) char.titlecase() else char.toString()
                             },
                         isWatched = isWatched,
+                        isInLibrary = libraryMembershipLookup.contains(preview.id, preview.type),
                         anchor = selectedPosterAnchor,
                         actions = listOf(
                             PosterZoomOverlayAction(
