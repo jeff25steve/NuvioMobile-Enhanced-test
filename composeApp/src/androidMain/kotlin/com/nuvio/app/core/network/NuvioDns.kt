@@ -453,12 +453,30 @@ internal object DnsMessage {
         fun u32(at: Int): Long = (u16(at).toLong() shl 16) or u16(at + 2).toLong()
         fun skipName(start: Int): Int {
             var at = start
+            var nextPosition = -1
             while (true) {
                 val length = u8(at)
                 when {
-                    length == 0 -> return at + 1
-                    length and 0xC0 == 0xC0 -> return at + 2
-                    else -> at += length + 1
+                    length == 0 -> return if (nextPosition >= 0) nextPosition else at + 1
+                    length and 0xC0 == 0xC0 -> {
+                        val pointerLow = u8(at + 1)
+                        val pointer = ((length and 0x3F) shl 8) or pointerLow
+                        // RFC 1035 compression pointers refer to an earlier name.
+                        // Requiring a backward, in-packet target prevents cycles and
+                        // rejects malformed forward/self references before following them.
+                        if (pointer >= at || pointer >= data.size) {
+                            throw IOException("Invalid DNS compression pointer")
+                        }
+                        if (nextPosition < 0) nextPosition = at + 2
+                        at = pointer
+                    }
+                    length and 0xC0 != 0 -> throw IOException("Invalid DNS label length")
+                    else -> {
+                        if (length > data.size - at - 1) {
+                            throw IOException("Truncated DNS name")
+                        }
+                        at += length + 1
+                    }
                 }
             }
         }
