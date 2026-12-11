@@ -1,0 +1,27 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+[[ $# -eq 4 ]] || { echo "Usage: collector SOURCE DESTINATION MARKER FLAVOR" >&2; exit 2; }
+source_root="$(cd "$1" && pwd)"
+destination="$2"
+marker="$3"
+flavor="$4"
+[[ -f "$marker" ]] || { echo "Missing freshness marker: $marker" >&2; exit 1; }
+[[ "$flavor" == full || "$flavor" == playstore ]] || { echo "Unsupported flavor: $flavor" >&2; exit 1; }
+mapfile -d "" -t result_files < <(find "$source_root" -type f -newer "$marker" \( -name "*benchmarkData.json" -o -name "*.trace" -o -name "*.perfetto-trace" \) -print0)
+json_count=0
+trace_count=0
+mkdir -p "$destination"
+manifest="$destination/copied-results.txt"
+: > "$manifest"
+for source_file in "${result_files[@]}"; do
+  [[ -s "$source_file" ]] || { echo "Empty Macrobenchmark result: $source_file" >&2; exit 1; }
+  case "$source_file" in *benchmarkData.json) json_count=$((json_count + 1));; *.trace|*.perfetto-trace) trace_count=$((trace_count + 1));; esac
+  relative_path="${source_file#"$source_root"/}"
+  target="$destination/$relative_path"
+  mkdir -p "$(dirname "$target")"
+  cp -p "$source_file" "$target"
+  printf "%s\t%s bytes\n" "$relative_path" "$(wc -c < "$target" | tr -d " ")" >> "$manifest"
+done
+[[ "$json_count" -eq 1 ]] || { echo "Expected exactly one fresh benchmarkData.json for $flavor; found $json_count." >&2; exit 1; }
+[[ "$trace_count" -gt 0 ]] || { echo "No fresh Macrobenchmark traces for $flavor." >&2; exit 1; }
+printf "Preserved %s: one JSON report and %s trace file(s).\n" "$flavor" "$trace_count"
