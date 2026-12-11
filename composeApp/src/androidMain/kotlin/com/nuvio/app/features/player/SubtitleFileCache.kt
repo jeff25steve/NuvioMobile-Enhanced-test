@@ -16,6 +16,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.URI
+import java.security.MessageDigest
 
 /**
  * Downloads subtitle files from remote URLs to local cache and provides
@@ -24,28 +25,28 @@ import java.net.URI
 object SubtitleFileCache {
     private const val TAG = "SubtitleFileCache"
     private const val SUBTITLE_CACHE_DIR = "subtitles"
-internal const val MAX_SUBTITLE_FILE_BYTES = 20L * 1024L * 1024L
+    internal const val MAX_SUBTITLE_FILE_BYTES = 20L * 1024L * 1024L
 
-fun isSubtitleContentLengthAllowed(contentLengthBytes: Long, maxBytes: Long): Boolean {
-    require(maxBytes > 0L)
-    return contentLengthBytes < 0L || contentLengthBytes <= maxBytes
-}
-
-fun copySubtitleStream(input: InputStream, output: OutputStream, maxBytes: Long): Long {
-    require(maxBytes > 0L)
-    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
-    var totalBytes = 0L
-    while (true) {
-        val bytesRead = input.read(buffer)
-        if (bytesRead < 0) return totalBytes
-        if (bytesRead == 0) continue
-        if (bytesRead.toLong() > maxBytes - totalBytes) {
-            throw IOException("Subtitle file exceeds the $maxBytes byte cache limit")
-        }
-        output.write(buffer, 0, bytesRead)
-        totalBytes += bytesRead
+    fun isSubtitleContentLengthAllowed(contentLengthBytes: Long, maxBytes: Long): Boolean {
+        require(maxBytes > 0L)
+        return contentLengthBytes < 0L || contentLengthBytes <= maxBytes
     }
-}
+
+    fun copySubtitleStream(input: InputStream, output: OutputStream, maxBytes: Long): Long {
+        require(maxBytes > 0L)
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var totalBytes = 0L
+        while (true) {
+            val bytesRead = input.read(buffer)
+            if (bytesRead < 0) return totalBytes
+            if (bytesRead == 0) continue
+            if (bytesRead.toLong() > maxBytes - totalBytes) {
+                throw IOException("Subtitle file exceeds the $maxBytes byte cache limit")
+            }
+            output.write(buffer, 0, bytesRead)
+            totalBytes += bytesRead
+        }
+    }
 
     private var appContext: Context? = null
     private val okHttpClient: OkHttpClient by lazy {
@@ -102,7 +103,9 @@ fun copySubtitleStream(input: InputStream, output: OutputStream, maxBytes: Long)
         withContext(Dispatchers.IO) {
             val dir = cacheDir ?: return@withContext null
             val extension = guessExtension(input.url)
-            val filename = sanitizeFilename("${input.lang}_${input.name}.$extension")
+            // Providers commonly reuse generic names such as "English.srt". Include a
+            // non-reversible source fingerprint so distinct tracks cannot overwrite each other.
+            val filename = subtitleCacheFileName(input.lang, input.name, input.url, extension)
             val file = File(dir, filename)
 
             try {
@@ -138,22 +141,15 @@ fun copySubtitleStream(input: InputStream, output: OutputStream, maxBytes: Long)
                     }
                 }
 
-                // Return content:// URI via FileProvider
-                FileProvider.getUriForFile(
-                    context,
-                    "${context.packageName}.fileprovider",
-                    file
-                )
+                FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
             } catch (e: Exception) {
-                Log.w(TAG, "Failed to download subtitle file: ${input.url.redactedForLogs()}", e)
+                Log.w(TAG, "Failed to cache subtitle: ${input.url.redactedForLogs()}", e)
                 file.delete()
                 null
             }
         }
 
-    /**
-     * Removes all cached subtitle files.
-     */
+    /** Removes all cached subtitle files. */
     fun clearCache() {
         try {
             cacheDir?.listFiles()?.forEach { it.delete() }
@@ -174,8 +170,19 @@ fun copySubtitleStream(input: InputStream, output: OutputStream, maxBytes: Long)
         }
     }
 
-    private fun sanitizeFilename(name: String): String {
-        return name.replace(Regex("[^a-zA-Z0-9._\\-]"), "_")
-            .take(100) // Limit filename length
+    private fun sanitizeFilename(name: String): String =
+        name.replace(Regex("[^a-zA-Z0-9._\\-]"), "_").take(80)
+
+    internal fun subtitleCacheFileName(
+        language: String,
+        name: String,
+        sourceUrl: String,
+        extension: String,
+    ): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest(sourceUrl.toByteArray(Charsets.UTF_8))
+            .take(6)
+            .joinToString("") { byte -> "%02x".format(byte.toInt() and 0xff) }
+        return "${sanitizeFilename("${language}_${name}")}_${digest}.${sanitizeFilename(extension)}"
     }
 }
