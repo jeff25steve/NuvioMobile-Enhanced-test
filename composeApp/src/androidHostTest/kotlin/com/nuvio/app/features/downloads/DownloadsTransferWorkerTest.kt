@@ -64,6 +64,36 @@ class DownloadsTransferWorkerTest {
     }
 
     @Test
+    fun permanentHttpFailureMarksTransferFailedWithoutSchedulingRetry(): Unit = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val scheduler = DownloadsPlatformDownloader.scheduler(context)
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setResponseCode(403).setBody("forbidden"))
+            val id = UUID.randomUUID().toString()
+            val item = downloadItem(server.url("/video").toString(), id).copy(fileName = "$id.mkv")
+            val transfer = scheduler.store.begin(item)
+            val worker = TestListenableWorkerBuilder<DownloadsTransferWorker>(context)
+                .setInputData(workDataOf(
+                    AndroidDownloadScheduler.FILE_NAME to item.fileName,
+                    AndroidDownloadScheduler.GENERATION to transfer.generation,
+                ))
+                .setForegroundUpdater { _, _, _ ->
+                    SettableFuture.create<Void>().apply { set(null) }
+                }
+                .build()
+
+            assertEquals(ListenableWorker.Result.success(), worker.doWork())
+
+            val failed = assertNotNull(scheduler.store.get(item.fileName))
+            assertEquals(DownloadStatus.Failed, failed.item.status)
+            assertEquals("Download failed: HTTP 403", failed.item.errorMessage)
+            assertEquals(0, failed.retryCount)
+            assertEquals(1, server.requestCount)
+            assertEquals(null, File(scheduler.directory, item.fileName).takeIf { it.exists() })
+        }
+    }
+
+    @Test
     fun transientHttpFailureReturnsRetryAndKeepsTheTransferActive(): Unit = runBlocking {
         val context = RuntimeEnvironment.getApplication()
         val scheduler = DownloadsPlatformDownloader.scheduler(context)
