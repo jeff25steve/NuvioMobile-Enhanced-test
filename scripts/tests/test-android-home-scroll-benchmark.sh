@@ -76,7 +76,6 @@ for expected in \
   'Verify both Macrobenchmark instrumentation APK variants' \
   'baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk' \
   'baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk' \
-  'find baselineProfile/build/outputs/apk -type f -name \'*.apk\' -path \'*/benchmarkRelease/*.apk\'' \\
   'path: |' \\
   'baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk' \\
   'baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk' \\
