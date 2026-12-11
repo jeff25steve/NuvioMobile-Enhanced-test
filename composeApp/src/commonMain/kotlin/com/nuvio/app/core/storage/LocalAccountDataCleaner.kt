@@ -34,6 +34,7 @@ import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsRepositor
 import com.nuvio.app.features.player.PlayerLaunchStore
 import com.nuvio.app.features.player.PlayerSettingsRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
+import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.features.plugins.PluginRepository
 import com.nuvio.app.features.player.SubtitleRepository
 import com.nuvio.app.features.profiles.ProfileBiometricAuth
@@ -313,6 +314,7 @@ internal object LocalAccountDataCleaner {
             { PinnedStreamSourcesRepository.clearLocalState() },
             { TraktCommentsSettings.clearLocalState() },
             { P2pSettingsRepository.clearLocalState() },
+            { UsenetRepository.clearLocalState() },
             { CatalogRepository.clear() },
             { StreamsRepository.clear() },
             { MetaDetailsRepository.clear() },

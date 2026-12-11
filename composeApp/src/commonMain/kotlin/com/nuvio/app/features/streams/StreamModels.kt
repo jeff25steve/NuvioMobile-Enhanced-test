@@ -2,6 +2,7 @@ package com.nuvio.app.features.streams
 
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.features.servers.ServerPlaybackTarget
+import com.nuvio.app.features.usenet.UsenetRepository
 import kotlinx.serialization.Serializable
 
 const val DOWNLOADED_ADDON_ID = "downloaded"
@@ -40,6 +41,16 @@ data class StreamItem(
     val externalSubtitles: List<StreamSubtitle> = emptyList(),
     val badges: List<StreamBadge> = emptyList(),
     val serverTarget: ServerPlaybackTarget? = null,
+    /** NZB source to prepare through the local Usenet engine; never treated as a direct media URL. */
+    val nzbUrl: String? = null,
+    /** Optional NNTP servers the engine may use for this NZB. */
+    val nzbServers: List<String> = emptyList(),
+    /** Selects a file inside a multi-file NZB when the release requires it. */
+    val fileMustInclude: String? = null,
+    /** Built-in indexer publication time, when known. */
+    val publishedAt: Long? = null,
+    val usenetSeason: Int? = null,
+    val usenetEpisode: Int? = null,
     /** True when [url] was produced by Nuvio's own debrid resolver, not returned by the add-on. */
     val debridResolved: Boolean = false,
 ) {
@@ -65,8 +76,15 @@ data class StreamItem(
             ?.trim()
             ?.takeIf { it.isNotEmpty() && !it.isMagnetLink() && !it.isTorrentSchemeUrl() }
 
+    /** An NZB that must be prepared by the local engine before a player can open it. */
+    val isUsenet: Boolean
+        get() = !nzbUrl.isNullOrBlank() && url.isNullOrBlank()
+
+    val needsUsenetPreparation: Boolean
+        get() = isUsenet
+
     val shouldOpenExternally: Boolean
-        get() = url.isNullOrBlank() &&
+        get() = !isUsenet && url.isNullOrBlank() &&
             infoHash.isNullOrBlank() &&
             clientResolve == null &&
             externalOpenUrl != null
@@ -139,7 +157,7 @@ data class StreamItem(
 
     val hasPlayableSource: Boolean
         get() = url != null || infoHash != null || externalUrl != null || clientResolve != null || ytId != null ||
-            serverTarget != null
+            serverTarget != null || isUsenet
 
     val needsServerPreparation: Boolean
         get() = serverTarget != null && playableDirectUrl == null
@@ -214,6 +232,7 @@ private fun String?.extractBtihInfoHash(): String? {
 
 fun StreamItem.isSelectableForPlayback(debridEnabled: Boolean): Boolean =
     playableDirectUrl != null ||
+        (isUsenet && UsenetRepository.isSupported) ||
         serverTarget != null ||
         shouldOpenExternally ||
         youTubeIdToResolve != null ||

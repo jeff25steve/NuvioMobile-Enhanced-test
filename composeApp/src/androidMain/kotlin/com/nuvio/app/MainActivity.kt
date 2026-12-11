@@ -70,6 +70,7 @@ import com.nuvio.app.features.mdblist.MdbListSettingsStorage
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationPlatform
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsStorage
 import com.nuvio.app.features.player.PlayerSettingsStorage
+import com.nuvio.app.features.usenet.UsenetPlatform
 import com.nuvio.app.features.player.PlayerTrackPreferenceStorage
 import com.nuvio.app.features.player.ExternalPlayerPlatform
 import com.nuvio.app.features.player.SubtitleFileCache
@@ -168,6 +169,7 @@ open class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         PlatformVoiceSearch.bindActivity(this)
         traceStartupSection("Nuvio.Startup.identityNetwork") {
+            UsenetPlatform.initialize(applicationContext)
             ProfileBiometricAuth.initialize(this)
             AutoSyncPreferencesAndroid.initialize(applicationContext)
             window.setBackgroundDrawableResource(R.color.nuvio_background)
@@ -326,7 +328,13 @@ open class MainActivity : AppCompatActivity() {
         PlayerPictureInPictureManager.onPictureInPictureModeChanged(this, isInPictureInPictureMode)
     }
 
+    override fun onStart() {
+        super.onStart()
+        UsenetPlatform.onAppForegrounded()
+    }
+
     override fun onStop() {
+        UsenetPlatform.onAppBackgrounded()
         // Android may move the Activity to STOPPED while its runtime permission sheet is
         // visible. Preserve only that pending permission session; otherwise stop capture.
         if (PlatformVoiceSearch.shouldCancelOnActivityStop()) {

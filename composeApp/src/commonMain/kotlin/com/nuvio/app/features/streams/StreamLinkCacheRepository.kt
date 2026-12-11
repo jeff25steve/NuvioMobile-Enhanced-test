@@ -30,6 +30,12 @@ data class CachedStreamLink(
     val contentLanguage: String? = null,
     val addonLogo: String? = null,
     val streamDescription: String? = null,
+    /** Built-in Usenet NZB URL, stored only after the indexer API key has been stripped. */
+    val nzbUrl: String? = null,
+    val releaseTitle: String? = null,
+    val publishedAt: Long? = null,
+    val usenetSeason: Int? = null,
+    val usenetEpisode: Int? = null,
     val requiresClearKey: Boolean = false,
     // ClearKey material is memory-only; never serialize it into SharedPreferences/NSUserDefaults.
     @Transient val clearKeys: String? = null,
@@ -147,6 +153,11 @@ object StreamLinkCacheRepository {
         addonLogo: String? = null,
         streamDescription: String? = null,
         clearKeys: String? = null,
+        nzbUrl: String? = null,
+        releaseTitle: String? = null,
+        publishedAt: Long? = null,
+        usenetSeason: Int? = null,
+        usenetEpisode: Int? = null,
     ) {
         val (storageKey, scopedKey) = scopedCacheKey(contentKey)
         rememberClearKeys(scopedKey, clearKeys)
@@ -169,6 +180,11 @@ object StreamLinkCacheRepository {
             contentLanguage = contentLanguage,
             addonLogo = addonLogo,
             streamDescription = streamDescription,
+            nzbUrl = nzbUrl,
+            releaseTitle = releaseTitle,
+            publishedAt = publishedAt,
+            usenetSeason = usenetSeason,
+            usenetEpisode = usenetEpisode,
             requiresClearKey = !clearKeys.isNullOrBlank(),
         )
         val payload = json.encodeToString(CachedStreamLink.serializer(), entry)
@@ -203,7 +219,7 @@ object StreamLinkCacheRepository {
             rememberClearKeys(scopedKey, null)
             return null
         }
-        if (entry.url.isBlank() && entry.infoHash.isNullOrBlank()) {
+        if (entry.url.isBlank() && entry.infoHash.isNullOrBlank() && entry.nzbUrl.isNullOrBlank()) {
             StreamLinkCacheStorage.removeEntry(storageKey)
             rememberClearKeys(scopedKey, null)
             return null

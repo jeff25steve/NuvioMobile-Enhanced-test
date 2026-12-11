@@ -123,6 +123,7 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepositor
 import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesUiState
 import com.nuvio.app.features.party.PartyRepository
 import com.nuvio.app.features.p2p.P2pSettingsRepository
+import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.isIos
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_settings_page_root
@@ -148,6 +149,8 @@ private fun SettingsPage.isEnabledByPolicy(): Boolean =
         SettingsPage.SupportersContributors -> AppFeaturePolicy.supportersContributorsPageEnabled
         SettingsPage.PlaybackP2p -> P2pSettingsRepository.isVisible
         SettingsPage.PlaybackBuffer -> !isIos
+        SettingsPage.Usenet, SettingsPage.UsenetSorting, SettingsPage.UsenetDiagnostics, SettingsPage.UsenetStats ->
+            UsenetRepository.isSupported
         else -> true
     }
 private val AllSettingsAdditionalBackdropSurfaces = setOf(
@@ -873,6 +876,7 @@ private fun MobileSettingsScreen(
                             settingsSearchEntries(
                                 isTablet = false,
                                 pluginsEnabled = AppFeaturePolicy.pluginsEnabled,
+                                usenetEnabled = UsenetRepository.isSupported,
                                 supportersContributorsPageEnabled = AppFeaturePolicy.supportersContributorsPageEnabled,
                                 accountDeletionEnabled = AppFeaturePolicy.accountDeletionEnabled,
                                 personalMediaAddonCopyEnabled = AppFeaturePolicy.personalMediaAddonCopyEnabled,
@@ -1071,6 +1075,7 @@ private fun MobileSettingsScreen(
                     onOmdbClick = { onPageChange(SettingsPage.Omdb) },
                     onLiveTvClick = { onPageChange(SettingsPage.LiveTv) },
                     onDiscordClick = { onPageChange(SettingsPage.DiscordRpc) },
+                    onUsenetClick = { onPageChange(SettingsPage.Usenet) },
                 )
                 SettingsPage.Debrid -> debridSettingsContent(
                     isTablet = false,
@@ -1111,6 +1116,15 @@ private fun MobileSettingsScreen(
                     isTablet = false,
                     highlightedSearchAnchorKey = highlightedSearchAnchorKey,
                 )
+                SettingsPage.Usenet -> usenetSettingsContent(
+                    isTablet = false,
+                    onSortingClick = { onPageChange(SettingsPage.UsenetSorting) },
+                    onDiagnosticsClick = { onPageChange(SettingsPage.UsenetDiagnostics) },
+                    onStatsClick = { onPageChange(SettingsPage.UsenetStats) },
+                )
+                SettingsPage.UsenetSorting -> usenetSortingContent(isTablet = false)
+                SettingsPage.UsenetDiagnostics -> usenetDiagnosticsContent(isTablet = false)
+                SettingsPage.UsenetStats -> usenetStatsContent(isTablet = false)
             }
         }
         }
@@ -1408,6 +1422,7 @@ private fun TabletSettingsScreen(
                                 settingsSearchEntries(
                                     isTablet = true,
                                     pluginsEnabled = AppFeaturePolicy.pluginsEnabled,
+                                    usenetEnabled = UsenetRepository.isSupported,
                                     supportersContributorsPageEnabled = AppFeaturePolicy.supportersContributorsPageEnabled,
                                     accountDeletionEnabled = AppFeaturePolicy.accountDeletionEnabled,
                                     personalMediaAddonCopyEnabled = AppFeaturePolicy.personalMediaAddonCopyEnabled,
@@ -1606,6 +1621,7 @@ private fun TabletSettingsScreen(
                         onOmdbClick = { onPageChange(SettingsPage.Omdb) },
                         onLiveTvClick = { onPageChange(SettingsPage.LiveTv) },
                         onDiscordClick = { onPageChange(SettingsPage.DiscordRpc) },
+                        onUsenetClick = { onPageChange(SettingsPage.Usenet) },
                     )
                     SettingsPage.Debrid -> debridSettingsContent(
                         isTablet = true,
@@ -1646,6 +1662,15 @@ private fun TabletSettingsScreen(
                         isTablet = true,
                         highlightedSearchAnchorKey = highlightedSearchAnchorKey,
                     )
+                    SettingsPage.Usenet -> usenetSettingsContent(
+                        isTablet = true,
+                        onSortingClick = { openInlinePage(SettingsPage.UsenetSorting) },
+                        onDiagnosticsClick = { openInlinePage(SettingsPage.UsenetDiagnostics) },
+                        onStatsClick = { openInlinePage(SettingsPage.UsenetStats) },
+                    )
+                    SettingsPage.UsenetSorting -> usenetSortingContent(isTablet = true)
+                    SettingsPage.UsenetDiagnostics -> usenetDiagnosticsContent(isTablet = true)
+                    SettingsPage.UsenetStats -> usenetStatsContent(isTablet = true)
                 }
             }
             }

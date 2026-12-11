@@ -1,6 +1,8 @@
 package com.nuvio.app.features.streams
 
 import com.nuvio.app.core.build.AppFeaturePolicy
+import com.nuvio.app.features.usenet.UsenetPlayback
+import com.nuvio.app.features.usenet.UsenetRepository
 
 object StreamAutoPlaySelector {
 
@@ -64,6 +66,7 @@ object StreamAutoPlaySelector {
         regexPattern: String,
         source: StreamAutoPlaySource,
         installedAddonNames: Set<String>,
+        installedAddonIds: Set<String> = emptySet(),
         selectedAddons: Set<String>,
         selectedPlugins: Set<String>,
         preferredBingeGroup: String? = null,
@@ -78,6 +81,7 @@ object StreamAutoPlaySelector {
             regexPattern = regexPattern,
             source = source,
             installedAddonNames = installedAddonNames,
+            installedAddonIds = installedAddonIds,
             selectedAddons = selectedAddons,
             selectedPlugins = selectedPlugins,
             preferredBingeGroup = preferredBingeGroup,
@@ -93,6 +97,7 @@ object StreamAutoPlaySelector {
         regexPattern: String,
         source: StreamAutoPlaySource,
         installedAddonNames: Set<String>,
+        installedAddonIds: Set<String> = emptySet(),
         selectedAddons: Set<String>,
         selectedPlugins: Set<String>,
         preferredBingeGroup: String? = null,
@@ -107,15 +112,15 @@ object StreamAutoPlaySelector {
             val isInSource = when (source) {
                 StreamAutoPlaySource.ALL_SOURCES -> true
                 StreamAutoPlaySource.INSTALLED_ADDONS_ONLY ->
-                    stream.serverTarget != null || stream.addonName in installedAddonNames
+                    stream.serverTarget != null || stream.addonName in installedAddonNames || stream.addonId in installedAddonIds
                 StreamAutoPlaySource.ENABLED_PLUGINS_ONLY ->
-                    stream.addonName !in installedAddonNames
+                    stream.addonName !in installedAddonNames && stream.addonId !in installedAddonIds
             }
             if (!isInSource) {
                 false
             } else if (stream.serverTarget != null) {
                 true
-            } else if (stream.addonName in installedAddonNames) {
+            } else if (stream.addonName in installedAddonNames || stream.addonId in installedAddonIds) {
                 selectedAddons.isEmpty() || stream.addonName in selectedAddons
             } else {
                 selectedPlugins.isEmpty() || stream.addonName in selectedPlugins
@@ -233,6 +238,8 @@ object StreamAutoPlaySelector {
                     p2pInfoHash != null &&
                     !isPendingDebridAutoPlay(debridEnabled, activeResolverProviderId)
             ) ||
+            (isUsenet && UsenetRepository.isSupported && !UsenetPlayback.isMarkedUnavailable(this)) ||
+            (isUsenet && UsenetRepository.isSupported && !UsenetPlayback.isMarkedUnavailable(this)) ||
             (debridEnabled && isAddonDebridCandidate && isReadyDebridAutoPlay(activeResolverProviderId))
 
     private fun StreamItem.isReadyDebridAutoPlay(activeResolverProviderId: String?): Boolean =

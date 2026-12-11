@@ -11,6 +11,7 @@ actual object AppFeaturePolicy {
     actual val trailerPlaybackMode: TrailerPlaybackMode = TrailerPlaybackMode.EXTERNAL
     actual val youTubeTrailerPlaybackEnabled: Boolean = false
     actual val heroTrailerPlaybackSupported: Boolean = false
+    actual val usenetEnabled: Boolean = false
     actual val inAppUpdaterEnabled: Boolean = false
     actual val imdbRatingLogoEnabled: Boolean = false
     actual val mediaPlaybackForegroundServiceEnabled: Boolean = false
