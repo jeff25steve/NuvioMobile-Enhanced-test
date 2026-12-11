@@ -22,6 +22,7 @@ sh "$SCRIPT_DIR/tests/test-android-home-scroll-benchmark.sh" "$ROOT_DIR"
 sh "$SCRIPT_DIR/tests/test-home-poster-style-propagation.sh" "$ROOT_DIR"
 sh "$SCRIPT_DIR/tests/test-library-vertical-row-window.sh" "$ROOT_DIR"
 sh "$SCRIPT_DIR/tests/test-library-provider-order-key-memoization.sh" "$ROOT_DIR"
+sh "$SCRIPT_DIR/tests/test-stream-search-index-cache.sh" "$ROOT_DIR"
 for expected in \
   'The three cold-start comparison arms are:' \
   'partial compilation without a Baseline Profile (3 warmups)' \
