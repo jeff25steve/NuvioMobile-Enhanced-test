@@ -79,6 +79,11 @@ internal fun PlaybackSubtitleSettings(
                         isTablet = isTablet,
                         enabled = !settings.externalPlayerEnabled,
                     )
+                    SettingsGroupDivider(isTablet = isTablet)
+                    AudioSyncPlaybackSettingsRows(
+                        isTablet = isTablet,
+                        enabled = !settings.externalPlayerEnabled,
+                    )
                 }
                 SettingsGroupDivider(isTablet = isTablet)
                 SettingsSwitchRow(

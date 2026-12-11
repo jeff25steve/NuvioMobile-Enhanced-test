@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.media3.common.C
 import androidx.media3.common.MimeTypes
 import androidx.media3.exoplayer.ExoPlayer
+import com.nuvio.app.features.audiosync.AudioSyncFallback
 import com.nuvio.app.features.player.PlayerEngineController
 import com.nuvio.app.features.player.PlayerSubtitleUtils
 import com.nuvio.app.features.player.SidecarSubtitleController
@@ -33,6 +34,7 @@ internal class AutoSyncPlayerCoordinator(
     private val player: ExoPlayer,
     private val sidecar: SidecarSubtitleController,
     private val sourceUrl: String,
+    private val audioSyncSessionKey: Any,
     private val sourceHeaders: Map<String, String>,
     private val getSubtitleHeaders: (String) -> Map<String, String>,
     private val getUseLibass: () -> Boolean,
@@ -45,12 +47,14 @@ internal class AutoSyncPlayerCoordinator(
     private var operationToken = 0L
     private var candidates: List<AutoSyncSubtitleCandidate> = emptyList()
     private var appliedListener: ((subtitleUrl: String, delayMs: Int) -> Unit)? = null
+    private var audioFallback: AudioSyncFallback? = null
 
     fun wrap(controller: PlayerEngineController): PlayerEngineController =
         AutoSyncPlayerEngineController(controller, this)
 
     fun setCandidates(value: List<AutoSyncSubtitleCandidate>) {
         candidates = value.distinctBy { it.url }
+        audioFallback?.setCandidates(candidates)
     }
 
     fun setAppliedListener(listener: ((subtitleUrl: String, delayMs: Int) -> Unit)?) {
@@ -63,12 +67,32 @@ internal class AutoSyncPlayerCoordinator(
         job = null
         selectedBodyJob?.cancel()
         selectedBodyJob = null
+        audioFallback?.let { fallback -> try { fallback.stop() } catch (_: Exception) { } }
     }
 
     fun dispose() {
         cancel()
+        audioFallback?.let { fallback -> try { fallback.release() } catch (_: Exception) { } }
+        audioFallback = null
         forgetLibassCopies()
         appliedListener = null
+    }
+
+    private fun ensureAudioFallback(): AudioSyncFallback? {
+        audioFallback?.let { return it }
+        return AudioSyncFallback.forExoPlayer(
+            context = context,
+            scope = scope,
+            player = player,
+            sidecar = sidecar,
+            audioSyncSessionKey = audioSyncSessionKey,
+            sourceUrl = sourceUrl,
+            sourceHeaders = sourceHeaders,
+            getSubtitleHeaders = getSubtitleHeaders,
+            onMimeTypeSelected = onMimeTypeSelected,
+            onSubtitleDelayChanged = onSubtitleDelayChanged,
+            getAppliedListener = { appliedListener },
+        )?.also { audioFallback = it }
     }
 
     /** The subtitle is replaced or cleared: libass must load the original again next time. */
@@ -140,6 +164,25 @@ internal class AutoSyncPlayerCoordinator(
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .build()
 
+        // Audio sampling starts only while an AutoSync attempt is active and only when
+        // the viewer explicitly enabled the fallback in Playback settings.
+        var fallback = try { ensureAudioFallback() } catch (_: Exception) { null }
+        if (fallback != null) {
+            val activeFallback = fallback
+            val armed = try {
+                activeFallback.setCandidates(candidates)
+                activeFallback.arm()
+                true
+            } catch (_: Exception) {
+                false
+            }
+            if (!armed) {
+                try { activeFallback.release() } catch (_: Exception) { }
+                if (audioFallback === activeFallback) audioFallback = null
+                fallback = null
+            }
+        }
+
         selectedBodyJob = scope.launch {
             val body = try {
                 AutomaticSubtitleSync.downloadSubtitleBody(url, subtitleHeaders, subtitleLanguage)
@@ -186,7 +229,12 @@ internal class AutoSyncPlayerCoordinator(
                 if (token != operationToken) return@launch
                 if (resolved == null) {
                     restoreOriginalIfRelevant()
-                    showNoFit(token, outcome)
+                    val audioTookOver = outcome != AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE &&
+                        try { fallback?.takeOver(url) == true } catch (_: Exception) { false }
+                    if (!audioTookOver) {
+                        fallback?.let { try { it.disarm() } catch (_: Exception) { } }
+                        showNoFit(token, outcome)
+                    }
                     return@launch
                 }
 
@@ -217,8 +265,12 @@ internal class AutoSyncPlayerCoordinator(
                 if (token != operationToken) return@launch
                 if (!applied) {
                     restoreOriginalIfRelevant()
+                    val audioTookOver = outcome != AutoSyncAnalysisOutcome.SUBTITLE_UNAVAILABLE &&
+                        try { fallback?.takeOver(url) == true } catch (_: Exception) { false }
+                    if (!audioTookOver) fallback?.let { try { it.disarm() } catch (_: Exception) { } }
                     return@launch
                 }
+                fallback?.let { try { it.disarm() } catch (_: Exception) { } }
                 onMimeTypeSelected(PlayerSubtitleUtils.mimeTypeFromUrl(chosenUrl))
                 onSubtitleDelayChanged(0)
                 appliedListener?.invoke(chosenUrl, 0)
@@ -226,6 +278,7 @@ internal class AutoSyncPlayerCoordinator(
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
+                fallback?.let { runCatching { it.disarm() } }
                 if (token != operationToken) return@launch
                 restoreOriginalIfRelevant()
             }
