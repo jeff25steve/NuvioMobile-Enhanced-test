@@ -53,6 +53,15 @@ internal suspend fun runStartupPreloadWork(
     Unit
 }
 
+internal suspend fun runDownloadsWarmup(
+    dispatcher: CoroutineDispatcher,
+    preloadTransferStore: suspend () -> Unit,
+    ensureRepositoryLoaded: suspend () -> Unit,
+) = withContext(dispatcher) {
+    preloadTransferStore()
+    ensureRepositoryLoaded()
+}
+
 /** Coordinates work required before Compose appears with work that may wait for its first frame. */
 internal class StartupPhaseCoordinator(
     private val scope: CoroutineScope,
@@ -129,19 +138,28 @@ object StartupPreloader {
         val started = TimeSource.Monotonic.markNow()
         coroutineScope {
             val downloadsWarmup = async {
-                withContext(Dispatchers.IO) {
-                    step("downloadsTransferStore") { DownloadsPlatformDownloader.preloadTransferStore() }
-                }
-                step("downloadsRepository") { DownloadsRepository.ensureLoaded() }
+                runDownloadsWarmup(
+                    dispatcher = Dispatchers.IO,
+                    preloadTransferStore = {
+                        step("downloadsTransferStore") { DownloadsPlatformDownloader.preloadTransferStore() }
+                    },
+                    ensureRepositoryLoaded = {
+                        step("downloadsRepository") { DownloadsRepository.ensureLoaded() }
+                    },
+                )
             }
-            withContext(Dispatchers.IO) {
-                step("liveTv") { LiveTvRepository.ensureLoaded() }
-                step("playerSettings") { PlayerSettingsRepository.ensureLoaded() }
-                step("p2pSettings") { P2pSettingsRepository.ensureLoaded() }
-                step("servers") { ServerRepository.ensureLoaded() }
-                step("metaScreen") { MetaScreenSettingsRepository.ensureLoaded() }
-                step("library") { LibraryRepository.ensureLoaded() }
-            }
+            runStartupPreloadWork(
+                dispatcher = Dispatchers.IO,
+                sequential = {},
+                independent = listOf(
+                    { step("liveTv") { LiveTvRepository.ensureLoaded() } },
+                    { step("playerSettings") { PlayerSettingsRepository.ensureLoaded() } },
+                    { step("p2pSettings") { P2pSettingsRepository.ensureLoaded() } },
+                    { step("servers") { ServerRepository.ensureLoaded() } },
+                    { step("metaScreen") { MetaScreenSettingsRepository.ensureLoaded() } },
+                    { step("library") { LibraryRepository.ensureLoaded() } },
+                ),
+            )
             downloadsWarmup.await()
         }
         InAppLogger.info(LogTag, "post-frame warmup completed in ${started.elapsedNow().inWholeMilliseconds}ms")

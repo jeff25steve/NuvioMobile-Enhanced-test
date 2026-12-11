@@ -3,6 +3,7 @@ package com.nuvio.app.core.startup
 import com.nuvio.app.features.profiles.isProfileCacheLoadGenerationCurrent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -10,6 +11,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.coroutines.ContinuationInterceptor
+import kotlin.coroutines.CoroutineContext
 
 class StartupPreloaderTest {
     @Test
@@ -29,6 +32,33 @@ class StartupPreloaderTest {
     @Test
     fun `profile cache load is rejected after in memory state is cleared`() {
         assertFalse(isProfileCacheLoadGenerationCurrent(expectedGeneration = 4L, currentGeneration = 5L))
+    }
+
+    @Test
+    fun `downloads transfer store and repository load stay on the supplied IO dispatcher`() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val order = mutableListOf<String>()
+        val contexts = mutableListOf<CoroutineContext>()
+
+        val warmup = async {
+            runDownloadsWarmup(
+                dispatcher = dispatcher,
+                preloadTransferStore = {
+                    order += "transferStore"
+                    contexts += currentCoroutineContext()
+                },
+                ensureRepositoryLoaded = {
+                    order += "repository"
+                    contexts += currentCoroutineContext()
+                },
+            )
+        }
+
+        runCurrent()
+        warmup.await()
+
+        assertEquals(listOf("transferStore", "repository"), order)
+        assertTrue(contexts.all { it[ContinuationInterceptor] === dispatcher })
     }
 
     @Test
