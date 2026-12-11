@@ -94,7 +94,6 @@ class SeekPreviewCacheTest {
         assertTrue(isSeekPreviewFrameWithinDistance(Long.MAX_VALUE, Long.MAX_VALUE - 1L, 1L))
         assertFalse(isSeekPreviewFrameWithinDistance(Long.MAX_VALUE, 0L, 2_000L))
     }
-}
 
     @Test
     fun prefetchTargetsTerminateWithoutOverflowForMaximumDuration() {
