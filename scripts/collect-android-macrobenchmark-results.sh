@@ -6,6 +6,7 @@ destination="$2"
 marker="$3"
 flavor="$4"
 [[ -f "$marker" ]] || { echo "Missing freshness marker: $marker" >&2; exit 1; }
+command -v python3 >/dev/null 2>&1 || { echo "python3 is required to validate Macrobenchmark JSON reports." >&2; exit 1; }
 [[ "$flavor" == full || "$flavor" == playstore ]] || { echo "Unsupported flavor: $flavor" >&2; exit 1; }
 
 # AndroidX writes each variant beneath its own connected-test additional-output
@@ -24,7 +25,16 @@ manifest="$destination/copied-results.txt"
 : > "$manifest"
 for source_file in "${result_files[@]}"; do
   [[ -s "$source_file" ]] || { echo "Empty Macrobenchmark result: $source_file" >&2; exit 1; }
-  case "$source_file" in *benchmarkData.json) json_count=$((json_count + 1));; *.trace|*.perfetto-trace) trace_count=$((trace_count + 1));; esac
+  case "$source_file" in
+    *benchmarkData.json)
+      if ! python3 -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$source_file"; then
+        echo "Malformed Macrobenchmark JSON report: $source_file" >&2
+        exit 1
+      fi
+      json_count=$((json_count + 1))
+      ;;
+    *.trace|*.perfetto-trace) trace_count=$((trace_count + 1));;
+  esac
   relative_path="${source_file#"$source_root"/}"
   target="$destination/$relative_path"
   mkdir -p "$(dirname "$target")"
