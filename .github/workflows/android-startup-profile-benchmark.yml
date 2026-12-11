@@ -79,6 +79,8 @@ jobs:
           sh scripts/tests/test-android-startup-readiness.sh
           sh scripts/tests/test-android-startup-metric-contract.sh
           bash scripts/tests/test-android-startup-device-preflight.sh
+          sh scripts/tests/test-android-baseline-profile.sh
+          sh scripts/tests/test-android-benchmark-run-directory.sh
 
       - name: Create shared benchmark signing key
         id: keystore
