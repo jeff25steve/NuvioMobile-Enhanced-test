@@ -9,6 +9,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.runBlocking
 
 class SubtitleFileCacheLimitTest {
     @Test
@@ -77,6 +79,37 @@ class SubtitleFileCacheLimitTest {
         assertTrue(first.endsWith(".srt"))
         assertTrue(second.endsWith(".srt"))
         assertTrue(first.length <= 100)
+    }
+
+    @Test
+    fun subtitleCacheRethrowsCancellationInsteadOfSkippingTheTrack() = runBlocking {
+        val cancellation = CancellationException("caller cancelled")
+        var failureHandlerCalled = false
+
+        val thrown = assertFailsWith<CancellationException> {
+            SubtitleFileCache.cacheSubtitleOrSkip(
+                onFailure = { failureHandlerCalled = true },
+            ) {
+                throw cancellation
+            }
+        }
+
+        assertEquals(cancellation, thrown)
+        assertFalse(failureHandlerCalled)
+    }
+
+    @Test
+    fun subtitleCacheSkipsOrdinaryTrackFailures() = runBlocking {
+        var failureHandlerCalled = false
+
+        val result = SubtitleFileCache.cacheSubtitleOrSkip(
+            onFailure = { failureHandlerCalled = true },
+        ) {
+            throw IOException("subtitle unavailable")
+        }
+
+        assertEquals(null, result)
+        assertTrue(failureHandlerCalled)
     }
 
     @Test
