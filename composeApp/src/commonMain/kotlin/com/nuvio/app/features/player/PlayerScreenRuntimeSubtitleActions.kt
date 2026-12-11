@@ -7,6 +7,31 @@ import com.nuvio.app.features.autosync.AutoSyncPlayerController
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
 import kotlinx.coroutines.launch
 
+internal data class SubtitleHashPlaybackIdentity(
+    val profileId: Int,
+    val videoId: String?,
+    val parentMetaId: String,
+    val contentType: String,
+    val season: Int?,
+    val episode: Int?,
+) {
+    fun cacheKey(): String? {
+        val id = videoId?.takeIf { it.isNotBlank() } ?: return null
+        return StreamLinkCacheRepository.contentKey(
+            type = contentType,
+            videoId = id,
+            parentMetaId = parentMetaId,
+            season = season,
+            episode = episode,
+        )
+    }
+}
+
+internal fun isSameSubtitleHashPlayback(
+    requested: SubtitleHashPlaybackIdentity,
+    current: SubtitleHashPlaybackIdentity,
+): Boolean = requested == current
+
 internal fun PlayerScreenRuntime.fetchAddonSubtitlesForActiveItem() {
     if (activeSourceUrl.startsWith("file:") && externalSubtitles.isNotEmpty()) {
         SubtitleRepository.clear()
@@ -17,6 +42,16 @@ internal fun PlayerScreenRuntime.fetchAddonSubtitlesForActiveItem() {
     val type = activeAddonSubtitleType.takeIf { it.isNotBlank() } ?: return
     val videoId = activeVideoId?.takeIf { it.isNotBlank() } ?: return
     val extras = activeSubtitleExtras
+    // Hash computation may finish after the user changes episode or profile.
+    // Keep its cache write bound to the playback identity that started the request.
+    val requestedIdentity = SubtitleHashPlaybackIdentity(
+        profileId = profileId,
+        videoId = videoId,
+        parentMetaId = parentMetaId,
+        contentType = contentType ?: parentMetaType,
+        season = activeSeasonNumber,
+        episode = activeEpisodeNumber,
+    )
     // For P2P streams activeSourceUrl is a torrent:// sentinel — the real HTTP URL
     // comes from the local engine once the stream is resolved, mirroring NuvioTV where
     // currentStreamUrl is set to the local engine URL for torrents.
@@ -32,8 +67,18 @@ internal fun PlayerScreenRuntime.fetchAddonSubtitlesForActiveItem() {
             sourceUrl = hashableUrl,
             sourceHeaders = if (p2pResolvedSourceUrl != null) emptyMap() else activeSourceHeaders,
             onExtrasUpdated = { enriched ->
-                activeSubtitleExtras = enriched
-                persistComputedVideoHash(enriched)
+                val currentIdentity = SubtitleHashPlaybackIdentity(
+                    profileId = profileId,
+                    videoId = activeVideoId,
+                    parentMetaId = parentMetaId,
+                    contentType = contentType ?: parentMetaType,
+                    season = activeSeasonNumber,
+                    episode = activeEpisodeNumber,
+                )
+                if (isSameSubtitleHashPlayback(requestedIdentity, currentIdentity)) {
+                    activeSubtitleExtras = enriched
+                }
+                persistComputedVideoHash(requestedIdentity, enriched)
             },
         )
     } else {
@@ -47,17 +92,18 @@ internal fun PlayerScreenRuntime.fetchAddonSubtitlesForActiveItem() {
  * create a new entry (respecting server-stream exclusions and saveForReuse=false)
  * and never reset cachedAtMs.
  */
-private fun PlayerScreenRuntime.persistComputedVideoHash(enriched: SubtitleRequestExtras) {
+private fun PlayerScreenRuntime.persistComputedVideoHash(
+    identity: SubtitleHashPlaybackIdentity,
+    enriched: SubtitleRequestExtras,
+) {
     if (!playerSettingsUiState.streamReuseLastLinkEnabled) return
-    val vid = activeVideoId ?: return
-    val cacheKey = StreamLinkCacheRepository.contentKey(
-        type = contentType ?: parentMetaType,
-        videoId = vid,
-        parentMetaId = parentMetaId,
-        season = activeSeasonNumber,
-        episode = activeEpisodeNumber,
+    val cacheKey = identity.cacheKey() ?: return
+    StreamLinkCacheRepository.updateVideoHash(
+        contentKey = cacheKey,
+        videoHash = enriched.videoHash,
+        videoSize = enriched.videoSize,
+        profileId = identity.profileId,
     )
-    StreamLinkCacheRepository.updateVideoHash(cacheKey, enriched.videoHash, enriched.videoSize)
 }
 
 internal fun PlayerScreenRuntime.setSubtitleDelay(delayMs: Int) {

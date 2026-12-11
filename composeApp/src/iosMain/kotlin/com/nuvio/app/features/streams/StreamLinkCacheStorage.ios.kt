@@ -14,4 +14,14 @@ actual object StreamLinkCacheStorage {
     actual fun removeEntry(hashedKey: String) {
         NSUserDefaults.standardUserDefaults.removeObjectForKey(ProfileScopedKey.of(hashedKey))
     }
+
+    actual fun loadEntryForProfile(hashedKey: String, profileId: Int): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(streamLinkCacheStorageKey(hashedKey, profileId))
+
+    actual fun saveEntryForProfile(hashedKey: String, payload: String, profileId: Int) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            payload,
+            forKey = streamLinkCacheStorageKey(hashedKey, profileId),
+        )
+    }
 }
