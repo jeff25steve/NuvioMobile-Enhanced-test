@@ -178,11 +178,18 @@ internal actual object EpisodeReleaseNotificationPlatform {
 
         pendingPermissionActivity = activity
         return pendingPermissionResult.await {
-            ActivityCompat.requestPermissions(
-                activity,
-                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                permissionRequestCode,
-            )
+            try {
+                ActivityCompat.requestPermissions(
+                    activity,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    permissionRequestCode,
+                )
+            } catch (error: Exception) {
+                if (pendingPermissionActivity === activity) {
+                    pendingPermissionActivity = null
+                }
+                throw error
+            }
         }
     }
 
