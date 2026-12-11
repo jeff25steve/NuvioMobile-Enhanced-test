@@ -64,6 +64,21 @@ if python3 "$ROOT_DIR/scripts/validate-android-macrobenchmark-json.py" "$ITERATI
   exit 1
 fi
 
+SUMMARY_MISMATCH_REPORT="$TMP/summary-mismatch-benchmarkData.json"
+cp "$FULL/full-benchmarkData.json" "$SUMMARY_MISMATCH_REPORT"
+python3 - "$SUMMARY_MISMATCH_REPORT" <<PY
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path, encoding="utf-8"))
+metric = data["benchmarks"][0]["metrics"]["timeToInitialDisplayMs"]
+metric["minimum"] = metric["minimum"] + 0.5
+with open(path, "w", encoding="utf-8") as output: json.dump(data, output)
+PY
+if python3 "$ROOT_DIR/scripts/validate-android-macrobenchmark-json.py" "$SUMMARY_MISMATCH_REPORT" >/dev/null 2>&1; then
+  echo "FAIL: a report with a minimum that disagrees with its raw runs was accepted." >&2
+  exit 1
+fi
+
 # Full-flavor output must not satisfy a Play Store collection.
 if bash "$COLLECTOR" "$SOURCE" "$DEST/playstore-missing" "$MARKER" playstore >/dev/null 2>&1; then
   echo "FAIL: Full-flavor results were accepted as Play Store results." >&2
