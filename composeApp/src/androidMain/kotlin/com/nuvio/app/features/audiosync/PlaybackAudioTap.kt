@@ -12,6 +12,9 @@ import java.nio.ByteOrder
 
 /** Receives the player's own decoded audio (mono) as it is handed to the audio output. */
 internal interface PlaybackPcmListener {
+    /** Cheap gate used before touching decoded buffers on the playback thread. */
+    fun isPlaybackPcmActive(): Boolean
+
     /** Cheap check made per buffer; [mediaTimeUs] is where the buffer starts on the media timeline. */
     fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean
 
@@ -37,6 +40,9 @@ internal class AudioSyncPcmRouter(
     fun listenerFor(sessionKey: Any): PlaybackPcmListener = object : PlaybackPcmListener {
         private fun current(): AudioSyncPcmTarget? =
             activeRoute()?.takeIf { it.sessionKey === sessionKey }?.target
+
+        override fun isPlaybackPcmActive(): Boolean =
+            current()?.isPlaybackPcmActive() == true
 
         override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean =
             current()?.wantsPlaybackPcm(mediaTimeUs, durationUs) == true
@@ -87,10 +93,12 @@ internal class PlaybackAudioTap(
         // legitimately share a timestamp (e.g. laced Opus), including a reused codec buffer.
         if (format != null && buffer !== pendingBuffer) {
             pendingBuffer = buffer
-            try {
-                tap(buffer, format, presentationTimeUs - outputStreamOffsetUs)
-            } catch (_: Exception) {
-                // Never let sync analysis disturb playback.
+            if (listener.isPlaybackPcmActive()) {
+                try {
+                    tap(buffer, format, presentationTimeUs - outputStreamOffsetUs)
+                } catch (_: Exception) {
+                    // Never let sync analysis disturb playback.
+                }
             }
         }
         val consumed = super.handleBuffer(buffer, presentationTimeUs, encodedAccessUnitCount)

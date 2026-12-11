@@ -1187,6 +1187,9 @@ internal class AudioSubtitleSyncController(
      * Playback audio is only analysed where the look-ahead capture left the timeline unknown: codecs
      * without a usable second decoder, HLS/DASH streams, or gaps. Otherwise it is skipped cheaply.
      */
+    override fun isPlaybackPcmActive(): Boolean =
+        enabled && !released && decoder != null && listening()
+
     override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean {
         if (!enabled || released || decoder == null || !listening()) return false
         if (mediaTimeUs < 0 || !inDutyWindow(mediaTimeUs)) return false

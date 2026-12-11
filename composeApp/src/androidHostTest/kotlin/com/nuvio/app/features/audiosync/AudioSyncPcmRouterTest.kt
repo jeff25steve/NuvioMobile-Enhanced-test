@@ -8,12 +8,33 @@ import org.junit.Test
 class AudioSyncPcmRouterTest {
     private class FakeTarget : AudioSyncPcmTarget {
         var receivedBuffers = 0
+        var playbackPcmActive = true
+
+        override fun isPlaybackPcmActive(): Boolean = playbackPcmActive
 
         override fun wantsPlaybackPcm(mediaTimeUs: Long, durationUs: Long): Boolean = true
 
         override fun onPlaybackPcm(mono: FloatArray, frames: Int, sampleRate: Int, mediaTimeUs: Long) {
             receivedBuffers++
         }
+    }
+
+    @Test
+    fun inactiveOrWrongSessionTargetKeepsPlaybackTapInert() {
+        var activeRoute: AudioSyncPcmRoute? = null
+        val router = AudioSyncPcmRouter { activeRoute }
+        val session = Any()
+        val listener = router.listenerFor(session)
+        val target = FakeTarget().apply { playbackPcmActive = false }
+
+        assertFalse(listener.isPlaybackPcmActive())
+        activeRoute = AudioSyncPcmRoute(target, session)
+        assertFalse(listener.isPlaybackPcmActive())
+
+        target.playbackPcmActive = true
+        assertTrue(listener.isPlaybackPcmActive())
+        activeRoute = AudioSyncPcmRoute(target, Any())
+        assertFalse(listener.isPlaybackPcmActive())
     }
 
     @Test

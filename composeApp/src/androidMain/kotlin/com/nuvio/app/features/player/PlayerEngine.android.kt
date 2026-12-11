@@ -6264,7 +6264,7 @@ private class SubtitleOffsetRenderersFactory(
             .setAudioProcessors(arrayOf(GainAudioProcessor(audioAmplificationDbProvider), volumeBoostAudioProcessor))
             .build()
         val configuredSink = if (audioPassthroughEnabled) sink else PcmOnlyAudioSink(sink)
-        // The tap is inert unless an explicitly enabled AudioSync fallback is attached.
+        // The tap checks an active fallback before inspecting or copying decoded buffers.
         return AudioSyncTaps.wrapAudioSink(configuredSink, audioSyncSourceKey)
     }
 
