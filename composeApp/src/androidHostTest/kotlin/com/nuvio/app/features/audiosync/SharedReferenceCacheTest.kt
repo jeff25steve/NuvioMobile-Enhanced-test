@@ -5,6 +5,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertNotSame
 
 class SharedReferenceCacheTest {
     private val dialogue = listOf(Triple(1_000L, 2_000L, "hello"))
@@ -28,10 +29,24 @@ class SharedReferenceCacheTest {
     @Test
     fun theLeastRecentlyUsedGoFirst() {
         SharedReferenceCache.put("first", dialogue)
-        repeat(7) { SharedReferenceCache.put("other$it", dialogue) }
+        repeat(7) { index -> SharedReferenceCache.put("other$index", dialogue) }
         assertNotNull(SharedReferenceCache.get("first"))
         SharedReferenceCache.put("one more", dialogue)
         assertNotNull(SharedReferenceCache.get("first"), "used recently: kept")
         assertNull(SharedReferenceCache.get("other0"), "least recently used: dropped")
+    }
+
+    @Test
+    fun callerMutationCannotChangeTheCachedReference() {
+        val source = mutableListOf(Triple(1_000L, 2_000L, "hello"))
+        SharedReferenceCache.put("mutable", source)
+        source += Triple(3_000L, 4_000L, "caller-added")
+
+        val firstRead = assertNotNull(SharedReferenceCache.get("mutable"))
+        assertEquals(dialogue, firstRead)
+        assertNotSame(source, firstRead)
+
+        (firstRead as MutableList).clear()
+        assertEquals(dialogue, SharedReferenceCache.get("mutable"))
     }
 }
