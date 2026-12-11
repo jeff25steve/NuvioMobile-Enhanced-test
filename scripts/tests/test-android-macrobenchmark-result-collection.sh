@@ -53,5 +53,11 @@ if bash "$COLLECTOR" "$BAD_SOURCE" "$BAD_DEST" "$BAD_MARKER" full >/dev/null 2>&
   echo "FAIL: malformed benchmarkData.json was accepted." >&2
   exit 1
 fi
-
-echo "PASS: variant isolation, stale-file exclusion, missing-output rejection and JSON validity are enforced."
+[[ ! -e "$BAD_DEST" ]] || { echo "FAIL: rejected collection left a published destination." >&2; exit 1; }
+if compgen -G "$BAD_DEST.staging.*" >/dev/null; then
+  echo "FAIL: rejected collection left a staging directory." >&2; exit 1
+fi
+if bash "$COLLECTOR" "$SOURCE" "$DEST/full" "$MARKER" full >/dev/null 2>&1; then
+  echo "FAIL: collector overwrote an existing result set." >&2; exit 1
+fi
+echo "PASS: variant isolation, stale-file exclusion, malformed-report rejection, atomic publication and overwrite protection are enforced."
