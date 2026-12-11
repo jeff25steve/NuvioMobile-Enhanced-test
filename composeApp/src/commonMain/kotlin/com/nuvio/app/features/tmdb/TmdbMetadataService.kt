@@ -55,6 +55,7 @@ object TmdbMetadataService {
 
     internal fun clearEnrichmentCache() {
         enrichmentCache.clear()
+        episodeCache.clear()
     }
     private val backdropCache = linkedMapOf<String, String?>()
     private val backdropCacheMutex = Mutex()
@@ -987,7 +988,15 @@ object TmdbMetadataService {
     ): TmdbEnrichment? = withContext(Dispatchers.Default) {
         val normalizedLanguage = normalizeTmdbLanguage(language)
         val useOriginalTitle = settings.titleLanguage == TmdbTitleLanguage.ORIGINAL
-        val cacheKey = "$tmdbId:$mediaType:$normalizedLanguage:${settings.titleLanguage.storageId}"
+        val cacheKey = tmdbEnrichmentCacheKey(
+            tmdbId = tmdbId,
+            mediaType = mediaType,
+            normalizedLanguage = normalizedLanguage,
+            titleLanguage = settings.titleLanguage.storageId,
+            useTrailers = settings.useTrailers,
+            useMoreLikeThis = settings.useMoreLikeThis,
+            useCollections = settings.useCollections,
+        )
         enrichmentCache.get(cacheKey)?.let { return@withContext it }
 
         val numericId = tmdbId.toIntOrNull() ?: return@withContext null
@@ -2410,3 +2419,23 @@ private fun originalImagePath(images: List<TmdbImage>?, originalLanguage: String
         ?.filePath
         ?.trim()
 }
+
+
+/** Cache identity includes every option that changes the enrichment payload. */
+internal fun tmdbEnrichmentCacheKey(
+    tmdbId: String,
+    mediaType: String,
+    normalizedLanguage: String,
+    titleLanguage: String,
+    useTrailers: Boolean,
+    useMoreLikeThis: Boolean,
+    useCollections: Boolean,
+): String = listOf(
+    tmdbId,
+    mediaType,
+    normalizedLanguage,
+    titleLanguage,
+    "trailers=$useTrailers",
+    "recommendations=$useMoreLikeThis",
+    "collections=$useCollections",
+).joinToString(":")

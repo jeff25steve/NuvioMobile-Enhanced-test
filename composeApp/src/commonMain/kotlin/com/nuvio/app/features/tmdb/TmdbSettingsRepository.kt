@@ -13,7 +13,7 @@ object TmdbSettingsRepository {
 
     private var hasLoaded = false
 
-    private var enabled = false
+    private var enabled = true
     private var apiKey = ""
     private var language = "en"
     private var useTrailers = true
@@ -52,6 +52,7 @@ object TmdbSettingsRepository {
         enabled = value
         publish()
         TmdbSettingsStorage.saveEnabled(value)
+        invalidateMetadata()
     }
 
     fun setApiKey(value: String) {
@@ -71,6 +72,7 @@ object TmdbSettingsRepository {
         language = normalized
         publish()
         TmdbSettingsStorage.saveLanguage(normalized)
+        invalidateMetadata()
     }
 
     fun setUseTrailers(value: Boolean) = setBoolean(
@@ -180,14 +182,14 @@ object TmdbSettingsRepository {
         update(next)
         publish()
         persist(next)
+        invalidateMetadata()
     }
 
     private fun loadFromDisk() {
         val wasLoaded = hasLoaded
-        val previousApiKey = apiKey
-        val previousUseEpisodeRatings = useEpisodeRatings
+        val previousSettings = _uiState.value.takeIf { wasLoaded }
         hasLoaded = true
-        enabled = TmdbSettingsStorage.loadEnabled() ?: false
+        enabled = resolveTmdbEnabledPreference(TmdbSettingsStorage.loadEnabled())
         apiKey = TmdbSettingsStorage.loadApiKey()?.trim().orEmpty()
         val storedLanguage = TmdbSettingsStorage.loadLanguage()
         language = if (storedLanguage == null) "en" else normalizeLanguage(storedLanguage)
@@ -205,11 +207,8 @@ object TmdbSettingsRepository {
         useCollections = TmdbSettingsStorage.loadUseCollections() ?: true
         titleLanguage = TmdbTitleLanguage.fromStorageId(TmdbSettingsStorage.loadTitleLanguage())
         publish()
-        if (wasLoaded && previousApiKey != apiKey) {
+        if (previousSettings != null && previousSettings != _uiState.value) {
             invalidateMetadata()
-        }
-        if (wasLoaded && previousUseEpisodeRatings != useEpisodeRatings) {
-            invalidateEpisodeRatingMetadata()
         }
     }
 
@@ -235,6 +234,7 @@ object TmdbSettingsRepository {
     }
 
     private fun invalidateMetadata() {
+        TmdbMetadataService.clearEnrichmentCache()
         MetaDetailsRepository.clear()
         ContinueWatchingEnrichmentCache.clearAll(ProfileRepository.activeProfileId)
     }
@@ -248,3 +248,7 @@ internal fun normalizeLanguage(value: String?): String {
     val trimmed = value?.trim()?.replace('_', '-') ?: return ""
     return trimmed.takeIf { it.isNotBlank() } ?: ""
 }
+
+
+/** Defaults new profiles to rich metadata while respecting an explicit saved opt-out. */
+internal fun resolveTmdbEnabledPreference(stored: Boolean?): Boolean = stored ?: true
