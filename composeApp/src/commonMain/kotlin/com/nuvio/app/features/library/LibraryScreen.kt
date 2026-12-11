@@ -612,10 +612,18 @@ fun LibraryScreen(
     } else {
         currentModeSections
     }
-    val orderListKeys = if (!sourceMode.showsLibrarySections) emptyList() else {
-        if (displaySettings.layoutMode == LibraryLayoutMode.HORIZONTAL) displayedModeSections.map { it.type }
-        else listOfNotNull(displayedModeSections.firstOrNull { it.type == displaySettings.selectedSectionKey }?.type
-            ?: displayedModeSections.firstOrNull()?.type)
+    val orderListKeys = remember(
+        displayedModeSections,
+        sourceMode,
+        displaySettings.layoutMode,
+        displaySettings.selectedSectionKey,
+    ) {
+        libraryProviderOrderListKeys(
+            sections = displayedModeSections,
+            sourceMode = sourceMode,
+            layoutMode = displaySettings.layoutMode,
+            selectedSectionKey = displaySettings.selectedSectionKey,
+        )
     }
     val providerOrders = rememberLibraryProviderOrders(uiState.sourceMode, orderListKeys, effectiveSortOption)
     val visibleSortOption = if (providerOrders.failed) LibrarySortOption.DEFAULT else effectiveSortOption
