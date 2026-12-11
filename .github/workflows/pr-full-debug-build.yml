@@ -85,6 +85,16 @@ jobs:
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
 
+      - name: Compile playstoreBenchmarkRelease Macrobenchmark instrumentation APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Compile the second distribution flavor too; this catches flavor-specific source/dependency drift.
+          ./gradlew :baselineProfile:assemblePlaystoreBenchmarkRelease -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
       - name: Build fullDebug APK
         shell: bash
         run: |

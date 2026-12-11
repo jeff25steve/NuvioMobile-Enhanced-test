@@ -54,6 +54,11 @@ grep -Fq ':baselineProfile:assembleFullBenchmarkRelease ' "$WORKFLOW" || {
   echo "FAIL: PR CI must assemble the fullDebug standalone Macrobenchmark instrumentation APK." >&2
   exit 1
 }
+grep -Fq ':baselineProfile:assemblePlaystoreBenchmarkRelease ' "$WORKFLOW" || {
+  echo "FAIL: PR CI must also assemble the Play Store Macrobenchmark instrumentation APK." >&2
+  exit 1
+}
+
 if grep -Fq ':baselineProfile:assembleFullDebugAndroidTest' "$WORKFLOW"; then
   echo "FAIL: standalone baselineProfile module does not expose assembleFullDebugAndroidTest." >&2
   exit 1
