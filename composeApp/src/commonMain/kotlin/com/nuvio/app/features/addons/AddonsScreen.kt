@@ -282,13 +282,7 @@ private fun SectionHeader(text: String) {
 
 @Composable
 private fun OverviewCard(overview: AddonOverview) {
-    NuvioSurfaceCard(
-        modifier = Modifier.shadow(
-            elevation = if (isDragging) 8.dp else 0.dp,
-            shape = RoundedCornerShape(20.dp),
-            clip = false,
-        ),
-    ) {
+    NuvioSurfaceCard {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -462,7 +456,13 @@ private fun InstalledAddonCard(
 ) {
     val manifest = addon.manifest
 
-    NuvioSurfaceCard {
+    NuvioSurfaceCard(
+        modifier = Modifier.shadow(
+            elevation = if (isDragging) 8.dp else 0.dp,
+            shape = RoundedCornerShape(20.dp),
+            clip = false,
+        ),
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.Top,
