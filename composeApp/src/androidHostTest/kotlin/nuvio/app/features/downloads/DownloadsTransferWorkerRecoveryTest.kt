@@ -1,6 +1,8 @@
 package com.nuvio.app.features.downloads
 
+import androidx.work.ForegroundInfo
 import androidx.work.ListenableWorker
+import androidx.work.impl.utils.futures.SettableFuture
 import androidx.work.testing.TestListenableWorkerBuilder
 import androidx.work.workDataOf
 import okhttp3.mockwebserver.MockResponse
@@ -32,9 +34,7 @@ class DownloadsTransferWorkerRecoveryTest {
                 AndroidDownloadScheduler.GENERATION to transfer.generation,
             )
 
-            val firstAttempt = TestListenableWorkerBuilder<DownloadsTransferWorker>(context)
-                .setInputData(input)
-                .build()
+            val firstAttempt = worker(context, input)
             assertEquals(ListenableWorker.Result.retry(), firstAttempt.doWork())
 
             val retryState = assertNotNull(scheduler.store.get(item.fileName))
@@ -43,9 +43,7 @@ class DownloadsTransferWorkerRecoveryTest {
             assertEquals(1, retryState.retryCount)
             assertEquals(1, server.requestCount)
 
-            val secondAttempt = TestListenableWorkerBuilder<DownloadsTransferWorker>(context)
-                .setInputData(input)
-                .build()
+            val secondAttempt = worker(context, input)
             assertEquals(ListenableWorker.Result.success(), secondAttempt.doWork())
 
             val completed = assertNotNull(scheduler.store.get(item.fileName))
@@ -71,12 +69,13 @@ class DownloadsTransferWorkerRecoveryTest {
             val resumed = scheduler.store.begin(item)
             assertNotEquals(original.generation, resumed.generation)
 
-            val staleWorker = TestListenableWorkerBuilder<DownloadsTransferWorker>(context)
-                .setInputData(workDataOf(
+            val staleWorker = worker(
+                context,
+                workDataOf(
                     AndroidDownloadScheduler.FILE_NAME to item.fileName,
                     AndroidDownloadScheduler.GENERATION to original.generation,
-                ))
-                .build()
+                ),
+            )
 
             assertEquals(ListenableWorker.Result.success(), staleWorker.doWork())
 
@@ -86,4 +85,14 @@ class DownloadsTransferWorkerRecoveryTest {
             assertEquals(DownloadStatus.Downloading, current.item.status)
         }
     }
+
+    private fun worker(
+        context: android.content.Context,
+        input: androidx.work.Data,
+    ) = TestListenableWorkerBuilder<DownloadsTransferWorker>(context)
+        .setInputData(input)
+        .setForegroundUpdater { _, _, _ ->
+            SettableFuture.create<Void>().apply { set(null) }
+        }
+        .build()
 }
