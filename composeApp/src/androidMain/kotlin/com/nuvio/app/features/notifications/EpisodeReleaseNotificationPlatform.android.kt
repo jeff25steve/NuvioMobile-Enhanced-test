@@ -629,24 +629,23 @@ internal actual object EpisodeReleaseNotificationPlatform {
  */
 internal class PendingBooleanResult {
     private val lock = Any()
-    private var continuation: CancellableContinuation<Boolean>? = null
+    private val continuations = LinkedHashSet<CancellableContinuation<Boolean>>()
 
-    suspend fun await(onRegistered: () -> Unit): Boolean =
+    suspend fun await(onRegistered: () -> Unit = {}): Boolean =
         suspendCancellableCoroutine { pending ->
             synchronized(lock) {
-                check(continuation == null) { "A permission request is already pending" }
-                continuation = pending
+                continuations.add(pending)
             }
             pending.invokeOnCancellation {
                 synchronized(lock) {
-                    if (continuation === pending) continuation = null
+                    continuations.remove(pending)
                 }
             }
             try {
                 onRegistered()
             } catch (error: Throwable) {
                 synchronized(lock) {
-                    if (continuation === pending) continuation = null
+                    continuations.remove(pending)
                 }
                 pending.resumeWith(Result.failure(error))
             }
@@ -654,17 +653,21 @@ internal class PendingBooleanResult {
 
     fun complete(value: Boolean) {
         val pending = synchronized(lock) {
-            continuation.also { continuation = null }
+            continuations.toList().also { continuations.clear() }
         }
-        if (pending?.isActive == true) pending.resumeWith(Result.success(value))
+        pending.forEach { continuation ->
+            if (continuation.isActive) {
+                continuation.resumeWith(Result.success(value))
+            }
+        }
     }
 
     fun cancel() {
         val pending = synchronized(lock) {
-            continuation.also { continuation = null }
+            continuations.toList().also { continuations.clear() }
         }
-        pending?.cancel()
+        pending.forEach(CancellableContinuation<Boolean>::cancel)
     }
 
-    fun hasPendingResult(): Boolean = synchronized(lock) { continuation != null }
+    fun hasPendingResult(): Boolean = synchronized(lock) { continuations.isNotEmpty() }
 }
