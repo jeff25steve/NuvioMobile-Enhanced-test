@@ -14,20 +14,40 @@ internal actual object AppFileCache {
     }
 
     actual fun read(path: String): String? =
-        root
-            ?.resolve(path)
+        resolveContained(path)
             ?.takeIf { it.isFile && it.length() > 0L }
             ?.let { runCatching { it.readText() }.getOrNull() }
 
     actual fun write(path: String, payload: String) {
-        val target = root?.resolve(path) ?: return
+        val target = resolveContained(path) ?: return
         val directory = target.parentFile ?: return
-        directory.mkdirs()
-        val temporary = directory.resolve(".${target.name}.tmp")
-        temporary.writeText(payload)
-        if (!temporary.renameTo(target)) {
-            temporary.copyTo(target, overwrite = true)
+        if (!directory.exists() && !directory.mkdirs()) return
+
+        // Re-resolve after creating parent directories so a pre-existing symlink cannot
+        // redirect the write outside the app-owned cache root.
+        val safeTarget = resolveContained(path) ?: return
+        val safeDirectory = safeTarget.parentFile?.takeIf(File::isDirectory) ?: return
+        val temporary = runCatching { File.createTempFile("nuvio-", ".tmp", safeDirectory) }
+            .getOrNull() ?: return
+
+        try {
+            temporary.writeText(payload)
+            if (!temporary.renameTo(safeTarget)) {
+                temporary.copyTo(safeTarget, overwrite = true)
+            }
+        } finally {
             temporary.delete()
         }
     }
+
+    private fun resolveContained(path: String): File? = runCatching {
+        if (path.isBlank() || File(path).isAbsolute || '\\' in path) return null
+        val segments = path.split('/')
+        if (segments.any { it.isBlank() || it == "." || it == ".." }) return null
+
+        val cacheRoot = root?.canonicalFile ?: return null
+        val target = File(cacheRoot, path).canonicalFile
+        if (!target.path.startsWith(cacheRoot.path + File.separator)) return null
+        target
+    }.getOrNull()
 }
