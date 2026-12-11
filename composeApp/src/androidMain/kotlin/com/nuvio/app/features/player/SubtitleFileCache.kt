@@ -7,6 +7,7 @@ import androidx.core.content.FileProvider
 import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
 import com.nuvio.app.core.network.NetworkErrorInterceptor
 import com.nuvio.app.features.streams.redactedForLogs
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -71,6 +72,18 @@ object SubtitleFileCache {
      * Subtitles that fail to download are silently skipped (not included in result).
      * Returns null if no subtitles could be downloaded.
      */
+    internal suspend fun <T> cacheSubtitleOrSkip(
+        onFailure: (Exception) -> Unit,
+        block: suspend () -> T,
+    ): T? = try {
+        block()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (error: Exception) {
+        onFailure(error)
+        null
+    }
+
     suspend fun cacheSubtitles(subtitles: List<SubtitleInput>): List<SubtitleInput>? {
         if (subtitles.isEmpty()) return null
         val context = appContext ?: return null
@@ -79,16 +92,15 @@ object SubtitleFileCache {
         clearCache()
 
         val cached = subtitles.mapNotNull { input ->
-            try {
-                val localUri = downloadToCache(context, input)
-                if (localUri != null) {
-                    input.copy(url = localUri.toString())
-                } else {
-                    Log.w(TAG, "Failed to download subtitle: ${input.name}")
-                    null
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Error caching subtitle: ${input.name}", e)
+            val localUri = cacheSubtitleOrSkip(
+                onFailure = { error -> Log.w(TAG, "Error caching subtitle: ${input.name}", error) },
+            ) {
+                downloadToCache(context, input)
+            }
+            if (localUri != null) {
+                input.copy(url = localUri.toString())
+            } else {
+                Log.w(TAG, "Failed to download subtitle: ${input.name}")
                 null
             }
         }
@@ -142,6 +154,9 @@ object SubtitleFileCache {
                 }
 
                 FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+            } catch (cancelled: CancellationException) {
+                file.delete()
+                throw cancelled
             } catch (e: Exception) {
                 Log.w(TAG, "Failed to cache subtitle: ${input.url.redactedForLogs()}", e)
                 file.delete()
