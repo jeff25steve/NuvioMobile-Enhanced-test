@@ -7,7 +7,16 @@ marker="$3"
 flavor="$4"
 [[ -f "$marker" ]] || { echo "Missing freshness marker: $marker" >&2; exit 1; }
 [[ "$flavor" == full || "$flavor" == playstore ]] || { echo "Unsupported flavor: $flavor" >&2; exit 1; }
-mapfile -d "" -t result_files < <(find "$source_root" -type f -newer "$marker" \( -name "*benchmarkData.json" -o -name "*.trace" -o -name "*.perfetto-trace" \) -print0)
+
+# AndroidX writes each variant beneath its own connected-test additional-output
+# directory. Never let a successful run of one distribution satisfy another.
+variant_dir="${flavor}BenchmarkReleaseAndroidTest"
+variant_root="$source_root/$variant_dir"
+[[ -d "$variant_root" ]] || {
+  echo "Missing AndroidX output for $flavor: $variant_root" >&2
+  exit 1
+}
+mapfile -d "" -t result_files < <(find "$variant_root" -type f -newer "$marker" \( -name "*benchmarkData.json" -o -name "*.trace" -o -name "*.perfetto-trace" \) -print0)
 json_count=0
 trace_count=0
 mkdir -p "$destination"
