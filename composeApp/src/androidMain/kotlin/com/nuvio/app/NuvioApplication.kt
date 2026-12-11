@@ -6,6 +6,7 @@ import coil3.ImageLoader
 import coil3.annotation.ExperimentalCoilApi
 import coil3.network.DeDupeConcurrentRequestStrategy
 import coil3.SingletonImageLoader
+import coil3.memoryCacheMaxSizePercentWhileInBackground
 import coil3.gif.AnimatedImageDecoder
 import coil3.gif.GifDecoder
 import coil3.network.cachecontrol.CacheControlCacheStrategy
@@ -42,6 +43,9 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
             .crossfade(true)
             .diskCachePolicy(CachePolicy.ENABLED)
             .memoryCachePolicy(CachePolicy.ENABLED)
+            // Drop strong artwork references when no app Activity is visible. The disk cache
+            // remains enabled, so returning to the UI can reuse downloaded artwork.
+            .memoryCacheMaxSizePercentWhileInBackground(0.0)
             .components {
                 add(CustomPosterFallbackInterceptor())
                 add(PlexArtworkInterceptor())

@@ -61,3 +61,4 @@ printf 'PASS: download notification channel work is lazy, one-time, and precedes
 
 sh "$ROOT_DIR/scripts/tests/test-android-app-icon-initialization.sh" "$ROOT_DIR"
 sh "$ROOT_DIR/scripts/tests/test-android-startup-trace-sections.sh" "$ROOT_DIR"
+sh "$ROOT_DIR/scripts/tests/test-android-artwork-memory-lifecycle.sh" "$ROOT_DIR"

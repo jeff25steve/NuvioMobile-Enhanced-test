@@ -67,7 +67,7 @@ import com.nuvio.app.core.ui.NuvioNetworkOfflineCard
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.NuvioTokens
-import com.nuvio.app.core.ui.withDuplicateSafeLazyKeys
+import com.nuvio.app.core.ui.DuplicateSafeLazyKeysCache
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.glass.LiquidGlassSettings
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
@@ -88,6 +88,7 @@ import com.nuvio.app.withPreferredDetailsProvider
 import com.nuvio.app.features.addons.firstEnabledManifestError
 import com.nuvio.app.features.addons.hasPendingEnabledManifests
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
+import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.buildAddonCatalogRefreshSignature
 import com.nuvio.app.features.home.components.HomeCatalogRowSection
@@ -172,6 +173,10 @@ fun SearchScreen(
 
     val addonsUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
     val uiState by SearchRepository.uiState.collectAsStateWithLifecycle()
+    val searchSectionKeyCache = remember {
+        DuplicateSafeLazyKeysCache<HomeCatalogSection> { section -> section.key }
+    }
+    val keyedSearchSections = searchSectionKeyCache.getOrCreate(uiState.sections)
     val discoverUiState by SearchRepository.discoverUiState.collectAsStateWithLifecycle()
     val homeCatalogSettingsUiState by remember {
         HomeCatalogSettingsRepository.snapshot()
@@ -416,7 +421,7 @@ fun SearchScreen(
     
                             else -> {
                                 items(
-                                    items = uiState.sections.withDuplicateSafeLazyKeys { section -> section.key },
+                                    items = keyedSearchSections,
                                     key = { section -> section.lazyKey },
                                     contentType = { SEARCH_CATALOG_SECTION_CONTENT_TYPE },
                                 ) { keyedSection ->

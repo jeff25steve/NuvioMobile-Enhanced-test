@@ -175,7 +175,7 @@ internal fun LazyListScope.cloudLibraryContent(
                     onFileSelected = { file -> onFileSelected(selectedItem, file) },
                 )
             } else {
-                stickyHeader(key = "cloud-library-search") {
+                stickyHeader(key = "cloud-library-search", contentType = "cloud_search_toolbar") {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -285,7 +285,7 @@ internal fun LazyListScope.cloudLibraryContent(
                 if (uiState.isRefreshing && filteredItems.isEmpty()) {
                     cloudLibrarySkeletonItems()
                 } else if (filteredItems.isEmpty() && failedProviderStates.isEmpty()) {
-                    item(contentType = "library_empty_state") {
+                    item(key = "cloud-library-empty-state", contentType = "library_empty_state") {
                         HomeEmptyStateCard(
                             modifier = Modifier.padding(horizontal = 16.dp),
                             title = stringResource(
@@ -477,7 +477,11 @@ private fun LazyListScope.cloudLibrarySkeletonItems() {
             modifier = Modifier.padding(horizontal = 16.dp),
         )
     }
-    items(count = 3, contentType = { "cloud_skeleton_row" }) {
+    items(
+        count = 3,
+        key = { "cloud-library-skeleton-row:$it" },
+        contentType = { "cloud_skeleton_row" },
+    ) {
         CloudLibrarySkeletonRow()
     }
 }

@@ -17,6 +17,72 @@ import kotlin.test.assertTrue
 
 @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 class LibraryProviderOrdersTest {
+
+    @Test
+    fun `provider order keys preserve horizontal sections and selected vertical fallback`() {
+        val sections = listOf(
+            LibrarySection("watchlist", "Watchlist", items),
+            LibrarySection("personal:1", "Personal", emptyList()),
+        )
+
+        assertEquals(
+            listOf("watchlist", "personal:1"),
+            libraryProviderOrderListKeys(
+                sections = sections,
+                sourceMode = LibraryViewMode.Saved,
+                layoutMode = LibraryLayoutMode.HORIZONTAL,
+                selectedSectionKey = "personal:1",
+            ),
+        )
+        assertEquals(
+            listOf("personal:1"),
+            libraryProviderOrderListKeys(
+                sections = sections,
+                sourceMode = LibraryViewMode.Saved,
+                layoutMode = LibraryLayoutMode.VERTICAL,
+                selectedSectionKey = "personal:1",
+            ),
+        )
+        assertEquals(
+            listOf("watchlist"),
+            libraryProviderOrderListKeys(
+                sections = sections,
+                sourceMode = LibraryViewMode.Downloaded,
+                layoutMode = LibraryLayoutMode.LIST,
+                selectedSectionKey = "missing",
+            ),
+        )
+    }
+
+    @Test
+    fun `provider order keys are empty outside saved and downloaded modes`() {
+        val sections = listOf(LibrarySection("watchlist", "Watchlist", items))
+
+        for (mode in listOf(LibraryViewMode.Cloud, LibraryViewMode.Servers)) {
+            assertEquals(
+                emptyList(),
+                libraryProviderOrderListKeys(
+                    sections = sections,
+                    sourceMode = mode,
+                    layoutMode = LibraryLayoutMode.HORIZONTAL,
+                    selectedSectionKey = "watchlist",
+                ),
+            )
+        }
+    }
+
+    @Test
+    fun `provider order keys stay empty for an empty vertical section list`() {
+        assertEquals(
+            emptyList(),
+            libraryProviderOrderListKeys(
+                sections = emptyList(),
+                sourceMode = LibraryViewMode.Saved,
+                layoutMode = LibraryLayoutMode.VERTICAL,
+                selectedSectionKey = "missing",
+            ),
+        )
+    }
     private val firstKey = "mdblist:list:7"
     private val secondKey = "mdblist:list:8"
     private val items = listOf(
