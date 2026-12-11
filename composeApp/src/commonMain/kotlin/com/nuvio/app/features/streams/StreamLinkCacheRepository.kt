@@ -1,6 +1,7 @@
 package com.nuvio.app.features.streams
 
 import com.nuvio.app.core.storage.ProfileScopedKey
+import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.serialization.Serializable
@@ -69,9 +70,12 @@ object StreamLinkCacheRepository {
     private val clearKeyCache = BoundedAccessOrderedCache<String, String>(maxEntries = 32)
     private var clearKeyCacheScope: String? = null
 
+    internal fun scopedStorageKey(contentKey: String, profileId: Int): String =
+        streamLinkCacheStorageKey(hashedKey(contentKey), profileId)
+
     private fun scopedCacheKey(contentKey: String): Pair<String, String> {
         val storageKey = hashedKey(contentKey)
-        return storageKey to ProfileScopedKey.of(storageKey)
+        return storageKey to scopedStorageKey(contentKey, ProfileRepository.activeProfileId)
     }
 
     private fun ensureClearKeyCacheScope(scopeKey: String) {
@@ -218,18 +222,27 @@ object StreamLinkCacheRepository {
      * entry without touching any other fields or resetting cachedAtMs.
      * Does nothing when no entry exists for [contentKey].
      */
-    fun updateVideoHash(contentKey: String, videoHash: String?, videoSize: Long?) {
-        val hashed = hashedKey(contentKey)
-        val raw = StreamLinkCacheStorage.loadEntry(hashed) ?: return
+    internal fun updatedVideoHashPayload(raw: String, videoHash: String?, videoSize: Long?): String? {
         val existing = runCatching {
             json.decodeFromString(CachedStreamLink.serializer(), raw)
-        }.getOrNull() ?: return
+        }.getOrNull() ?: return null
         val updated = existing.copy(
             videoHash = videoHash ?: existing.videoHash,
             videoSize = videoSize ?: existing.videoSize,
         )
-        val payload = json.encodeToString(CachedStreamLink.serializer(), updated)
-        StreamLinkCacheStorage.saveEntry(hashed, payload)
+        return json.encodeToString(CachedStreamLink.serializer(), updated)
+    }
+
+    fun updateVideoHash(
+        contentKey: String,
+        videoHash: String?,
+        videoSize: Long?,
+        profileId: Int = ProfileRepository.activeProfileId,
+    ) {
+        val storageKey = hashedKey(contentKey)
+        val raw = StreamLinkCacheStorage.loadEntryForProfile(storageKey, profileId) ?: return
+        val payload = updatedVideoHashPayload(raw, videoHash, videoSize) ?: return
+        StreamLinkCacheStorage.saveEntryForProfile(storageKey, payload, profileId)
     }
 
     private fun hashedKey(contentKey: String): String {
