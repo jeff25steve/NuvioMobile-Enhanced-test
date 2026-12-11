@@ -59,6 +59,18 @@ grep -Fq ':baselineProfile:assemblePlaystoreBenchmarkRelease ' "$WORKFLOW" || {
   exit 1
 }
 
+for expected in \
+  'Upload Macrobenchmark instrumentation APKs' \
+  'name: macrobenchmark-instrumentation-apks' \
+  'path: baselineProfile/build/outputs/apk/**/*.apk' \
+  'if-no-files-found: error' \
+  'retention-days: 7'; do
+  grep -Fq "$expected" "$WORKFLOW" || {
+    echo "FAIL: PR CI must retain compiled Macrobenchmark instrumentation APKs ('$expected')." >&2
+    exit 1
+  }
+done
+
 if grep -Fq ':baselineProfile:assembleFullDebugAndroidTest' "$WORKFLOW"; then
   echo "FAIL: standalone baselineProfile module does not expose assembleFullDebugAndroidTest." >&2
   exit 1
