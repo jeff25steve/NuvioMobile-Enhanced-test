@@ -46,7 +46,7 @@ class SharedReferenceCacheTest {
         assertEquals(dialogue, firstRead)
         assertNotSame(source, firstRead)
 
-        (firstRead as MutableList).clear()
+        (firstRead as MutableList<Triple<Long, Long, String>>).clear()
         assertEquals(dialogue, SharedReferenceCache.get("mutable"))
     }
 }
