@@ -33,6 +33,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -217,6 +218,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.cancellation.CancellationException
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.getString
 import org.jetbrains.compose.resources.stringResource
@@ -324,16 +327,19 @@ internal fun MainAppContent(
             if (isIos) LibraryRepository.ensureLoaded()
             LibraryRepository.uiState
         }.collectMappedAsState { it.sourceMode }
-        val libraryItems by LibraryRepository.uiState.collectMappedAsState { it.items }
-        LaunchedEffect(libraryItems) {
-            warmLibraryReleaseSchedule(libraryItems)
-        }
-        val liveTvUiState by remember {
+        LibraryReleaseScheduleWarmupEffect()
+        val liveTvSource = remember {
             if (isIos) LiveTvRepository.ensureLoaded()
             LiveTvRepository.uiState
-        }.collectAsStateWithLifecycle()
-        val showLiveTvInNavigation = liveTvUiState.showInNavigation
-        val authState by AuthRepository.state.collectAsStateWithLifecycle()
+        }
+        val liveTvShellState by liveTvSource.collectMappedAsState { it.isLoaded to it.showInNavigation }
+        val liveTvLoaded = liveTvShellState.first
+        val showLiveTvInNavigation = liveTvShellState.second
+        val authenticatedIdentity by AuthRepository.state.collectMappedAsState {
+            (it as? AuthState.Authenticated)?.let { auth -> auth.userId to auth.isAnonymous }
+        }
+        val authenticatedUserId = authenticatedIdentity?.first
+        val authenticatedIsAnonymous = authenticatedIdentity?.second
         val openPosterActions: (PosterActionTarget) -> Unit = { target ->
             hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
             focusManager.clearFocus(force = true)
@@ -348,15 +354,22 @@ internal fun MainAppContent(
             state.activeProfile ?: state.profiles.firstOrNull()
         }
         val activeProfileIndex by ProfileRepository.state.collectMappedAsState { it.activeProfile?.profileIndex }
-    val playerSettingsUiState by remember {
+    val playerSettingsSource = remember {
         if (isIos) PlayerSettingsRepository.ensureLoaded()
         PlayerSettingsRepository.uiState
-    }.collectAsStateWithLifecycle()
-    val streamAutoPlayEnabled by PlayerSettingsRepository.uiState.collectMappedAsState(
-        StreamAutoPlayPolicy::isEffectivelyEnabled,
-    )
+    }
+    val playerShellSettings by playerSettingsSource.collectMappedAsState { settings ->
+        Triple(
+            settings.miniPlayerEnabled,
+            settings.externalPlayerId,
+            StreamAutoPlayPolicy.isEffectivelyEnabled(settings),
+        )
+    }
+    val miniPlayerEnabled = playerShellSettings.first
+    val externalPlayerId = playerShellSettings.second
+    val streamAutoPlayEnabled = playerShellSettings.third
     var visiblePlayerEntries by remember { mutableIntStateOf(0) }
-    val miniPlayerHostEnabled = playerSettingsUiState.miniPlayerEnabled && !isIos
+    val miniPlayerHostEnabled = miniPlayerEnabled && !isIos
     val topPlayerRoute = currentRoute as? PlayerRoute
     val hostedPlayerRoute = MiniPlayerController.hostedRoute(topPlayerRoute, miniPlayerHostEnabled)
     var streamLandscapeLoadingVisible by remember(currentRoute) { mutableStateOf(false) }
@@ -364,22 +377,19 @@ internal fun MainAppContent(
         LockPlayerToLandscape()
         HidePlayerSystemBars()
     }
-    val p2pSettingsUiState by remember {
+    val p2pEnabled by remember {
         if (isIos) P2pSettingsRepository.ensureLoaded()
         P2pSettingsRepository.uiState
-    }.collectAsStateWithLifecycle()
-    val watchedUiState by remember {
-        WatchedRepository.ensureLoaded()
-        WatchedRepository.uiState
-    }.collectAsStateWithLifecycle()
-    val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
-    val downloadsUiState by remember {
+    }.collectMappedAsState { it.p2pEnabled }
+    remember { WatchedRepository.ensureLoaded() }
+    val downloadsLoaded by remember {
         if (isIos) DownloadsRepository.ensureLoaded()
         DownloadsRepository.uiState
-    }.collectAsStateWithLifecycle()
-    val completedDownloads = downloadsUiState.completedItems
-    val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
-    val networkCondition = networkStatusUiState.condition
+    }.collectMappedAsState { it.isLoaded }
+    val completedDownloadKeys by remember { DownloadsRepository.uiState }.collectMappedAsState { state ->
+        state.completedItems.map { it.id to it.localFileUri }
+    }
+    val networkCondition by NetworkStatusRepository.uiState.collectMappedAsState { it.condition }
     val playbackAvailability = rememberPlaybackAvailability()
     val playbackUnavailableMessage = stringResource(Res.string.playback_unavailable_message)
     val downloadedProviderLabel = stringResource(Res.string.provider_downloaded)
@@ -430,15 +440,14 @@ internal fun MainAppContent(
     var networkToastBaselineReady by rememberSaveable { mutableStateOf(false) }
     var lastNetworkToastCondition by rememberSaveable { mutableStateOf(NetworkCondition.Unknown.name) }
     var watchSourceReconnectPending by remember { mutableStateOf(false) }
-    val serversUiState by remember {
+    val serversRevision by remember {
         if (isIos) ServerRepository.ensureLoaded()
         ServerRepository.uiState
-    }.collectAsStateWithLifecycle()
-    val serversRevision = serversUiState.revision
+    }.collectMappedAsState { it.revision }
 
     LaunchedEffect(appContentGeneration, serversRevision) {
         if (!ownsAppRuntime) return@LaunchedEffect
-        if (serversUiState.revision == 0) return@LaunchedEffect
+        if (serversRevision == 0) return@LaunchedEffect
         AddonRepository.uiState
             .map { state -> buildAddonCatalogRefreshSignature(state.addons) }
             .distinctUntilChanged()
@@ -489,21 +498,22 @@ internal fun MainAppContent(
         }
     }
 
-    LaunchedEffect(showLiveTvInNavigation, liveTvUiState.isLoaded, selectedTab) {
-        if (!liveTvUiState.isLoaded) return@LaunchedEffect
+    LaunchedEffect(showLiveTvInNavigation, liveTvLoaded, selectedTab) {
+        if (!liveTvLoaded) return@LaunchedEffect
         if (!showLiveTvInNavigation && selectedTab == AppScreenTab.LiveTv) {
             activateTab(AppScreenTab.Home)
         }
     }
 
+    val latestRoute by rememberUpdatedState(currentRoute)
+    val latestSelectedTab by rememberUpdatedState(selectedTab)
+    val latestHandleRootTabClick by rememberUpdatedState<(AppScreenTab) -> Unit>(::handleRootTabClick)
     LaunchedEffect(
         liquidGlassNativeTabBarSupported,
         liquidGlassNativeTabBarEnabled,
         useNativeNavigation,
         onActivate,
         initialTab,
-        currentRoute,
-        selectedTab,
     ) {
         NativeTabBridge.requestedTabs.collectLatest { requestedTab ->
             val requestedAppTab = requestedTab.toAppScreenTab()
@@ -519,16 +529,16 @@ internal fun MainAppContent(
             }
             if (
                 useNativeNavigation &&
-                currentRoute is TabsRoute &&
-                requestedAppTab == selectedTab
+                latestRoute is TabsRoute &&
+                requestedAppTab == latestSelectedTab
             ) {
-                handleRootTabClick(requestedAppTab)
+                latestHandleRootTabClick(requestedAppTab)
             } else if (
                 !useNativeNavigation &&
                 liquidGlassNativeTabBarSupported &&
                 liquidGlassNativeTabBarEnabled
             ) {
-                handleRootTabClick(requestedAppTab)
+                latestHandleRootTabClick(requestedAppTab)
             }
         }
     }
@@ -720,7 +730,8 @@ internal fun MainAppContent(
 
     LaunchedEffect(
         networkCondition,
-        (authState as? AuthState.Authenticated)?.userId,
+        authenticatedUserId,
+        authenticatedIsAnonymous,
         activeProfileIndex,
     ) {
         if (!ownsAppRuntime) return@LaunchedEffect
@@ -739,8 +750,7 @@ internal fun MainAppContent(
 
                 val profileId = activeProfileIndex
                     ?: ProfileRepository.activeProfileId
-                val authenticatedState = authState as? AuthState.Authenticated
-                if (authenticatedState != null && !authenticatedState.isAnonymous) {
+                if (authenticatedUserId != null && authenticatedIsAnonymous == false) {
                     InAppLogger.info("Sync/Foreground", "network restored: requesting foreground pull profile=$profileId")
                     SyncManager.requestForegroundPull(profileId = profileId)
                     watchSourceReconnectPending = false
@@ -768,17 +778,17 @@ internal fun MainAppContent(
     LaunchedEffect(
         initialHomeReady,
         offlineLaunchRouteHandled,
-        networkStatusUiState.condition,
-        downloadsUiState.isLoaded,
-        downloadsUiState.completedItems,
+        networkCondition,
+        downloadsLoaded,
+        completedDownloadKeys,
     ) {
         if (!ownsAppRuntime) return@LaunchedEffect
         if (
             !shouldResolveInitialLaunchRoute(
                 initialHomeReady = initialHomeReady,
                 offlineLaunchRouteHandled = offlineLaunchRouteHandled,
-                downloadsLoaded = downloadsUiState.isLoaded,
-                networkCondition = networkStatusUiState.condition,
+                downloadsLoaded = downloadsLoaded,
+                networkCondition = networkCondition,
             )
         ) return@LaunchedEffect
 
@@ -795,7 +805,7 @@ internal fun MainAppContent(
             NetworkCondition.ServersUnreachable,
             -> {
                 offlineLaunchRouteHandled = true
-                val hasPlayableDownload = completedDownloads.any {
+                val hasPlayableDownload = DownloadsRepository.uiState.value.completedItems.any {
                     DownloadsRepository.playableLocalFileUri(it) != null
                 }
                 if (hasPlayableDownload) {
@@ -808,12 +818,10 @@ internal fun MainAppContent(
         }
     }
 
-    LaunchedEffect(authState, activeProfileIndex) {
+    LaunchedEffect(authenticatedUserId, authenticatedIsAnonymous, activeProfileIndex) {
         if (!ownsAppRuntime) return@LaunchedEffect
-        val authenticatedState = authState as? AuthState.Authenticated
-        val activeProfileId = activeProfileIndex
-        val syncProfileId = activeProfileId?.takeIf {
-            authenticatedState != null && !authenticatedState.isAnonymous
+        val syncProfileId = activeProfileIndex?.takeIf {
+            authenticatedUserId != null && authenticatedIsAnonymous == false
         }
         syncProfileId?.let { profileId ->
             InAppLogger.info("Sync/Foreground", "initial pull profile=$profileId")
@@ -895,9 +903,10 @@ internal fun MainAppContent(
                     is AppDeepLink.Meta -> {
                         InAppLogger.info("App/DeepLink", "meta type=${deepLink.type} id=${deepLink.id}")
                         activateTab(AppScreenTab.Home)
-                        val routeTitle = runCatching {
+                        val fetchedTitle = fetchDeepLinkTitleOrNull {
                             MetaDetailsRepository.fetch(deepLink.type, deepLink.id)?.name
-                        }.getOrNull().orEmpty().ifBlank { detailsFallbackTitle }
+                        }
+                        val routeTitle = fetchedTitle.orEmpty().ifBlank { detailsFallbackTitle }
                         navController.navigate(
                             DetailRoute(
                                 type = deepLink.type,
@@ -964,6 +973,7 @@ internal fun MainAppContent(
         }
 
         suspend fun openExternalPlayback(launch: PlayerLaunch): Boolean {
+            val playerSettings = PlayerSettingsRepository.uiState.value
             lastExternalPlayerLaunch = launch
 
             val bingeGroup = launch.bingeGroup
@@ -972,9 +982,9 @@ internal fun MainAppContent(
             }
 
             val baseRequest = launch.toExternalPlayerPlaybackRequest()
-            val shouldForwardSubtitles = playerSettingsUiState.externalPlayerForwardSubtitles &&
-                !playerSettingsUiState.preferredSubtitleLanguage.equals(SubtitleLanguageOption.NONE, ignoreCase = true)
-            val shouldSendSkipSegments = playerSettingsUiState.externalPlayerSendSkipSegments
+            val shouldForwardSubtitles = playerSettings.externalPlayerForwardSubtitles &&
+                !playerSettings.preferredSubtitleLanguage.equals(SubtitleLanguageOption.NONE, ignoreCase = true)
+            val shouldSendSkipSegments = playerSettings.externalPlayerSendSkipSegments
             if (shouldForwardSubtitles) {
                 StreamsRepository.setOverlayVisible(true, getString(Res.string.streams_loading_subtitles))
             } else if (shouldSendSkipSegments) {
@@ -985,17 +995,17 @@ internal fun MainAppContent(
                 type = launch.contentType ?: launch.parentMetaType,
                 videoId = launch.videoId ?: launch.parentMetaId,
                 contentId = launch.parentMetaId,
-                forwardSubtitles = playerSettingsUiState.externalPlayerForwardSubtitles,
+                forwardSubtitles = playerSettings.externalPlayerForwardSubtitles,
                 sendSkipSegments = shouldSendSkipSegments,
-                preferredLanguage = playerSettingsUiState.preferredSubtitleLanguage,
-                secondaryLanguage = playerSettingsUiState.secondaryPreferredSubtitleLanguage,
+                preferredLanguage = playerSettings.preferredSubtitleLanguage,
+                secondaryLanguage = playerSettings.secondaryPreferredSubtitleLanguage,
                 onOverlayMessage = { message -> StreamsRepository.setOverlayVisible(true, message) },
             )
             StreamsRepository.setOverlayVisible(false)
             return when (
                 val intentResult = ExternalPlayerPlatform.buildIntent(
                     request = enrichedRequest,
-                    playerId = playerSettingsUiState.externalPlayerId,
+                    playerId = playerSettings.externalPlayerId,
                 )
             ) {
                 is ExternalPlayerIntentResult.Success -> {
@@ -1017,6 +1027,7 @@ internal fun MainAppContent(
         }
 
         fun openDownloadedItem(item: DownloadItem) {
+            val playerSettings = PlayerSettingsRepository.uiState.value
             val sourceUrl = DownloadsRepository.playableLocalFileUri(item) ?: run {
                 // A completed download can be removed outside Nuvio; expose Retry instead of
                 // leaving a Play action that silently does nothing.
@@ -1054,7 +1065,7 @@ internal fun MainAppContent(
                 initialPositionMs = resumeEntry?.lastPositionMs?.takeIf { it > 0L } ?: 0L,
                 initialProgressFraction = resumeEntry?.progressFraction?.takeIf { it > 0f },
             )
-            if (playerSettingsUiState.externalPlayerEnabled) {
+            if (playerSettings.externalPlayerEnabled) {
                 coroutineScope.launch { openExternalPlayback(playerLaunch) }
                 return
             }
@@ -1079,6 +1090,7 @@ internal fun MainAppContent(
             resumeProgressFraction: Float? = null,
             startFromBeginning: Boolean = false,
         ): Boolean {
+            val playerSettings = PlayerSettingsRepository.uiState.value
             return when (
                 val resolved = CloudLibraryRepository.resolvePlayback(
                     item = item,
@@ -1105,7 +1117,7 @@ internal fun MainAppContent(
                         initialPositionMs = if (startFromBeginning) 0L else (resumePositionMs ?: 0L),
                         initialProgressFraction = if (startFromBeginning) null else resumeProgressFraction,
                     )
-                    if (playerSettingsUiState.externalPlayerEnabled) {
+                    if (playerSettings.externalPlayerEnabled) {
                         openExternalPlayback(playerLaunch)
                         true
                     } else {
@@ -1139,6 +1151,7 @@ internal fun MainAppContent(
             startFromBeginning: Boolean,
             forceExternalPlayer: Boolean = false,
         ) {
+            val playerSettings = PlayerSettingsRepository.uiState.value
             val targetResumePositionMs = if (startFromBeginning) 0L else (resumePositionMs ?: 0L)
             val targetResumeProgressFraction = if (startFromBeginning) null else resumeProgressFraction
 
@@ -1177,7 +1190,7 @@ internal fun MainAppContent(
                         initialPositionMs = targetResumePositionMs,
                         initialProgressFraction = targetResumeProgressFraction,
                     )
-                    if (forceExternalPlayer || playerSettingsUiState.externalPlayerEnabled) {
+                    if (forceExternalPlayer || playerSettings.externalPlayerEnabled) {
                         coroutineScope.launch { openExternalPlayback(playerLaunch) }
                         return
                     }
@@ -1884,7 +1897,7 @@ internal fun MainAppContent(
                             if (currentRoute == route) streamLandscapeLoadingVisible = visible
                         },
                         navController = navController,
-                        p2pEnabled = p2pSettingsUiState.p2pEnabled,
+                        p2pEnabled = p2pEnabled,
                         openExternalPlayback = ::openExternalPlayback,
                         openExternalStreamUrl = ::openExternalStreamUrl,
                     )
@@ -1920,7 +1933,7 @@ internal fun MainAppContent(
                     PlayerDestination(
                         route = route,
                         navController = navController,
-                        externalPlayerId = playerSettingsUiState.externalPlayerId,
+                        externalPlayerId = externalPlayerId,
                         externalPlayerNotConfiguredText = externalPlayerNotConfiguredText,
                         externalPlayerFailedText = externalPlayerFailedText,
                         onExternalPlayerLaunch = { launch -> lastExternalPlayerLaunch = launch },
@@ -2115,7 +2128,7 @@ internal fun MainAppContent(
                 PlayerDestination(
                     route = route,
                     navController = navController,
-                    externalPlayerId = playerSettingsUiState.externalPlayerId,
+                    externalPlayerId = externalPlayerId,
                     externalPlayerNotConfiguredText = externalPlayerNotConfiguredText,
                     externalPlayerFailedText = externalPlayerFailedText,
                     onExternalPlayerLaunch = { launch -> lastExternalPlayerLaunch = launch },
@@ -2133,11 +2146,13 @@ internal fun MainAppContent(
             }
 
             selectedPosterActionTarget?.let { posterActionTarget ->
+                val watchedKeys by WatchedRepository.uiState.collectMappedAsState { it.watchedKeys }
+                val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
                 key(posterActionTarget) {
                     val preview = posterActionTarget.preview
                     val isSaved = LibraryRepository.isSaved(preview.id, preview.type)
                     val isWatched = WatchingState.isPosterWatched(
-                        watchedKeys = watchedUiState.watchedKeys,
+                        watchedKeys = watchedKeys,
                         item = preview,
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     )
@@ -2532,3 +2547,26 @@ private fun AppRoute?.drawsUnderVerticalBar(selectedTab: AppScreenTab): Boolean 
         is TabsRoute -> selectedTab == AppScreenTab.Home || selectedTab == AppScreenTab.Library
         else -> false
     }
+
+
+private const val DEEP_LINK_TITLE_TIMEOUT_MS = 2_000L
+
+internal suspend fun fetchDeepLinkTitleOrNull(
+    timeoutMs: Long = DEEP_LINK_TITLE_TIMEOUT_MS,
+    fetchTitle: suspend () -> String?,
+): String? = try {
+    withTimeoutOrNull(timeoutMs) { fetchTitle() }
+} catch (cancellation: CancellationException) {
+    throw cancellation
+} catch (_: Exception) {
+    null
+}
+
+
+@Composable
+private fun LibraryReleaseScheduleWarmupEffect() {
+    val libraryItems by LibraryRepository.uiState.collectMappedAsState { it.items }
+    LaunchedEffect(libraryItems) {
+        warmLibraryReleaseSchedule(libraryItems)
+    }
+}
