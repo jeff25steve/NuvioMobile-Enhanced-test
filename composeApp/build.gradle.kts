@@ -504,6 +504,8 @@ kotlin {
                 implementation(libs.androidx.media3.database)
                 implementation(libs.androidx.media3.datasource.okhttp)
                 implementation(libs.androidx.media3.decoder)
+                // Robolectric supplies Android Log and platform stubs for chapter-loader host tests.
+                implementation("org.robolectric:robolectric:4.16")
                 implementation(libs.androidx.media3.effect)
                 implementation(libs.androidx.media3.ui)
                 implementation(libs.androidx.media3.session)
