@@ -848,13 +848,8 @@ internal fun StreamList(
         StreamBadgeSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     val pinnedSourceIds by rememberPinnedStreamSourceIds()
-    val pinnedFirst = remember(filteredGroups, pinnedSourceIds, smartStreams) {
-        if (smartStreams != null) {
-            PinnedFirstStreamGroups(emptyList(), emptyList())
-        } else {
-            splitPinnedSources(filteredGroups, pinnedSourceIds)
-        }
-    }
+    val pinnedFirst = remember { PinnedStreamGroupingCache() }
+        .get(filteredGroups, pinnedSourceIds, hasSmartStreams = smartStreams != null)
 
     val groupedSections = remember(pinnedFirst) {
         GroupedStreamSections(
@@ -1098,6 +1093,44 @@ internal data class PinnedFirstStreamGroups(
     val pinnedGroups: List<AddonStreamGroup>,
     val remainingGroups: List<AddonStreamGroup>,
 )
+
+/**
+ * Reuses pinned-source projections for the same immutable groups snapshot.
+ *
+ * The groups list can contain a large nested stream graph, so comparing it as a Compose
+ * remember key can cost more than this projection. Stream repository emissions publish a new
+ * list snapshot; identity therefore provides the correct invalidation boundary.
+ */
+internal class PinnedStreamGroupingCache {
+    private var sourceGroups: List<AddonStreamGroup>? = null
+    private var pinnedSourceIds: List<String> = emptyList()
+    private var hasSmartStreams: Boolean = false
+    private var cached: PinnedFirstStreamGroups? = null
+
+    fun get(
+        groups: List<AddonStreamGroup>,
+        pinnedSourceIds: List<String>,
+        hasSmartStreams: Boolean,
+    ): PinnedFirstStreamGroups {
+        if (
+            sourceGroups !== groups ||
+            this.pinnedSourceIds != pinnedSourceIds ||
+            this.hasSmartStreams != hasSmartStreams
+        ) {
+            sourceGroups = groups
+            this.pinnedSourceIds = pinnedSourceIds.toList()
+            this.hasSmartStreams = hasSmartStreams
+            cached = if (hasSmartStreams) {
+                PinnedFirstStreamGroups(emptyList(), emptyList())
+            } else {
+                splitPinnedSources(groups, pinnedSourceIds)
+            }
+        }
+
+        return checkNotNull(cached)
+    }
+}
+
 
 internal fun splitPinnedSources(
     groups: List<AddonStreamGroup>,
