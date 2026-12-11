@@ -7,6 +7,8 @@ marker="$3"
 flavor="$4"
 [[ -f "$marker" ]] || { echo "Missing freshness marker: $marker" >&2; exit 1; }
 command -v python3 >/dev/null 2>&1 || { echo "python3 is required to validate Macrobenchmark JSON reports." >&2; exit 1; }
+validator="$(dirname "$(realpath "$0")")/validate-android-macrobenchmark-json.py"
+[[ -s "$validator" ]] || { echo "Missing AndroidX Macrobenchmark JSON validator: $validator" >&2; exit 1; }
 [[ "$flavor" == full || "$flavor" == playstore ]] || { echo "Unsupported flavor: $flavor" >&2; exit 1; }
 [[ ! -e "$destination" ]] || { echo "Refusing to overwrite existing benchmark results: $destination" >&2; exit 1; }
 variant_dir="${flavor}BenchmarkReleaseAndroidTest"
@@ -25,8 +27,8 @@ for source_file in "${result_files[@]}"; do
   [[ -s "$source_file" ]] || { echo "Empty Macrobenchmark result: $source_file" >&2; exit 1; }
   case "$source_file" in
     *benchmarkData.json)
-      if ! python3 -c 'import json,sys; json.load(open(sys.argv[1], encoding="utf-8"))' "$source_file"; then
-        echo "Malformed Macrobenchmark JSON report: $source_file" >&2; exit 1
+      if ! python3 "$validator" "$source_file"; then
+        echo "Rejected incomplete or inconsistent Macrobenchmark report: $source_file" >&2; exit 1
       fi
       json_count=$((json_count + 1));;
     *.trace|*.perfetto-trace) trace_count=$((trace_count + 1));;
