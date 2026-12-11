@@ -39,4 +39,19 @@ bash "$COLLECTOR" "$SOURCE" "$DEST/playstore" "$MARKER" playstore
 [[ ! -e "$DEST/playstore/fullBenchmarkReleaseAndroidTest/connected/device/full-benchmarkData.json" ]]
 ! grep -q '^fullBenchmarkReleaseAndroidTest/' "$DEST/playstore/copied-results.txt"
 
-echo "PASS: fresh results are isolated by exact AndroidX variant; stale files are excluded and missing flavor output fails closed."
+
+# A non-empty but malformed report must never be accepted as benchmark evidence.
+BAD_SOURCE="$TMP/malformed-source"
+BAD_DEST="$TMP/malformed-destination"
+mkdir -p "$BAD_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device"
+printf '{not-json}\n' > "$BAD_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/broken-benchmarkData.json"
+printf "trace\n" > "$BAD_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/iter001.perfetto-trace"
+BAD_MARKER="$TMP/malformed-started"
+touch "$BAD_MARKER"
+sleep 1
+if bash "$COLLECTOR" "$BAD_SOURCE" "$BAD_DEST" "$BAD_MARKER" full >/dev/null 2>&1; then
+  echo "FAIL: malformed benchmarkData.json was accepted." >&2
+  exit 1
+fi
+
+echo "PASS: variant isolation, stale-file exclusion, missing-output rejection and JSON validity are enforced."
