@@ -43,7 +43,7 @@ class AndroidDownloadKeyedMutexTest {
     }
 
     @Test
-    fun differentKeysCanMakeProgressConcurrently() = runBlocking {
+    fun differentKeysCanMakeProgressConcurrently(): Unit = runBlocking {
         val keyedMutex = KeyedMutex<String>()
         val firstEntered = CompletableDeferred<Unit>()
         val releaseFirst = CompletableDeferred<Unit>()
