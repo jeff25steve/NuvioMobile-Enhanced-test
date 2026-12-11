@@ -6,6 +6,8 @@ import kotlinx.atomicfu.locks.synchronized
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.decodeFromJsonElement
 
 @Serializable
 data class CachedStreamLink(
@@ -45,6 +47,17 @@ internal expect fun epochMs(): Long
  * Reject future-dated entries after a backwards wall-clock adjustment.
  * The maximum-age boundary remains inclusive for previously valid cache entries.
  */
+internal fun <Element, Value> decodePayloadOnce(
+    raw: String,
+    parse: (String) -> Element?,
+    hasLegacyClearKeys: (Element) -> Boolean,
+    decode: (Element) -> Value?,
+): Value? {
+    val element = runCatching { parse(raw) }.getOrNull() ?: return null
+    if (hasLegacyClearKeys(element)) return null
+    return runCatching { decode(element) }.getOrNull()
+}
+
 internal fun isCachedStreamLinkFresh(cachedAtMs: Long, nowMs: Long, maxAgeMs: Long): Boolean {
     if (maxAgeMs <= 0L || cachedAtMs <= 0L || cachedAtMs > nowMs) return false
     return nowMs - cachedAtMs <= maxAgeMs
@@ -171,17 +184,12 @@ object StreamLinkCacheRepository {
             return null
         }
         val raw = StreamLinkCacheStorage.loadEntry(storageKey) ?: return null
-        val hasLegacyPersistedKeys = runCatching {
-            (json.parseToJsonElement(raw) as? kotlinx.serialization.json.JsonObject)?.containsKey("clearKeys") == true
-        }.getOrDefault(false)
-        if (hasLegacyPersistedKeys) {
-            StreamLinkCacheStorage.removeEntry(storageKey)
-            rememberClearKeys(scopedKey, null)
-            return null
-        }
-        val entry = runCatching {
-            json.decodeFromString(CachedStreamLink.serializer(), raw)
-        }.getOrNull() ?: run {
+        val entry = decodePayloadOnce(
+            raw = raw,
+            parse = { payload -> json.parseToJsonElement(payload) as? JsonObject },
+            hasLegacyClearKeys = { element -> element.containsKey("clearKeys") },
+            decode = { element -> json.decodeFromJsonElement(CachedStreamLink.serializer(), element) },
+        ) ?: run {
             StreamLinkCacheStorage.removeEntry(storageKey)
             rememberClearKeys(scopedKey, null)
             return null
