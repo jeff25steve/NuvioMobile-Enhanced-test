@@ -26,7 +26,12 @@ for expected in \
   'exit "$status"' \
   'name: Upload Android host regression diagnostics' \
   'if: always()' \
-  'retention-days: 14'; do
+  'retention-days: 14' \
+  'name: Test Gradle build logic' \
+  'mkdir -p benchmark-diagnostics/buildSrc' \
+  'tee benchmark-diagnostics/buildSrc/gradle.log' \
+  'status=${PIPESTATUS[0]}' \
+  'exit "$status"'; do
   grep -Fq "$expected" "$WORKFLOW" || {
     echo "FAIL: Android host CI must retain buildSrc test diagnostics ('$expected')." >&2
     exit 1
