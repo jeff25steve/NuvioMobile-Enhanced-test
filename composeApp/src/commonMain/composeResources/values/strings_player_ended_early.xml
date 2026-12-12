@@ -1,0 +1,4 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="player_error_stream_ended_early">Playback stopped before the expected end. Your progress was kept. Try again or choose another source.</string>
+</resources>
