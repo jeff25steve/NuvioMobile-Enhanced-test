@@ -269,3 +269,6 @@ The workflow should be run as a single, ordered evidence-gathering pipeline, not
 - [Version catalog at the successful commit](https://github.com/jeff25steve/NuvioMobile-Enhanced-test/blob/487076e34e7064926dde182ac4279fab69c4cc80/gradle/libs.versions.toml)
 - [Current Android startup CI workflow](../../.github/workflows/android-startup-profile-benchmark-ci.yml)
 - [Gradle build preflight and compatibility notes](gradle-build-preflight-2026-11-26.md)
+
+
+<!-- Baseline CI experiment: this marker is intentionally non-functional and exists only to create a PR from the exact base SHA for regression comparison. Do not merge this investigation branch. -->
