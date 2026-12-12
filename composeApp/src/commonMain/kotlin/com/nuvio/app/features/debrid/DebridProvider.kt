@@ -12,7 +12,10 @@ data class DebridProvider(
 data class DebridServiceCredential(
     val provider: DebridProvider,
     val apiKey: String,
-)
+) {
+    override fun toString(): String =
+        "DebridServiceCredential(provider=${provider.id}, hasApiKey=${apiKey.isNotBlank()})"
+}
 
 enum class DebridProviderCapability {
     ClientResolve,

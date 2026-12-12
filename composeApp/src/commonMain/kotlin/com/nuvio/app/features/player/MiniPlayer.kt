@@ -153,7 +153,9 @@ internal fun PlayerScreenRuntime.BindMiniPlayerEffects(presentation: Boolean?) {
         }
     }
     PlatformBackHandler(enabled = presentation == false) {
-        if (!handOffToMiniPlayer()) flushWatchProgress()
+        if (!handOffToMiniPlayer()) {
+            flushWatchProgress()
+        }
         args.onBack()
     }
 }

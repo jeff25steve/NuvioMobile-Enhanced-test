@@ -9,6 +9,7 @@ import com.nuvio.app.features.player.addonSubtitleRequests
 import com.nuvio.app.features.profiles.MAX_PROFILES
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.streams.StreamSubtitle
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.Dispatchers
@@ -57,9 +58,12 @@ object DownloadsRepository {
     ): VoiceSearchTitleMetadataSnapshot = synchronized(voiceSearchMetadataLock) {
         val decoded = voiceSearchDecodedPayload
             .takeIf { voiceSearchDecodedPayloadProfileIndex == profileIndex } ?: run {
-            val payload = DownloadsCodec.decodePayload(
-                DownloadsStorage.loadPayload(profileIndex).orEmpty(),
-            )
+            val storedPayload = DownloadsStorage.loadPayload(profileIndex).orEmpty()
+            val sanitizedPayload = migrateLegacyDownloadSources(profileIndex, storedPayload)
+            if (sanitizedPayload != storedPayload) {
+                DownloadsStorage.savePayload(profileIndex, sanitizedPayload)
+            }
+            val payload = DownloadsCodec.decodePayload(sanitizedPayload)
             val showFingerprint = payload.showMetadata.hashCode()
             voiceSearchShowMetadataFingerprintByProfile[profileIndex] = showFingerprint
             if (profileIndex !in voiceSearchMetadataRevisionByProfile) {
@@ -204,7 +208,12 @@ object DownloadsRepository {
         val sourceItems = if (updateVisibleState) {
             _uiState.value.items
         } else {
-            DownloadsCodec.decodeItems(DownloadsStorage.loadPayload(owner.profileIndex).orEmpty())
+            val storedPayload = DownloadsStorage.loadPayload(owner.profileIndex).orEmpty()
+            val sanitizedPayload = migrateLegacyDownloadSources(owner.profileIndex, storedPayload)
+            if (sanitizedPayload != storedPayload) {
+                DownloadsStorage.savePayload(owner.profileIndex, sanitizedPayload)
+            }
+            DownloadsCodec.decodeItems(sanitizedPayload)
         }
         var newlyCompleted = false
         val updatedItems = updateProfileDownloadItem(sourceItems, downloadId) { current ->
@@ -216,6 +225,15 @@ object DownloadsRepository {
             profileIndex = owner.profileIndex,
             payload = DownloadsCodec.encodeItems(updatedItems),
         )
+        if (newlyCompleted) {
+            DownloadsStorage.saveSourceHeaders(
+                owner.profileIndex,
+                downloadId,
+                DownloadsCodec.completedSourcePayload(
+                    DownloadsStorage.loadSourceHeaders(owner.profileIndex, downloadId),
+                ),
+            )
+        }
         if (updateVisibleState) publish(updatedItems, newlyCompleted)
         return true
     }
@@ -517,6 +535,7 @@ object DownloadsRepository {
             episodeTitle = episodeTitle,
             fallbackTitle = stream.streamLabel,
             sourceUrl = sourceUrl,
+            sourceFileName = stream.behaviorHints.filename,
             downloadId = downloadId,
         )
 
@@ -557,6 +576,17 @@ object DownloadsRepository {
             createdAtEpochMs = now,
             updatedAtEpochMs = now,
         )
+        DownloadsStorage.saveSourceHeaders(
+            owner.profileIndex,
+            queuedItem.id,
+            DownloadsCodec.encodeSource(
+                url = queuedItem.sourceUrl,
+                requestHeaders = queuedItem.sourceHeaders,
+                responseHeaders = queuedItem.sourceResponseHeaders,
+                subtitles = queuedItem.sourceSubtitles,
+            ),
+        )
+        replacement?.let { DownloadsStorage.saveSourceHeaders(owner.profileIndex, it.id, null) }
         currentItems.add(0, queuedItem)
         publish(currentItems)
         updateOfflineMetadata(
@@ -775,6 +805,7 @@ object DownloadsRepository {
             cancelDownloadOperation(owner, item.id)
             DownloadsPlatformDownloader.removeFile(playableLocalFileUri(item) ?: item.localFileUri)
             DownloadsPlatformDownloader.removePartialFile(item.id, item.fileName)
+            DownloadsStorage.saveSourceHeaders(owner.profileIndex, item.id, null)
         }
         publish(current.filterNot { it.id in ids })
         persist(owner)
@@ -786,7 +817,9 @@ object DownloadsRepository {
         _hasUnseenCompleted.value = false
         hasLoaded = true
         loadedProfileOwner = owner
-        val payload = DownloadsStorage.loadPayload(owner.profileIndex).orEmpty().trim()
+        val storedPayload = DownloadsStorage.loadPayload(owner.profileIndex).orEmpty().trim()
+        val payload = migrateLegacyDownloadSources(owner.profileIndex, storedPayload)
+        if (payload != storedPayload) DownloadsStorage.savePayload(owner.profileIndex, payload)
         if (payload.isEmpty()) {
             OfflineMetadataRepository.ensureLoaded()
             initialiseVoiceSearchMetadataRevision(
@@ -801,15 +834,38 @@ object DownloadsRepository {
         }
 
         val decoded = DownloadsCodec.decodePayload(payload)
+        val hydratedItems = decoded.items.map { item ->
+            val storedSource = DownloadsStorage.loadSourceHeaders(owner.profileIndex, item.id)
+            val source = DownloadsCodec.decodeSource(storedSource)
+            if (item.status == DownloadStatus.Completed) {
+                val completedSource = DownloadsCodec.completedSourcePayload(storedSource)
+                if (completedSource != storedSource) {
+                    DownloadsStorage.saveSourceHeaders(owner.profileIndex, item.id, completedSource)
+                }
+                item.copy(
+                    sourceUrl = "",
+                    sourceHeaders = emptyMap(),
+                    sourceResponseHeaders = emptyMap(),
+                    sourceSubtitles = source.subtitles,
+                )
+            } else {
+                item.copy(
+                    sourceUrl = source.url,
+                    sourceHeaders = source.requestHeaders,
+                    sourceResponseHeaders = source.responseHeaders,
+                    sourceSubtitles = source.subtitles,
+                )
+            }
+        }
         initialiseVoiceSearchMetadataRevision(
             profileIndex = owner.profileIndex,
-            items = decoded.items,
+            items = hydratedItems,
             showMetadataFingerprint = decoded.showMetadata.hashCode(),
         )
         OfflineMetadataRepository.migrateLegacy(decoded.showMetadata)
 
         var shouldPersistNormalized = false
-        val normalized = decoded.items
+        val normalized = hydratedItems
             .map { item ->
                 val operationKey = DownloadOperationKey(owner, item.id)
                 val statusNormalized = if (operationKey in activeOperations) {
@@ -1049,6 +1105,19 @@ internal data class VoiceSearchTitleMetadataSnapshot(
 @Serializable
 private data class StoredDownloadItemsPayload(val items: List<DownloadItem> = emptyList())
 
+@Serializable
+internal data class StoredDownloadSource(
+    val url: String = "",
+    val requestHeaders: Map<String, String> = emptyMap(),
+    val responseHeaders: Map<String, String> = emptyMap(),
+    val subtitles: List<StreamSubtitle> = emptyList(),
+)
+
+private fun migrateLegacyDownloadSources(profileIndex: Int, payload: String): String =
+    DownloadsCodec.migrateLegacyDownloadSources(payload) { downloadId, encodedSource ->
+        DownloadsStorage.saveSourceHeaders(profileIndex, downloadId, encodedSource)
+    }
+
 internal object DownloadsCodec {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -1072,6 +1141,93 @@ internal object DownloadsCodec {
 
     fun encodePayload(items: Collection<DownloadItem>): String =
         json.encodeToString(StoredDownloadItemsPayload(items = items.toList()))
+
+    fun encodeSource(
+        url: String,
+        requestHeaders: Map<String, String>,
+        responseHeaders: Map<String, String>,
+        subtitles: List<StreamSubtitle>,
+    ): String? {
+        if (url.isBlank() && requestHeaders.isEmpty() && responseHeaders.isEmpty() && subtitles.isEmpty()) return null
+        return json.encodeToString(StoredDownloadSource(url, requestHeaders, responseHeaders, subtitles))
+    }
+
+    fun decodeSource(payload: String?): StoredDownloadSource =
+        payload?.let { runCatching { json.decodeFromString<StoredDownloadSource>(it) }.getOrNull() }
+            ?: StoredDownloadSource()
+
+    fun completedSourcePayload(payload: String?): String? {
+        val source = decodeSource(payload)
+        return encodeSource(
+            url = "",
+            requestHeaders = emptyMap(),
+            responseHeaders = emptyMap(),
+            subtitles = source.subtitles,
+        )
+    }
+
+    /**
+     * Move signed URLs, authenticated request/response headers and subtitle URLs out of
+     * the plaintext queue JSON before DownloadItem is decoded or re-encoded.
+     */
+    fun migrateLegacyDownloadSources(
+        payload: String,
+        store: (downloadId: String, encodedSource: String) -> Unit,
+    ): String {
+        val root = try {
+            json.parseToJsonElement(payload) as? kotlinx.serialization.json.JsonObject
+        } catch (error: Throwable) {
+            if (
+                "sourceUrl" in payload || "sourceHeaders" in payload ||
+                "sourceResponseHeaders" in payload || "sourceSubtitles" in payload
+            ) {
+                throw IllegalStateException("Unable to safely migrate legacy download credentials", error)
+            }
+            return payload
+        } ?: return payload
+        val items = root["items"] as? kotlinx.serialization.json.JsonArray ?: return payload
+        var changed = false
+        val sanitizedItems = items.map { element ->
+            val item = element as? kotlinx.serialization.json.JsonObject ?: return@map element
+            val urlElement = item["sourceUrl"]
+            val requestElement = item["sourceHeaders"]
+            val responseElement = item["sourceResponseHeaders"]
+            val subtitlesElement = item["sourceSubtitles"]
+            if (
+                urlElement == null && requestElement == null &&
+                responseElement == null && subtitlesElement == null
+            ) return@map item
+            val downloadId = item["id"]?.let {
+                (it as? kotlinx.serialization.json.JsonPrimitive)?.content
+            }?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Cannot migrate download source without a download id")
+            val url = urlElement?.let {
+                (it as? kotlinx.serialization.json.JsonPrimitive)?.content
+            }.orEmpty()
+            val request = requestElement?.let {
+                json.decodeFromJsonElement<Map<String, String>>(it)
+            }.orEmpty()
+            val response = responseElement?.let {
+                json.decodeFromJsonElement<Map<String, String>>(it)
+            }.orEmpty()
+            val subtitles = subtitlesElement?.let {
+                json.decodeFromJsonElement<List<StreamSubtitle>>(it)
+            }.orEmpty()
+            encodeSource(url, request, response, subtitles)?.let { store(downloadId, it) }
+            changed = true
+            kotlinx.serialization.json.JsonObject(item.filterKeys {
+                it != "sourceUrl" && it != "sourceHeaders" &&
+                    it != "sourceResponseHeaders" && it != "sourceSubtitles"
+            })
+        }
+        if (!changed) return payload
+        val sanitizedRoot = kotlinx.serialization.json.JsonObject(
+            root.toMutableMap().apply {
+                put("items", kotlinx.serialization.json.JsonArray(sanitizedItems))
+            },
+        )
+        return json.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), sanitizedRoot)
+    }
 }
 
 private fun voiceSearchMetadataFingerprint(
@@ -1152,6 +1308,7 @@ private fun buildFileName(
     episodeTitle: String?,
     fallbackTitle: String,
     sourceUrl: String,
+    sourceFileName: String?,
     downloadId: String,
 ): String {
     val baseTitle = if (seasonNumber != null && episodeNumber != null) {
@@ -1171,6 +1328,8 @@ private fun buildFileName(
     }
 
     val extension = sourceUrl.fileExtensionFromUrl()
+        ?: sourceFileName?.fileExtensionFromUrl()
+        ?: "mp4"
     return buildString {
         append(baseTitle.sanitizeFileName().ifBlank { "download" }.take(92))
         append('_')
@@ -1183,17 +1342,13 @@ private fun buildFileName(
 private fun String.sanitizeFileName(): String =
     trim().replace(Regex("[^A-Za-z0-9._ -]"), "_")
 
-private fun String.fileExtensionFromUrl(): String {
+private fun String.fileExtensionFromUrl(): String? {
     val withoutQuery = substringBefore('?').substringBefore('#')
     val suffix = withoutQuery.substringAfterLast('.', missingDelimiterValue = "")
         .lowercase()
         .trim()
 
-    return if (suffix.length in 2..5 && suffix.all { it.isLetterOrDigit() }) {
-        suffix
-    } else {
-        "mp4"
-    }
+    return suffix.takeIf { it.length in 2..5 && it.all(Char::isLetterOrDigit) }
 }
 
 internal fun String.isSupportedDownloadUrl(): Boolean {

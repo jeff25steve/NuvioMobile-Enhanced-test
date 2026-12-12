@@ -55,6 +55,8 @@ actual fun PlatformPlayerSurface(
     sourceResponseHeaders: Map<String, String>,
     // Android-only ClearKey support; retained here to satisfy the shared expect/actual signature.
     clearKeys: String?,
+    // Android Media3-specific license sessions are not supported by this iOS bridge yet.
+    playbackDrm: PlaybackDrm?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     useYoutubeChunkedPlayback: Boolean,
@@ -77,6 +79,12 @@ actual fun PlatformPlayerSurface(
     val latestOnControllerReady = rememberUpdatedState(onControllerReady)
     val latestOnSnapshot = rememberUpdatedState(onSnapshot)
     val latestOnError = rememberUpdatedState(onError)
+    if (playbackDrm != null) {
+        LaunchedEffect(playbackDrm) {
+            latestOnError.value("This DRM-protected Live TV channel is not supported by the current iOS playback engine.")
+        }
+        return
+    }
     val density = LocalDensity.current
     PlayerSettingsRepository.ensureLoaded()
     val playerSettings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()

@@ -11,6 +11,7 @@ internal data class PlayerScreenArgs(
     val sourceHeaders: Map<String, String>,
     val sourceResponseHeaders: Map<String, String>,
     val streamType: String?,
+    val playbackDrm: PlaybackDrm? = null,
     val providerName: String,
     val streamTitle: String,
     val streamSubtitle: String?,

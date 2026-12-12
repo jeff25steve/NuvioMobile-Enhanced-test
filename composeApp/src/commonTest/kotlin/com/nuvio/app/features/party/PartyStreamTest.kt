@@ -55,6 +55,18 @@ class PartyStreamTest {
     }
 
     @Test
+    fun partyPayloadsNeverExposeClearKeyMaterial() {
+        val keys = "00112233445566778899aabbccddeeff:ffeeddccbbaa99887766554433221100"
+
+        val payload = PartyApi.json.encodeToString(PartyStream.serializer(), stream)
+
+        assertFalse(payload.contains("clear_keys"))
+        assertFalse(canSharePartyStreamWithClearKeys(keys))
+        assertTrue(canSharePartyStreamWithClearKeys(null))
+        assertTrue(canSharePartyStreamWithClearKeys(""))
+    }
+
+    @Test
     fun sharedStreamSurvivesTheWire() {
         val encoded = PartyApi.json.encodeToString(PartyStream.serializer(), stream)
         assertEquals(stream, PartyApi.json.decodeFromString(PartyStream.serializer(), encoded))

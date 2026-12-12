@@ -33,6 +33,16 @@ class NuvioAsyncImageDecoderPolicyTest {
     }
 
     @Test
+    fun changingAnimationPolicyInvalidatesTheRememberedImageRequest() {
+        val imageUrl = "https://images.example/poster.webp"
+        val staticPolicy = imageRequestPolicyKey(imageUrl, animateIfPossible = false)
+        val animatedPolicy = imageRequestPolicyKey(imageUrl, animateIfPossible = true)
+
+        assertFalse(staticPolicy == animatedPolicy)
+        assertTrue(staticPolicy == imageRequestPolicyKey(imageUrl, animateIfPossible = false))
+    }
+
+    @Test
     fun staticFormatsKeepTheDefaultDecoderPipeline() {
         assertFalse(shouldUseStaticImageDecoder("https://images.example/poster.jpg", animateIfPossible = false))
         assertFalse(shouldUseStaticImageDecoder("https://images.example/poster.svg", animateIfPossible = false))

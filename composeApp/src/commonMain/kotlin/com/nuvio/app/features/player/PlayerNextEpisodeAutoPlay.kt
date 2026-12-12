@@ -38,7 +38,7 @@ internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
         val preloadLeadMs = maxOf(playerSettingsUiState.streamAutoPlayTimeoutSeconds.toLong() * 1_000L, 10_000L)
             .coerceAtMost(30_000L)
         val shouldPreloadByCard = PlayerNextEpisodeRules.shouldShowNextEpisodeCard(
-            positionMs = playbackSnapshot.positionMs + preloadLeadMs,
+            positionMs = PlayerNextEpisodeRules.preloadPositionMs(playbackSnapshot.positionMs, preloadLeadMs),
             durationMs = playbackSnapshot.durationMs,
             skipIntervals = skipIntervals,
             thresholdMode = playerSettingsUiState.nextEpisodeThresholdMode,
@@ -52,7 +52,7 @@ internal fun PlayerScreenRuntime.isAtNextEpisodeThreshold(): Boolean {
             durationMs = playbackSnapshot.durationMs,
         )
         val shouldPreloadByPostCreditsSkip = postCreditsSkipStartMs != null &&
-            playbackSnapshot.positionMs + preloadLeadMs >= postCreditsSkipStartMs
+            PlayerNextEpisodeRules.preloadPositionMs(playbackSnapshot.positionMs, preloadLeadMs) >= postCreditsSkipStartMs
         if (shouldPreloadByCard || shouldPreloadByEnd || shouldPreloadByPostCreditsSkip) {
             preloadNextEpisodeSources()
         }

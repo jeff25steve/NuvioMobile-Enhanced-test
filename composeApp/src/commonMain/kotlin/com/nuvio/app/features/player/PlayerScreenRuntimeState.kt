@@ -21,6 +21,8 @@ import com.nuvio.app.features.p2p.P2pStreamingState
 import com.nuvio.app.features.player.skip.NextEpisodeInfo
 import com.nuvio.app.features.player.skip.SkipInterval
 import com.nuvio.app.features.streams.StreamsUiState
+import com.nuvio.app.features.usenet.UsenetFallbackSession
+import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.tracking.TrackingMediaReference
 import com.nuvio.app.features.watched.WatchedUiState
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
@@ -56,6 +58,7 @@ internal class PlayerScreenRuntime(
     val sourceHeaders: Map<String, String> get() = args.sourceHeaders
     val sourceResponseHeaders: Map<String, String> get() = args.sourceResponseHeaders
     val streamType: String? get() = args.streamType
+    val playbackDrm: PlaybackDrm? get() = args.playbackDrm
     val providerName: String get() = args.providerName
     val streamTitle: String get() = args.streamTitle
     val streamSubtitle: String? get() = args.streamSubtitle
@@ -205,6 +208,7 @@ internal class PlayerScreenRuntime(
     var isExoPlayerScrubbing by mutableStateOf(false)
     var isTouchingTimeline by mutableStateOf(false)
     var scrubbingPositionMs by mutableStateOf<Long?>(null)
+    var abruptEndPositionMs by mutableStateOf<Long?>(null)
     var pausedOverlayVisible by mutableStateOf(false)
     var gestureFeedback by mutableStateOf<GestureFeedbackState?>(null)
     var liveGestureFeedback by mutableStateOf<GestureFeedbackState?>(null)
@@ -295,6 +299,10 @@ internal class PlayerScreenRuntime(
     var sourceFallbackAttempts = 0
     val sourceFallbackTriedKeys = mutableSetOf<String>()
     var sourceFallbackJob: Job? = null
+
+    /** Automatic Usenet fallback for the currently opened engine session. */
+    var usenetFallbackSession: UsenetFallbackSession? = UsenetPlayback.takeFallback(sourceUrl)
+    var usenetFallbackJob: Job? = null
 
     var showAudioModal by mutableStateOf(false)
     var showSubtitleModal by mutableStateOf(false)

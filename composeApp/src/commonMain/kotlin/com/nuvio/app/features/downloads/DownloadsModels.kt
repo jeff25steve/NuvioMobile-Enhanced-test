@@ -4,6 +4,7 @@ import com.nuvio.app.features.player.SubtitleAddonRequest
 import com.nuvio.app.features.streams.StreamSubtitle
 import com.nuvio.app.features.streams.StreamAutoPlaySource
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.downloads_enqueue_missing_url
 import nuvio.composeapp.generated.resources.downloads_enqueue_replaced
@@ -106,11 +107,11 @@ data class DownloadItem(
     val streamSubtitle: String? = null,
     val providerName: String,
     val providerAddonId: String? = null,
-    val sourceUrl: String,
-    val sourceHeaders: Map<String, String> = emptyMap(),
-    val sourceResponseHeaders: Map<String, String> = emptyMap(),
+    @Transient val sourceUrl: String = "",
+    @Transient val sourceHeaders: Map<String, String> = emptyMap(),
+    @Transient val sourceResponseHeaders: Map<String, String> = emptyMap(),
     val subtitleRequests: List<SubtitleAddonRequest> = emptyList(),
-    val sourceSubtitles: List<StreamSubtitle> = emptyList(),
+    @Transient val sourceSubtitles: List<StreamSubtitle> = emptyList(),
     val localFileUri: String? = null,
     val fileName: String,
     val status: DownloadStatus,
@@ -147,6 +148,13 @@ data class DownloadItem(
                 .toFloat()
                 .coerceIn(0f, 1f)
         }
+
+    // Source URLs and request/response headers can contain signed URLs, cookies, or auth tokens.
+    override fun toString(): String =
+        "DownloadItem(id=$id, contentType=$contentType, videoId=$videoId, title=$title, " +
+            "providerName=$providerName, hasSourceUrl=${sourceUrl.isNotBlank()}, " +
+            "sourceHeaderCount=${sourceHeaders.size}, responseHeaderCount=${sourceResponseHeaders.size}, " +
+            "status=$status, downloadedBytes=$downloadedBytes, totalBytes=$totalBytes)"
 
     val logicalContentKey: String
         get() = if (isEpisode) {

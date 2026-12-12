@@ -1,5 +1,7 @@
 package com.nuvio.app.features.livetv
 
+import com.nuvio.app.features.player.PlaybackDrm
+
 data class LiveTvChannel(
     val id: String,
     val name: String,
@@ -12,7 +14,17 @@ data class LiveTvChannel(
     val streamType: String? = null,
     val stalkerCommand: String? = null,
     val epgId: String? = null,
-)
+    val drm: PlaybackDrm? = null,
+) {
+    override fun toString(): String =
+        "LiveTvChannel(id=$id, name=$name, hasStreamUrl=${streamUrl.isNotBlank()}, " +
+            "headersCount=${headers.size}, streamType=$streamType, " +
+            "hasStalkerCommand=${!stalkerCommand.isNullOrBlank()}, epgId=$epgId, " +
+            "drm=${drm?.logDescription ?: "none"})"
+}
+
+internal fun distinctLiveTvChannels(channels: List<LiveTvChannel>): List<LiveTvChannel> =
+    channels.distinctBy { Triple(it.streamUrl, it.headers, it.streamType to it.drm) }
 
 data class LiveTvEpgProgram(
     val title: String,
@@ -35,7 +47,10 @@ data class LiveTvEpgSource(
     val name: String,
     val url: String,
     val isEnabled: Boolean = true,
-)
+) {
+    override fun toString(): String =
+        "LiveTvEpgSource(id=$id, name=$name, hasUrl=${url.isNotBlank()}, isEnabled=$isEnabled)"
+}
 
 data class LiveTvStalkerSettings(
     val portalUrl: String = "",
@@ -45,6 +60,10 @@ data class LiveTvStalkerSettings(
     val isEnabled: Boolean = true,
 ) {
     val isConfigured: Boolean get() = portalUrl.isNotBlank() && macAddress.isNotBlank()
+
+    override fun toString(): String =
+        "LiveTvStalkerSettings(isConfigured=$isConfigured, hasUsername=${username.isNotBlank()}, " +
+            "hasPassword=${password.isNotBlank()}, isEnabled=$isEnabled)"
 }
 
 data class LiveTvXtreamSettings(
@@ -54,6 +73,10 @@ data class LiveTvXtreamSettings(
     val isEnabled: Boolean = true,
 ) {
     val isConfigured: Boolean get() = serverUrl.isNotBlank() && username.isNotBlank() && password.isNotBlank()
+
+    override fun toString(): String =
+        "LiveTvXtreamSettings(isConfigured=$isConfigured, hasUsername=${username.isNotBlank()}, " +
+            "hasPassword=${password.isNotBlank()}, isEnabled=$isEnabled)"
 }
 
 enum class LiveTvPlaylistType {
@@ -67,7 +90,10 @@ data class LiveTvPlaylist(
     val type: LiveTvPlaylistType,
     val source: String,
     val isEnabled: Boolean = true,
-)
+) {
+    override fun toString(): String =
+        "LiveTvPlaylist(id=$id, name=$name, type=$type, hasSource=${source.isNotBlank()}, isEnabled=$isEnabled)"
+}
 
 data class LiveTvUiState(
     val isLoaded: Boolean = false,

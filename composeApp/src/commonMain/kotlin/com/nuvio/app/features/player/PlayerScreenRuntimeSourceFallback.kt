@@ -11,7 +11,11 @@ import com.nuvio.app.features.debrid.DirectDebridPlayableResult
 import com.nuvio.app.features.debrid.DirectDebridPlaybackResolver
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.features.streams.StreamItem
+import com.nuvio.app.features.usenet.UsenetFallbackSession
+import com.nuvio.app.features.usenet.UsenetPlayback
+import com.nuvio.app.core.ui.NuvioToastController
 import com.nuvio.app.isIos
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.StateFlow
@@ -55,6 +59,16 @@ internal suspend fun awaitSourceFallbackCandidate(
 }
 
 /**
+ * A Usenet replacement is allowed only after the engine has rejected the exact session URL
+ * that the fallback session opened. This prevents a stale failure from advancing another source.
+ */
+internal fun shouldStartUsenetReleaseFallback(
+    failedUrl: String?,
+    session: UsenetFallbackSession?,
+    playbackFailedForGood: Boolean,
+): Boolean = playbackFailedForGood && session?.canFallbackFrom(failedUrl) == true
+
+/**
  * Plays [stream] at [url] in place of the current source. Before playback has started the
  * pending resume position is kept, otherwise playback continues from the current position.
  */
@@ -93,9 +107,77 @@ internal fun PlayerScreenRuntime.playReplacementSource(stream: StreamItem, url: 
 
 /** Shows [message] as the playback error unless the next matching source is tried instead. */
 internal fun PlayerScreenRuntime.showErrorUnlessSourceFallback(message: String?) {
+    if (message != null) {
+        recordUsenetPlaybackFailure(message)
+        if (tryNextUsenetReleaseAfterError(message)) return
+    }
     if (tryFallbackToNextSourceAfterError(message)) return
     errorMessage = message
     controlsVisible = !playerControlsLocked
+}
+
+/** Records only local Usenet engine failures; ordinary URLs cannot poison the release state. */
+internal fun PlayerScreenRuntime.recordUsenetPlaybackFailure(message: String?) {
+    if (message == null || !UsenetPlayback.isEngineUrl(activeSourceUrl)) return
+    val failureKind = UsenetPlayback.failureKind(activeSourceResponseHeaders)
+    if (failureKind != null) {
+        UsenetPlayback.onPlaybackFailure(activeSourceUrl, failureKind)
+    } else {
+        // Player errors are free-form text, not engine failure kinds. Mark the current URL for
+        // this player session without misclassifying it as a damaged/unavailable release.
+        UsenetPlayback.markPlaybackFailed(activeSourceUrl)
+    }
+}
+
+/**
+ * Advances the active Usenet session after its exact local engine URL has failed.
+ * The selected session owns its ordered release list, preparation budget and attempt limit.
+ */
+internal fun PlayerScreenRuntime.tryNextUsenetReleaseAfterError(message: String?): Boolean {
+    if (usenetFallbackJob?.isActive == true) return true
+    val failedUrl = activeSourceUrl
+    val session = usenetFallbackSession?.takeIf { it.ownsPlayback(failedUrl) }
+        ?: UsenetPlayback.takeFallback(failedUrl)?.also { usenetFallbackSession = it }
+        ?: return false
+    if (!shouldStartUsenetReleaseFallback(
+            failedUrl = failedUrl,
+            session = session,
+            playbackFailedForGood = UsenetPlayback.failedForGood(failedUrl),
+        )
+    ) return false
+
+    val videoId = activeVideoId ?: return false
+    val season = activeSeasonNumber
+    val episode = activeEpisodeNumber
+    session.playbackFailed()
+    errorMessage = null
+
+    usenetFallbackJob = scope.launch {
+        val next = session.resolveNext { candidate, attempt ->
+            NuvioToastController.show(
+                UsenetPlayback.nextReleaseMessage(attempt, session.lastFailureReason),
+            )
+            UsenetPlayback.prepare(candidate, season, episode)
+        }
+
+        // A manual source switch wins. Release any local engine session prepared after that switch.
+        if (activeSourceUrl != failedUrl || usenetFallbackSession !== session) {
+            next?.playableDirectUrl?.let { UsenetPlayback.release(it) }
+            return@launch
+        }
+
+        val url = next?.playableDirectUrl
+        if (next == null || url.isNullOrBlank()) {
+            usenetFallbackSession = null
+            errorMessage = UsenetPlayback.exhaustedMessage(session, otherwise = message)
+            controlsVisible = !playerControlsLocked
+            return@launch
+        }
+
+        log.i { "Usenet release failed, falling back to the next release from ${next.addonName}" }
+        playReplacementSource(next, url, videoId)
+    }
+    return true
 }
 
 /**
@@ -134,6 +216,7 @@ internal fun PlayerScreenRuntime.tryFallbackToNextSourceAfterError(message: Stri
                 videoId = videoId,
                 season = season,
                 episode = episode,
+                parentMetaId = parentMetaId,
             )
             var remainingSearchWaitMs = SOURCE_FALLBACK_WAIT_TIMEOUT_MS
             while (sourceFallbackAttempts < playerSettingsUiState.streamAutoPlayFallbackMaxSources) {

@@ -127,6 +127,7 @@ fun NuvioScreen(
     listState: LazyListState = rememberLazyListState(),
     autoHidesNativeTabBar: Boolean = false,
     transparentBackground: Boolean = false,
+    onReorder: ((fromKey: Any, toKey: Any) -> Boolean)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     NativeTabBarScrollEffect(listState = listState, enabled = autoHidesNativeTabBar)
@@ -143,21 +144,33 @@ fun NuvioScreen(
     } else {
         tokens.spacing.screenTop + statusBarTop + nuvioPlatformExtraTopPadding
     }
+    val contentModifier = modifier.fillMaxSize().background(screenBackground)
+    val contentPadding = PaddingValues(
+        start = horizontalPadding,
+        top = resolvedTopPadding,
+        end = horizontalPadding,
+        bottom = nuvioSafeBottomPadding(tokens.spacing.screenBottom),
+    ).withVerticalBar()
     CompositionLocalProvider(LocalNuvioScreenMetrics provides metrics) {
-        LazyColumn(
-            state = listState,
-            modifier = modifier
-                .fillMaxSize()
-                .background(screenBackground),
-            contentPadding = PaddingValues(
-                start = horizontalPadding,
-                top = resolvedTopPadding,
-                end = horizontalPadding,
-                bottom = nuvioSafeBottomPadding(tokens.spacing.screenBottom),
-            ).withVerticalBar(),
-            verticalArrangement = Arrangement.spacedBy(tokens.spacing.listGap),
-            content = content,
-        )
+        if (onReorder == null) {
+            LazyColumn(
+                state = listState,
+                modifier = contentModifier,
+                contentPadding = contentPadding,
+                verticalArrangement = Arrangement.spacedBy(tokens.spacing.listGap),
+                content = content,
+            )
+        } else {
+            NuvioReorderableLazyColumn(
+                state = listState,
+                onReorder = onReorder,
+                itemSpacing = tokens.spacing.listGap,
+                modifier = contentModifier,
+                contentPadding = contentPadding,
+            ) {
+                content()
+            }
+        }
     }
 }
 

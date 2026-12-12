@@ -30,6 +30,7 @@ import io.ktor.client.HttpClient
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.HttpHeaders
 import io.ktor.client.engine.okhttp.OkHttp
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
@@ -40,12 +41,10 @@ import io.ktor.client.request.get
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.concurrent.TimeUnit
-import kotlin.coroutines.resume
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
@@ -84,7 +83,8 @@ internal actual object EpisodeReleaseNotificationPlatform {
     }
     private val requestListSerializer = ListSerializer(EpisodeReleaseNotificationRequest.serializer())
     private var currentActivity: ComponentActivity? = null
-    private var pendingPermissionContinuation: kotlin.coroutines.Continuation<Boolean>? = null
+    private val pendingPermissionResult = PendingBooleanResult()
+    private var pendingPermissionActivity: ComponentActivity? = null
     private val httpClient by lazy {
         HttpClient(OkHttp) {
             install(HttpTimeout) {
@@ -111,16 +111,24 @@ internal actual object EpisodeReleaseNotificationPlatform {
         if (currentActivity === activity) {
             currentActivity = null
         }
+        if (pendingPermissionActivity === activity) {
+            pendingPermissionActivity = null
+            pendingPermissionResult.cancel()
+        }
     }
 
     fun handlePermissionRequestResult(
+        callbackActivity: ComponentActivity,
         requestCode: Int,
         grantResults: IntArray,
     ): Boolean {
         if (requestCode != permissionRequestCode) return false
+        // Permission results are delivered to the Activity that launched the dialog.
+        // An older Activity must never complete a newer Activity's shared waiter.
+        if (!isCurrentPermissionRequest(pendingPermissionActivity, callbackActivity)) return true
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
-        pendingPermissionContinuation?.resume(granted)
-        pendingPermissionContinuation = null
+        pendingPermissionActivity = null
+        pendingPermissionResult.complete(granted)
         return true
     }
 
@@ -163,13 +171,26 @@ internal actual object EpisodeReleaseNotificationPlatform {
         }
 
         val activity = currentActivity ?: return false
-        return suspendCancellableCoroutine { continuation ->
-            pendingPermissionContinuation = continuation
-            ActivityCompat.requestPermissions(
-                activity,
-                arrayOf(Manifest.permission.POST_NOTIFICATIONS),
-                permissionRequestCode,
-            )
+        if (pendingPermissionActivity === activity) {
+            // The caller may have been cancelled while Android's permission dialog
+            // remained visible. Reattach to that request instead of launching another.
+            return pendingPermissionResult.await {}
+        }
+
+        pendingPermissionActivity = activity
+        return pendingPermissionResult.await {
+            try {
+                ActivityCompat.requestPermissions(
+                    activity,
+                    arrayOf(Manifest.permission.POST_NOTIFICATIONS),
+                    permissionRequestCode,
+                )
+            } catch (error: Exception) {
+                if (pendingPermissionActivity === activity) {
+                    pendingPermissionActivity = null
+                }
+                throw error
+            }
         }
     }
 
@@ -606,3 +627,60 @@ internal actual object EpisodeReleaseNotificationPlatform {
         notificationManager.createNotificationChannel(channel)
     }
 }
+
+
+/**
+ * Owns the single in-flight notification permission result. Cancellation removes the
+ * continuation immediately, so an Activity destroyed while the system dialog is open
+ * cannot leave its caller suspended or allow a late result to resume stale work.
+ */
+internal class PendingBooleanResult {
+    private val lock = Any()
+    private var result: CompletableDeferred<Boolean>? = null
+
+    suspend fun await(onRegistered: () -> Unit = {}): Boolean {
+        val (pending, shouldRegister) = synchronized(lock) {
+            val current = result
+            if (current != null) {
+                current to false
+            } else {
+                CompletableDeferred<Boolean>().also { result = it } to true
+            }
+        }
+
+        if (shouldRegister) {
+            try {
+                onRegistered()
+            } catch (error: Throwable) {
+                synchronized(lock) {
+                    if (result === pending) {
+                        pending.completeExceptionally(error)
+                        result = null
+                    }
+                }
+            }
+        }
+
+        return pending.await()
+    }
+
+    fun complete(value: Boolean) {
+        synchronized(lock) {
+            result?.complete(value)
+            result = null
+        }
+    }
+
+    fun cancel() {
+        synchronized(lock) {
+            result?.cancel()
+            result = null
+        }
+    }
+
+    fun hasPendingResult(): Boolean = synchronized(lock) { result?.isActive == true }
+}
+
+
+/** Identity check for the Activity that owns the in-flight system permission dialog. */
+internal fun isCurrentPermissionRequest(owner: Any?, callbackOwner: Any): Boolean = owner === callbackOwner

@@ -419,6 +419,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     sourceHeaders = activeSourceHeaders,
                     sourceResponseHeaders = activeSourceResponseHeaders,
                     clearKeys = activeStream?.behaviorHints?.clearKeys,
+                    playbackDrm = playbackDrm,
                     externalSubtitles = externalSubtitles,
                     streamType = activeStreamType,
                     modifier = videoModifier,
@@ -456,12 +457,16 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                         if (message != null && tryRefreshCredentialedSourceAfterError(message)) {
                             return@PlatformPlayerSurface
                         }
-                        if (message != null && tryFallbackToNextSourceAfterError(message)) {
+                        if (message != null) recordUsenetPlaybackFailure(message)
+                        // Let decoder/renderer recovery try the alternate engine before advancing
+                        // the Usenet release; transport failures skip this path.
+                        if (message != null && maybeFailoverPlaybackEngine(resolvedAutoEngine, message)) {
                             return@PlatformPlayerSurface
                         }
-                        // Engine failover is decided here, driven by its own player setting;
-                        // the engine's own decoder/MIME retries have already been tried.
-                        if (message != null && maybeFailoverPlaybackEngine(resolvedAutoEngine, message)) {
+                        if (message != null && tryNextUsenetReleaseAfterError(message)) {
+                            return@PlatformPlayerSurface
+                        }
+                        if (message != null && tryFallbackToNextSourceAfterError(message)) {
                             return@PlatformPlayerSurface
                         }
                         errorMessage = message
@@ -800,7 +805,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             },
             onOpenInExternalPlayer = args.onOpenInExternalPlayer
                 // External players cannot be handed ClearKey keys.
-                ?.takeUnless { ServerStreams.isServerSourceId(activeProviderAddonId) || !activeStream?.behaviorHints?.clearKeys.isNullOrBlank() }
+                ?.takeUnless { playbackDrm != null || ServerStreams.isServerSourceId(activeProviderAddonId) || !activeStream?.behaviorHints?.clearKeys.isNullOrBlank() }
                 ?.let { openExternal ->
                 {
                     val loadedSubtitles = addonSubtitles

@@ -14,6 +14,38 @@ import kotlin.test.assertTrue
 
 class NuvioDnsTest {
     @Test
+    fun rejectsDnsCompressionPointerThatPointsToItsOwnLocation() {
+        val malformed = dnsResponse(
+            answerRecord(
+                type = 1,
+                ttlSeconds = 60L,
+                data = byteArrayOf(203.toByte(), 0, 113, 7),
+                // The answer owner begins immediately after the 29-byte question.
+                owner = byteArrayOf(0xC0.toByte(), 29),
+            ),
+        )
+
+        assertFailsWith<IOException> {
+            DnsMessage.parseAnswer("example.com", malformed, 1)
+        }
+    }
+
+    @Test
+    fun rejectsDnsCompressionPointerThatPointsForward() {
+        val malformed = dnsResponse(
+            answerRecord(
+                type = 1,
+                ttlSeconds = 60L,
+                data = byteArrayOf(203.toByte(), 0, 113, 7),
+                owner = byteArrayOf(0xC0.toByte(), 30),
+            ),
+        )
+
+        assertFailsWith<IOException> {
+            DnsMessage.parseAnswer("example.com", malformed, 1)
+        }
+    }
+    @Test
     fun acceptsDnsOverHttpsResponseAtProtocolMaximum() {
         val bytes = ByteArray(MAX_DOH_RESPONSE_BYTES) { 7 }
 

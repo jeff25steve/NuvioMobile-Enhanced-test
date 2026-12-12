@@ -25,6 +25,8 @@ data class PlayerLaunch(
     val sourceResponseHeaders: Map<String, String> = emptyMap(),
     val externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle> = emptyList(),
     val streamType: String? = null,
+    /** Channel-specific DRM configuration; never persisted in the URL or shared global registry. */
+    val playbackDrm: PlaybackDrm? = null,
     val logo: String? = null,
     val poster: String? = null,
     val background: String? = null,

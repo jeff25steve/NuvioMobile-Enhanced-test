@@ -16,6 +16,103 @@ import kotlin.test.assertTrue
 
 class CloudLibraryStoreTest {
     @Test
+    fun `refresh keeps separate WebDAV connection identities even when credentials match`() = runBlocking {
+        val firstConnection = DebridProvider(
+            id = "webdav-first",
+            displayName = "First NAS",
+            shortName = "First NAS",
+            visibleInUi = false,
+            capabilities = setOf(DebridProviderCapability.CloudLibrary),
+        )
+        val secondConnection = DebridProvider(
+            id = "webdav-second",
+            displayName = "Second NAS",
+            shortName = "Second NAS",
+            visibleInUi = false,
+            capabilities = setOf(DebridProviderCapability.CloudLibrary),
+        )
+        val requestedIds = mutableListOf<String>()
+        val api = object : CloudLibraryProviderApi {
+            override val provider = DebridProvider(
+                id = "webdav-provider",
+                displayName = "WebDAV",
+                shortName = "WebDAV",
+                visibleInUi = false,
+                capabilities = setOf(DebridProviderCapability.CloudLibrary),
+            )
+
+            override fun supportsProviderId(providerId: String): Boolean =
+                isWebDavProviderId(providerId)
+
+            override suspend fun listItems(apiKey: String): Result<List<CloudLibraryItem>> =
+                Result.failure(IllegalStateException("Connection identity required"))
+
+            override suspend fun listItems(credential: DebridServiceCredential): Result<List<CloudLibraryItem>> {
+                requestedIds += credential.provider.id
+                return Result.success(
+                    listOf(
+                        CloudLibraryItem(
+                            providerId = credential.provider.id,
+                            providerName = credential.provider.displayName,
+                            id = "root",
+                            type = CloudLibraryItemType.File,
+                            name = credential.provider.displayName,
+                        ),
+                    ),
+                )
+            }
+
+            override suspend fun resolvePlayback(
+                apiKey: String,
+                item: CloudLibraryItem,
+                file: CloudLibraryFile,
+            ): CloudLibraryPlaybackResult = CloudLibraryPlaybackResult.NotPlayable
+        }
+        val store = CloudLibraryStore(
+            credentialsProvider = {
+                listOf(
+                    DebridServiceCredential(firstConnection, "same-fingerprint"),
+                    DebridServiceCredential(secondConnection, "same-fingerprint"),
+                )
+            },
+            providerApis = listOf(api),
+        )
+
+        val state = store.refresh()
+
+        assertEquals(listOf("webdav-first", "webdav-second"), requestedIds)
+        assertEquals(listOf("webdav-first", "webdav-second"), state.providers.map { it.providerId })
+        assertEquals(listOf("webdav-first", "webdav-second"), state.items.map { it.providerId })
+    }
+
+    @Test
+    fun `registered WebDAV provider resolves connection-scoped ids and preserves authenticated playback resolution`() {
+        val api = assertNotNull(CloudLibraryProviderApis.apiFor("webdav-connection-123"))
+
+        assertTrue(api.supportsProviderId("webdav-connection-123"))
+        assertFalse(api.supportsProviderId("torbox"))
+
+        val cachedFile = CloudLibraryFile(
+            id = "https://dav.example.test/library/movie.mkv",
+            name = "movie.mkv",
+            playbackUrl = "https://dav.example.test/library/movie.mkv",
+        )
+        assertNull(
+            api.cachedPlaybackResult(
+                CloudLibraryItem(
+                    providerId = "webdav-connection-123",
+                    providerName = "NAS",
+                    id = "folder:test",
+                    type = CloudLibraryItemType.File,
+                    name = "Movies",
+                    files = listOf(cachedFile),
+                ),
+                cachedFile,
+            ),
+        )
+    }
+
+    @Test
     fun `stale selected provider falls back to all currently connected providers`() {
         val alpha = cloudProvider(id = "alpha", name = "Alpha")
         val beta = cloudProvider(id = "beta", name = "Beta")

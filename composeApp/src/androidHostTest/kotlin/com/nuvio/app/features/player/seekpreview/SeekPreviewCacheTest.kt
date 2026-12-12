@@ -94,4 +94,27 @@ class SeekPreviewCacheTest {
         assertTrue(isSeekPreviewFrameWithinDistance(Long.MAX_VALUE, Long.MAX_VALUE - 1L, 1L))
         assertFalse(isSeekPreviewFrameWithinDistance(Long.MAX_VALUE, 0L, 2_000L))
     }
+
+    @Test
+    fun prefetchTargetsTerminateWithoutOverflowForMaximumDuration() {
+        val durationMs = Long.MAX_VALUE
+        val anchorMs = durationMs / 2
+        val stepMs = (durationMs / 48L).coerceAtLeast(30_000L)
+
+        val targets = seekPreviewPrefetchTargets(anchorMs, durationMs, stepMs).toList()
+
+        assertTrue(targets.isNotEmpty())
+        assertEquals(anchorMs, targets.first())
+        assertTrue(targets.size < 100)
+        assertTrue(targets.all { it in 0L..durationMs })
+        assertEquals(targets.size, targets.toSet().size)
+    }
+
+    @Test
+    fun prefetchTargetsStopAtBothTimelineBoundaries() {
+        assertEquals(
+            listOf(5L, 8L, 2L),
+            seekPreviewPrefetchTargets(anchorMs = 5L, durationMs = 8L, stepMs = 3L).toList(),
+        )
+    }
 }

@@ -11,6 +11,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.moveAddonListRow
+import com.nuvio.app.features.addons.rememberAddonListRows
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.addons.firstEnabledManifestError
 import com.nuvio.app.features.addons.hasPendingEnabledManifests
@@ -159,6 +161,7 @@ fun ContinueWatchingSettingsScreen(
 fun AddonsSettingsScreen(
     onBack: () -> Unit,
 ) {
+    val addonRows = rememberAddonListRows()
     LaunchedEffect(Unit) {
         AddonRepository.initialize()
     }
@@ -166,6 +169,7 @@ fun AddonsSettingsScreen(
     SettingsGlassPageBackground {
         NuvioScreen(
             modifier = Modifier.fillMaxSize(),
+            onReorder = ::moveAddonListRow,
         ) {
             stickyHeader {
                 NuvioScreenHeader(
@@ -174,7 +178,7 @@ fun AddonsSettingsScreen(
                     useSettingsGlass = true,
                 )
             }
-            addonsSettingsContent()
+            addonsSettingsContent(addonRows)
         }
     }
 }

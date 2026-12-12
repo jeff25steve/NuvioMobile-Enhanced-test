@@ -35,6 +35,7 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import com.nuvio.app.features.streams.redactedForLogs
+import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.streams.isClearKeyHlsPlayback
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.CancellationException
@@ -309,6 +310,7 @@ actual fun PlatformPlayerSurface(
     sourceHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
     clearKeys: String?,
+    playbackDrm: PlaybackDrm?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     useYoutubeChunkedPlayback: Boolean,
@@ -340,10 +342,11 @@ actual fun PlatformPlayerSurface(
         useYoutubeChunkedPlayback,
         initialPositionRequestKey.orEmpty(),
         clearKeys.orEmpty(),
+        playbackDrm,
     )
 
     // Cast providers are not given ClearKey material, so encrypted streams stay local.
-    val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback && clearKeys.isNullOrBlank())
+    val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback && clearKeys.isNullOrBlank() && playbackDrm == null)
     if (castBridge != null) {
         SideEffect {
             castBridge.bind(
@@ -385,12 +388,17 @@ actual fun PlatformPlayerSurface(
     }
     // Media3 documents ClearKey CENC for DASH only. ClearKey HLS has no published
     // packaging specification and is explicitly not supported by the HLS implementation.
+    val drmClearKeyMarker = clearKeys?.takeIf(String::isNotBlank)
+        ?: playbackDrm?.takeIf { it.scheme == PlaybackDrmScheme.ClearKey }?.let { "launch-clear-key" }
     val clearKeyHlsUnsupported =
-        isUnsupportedClearKeyHls(clearKeys, sourceMimeType, audioSourceMimeType) ||
-            isClearKeyHlsPlayback(clearKeys, streamType, sourceUrl, sourceAudioUrl)
+        isUnsupportedClearKeyHls(drmClearKeyMarker, sourceMimeType, audioSourceMimeType) ||
+            isClearKeyHlsPlayback(drmClearKeyMarker, streamType, sourceUrl, sourceAudioUrl)
     val requestedEngine = playbackEngine ?: playerSettings.androidPlaybackEngine
-    val activeEngine by remember(playerSourceKey, requestedEngine) {
-        mutableStateOf(requestedEngine.initialAndroidEngine())
+    val activeEngine by remember(playerSourceKey, requestedEngine, playbackDrm) {
+        mutableStateOf(
+            if (playbackDrm != null) ResolvedAndroidPlaybackEngine.ExoPlayer
+            else requestedEngine.initialAndroidEngine(),
+        )
     }
 
     LaunchedEffect(clearKeyHlsUnsupported, sourceUrl) {
@@ -418,6 +426,7 @@ actual fun PlatformPlayerSurface(
                 sourceHeaders = sourceHeaders,
                 sourceResponseHeaders = sourceResponseHeaders,
                 clearKeys = clearKeys,
+                playbackDrm = playbackDrm,
                 externalSubtitles = externalSubtitles,
                 streamType = streamType,
                 useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
@@ -503,6 +512,7 @@ private fun ExoPlayerSurface(
     sourceHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
     clearKeys: String?,
+    playbackDrm: PlaybackDrm?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     useYoutubeChunkedPlayback: Boolean,
@@ -558,10 +568,15 @@ private fun ExoPlayerSurface(
         useYoutubeChunkedPlayback,
         initialPositionRequestKey.orEmpty(),
         clearKeys.orEmpty(),
+        playbackDrm,
     )
-    // ClearKey DRM is answered locally from the stream's validated key pairs.
-    val drmSessionManagerProvider = remember(clearKeys) {
-        clearKeys?.takeIf(String::isNotBlank)?.let { keys ->
+    // Prefer parsed Live TV DRM, including its license URL and headers. Existing player
+    // ClearKey support remains the fallback for streams using the legacy clearKeys field.
+    val drmSessionManagerProvider = remember(clearKeys, playbackDrm, sanitizedSourceHeaders) {
+        playbackDrm?.exoDrmSessionManagerProvider(
+            sourceUrl = sourceUrl,
+            requestHeaders = sanitizedSourceHeaders,
+        ) ?: clearKeys?.takeIf(String::isNotBlank)?.let { keys ->
             Log.i(TAG, "DRM: ClearKey with ${keys.count { it == ',' } + 1} key(s)")
             DrmSessionManagerProvider { ClearKeyDrmSessionManager(keys) }
         }
@@ -1229,6 +1244,7 @@ private fun ExoPlayerSurface(
         )
         exoPlayer.setPlaybackMediaItem(mediaItem, requestedStartPositionMs)
         exoPlayer.prepare()
+        UsenetPlayback.markStartup(sourceUrl, "prepare")
         if (!stallSession.isReopening(fallbackStartPositionMs)) {
             initialPositionRequestKey?.let { key ->
                 latestOnInitialPositionHandled.value(
@@ -1704,7 +1720,10 @@ private fun ExoPlayerSurface(
                 Log.d(TAG, "onPlaybackStateChanged: $stateName")
                 InAppLogger.debug("ExoPlayer/Android", "state=$stateName playWhenReady=${exoPlayer.playWhenReady}")
                 if (playbackState == Player.STATE_BUFFERING) playbackDiagnostics.markRebufferStarted()
-                if (playbackState == Player.STATE_READY) playbackDiagnostics.markReady()
+                if (playbackState == Player.STATE_READY) {
+                    playbackDiagnostics.markReady()
+                    UsenetPlayback.markStartup(sourceUrl, "player_ready")
+                }
                 Log.i(
                     PLAYER_DIAGNOSTIC_TAG,
                     "state=$stateName attempt=${playbackDiagnostics.attempt} " +
@@ -1752,6 +1771,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onRenderedFirstFrame() {
+                UsenetPlayback.onFirstFrame(sourceUrl)
                 InAppLogger.info(
                     "ExoPlayer/Android",
                     "firstFrame attempt=${playbackDiagnostics.attempt} " +
@@ -1798,6 +1818,7 @@ private fun ExoPlayerSurface(
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
+                if (!tracks.isEmpty) UsenetPlayback.markStartup(sourceUrl, "tracks_known")
                 Log.d(TAG, "onTracksChanged: ${tracks.groups.size} groups total")
                 InAppLogger.info("ExoPlayer/Android", "tracksChanged groups=${tracks.groups.size}")
                 selectedAudioTrack.set(
@@ -2083,6 +2104,8 @@ private fun ExoPlayerSurface(
                 initializedTimestampMs: Long,
                 initializationDurationMs: Long,
             ) {
+                UsenetPlayback.markStartup(sourceUrl, "decoder_ready")
+                UsenetPlayback.markStartupValue(sourceUrl, "decoder_init_duration", initializationDurationMs)
                 initializedVideoDecoderName = decoderName
                 InAppLogger.info(
                     "ExoPlayer/Android",
@@ -2097,6 +2120,8 @@ private fun ExoPlayerSurface(
                 initializedTimestampMs: Long,
                 initializationDurationMs: Long,
             ) {
+                UsenetPlayback.markStartup(sourceUrl, "decoder_ready")
+                UsenetPlayback.markStartupValue(sourceUrl, "decoder_init_duration", initializationDurationMs)
                 initializedAudioDecoderName = decoderName
                 InAppLogger.info(
                     "ExoPlayer/Android",

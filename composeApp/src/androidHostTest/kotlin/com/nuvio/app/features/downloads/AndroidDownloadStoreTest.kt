@@ -14,6 +14,17 @@ import kotlin.test.assertTrue
 @Config(sdk = [35])
 class AndroidDownloadStoreTest {
     @Test
+    fun jobIdAllocationDoesNotOverflowWhenLargestPersistedIdIsMaxInt() {
+        assertEquals(1, nextAvailableDownloadJobId(listOf(Int.MAX_VALUE)))
+        assertEquals(2, nextAvailableDownloadJobId(listOf(Int.MAX_VALUE, 1)))
+    }
+
+    @Test
+    fun jobIdAllocationUsesLowestAvailablePositiveGap() {
+        assertEquals(2, nextAvailableDownloadJobId(listOf(1, 3, 4)))
+        assertEquals(1, nextAvailableDownloadJobId(listOf(0, -1, 2, 3)))
+    }
+    @Test
     fun constructionDoesNotReadPersistedTransfersUntilFirstAccess() {
         val directory = Files.createTempDirectory("nuvio-download-store-lazy-test").toFile()
         try {

@@ -23,7 +23,7 @@ internal const val DefaultRawHttpResponseMaxBytes = 1024 * 1024
 /** Keep request-body support consistent between the Android and iOS add-on transports. */
 internal fun addonRequestMethodAllowsBody(method: String): Boolean =
     when (method.uppercase()) {
-        "POST", "PUT", "PATCH", "DELETE" -> true
+        "POST", "PUT", "PATCH", "DELETE", "PROPFIND" -> true
         else -> false
     }
 

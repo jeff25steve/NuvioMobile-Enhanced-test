@@ -5,6 +5,12 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 class PlayerNextEpisodeRulesTest {
+    @Test
+    fun preloadPositionSaturatesInsteadOfWrappingAtLongMax() {
+        assertEquals(Long.MAX_VALUE, PlayerNextEpisodeRules.preloadPositionMs(Long.MAX_VALUE - 5L, 10L))
+        assertEquals(11_000L, PlayerNextEpisodeRules.preloadPositionMs(1_000L, 10_000L))
+    }
+
     private fun outro(startSec: Double, endSec: Double) =
         SkipInterval(startTime = startSec, endTime = endSec, type = "outro", provider = "introdb")
 

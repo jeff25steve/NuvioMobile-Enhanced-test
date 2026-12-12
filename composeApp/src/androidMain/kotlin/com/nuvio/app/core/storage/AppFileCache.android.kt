@@ -15,7 +15,7 @@ internal actual object AppFileCache {
 
     actual fun read(path: String): String? =
         resolveContained(path)
-            ?.takeIf { it.isFile && it.length() > 0L }
+            ?.takeIf(File::isFile)
             ?.let { runCatching { it.readText() }.getOrNull() }
 
     actual fun write(path: String, payload: String) {

@@ -500,6 +500,7 @@ internal data class SettingsSearchEntry(
 internal fun settingsSearchEntries(
     isTablet: Boolean,
     pluginsEnabled: Boolean,
+    usenetEnabled: Boolean = false,
     supportersContributorsPageEnabled: Boolean,
     accountDeletionEnabled: Boolean,
     personalMediaAddonCopyEnabled: Boolean,
@@ -553,8 +554,13 @@ internal fun settingsSearchEntries(
     val categories = SettingsCategory.entries.associateWith { stringResource(it.labelRes) }
     val pageTitles = SettingsPage.entries.associateWith { stringResource(it.titleRes) }
     val debridPage = pageTitles.getValue(SettingsPage.Debrid)
+    val webDavPage = pageTitles.getValue(SettingsPage.WebDav)
     val liveTvPage = pageTitles.getValue(SettingsPage.LiveTv)
     val discordRpcPage = pageTitles.getValue(SettingsPage.DiscordRpc)
+    val usenetPage = pageTitles.getValue(SettingsPage.Usenet)
+    val usenetSortingPage = pageTitles.getValue(SettingsPage.UsenetSorting)
+    val usenetDiagnosticsPage = pageTitles.getValue(SettingsPage.UsenetDiagnostics)
+    val usenetStatsPage = pageTitles.getValue(SettingsPage.UsenetStats)
     val debugLogsPage = pageTitles.getValue(SettingsPage.DebugLogs)
     val playerSettings by remember {
         PlayerSettingsRepository.ensureLoaded()
@@ -1047,6 +1053,43 @@ internal fun settingsSearchEntries(
             "visual tags", "encoding", "language filters", "size limits", "result sorting",
         ),
     )
+    addPage(
+        page = SettingsPage.WebDav,
+        key = "webdav",
+        title = webDavPage,
+        description = stringResource(Res.string.settings_integrations_webdav_description),
+        searchTerms = listOf("webdav", "web dav", "nas", "network storage", "remote library", "dav server"),
+    )
+    if (usenetEnabled) {
+        addPage(
+            page = SettingsPage.Usenet,
+            key = "usenet",
+            title = usenetPage,
+            description = stringResource(Res.string.settings_integrations_usenet_description),
+            searchTerms = listOf("nzb", "usenet", "nntp", "newznab", "indexer", "news server", "news provider"),
+        )
+        addPage(
+            page = SettingsPage.UsenetSorting,
+            key = "usenet-sorting",
+            title = usenetSortingPage,
+            description = stringResource(Res.string.usenet_ranking_intro),
+            searchTerms = listOf("usenet release ranking", "nzb sorting", "release order", "quality", "age", "size"),
+        )
+        addPage(
+            page = SettingsPage.UsenetDiagnostics,
+            key = "usenet-diagnostics",
+            title = usenetDiagnosticsPage,
+            description = stringResource(Res.string.settings_integrations_usenet_description),
+            searchTerms = listOf("usenet diagnostics", "nntp connection test", "indexer test", "server latency"),
+        )
+        addPage(
+            page = SettingsPage.UsenetStats,
+            key = "usenet-stats",
+            title = usenetStatsPage,
+            description = stringResource(Res.string.usenet_stats_row_desc),
+            searchTerms = listOf("usenet stats", "transfer speed", "download history", "quota"),
+        )
+    }
     addPage(
         page = SettingsPage.LiveTv,
         key = "live-tv",
