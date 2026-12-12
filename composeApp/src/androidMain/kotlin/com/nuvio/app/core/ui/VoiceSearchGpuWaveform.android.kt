@@ -95,7 +95,7 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
     }
 
     float voiceLayerDepth(float x, float layer) {
-        return sin(x * kVoicePi * 2.4 + phase + layer * 2.1);
+        return sin(x * kVoicePi * 2.4 + phase * (layer + 1.0) + layer * 2.1);
     }
 
     float voiceLayerPerspective(float depth) {
@@ -121,15 +121,18 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
         float activity,
         float envelope
     ) {
+        float temporalPhase = phase * (particleLayer + 1.0);
         float carrier = sin(
-            particleX * kVoicePi * (2.65 + particleLayer * 0.16) +
-                phase + particleLayer * 1.12
+            particleX * kVoicePi * (2.45 + particleLayer * 0.18) +
+                temporalPhase + particleLayer * 1.12
         );
         float detail = sin(
-            particleX * kVoicePi * 5.1 + phase * 2.0 + particleLayer * 0.93
+            particleX * kVoicePi * (4.8 + particleLayer * 0.32) +
+                temporalPhase * 2.0 + particleLayer * 0.93
         ) * 0.22;
         float fold = 0.62 + 0.38 * sin(
-            particleX * kVoicePi * 2.4 + phase + particleLayer * 0.72
+            particleX * kVoicePi * (2.2 + particleLayer * 0.12) +
+                temporalPhase + particleLayer * 0.72
         );
         float amplitude = 0.058 + activity * 0.245;
         float laneOffset = (particleLayer - 1.5) * 0.045 *
@@ -156,14 +159,18 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
         // colour and depth so crossings read as separate translucent silk ribbons.
         for (int layer = 0; layer < 4; ++layer) {
             float index = float(layer);
+            float temporalPhase = phase * (index + 1.0);
             float carrier = sin(
-                x * kVoicePi * (2.65 + index * 0.16) + phase + index * 1.12
+                x * kVoicePi * (2.45 + index * 0.18) +
+                    temporalPhase + index * 1.12
             );
             float detail = sin(
-                x * kVoicePi * 5.1 + phase * 2.0 + index * 0.93
+                x * kVoicePi * (4.8 + index * 0.32) +
+                    temporalPhase * 2.0 + index * 0.93
             ) * 0.22;
             float fold = 0.62 + 0.38 * sin(
-                x * kVoicePi * 2.4 + phase + index * 0.72
+                x * kVoicePi * (2.2 + index * 0.12) +
+                    temporalPhase + index * 0.72
             );
             float amplitude = 0.058 + activity * 0.245;
             float layerOffset = (index - 1.5) * 0.045 *
@@ -174,7 +181,7 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
             float depth = voiceLayerDepth(x, index);
             float perspective = voiceLayerPerspective(depth);
             float thicknessPulse = 0.68 + 0.32 *
-                (0.5 + 0.5 * sin(phase * 2.0 + index * 1.7));
+                (0.5 + 0.5 * sin(phase * (index + 2.0) + index * 1.7));
             float layerThickness = 0.82 + 0.18 * mod(index, 2.0);
             float width = (0.032 + activity * 0.120) * envelope *
                 thicknessPulse * layerThickness * perspective;

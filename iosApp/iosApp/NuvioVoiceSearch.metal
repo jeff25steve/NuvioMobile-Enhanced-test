@@ -73,6 +73,7 @@ fragment half4 nuvioVoiceSearchFragment(
     float ribbonEnvelope = (0.18 + packetEnvelope * 0.82) * taper;
     float phase = time * (2.0 * M_PI_F / 4.8);
 
+    float verticalAmplitude = 0.058 + activity * 0.245;
     float3 accumulatedColor = float3(0.0);
     float totalDensity = 0.0;
 
@@ -80,24 +81,31 @@ fragment half4 nuvioVoiceSearchFragment(
     // per-fragment layer evaluations than the previous six-ribbon pass.
     for (int layer = 0; layer < 4; ++layer) {
         float index = float(layer);
-        float carrier = sin(x * M_PI_F * (2.65 + index * 0.16) + phase + index * 1.12);
-        float detail = sin(x * M_PI_F * 5.1 + phase * 2.0 + index * 0.93) * 0.22;
-        float fold = 0.62 + 0.38 * sin(x * M_PI_F * 2.4 + phase + index * 0.72);
-        float verticalAmplitude = 0.058 + activity * 0.245;
+        float temporalPhase = phase * (index + 1.0);
+        float carrier = sin(
+            x * M_PI_F * (2.45 + index * 0.18) + temporalPhase + index * 1.12
+        );
+        float detail = sin(
+            x * M_PI_F * (4.8 + index * 0.32) + temporalPhase * 2.0 + index * 0.93
+        ) * 0.22;
+        float fold = 0.62 + 0.38 * sin(
+            x * M_PI_F * (2.2 + index * 0.12) + temporalPhase + index * 0.72
+        );
         float layerOffset = (index - 1.5) * 0.045 * (0.28 + activity * 0.72);
         float center = (carrier + detail) * verticalAmplitude * ribbonEnvelope * fold +
             layerOffset * ribbonEnvelope;
-        float depth = sin(x * M_PI_F * 2.4 + phase + index * 2.1);
+        float depth = sin(x * M_PI_F * 2.4 + temporalPhase + index * 2.1);
         float perspective = 0.88 + (depth + 1.0) * 0.06;
         float width = (0.032 + activity * 0.120) * ribbonEnvelope *
-            (0.80 + 0.20 * sin(time * 1.7 + index * 1.6)) * perspective;
+            (0.80 + 0.20 * sin(phase * (index + 2.0) + index * 1.6)) * perspective;
         width = max(width, 0.0012);
 
-        float distanceFromSurface = abs(y - center);
-        float normalizedDistance = distanceFromSurface / width;
-        float surfaceCore = exp(-normalizedDistance * normalizedDistance * 1.25);
-        float softBloom = exp(-normalizedDistance * normalizedDistance * 0.16);
-        float underside = exp(-pow((y - center + width * 0.42) / (width * 2.5), 2.0));
+        float normalizedDistance = (y - center) / width;
+        float squaredDistance = normalizedDistance * normalizedDistance;
+        float surfaceCore = exp(-squaredDistance * 1.25);
+        float softBloom = exp(-squaredDistance * 0.16);
+        float upperRim = exp(-pow((normalizedDistance + 0.42) / 0.30, 2.0));
+        float underside = exp(-pow((normalizedDistance - 0.54) / 1.10, 2.0));
 
         float3 layerColor = nuvioVoiceSearchLayerColor(layer, uniforms.tint.rgb);
         float specular = pow(surfaceCore, 2.4) * (0.48 + 0.52 * perspective);
@@ -105,7 +113,9 @@ fragment half4 nuvioVoiceSearchFragment(
             surfaceCore * (0.30 + activity * 0.42);
         density += underside * 0.035 * (1.0 - depth * 0.25);
         accumulatedColor += layerColor * (softBloom * 0.13 + surfaceCore * 0.48 + specular * 0.36);
-        accumulatedColor += float3(0.40, 0.68, 1.0) * underside * 0.035;
+        accumulatedColor += float3(0.48, 0.76, 1.0) *
+            upperRim * (0.018 + activity * 0.055);
+        accumulatedColor += float3(0.025, 0.055, 0.12) * underside * 0.035;
         totalDensity += density;
     }
 
@@ -152,15 +162,18 @@ fragment half4 nuvioVoiceSearchFragment(
     float particleBeamEnvelope = exp(-pow((particleX - 0.5) / 0.37, 2.0)) *
         particleEdgeTaper;
 
+    float particleTemporalPhase = phase * (particleStrand + 1.0);
     float particleCarrier = sin(
-        particleX * M_PI_F * (2.65 + particleStrand * 0.16) +
-            phase + particleStrand * 1.12
+        particleX * M_PI_F * (2.45 + particleStrand * 0.18) +
+            particleTemporalPhase + particleStrand * 1.12
     );
     float particleDetail = sin(
-        particleX * M_PI_F * 5.1 + phase * 2.0 + particleStrand * 0.93
+        particleX * M_PI_F * (4.8 + particleStrand * 0.32) +
+            particleTemporalPhase * 2.0 + particleStrand * 0.93
     ) * 0.22;
     float particleFold = 0.62 + 0.38 * sin(
-        particleX * M_PI_F * 2.4 + phase + particleStrand * 0.72
+        particleX * M_PI_F * (2.2 + particleStrand * 0.12) +
+            particleTemporalPhase + particleStrand * 0.72
     );
     float particleCenter = 0.5 +
         (particleCarrier + particleDetail) * verticalAmplitude *

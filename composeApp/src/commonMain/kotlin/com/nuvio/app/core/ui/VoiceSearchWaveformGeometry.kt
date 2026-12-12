@@ -208,9 +208,14 @@ internal fun voiceSearchRibbonShapeEnvelope(envelope: Float): Float {
 }
 
 /** Local depth wave: front/back order changes along each ribbon, not once per whole strand. */
+/** Integer temporal harmonics keep all four ribbons fluid and phase-continuous at loop wrap. */
+internal fun voiceSearchRibbonTemporalHarmonic(strand: Int): Float =
+    (strand.coerceIn(0, VOICE_SEARCH_WAVEFORM_RIBBON_COUNT - 1) + 1).toFloat()
+
 internal fun voiceSearchRibbonDepth(progress: Float, strand: Int, phase: Float): Float {
     val position = progress.coerceIn(0f, 1f)
-    return sin(position * PI.toFloat() * 2.4f + phase + strand.toFloat() * 2.1f)
+    val temporalPhase = phase * voiceSearchRibbonTemporalHarmonic(strand)
+    return sin(position * PI.toFloat() * 2.4f + temporalPhase + strand.toFloat() * 2.1f)
 }
 
 
@@ -321,23 +326,26 @@ private fun ribbonCenterY(
     phase: Float,
     envelope: Float,
 ): Float {
+    val index = strand.toInt().coerceIn(0, VOICE_SEARCH_WAVEFORM_RIBBON_COUNT - 1)
+    val temporalPhase = phase * voiceSearchRibbonTemporalHarmonic(index)
+    // Each strand has its own spatial frequency and loop-safe temporal harmonic. Integer
+    // harmonics preserve a seamless 2π loop while producing fluid, non-repeating crossings.
     val carrier = sin(
-        position * PI.toFloat() * (2.65f + strand * 0.16f) +
-            phase + strand * 1.12f,
+        position * PI.toFloat() * (2.45f + strand * 0.18f) +
+            temporalPhase + strand * 1.12f,
     )
     val detail = sin(
-        position * PI.toFloat() * 5.1f +
-            phase * 2f + strand * 0.93f,
+        position * PI.toFloat() * (4.8f + strand * 0.32f) +
+            temporalPhase * 2f + strand * 0.93f,
     ) * 0.22f
     val fold = 0.62f + 0.38f * sin(
-        position * PI.toFloat() * 2.4f +
-            phase + strand * 0.72f,
+        position * PI.toFloat() * (2.2f + strand * 0.12f) +
+            temporalPhase + strand * 0.72f,
     )
     val motionEnvelope = voiceSearchRibbonShapeEnvelope(envelope)
     val amplitude = 0.058f + strength * 0.245f
     // Keep a little lane separation in the quiet state; speech opens the braid further.
-    val layerOffset = voiceSearchRibbonLayerOffset(strand.toInt()) *
-        (0.28f + strength * 0.72f)
+    val layerOffset = voiceSearchRibbonLayerOffset(index) * (0.28f + strength * 0.72f)
     return 0.5f +
         (carrier + detail) * amplitude * motionEnvelope * fold +
         layerOffset * motionEnvelope
