@@ -6,7 +6,6 @@ import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.player.PlaybackDrm
-import com.nuvio.app.features.player.PlaybackDrmRegistry
 import com.nuvio.app.features.player.parseKodiDrm
 import io.ktor.http.decodeURLQueryComponent
 import kotlinx.serialization.json.Json
@@ -840,8 +839,9 @@ internal fun parseM3uPlaylist(
                             putAll(pendingHeaders)
                             putAll(urlHeaders)
                         }
+                        val drm = pendingDrm.build()
                         channels += LiveTvChannel(
-                            id = stableChannelId(streamUrl, channels.size),
+                            id = stableChannelId(streamUrl, channels.size, drm),
                             name = name,
                             streamUrl = streamUrl,
                             logoUrl = info?.logoUrl?.takeIf(String::isNotBlank),
@@ -851,7 +851,7 @@ internal fun parseM3uPlaylist(
                             headers = headers,
                             streamType = pendingStreamType,
                             epgId = info?.epgId?.takeIf(String::isNotBlank),
-                            drm = pendingDrm.build(),
+                            drm = drm,
                         )
                     }
                     pendingInfo = null
@@ -1181,8 +1181,12 @@ private fun epgSourceNameFromUrl(url: String): String {
 private fun stableEpgSourceId(source: String, index: Int): String =
     "epg:${source.hashCode().toUInt().toString(16)}:$index"
 
-private fun stableChannelId(streamUrl: String, index: Int): String =
-    "live:${streamUrl.hashCode().toUInt().toString(16)}:$index"
+private fun stableChannelId(streamUrl: String, index: Int, drm: PlaybackDrm?): String {
+    val base = "live:${streamUrl.hashCode().toUInt().toString(16)}:$index"
+    // Preserve legacy IDs for unprotected channels so favorites/recent history remain stable.
+    // Append only an opaque DRM fingerprint when one URL has distinct channel key material.
+    return drm?.let { "$base:${it.hashCode().toUInt().toString(16)}" } ?: base
+}
 
 private fun stablePlaylistId(source: String, index: Int): String =
     "playlist:${source.hashCode().toUInt().toString(16)}:$index"
