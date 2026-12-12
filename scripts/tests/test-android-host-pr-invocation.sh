@@ -4,8 +4,9 @@ set -Eeuo pipefail
 ROOT_DIR="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
 CONTRACT_WORKFLOW="$ROOT_DIR/.github/workflows/android-startup-benchmark-contract.yml"
 HOST_WORKFLOW="$ROOT_DIR/.github/workflows/android-host-regression.yml"
+PUSH_BENCHMARK_WORKFLOW="$ROOT_DIR/.github/workflows/android-startup-profile-benchmark.yml"
 
-for file in "$CONTRACT_WORKFLOW" "$HOST_WORKFLOW"; do
+for file in "$CONTRACT_WORKFLOW" "$HOST_WORKFLOW" "$PUSH_BENCHMARK_WORKFLOW"; do
   [[ -s "$file" ]] || { echo "FAIL: required workflow is missing: $file" >&2; exit 1; }
 done
 
@@ -55,4 +56,24 @@ grep -Fq ':composeApp:testAndroidHostTest' "$HOST_WORKFLOW" || {
   exit 1
 }
 
-echo "PASS: Android source/test PR paths invoke the reusable host regression suite on main-build-testing."
+# The push-time four-way APK matrix must also wait for the same host gate.
+# This prevents expensive profile/benchmark artifacts from being produced
+# from a target revision whose Android host regression suite is red.
+awk '
+  /^  build:$/ { in_job=1; found=1; next }
+  in_job && /^  [A-Za-z0-9_-]+:$/ { in_job=0 }
+  in_job { print }
+  END { if (!found) exit 1 }
+' "$PUSH_BENCHMARK_WORKFLOW" > "${TMPDIR:-/tmp}/nuvio-benchmark-build-job.$"
+build_job="${TMPDIR:-/tmp}/nuvio-benchmark-build-job.$"
+trap 'rm -f "$build_job"' EXIT
+grep -Fq 'needs: [preflight, host-tests]' "$build_job" || {
+  echo "FAIL: profile/benchmark APK matrix must depend on both preflight and host regression jobs." >&2
+  exit 1
+}
+grep -Fq 'uses: ./.github/workflows/android-host-regression.yml' "$PUSH_BENCHMARK_WORKFLOW" || {
+  echo "FAIL: push-time profile pipeline must reuse the Android host regression workflow." >&2
+  exit 1
+}
+
+echo "PASS: PR and push benchmark APK pipelines are both gated by Android host regression tests."
