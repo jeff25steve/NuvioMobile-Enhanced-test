@@ -2,6 +2,7 @@ package com.nuvio.app.features.cloud
 
 import com.nuvio.app.features.debrid.DebridProvider
 import com.nuvio.app.features.debrid.DebridProviderCapability
+import com.nuvio.app.features.debrid.DebridServiceCredential
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -34,6 +35,15 @@ internal class WebDavCloudLibraryProviderApi : CloudLibraryProviderApi {
         cloudLibraryListResult {
             val connection = WebDavRepository.connectionForCredential(apiKey)
                 ?: throw IllegalStateException("WebDAV connection not found or changed")
+            crawl(connection)
+        }
+
+    override suspend fun listItems(credential: DebridServiceCredential): Result<List<CloudLibraryItem>> =
+        cloudLibraryListResult {
+            val connection = WebDavRepository.connectionForCredential(
+                providerId = credential.provider.id,
+                fingerprint = credential.apiKey,
+            ) ?: throw IllegalStateException("WebDAV connection not found or changed")
             crawl(connection)
         }
 

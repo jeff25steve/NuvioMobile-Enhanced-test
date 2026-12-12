@@ -46,7 +46,7 @@ internal class CloudLibraryStore(
                         )
                     }
 
-                    api.listItems(credential.apiKey)
+                    api.listItems(credential)
                         .fold(
                             onSuccess = { items ->
                                 CloudLibraryProviderState(

@@ -1,6 +1,7 @@
 package com.nuvio.app.features.cloud
 
 import com.nuvio.app.features.debrid.DebridProvider
+import com.nuvio.app.features.debrid.DebridServiceCredential
 import kotlinx.coroutines.CancellationException
 
 /**
@@ -34,6 +35,10 @@ internal interface CloudLibraryProviderApi {
     }
 
     suspend fun listItems(apiKey: String): Result<List<CloudLibraryItem>>
+
+    /** Passes the connection identity for providers with multiple saved connections. */
+    suspend fun listItems(credential: DebridServiceCredential): Result<List<CloudLibraryItem>> =
+        listItems(credential.apiKey)
 
     suspend fun resolvePlayback(
         apiKey: String,
