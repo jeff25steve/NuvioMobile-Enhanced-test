@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 23 ordered source/build patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 24 ordered source/build patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, the separately authorized native dependency build is:
 
@@ -283,3 +283,18 @@ This source-only backport applies the 1.12.0-rc01 fix for [issue #3512](https://
 The copied custom FFmpeg JNI source now allocates codec extradata with av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE), checks JNI copy exceptions and channel-layout copy failures, cleans partially copied channel-layout allocations on failure, checks string-allocation failures, and uses a stack buffer for FFmpeg error formatting. Native pins are dav1d 1.5.5 (commit 6c7bee685677fd997a431302be4fea8ea4017606) and FFmpeg 6.1.7 (tag n6.1.7, commit 64f08760e20e4b48b5278f1cc1f8829f3c198f5c). Both remain candidate inputs until native compilation and playback validation are authorized.
 
 The 1.12.0-rc01 offload-position fix for [issue #3546](https://github.com/androidx/media/issues/3546) was reviewed but not ported: the exact pinned 1.11.1 PlaybackInfo.getEstimatedPositionUs() does not contain the 1.5-second extrapolation cap removed by that fix. The async MediaCodec-error wake-up change and encrypted supplemental-data / FLAG_OMIT_SAMPLE_DATA contract change also remain unported because they require broader codec/stream implementation review and regression tests. The HLS #3540 fix remains deferred because the shipped app consumes the Maven HLS module, not an HLS AAR from this family.
+
+
+## 0024 — Preserve HDR10+ except for the native Dolby Vision Profile 8 conflict
+
+Source references:
+- Kodi merged implementation: https://github.com/xbmc/xbmc/pull/24584
+- Media3 proposal (still unmerged): https://github.com/androidx/media/pull/3085
+
+Some hardware decoders fail when Dolby Vision Profile 8 HEVC carries both Dolby Vision RPU and HDR10+ ST 2094-40 dynamic metadata. The workaround is gated by the actual selected codec configuration: Profile 8 input plus native Dolby Vision codec MIME. HEVC fallback, ordinary HEVC/HDR10+, Profile 5/7, and other codec paths retain their original metadata.
+
+The filter parses Annex-B HEVC prefix/suffix SEI NAL units, removes only T.35 HDR10+ messages, and reconstructs the NAL while preserving other messages in the same NAL. It handles emulation-prevention bytes, extended payload type/size fields, multiple messages and trailing bits. It fails open for malformed/oversized input and does not mutate encrypted or read-only buffers. Scratch arrays are bounded and reused per thread.
+
+HevcHdr10PlusSeiFilterTest.java covers single/multiple HDR10+ messages, mixed-message preservation, non-HDR10+ T.35, prefix/suffix NALs, start-code lengths, malformed input, buffer-position preservation, and the native-DV-Profile-8 versus HEVC-fallback gate.
+
+The patch is isolated to the ExoPlayer AAR source and does not change the app's Media3 version or any of the other six AAR modules. It remains a draft qualification until the full seven-AAR build, app CI and real-device matrix pass.
