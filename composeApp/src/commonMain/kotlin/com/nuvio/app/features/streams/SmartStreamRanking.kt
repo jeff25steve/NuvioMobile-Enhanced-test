@@ -144,10 +144,10 @@ internal object SmartStreamRanking {
         }
 
         if (info.hdr != null && device.screen.hdr) {
-            if (info.hdr in device.screen.hdrFormats) {
+            if (info.hdr.isDisplayCompatibleWith(device.screen.hdrFormats)) {
                 val bonus = 10.0 + 4.0 * info.hdr.rank
                 score += if (target.saveData) bonus / 2 else bonus
-            } else if (info.hdr == SmartHdr.DOLBY_VISION) {
+            } else if (info.hdr == SmartHdr.DOLBY_VISION || info.hdr == SmartHdr.HLG) {
                 score -= 10.0
             } else {
                 score += 4.0
@@ -184,7 +184,7 @@ internal object SmartStreamRanking {
         if (filters.hdr.isNotEmpty()) {
             val kind = when (info.hdr) {
                 SmartHdr.DOLBY_VISION -> SmartHdrFilter.DOLBY_VISION
-                SmartHdr.HDR10, SmartHdr.HDR10_PLUS -> SmartHdrFilter.HDR10
+                SmartHdr.HDR10, SmartHdr.HDR10_PLUS, SmartHdr.HLG -> SmartHdrFilter.HDR10
                 null -> SmartHdrFilter.SDR
             }
             if (kind !in filters.hdr) return false
