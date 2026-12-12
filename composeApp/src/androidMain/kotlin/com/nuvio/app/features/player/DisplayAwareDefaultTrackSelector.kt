@@ -171,13 +171,28 @@ internal class DisplayAwareDefaultTrackSelector(context: Context) : DefaultTrack
     private fun readDisplayHdrTypes(): Set<Int>? {
         return try {
             val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY) ?: return null
-            displayHdrTypesFromCapabilities(display.hdrCapabilities?.supportedHdrTypes)
+            val modeTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                display.mode?.supportedHdrTypes?.toSet() ?: return null
+            } else {
+                displayHdrTypesFromCapabilities(display.hdrCapabilities?.supportedHdrTypes)
+                    ?: return null
+            }
+            // Display.Mode reports the capabilities of that specific mode. The effective
+            // HdrCapabilities query can additionally reflect user-disabled HDR output types.
+            // Intersect both sets on API 34+; never infer support from mode capability alone.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                val effectiveTypes = displayHdrTypesFromCapabilities(
+                    display.hdrCapabilities?.supportedHdrTypes,
+                ) ?: return null
+                modeTypes intersect effectiveTypes
+            } else {
+                modeTypes
+            }
         } catch (_: RuntimeException) {
             // Unknown display state must not be treated as proof that HDR is unsupported.
             null
         }
-    }
-}
+    }}
 
 internal fun copyRendererFormatSupport(
     rendererSupportFlags: IntArray?,
