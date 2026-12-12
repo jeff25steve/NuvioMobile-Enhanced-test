@@ -3495,4 +3495,7 @@
     <string name="library_filter_title">Refine your library</string>
     <string name="action_apply">Apply</string>
     <string name="settings_liquid_glass_preview_direct_play">Direct play preview: %1$s</string>
+    <string name="library_view_all">See All</string>
+    <string name="library_item_count_singular">%1$d item</string>
+    <string name="library_item_count_plural">%1$d items</string>
 </resources>
