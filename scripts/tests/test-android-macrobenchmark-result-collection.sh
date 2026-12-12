@@ -10,11 +10,21 @@ DEST="$TMP/destination"
 FULL="$SOURCE/fullBenchmarkReleaseAndroidTest/connected/device"
 PLAYSTORE="$SOURCE/playstoreBenchmarkReleaseAndroidTest/connected/device"
 mkdir -p "$FULL" "$PLAYSTORE"
+write_valid_report() {
+  python3 - "$1" <<PY
+import json, sys
+names = ["startupNoCompilation", "startupPartialWithoutBaselineProfile", "startupWithBaselineProfile"]
+metric_names = ["timeToInitialDisplayMs", "timeToFullDisplayMs", "artJitCount", "artJitSumMs", "artVerifyClassCount", "artVerifyClassSumMs"]
+metrics = {name: {"minimum": 1.0, "median": 2.0, "maximum": 3.0, "coefficientOfVariation": 0.5, "runs": [1.0, 2.0, 3.0]} for name in metric_names}
+data = {"context": {"build": {"model": "Fixture device", "fingerprint": "fixture/fingerprint", "version": {"sdk": 35}}}, "benchmarks": [{"name": name, "className": "com.nuvio.StartupBenchmark", "totalRunTimeNs": 1000000, "repeatIterations": 3, "metrics": metrics} for name in names]}
+with open(sys.argv[1], "w", encoding="utf-8") as output: json.dump(data, output)
+PY
+}
 printf '{"stale":true}\n' > "$FULL/stale-benchmarkData.json"
 MARKER="$TMP/started"
 touch "$MARKER"
 sleep 1
-printf '{"fresh":"full"}\n' > "$FULL/full-benchmarkData.json"
+write_valid_report "$FULL/full-benchmarkData.json"
 printf "full-trace\n" > "$FULL/iter001.perfetto-trace"
 printf "full-trace-two\n" > "$FULL/iter002.perfetto-trace"
 
@@ -23,6 +33,100 @@ bash "$COLLECTOR" "$SOURCE" "$DEST/full" "$MARKER" full
 [[ -s "$DEST/full/fullBenchmarkReleaseAndroidTest/connected/device/iter001.perfetto-trace" ]]
 [[ ! -e "$DEST/full/fullBenchmarkReleaseAndroidTest/connected/device/stale-benchmarkData.json" ]]
 [[ "$(wc -l < "$DEST/full/copied-results.txt" | tr -d " ")" -eq 3 ]]
+python3 - "$DEST/full" <<'PY'
+import hashlib
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+for line in (root / "copied-results.txt").read_text(encoding="utf-8").splitlines():
+    relative, size_text, digest_text = line.split(chr(9))
+    copied = root / relative
+    expected_size = int(size_text.removesuffix(" bytes"))
+    expected_digest = digest_text.removeprefix("sha256:")
+    payload = copied.read_bytes()
+    assert len(payload) == expected_size, f"size mismatch: {relative}"
+    assert hashlib.sha256(payload).hexdigest() == expected_digest, f"SHA-256 mismatch: {relative}"
+PY
+
+
+# A parseable but incomplete report must also be rejected (not just invalid JSON).
+INCOMPLETE_REPORT="$TMP/incomplete-benchmarkData.json"
+cp "$FULL/full-benchmarkData.json" "$INCOMPLETE_REPORT"
+python3 - "$INCOMPLETE_REPORT" <<PY
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path, encoding="utf-8"))
+data["benchmarks"].pop()
+with open(path, "w", encoding="utf-8") as output: json.dump(data, output)
+PY
+if python3 "$ROOT_DIR/scripts/validate-android-macrobenchmark-json.py" "$INCOMPLETE_REPORT" >/dev/null 2>&1; then
+  echo "FAIL: a report missing one startup case was accepted." >&2
+  exit 1
+fi
+
+ITERATION_REPORT="$TMP/iteration-mismatch-benchmarkData.json"
+cp "$FULL/full-benchmarkData.json" "$ITERATION_REPORT"
+python3 - "$ITERATION_REPORT" <<PY
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path, encoding="utf-8"))
+data["benchmarks"][0]["metrics"]["timeToInitialDisplayMs"]["runs"].pop()
+with open(path, "w", encoding="utf-8") as output: json.dump(data, output)
+PY
+if python3 "$ROOT_DIR/scripts/validate-android-macrobenchmark-json.py" "$ITERATION_REPORT" >/dev/null 2>&1; then
+  echo "FAIL: a metric with fewer runs than repeatIterations was accepted." >&2
+  exit 1
+fi
+
+SUMMARY_MISMATCH_REPORT="$TMP/summary-mismatch-benchmarkData.json"
+cp "$FULL/full-benchmarkData.json" "$SUMMARY_MISMATCH_REPORT"
+python3 - "$SUMMARY_MISMATCH_REPORT" <<PY
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path, encoding="utf-8"))
+metric = data["benchmarks"][0]["metrics"]["timeToInitialDisplayMs"]
+metric["minimum"] = metric["minimum"] + 0.5
+with open(path, "w", encoding="utf-8") as output: json.dump(data, output)
+PY
+if python3 "$ROOT_DIR/scripts/validate-android-macrobenchmark-json.py" "$SUMMARY_MISMATCH_REPORT" >/dev/null 2>&1; then
+  echo "FAIL: a report with a minimum that disagrees with its raw runs was accepted." >&2
+  exit 1
+fi
+
+for summary_field in median maximum; do
+  SUMMARY_FIELD_REPORT="$TMP/$summary_field-mismatch-benchmarkData.json"
+  cp "$FULL/full-benchmarkData.json" "$SUMMARY_FIELD_REPORT"
+  python3 - "$SUMMARY_FIELD_REPORT" "$summary_field" <<'PY'
+import json, sys
+path, field = sys.argv[1:]
+data = json.load(open(path, encoding="utf-8"))
+metric = data["benchmarks"][0]["metrics"]["timeToInitialDisplayMs"]
+metric[field] += 0.5
+with open(path, "w", encoding="utf-8") as output:
+    json.dump(data, output)
+PY
+  if python3 "$ROOT_DIR/scripts/validate-android-macrobenchmark-json.py" "$SUMMARY_FIELD_REPORT" >/dev/null 2>&1; then
+    echo "FAIL: a report with a $summary_field that disagrees with its raw runs was accepted." >&2
+    exit 1
+  fi
+done
+
+CV_REPORT="$TMP/coefficient-of-variation-mismatch-benchmarkData.json"
+cp "$FULL/full-benchmarkData.json" "$CV_REPORT"
+python3 - "$CV_REPORT" <<'PY'
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path, encoding="utf-8"))
+metric = data["benchmarks"][0]["metrics"]["timeToInitialDisplayMs"]
+metric["coefficientOfVariation"] += 0.1
+with open(path, "w", encoding="utf-8") as output:
+    json.dump(data, output)
+PY
+if python3 "$ROOT_DIR/scripts/validate-android-macrobenchmark-json.py" "$CV_REPORT" >/dev/null 2>&1; then
+  echo "FAIL: a report with a coefficient of variation that disagrees with its raw runs was accepted." >&2
+  exit 1
+fi
 
 # Full-flavor output must not satisfy a Play Store collection.
 if bash "$COLLECTOR" "$SOURCE" "$DEST/playstore-missing" "$MARKER" playstore >/dev/null 2>&1; then
@@ -32,7 +136,7 @@ fi
 
 # Once the correct variant output exists, Play Store collection succeeds and
 # contains only Play Store paths.
-printf '{"fresh":"playstore"}\n' > "$PLAYSTORE/playstore-benchmarkData.json"
+write_valid_report "$PLAYSTORE/playstore-benchmarkData.json"
 printf "playstore-trace\n" > "$PLAYSTORE/iter001.perfetto-trace"
 bash "$COLLECTOR" "$SOURCE" "$DEST/playstore" "$MARKER" playstore
 [[ -s "$DEST/playstore/playstoreBenchmarkReleaseAndroidTest/connected/device/playstore-benchmarkData.json" ]]

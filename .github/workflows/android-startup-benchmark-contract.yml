@@ -73,6 +73,7 @@ jobs:
           sh scripts/tests/test-nuvio-phone-benchmark.sh
           sh scripts/tests/test-android-benchmark-bundle-assembly.sh
           sh scripts/tests/test-android-startup-metric-contract.sh
+          python3 -m py_compile scripts/validate-android-macrobenchmark-json.py
           bash scripts/tests/test-android-macrobenchmark-result-collection.sh
           for contract in scripts/tests/test-*-lazy-content-type*.sh; do
             bash "$contract"
