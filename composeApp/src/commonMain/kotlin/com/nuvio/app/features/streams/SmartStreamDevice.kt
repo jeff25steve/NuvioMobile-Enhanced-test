@@ -93,7 +93,7 @@ internal data class SmartHdrDisplayCapabilities(
 
 /**
  * Display.HdrCapabilities HDR type values from the Android SDK:
- * Dolby Vision=1, HDR10=2, HLG=3, HDR10+=4.
+ * Dolby Vision=1, HDR10=2, HLG=3, HDR10+=4, HLG+=6.
  * Null indicates the active display could not be queried; an empty set is a known SDR-only result.
  */
 internal fun smartHdrFormatsFromDisplayTypes(types: Set<Int>?): SmartHdrDisplayCapabilities {
@@ -103,6 +103,7 @@ internal fun smartHdrFormatsFromDisplayTypes(types: Set<Int>?): SmartHdrDisplayC
             if (2 in types) add(SmartHdr.HDR10)
             if (3 in types) add(SmartHdr.HLG)
             if (4 in types) add(SmartHdr.HDR10_PLUS)
+            if (6 in types) add(SmartHdr.HLG_PLUS)
             if (1 in types) add(SmartHdr.DOLBY_VISION)
         },
         isKnown = true,
