@@ -95,6 +95,15 @@ public final class HevcHdr10PlusSeiFilterTest {
   }
 
   @Test
+  public void preservesHdr10PlusApplicationVersionsOutsideSupportedRange() {
+    byte[] futureVersion = HDR10_PLUS_MESSAGE.clone();
+    futureVersion[8] = 2;
+    byte[] input = seiNal(4, new byte[][] {futureVersion});
+
+    assertFilteredEquals(input, input);
+  }
+
+  @Test
   public void supportsSuffixSeiAndThreeByteStartCodes() {
     byte[] input = seiNal(3, new byte[][] {HDR10_PLUS_MESSAGE}, /* suffix= */ true);
     assertFilteredEquals(input, new byte[0]);
