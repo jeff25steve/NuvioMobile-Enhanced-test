@@ -14,14 +14,16 @@ internal const val VOICE_SEARCH_WAVEFORM_MIN_SAMPLE_COUNT = 32
 internal const val VOICE_SEARCH_WAVEFORM_ATTACK_SECONDS = 0.050f
 internal const val VOICE_SEARCH_WAVEFORM_RELEASE_SECONDS = 0.185f
 internal const val VOICE_SEARCH_WAVEFORM_PACKET_SIGMA = 0.15f
-internal const val VOICE_SEARCH_WAVEFORM_PACKET_BASELINE = 0.12f
+internal const val VOICE_SEARCH_WAVEFORM_PACKET_BASELINE = 0.18f
 internal const val VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT = 96
 internal const val VOICE_SEARCH_WAVEFORM_COMPACT_FRAME_INTERVAL_NANOS = 33_333_333L
 internal const val VOICE_SEARCH_WAVEFORM_EXPANDED_FRAME_INTERVAL_NANOS = 16_666_667L
 
-/** Keep the visual substantial inside the pill; density scaling must never shrink its height. */
-internal fun voiceSearchWaveformCanvasHeight(trackHeightDp: Float): Float =
-    (trackHeightDp - 2f).coerceAtLeast(42f)
+/** Keep the ribbon centred inside the existing pill without turning it into a full-height blur. */
+internal fun voiceSearchWaveformCanvasHeight(trackHeightDp: Float): Float {
+    val safeTrackHeight = if (trackHeightDp.isFinite()) trackHeightDp.coerceAtLeast(0f) else 64f
+    return (safeTrackHeight * 0.5f).coerceIn(22f, 30f)
+}
 
 internal data class VoiceSearchWaveformPresentation(
     val scale: Float,
@@ -121,7 +123,8 @@ internal fun normalizeVoiceSearchRecognizerRms(rmsDb: Float): Float {
 internal fun voiceSearchPacketCenter(packetIndex: Int, phase: Float): Float {
     val cycle = phase / (2f * PI.toFloat())
     val offset = packetIndex.coerceIn(0, 2).toFloat() / 3f
-    val shifted = cycle + offset
+    // Start the wrapped track with a visible packet at the midpoint and equal side packets.
+    val shifted = cycle + 1f / 6f + offset
     return shifted - floor(shifted)
 }
 

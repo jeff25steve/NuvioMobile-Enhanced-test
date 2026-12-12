@@ -77,7 +77,7 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
 
     float voicePacketEnvelope(float x) {
         float packetPeak = 0.0;
-        float phaseCycle = phase / (2.0 * kVoicePi);
+        float phaseCycle = phase / (2.0 * kVoicePi) + 1.0 / 6.0;
         for (int packet = 0; packet < 3; ++packet) {
             float center = fract(phaseCycle + float(packet) / 3.0);
             float packetDistance = (x - center) / 0.15;
@@ -87,7 +87,7 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
             );
         }
         float edgeTaper = max(0.0, sin(kVoicePi * x));
-        return (0.12 + packetPeak * 0.88) * edgeTaper;
+        return (0.18 + packetPeak * 0.82) * edgeTaper;
     }
 
     float voiceShapeEnvelope(float envelope) {
@@ -176,7 +176,7 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
             float thicknessPulse = 0.68 + 0.32 *
                 (0.5 + 0.5 * sin(phase * 2.0 + index * 1.7));
             float layerThickness = 0.82 + 0.18 * mod(index, 2.0);
-            float width = (0.025 + activity * 0.094) * envelope *
+            float width = (0.032 + activity * 0.120) * envelope *
                 thicknessPulse * layerThickness * perspective;
             width = max(width, 0.0005);
 
@@ -211,12 +211,15 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
         );
         float packetBloom = envelope * packetVerticalGlow *
             (0.025 + activity * 0.12);
-        float filament = exp(-pow(y / 0.0065, 2.0));
+        float filament = exp(-pow(y / 0.009, 2.0));
+        float filamentGlow = exp(-pow(y / 0.028, 2.0));
 
         float3 finalColor = accumulatedColor / max(totalDensity, 0.0001);
         finalColor += float3(0.16, 0.58, 1.0) * packetBloom;
+        finalColor += float3(0.10, 0.38, 0.78) *
+            filamentGlow * (0.08 + activity * 0.10);
         finalColor += float3(0.20, 0.68, 1.0) *
-            filament * (0.18 + activity * 0.18);
+            filament * (0.22 + activity * 0.24);
 
         // Invert the shared source-table x permutation (17^-1 mod 137 = 129).
         // This chooses the same evenly distributed active subset at every presentation scale.
@@ -269,10 +272,10 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
         finalColor += particleColor * particle;
 
         float outputAlpha = clamp(
-            totalDensity * 0.25 + packetBloom * 0.42 +
-                filament * 0.18 + particle * 0.40,
+            totalDensity * 0.72 + packetBloom * 0.65 +
+                filament * 0.42 + particle * 0.65,
             0.0,
-            0.92
+            0.96
         );
         finalColor = clamp(finalColor, 0.0, 1.0);
 

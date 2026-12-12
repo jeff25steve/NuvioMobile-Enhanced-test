@@ -44,6 +44,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -213,6 +214,15 @@ internal fun MainTabsDestination(
         VoiceSearchStatusMessage.Unknown -> stringResource(Res.string.voice_search_error_unknown)
         null -> null
     }
+    val onOpenTypedSearch: (() -> Unit)? =
+        if (voiceSearchStatusOffersTypedSearch(voiceSearchUiState.statusMessage)) {
+            {
+                VoiceSearchCoordinator.cancel()
+                onTabSelected(AppScreenTab.Search)
+            }
+        } else {
+            null
+        }
     var voiceSearchFeedback by remember { mutableStateOf<String?>(null) }
     if (voiceSearchUiState.phase == com.nuvio.app.features.voice.VoiceSearchPhase.ShowingChoices) {
         VoiceSearchChoiceDialog(
@@ -432,6 +442,7 @@ internal fun MainTabsDestination(
                                     isBusy = voiceSearchIsBusy,
                                     isError = voiceSearchHasError,
                                     onCancel = VoiceSearchCoordinator::cancel,
+                                    onOpenSearch = onOpenTypedSearch,
                                 )
                             }
                         } else {
@@ -453,6 +464,7 @@ internal fun MainTabsDestination(
                                     isBusy = voiceSearchIsBusy,
                                     isError = voiceSearchHasError,
                                     onCancel = VoiceSearchCoordinator::cancel,
+                                    onOpenSearch = onOpenTypedSearch,
                                 )
                             }
                             MainFloatingNavigationBar(
@@ -487,10 +499,12 @@ private fun VoiceSearchStatusCard(
     isBusy: Boolean,
     isError: Boolean,
     onCancel: () -> Unit,
+    onOpenSearch: (() -> Unit)? = null,
 ) {
     val colors = MaterialTheme.colorScheme
     val accent = if (isError) colors.error else colors.primary
     val icon = when {
+        onOpenSearch != null -> Icons.Rounded.Search
         isError -> Icons.Rounded.Close
         isListening -> Icons.Rounded.Mic
         else -> Icons.Rounded.Search
@@ -588,15 +602,27 @@ private fun VoiceSearchStatusCard(
                     )
                 }
             }
-            IconButton(
-                onClick = onCancel,
-                shapes = IconButtonDefaults.shapes(),
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(Res.string.voice_search_cancel),
-                    tint = colors.onSurfaceVariant,
-                )
+            if (onOpenSearch != null) {
+                TextButton(
+                    onClick = onOpenSearch,
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.compose_nav_search),
+                        style = MaterialTheme.typography.labelMedium,
+                    )
+                }
+            } else {
+                IconButton(
+                    onClick = onCancel,
+                    shapes = IconButtonDefaults.shapes(),
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(Res.string.voice_search_cancel),
+                        tint = colors.onSurfaceVariant,
+                    )
+                }
             }
         }
     }

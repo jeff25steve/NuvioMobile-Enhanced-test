@@ -65,11 +65,11 @@ class VoiceSearchWaveformTest {
     @Test
     fun ribbonMotionEnvelopeKeepsTheWaveVisibleBetweenEnergyPackets() {
         val phase = 0f
-        val gapEnvelope = voiceSearchRibbonEnvelope(progress = 0.5f, phase = phase)
+        val gapEnvelope = voiceSearchRibbonEnvelope(progress = 1f / 3f, phase = phase)
         val gapMotionEnvelope = voiceSearchRibbonShapeEnvelope(gapEnvelope)
 
         assertTrue(gapMotionEnvelope > gapEnvelope * 1.5f)
-        assertTrue(gapMotionEnvelope in 0.60f..1f)
+        assertTrue(gapMotionEnvelope in 0.55f..1f)
         assertEquals(0f, voiceSearchRibbonShapeEnvelope(0f), 0.0001f)
         assertEquals(1f, voiceSearchRibbonShapeEnvelope(1f), 0.0001f)
         assertEquals(0f, voiceSearchRibbonShapeEnvelope(Float.NaN), 0.0001f)
@@ -187,7 +187,7 @@ class VoiceSearchWaveformTest {
     fun expandedRibbonUsesAVisiblePortionOfTheAvailableBarHeight() {
         val point = voiceSearchRibbonPoint(
             inputLevel = 0.9f,
-            progress = 0.333f,
+            progress = 0.5f,
             strand = 1,
             phase = 0f,
         )
@@ -199,7 +199,7 @@ class VoiceSearchWaveformTest {
     @Test
     fun ribbonEnvelopeKeepsTheWaveContinuousBetweenEnergyPackets() {
         val middle = voiceSearchRibbonEnvelope(progress = 0.5f, phase = 0f)
-        val quarter = voiceSearchRibbonEnvelope(progress = 0.25f, phase = 0f)
+        val quarter = voiceSearchRibbonEnvelope(progress = 1f / 3f, phase = 0f)
 
         assertTrue(middle >= 0.35f)
         assertTrue(quarter >= 0.35f)

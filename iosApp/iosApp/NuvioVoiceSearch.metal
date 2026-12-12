@@ -60,17 +60,17 @@ fragment half4 nuvioVoiceSearchFragment(
     float time = uniforms.time;
     float microphone = clamp(uniforms.audioLevel, 0.0, 1.0);
     float activity = 0.16 + pow(microphone, 0.58) * 0.84;
-    float taper = pow(max(0.0, sin(kNuvioPi * x)), 0.72);
+    float taper = max(0.0, sin(kNuvioPi * x));
 
     // The packet centres wrap at 120-degree intervals, matching the native path renderers.
-    float packetPhase = time / 4.8;
+    float packetPhase = time / 4.8 + 1.0 / 6.0;
     float packetEnvelope = 0.0;
     for (int packet = 0; packet < 3; ++packet) {
         float packetPosition = fract(packetPhase + float(packet) / 3.0);
         float packetDistance = (x - packetPosition) / 0.15;
         packetEnvelope = max(packetEnvelope, exp(-packetDistance * packetDistance));
     }
-    float ribbonEnvelope = (0.12 + packetEnvelope * 0.88) * taper;
+    float ribbonEnvelope = (0.18 + packetEnvelope * 0.82) * taper;
     float phase = time * (2.0 * M_PI_F / 4.8);
 
     float3 accumulatedColor = float3(0.0);
@@ -83,13 +83,13 @@ fragment half4 nuvioVoiceSearchFragment(
         float carrier = sin(x * M_PI_F * (2.65 + index * 0.16) + phase + index * 1.12);
         float detail = sin(x * M_PI_F * 5.1 + phase * 2.0 + index * 0.93) * 0.22;
         float fold = 0.62 + 0.38 * sin(x * M_PI_F * 2.4 + phase + index * 0.72);
-        float verticalAmplitude = 0.052 + activity * 0.245;
-        float layerOffset = (index - 1.5) * 0.032 * activity;
+        float verticalAmplitude = 0.058 + activity * 0.245;
+        float layerOffset = (index - 1.5) * 0.045 * (0.28 + activity * 0.72);
         float center = (carrier + detail) * verticalAmplitude * ribbonEnvelope * fold +
             layerOffset * ribbonEnvelope;
         float depth = sin(x * M_PI_F * 2.4 + phase + index * 2.1);
         float perspective = 0.88 + (depth + 1.0) * 0.06;
-        float width = (0.019 + activity * 0.088) * ribbonEnvelope *
+        float width = (0.032 + activity * 0.120) * ribbonEnvelope *
             (0.80 + 0.20 * sin(time * 1.7 + index * 1.6)) * perspective;
         width = max(width, 0.0012);
 
@@ -112,11 +112,13 @@ fragment half4 nuvioVoiceSearchFragment(
     // A restrained packet-local bloom creates motion along the beam without a fixed white hotspot.
     float packetVerticalGlow = exp(-pow(y / (0.075 + activity * 0.045), 2.0));
     float packetBloom = packetEnvelope * taper * packetVerticalGlow * (0.025 + activity * 0.12);
-    float filament = exp(-pow(y / 0.0065, 2.0));
+    float filament = exp(-pow(y / 0.009, 2.0));
+    float filamentGlow = exp(-pow(y / 0.028, 2.0));
 
     float3 color = accumulatedColor * (0.78 + activity * 0.30);
     color += float3(0.16, 0.58, 1.0) * packetBloom;
-    color += float3(0.20, 0.68, 1.0) * filament * (0.18 + activity * 0.18);
+    color += float3(0.10, 0.38, 0.78) * filamentGlow * (0.08 + activity * 0.10);
+    color += float3(0.20, 0.68, 1.0) * filament * (0.22 + activity * 0.24);
 
     // One deterministic point per x slot gives the shader the same 137-point, seven-row
     // veil as the Compose and Core Graphics renderers without a per-fragment particle loop.
@@ -145,7 +147,7 @@ fragment half4 nuvioVoiceSearchFragment(
     }
     float particleEdgeTaper = max(0.0, sin(kNuvioPi * particleX));
     float particleRibbonEnvelope =
-        (0.12 + particlePacketPeak * 0.88) * particleEdgeTaper;
+        (0.18 + particlePacketPeak * 0.82) * particleEdgeTaper;
     // The points follow the ribbons, but their vertical spread uses the broader veil envelope.
     float particleBeamEnvelope = exp(-pow((particleX - 0.5) / 0.37, 2.0)) *
         particleEdgeTaper;
@@ -163,7 +165,7 @@ fragment half4 nuvioVoiceSearchFragment(
     float particleCenter = 0.5 +
         (particleCarrier + particleDetail) * verticalAmplitude *
             particleRibbonEnvelope * particleFold +
-        (particleStrand - 1.5) * 0.032 * activity * particleRibbonEnvelope;
+        (particleStrand - 1.5) * 0.045 * (0.28 + activity * 0.72) * particleRibbonEnvelope;
     float particleRipple = sin(phase * 2.0 + particleIndex * 2.31);
     float particleY = particleCenter +
         particleRow * (0.008 + activity * 0.022) * particleBeamEnvelope +
@@ -190,8 +192,8 @@ fragment half4 nuvioVoiceSearchFragment(
     particleColor = mix(particleColor, float3(1.00, 0.76, 0.42), warmGlint);
     color += particleColor * particle;
 
-    float alpha = clamp(totalDensity * 0.25 + packetBloom * 0.42 +
-        filament * 0.18 + particle * 0.40, 0.0, 0.92);
+    float alpha = clamp(totalDensity * 0.72 + packetBloom * 0.65 +
+        filament * 0.42 + particle * 0.65, 0.0, 0.96);
     color = clamp(color, 0.0, 1.0);
     return half4(half3(color * alpha), half(alpha));
 }

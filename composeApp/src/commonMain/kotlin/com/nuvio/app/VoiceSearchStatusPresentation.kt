@@ -1,5 +1,7 @@
 package com.nuvio.app
 
+import com.nuvio.app.features.voice.VoiceSearchStatusMessage
+
 /** Text hierarchy for the floating voice-search status surface. */
 internal data class VoiceSearchStatusContent(
     val primaryText: String,
@@ -32,3 +34,12 @@ internal fun voiceSearchStatusContent(
         )
     }
 }
+
+/** A local/connected lookup miss can recover into the ordinary typed Search tab. */
+internal fun voiceSearchStatusOffersTypedSearch(statusMessage: VoiceSearchStatusMessage?): Boolean =
+    statusMessage in setOf(
+        VoiceSearchStatusMessage.NoLocalMatch,
+        VoiceSearchStatusMessage.NoConnectedMatch,
+        VoiceSearchStatusMessage.LocalCatalogueReadFailed,
+        VoiceSearchStatusMessage.NoCloseMatch,
+    )
