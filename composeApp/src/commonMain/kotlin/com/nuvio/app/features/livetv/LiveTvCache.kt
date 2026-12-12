@@ -1,6 +1,8 @@
 package com.nuvio.app.features.livetv
 
 import com.nuvio.app.core.storage.AppFileCache
+import com.nuvio.app.features.player.PlaybackDrm
+import com.nuvio.app.features.player.PlaybackDrmScheme
 import com.nuvio.app.features.profiles.ProfilePinCrypto
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
@@ -27,7 +29,33 @@ private data class CachedLiveTvChannel(
     val streamType: String? = null,
     val stalkerCommand: String? = null,
     val epgId: String? = null,
+    val drm: CachedPlaybackDrm? = null,
 )
+
+@Serializable
+private data class CachedPlaybackDrm(
+    val scheme: String,
+    val clearKeys: Map<String, String> = emptyMap(),
+    val licenseUrl: String? = null,
+    val licenseHeaders: Map<String, String> = emptyMap(),
+)
+
+private fun PlaybackDrm.toCached(): CachedPlaybackDrm = CachedPlaybackDrm(
+    scheme = scheme.name,
+    clearKeys = clearKeys,
+    licenseUrl = licenseUrl,
+    licenseHeaders = licenseHeaders,
+)
+
+private fun CachedPlaybackDrm.toPlaybackDrm(): PlaybackDrm? {
+    val drmScheme = PlaybackDrmScheme.entries.firstOrNull { it.name == scheme } ?: return null
+    return PlaybackDrm(
+        scheme = drmScheme,
+        clearKeys = clearKeys,
+        licenseUrl = licenseUrl,
+        licenseHeaders = licenseHeaders,
+    )
+}
 
 @Serializable
 private data class CachedLiveTvChannelsPayload(
@@ -87,6 +115,7 @@ internal object LiveTvCacheStore {
                     streamType = channel.streamType,
                     stalkerCommand = channel.stalkerCommand,
                     epgId = channel.epgId,
+                    drm = channel.drm?.toPlaybackDrm(),
                 )
             },
         )
@@ -111,6 +140,7 @@ internal object LiveTvCacheStore {
                         streamType = channel.streamType,
                         stalkerCommand = channel.stalkerCommand,
                         epgId = channel.epgId,
+                        drm = channel.drm?.toCached(),
                     )
                 },
             )
@@ -177,7 +207,7 @@ internal fun liveTvChannelSourceSignature(
     profileIndex: Int,
 ): String = ProfilePinCrypto.sha256Hex(
         buildString {
-            appendSignatureField("live-tv-channel-sources-v3")
+            appendSignatureField("live-tv-channel-sources-v4")
             appendSignatureField(accountUserId)
             appendSignatureField(profileIndex.toString())
             val enabledPlaylists = state.playlists.filter { it.isEnabled }
