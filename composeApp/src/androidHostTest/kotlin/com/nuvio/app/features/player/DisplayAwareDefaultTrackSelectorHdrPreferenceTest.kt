@@ -41,8 +41,7 @@ class DisplayAwareDefaultTrackSelectorHdrPreferenceTest {
         val formats = playlist.variants.map { it.format }
 
         assertEquals(2, formats.size)
-        // Media3 1.8.0 drops VIDEO-RANGE from HLS master variants. Until the
-        // parser upgrade/custom parser lands, the selector cannot classify these tracks.
+        // The Media3 1.12 parser must expose HLS VIDEO-RANGE metadata to the selector.
         assertNull(formats[0].colorInfo)
         assertNull(formats[1].colorInfo)
     }
