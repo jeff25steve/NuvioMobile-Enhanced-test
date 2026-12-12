@@ -162,6 +162,7 @@ jobs:
 
       - name: Summarize Android host test failures
         if: always()
+        continue-on-error: true
         run: |
           set -euo pipefail
           python3 scripts/summarize-android-host-test-results.py \
