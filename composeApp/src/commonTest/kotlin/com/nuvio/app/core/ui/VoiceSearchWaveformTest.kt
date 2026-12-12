@@ -50,6 +50,15 @@ class VoiceSearchWaveformTest {
     }
 
     @Test
+    fun eachRibbonUsesItsOwnLoopSafeTemporalHarmonic() {
+        val harmonics = (0 until VOICE_SEARCH_WAVEFORM_RIBBON_COUNT)
+            .map(::voiceSearchRibbonTemporalHarmonic)
+
+        assertEquals(listOf(1f, 2f, 3f, 4f), harmonics)
+        assertEquals(VOICE_SEARCH_WAVEFORM_RIBBON_COUNT, harmonics.toSet().size)
+    }
+
+    @Test
     fun travellingPacketsRiseAboveTheContinuousFilament() {
         val phase = 0f
         val packetPeak = voiceSearchRibbonEnvelope(
@@ -384,10 +393,10 @@ class VoiceSearchWaveformTest {
     }
 
     @Test
-    fun compactAndExpandedBarsGiveTheWaveformMostOfTheirAvailableHeight() {
-        assertEquals(46f, voiceSearchWaveformCanvasHeight(48f), 0.0001f)
-        assertEquals(62f, voiceSearchWaveformCanvasHeight(64f), 0.0001f)
-        assertEquals(42f, voiceSearchWaveformCanvasHeight(36f), 0.0001f)
+    fun compactAndExpandedBarsKeepWaveformInsideTheThirtyDpViewport() {
+        assertEquals(24f, voiceSearchWaveformCanvasHeight(48f), 0.0001f)
+        assertEquals(30f, voiceSearchWaveformCanvasHeight(64f), 0.0001f)
+        assertEquals(22f, voiceSearchWaveformCanvasHeight(36f), 0.0001f)
     }
 
     @Test

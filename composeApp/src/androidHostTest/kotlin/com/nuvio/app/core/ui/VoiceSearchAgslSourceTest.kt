@@ -22,6 +22,12 @@ class VoiceSearchAgslSourceTest {
 
 
     @Test
+    fun shaderUsesLoopSafeIndependentRibbonMotion() {
+        assertTrue(VOICE_SEARCH_AGSL_SHADER.contains("phase * (index + 1.0)"))
+        assertTrue(VOICE_SEARCH_AGSL_SHADER.contains("phase * (particleLayer + 1.0)"))
+    }
+
+    @Test
     fun shaderDeclaresTheUniformsUsedByTheFrameClockRenderer() {
         val uniforms = listOf(
             "uniform float2 resolution;",
