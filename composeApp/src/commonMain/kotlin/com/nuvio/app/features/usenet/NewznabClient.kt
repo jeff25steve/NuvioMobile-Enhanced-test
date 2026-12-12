@@ -289,7 +289,7 @@ internal class NewznabClient(
             val location = response.headers[HttpHeaders.Location]
             if (response.status.value in REDIRECT_STATUS_CODES && !location.isNullOrBlank()) {
                 if (redirects >= MAX_REDIRECTS) {
-                    response.bodyAsChannel().cancel()
+                    response.bodyAsChannel().cancel(null)
                     throw IOException("Too many indexer redirects")
                 }
                 val redirectedBuilder = URLBuilder(requestUrl).apply {
@@ -300,7 +300,7 @@ internal class NewznabClient(
                 if (requestUrl.protocol.name.equals("https", ignoreCase = true) &&
                     !redirected.protocol.name.equals("https", ignoreCase = true)
                 ) {
-                    response.bodyAsChannel().cancel()
+                    response.bodyAsChannel().cancel(null)
                     throw IOException("Indexer redirect downgraded transport security")
                 }
                 val sameAuthority = requestUrl.protocol == redirected.protocol &&
@@ -313,7 +313,7 @@ internal class NewznabClient(
                     // any of them to an authority selected by the redirecting server.
                     redirectedBuilder.parameters.clear()
                 }
-                response.bodyAsChannel().cancel()
+                response.bodyAsChannel().cancel(null)
                 requestUrl = redirectedBuilder.build()
                 redirects++
                 continue
