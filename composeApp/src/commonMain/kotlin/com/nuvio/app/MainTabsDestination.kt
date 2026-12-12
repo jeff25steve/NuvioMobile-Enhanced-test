@@ -338,7 +338,11 @@ internal fun MainTabsDestination(
                         // A top pill floats over the content like the tablet CLASSIC bar, so
                         // nothing needs to be kept clear at the bottom.
                         tabsRouteActive && navBarStyleSetting != NavBarStyle.CLASSIC && !floatingBarOnTop ->
-                            72.dp + if (voiceSearchUiState.isSurfaceActive || voiceSearchFeedback != null) 76.dp else 0.dp
+                            72.dp + if (
+                                voiceSearchUiState.isSurfaceActive ||
+                                voiceSearchFeedback != null ||
+                                onOpenTypedSearch != null
+                            ) 76.dp else 0.dp
                         else -> 0.dp
                     },
                     LocalNuvioNavBarScrollState provides navBarScrollState,
@@ -390,8 +394,12 @@ internal fun MainTabsDestination(
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
                         val voiceSearchMessage = voiceSearchFeedback ?: voiceSearchDisplayText
+                        // Catalogue misses keep their recovery action visible until the user
+                        // opens Search or cancels. Device/recognizer errors remain transient.
                         val showVoiceSearchMessage =
-                            (voiceSearchUiState.isSurfaceActive || voiceSearchFeedback != null) &&
+                            (voiceSearchUiState.isSurfaceActive ||
+                                voiceSearchFeedback != null ||
+                                onOpenTypedSearch != null) &&
                                 voiceSearchMessage.isNotBlank()
                         val voiceSearchIsListening =
                             voiceSearchUiState.phase == com.nuvio.app.features.voice.VoiceSearchPhase.Listening
@@ -404,7 +412,8 @@ internal fun MainTabsDestination(
                             com.nuvio.app.features.voice.VoiceSearchPhase.OpeningDetail -> true
                             else -> false
                         }
-                        val voiceSearchHasError = voiceSearchFeedback != null
+                        val voiceSearchHasError =
+                            voiceSearchUiState.statusMessage != null || voiceSearchFeedback != null
                         if (floatingBarOnTop) {
                             MainFloatingNavigationBar(
                                 modifier = Modifier.fillMaxWidth(),
