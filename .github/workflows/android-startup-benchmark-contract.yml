@@ -77,6 +77,7 @@ jobs:
           sh scripts/tests/test-android-baseline-profile.sh
           sh scripts/tests/test-android-benchmark-run-directory.sh
           python3 -m py_compile scripts/validate-android-macrobenchmark-json.py
+          python3 scripts/tests/test-android-macrobenchmark-domain-ranges.py
           bash scripts/tests/test-android-macrobenchmark-result-collection.sh
           for contract in scripts/tests/test-*-lazy-content-type*.sh; do
             bash "$contract"
