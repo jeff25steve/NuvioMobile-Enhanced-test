@@ -692,13 +692,13 @@ internal object NewznabProtocol {
             }
             return StreamRankingEngines.get(profile).rank(candidates, now).take(config.resultLimit).map { it.candidate.value }
         }
-        fun shownSize(release: UsenetRelease) = StreamRankingEngine.sizeAsShown(release.episodeSize(seasonEpisodes))
+        fun sizeBytes(release: UsenetRelease) = release.episodeSize(seasonEpisodes)
         val primary = when (config.sort) {
             // Within a resolution the larger release first, as with Largest first; indexer priority only breaks ties.
-            UsenetSort.QUALITY -> compareByDescending<UsenetRelease> { it.resolution }.thenByDescending(::shownSize)
-            UsenetSort.LARGEST -> compareByDescending(::shownSize)
+            UsenetSort.QUALITY -> compareByDescending<UsenetRelease> { it.resolution }.thenByDescending(::sizeBytes)
+            UsenetSort.LARGEST -> compareByDescending(::sizeBytes)
             UsenetSort.SMALLEST -> compareBy<UsenetRelease> {
-                if (it.episodeSize(seasonEpisodes) > 0) shownSize(it) else Long.MAX_VALUE
+                if (it.episodeSize(seasonEpisodes) > 0) sizeBytes(it) else Long.MAX_VALUE
             }
             UsenetSort.NEWEST -> compareByDescending<UsenetRelease> { it.publishedAt }
             UsenetSort.INDEXER -> compareBy<UsenetRelease> { indexerOrder[it.indexerId] ?: Int.MAX_VALUE }
