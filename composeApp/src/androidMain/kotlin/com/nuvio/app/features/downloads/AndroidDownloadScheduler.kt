@@ -80,7 +80,10 @@ internal object AndroidDownloadSchedulerLifecycleLock {
     fun <T> withLock(block: () -> T): T = synchronized(monitor, block)
 }
 
-internal class AndroidDownloadScheduler(val context: Context) {
+internal class AndroidDownloadScheduler(
+    val context: Context,
+    private val scheduledJobExists: ((Int) -> Boolean)? = null,
+) {
     val store = AndroidDownloadStore(File(context.filesDir, "download-transfers"))
     val directory = File(context.filesDir, "downloads")
     private val locks = KeyedMutex<String>()
@@ -154,7 +157,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
 
     @RequiresApi(34)
     private fun hasScheduledJob(jobId: Int): Boolean =
-        jobScheduler().allPendingJobs.any { it.id == jobId }
+        scheduledJobExists?.invoke(jobId) ?: jobScheduler().allPendingJobs.any { it.id == jobId }
 
     @RequiresApi(34)
     internal fun buildJob(transfer: AndroidDownloadTransfer): JobInfo =
