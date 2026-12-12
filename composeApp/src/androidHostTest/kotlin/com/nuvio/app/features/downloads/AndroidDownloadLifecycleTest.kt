@@ -105,6 +105,22 @@ class AndroidDownloadLifecycleTest {
     }
 
     @Test
+    fun enqueueReusesAnExistingPendingSystemJobWithoutChangingGeneration() {
+        val context = RuntimeEnvironment.getApplication()
+        val scheduler = AndroidDownloadScheduler(context)
+        val item = downloadItem().copy(fileName = "already-scheduled.mkv")
+
+        val first = scheduler.enqueue(item)
+        val second = scheduler.enqueue(item)
+
+        assertEquals(first.generation, second.generation)
+        assertEquals(first.jobId, second.jobId)
+        val jobs = context.getSystemService(JobScheduler::class.java)
+            .forNamespace(AndroidDownloadScheduler.JOB_NAMESPACE)
+        assertNotNull(jobs.getPendingJob(first.jobId))
+    }
+
+    @Test
     fun missingSystemJobIsPausedInsteadOfSilentlyRescheduling() {
         val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
         val transfer = scheduler.store.begin(downloadItem().copy(fileName = "stopped.mkv"))
