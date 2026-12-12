@@ -4,6 +4,7 @@ import co.touchlab.kermit.Logger
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.features.profiles.ProfileRepository
+import com.nuvio.app.features.profiles.ProfilePinCrypto
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.player.PlaybackDrm
 import com.nuvio.app.features.player.parseKodiDrm
@@ -1194,8 +1195,30 @@ private fun stableChannelId(
     if (drm == null && streamType.isNullOrBlank() && headers == defaultLiveTvStreamHeaders(streamUrl)) {
         return base
     }
-    val fingerprint = listOf(streamType.orEmpty(), headers.toSortedMap(), drm).hashCode()
-    return "$base:${fingerprint.toUInt().toString(16)}"
+    val variantIdentity = buildString {
+        fun appendField(value: String) {
+            append(value.length).append(':').append(value).append(';')
+        }
+        appendField(streamType.orEmpty())
+        headers.toSortedMap().forEach { (name, value) ->
+            appendField(name)
+            appendField(value)
+        }
+        drm?.let { configuration ->
+            appendField(configuration.scheme.name)
+            appendField(configuration.licenseUrl.orEmpty())
+            configuration.clearKeys.toSortedMap().forEach { (kid, key) ->
+                appendField(kid)
+                appendField(key)
+            }
+            configuration.licenseHeaders.toSortedMap().forEach { (name, value) ->
+                appendField(name)
+                appendField(value)
+            }
+        }
+    }
+    // Hash the canonical identity so channel IDs never expose tokens, keys or raw headers.
+    return "$base:${ProfilePinCrypto.sha256Hex(variantIdentity)}"
 }
 
 private fun stablePlaylistId(source: String, index: Int): String =
