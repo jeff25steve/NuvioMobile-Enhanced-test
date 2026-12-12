@@ -1,0 +1,60 @@
+diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java
+index 0000000..0000000 100644
+--- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java
++++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java
+@@ -239,6 +239,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+   private @MonotonicNonNull CodecMaxValues codecMaxValues;
+   private boolean codecNeedsSetOutputSurfaceWorkaround;
+   private boolean codecNeedsStripNonHdr10PlusT35Workaround;
+   private boolean codecHandlesHdr10PlusOutOfBandMetadata;
++  private boolean stripHdr10PlusSeiNalUnits;
+   private boolean isApplyingContainerHagcMetadata;
+   private @MonotonicNonNull VideoSink videoSink;
+   private boolean hasSetVideoSink;
+@@ -1703,6 +1704,8 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+     codecNeedsSetOutputSurfaceWorkaround = codecNeedsSetOutputSurfaceWorkaround(name);
+     codecHandlesHdr10PlusOutOfBandMetadata =
+         checkNotNull(getCodecInfo()).isHdr10PlusOutOfBandMetadataSupported();
++    stripHdr10PlusSeiNalUnits =
++        shouldStripHdr10PlusSei(configuration.format, configuration.codecInfo.codecMimeType);
+     codecNeedsStripNonHdr10PlusT35Workaround =
+         SDK_INT < 37 && checkNotNull(getCodecInfo()).mimeType.equals(MimeTypes.VIDEO_AV1);
+     maybeSetupTunnelingForFirstFrame();
+@@ -1712,6 +1715,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+   @Override
+   protected void onCodecReleased(String name) {
+     eventDispatcher.decoderReleased(name);
++    stripHdr10PlusSeiNalUnits = false;
+   }
+@@ -1785,6 +1789,10 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+   @CallSuper
+   @Override
+   protected void onQueueInputBuffer(DecoderInputBuffer buffer) throws ExoPlaybackException {
++    if (stripHdr10PlusSeiNalUnits
++        && buffer.data != null
++        && !buffer.data.isReadOnly()
++        && !buffer.isEncrypted()) {
++      HevcHdr10PlusSeiFilter.stripHdr10PlusSeiFromBuffer(buffer.data);
++    }
+     String mimeType = checkNotNull(getCodecInfo()).mimeType;
+     if (mimeType.equals(MimeTypes.VIDEO_AV1) && buffer.data != null) {
+       ByteBuffer bufferData = buffer.data;
+@@ -1820,6 +1828,20 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+     }
+   }
+ 
++  /** Returns whether the selected native codec is Dolby Vision for a Profile 8 input format. */
++  static boolean shouldStripHdr10PlusSei(Format format, String codecMimeType) {
++    if (!MimeTypes.VIDEO_DOLBY_VISION.equals(format.sampleMimeType)
++        || !MimeTypes.VIDEO_DOLBY_VISION.equals(codecMimeType)) {
++      return false;
++    }
++    android.util.Pair<Integer, Integer> profileAndLevel =
++        androidx.media3.common.util.CodecSpecificDataUtil.getCodecProfileAndLevel(format);
++    return profileAndLevel != null
++        && profileAndLevel.first
++            == android.media.MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheSt;
++  }
++
+   @Override
+   protected int getCodecBufferFlags(DecoderInputBuffer buffer) {
