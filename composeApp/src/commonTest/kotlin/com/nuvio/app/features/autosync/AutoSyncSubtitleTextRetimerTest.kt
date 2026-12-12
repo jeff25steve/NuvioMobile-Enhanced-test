@@ -279,3 +279,5 @@ class AutoSyncSubtitleTextRetimerTest {
         alignmentInterceptMs = interceptMs,
     )
 }
+
+// Baseline CI experiment: this branch intentionally retains the integration-branch test behavior.
