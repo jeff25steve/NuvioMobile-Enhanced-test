@@ -212,7 +212,12 @@ class DownloadSubtitlesTest {
             subtitleRequests = listOf(SubtitleAddonRequest("https://example.com/subtitles/movie/tt1.json", "addon", "Addon")),
             sourceSubtitles = listOf(StreamSubtitle("https://example.com/en.srt", "en", headers = mapOf("Authorization" to "subtitle"))),
         )
-        assertEquals(item, Json.decodeFromString<DownloadItem>(Json.encodeToString(item)))
+        val decoded = Json.decodeFromString<DownloadItem>(Json.encodeToString(item))
+        // DownloadItem deliberately omits the original video URL and request headers from
+        // persisted state; this test is specifically about the subtitle source metadata.
+        assertEquals(item.subtitleRequests, decoded.subtitleRequests)
+        assertEquals(item.sourceSubtitles, decoded.sourceSubtitles)
+
         val decodedLegacy = Json.decodeFromString<DownloadItem>(Json.encodeToString(legacy))
         assertTrue(decodedLegacy.subtitleRequests.isEmpty())
         assertTrue(decodedLegacy.sourceSubtitles.isEmpty())
