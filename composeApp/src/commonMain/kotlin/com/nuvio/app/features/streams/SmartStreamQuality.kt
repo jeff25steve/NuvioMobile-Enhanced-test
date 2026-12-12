@@ -92,7 +92,7 @@ internal object SmartStreamQuality {
     private val hlg = Regex("${B}hlg(?:10)?${E}")
     private val dolbyVision = Regex("${B}(dv|dovi|dolby ?vision)$E")
     private val hdr10Plus = Regex("${B}(hdr10\\+|hdr10plus|hdr10p)")
-    private val hdr10 = Regex("${B}(hdr10|hdr|hlg)$E")
+    private val hdr10 = Regex("${B}(hdr10|hdr)$E")
 
     private val hevc = Regex("${B}(hevc|x265|h ?265)$E")
     private val h264 = Regex("${B}(avc|x264|h ?264)$E")
