@@ -310,6 +310,7 @@ actual fun PlatformPlayerSurface(
     sourceHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
     clearKeys: String?,
+    playbackDrm: PlaybackDrm?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     useYoutubeChunkedPlayback: Boolean,
@@ -341,10 +342,11 @@ actual fun PlatformPlayerSurface(
         useYoutubeChunkedPlayback,
         initialPositionRequestKey.orEmpty(),
         clearKeys.orEmpty(),
+        playbackDrm,
     )
 
     // Cast providers are not given ClearKey material, so encrypted streams stay local.
-    val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback && clearKeys.isNullOrBlank())
+    val castBridge = rememberPlayerCastBridge(enabled = !useYoutubeChunkedPlayback && clearKeys.isNullOrBlank() && playbackDrm == null)
     if (castBridge != null) {
         SideEffect {
             castBridge.bind(
@@ -384,20 +386,17 @@ actual fun PlatformPlayerSurface(
             ).localConfiguration?.mimeType
         }
     }
-    // Live TV DRM is registered by the channel repository before its PlayerRoute is opened.
-    // Keep DRM playback on Media3 so the configured license callback is actually consumed.
-    val registeredDrm = remember(sourceUrl) { PlaybackDrmRegistry.forUrl(sourceUrl) }
     // Media3 documents ClearKey CENC for DASH only. ClearKey HLS has no published
     // packaging specification and is explicitly not supported by the HLS implementation.
     val drmClearKeyMarker = clearKeys?.takeIf(String::isNotBlank)
-        ?: registeredDrm?.takeIf { it.scheme == PlaybackDrmScheme.ClearKey }?.let { "registered-clear-key" }
+        ?: playbackDrm?.takeIf { it.scheme == PlaybackDrmScheme.ClearKey }?.let { "launch-clear-key" }
     val clearKeyHlsUnsupported =
         isUnsupportedClearKeyHls(drmClearKeyMarker, sourceMimeType, audioSourceMimeType) ||
             isClearKeyHlsPlayback(drmClearKeyMarker, streamType, sourceUrl, sourceAudioUrl)
     val requestedEngine = playbackEngine ?: playerSettings.androidPlaybackEngine
-    val activeEngine by remember(playerSourceKey, requestedEngine, registeredDrm) {
+    val activeEngine by remember(playerSourceKey, requestedEngine, playbackDrm) {
         mutableStateOf(
-            if (registeredDrm != null) ResolvedAndroidPlaybackEngine.ExoPlayer
+            if (playbackDrm != null) ResolvedAndroidPlaybackEngine.ExoPlayer
             else requestedEngine.initialAndroidEngine(),
         )
     }
@@ -427,7 +426,7 @@ actual fun PlatformPlayerSurface(
                 sourceHeaders = sourceHeaders,
                 sourceResponseHeaders = sourceResponseHeaders,
                 clearKeys = clearKeys,
-                playbackDrm = registeredDrm,
+                playbackDrm = playbackDrm,
                 externalSubtitles = externalSubtitles,
                 streamType = streamType,
                 useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
