@@ -232,7 +232,7 @@ class AndroidDownloadLifecycleTest {
     @Test
     fun cancellingWorkerAfterUserPauseKeepsPausedStateAndPartialBytes(): Unit = runBlocking {
         val context = RuntimeEnvironment.getApplication()
-        val scheduler = AndroidDownloadScheduler(context)
+        val scheduler = DownloadsPlatformDownloader.scheduler(context)
         MockWebServer().use { server ->
             server.enqueue(
                 MockResponse()
