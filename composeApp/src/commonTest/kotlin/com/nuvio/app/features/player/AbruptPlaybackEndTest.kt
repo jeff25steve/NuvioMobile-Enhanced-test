@@ -3,6 +3,8 @@ package com.nuvio.app.features.player
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertNull
 
 class AbruptPlaybackEndTest {
@@ -19,5 +21,13 @@ class AbruptPlaybackEndTest {
     @Test fun rejectsPlaceholderAndOverflowPronePosition() {
         assertNull(preservedPositionAfterAbruptEnd(true, false, 0L, null, 30_000L))
         assertNull(preservedPositionAfterAbruptEnd(true, false, Long.MAX_VALUE, null, Long.MAX_VALUE))
+    }
+
+    @Test
+    fun staleEarlyEndMessagesAreIgnoredAfterPlaybackChanges() {
+        assertTrue(shouldApplyAbruptEndMessage(true, 12_000L, 12_000L))
+        assertFalse(shouldApplyAbruptEndMessage(false, 12_000L, 12_000L))
+        assertFalse(shouldApplyAbruptEndMessage(true, null, 12_000L))
+        assertFalse(shouldApplyAbruptEndMessage(true, 18_000L, 12_000L))
     }
 }
