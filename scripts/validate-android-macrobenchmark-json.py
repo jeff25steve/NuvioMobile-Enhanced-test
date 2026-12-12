@@ -32,6 +32,22 @@ def finite_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
+def percentile(sorted_values, percentile_value):
+    """Match AndroidX MetricResult.getPercentile's linear interpolation."""
+    ideal_index = min(100, max(0, percentile_value)) / 100.0 * (len(sorted_values) - 1)
+    first_index = int(ideal_index)
+    second_index = first_index + 1
+    first_value = sorted_values[first_index]
+    second_value = sorted_values[second_index] if second_index < len(sorted_values) else first_value
+    ratio = ideal_index - first_index
+    return first_value * (1 - ratio) + second_value * ratio
+
+
+def matches_summary(label, field, reported, expected):
+    if not math.isclose(reported, expected, rel_tol=1e-9, abs_tol=1e-9):
+        fail(f"{label}.{field} ({reported}) does not match the raw runs ({expected})")
+
+
 def validate(path):
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -94,6 +110,14 @@ def validate(path):
                 fail(f"{metric_label}.runs must be a non-empty array of finite numbers")
             if repeats is not None and len(runs) != repeats:
                 fail(f"{metric_label}.runs has {len(runs)} values but repeatIterations is {repeats}")
+
+            # AndroidX serializes min/max/median from the same per-iteration
+            # measurements in MetricResult. Validate that evidence relationship,
+            # not merely the ordering of the three summary values.
+            sorted_runs = sorted(runs)
+            matches_summary(metric_label, "minimum", metric["minimum"], sorted_runs[0])
+            matches_summary(metric_label, "median", metric["median"], percentile(sorted_runs, 50))
+            matches_summary(metric_label, "maximum", metric["maximum"], sorted_runs[-1])
 
     missing_benchmarks = EXPECTED_BENCHMARKS - by_name.keys()
     unexpected_missing = sorted(missing_benchmarks)
