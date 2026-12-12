@@ -50,7 +50,10 @@ def matches_summary(label, field, reported, expected):
 
 def validate(path):
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(
+            Path(path).read_text(encoding="utf-8"),
+            parse_constant=lambda value: fail(f"non-standard JSON numeric constant: {value}"),
+        )
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         fail(f"cannot read valid UTF-8 JSON: {error}")
 
