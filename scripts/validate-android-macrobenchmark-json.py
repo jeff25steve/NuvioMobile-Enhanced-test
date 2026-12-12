@@ -14,6 +14,10 @@ EXPECTED_BENCHMARKS = {
     "startupPartialWithoutBaselineProfile",
     "startupWithBaselineProfile",
 }
+STARTUP_DURATION_METRICS = {
+    "timeToInitialDisplayMs",
+    "timeToFullDisplayMs",
+}
 REQUIRED_METRICS = {
     "timeToInitialDisplayMs",
     "timeToFullDisplayMs",
@@ -130,7 +134,9 @@ def validate(path):
             # Required startup duration and ART work metrics are counts or elapsed
             # time; unlike FrameTimingMetric.frameOverrunMs, negative values have
             # no valid interpretation for these fields.
-            if metric_name in REQUIRED_METRICS and any(value < 0 for value in runs):
+            if metric_name in STARTUP_DURATION_METRICS and any(value <= 0 for value in runs):
+                fail(f"{metric_label}.runs must contain positive startup durations")
+            if metric_name in REQUIRED_METRICS - STARTUP_DURATION_METRICS and any(value < 0 for value in runs):
                 fail(f"{metric_label}.runs must contain non-negative measurements")
 
             # AndroidX serializes min/max/median from the same per-iteration
