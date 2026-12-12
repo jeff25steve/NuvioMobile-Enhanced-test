@@ -93,6 +93,7 @@ internal class FloatingNavigationItem(
     val onLongClick: (() -> Unit)? = null,
     val delegateLongPressToChild: Boolean = false,
     val longPressTimeoutMillis: Long? = null,
+    val testTag: String? = null,
 )
 
 /**
@@ -232,14 +233,14 @@ internal fun FloatingNavigationBar(
     val currentVoiceSearchActive by rememberUpdatedState(voiceSearchActive)
     val density = LocalDensity.current
     val trackHeight = when {
-        labelsOnly -> 40.dp
+        labelsOnly -> 48.dp
         inlineLabels -> 48.dp + 4.dp * labelFraction
         else -> 48.dp + (if (compactSize) 8.dp else 16.dp) * labelFraction
     }
     // Normalize against this layout variant's expanded track height, then forward the
     // existing label-visibility animation directly; Voice Search owns no duplicate nav state.
     val expandedTrackHeight = when {
-        labelsOnly -> 40f
+        labelsOnly -> 48f
         inlineLabels -> 52f
         compactSize -> 56f
         else -> 64f
