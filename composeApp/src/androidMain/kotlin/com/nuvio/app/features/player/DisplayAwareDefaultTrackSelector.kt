@@ -192,8 +192,8 @@ internal class DisplayAwareDefaultTrackSelector(context: Context) : DefaultTrack
             // Unknown display state must not be treated as proof that HDR is unsupported.
             null
         }
-    }}
-
+    }
+}
 
 internal fun effectiveDisplayHdrTypes(
     activeModeHdrTypes: Set<Int>?,
