@@ -32,12 +32,16 @@ def summarize(reports_dir):
             failed = [node for node in children if local_name(node.tag) == "failure"]
             errored = [node for node in children if local_name(node.tag) == "error"]
             omitted = [node for node in children if local_name(node.tag) == "skipped"]
-            if failed or errored:
-                failures += len(failed)
-                errors += len(errored)
-                node = (failed + errored)[0]
+            if errored:
+                errors += 1
+                node = errored[0]
+                detail = clean(node.attrib.get("message", "") or node.text or "No error message supplied.")
+                failed_cases.append((identity, "error", detail))
+            elif failed:
+                failures += 1
+                node = failed[0]
                 detail = clean(node.attrib.get("message", "") or node.text or "No failure message supplied.")
-                failed_cases.append((identity, local_name(node.tag), detail))
+                failed_cases.append((identity, "failure", detail))
             elif omitted:
                 skipped += 1
     passed = max(0, total - len(failed_cases) - skipped)
