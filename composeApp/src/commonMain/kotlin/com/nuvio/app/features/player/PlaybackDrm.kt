@@ -55,7 +55,7 @@ internal fun PlaybackDrm?.isUnsupportedByMpv(): Boolean =
     this != null && !hasLocalClearKeys
 
 private val base64UrlNoPadding =
-    Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT_OPTIONAL)
+    Base64.UrlSafe.withPadding(Base64.PaddingOption.ABSENT)
 
 internal fun PlaybackDrm.clearKeyLicenseJson(): String =
     clearKeys.entries.joinToString(
