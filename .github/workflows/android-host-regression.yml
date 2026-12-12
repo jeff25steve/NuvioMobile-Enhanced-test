@@ -104,12 +104,19 @@ jobs:
       - name: Test Gradle build logic
         run: |
           set -euo pipefail
+          mkdir -p benchmark-diagnostics/buildSrc
+          set +e
           ./gradlew -p buildSrc test \
             --build-cache \
             -Dorg.gradle.jvmargs='-Xmx3g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=768m -XX:+UseParallelGC' \
             -Dorg.gradle.vfs.watch=false \
             --max-workers="$GRADLE_MAX_WORKERS" \
-            --stacktrace --console=plain
+            --stacktrace --profile --console=plain \
+            2>&1 | tee benchmark-diagnostics/buildSrc/gradle.log
+          status=${PIPESTATUS[0]}
+          set -e
+          printf 'Gradle build-logic test exit status: %s\\n' "$status"
+          exit "$status"
 
       - name: Run Android host regression tests
         id: host-tests
