@@ -12,8 +12,8 @@ internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
 
 /**
  * Read a streamed body through EOF, retaining at most [maxBytes] plus one sentinel byte.
- * A single readBuffer(max) may return as soon as the first chunk arrives, not when the
- * producer closes the channel, so bounded response readers must keep consuming chunks.
+ * Ktor's bounded readBuffer waits for the requested byte count or channel EOF, so the
+ * extra sentinel byte detects overflow without polling a temporarily empty channel.
  * Null means the body exceeded the configured limit.
  */
 internal suspend fun readBoundedResponseBytes(
