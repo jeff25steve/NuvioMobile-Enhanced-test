@@ -160,6 +160,16 @@ jobs:
           fi
           find benchmark-diagnostics -type f -printf '%P (%s bytes)\n' | sort
 
+      - name: Summarize Android host test failures
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 scripts/summarize-android-host-test-results.py \
+            --reports-dir composeApp/build/test-results \
+            --output benchmark-diagnostics/host-tests/junit-summary.md \
+            >> "$GITHUB_STEP_SUMMARY"
+          cat benchmark-diagnostics/host-tests/junit-summary.md
+
       - name: Upload Android host regression diagnostics
         if: always()
         uses: actions/upload-artifact@v7
