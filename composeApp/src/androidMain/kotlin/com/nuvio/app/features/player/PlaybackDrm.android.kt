@@ -4,15 +4,18 @@ package com.nuvio.app.features.player
 
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.drm.DefaultDrmSessionManager
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.HttpMediaDrmCallback
 import androidx.media3.exoplayer.drm.LocalMediaDrmCallback
 import androidx.media3.exoplayer.drm.MediaDrmCallback
+import okhttp3.OkHttpClient
+import java.net.URI
 
 internal fun PlaybackDrm.exoDrmSessionManagerProvider(
+    sourceUrl: String,
     requestHeaders: Map<String, String>,
 ): DrmSessionManagerProvider? {
     val uuid = when (scheme) {
@@ -23,9 +26,22 @@ internal fun PlaybackDrm.exoDrmSessionManagerProvider(
         LocalMediaDrmCallback(clearKeyLicenseJson().encodeToByteArray())
     } else {
         val url = licenseUrl ?: return null
-        val dataSourceFactory = DefaultHttpDataSource.Factory()
-            .setAllowCrossProtocolRedirects(true)
-            .setDefaultRequestProperties(requestHeaders)
+        val safeSourceHeaders = requestHeaders.takeIf { hasSameHttpOrigin(sourceUrl, url) }.orEmpty()
+        val httpClient = OkHttpClient.Builder()
+            // License redirects can move credentials to another endpoint. Require the exact
+            // configured license URL and fail closed on every 3xx response.
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .addInterceptor { chain ->
+                val request = chain.request().newBuilder()
+                safeSourceHeaders.forEach { (name, value) ->
+                    // Explicit Kodi license headers always take precedence over stream headers.
+                    if (chain.request().header(name) == null) request.header(name, value)
+                }
+                chain.proceed(request.build())
+            }
+            .build()
+        val dataSourceFactory = OkHttpDataSource.Factory(httpClient)
         HttpMediaDrmCallback(url, dataSourceFactory).apply {
             licenseHeaders.forEach { (name, value) -> setKeyRequestProperty(name, value) }
         }
@@ -35,3 +51,20 @@ internal fun PlaybackDrm.exoDrmSessionManagerProvider(
         .build(callback)
     return DrmSessionManagerProvider { manager }
 }
+
+internal fun hasSameHttpOrigin(firstUrl: String, secondUrl: String): Boolean = runCatching {
+    val first = URI(firstUrl)
+    val second = URI(secondUrl)
+    first.scheme.equals(second.scheme, ignoreCase = true) &&
+        first.host?.equals(second.host, ignoreCase = true) == true &&
+        effectiveHttpPort(first) == effectiveHttpPort(second) &&
+        first.scheme.equals("http", ignoreCase = true) || first.scheme.equals("https", ignoreCase = true)
+}.getOrDefault(false)
+
+private fun effectiveHttpPort(uri: URI): Int =
+    if (uri.port >= 0) uri.port
+    else when (uri.scheme?.lowercase()) {
+        "http" -> 80
+        "https" -> 443
+        else -> -1
+    }
