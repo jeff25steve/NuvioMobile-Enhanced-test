@@ -39,7 +39,7 @@ class ApiHttpClientTest {
         val writer = launch {
             channel.writeFully(bytes, 0, 6)
             yield()
-            channel.writeFully(bytes, 6, bytes.size)
+            channel.writeFully(bytes, 6, bytes.size - 6)
             channel.close()
         }
 
