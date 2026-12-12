@@ -1,6 +1,10 @@
 package com.nuvio.app.core.network
 
+import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.runTest
 import kotlinx.io.IOException
 import kotlin.test.Test
@@ -25,6 +29,22 @@ class ApiHttpClientTest {
         val body = "a".repeat(8_191) + "é🙂" + "b".repeat(12_000)
         val bytes = body.encodeToByteArray()
         assertEquals(body, readBoundedResponseBody(ByteReadChannel(bytes), bytes.size.toLong(), bytes.size))
+    }
+
+    @Test
+    fun `waits for all chunks of a streaming response before decoding`() = runTest {
+        val channel = ByteChannel(autoFlush = true)
+        val body = "first-" + "é🙂" + "-last"
+        val bytes = body.encodeToByteArray()
+        val writer = launch {
+            channel.writeFully(bytes, 0, 6)
+            yield()
+            channel.writeFully(bytes, 6, bytes.size)
+            channel.close()
+        }
+
+        assertEquals(body, readBoundedResponseBody(channel, null, bytes.size))
+        writer.join()
     }
 
     @Test
