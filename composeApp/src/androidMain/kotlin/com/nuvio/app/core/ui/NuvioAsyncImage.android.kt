@@ -25,7 +25,7 @@ internal actual fun NuvioAsyncImage(
     val fallback = fallbackImageUrl?.takeIf { it.isNotBlank() && it != imageUrl }
     var useFallback by remember(imageUrl, fallback) { mutableStateOf(false) }
     val activeUrl = if (useFallback && fallback != null) fallback else imageUrl
-    val request: ImageRequest = remember(context, activeUrl) {
+    val request: ImageRequest = remember(context, imageRequestPolicyKey(activeUrl, animateIfPossible)) {
         ImageRequest.Builder(context)
             .data(activeUrl)
             .memoryCacheKey(imageMemoryCacheKey(activeUrl, animateIfPossible))
@@ -53,6 +53,11 @@ internal fun shouldUseStaticImageDecoder(
     imageUrl: String,
     animateIfPossible: Boolean,
 ): Boolean = !animateIfPossible && imageUrl.looksAnimatedImage()
+
+internal fun imageRequestPolicyKey(
+    imageUrl: String,
+    animateIfPossible: Boolean,
+): String = "$imageUrl:${if (shouldUseStaticImageDecoder(imageUrl, animateIfPossible)) "static" else "default"}"
 
 internal fun imageMemoryCacheKey(
     imageUrl: String,
