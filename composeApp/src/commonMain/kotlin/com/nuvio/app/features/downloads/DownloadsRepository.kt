@@ -59,7 +59,7 @@ object DownloadsRepository {
             .takeIf { voiceSearchDecodedPayloadProfileIndex == profileIndex } ?: run {
             val storedPayload = DownloadsStorage.loadPayload(profileIndex).orEmpty()
             val payload = DownloadsCodec.decodePayload(
-                migrateLegacyDownloadHeaders(profileIndex, storedPayload),
+                migrateLegacyDownloadSources(profileIndex, storedPayload),
             )
             val showFingerprint = payload.showMetadata.hashCode()
             voiceSearchShowMetadataFingerprintByProfile[profileIndex] = showFingerprint
@@ -206,7 +206,7 @@ object DownloadsRepository {
             _uiState.value.items
         } else {
             val storedPayload = DownloadsStorage.loadPayload(owner.profileIndex).orEmpty()
-            DownloadsCodec.decodeItems(migrateLegacyDownloadHeaders(owner.profileIndex, storedPayload))
+            DownloadsCodec.decodeItems(migrateLegacyDownloadSources(owner.profileIndex, storedPayload))
         }
         var newlyCompleted = false
         val updatedItems = updateProfileDownloadItem(sourceItems, downloadId) { current ->
@@ -564,7 +564,12 @@ object DownloadsRepository {
         DownloadsStorage.saveSourceHeaders(
             owner.profileIndex,
             queuedItem.id,
-            DownloadsCodec.encodeSourceHeaders(queuedItem.sourceHeaders, queuedItem.sourceResponseHeaders),
+            DownloadsCodec.encodeSource(
+                url = queuedItem.sourceUrl,
+                requestHeaders = queuedItem.sourceHeaders,
+                responseHeaders = queuedItem.sourceResponseHeaders,
+                subtitles = queuedItem.sourceSubtitles,
+            ),
         )
         replacement?.let { DownloadsStorage.saveSourceHeaders(owner.profileIndex, it.id, null) }
         currentItems.add(0, queuedItem)
@@ -798,7 +803,7 @@ object DownloadsRepository {
         hasLoaded = true
         loadedProfileOwner = owner
         val storedPayload = DownloadsStorage.loadPayload(owner.profileIndex).orEmpty().trim()
-        val payload = migrateLegacyDownloadHeaders(owner.profileIndex, storedPayload)
+        val payload = migrateLegacyDownloadSources(owner.profileIndex, storedPayload)
         if (payload != storedPayload) DownloadsStorage.savePayload(owner.profileIndex, payload)
         if (payload.isEmpty()) {
             OfflineMetadataRepository.ensureLoaded()
@@ -819,12 +824,14 @@ object DownloadsRepository {
                 DownloadsStorage.saveSourceHeaders(owner.profileIndex, item.id, null)
                 item
             } else {
-                val headers = DownloadsCodec.decodeSourceHeaders(
+                val source = DownloadsCodec.decodeSource(
                     DownloadsStorage.loadSourceHeaders(owner.profileIndex, item.id),
                 )
                 item.copy(
-                    sourceHeaders = headers.request,
-                    sourceResponseHeaders = headers.response,
+                    sourceUrl = source.url,
+                    sourceHeaders = source.requestHeaders,
+                    sourceResponseHeaders = source.responseHeaders,
+                    sourceSubtitles = source.subtitles,
                 )
             }
         }
@@ -1077,14 +1084,16 @@ internal data class VoiceSearchTitleMetadataSnapshot(
 private data class StoredDownloadItemsPayload(val items: List<DownloadItem> = emptyList())
 
 @Serializable
-internal data class StoredDownloadSourceHeaders(
-    val request: Map<String, String> = emptyMap(),
-    val response: Map<String, String> = emptyMap(),
+internal data class StoredDownloadSource(
+    val url: String = "",
+    val requestHeaders: Map<String, String> = emptyMap(),
+    val responseHeaders: Map<String, String> = emptyMap(),
+    val subtitles: List<StreamSubtitle> = emptyList(),
 )
 
-private fun migrateLegacyDownloadHeaders(profileIndex: Int, payload: String): String =
-    DownloadsCodec.migrateLegacySourceHeaders(payload) { downloadId, encodedHeaders ->
-        DownloadsStorage.saveSourceHeaders(profileIndex, downloadId, encodedHeaders)
+private fun migrateLegacyDownloadSources(profileIndex: Int, payload: String): String =
+    DownloadsCodec.migrateLegacyDownloadSources(payload) { downloadId, encodedSource ->
+        DownloadsStorage.saveSourceHeaders(profileIndex, downloadId, encodedSource)
     }
 
 internal object DownloadsCodec {
@@ -1111,23 +1120,27 @@ internal object DownloadsCodec {
     fun encodePayload(items: Collection<DownloadItem>): String =
         json.encodeToString(StoredDownloadItemsPayload(items = items.toList()))
 
-    fun encodeSourceHeaders(request: Map<String, String>, response: Map<String, String>): String? {
-        if (request.isEmpty() && response.isEmpty()) return null
-        return json.encodeToString(StoredDownloadSourceHeaders(request, response))
+    fun encodeSource(
+        url: String,
+        requestHeaders: Map<String, String>,
+        responseHeaders: Map<String, String>,
+        subtitles: List<StreamSubtitle>,
+    ): String? {
+        if (url.isBlank() && requestHeaders.isEmpty() && responseHeaders.isEmpty() && subtitles.isEmpty()) return null
+        return json.encodeToString(StoredDownloadSource(url, requestHeaders, responseHeaders, subtitles))
     }
 
-    fun decodeSourceHeaders(payload: String?): StoredDownloadSourceHeaders =
-        payload?.let { runCatching { json.decodeFromString<StoredDownloadSourceHeaders>(it) }.getOrNull() }
-            ?: StoredDownloadSourceHeaders()
+    fun decodeSource(payload: String?): StoredDownloadSource =
+        payload?.let { runCatching { json.decodeFromString<StoredDownloadSource>(it) }.getOrNull() }
+            ?: StoredDownloadSource()
 
     /**
-     * Move legacy request/response headers out of the plaintext queue JSON before any
-     * DownloadItem is decoded or re-encoded. The caller persists each small header record
-     * in the platform secure store, keyed by profile and download id.
+     * Move signed URLs, authenticated request/response headers and subtitle URLs out of
+     * the plaintext queue JSON before DownloadItem is decoded or re-encoded.
      */
-    fun migrateLegacySourceHeaders(
+    fun migrateLegacyDownloadSources(
         payload: String,
-        store: (downloadId: String, encodedHeaders: String) -> Unit,
+        store: (downloadId: String, encodedSource: String) -> Unit,
     ): String {
         val root = try {
             json.parseToJsonElement(payload) as? kotlinx.serialization.json.JsonObject
@@ -1141,23 +1154,35 @@ internal object DownloadsCodec {
         var changed = false
         val sanitizedItems = items.map { element ->
             val item = element as? kotlinx.serialization.json.JsonObject ?: return@map element
+            val urlElement = item["sourceUrl"]
             val requestElement = item["sourceHeaders"]
             val responseElement = item["sourceResponseHeaders"]
-            if (requestElement == null && responseElement == null) return@map item
+            val subtitlesElement = item["sourceSubtitles"]
+            if (
+                urlElement == null && requestElement == null &&
+                responseElement == null && subtitlesElement == null
+            ) return@map item
             val downloadId = item["id"]?.let {
                 (it as? kotlinx.serialization.json.JsonPrimitive)?.content
             }?.takeIf { it.isNotBlank() }
-                ?: throw IllegalStateException("Cannot migrate download credentials without a download id")
+                ?: throw IllegalStateException("Cannot migrate download source without a download id")
+            val url = urlElement?.let {
+                (it as? kotlinx.serialization.json.JsonPrimitive)?.content
+            }.orEmpty()
             val request = requestElement?.let {
                 json.decodeFromJsonElement<Map<String, String>>(it)
             }.orEmpty()
             val response = responseElement?.let {
                 json.decodeFromJsonElement<Map<String, String>>(it)
             }.orEmpty()
-            encodeSourceHeaders(request, response)?.let { store(downloadId, it) }
+            val subtitles = subtitlesElement?.let {
+                json.decodeFromJsonElement<List<StreamSubtitle>>(it)
+            }.orEmpty()
+            encodeSource(url, request, response, subtitles)?.let { store(downloadId, it) }
             changed = true
             kotlinx.serialization.json.JsonObject(item.filterKeys {
-                it != "sourceHeaders" && it != "sourceResponseHeaders"
+                it != "sourceUrl" && it != "sourceHeaders" &&
+                    it != "sourceResponseHeaders" && it != "sourceSubtitles"
             })
         }
         if (!changed) return payload

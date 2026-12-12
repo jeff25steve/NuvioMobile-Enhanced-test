@@ -9,18 +9,22 @@ import kotlin.test.assertTrue
 class DownloadsStorageMigrationTest {
     @Test
     fun migratesLegacyHeadersOutOfPlaintextQueuePayload() {
-        val raw = """{"items":[{"id":"download-1","sourceUrl":"https://media.example.test/movie.mkv?token=url-secret","sourceHeaders":{"Authorization":"Bearer header-secret"},"sourceResponseHeaders":{"Set-Cookie":"session=cookie-secret"}}]}"""
+        val raw = """{"items":[{"id":"download-1","sourceUrl":"https://media.example.test/movie.mkv?token=url-secret","sourceHeaders":{"Authorization":"Bearer header-secret"},"sourceResponseHeaders":{"Set-Cookie":"session=cookie-secret"},"sourceSubtitles":[{"url":"https://media.example.test/sub.vtt?token=sub-secret","language":"en","headers":{"Authorization":"Bearer sub-header"}}]}]}"""
         val secure = mutableMapOf<String, String>()
-        val sanitized = DownloadsCodec.migrateLegacySourceHeaders(raw) { id, value ->
+        val sanitized = DownloadsCodec.migrateLegacyDownloadSources(raw) { id, value ->
             secure[id] = value
         }
         assertFalse(sanitized.contains("header-secret"))
         assertFalse(sanitized.contains("cookie-secret"))
         assertFalse(sanitized.contains("url-secret"))
+        assertFalse(sanitized.contains("sub-secret"))
+        assertFalse(sanitized.contains("sub-header"))
         assertTrue(sanitized.contains("download-1"))
-        val headers = DownloadsCodec.decodeSourceHeaders(secure["download-1"])
-        assertEquals("Bearer header-secret", headers.request["Authorization"])
-        assertEquals("session=cookie-secret", headers.response["Set-Cookie"])
+        val source = DownloadsCodec.decodeSource(secure["download-1"])
+        assertEquals("https://media.example.test/movie.mkv?token=url-secret", source.url)
+        assertEquals("Bearer header-secret", source.requestHeaders["Authorization"])
+        assertEquals("session=cookie-secret", source.responseHeaders["Set-Cookie"])
+        assertEquals("https://media.example.test/sub.vtt?token=sub-secret", source.subtitles.single().url)
     }
 
     @Test
@@ -76,7 +80,7 @@ class DownloadsStorageMigrationTest {
 
     @Test
     fun emptySecureHeadersDecodeToEmptyMaps() {
-        val decoded = DownloadsCodec.decodeSourceHeaders(null)
+        val decoded = DownloadsCodec.decodeSource(null)
         assertEquals(emptyMap(), decoded.request)
         assertEquals(emptyMap(), decoded.response)
     }
