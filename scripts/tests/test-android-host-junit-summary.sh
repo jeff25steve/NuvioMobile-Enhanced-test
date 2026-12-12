@@ -62,16 +62,17 @@ grep -Fq 'No JUnit XML reports were found' "$TMP/empty.md"
 # the exact production collection command, including paths containing spaces.
 ARTIFACTS="$TMP/diagnostics"
 mkdir -p "$ARTIFACTS/nested"
-printf '%s\\n' 'Gradle failure evidence' > "$ARTIFACTS/nested/host test.log"
+printf '%s\n' 'Gradle failure evidence' > "$ARTIFACTS/nested/host test.log"
 (
   cd "$ARTIFACTS"
   find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
   sha256sum --check SHA256SUMS
 )
-printf '%s\\n' tampered >> "$ARTIFACTS/nested/host test.log"
+printf '%s\n' tampered >> "$ARTIFACTS/nested/host test.log"
 if (cd "$ARTIFACTS" && sha256sum --check SHA256SUMS >/dev/null 2>&1); then
   echo "FAIL: modified diagnostic evidence passed checksum verification." >&2
   exit 1
 fi
 echo "PASS: diagnostic checksums verify original files and reject tampering."
-\necho "PASS: JUnit summary counts namespaced nested reports, separates failures/errors/skips, records malformed XML and handles missing reports."
+
+echo "PASS: JUnit summary counts namespaced nested reports, separates failures/errors/skips, records malformed XML and handles missing reports."
