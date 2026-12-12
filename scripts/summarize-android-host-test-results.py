@@ -60,6 +60,7 @@ def summarize(reports_dir):
             lines.append(f"- … {len(failed_cases)-50} additional failing cases omitted.")
         lines.append("")
     if malformed:
+        lines += [f"**Warning:** Summary is incomplete; {len(malformed)} malformed XML report(s) were excluded from testcase totals.", ""]
         lines += ["### Reports that could not be parsed", ""]
         lines += [f"- {html.escape(item)}" for item in malformed] + [""]
     if not files:
