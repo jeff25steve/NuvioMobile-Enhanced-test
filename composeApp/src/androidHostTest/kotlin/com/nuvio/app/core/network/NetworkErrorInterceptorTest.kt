@@ -76,6 +76,22 @@ class NetworkErrorInterceptorTest {
     }
 
     @Test
+    fun findsIoFailureBeforeFollowingCyclicCauseTail() {
+        val ioFailure = IOException("socket failed", null)
+        val outer = RuntimeException("platform wrapper", ioFailure)
+        ioFailure.initCause(outer)
+        val client = SharedOkHttpClient.base.newBuilder()
+            .addInterceptor(Interceptor { throw outer })
+            .build()
+
+        val actual = assertFailsWith<IOException> {
+            client.newCall(Request.Builder().url("https://example.com/").build()).execute()
+        }
+
+        assertSame(ioFailure, actual)
+    }
+
+    @Test
     fun preservesRuntimeExceptionWithoutIoCause() {
         val failure = IllegalStateException("Invalid interceptor state")
         val client = SharedOkHttpClient.base.newBuilder()
