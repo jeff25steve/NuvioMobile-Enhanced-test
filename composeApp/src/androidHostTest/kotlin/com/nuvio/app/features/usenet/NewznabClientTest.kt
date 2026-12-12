@@ -62,6 +62,30 @@ class NewznabClientTest {
     }
 
 
+    @Test fun `API keys are not forwarded to a different authority after redirect`() = runBlocking {
+        MockWebServer().use { source ->
+            MockWebServer().use { destination ->
+                destination.enqueue(MockResponse().setBody(capsXml))
+                source.enqueue(
+                    MockResponse()
+                        .setResponseCode(302)
+                        .addHeader("Location", destination.url("/redirected-caps").toString()),
+                )
+
+                val client = NewznabClient(MemoryStorage())
+                val caps = client.capabilities(source.indexer(key = "private-api-key"), live = true)
+                val redirectedRequest = destination.takeRequest().requestUrl!!
+
+                assertTrue(caps.searchAvailable)
+                assertEquals(1, source.requestCount)
+                assertEquals(1, destination.requestCount)
+                assertNull(redirectedRequest.queryParameter("apikey"))
+                assertNull(redirectedRequest.queryParameter("t"))
+                assertNull(redirectedRequest.queryParameter("o"))
+            }
+        }
+    }
+
     @Test fun `unlimited reads beyond the old bound and listing still applies its own limit`() = runBlocking {
         MockWebServer().use { server ->
             val asked = server.answer { url ->
