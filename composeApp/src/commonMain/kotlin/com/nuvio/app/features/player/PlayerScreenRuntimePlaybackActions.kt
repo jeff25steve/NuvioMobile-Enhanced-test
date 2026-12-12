@@ -54,7 +54,7 @@ internal fun PlayerScreenRuntime.updatePlaybackSnapshot(
         if (preservedPosition != null) {
             abruptEndPositionMs = preservedPosition
             InAppLogger.warn("Player", "Playback ended early at ${rated.positionMs}ms; preserving ${preservedPosition}ms")
-            scope.launch { errorMessage = getString(Res.string.player_error_stream_ended_early) }
+
         }
     }
     val keptPositionMs = abruptEndPositionMs
@@ -653,4 +653,11 @@ internal fun PlayerScreenRuntime.openStreamInfo() {
         streamMediaInfo = controller?.getMediaInfo() ?: PlayerMediaInfo()
         showStreamInfo = true
     }
+
+internal fun shouldApplyAbruptEndMessage(
+    isSamePlayback: Boolean,
+    currentPreservedPositionMs: Long?,
+    messagePositionMs: Long,
+): Boolean = isSamePlayback && currentPreservedPositionMs == messagePositionMs
+
 }
