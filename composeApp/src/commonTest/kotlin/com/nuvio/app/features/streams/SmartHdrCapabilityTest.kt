@@ -9,6 +9,8 @@ class SmartHdrCapabilityTest {
     @Test
     fun hlgIsDistinctFromHdr10AndDolbyVision() {
         assertEquals(SmartHdr.HLG, SmartStreamQuality.readHdrForTest("Show.HLG.2160p"))
+        assertEquals(SmartHdr.HLG_PLUS, SmartStreamQuality.readHdrForTest("Show.HLGPlus.2160p"))
+        assertEquals(SmartHdr.HLG_PLUS, SmartStreamQuality.readHdrForTest("Show.HLG+.2160p"))
         assertEquals(SmartHdr.HDR10, SmartStreamQuality.readHdrForTest("Show.HDR10.2160p"))
         assertEquals(SmartHdr.HDR10_PLUS, SmartStreamQuality.readHdrForTest("Show.HDR10Plus.2160p"))
         assertEquals(SmartHdr.DOLBY_VISION, SmartStreamQuality.readHdrForTest("Show.DOVI.2160p"))
@@ -21,6 +23,8 @@ class SmartHdrCapabilityTest {
         assertFalse(SmartHdr.HDR10_PLUS.isDisplayCompatibleWith(setOf(SmartHdr.HDR10)))
         assertFalse(SmartHdr.DOLBY_VISION.isDisplayCompatibleWith(setOf(SmartHdr.HDR10)))
         assertFalse(SmartHdr.HLG.isDisplayCompatibleWith(setOf(SmartHdr.HDR10)))
+        assertTrue(SmartHdr.HLG_PLUS.isDisplayCompatibleWith(setOf(SmartHdr.HLG_PLUS)))
+        assertFalse(SmartHdr.HLG_PLUS.isDisplayCompatibleWith(setOf(SmartHdr.HLG)))
     }
 
     @Test
@@ -48,6 +52,6 @@ class SmartHdrCapabilityTest {
     @Test
     fun hdrDisplayCapabilityUnknownIsNotAssumedToSupportAnyHdrFormat() {
         assertFalse(smartHdrFormatsFromDisplayTypes(null).isKnown)
-        assertEquals(setOf(SmartHdr.HDR10, SmartHdr.HLG), smartHdrFormatsFromDisplayTypes(setOf(2, 3)).formats)
+        assertEquals(setOf(SmartHdr.HDR10, SmartHdr.HLG, SmartHdr.HLG_PLUS), smartHdrFormatsFromDisplayTypes(setOf(2, 3, 6)).formats)
     }
 }
