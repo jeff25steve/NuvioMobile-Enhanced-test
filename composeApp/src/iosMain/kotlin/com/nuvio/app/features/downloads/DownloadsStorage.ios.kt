@@ -50,11 +50,15 @@ internal actual object DownloadsStorage {
     }
 
     actual fun clearUnfinishedDownloads() {
-        val defaults = NSUserDefaults.standardUserDefaults
         (1..MAX_PROFILES).forEach { profileId ->
-            val payload = loadPayload(profileId) ?: return@forEach
+            val storedPayload = loadPayload(profileId) ?: return@forEach
+            val payload = DownloadsCodec.migrateLegacyDownloadSources(storedPayload) { downloadId, source ->
+                saveSourceHeaders(profileId, downloadId, source)
+            }
+            if (payload != storedPayload) savePayload(profileId, payload)
             val items = DownloadsCodec.decodePayload(payload).items
-            items.filter { it.status != DownloadStatus.Completed }.forEach { item ->
+            val unfinished = items.filter { it.status != DownloadStatus.Completed }
+            unfinished.forEach { item ->
                 saveSourceHeaders(profileId, item.id, null)
                 DownloadsPlatformDownloader.removePartialFile(item.id, item.fileName)
             }
@@ -68,5 +72,4 @@ internal actual object DownloadsStorage {
                 DownloadsCodec.encodePayload(items.filter { it.status == DownloadStatus.Completed }),
             )
         }
-    }
-}
+    }}

@@ -102,7 +102,7 @@ class DownloadsStorageMigrationTest {
     @Test
     fun emptySecureHeadersDecodeToEmptyMaps() {
         val decoded = DownloadsCodec.decodeSource(null)
-        assertEquals(emptyMap(), decoded.request)
-        assertEquals(emptyMap(), decoded.response)
+        assertEquals(emptyMap(), decoded.requestHeaders)
+        assertEquals(emptyMap(), decoded.responseHeaders)
     }
 }
