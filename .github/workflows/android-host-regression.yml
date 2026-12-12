@@ -32,6 +32,9 @@ jobs:
       - name: Validate Android host regression diagnostics contract
         run: sh scripts/tests/test-android-host-regression-diagnostics.sh
 
+      - name: Validate Android host JUnit summary contract
+        run: bash scripts/tests/test-android-host-junit-summary.sh
+
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
@@ -159,6 +162,29 @@ jobs:
             cp -R build/reports/profile benchmark-diagnostics/host-tests/gradle-profiles
           fi
           find benchmark-diagnostics -type f -printf '%P (%s bytes)\n' | sort
+
+      - name: Summarize Android host test failures
+        if: always()
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          python3 scripts/summarize-android-host-test-results.py \
+            --reports-dir benchmark-diagnostics/host-tests \
+            --output benchmark-diagnostics/host-tests/junit-summary.md \
+            >> "$GITHUB_STEP_SUMMARY"
+          cat benchmark-diagnostics/host-tests/junit-summary.md
+
+      - name: Create Android host diagnostic checksums
+        if: always()
+        continue-on-error: true
+        run: |
+          set -euo pipefail
+          mkdir -p benchmark-diagnostics
+          (
+            cd benchmark-diagnostics
+            find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+            sha256sum --check SHA256SUMS
+          )
 
       - name: Upload Android host regression diagnostics
         if: always()
