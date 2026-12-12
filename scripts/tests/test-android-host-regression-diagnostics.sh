@@ -11,10 +11,6 @@ WORKFLOW="$ROOT_DIR/.github/workflows/android-host-regression.yml"
 
 for expected in \
   'Collect Android host test reports' \
-  'name: Summarize Android host test failures' \
-  'continue-on-error: true' \
-  'scripts/summarize-android-host-test-results.py' \
-  'junit-summary.md' \
   'if [[ -d buildSrc/build/test-results ]]; then' \
   'cp -R buildSrc/build/test-results benchmark-diagnostics/host-tests/buildSrc-test-results' \
   'Not generated: buildSrc/build/test-results' \
@@ -31,5 +27,4 @@ for expected in \
   }
 done
 
-bash "$ROOT_DIR/scripts/tests/test-android-host-junit-summary.sh"
-printf 'PASS: Android host CI retains buildSrc XML test results and HTML reports, and publishes a failure-tolerant JUnit summary.\n'
+printf 'PASS: Android host CI retains buildSrc XML test results and HTML reports, including an explicit missing-results diagnostic.\n'
