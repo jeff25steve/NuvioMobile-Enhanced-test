@@ -83,8 +83,7 @@ object AddonRepository {
 
     private var initialized = false
     private var currentProfileId: Int = 1
-    private val activeRefreshJobs = mutableMapOf<String, Job>()
-    private val activeRefreshJobsLock = SynchronizedObject()
+    private val activeRefreshJobs = AddonRefreshJobs()
     private val profileOperationGate = AddonProfileOperationGate()
     private val pushJobsLock = SynchronizedObject()
     private val pushJobsByProfile = mutableMapOf<Int, Job>()
@@ -501,90 +500,86 @@ object AddonRepository {
         operation: AddonProfileOperation,
         forceRefresh: Boolean = false,
     ) {
-        var refreshJob: Job? = null
-        val scheduled = runIfCurrent(operation) {
-            synchronized(activeRefreshJobsLock) {
-                val existingJob = activeRefreshJobs[manifestUrl]
-                if (existingJob != null && !existingJob.isCompleted) {
-                    InAppLogger.debug("Addons/Manifest", "refresh skipped active url=${InAppLogger.redactUrl(manifestUrl)}")
-                } else {
-                    markRefreshing(manifestUrl)
-                    refreshJob = scope.launch(start = CoroutineStart.LAZY) {
-                        try {
-                            val result = runCatchingUnlessCancelled {
-                                InAppLogger.info("Addons/Manifest", "GET ${InAppLogger.redactUrl(manifestUrl)} reason=refresh")
-                                val payload = fetchAddonResponseText(
-                                    url = manifestUrl,
-                                    forceRefresh = forceRefresh,
-                                )
-                                InAppLogger.info(
-                                    "Addons/Manifest",
-                                    "GET ${InAppLogger.redactUrl(manifestUrl)} ok chars=${payload.length} reason=refresh",
-                                )
-                                AddonManifestParser.parse(
-                                    manifestUrl = manifestUrl,
-                                    payload = payload,
-                                )
-                            }
+        runIfCurrent(operation) {
+            // Publish the refreshing state before starting the lazy job. The registry starts
+            // the job only after it has atomically claimed the manifest slot.
+            markRefreshing(manifestUrl)
+            val refreshJob = scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    val result = runCatchingUnlessCancelled {
+                        InAppLogger.info("Addons/Manifest", "GET ${InAppLogger.redactUrl(manifestUrl)} reason=refresh")
+                        val payload = fetchAddonResponseText(
+                            url = manifestUrl,
+                            forceRefresh = forceRefresh,
+                        )
+                        InAppLogger.info(
+                            "Addons/Manifest",
+                            "GET ${InAppLogger.redactUrl(manifestUrl)} ok chars=${payload.length} reason=refresh",
+                        )
+                        AddonManifestParser.parse(
+                            manifestUrl = manifestUrl,
+                            payload = payload,
+                        )
+                    }
 
-                            val refreshFailureFallback = if (result.isFailure) {
-                                loadAddonRefreshFailureFallback {
-                                    getString(Res.string.addon_load_manifest_failed)
-                                }
-                            } else {
-                                null
-                            }
+                    val refreshFailureFallback = if (result.isFailure) {
+                        loadAddonRefreshFailureFallback {
+                            getString(Res.string.addon_load_manifest_failed)
+                        }
+                    } else {
+                        null
+                    }
 
-                            runIfCurrent(operation) {
-                                _uiState.update { current ->
-                                    current.copy(
-                                        addons = current.addons.map { addon ->
-                                            if (addon.manifestUrl != manifestUrl) {
-                                                addon
-                                            } else {
-                                                result.fold(
-                                                    onSuccess = { manifest ->
-                                                        InAppLogger.info(
-                                                            "Addons/Manifest",
-                                                            "refresh success name=${manifest.name} url=${InAppLogger.redactUrl(manifestUrl)}",
-                                                        )
-                                                        addon.copy(
-                                                            manifest = manifest,
-                                                            isRefreshing = false,
-                                                            errorMessage = null,
-                                                        )
-                                                    },
-                                                    onFailure = { error ->
-                                                        InAppLogger.error(
-                                                            "Addons/Manifest",
-                                                            "refresh failed url=${InAppLogger.redactUrl(manifestUrl)}: ${InAppLogger.throwableSummary(error)}",
-                                                        )
-                                                        addon.copy(
-                                                            isRefreshing = false,
-                                                            errorMessage = error.message?.takeIf { it.isNotBlank() }
-                                                                ?: refreshFailureFallback
-                                                                ?: "Manifest refresh failed",
-                                                        )
-                                                    },
+                    runIfCurrent(operation) {
+                        _uiState.update { current ->
+                            current.copy(
+                                addons = current.addons.map { addon ->
+                                    if (addon.manifestUrl != manifestUrl) {
+                                        addon
+                                    } else {
+                                        result.fold(
+                                            onSuccess = { manifest ->
+                                                InAppLogger.info(
+                                                    "Addons/Manifest",
+                                                    "refresh success name=${manifest.name} url=${InAppLogger.redactUrl(manifestUrl)}",
                                                 )
-                                            }
-                                        },
-                                    )
-                                }
-                            }
-                        } finally {
-                            synchronized(activeRefreshJobsLock) {
-                                if (activeRefreshJobs[manifestUrl] === refreshJob) {
-                                    activeRefreshJobs.remove(manifestUrl)
-                                }
-                            }
+                                                addon.copy(
+                                                    manifest = manifest,
+                                                    isRefreshing = false,
+                                                    errorMessage = null,
+                                                )
+                                            },
+                                            onFailure = { error ->
+                                                InAppLogger.error(
+                                                    "Addons/Manifest",
+                                                    "refresh failed url=${InAppLogger.redactUrl(manifestUrl)}: ${InAppLogger.throwableSummary(error)}",
+                                                )
+                                                addon.copy(
+                                                    isRefreshing = false,
+                                                    errorMessage = error.message?.takeIf { it.isNotBlank() }
+                                                        ?: refreshFailureFallback
+                                                        ?: "Manifest refresh failed",
+                                                )
+                                            },
+                                        )
+                                    }
+                                },
+                            )
                         }
                     }
-                    activeRefreshJobs[manifestUrl] = refreshJob!!
+                } finally {
+                    // Registry completion cleanup is identity-checked, so a late cancelled
+                    // refresh can never unregister a replacement for the same manifest.
                 }
             }
+
+            if (!activeRefreshJobs.start(manifestUrl, refreshJob)) {
+                InAppLogger.debug(
+                    "Addons/Manifest",
+                    "refresh skipped active url=${InAppLogger.redactUrl(manifestUrl)}",
+                )
+            }
         }
-        if (scheduled) refreshJob?.start()
     }
 
     private fun pushToServer(
@@ -744,12 +739,7 @@ object AddonRepository {
         return current && ran
     }
 
-    private fun cancelActiveRefreshes() {
-        val jobs = synchronized(activeRefreshJobsLock) {
-            activeRefreshJobs.values.toList().also { activeRefreshJobs.clear() }
-        }
-        jobs.forEach(Job::cancel)
-    }
+    private fun cancelActiveRefreshes() = activeRefreshJobs.cancelAll()
 
     private fun resolveEffectiveProfileId(profileId: Int): Int {
         val active = ProfileRepository.state.value.activeProfile

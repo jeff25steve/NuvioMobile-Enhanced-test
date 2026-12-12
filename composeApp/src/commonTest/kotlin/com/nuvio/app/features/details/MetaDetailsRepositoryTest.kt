@@ -22,27 +22,36 @@ class MetaDetailsRepositoryTest {
     fun fillsMissingEpisodesAndPreservesPreferredMetadata() = runTest {
         for (videos in listOf(emptyList(), listOf(MetaVideo("extra", "Extra")))) {
             val first = preferred.copy(videos = videos)
-            val result = MetaDetailsRepository.resolveMetaFromManifests("series", listOf(null, first, source)) { it }
-            assertEquals(mapOf(1 to listOf(episode)), result?.groupedEpisodesForDisplay())
-            assertEquals(preferred.copy(videos = source.videos, seasonPosters = source.seasonPosters, background = source.background), result)
+            val result = resolveMetaFromManifests("series", listOf(null, first, source)) { it }
+            assertEquals(mapOf(1 to listOf(episode)), result?.meta?.groupedEpisodesForDisplay())
+            assertEquals(
+                preferred.copy(
+                    videos = source.videos,
+                    seasonPosters = source.seasonPosters,
+                    background = source.background,
+                ),
+                result?.meta,
+            )
         }
     }
 
     @Test
     fun stopsAtFirstUsableResponse() = runTest {
         for (first in listOf(source, preferred.copy(type = "movie"))) {
-            val result = MetaDetailsRepository.resolveMetaFromManifests(first.type, listOf(1, 2)) {
+            val result = resolveMetaFromManifests(first.type, listOf(1, 2)) {
                 assertEquals(1, it)
                 first
             }
-            assertSame(first, result)
+            assertEquals(1, result?.manifest)
+            assertSame(first, result?.meta)
         }
     }
 
     @Test
     fun returnsFirstAvailableResponseWhenNoEpisodesExist() = runTest {
-        val result = MetaDetailsRepository.resolveMetaFromManifests("series", listOf(preferred, preferred.copy(name = "Other"))) { it }
-        assertSame(preferred, result)
-        assertNull(MetaDetailsRepository.resolveMetaFromManifests("series", listOf(1, 2)) { null })
+        val result = resolveMetaFromManifests("series", listOf(preferred, preferred.copy(name = "Other"))) { it }
+        assertEquals(1, result?.manifest)
+        assertSame(preferred, result?.meta)
+        assertNull(resolveMetaFromManifests("series", listOf(1, 2)) { null })
     }
 }
