@@ -121,6 +121,20 @@ class AndroidDownloadLifecycleTest {
     }
 
     @Test
+    fun restoreKeepsAnActiveTransferWhenItsSystemJobIsScheduled() {
+        val context = RuntimeEnvironment.getApplication()
+        val scheduler = AndroidDownloadScheduler(context)
+        val item = downloadItem().copy(fileName = "scheduled-restore.mkv")
+        val transfer = scheduler.store.begin(item)
+        val jobs = context.getSystemService(JobScheduler::class.java)
+            .forNamespace(AndroidDownloadScheduler.JOB_NAMESPACE)
+        assertEquals(JobScheduler.RESULT_SUCCESS, jobs.schedule(scheduler.buildJob(transfer)))
+
+        assertEquals(DownloadStatus.Downloading, scheduler.restore(item).status)
+        assertEquals(transfer, scheduler.store.get(item.fileName))
+    }
+
+    @Test
     fun missingSystemJobIsPausedInsteadOfSilentlyRescheduling() {
         val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
         val transfer = scheduler.store.begin(downloadItem().copy(fileName = "stopped.mkv"))
