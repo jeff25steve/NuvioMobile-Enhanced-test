@@ -118,13 +118,14 @@ internal actual object EpisodeReleaseNotificationPlatform {
     }
 
     fun handlePermissionRequestResult(
+        callbackActivity: ComponentActivity,
         requestCode: Int,
         grantResults: IntArray,
     ): Boolean {
         if (requestCode != permissionRequestCode) return false
-        // A callback delivered after its Activity was unbound belongs to an obsolete
-        // permission session; never let it complete a newer request.
-        if (pendingPermissionActivity == null) return true
+        // Permission results are delivered to the Activity that launched the dialog.
+        // An older Activity must never complete a newer Activity's shared waiter.
+        if (!isCurrentPermissionRequest(pendingPermissionActivity, callbackActivity)) return true
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         pendingPermissionActivity = null
         pendingPermissionResult.complete(granted)
@@ -679,3 +680,7 @@ internal class PendingBooleanResult {
 
     fun hasPendingResult(): Boolean = synchronized(lock) { result?.isActive == true }
 }
+
+
+/** Identity check for the Activity that owns the in-flight system permission dialog. */
+internal fun isCurrentPermissionRequest(owner: Any?, callbackOwner: Any): Boolean = owner === callbackOwner

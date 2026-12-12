@@ -108,4 +108,14 @@ class PendingBooleanResultTest {
         assertTrue(waiting.await())
         assertFalse(pending.hasPendingResult())
     }
+    @Test
+    fun lateCallbackFromOldActivityCannotCompleteNewActivityRequest() {
+        val oldActivity = Any()
+        val newActivity = Any()
+
+        assertFalse(isCurrentPermissionRequest(newActivity, oldActivity))
+        assertTrue(isCurrentPermissionRequest(newActivity, newActivity))
+        assertFalse(isCurrentPermissionRequest(null, oldActivity))
+    }
+
 }

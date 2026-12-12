@@ -362,7 +362,7 @@ open class MainActivity : AppCompatActivity() {
         if (PlatformVoiceSearch.handlePermissionResult(requestCode, grantResults)) {
             return
         }
-        if (EpisodeReleaseNotificationPlatform.handlePermissionRequestResult(requestCode, grantResults)) {
+        if (EpisodeReleaseNotificationPlatform.handlePermissionRequestResult(this, requestCode, grantResults)) {
             return
         }
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
