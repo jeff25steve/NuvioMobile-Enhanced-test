@@ -15,7 +15,8 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 EXPECTED_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
-STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v26-applied"
+STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v27-applied"
+LEGACY_V26_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v26-applied"
 LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"
 OLDER_V23_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v23-applied"
 OLDER_V22_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v22-applied"
@@ -105,6 +106,9 @@ TS_DURATION_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/medi
 TS_BINARY_SEARCH_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsBinarySearchSeeker.java"
 TS_UTIL_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/TsUtil.java"
 FILE_TYPES_SOURCE="$SOURCE_ROOT/libraries/common/src/main/java/androidx/media3/common/FileTypes.java"
+HDR10PLUS_FILTER_SOURCE_TARGET="$SOURCE_ROOT/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/HevcHdr10PlusSeiFilter.java"
+HDR10PLUS_FILTER_TEST_TARGET="$SOURCE_ROOT/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/video/HevcHdr10PlusSeiFilterTest.java"
+HDR10PLUS_RENDERER_SOURCE="$SOURCE_ROOT/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java"
 DEFAULT_EXTRACTOR_INPUT_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/DefaultExtractorInput.java"
 ID3_PEEKER_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/Id3Peeker.java"
 ADTS_EXTRACTOR_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/AdtsExtractor.java"
@@ -419,6 +423,17 @@ verify_patched_tree() {
     grep -Fq 'playbackEndsWhileMediaPeriodIsLoading_isLoadingBecomesFalse' "$EXOPLAYER_LOADING_TEST_TARGET" \
         || fail "ExoPlayer ended/loading regression test is missing."
 
+    cmp -s "$PATCH_DIR/HevcHdr10PlusSeiFilter.java" "$HDR10PLUS_FILTER_SOURCE_TARGET" \
+        || fail "HDR10+ SEI filter source is missing or divergent."
+    cmp -s "$PATCH_DIR/HevcHdr10PlusSeiFilterTest.java" "$HDR10PLUS_FILTER_TEST_TARGET" \
+        || fail "HDR10+ SEI filter regression tests are missing or divergent."
+    grep -Fq 'shouldStripHdr10PlusSei(configuration.format, configuration.codecInfo.codecMimeType)' "$HDR10PLUS_RENDERER_SOURCE" \
+        || fail "HDR10+ filtering is not gated by the actual selected decoder configuration."
+    grep -Fq '&& !buffer.isEncrypted()' "$HDR10PLUS_RENDERER_SOURCE" \
+        || fail "HDR10+ filtering must never mutate encrypted input buffers."
+    grep -Fq 'nativeDolbyVisionProfile8IsTheOnlyCodecPathThatEnablesFiltering' "$HDR10PLUS_FILTER_TEST_TARGET" \
+        || fail "HDR10+ native Dolby Vision Profile 8/fallback regression test is missing."
+
     SEEK_METHOD_BLOCK="$(sed -n '950,1005p' "$EXOPLAYER_IMPL_SOURCE")"
     SEEK_AD_GUARD_LINE="$(printf '%s\\n' "$SEEK_METHOD_BLOCK" | grep -n -m 1 'if (isPlayingAd()) {' | cut -d: -f1)"
     SEEK_NOTIFY_LINE="$(printf '%s\\n' "$SEEK_METHOD_BLOCK" | grep -n -m 1 'analyticsCollector.notifySeekStarted();' | cut -d: -f1)"
@@ -428,7 +443,7 @@ verify_patched_tree() {
         || fail "Ignored ad seeks must return before analytics notifications and pending operation acknowledgements."
 }
 
-if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_V23_STATE_FILE" ] || [ -f "$OLDER_V22_STATE_FILE" ] || [ -f "$OLDER_V21_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V19_STATE_FILE" ] || [ -f "$OLDER_V18_STATE_FILE" ] || [ -f "$OLDER_V17_STATE_FILE" ] || [ -f "$OLDER_V16_STATE_FILE" ] || [ -f "$OLDER_V15_STATE_FILE" ] || [ -f "$OLDER_V14_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
+if { [ -f "$LEGACY_V26_STATE_FILE" ] || [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_V23_STATE_FILE" ] || [ -f "$OLDER_V22_STATE_FILE" ] || [ -f "$OLDER_V21_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V19_STATE_FILE" ] || [ -f "$OLDER_V18_STATE_FILE" ] || [ -f "$OLDER_V17_STATE_FILE" ] || [ -f "$OLDER_V16_STATE_FILE" ] || [ -f "$OLDER_V15_STATE_FILE" ] || [ -f "$OLDER_V14_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
     fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v23."
 fi
 
@@ -466,6 +481,7 @@ MATROSKA_LEGACY_PATCH="$PATCH_DIR/0020-matroska-legacy-muxingapp-id.patch"
 WRAPPER_CHECKSUM_PATCH="$PATCH_DIR/0021-gradle-wrapper-checksum.patch"
 ENDED_LOADING_PATCH="$PATCH_DIR/0022-exoplayer-ended-loading-and-ad-seek-fixes.patch"
 AD_SEEK_ACK_PATCH="$PATCH_DIR/0023-exoplayer-ad-seek-ack-fix.patch"
+HDR10PLUS_PATCH="$PATCH_DIR/0024-exoplayer-dolby-vision-profile8-hdr10plus-sei-filter.patch"
 
 # Preflight the complete ordered patch series in a temporary Git index. Later
 # patches intentionally depend on earlier ones (for example 0019 follows the
@@ -477,7 +493,7 @@ rm -f "$PREFLIGHT_INDEX"
 GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD \
     || fail "Could not initialise the temporary Media3 patch preflight index."
 
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$WRAPPER_CHECKSUM_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_AFTER_CLUSTERS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$WRAPPER_CHECKSUM_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH" "$HDR10PLUS_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
     GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file" \
         || fail "Ordered patch preflight failed for pinned Media3 1.11.1: $(basename -- "$patch_file")"
@@ -517,10 +533,12 @@ copy_or_compare "$PATCH_DIR/BufferSegmentSizeTest.java" "$BUFFER_SEGMENT_TEST_TA
 copy_or_compare "$PATCH_DIR/TrueHdCodecMimeTypeTest.java" "$TRUEHD_CODEC_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/Mp4AacGaplessPaddingTest.java" "$AAC_GAPLESS_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/AdtsExtractorNonParameterizedTest.java" "$ADTS_SYNC_TEST_TARGET"
+copy_or_compare "$PATCH_DIR/HevcHdr10PlusSeiFilter.java" "$HDR10PLUS_FILTER_SOURCE_TARGET"
+copy_or_compare "$PATCH_DIR/HevcHdr10PlusSeiFilterTest.java" "$HDR10PLUS_FILTER_TEST_TARGET"
 
 git -C "$SOURCE_ROOT" diff --check \
     || fail "Whitespace validation failed after applying the Media3 source patches."
 verify_patched_tree
 printf 'Nuvio Media3 1.11.1 source patches applied.\n' > "$STATE_FILE"
 
-printf 'PASS: 23 Media3 1.11.1 source patches, legacy Matroska 0x80 compatibility, ADTS mid-frame synchronization, empty fMP4 trun handling, AAC MP4 gapless trim, bounded ID3 sniffing, common buffer/TrueHD backports, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'
+printf 'PASS: 24 Media3 1.11.1 source patches, legacy Matroska 0x80 compatibility, ADTS mid-frame synchronization, empty fMP4 trun handling, AAC MP4 gapless trim, bounded ID3 sniffing, common buffer/TrueHD backports, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'
