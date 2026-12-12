@@ -67,6 +67,29 @@ class DisplayAwareDefaultTrackSelectorHdrPreferenceTest {
     }
 
     @Test
+    fun media3RcHlsVideoRangeParsingMapsPqAndHlgToTheirOwnTransfers() {
+        val manifest = """
+            #EXTM3U
+            #EXT-X-STREAM-INF:BANDWIDTH=6000000,VIDEO-RANGE=PQ,CODECS="hvc1.2.4.L153.B0"
+            pq.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=6000000,VIDEO-RANGE=HLG,CODECS="hvc1.2.4.L153.B0"
+            hlg.m3u8
+            #EXT-X-STREAM-INF:BANDWIDTH=6000000,VIDEO-RANGE=SDR,CODECS="hvc1.1.4.L153.B0"
+            sdr.m3u8
+        """.trimIndent()
+        val playlist = HlsPlaylistParser().parse(
+            Uri.parse("https://example.com/colour-ranges.m3u8"),
+            ByteArrayInputStream(manifest.toByteArray()),
+        ) as HlsMultivariantPlaylist
+
+        val formats = playlist.variants.map { it.format }
+        assertEquals(3, formats.size)
+        assertEquals(C.COLOR_TRANSFER_ST2084, formats[0].colorInfo?.colorTransfer)
+        assertEquals(C.COLOR_TRANSFER_HLG, formats[1].colorInfo?.colorTransfer)
+        assertNull(formats[2].colorInfo)
+    }
+
+    @Test
     fun unknownHdrCapabilitiesRemainUnknownRatherThanBecomingSdrOnly() {
         assertNull(displayHdrTypesFromCapabilities(null))
         assertEquals(emptySet<Int>(), displayHdrTypesFromCapabilities(intArrayOf()))
