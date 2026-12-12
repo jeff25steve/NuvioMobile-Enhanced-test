@@ -49,6 +49,11 @@ negative = negative_metric["benchmarks"][0]["metrics"]["timeToInitialDisplayMs"]
 negative.update(minimum=-3.0, median=-2.0, maximum=-1.0, runs=[-3.0, -2.0, -1.0])
 rejected("negative startup duration values with internally consistent summaries", negative_metric)
 
+zero_startup_duration = copy.deepcopy(valid)
+zero_metric = zero_startup_duration["benchmarks"][0]["metrics"]["timeToInitialDisplayMs"]
+zero_metric.update(minimum=0.0, median=0.0, maximum=0.0, runs=[0.0, 0.0, 0.0])
+rejected("zero startup duration values with internally consistent summaries", zero_startup_duration)
+
 negative_count = copy.deepcopy(valid)
 negative = negative_count["benchmarks"][1]["metrics"]["artJitCount"]
 negative.update(minimum=-3.0, median=-2.0, maximum=-1.0, runs=[-3.0, -2.0, -1.0])
