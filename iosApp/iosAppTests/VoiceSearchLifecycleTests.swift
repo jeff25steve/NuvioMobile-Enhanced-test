@@ -182,3 +182,38 @@ final class VoiceSearchWaveformFrameDeltaTests: XCTestCase {
         )
     }
 }
+
+
+final class VoiceSearchWaveformLayoutTests: XCTestCase {
+    func testExpandedNativeBarCapsWaveformAtThirtyPoints() {
+        XCTAssertEqual(
+            voiceSearchWaveformCanvasHeight(surfaceHeight: 62),
+            30,
+            accuracy: 0.0001
+        )
+    }
+
+    func testCompactNativeBarContractsWaveformToTwentyTwoPoints() {
+        XCTAssertEqual(
+            voiceSearchWaveformCanvasHeight(surfaceHeight: 44),
+            22,
+            accuracy: 0.0001
+        )
+    }
+
+    func testCollapsedNativeBarDoesNotExpandWaveformBeyondTwentyTwoPoints() {
+        XCTAssertEqual(
+            voiceSearchWaveformCanvasHeight(surfaceHeight: 40),
+            22,
+            accuracy: 0.0001
+        )
+    }
+
+    func testInvalidNativeBarHeightUsesSafeExpandedViewport() {
+        XCTAssertEqual(
+            voiceSearchWaveformCanvasHeight(surfaceHeight: .nan),
+            30,
+            accuracy: 0.0001
+        )
+    }
+}

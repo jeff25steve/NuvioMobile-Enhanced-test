@@ -23,6 +23,13 @@ func voiceSearchWaveformFrameDelta(
     return min(1.0 / 15.0, max(0, elapsed))
 }
 
+
+/** Keep the native Metal ribbon centred in the tab-bar capsule and cap it at 30 points. */
+func voiceSearchWaveformCanvasHeight(surfaceHeight: CGFloat) -> CGFloat {
+    let safeHeight = surfaceHeight.isFinite ? max(0, surfaceHeight) : 62
+    return min(30, max(22, safeHeight * 0.5))
+}
+
 @available(iOS 26.0, *)
 struct NuvioSegmentedTabBarItem {
     let title: String
@@ -426,7 +433,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
     }
 
     private func packetCenter(_ packet: Int, phase: CGFloat) -> CGFloat {
-        let shifted = phase / (2 * .pi) + CGFloat(packet) / 3
+        let shifted = phase / (2 * .pi) + 1.0 / 6.0 + CGFloat(packet) / 3
         return shifted - CGFloat(floor(Double(shifted)))
     }
 
@@ -446,7 +453,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
                 exp(-(thirdDistance * thirdDistance))
             )
         )
-        return (0.12 + packetEnvelope * 0.88) * max(0, sin(.pi * position))
+        return (0.18 + packetEnvelope * 0.82) * max(0, sin(.pi * position))
     }
 
     private func ribbonPoint(
@@ -460,36 +467,37 @@ final class NuvioVoiceSearchWaveformView: UIView {
         let index = CGFloat(strand)
         let strength = min(1, max(0, inputStrength))
 
+        let temporalPhase = phase * CGFloat(strand + 1)
         let carrier = sin(
-            position * .pi * (2.65 + index * 0.16) +
-                phase + index * 1.12
+            position * .pi * (2.45 + index * 0.18) +
+                temporalPhase + index * 1.12
         )
         let detail = sin(
-            position * .pi * 5.1 +
-                phase * 2 + index * 0.93
+            position * .pi * (4.8 + index * 0.32) +
+                temporalPhase * 2 + index * 0.93
         ) * 0.22
         let fold = 0.62 + 0.38 * sin(
-            position * .pi * 2.4 +
-                phase + index * 0.72
+            position * .pi * (2.2 + index * 0.12) +
+                temporalPhase + index * 0.72
         )
 
-        let amplitude = 0.052 + strength * 0.245
-        let layerOffset = (index - 1.5) * 0.032 * strength
+        let amplitude = 0.058 + strength * 0.245
+        let layerOffset = (index - 1.5) * 0.045 * (0.28 + strength * 0.72)
         let centerY = 0.5 +
             (carrier + detail) * amplitude * envelope * fold +
             layerOffset * envelope
 
         let thicknessPulse = 0.68 + 0.32 * (
-            0.5 + 0.5 * sin(phase * 2 + index * 1.7)
+            0.5 + 0.5 * sin(phase * CGFloat(strand + 2) + index * 1.7)
         )
         let strandThickness = 0.82 + 0.18 * CGFloat(strand % 2)
-        let halfWidth = (0.019 + strength * 0.088) *
+        let halfWidth = (0.032 + strength * 0.120) *
             envelope * thicknessPulse * strandThickness
 
         return (
             centerY: centerY,
             halfWidth: halfWidth,
-            depth: sin(position * .pi * 2.4 + phase + index * 2.1)
+            depth: sin(position * .pi * 2.4 + temporalPhase + index * 2.1)
         )
     }
 
@@ -1038,9 +1046,8 @@ final class NuvioSegmentedTabBarView: UIView {
         let currentSurfaceHeight = isExpanded ? barHeight : collapsedSize.height
         // Fill the usable inner bounds of the active glass surface without changing its geometry.
         voiceWaveformWidthConstraint.constant = max(36, currentSurfaceWidth - 12)
-        voiceWaveformHeightConstraint.constant = max(
-            30,
-            currentSurfaceHeight - 8
+        voiceWaveformHeightConstraint.constant = voiceSearchWaveformCanvasHeight(
+            surfaceHeight: currentSurfaceHeight
         )
         voiceSearchTap.isEnabled = isVoiceSearchActive
         segmentedControl.alpha = isVoiceSearchVisible ? 0 : (isExpanded ? 1 : 0)
