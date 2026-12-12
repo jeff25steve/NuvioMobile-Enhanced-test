@@ -32,9 +32,11 @@
 - Modify: `composeApp/src/commonTest/kotlin/com/nuvio/app/core/ui/VoiceSearchWaveformTest.kt`
 - Modify: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/core/ui/VoiceSearchAgslSourceTest.kt`
 
-- [ ] Assert the initial packet centres are 1/6, 1/2 and 5/6 of the pill and average to its centre.
-- [ ] Assert compact waveform heights contract with the track and never exceed 30 dp.
-- [ ] Assert AGSL uses the same centred starting phase and an opacity budget that keeps the ribbon visible on glass.
+- [x] Assert the initial packet centres are 1/6, 1/2 and 5/6 of the pill and average to its centre.
+- [x] Assert compact waveform heights contract with the track and never exceed 30 dp.
+- [x] Assert AGSL uses the same centred starting phase and an opacity budget that keeps the ribbon visible on glass.
+
+**Additional iOS test:** `iosApp/iosAppTests/VoiceSearchLifecycleTests.swift` verifies expanded (30 pt), compact/collapsed (22 pt) and invalid-height fallback geometry.
 
 ### Task 2: Correct shared and platform rendering
 
@@ -42,11 +44,14 @@
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/VoiceSearchWaveformGeometry.kt`
 - Modify: `composeApp/src/androidMain/kotlin/com/nuvio/app/core/ui/VoiceSearchGpuWaveform.android.kt`
 - Modify: `iosApp/iosApp/NuvioVoiceSearch.metal`
+- Modify: `iosApp/iosApp/NuvioSegmentedTabBar.swift`
+- Modify: `iosApp/iosAppTests/VoiceSearchLifecycleTests.swift`
 
-- [ ] Cap and centre the Compose drawing viewport, with compact track heights contracting proportionally.
-- [ ] Start the three packets symmetrically around the midpoint; retain wrapped 120-degree spacing.
-- [ ] Increase the AGSL/Metal core, filament and premultiplied alpha together without creating an opaque rectangle.
-- [ ] Keep quiet-state motion restrained, preserve microphone-driven intensity and existing Reduce Motion behavior.
+- [x] Cap and centre the Compose drawing viewport, with compact track heights contracting proportionally.
+- [x] Cap and centre the iOS UIKit/Metal viewport at 30 pt, contracting it to 22 pt in compact/collapsed layouts.
+- [x] Start the three packets symmetrically around the midpoint; retain wrapped 120-degree spacing.
+- [x] Increase the AGSL/Metal core, filament and premultiplied alpha together without creating an opaque rectangle.
+- [x] Keep quiet-state motion restrained, preserve microphone-driven intensity and existing Reduce Motion behavior.
 
 ### Task 3: Make local misses recoverable
 
@@ -56,12 +61,12 @@
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/VoiceSearchStatusPresentation.kt`
 - Modify: `composeApp/src/commonTest/kotlin/com/nuvio/app/VoiceSearchStatusPresentationTest.kt`
 
-- [ ] Shorten the local-miss message so its cause is not clipped.
-- [ ] Offer an explicit Open Search action for catalogue misses; cancel the transient voice session before switching to typed Search.
-- [ ] Keep connected-source search disabled unless the user has separately acknowledged its third-party query disclosure.
+- [x] Shorten the local-miss message so its cause is not clipped.
+- [x] Offer an explicit Open Search action for catalogue misses; cancel the transient voice session before switching to typed Search.
+- [x] Keep connected-source search disabled unless the user has separately acknowledged its third-party query disclosure.
 
 ### Task 4: Verify and document
 
 - [ ] Run the common voice-search and Android host test suites on the final PR head.
-- [ ] Confirm the PR head includes the exact new tests, Android/iOS renderer changes and no change to voice-search privacy defaults.
-- [ ] Record any build/device-validation gaps explicitly; do not claim device visual verification without a device run.
+- [x] Confirm the PR head includes the exact new tests, Android/iOS renderer changes and no change to voice-search privacy defaults.
+- [x] Record build/device-validation gaps explicitly; no device visual verification is claimed without a device run.
