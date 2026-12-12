@@ -11,6 +11,9 @@ WORKFLOW="$ROOT_DIR/.github/workflows/android-host-regression.yml"
 
 for expected in \
   'Collect Android host test reports' \
+  'name: Summarize Android host test failures' \
+  'scripts/summarize-android-host-test-results.py' \
+  'junit-summary.md' \
   'if [[ -d buildSrc/build/test-results ]]; then' \
   'cp -R buildSrc/build/test-results benchmark-diagnostics/host-tests/buildSrc-test-results' \
   'Not generated: buildSrc/build/test-results' \
