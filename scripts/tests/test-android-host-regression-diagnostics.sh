@@ -20,6 +20,12 @@ for expected in \
   'uses: actions/upload-artifact@v7' \
   'path: benchmark-diagnostics/' \
   'if-no-files-found: warn' \
+  'if: always()' \
+  'tee benchmark-diagnostics/host-tests/gradle.log' \
+  'status=${PIPESTATUS[0]}' \
+  'exit "$status"' \
+  'name: Upload Android host regression diagnostics' \
+  'if: always()' \
   'retention-days: 14'; do
   grep -Fq "$expected" "$WORKFLOW" || {
     echo "FAIL: Android host CI must retain buildSrc test diagnostics ('$expected')." >&2
