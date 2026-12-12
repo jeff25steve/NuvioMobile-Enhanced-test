@@ -460,7 +460,7 @@ object LiveTvRepository {
                 },
             )
 
-            val fetchedChannels = withContext(Dispatchers.Default) { loadedChannels.distinctBy { it.streamUrl } }
+            val fetchedChannels = withContext(Dispatchers.Default) { distinctLiveTvChannels(loadedChannels) }
             if (!channelRefreshGeneration.isCurrent(generation)) return@launch
             val previousChannels = _uiState.value.channels
             val keepPrevious = fetchedChannels.isEmpty() &&
@@ -863,7 +863,7 @@ internal fun parseM3uPlaylist(
             }
         }
 
-    return channels.distinctBy { Triple(it.streamUrl, it.headers, it.streamType to it.drm) }
+    return distinctLiveTvChannels(channels)
 }
 
 private class PendingKodiDrm {
