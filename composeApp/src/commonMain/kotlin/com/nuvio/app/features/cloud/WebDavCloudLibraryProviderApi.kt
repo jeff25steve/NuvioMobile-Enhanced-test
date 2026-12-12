@@ -155,15 +155,17 @@ internal class WebDavCloudLibraryProviderApi : CloudLibraryProviderApi {
         )
     }
 
-    private fun WebDavEntry.toCloudLibraryFile(connection: WebDavConnection): CloudLibraryFile? =
-        CloudLibraryFile(
-            // Persist only the validated path; signed href query parameters are transient.
-            id = WebDavClient.filePathId(connection, url) ?: return null,
+    private fun WebDavEntry.toCloudLibraryFile(connection: WebDavConnection): CloudLibraryFile? {
+        // Persist only the validated path; signed href query parameters are transient.
+        val path = WebDavClient.filePathId(connection, url) ?: return null
+        return CloudLibraryFile(
+            id = path,
             name = name,
             sizeBytes = sizeBytes,
             mimeType = contentType,
             playable = true,
         )
+    }
 
     private fun WebDavEntry.isVideo(): Boolean {
         if (contentType?.startsWith("video/", ignoreCase = true) == true) return true
