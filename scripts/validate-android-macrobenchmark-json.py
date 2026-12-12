@@ -81,7 +81,7 @@ def validate(path):
     build = context.get("build")
     if not isinstance(build, dict):
         fail("context.build must be an object")
-    for field in ("model", "fingerprint"):
+    for field in ("brand", "device", "model", "fingerprint"):
         if not isinstance(build.get(field), str) or not build[field].strip():
             fail(f"context.build.{field} must be a non-empty string")
     version = build.get("version")
@@ -89,6 +89,19 @@ def validate(path):
         fail("context.build.version.sdk must be an integer")
     if version["sdk"] <= 0:
         fail("context.build.version.sdk must be a positive Android API level")
+
+    # AndroidX includes hardware context in benchmarkData.json. Validate these
+    # fields when emitted, but keep them optional for older library/device output.
+    for field in ("cpuCoreCount", "cpuMaxFreqHz", "memTotalBytes"):
+        value = context.get(field)
+        if value is not None and (
+            not isinstance(value, int) or isinstance(value, bool) or value <= 0
+        ):
+            fail(f"context.{field} must be a positive integer when present")
+    for field in ("cpuLocked", "sustainedPerformanceModeEnabled"):
+        value = context.get(field)
+        if value is not None and not isinstance(value, bool):
+            fail(f"context.{field} must be a boolean when present")
 
     benchmarks = data.get("benchmarks")
     if not isinstance(benchmarks, list) or not benchmarks:
