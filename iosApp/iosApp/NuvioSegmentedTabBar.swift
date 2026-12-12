@@ -23,6 +23,13 @@ func voiceSearchWaveformFrameDelta(
     return min(1.0 / 15.0, max(0, elapsed))
 }
 
+
+/** Keep the native Metal ribbon centred in the tab-bar capsule and cap it at 30 points. */
+func voiceSearchWaveformCanvasHeight(surfaceHeight: CGFloat) -> CGFloat {
+    let safeHeight = surfaceHeight.isFinite ? max(0, surfaceHeight) : 62
+    return min(30, max(22, safeHeight * 0.5))
+}
+
 @available(iOS 26.0, *)
 struct NuvioSegmentedTabBarItem {
     let title: String
@@ -1038,9 +1045,8 @@ final class NuvioSegmentedTabBarView: UIView {
         let currentSurfaceHeight = isExpanded ? barHeight : collapsedSize.height
         // Fill the usable inner bounds of the active glass surface without changing its geometry.
         voiceWaveformWidthConstraint.constant = max(36, currentSurfaceWidth - 12)
-        voiceWaveformHeightConstraint.constant = max(
-            30,
-            currentSurfaceHeight - 8
+        voiceWaveformHeightConstraint.constant = voiceSearchWaveformCanvasHeight(
+            surfaceHeight: currentSurfaceHeight
         )
         voiceSearchTap.isEnabled = isVoiceSearchActive
         segmentedControl.alpha = isVoiceSearchVisible ? 0 : (isExpanded ? 1 : 0)
