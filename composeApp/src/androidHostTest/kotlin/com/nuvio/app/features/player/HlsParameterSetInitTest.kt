@@ -254,6 +254,14 @@ class HlsParameterSetInitTest {
                 "must not run while both workers are occupied"
             })
             assertFalse(thirdCheckStarted)
+            repeat(20) {
+                var saturatedCheckStarted = false
+                assertNull(resultWithin(100) {
+                    saturatedCheckStarted = true
+                    "must not run while both workers are occupied"
+                })
+                assertFalse(saturatedCheckStarted)
+            }
         } finally {
             release.countDown()
         }
