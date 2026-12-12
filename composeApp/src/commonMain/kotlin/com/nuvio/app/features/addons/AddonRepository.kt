@@ -578,7 +578,26 @@ object AddonRepository {
                 )
             }
         }
-        if (scheduled) refreshJob?.start()
+        if (scheduled) {
+            val job = refreshJob
+            if (job != null && !job.start()) {
+                // A concurrent profile invalidation can cancel the lazy job after it
+                // claimed the slot but before it starts. Do not leave a phantom spinner.
+                runIfCurrent(operation) {
+                    _uiState.update { current ->
+                        current.copy(
+                            addons = current.addons.map { addon ->
+                                if (addon.manifestUrl == manifestUrl) {
+                                    addon.copy(isRefreshing = false)
+                                } else {
+                                    addon
+                                }
+                            },
+                        )
+                    }
+                }
+            }
+        }
     }
 
     private fun pushToServer(

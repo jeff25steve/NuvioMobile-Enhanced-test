@@ -20,6 +20,7 @@ internal class AddonRefreshJobs {
         val registered = synchronized(lock) {
             val existing = jobs[manifestKey]
             when {
+                job.isCompleted -> false
                 existing === job -> true
                 existing != null && !existing.isCompleted -> false
                 else -> {
