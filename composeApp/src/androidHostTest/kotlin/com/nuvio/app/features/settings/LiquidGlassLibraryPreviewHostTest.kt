@@ -162,7 +162,7 @@ class LiquidGlassLibraryPreviewHostTest {
         compose.onNodeWithTag("library_source_tab_downloaded").performClick()
         compose.onAllNodesWithText("Dune: Part Two").onFirst().assertIsDisplayed()
 
-        compose.onNodeWithText("Cloud").performClick()
+        compose.onNodeWithTag("library_source_tab_cloud").performClick()
         compose.onNodeWithText("Torrentio").assertIsDisplayed()
 
         compose.onNodeWithTag("library_source_tab_servers").performClick()
