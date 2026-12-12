@@ -3,7 +3,6 @@
 package com.nuvio.app.features.player
 
 import android.view.Display
-import android.os.Build
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
