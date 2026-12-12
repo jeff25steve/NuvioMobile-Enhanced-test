@@ -70,3 +70,28 @@
 - [ ] Run the common voice-search and Android host test suites on the final PR head.
 - [x] Confirm the PR head includes the exact new tests, Android/iOS renderer changes and no change to voice-search privacy defaults.
 - [x] Record build/device-validation gaps explicitly; no device visual verification is claimed without a device run.
+
+
+### Task 5: Premium independent Siri-class ribbon motion — 12 December 2026
+
+**Files:**
+- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/VoiceSearchWaveformGeometry.kt`
+- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/VoiceSearchWaveform.kt`
+- Modify: `composeApp/src/androidMain/kotlin/com/nuvio/app/core/ui/VoiceSearchGpuWaveform.android.kt`
+- Modify: `iosApp/iosApp/NuvioVoiceSearch.metal`
+- Modify: `iosApp/iosApp/NuvioSegmentedTabBar.swift`
+- Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/core/ui/VoiceSearchWaveformTest.kt`
+- Test: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/core/ui/VoiceSearchAgslSourceTest.kt`
+
+- [x] Add a test contract for four distinct integer temporal harmonics before changing production geometry.
+- [x] Replace lockstep ribbon phase with independent spatial frequencies and loop-safe integer temporal harmonics (1×–4×), preserving a seamless 2π cycle.
+- [x] Apply the same harmonic and phase model to Android Canvas/AGSL, iOS Metal and the iOS Core Graphics fallback; align packet starting phase and baseline.
+- [x] Improve iOS Metal's signed ribbon cross-section so its upper specular rim and darker underside match the AGSL surface treatment.
+- [x] Move the iOS Metal amplitude variable to the shared fragment scope so the particle surface uses a valid shared amplitude value.
+- [x] Correct the stale common geometry test that still expected a 42–62 dp drawing height; the approved viewport is capped at 30 dp.
+- [ ] Execute the new common and Android-host tests (not run: no test/build execution was authorised).
+- [ ] Obtain Android/iOS device captures and compare quiet, speech, pause, compact and expanded states (not run).
+
+**Research applied:** Siri's independent curve timing/phase and spindle-like visual language informed the motion model; VoiceOrbs' smoothed, visibility-aware animation informed the motion discipline. The full WebGL renderer and browser microphone stack were not copied. The current local RMS audio pipeline, 50 ms attack / 185 ms release, 30/60 Hz cadence, reduced-motion behavior, lifecycle pause, existing Android AGSL/Compose and iOS Metal/Core Graphics paths remain in place. No dependency or new microphone path was added.
+
+**Verification boundary:** test-first changes and production changes are committed, but no build, test, benchmark, device run or CI workflow has been started for the new head. Earlier PR workflow results predate this motion pass and are not evidence for the current head.
