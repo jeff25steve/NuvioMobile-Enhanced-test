@@ -190,6 +190,7 @@ internal fun PlayerScreenRuntime.resetIdentityStateIfNeeded() {
     val identity = activePlaybackKey
     if (lastResetPlaybackIdentity != identity) {
         lastResetPlaybackIdentity = identity
+        abruptEndPositionMs = null
         shouldPlay = true
         initialLoadCompleted = false
         speedBoostRestoreSpeed = null
