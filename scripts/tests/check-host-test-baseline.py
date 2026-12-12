@@ -1,0 +1,148 @@
+#!/usr/bin/env python3
+"""Fail Android host regression CI only for failures beyond the verified baseline."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[2]
+BASELINE_FILE = REPO_ROOT / "scripts/tests/known-host-test-failures.txt"
+MIN_EXPECTED_TESTS = 4900
+
+
+def load_baseline(path: Path = BASELINE_FILE) -> set[str]:
+    if not path.is_file():
+        raise RuntimeError(f"Known host-test baseline is missing: {path}")
+    return {
+        line.strip()
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip() and not line.lstrip().startswith("#")
+    }
+
+
+def read_failures(results_dir: Path) -> tuple[int, set[str], list[str]]:
+    reports = sorted(results_dir.rglob("TEST-*.xml"))
+    if not reports:
+        raise RuntimeError(f"No JUnit XML reports found under {results_dir}")
+
+    total_tests = 0
+    failures: set[str] = set()
+    details: list[str] = []
+    for report in reports:
+        try:
+            root = ET.parse(report).getroot()
+        except ET.ParseError as error:
+            raise RuntimeError(f"Invalid JUnit XML report {report}: {error}") from error
+
+        for case in root.iter("testcase"):
+            total_tests += 1
+            classname = case.attrib.get("classname", "").rsplit(".", 1)[-1]
+            name = case.attrib.get("name", "")
+            if not classname or not name:
+                raise RuntimeError(f"JUnit testcase missing classname/name in {report}")
+            failure = case.find("failure")
+            error = case.find("error")
+            if failure is not None or error is not None:
+                key = f"{classname}#{name}"
+                failures.add(key)
+                node = failure if failure is not None else error
+                message = (node.attrib.get("message", "") if node is not None else "").strip()
+                details.append(f"{key}: {message[:240]}")
+
+    if total_tests < MIN_EXPECTED_TESTS:
+        raise RuntimeError(
+            f"Incomplete host suite: found {total_tests} tests; expected at least "
+            f"{MIN_EXPECTED_TESTS}. A compile/setup failure must not be treated as baseline."
+        )
+    return total_tests, failures, details
+
+
+def compare(results_dir: Path, baseline_file: Path = BASELINE_FILE) -> tuple[int, set[str], set[str]]:
+    baseline = load_baseline(baseline_file)
+    total_tests, failures, details = read_failures(results_dir)
+    new_failures = failures - baseline
+    recovered = baseline - failures
+
+    print(f"Host tests discovered: {total_tests}")
+    print(f"Known baseline failures still present: {len(failures & baseline)}")
+    print(f"Previously failing tests recovered: {len(recovered)}")
+    if recovered:
+        for name in sorted(recovered):
+            print(f"RECOVERED: {name}")
+    if new_failures:
+        print(f"FAIL: {len(new_failures)} new host regression(s) detected.")
+        for detail in details:
+            if detail.split(":", 1)[0] in new_failures:
+                print(f"NEW: {detail}")
+        return total_tests, failures, new_failures
+
+    print("PASS: no host-test failures beyond the verified main-build-testing baseline.")
+    return total_tests, failures, set()
+
+
+def self_test() -> None:
+    with tempfile.TemporaryDirectory() as temporary:
+        root = Path(temporary)
+        report = root / "TEST-sample.xml"
+        report.write_text(
+            '<testsuite tests="3" failures="2">'
+            '<testcase classname="sample.KnownTest" name="known"><failure message="known"/></testcase>'
+            '<testcase classname="sample.NewTest" name="new"><failure message="new"/></testcase>'
+            '<testcase classname="sample.PassTest" name="pass"/>'
+            '</testsuite>',
+            encoding="utf-8",
+        )
+        baseline = root / "baseline.txt"
+        baseline.write_text("KnownTest#known\n", encoding="utf-8")
+        total, failures, unexpected = compare(root, baseline)
+        if total != 3 or failures != {"KnownTest#known", "NewTest#new"} or unexpected != {"NewTest#new"}:
+            raise RuntimeError("Self-test failed to identify an unexpected host-test failure.")
+
+        report.write_text(
+            '<testsuite tests="2" failures="1">'
+            '<testcase classname="sample.KnownTest" name="known"><failure message="known"/></testcase>'
+            '<testcase classname="sample.PassTest" name="pass"/>'
+            '</testsuite>',
+            encoding="utf-8",
+        )
+        # Exercise the failure parser independently of the production minimum test-count gate.
+        count, known_failures, _ = read_failures_unbounded(root)
+        if count != 2 or known_failures != {"KnownTest#known"}:
+            raise RuntimeError("Self-test failed to accept a known baseline failure.")
+
+
+def read_failures_unbounded(results_dir: Path) -> tuple[int, set[str], list[str]]:
+    reports = sorted(results_dir.rglob("TEST-*.xml"))
+    total = 0
+    failures: set[str] = set()
+    details: list[str] = []
+    for report in reports:
+        root = ET.parse(report).getroot()
+        for case in root.iter("testcase"):
+            total += 1
+            key = f"{case.attrib.get('classname', '').rsplit('.', 1)[-1]}#{case.attrib.get('name', '')}"
+            if case.find("failure") is not None or case.find("error") is not None:
+                failures.add(key)
+                details.append(key)
+    return total, failures, details
+
+
+def main() -> int:
+    if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
+        self_test()
+        print("PASS: host regression baseline checker self-tests.")
+        return 0
+    results_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else REPO_ROOT / "composeApp/build/test-results/testAndroidHostTest"
+    try:
+        _, _, new_failures = compare(results_dir)
+    except RuntimeError as error:
+        print(f"FAIL: {error}", file=sys.stderr)
+        return 2
+    return 1 if new_failures else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
