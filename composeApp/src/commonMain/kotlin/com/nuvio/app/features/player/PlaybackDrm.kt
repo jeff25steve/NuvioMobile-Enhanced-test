@@ -29,6 +29,11 @@ data class PlaybackDrm(
             licenseUrl != null -> "${scheme.name.lowercase()} license"
             else -> scheme.name.lowercase()
         }
+
+    override fun toString(): String =
+        "PlaybackDrm(scheme=$scheme, keyCount=${clearKeys.size}, " +
+            "licenseConfigured=${!licenseUrl.isNullOrBlank()}, " +
+            "licenseHeaderNames=${licenseHeaders.keys.sorted()})"
 }
 
 object PlaybackDrmRegistry {
