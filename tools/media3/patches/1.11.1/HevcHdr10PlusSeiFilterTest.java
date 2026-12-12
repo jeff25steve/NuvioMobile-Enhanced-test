@@ -68,6 +68,15 @@ public final class HevcHdr10PlusSeiFilterTest {
   }
 
   @Test
+  public void preservesEmulationPreventionWhenRebuildingMixedSeiNal() {
+    byte[] escapedNonHdrMessage = new byte[] {5, 4, 0, 0, 1, 0x55};
+    byte[] input = seiNal(4, new byte[][] {escapedNonHdrMessage, HDR10_PLUS_MESSAGE});
+    byte[] expected = seiNal(4, new byte[][] {escapedNonHdrMessage});
+
+    assertFilteredEquals(input, expected);
+  }
+
+  @Test
   public void preservesNonHdr10PlusT35AndUnregisteredMessages() {
     byte[] nonHdrT35 = new byte[] {4, 7, (byte) 0xB5, 0, 0x3C, 0, 2, 1, 0};
     byte[] input = seiNal(4, new byte[][] {NON_HDR10_PLUS_MESSAGE, nonHdrT35});
