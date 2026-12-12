@@ -342,15 +342,8 @@ internal class SeekPreviewController(
         }
     }
 
-    private fun prefetchTargets(anchorMs: Long, durationMs: Long, stepMs: Long): Sequence<Long> = sequence {
-        yield(anchorMs)
-        var offset = stepMs
-        while (anchorMs + offset <= durationMs || anchorMs - offset >= 0L) {
-            if (anchorMs + offset <= durationMs) yield(anchorMs + offset)
-            if (anchorMs - offset >= 0L) yield(anchorMs - offset)
-            offset += stepMs
-        }
-    }
+    private fun prefetchTargets(anchorMs: Long, durationMs: Long, stepMs: Long): Sequence<Long> =
+        seekPreviewPrefetchTargets(anchorMs, durationMs, stepMs)
 
     private fun scheduleRelease() {
         releaseJob?.cancel()
