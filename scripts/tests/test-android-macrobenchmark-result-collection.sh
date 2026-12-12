@@ -168,7 +168,7 @@ echo "PASS: variant isolation, stale-file exclusion, malformed-report rejection,
 
 # Reject JSON numeric edge cases that Python's permissive decoder can otherwise
 # accept (NaN/Infinity) and booleans, which are subclasses of int in Python.
-for edge_case in nonfinite boolean_metric repeat_boolean duplicate_benchmark; do
+for edge_case in nonfinite boolean_metric repeat_boolean duplicate_benchmark nonstandard_metadata; do
   EDGE_REPORT="$TMP/$edge_case-benchmarkData.json"
   cp "$FULL/full-benchmarkData.json" "$EDGE_REPORT"
   python3 - "$EDGE_REPORT" "$edge_case" <<'PY'
@@ -186,6 +186,8 @@ elif case == "repeat_boolean":
     first["repeatIterations"] = True
 elif case == "duplicate_benchmark":
     data["benchmarks"].append(dict(first))
+elif case == "nonstandard_metadata":
+    data["context"]["build"]["temperatureTelemetry"] = math.nan
 with open(path, "w", encoding="utf-8") as output:
     json.dump(data, output)
 PY
