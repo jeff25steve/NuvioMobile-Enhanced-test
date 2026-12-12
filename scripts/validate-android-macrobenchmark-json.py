@@ -91,6 +91,30 @@ def validate_optional_context(context):
         fail("context.payload must be an object containing string keys and values when present")
 
 
+
+def validate_profiler_outputs(label, result):
+    """Check trace references are unique, named, and confined to relative paths."""
+    outputs = result.get("profilerOutputs")
+    if outputs is None:
+        return
+    if not isinstance(outputs, list):
+        fail(f"{label}.profilerOutputs must be an array when present")
+    labels = set()
+    for index, output in enumerate(outputs):
+        item_label = f"{label}.profilerOutputs[{index}]"
+        if not isinstance(output, dict):
+            fail(f"{item_label} must be an object")
+        for field in ("type", "label", "filename"):
+            if not isinstance(output.get(field), str) or not output[field].strip():
+                fail(f"{item_label}.{field} must be a non-empty string")
+        if output["label"] in labels:
+            fail(f"{label}.profilerOutputs contains duplicate label: {output['label']}")
+        labels.add(output["label"])
+        filename = output["filename"]
+        path = Path(filename)
+        if path.is_absolute() or ".." in path.parts:
+            fail(f"{item_label}.filename must be a safe relative path")
+
 def validate(path):
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -146,6 +170,7 @@ def validate(path):
             fail(f"{label}.params must be an object containing string keys and values when present")
 
         validate_sampled_metrics(label, result, repeats)
+        validate_profiler_outputs(label, result)
 
         metrics = result.get("metrics")
         if not isinstance(metrics, dict) or not metrics:
