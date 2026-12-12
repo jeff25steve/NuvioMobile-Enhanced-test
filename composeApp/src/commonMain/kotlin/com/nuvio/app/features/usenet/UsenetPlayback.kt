@@ -238,9 +238,17 @@ object UsenetPlayback {
         stream.isUsenet && stream.badges.any { it.name == USENET_BADGE_UNAVAILABLE && it.isLabelBadge() }
 
     /** The failure kind the engine sent with a stream response (X-Usenet-Failure), if any. */
-    fun failureKind(responseHeaders: Map<*, List<String>?>): String? =
-        responseHeaders.entries.firstOrNull { (it.key as? String)?.equals("X-Usenet-Failure", ignoreCase = true) == true }
-            ?.value?.firstOrNull { it.isNotBlank() }?.trim()
+    fun failureKind(responseHeaders: Map<*, *>): String? {
+        val rawValue = responseHeaders.entries
+            .firstOrNull { (it.key as? String)?.equals("X-Usenet-Failure", ignoreCase = true) == true }
+            ?.value
+        val value = when (rawValue) {
+            is String -> rawValue
+            is Iterable<*> -> rawValue.firstNotNullOfOrNull { (it as? String)?.takeIf(String::isNotBlank) }
+            else -> null
+        }
+        return value?.trim()?.takeIf(String::isNotBlank)
+    }
 
     /** Plain advice for an engine failure kind; null for other failures. */
     suspend fun failureExplanationText(kind: String?): String? = failureExplanation(kind)?.let { getString(it) }
