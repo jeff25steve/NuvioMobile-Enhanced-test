@@ -18,9 +18,9 @@ internal enum class SmartHdr(val rank: Int, val label: String) {
 
     fun isDisplayCompatibleWith(displayFormats: Set<SmartHdr>): Boolean =
         when (this) {
-            HDR10 -> HDR10 in displayFormats || HDR10_PLUS in displayFormats || DOLBY_VISION in displayFormats
-            HDR10_PLUS -> HDR10_PLUS in displayFormats || DOLBY_VISION in displayFormats
-            HLG -> HLG in displayFormats || HDR10_PLUS in displayFormats || DOLBY_VISION in displayFormats
+            HDR10 -> HDR10 in displayFormats
+            HDR10_PLUS -> HDR10_PLUS in displayFormats
+            HLG -> HLG in displayFormats
             DOLBY_VISION -> DOLBY_VISION in displayFormats
         }
 }
