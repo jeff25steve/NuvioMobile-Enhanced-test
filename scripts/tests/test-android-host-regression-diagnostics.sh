@@ -52,4 +52,29 @@ set -e
   exit 1
 }
 
+# Verify the exact checksum-manifest strategy against spaces, then prove tampering is detected.
+mkdir -p "$tmp_dir/diagnostics/nested folder"
+printf 'gradle output\\n' > "$tmp_dir/diagnostics/nested folder/gradle output.log"
+printf 'junit report\\n' > "$tmp_dir/diagnostics/report.xml"
+(
+  cd "$tmp_dir/diagnostics"
+  find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+  sha256sum --check --strict SHA256SUMS
+)
+printf 'tampered\\n' >> "$tmp_dir/diagnostics/report.xml"
+if (cd "$tmp_dir/diagnostics" && sha256sum --check --strict SHA256SUMS >/dev/null 2>&1); then
+  echo "FAIL: checksum verification must reject modified diagnostic evidence." >&2
+  exit 1
+fi
+
+# The manifest must be generated after report collection and before artifact upload.
+collect_line="$(grep -nF 'name: Collect Android host test reports' "$WORKFLOW" | cut -d: -f1)"
+manifest_line="$(grep -nF 'xargs -0 -r sha256sum > benchmark-diagnostics/SHA256SUMS' "$WORKFLOW" | cut -d: -f1)"
+upload_line="$(grep -nF 'name: Upload Android host regression diagnostics' "$WORKFLOW" | cut -d: -f1)"
+[ -n "$collect_line" ] && [ -n "$manifest_line" ] && [ -n "$upload_line" ] &&
+  [ "$collect_line" -lt "$manifest_line" ] && [ "$manifest_line" -lt "$upload_line" ] || {
+  echo "FAIL: diagnostic checksums must be generated after collection and before upload." >&2
+  exit 1
+}
+
 printf 'PASS: Android host CI preserves Gradle failure status, captures buildSrc logs and uploads checksummed diagnostics after failures.\n'
