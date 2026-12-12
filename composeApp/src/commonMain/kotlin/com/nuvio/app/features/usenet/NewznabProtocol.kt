@@ -701,7 +701,8 @@ internal object NewznabProtocol {
                 if (it.episodeSize(seasonEpisodes) > 0) sizeBytes(it) else Long.MAX_VALUE
             }
             UsenetSort.NEWEST -> compareByDescending<UsenetRelease> { it.publishedAt }
-            UsenetSort.INDEXER -> compareBy<UsenetRelease> { indexerOrder[it.indexerId] ?: Int.MAX_VALUE }
+            UsenetSort.INDEXER -> compareBy<UsenetRelease> { priority[it.indexerId] ?: Int.MAX_VALUE }
+                .thenBy { indexerOrder[it.indexerId] ?: Int.MAX_VALUE }
         }
         return filtered.sortedWith(compareBy(rank).then(primary).thenBy { priority[it.indexerId] ?: Int.MAX_VALUE }
             .thenByDescending { it.resolution }.thenByDescending { it.episodeSize(seasonEpisodes) }.thenBy { it.title }.thenBy { it.nzbUrl })
