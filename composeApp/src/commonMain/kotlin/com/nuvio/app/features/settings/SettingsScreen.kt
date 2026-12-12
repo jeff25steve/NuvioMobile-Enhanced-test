@@ -84,6 +84,7 @@ import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
 import com.nuvio.app.core.ui.glass.nuvioBackdropSource
 import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.features.addons.moveAddonListRow
 import com.nuvio.app.features.addons.rememberAddonListRows
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsUiState
@@ -853,6 +854,10 @@ private fun MobileSettingsScreen(
             modifier = Modifier.nestedScroll(rootSearchRevealConnection),
             listState = listState,
             autoHidesNativeTabBar = true,
+            onReorder = if (
+                page == SettingsPage.Addons ||
+                    (page == SettingsPage.Plugins && !AppFeaturePolicy.pluginsEnabled)
+            ) ::moveAddonListRow else null,
             topPadding = if (page == SettingsPage.Profile) 0.dp else null,
         ) {
             if (profileDrawsOwnChrome) {
