@@ -390,7 +390,7 @@ actual fun PlatformPlayerSurface(
     // Media3 documents ClearKey CENC for DASH only. ClearKey HLS has no published
     // packaging specification and is explicitly not supported by the HLS implementation.
     val drmClearKeyMarker = clearKeys?.takeIf(String::isNotBlank)
-        ?: registeredDrm?.takeIf { it.hasLocalClearKeys }?.let { "registered-clear-key" }
+        ?: registeredDrm?.takeIf { it.scheme == PlaybackDrmScheme.ClearKey }?.let { "registered-clear-key" }
     val clearKeyHlsUnsupported =
         isUnsupportedClearKeyHls(drmClearKeyMarker, sourceMimeType, audioSourceMimeType) ||
             isClearKeyHlsPlayback(drmClearKeyMarker, streamType, sourceUrl, sourceAudioUrl)
