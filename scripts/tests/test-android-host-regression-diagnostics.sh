@@ -40,4 +40,16 @@ for expected in \
   }
 done
 
-printf 'PASS: Android host CI preserves the Gradle test exit code and uploads host/buildSrc diagnostics after failures.\n'
+# Exercise the exact tee/PIPESTATUS pattern used by the reusable workflow.
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
+set +e
+bash -c 'set -euo pipefail; set +e; (printf "simulated Gradle failure\\n"; exit 23) 2>&1 | tee "$1"; status=${PIPESTATUS[0]}; set -e; exit "$status"' _ "$tmp_dir/gradle.log"
+pipeline_status=$?
+set -e
+[ "$pipeline_status" -eq 23 ] && grep -Fq 'simulated Gradle failure' "$tmp_dir/gradle.log" || {
+  echo "FAIL: tee pipeline must preserve the original Gradle failure status and captured output." >&2
+  exit 1
+}
+
+printf 'PASS: Android host CI preserves Gradle failure status, captures buildSrc logs and uploads checksummed diagnostics after failures.\\n'
