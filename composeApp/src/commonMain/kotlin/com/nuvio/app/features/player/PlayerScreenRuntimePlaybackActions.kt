@@ -653,11 +653,10 @@ internal fun PlayerScreenRuntime.openStreamInfo() {
         streamMediaInfo = controller?.getMediaInfo() ?: PlayerMediaInfo()
         showStreamInfo = true
     }
+}
 
 internal fun shouldApplyAbruptEndMessage(
     isSamePlayback: Boolean,
     currentPreservedPositionMs: Long?,
     messagePositionMs: Long,
-): Boolean = isSamePlayback && currentPreservedPositionMs == messagePositionMs
-
-}
+ ): Boolean = isSamePlayback && currentPreservedPositionMs == messagePositionMs
