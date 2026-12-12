@@ -42,7 +42,7 @@ internal actual object WebDavStorage {
             it.getString(key, null) ?: it.getString(connectionsKey, null)
         } ?: return null
         ServerStorage.write(key, legacyPayload)
-        preferences.let { removeLegacyEntries(it, key) }
+        preferences?.let { removeLegacyEntries(it, key) }
         return legacyPayload
     }
 
