@@ -22,6 +22,23 @@ internal data class AndroidDownloadTransfer(
     val directWrite: Boolean = true,
 )
 
+/**
+ * Returns the lowest unused positive identifier for a persisted download job.
+ *
+ * Uses a Long cursor so even a store containing Int.MAX_VALUE cannot wrap the allocator.
+ */
+internal fun nextAvailableDownloadJobId(usedJobIds: Collection<Int>): Int {
+    val used = usedJobIds.asSequence()
+        .filter { it > 0 }
+        .toHashSet()
+    var candidate = 1L
+    while (candidate <= Int.MAX_VALUE && candidate.toInt() in used) {
+        candidate++
+    }
+    check(candidate <= Int.MAX_VALUE) { "No positive download job IDs remain" }
+    return candidate.toInt()
+}
+
 internal class AndroidDownloadStore(private val directory: File) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
     private val lock = Any()
@@ -37,7 +54,7 @@ internal class AndroidDownloadStore(private val directory: File) {
         if (previous?.item?.status == DownloadStatus.Downloading) return@synchronized previous
         val transfer = AndroidDownloadTransfer(
             item = item.copy(status = DownloadStatus.Downloading, errorMessage = null, localFileUri = null),
-            jobId = previous?.jobId ?: ((stateFlow.value.values.maxOfOrNull { it.jobId } ?: 0) + 1),
+            jobId = previous?.jobId ?: nextAvailableDownloadJobId(stateFlow.value.values.map { it.jobId }),
             generation = UUID.randomUUID().toString(),
             validator = previous?.validator,
             exportTreeUri = exportTreeUri,
