@@ -22,11 +22,17 @@ cat > "$REPORTS/nested/TEST-results.xml" <<'XML'
   </testsuite>
 </testsuites>
 XML
+mkdir -p "$TMP/buildSrc-test-results"
+cat > "$TMP/buildSrc-test-results/TEST-buildSrc.xml" <<'XML'
+<testsuite name="buildSrc">
+  <testcase classname="com.nuvio.BuildLogicTest" name="configures android variants"/>
+</testsuite>
+XML
 printf '<testsuite><testcase>' > "$REPORTS/malformed.xml"
 OUTPUT="$TMP/summary.md"
-python3 "$SUMMARIZER" --reports-dir "$REPORTS" --output "$OUTPUT" > "$TMP/stdout"
-grep -Fq 'Test cases: **4**' "$OUTPUT"
-grep -Fq 'Passed: **1**' "$OUTPUT"
+python3 "$SUMMARIZER" --reports-dir "$TMP" --output "$OUTPUT" > "$TMP/stdout"
+grep -Fq 'Test cases: **5**' "$OUTPUT"
+grep -Fq 'Passed: **2**' "$OUTPUT"
 grep -Fq 'Failed: **1**' "$OUTPUT"
 grep -Fq 'Errors: **1**' "$OUTPUT"
 grep -Fq 'Skipped: **1**' "$OUTPUT"
