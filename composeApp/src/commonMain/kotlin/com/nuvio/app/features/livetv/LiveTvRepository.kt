@@ -347,7 +347,6 @@ object LiveTvRepository {
     suspend fun prepareForPlayback(channel: LiveTvChannel): LiveTvChannel {
         val playable = if (channel.stalkerCommand.isNullOrBlank()) channel
         else preparePortalChannelForPlayback(channel, _uiState.value.stalkerSettings)
-        PlaybackDrmRegistry.register(playable.streamUrl, playable.drm)
         return playable
     }
 
