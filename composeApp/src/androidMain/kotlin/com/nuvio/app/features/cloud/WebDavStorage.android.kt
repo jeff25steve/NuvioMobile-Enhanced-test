@@ -23,7 +23,13 @@ internal actual object WebDavStorage {
     actual fun load(): String? {
         val key = ProfileScopedKey.of(connectionsKey)
         ServerStorage.read(key)?.let { encryptedPayload ->
-            legacyPreferences?.edit()?.remove(key)?.commit()
+            legacyPreferences?.let { preferences ->
+                if (preferences.contains(key)) {
+                    check(preferences.edit().remove(key).commit()) {
+                        "Unable to remove legacy plaintext WebDAV credentials"
+                    }
+                }
+            }
             return encryptedPayload
         }
 
