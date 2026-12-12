@@ -20,34 +20,35 @@ internal actual object WebDavStorage {
         // AES-GCM using an Android Keystore-managed key.
     }
 
+    private fun removeLegacyEntries(preferences: SharedPreferences, profileKey: String) {
+        if (!preferences.contains(profileKey) && !preferences.contains(connectionsKey)) return
+        check(preferences.edit().remove(profileKey).remove(connectionsKey).commit()) {
+            "Unable to remove legacy plaintext WebDAV credentials"
+        }
+    }
+
     actual fun load(): String? {
         val key = ProfileScopedKey.of(connectionsKey)
+        val preferences = legacyPreferences
         ServerStorage.read(key)?.let { encryptedPayload ->
-            legacyPreferences?.let { preferences ->
-                if (preferences.contains(key)) {
-                    check(preferences.edit().remove(key).commit()) {
-                        "Unable to remove legacy plaintext WebDAV credentials"
-                    }
-                }
-            }
+            preferences?.let { removeLegacyEntries(it, key) }
             return encryptedPayload
         }
 
-        // One-time migration from the old plaintext preferences file. Never delete the
-        // legacy value until the encrypted write has been committed successfully.
-        val legacyPayload = legacyPreferences?.getString(key, null) ?: return null
+        // Older versions used the unscoped "webdav_connections" key. A previous
+        // profile-scoped migration may also have left the suffixed key behind, so prefer
+        // that value when both exist, then remove both plaintext forms after secure write.
+        val legacyPayload = preferences?.let {
+            it.getString(key, null) ?: it.getString(connectionsKey, null)
+        } ?: return null
         ServerStorage.write(key, legacyPayload)
-        check(legacyPreferences?.edit()?.remove(key)?.commit() == true) {
-            "Unable to remove legacy plaintext WebDAV credentials"
-        }
+        preferences.let { removeLegacyEntries(it, key) }
         return legacyPayload
     }
 
     actual fun save(payload: String) {
         val key = ProfileScopedKey.of(connectionsKey)
         ServerStorage.write(key, payload)
-        check(legacyPreferences?.edit()?.remove(key)?.commit() == true) {
-            "Unable to remove legacy plaintext WebDAV credentials"
-        }
+        legacyPreferences?.let { removeLegacyEntries(it, key) }
     }
 }
