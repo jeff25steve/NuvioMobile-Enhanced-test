@@ -9,7 +9,10 @@ for expected in \
   'continue-on-error: true' \
   '--reports-dir benchmark-diagnostics/host-tests' \
   '--output benchmark-diagnostics/host-tests/junit-summary.md' \
-  '>> "$GITHUB_STEP_SUMMARY"'; do
+  '>> "$GITHUB_STEP_SUMMARY"' \
+  'name: Create Android host diagnostic checksums' \
+  'find . -type f ! -name SHA256SUMS -print0' \
+  'sha256sum --check SHA256SUMS'; do
   grep -Fq -- "$expected" "$WORKFLOW" || {
     echo "FAIL: host JUnit summary workflow contract missing '$expected'." >&2
     exit 1
@@ -54,4 +57,21 @@ grep -Fq 'com.nuvio.DownloadTest &gt; restores job' "$OUTPUT"
 grep -Fq 'Malformed XML files: **1**' "$OUTPUT"
 python3 "$SUMMARIZER" --reports-dir "$TMP/no-reports" --output "$TMP/empty.md" >/dev/null
 grep -Fq 'No JUnit XML reports were found' "$TMP/empty.md"
-echo "PASS: JUnit summary counts namespaced nested reports, separates failures/errors/skips, records malformed XML and handles missing reports."
+
+# The retained diagnostic artifact carries a per-file integrity manifest. Exercise
+# the exact production collection command, including paths containing spaces.
+ARTIFACTS="$TMP/diagnostics"
+mkdir -p "$ARTIFACTS/nested"
+printf 'Gradle failure evidence\\n' > "$ARTIFACTS/nested/host test.log"
+(
+  cd "$ARTIFACTS"
+  find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+  sha256sum --check SHA256SUMS
+)
+printf 'tampered\\n' >> "$ARTIFACTS/nested/host test.log"
+if (cd "$ARTIFACTS" && sha256sum --check SHA256SUMS >/dev/null 2>&1); then
+  echo "FAIL: modified diagnostic evidence passed checksum verification." >&2
+  exit 1
+fi
+echo "PASS: diagnostic checksums verify original files and reject tampering."
+\necho "PASS: JUnit summary counts namespaced nested reports, separates failures/errors/skips, records malformed XML and handles missing reports."
