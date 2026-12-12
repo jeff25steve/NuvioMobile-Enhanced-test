@@ -104,12 +104,19 @@ jobs:
       - name: Test Gradle build logic
         run: |
           set -euo pipefail
+          mkdir -p benchmark-diagnostics/buildSrc
+          set +e
           ./gradlew -p buildSrc test \
             --build-cache \
             -Dorg.gradle.jvmargs='-Xmx3g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=768m -XX:+UseParallelGC' \
             -Dorg.gradle.vfs.watch=false \
             --max-workers="$GRADLE_MAX_WORKERS" \
-            --stacktrace --console=plain
+            --stacktrace --profile --console=plain \
+            2>&1 | tee benchmark-diagnostics/buildSrc/gradle.log
+          status=${PIPESTATUS[0]}
+          set -e
+          printf 'Gradle build-logic test exit status: %s\n' "$status"
+          exit "$status"
 
       - name: Run Android host regression tests
         id: host-tests
@@ -159,6 +166,7 @@ jobs:
             cp -R build/reports/profile benchmark-diagnostics/host-tests/gradle-profiles
           fi
           find benchmark-diagnostics -type f -printf '%P (%s bytes)\n' | sort
+          find benchmark-diagnostics -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > benchmark-diagnostics/SHA256SUMS
 
       - name: Upload Android host regression diagnostics
         if: always()

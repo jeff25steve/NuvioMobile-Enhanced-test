@@ -20,11 +20,61 @@ for expected in \
   'uses: actions/upload-artifact@v7' \
   'path: benchmark-diagnostics/' \
   'if-no-files-found: warn' \
-  'retention-days: 14'; do
+  'if: always()' \
+  'tee benchmark-diagnostics/host-tests/gradle.log' \
+  'status=${PIPESTATUS[0]}' \
+  'exit "$status"' \
+  'name: Upload Android host regression diagnostics' \
+  'if: always()' \
+  'retention-days: 14' \
+  'name: Test Gradle build logic' \
+  'mkdir -p benchmark-diagnostics/buildSrc' \
+  'tee benchmark-diagnostics/buildSrc/gradle.log' \
+  'status=${PIPESTATUS[0]}' \
+  'exit "$status"' \
+  'sha256sum > benchmark-diagnostics/SHA256SUMS' \
+  'find benchmark-diagnostics -type f ! -name SHA256SUMS -print0'; do
   grep -Fq "$expected" "$WORKFLOW" || {
     echo "FAIL: Android host CI must retain buildSrc test diagnostics ('$expected')." >&2
     exit 1
   }
 done
 
-printf 'PASS: Android host CI retains buildSrc XML test results and HTML reports, including an explicit missing-results diagnostic.\n'
+# Exercise the exact tee/PIPESTATUS pattern used by the reusable workflow.
+tmp_dir="$(mktemp -d)"
+trap 'rm -rf "$tmp_dir"' EXIT HUP INT TERM
+set +e
+bash -c 'set -euo pipefail; set +e; (printf "simulated Gradle failure\n"; exit 23) 2>&1 | tee "$1"; status=${PIPESTATUS[0]}; set -e; exit "$status"' _ "$tmp_dir/gradle.log"
+pipeline_status=$?
+set -e
+[ "$pipeline_status" -eq 23 ] && grep -Fq 'simulated Gradle failure' "$tmp_dir/gradle.log" || {
+  echo "FAIL: tee pipeline must preserve the original Gradle failure status and captured output." >&2
+  exit 1
+}
+
+# Verify the exact checksum-manifest strategy against spaces, then prove tampering is detected.
+mkdir -p "$tmp_dir/diagnostics/nested folder"
+printf 'gradle output\\n' > "$tmp_dir/diagnostics/nested folder/gradle output.log"
+printf 'junit report\\n' > "$tmp_dir/diagnostics/report.xml"
+(
+  cd "$tmp_dir/diagnostics"
+  find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
+  sha256sum --check --strict SHA256SUMS
+)
+printf 'tampered\\n' >> "$tmp_dir/diagnostics/report.xml"
+if (cd "$tmp_dir/diagnostics" && sha256sum --check --strict SHA256SUMS >/dev/null 2>&1); then
+  echo "FAIL: checksum verification must reject modified diagnostic evidence." >&2
+  exit 1
+fi
+
+# The manifest must be generated after report collection and before artifact upload.
+collect_line="$(grep -nF 'name: Collect Android host test reports' "$WORKFLOW" | cut -d: -f1)"
+manifest_line="$(grep -nF 'xargs -0 -r sha256sum > benchmark-diagnostics/SHA256SUMS' "$WORKFLOW" | cut -d: -f1)"
+upload_line="$(grep -nF 'name: Upload Android host regression diagnostics' "$WORKFLOW" | cut -d: -f1)"
+[ -n "$collect_line" ] && [ -n "$manifest_line" ] && [ -n "$upload_line" ] &&
+  [ "$collect_line" -lt "$manifest_line" ] && [ "$manifest_line" -lt "$upload_line" ] || {
+  echo "FAIL: diagnostic checksums must be generated after collection and before upload." >&2
+  exit 1
+}
+
+printf 'PASS: Android host CI preserves Gradle failure status, captures buildSrc logs and uploads checksummed diagnostics after failures.\n'
