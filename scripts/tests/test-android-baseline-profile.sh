@@ -202,11 +202,11 @@ awk '
 # The legacy runner needs only read access for its source-freshness comparison.
 # Keep the token scoped to that single API step and reject broader workflow permissions.
 permissions_block="$(sed -n '/^permissions:/,/^[^[:space:]]/p' "$PHONE_WORKFLOW_SOURCE")"
-printf '%s\\n' "$permissions_block" | grep -Eq '^  contents:[[:space:]]+read[[:space:]]*$' || {
+printf '%s\n' "$permissions_block" | grep -Eq '^  contents:[[:space:]]+read[[:space:]]*$' || {
   echo "FAIL: legacy benchmark workflow must retain read-only contents permissions." >&2
   exit 1
 }
-if printf '%s\\n' "$permissions_block" | grep -Eq ':[[:space:]]*(write|read-all|write-all)[[:space:]]*$'; then
+if printf '%s\n' "$permissions_block" | grep -Eq ':[[:space:]]*(write|read-all|write-all)[[:space:]]*$'; then
   echo "FAIL: legacy benchmark workflow must not grant write or all-repository permissions." >&2
   exit 1
 fi
