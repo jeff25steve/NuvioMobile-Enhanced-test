@@ -4,6 +4,7 @@ package com.nuvio.app.features.player
 
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
