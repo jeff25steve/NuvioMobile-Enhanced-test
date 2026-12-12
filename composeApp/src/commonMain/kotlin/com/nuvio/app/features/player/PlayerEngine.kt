@@ -17,6 +17,8 @@ interface PlayerEngineController {
     fun isPictureInPictureSupported(): Boolean = false
     fun startPictureInPicture() {}
     fun setVideoZoom(scale: Float) {}
+    /** Releases heavyweight native player resources when leaving playback (no-op on Android). */
+    fun releaseForExit() {}
     fun showCastDialog() {}
     fun setPlaybackSpeed(speed: Float)
     fun networkSpeedBytesPerSecond(): Long? = null

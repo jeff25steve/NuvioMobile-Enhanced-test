@@ -289,6 +289,13 @@ final class MPVPlayerBridgeImpl: NSObject, NuvioPlayerBridge {
     func getMediaInfoJson() -> String { playerVC?.getMediaInfoJson() ?? "{}" }
     func getProperty(name: String) -> String { playerVC?.getString(name) ?? "" }
 
+    func releaseForExit() {
+        guard let playerVC, !playerVC.isPictureInPictureActive() else { return }
+        InAppLogBridge.shared.info(tag: "MPV/iOS", message: "Releasing the player before leaving it")
+        playerVC.systemControlHandler = nil
+        playerVC.destroyPlayer()
+    }
+
     func destroy() {
         playerVC?.systemControlHandler = nil
         playerVC?.destroyPlayer()
@@ -656,6 +663,7 @@ final class MPVPlayerViewController: UIViewController {
     private var isRecoveringFromDeviceLoss = false
     private var isDeviceLossRecoveryPending = false
     private var hasGivenUpOnDeviceLossRecovery = false
+    private let teardownGate = MpvTeardownGate()
     private var isPlayerDestroyed = false
     private var deviceLossRecoveryAttempts = 0
     private var lastDeviceLossRecoveryTime: CFTimeInterval = 0
@@ -2258,6 +2266,10 @@ final class MPVPlayerViewController: UIViewController {
     }
 
     func destroyPlayer() {
+        // releaseForExit() may be followed by the normal Compose disposal path,
+        // which also calls destroy(). Make terminal teardown idempotent.
+        guard teardownGate.beginTeardown() else { return }
+        isPlayerDestroyed = true
         pictureInPictureController?.invalidate()
         pictureInPictureController = nil
         NotificationCenter.default.removeObserver(self)
@@ -2287,7 +2299,6 @@ final class MPVPlayerViewController: UIViewController {
         if !isEmbeddedPreviewMode {
             deactivateAudioSession()
         }
-        isPlayerDestroyed = true
         isRecoveringFromDeviceLoss = false
         releaseGpuProbeResources()
         flushPendingCoalescedLog()
@@ -3301,5 +3312,20 @@ enum NuvioPlayerRegistration {
     static func register() {
         NuvioPlayerBridgeFactory.shared.registerFactory(creator: MPVPlayerBridgeCreator())
         NuvioSeekPreviewRegistry.shared.registerCreator(creator: FFmpegSeekPreviewGeneratorCreator())
+    }
+}
+
+
+/// Thread-safe one-shot gate for terminal MPV teardown.
+final class MpvTeardownGate {
+    private let lock = NSLock()
+    private var hasStarted = false
+
+    func beginTeardown() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        guard !hasStarted else { return false }
+        hasStarted = true
+        return true
     }
 }
