@@ -130,7 +130,10 @@ final class HevcHdr10PlusSeiFilter {
     int zeroCount = 0;
     for (int i = rbspStart; i < nalEnd; i++) {
       int value = data.get(i) & 0xFF;
-      if (zeroCount >= 2 && value == 0x03) {
+      if (zeroCount >= 2
+          && value == 0x03
+          && i + 1 < nalEnd
+          && (data.get(i + 1) & 0xFF) <= 0x03) {
         // Emulation-prevention byte. Keep the preceding zero run for the next RBSP byte.
         continue;
       }
