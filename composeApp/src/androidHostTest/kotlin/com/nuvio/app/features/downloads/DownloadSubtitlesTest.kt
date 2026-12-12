@@ -11,6 +11,7 @@ import com.nuvio.app.features.player.SubtitleFileCache
 import com.nuvio.app.features.player.prepareExternalPlayerLaunch
 import com.nuvio.app.features.player.SubtitleAddonRequest
 import com.nuvio.app.features.player.SubtitleRepository
+import com.nuvio.app.features.servers.ServerStorage
 import com.nuvio.app.features.streams.StreamSubtitle
 import java.io.File
 import java.net.URI
@@ -206,13 +207,26 @@ class DownloadSubtitlesTest {
     }
 
     @Test
-    fun subtitleSourcesSurvivePersistenceAndLegacyDownloadsStillDecode() {
+    fun subtitleSourcesSurviveEncryptedTransferPersistenceAndLegacyDownloadsStillDecode() {
+        ServerStorage.initialize(RuntimeEnvironment.getApplication())
         val legacy = downloadItem()
         val item = legacy.copy(
             subtitleRequests = listOf(SubtitleAddonRequest("https://example.com/subtitles/movie/tt1.json", "addon", "Addon")),
             sourceSubtitles = listOf(StreamSubtitle("https://example.com/en.srt", "en", headers = mapOf("Authorization" to "subtitle"))),
         )
-        assertEquals(item, Json.decodeFromString<DownloadItem>(Json.encodeToString(item)))
+        val directory = temporary.newFolder()
+        val transfer = AndroidDownloadStore(directory).begin(item)
+        val plainRecord = directory.listFiles().orEmpty().single { it.extension == "json" }.readText()
+        assertFalse(plainRecord.contains("Authorization"))
+        assertFalse(plainRecord.contains("subtitle"))
+
+        val restored = assertNotNull(AndroidDownloadStore(directory).get(item.fileName)).item
+        assertEquals(item.sourceUrl, restored.sourceUrl)
+        assertEquals(item.sourceHeaders, restored.sourceHeaders)
+        assertEquals(item.subtitleRequests, restored.subtitleRequests)
+        assertEquals(item.sourceSubtitles, restored.sourceSubtitles)
+        AndroidDownloadStore(directory).remove(item.fileName, transfer.generation)
+
         val decodedLegacy = Json.decodeFromString<DownloadItem>(Json.encodeToString(legacy))
         assertTrue(decodedLegacy.subtitleRequests.isEmpty())
         assertTrue(decodedLegacy.sourceSubtitles.isEmpty())
