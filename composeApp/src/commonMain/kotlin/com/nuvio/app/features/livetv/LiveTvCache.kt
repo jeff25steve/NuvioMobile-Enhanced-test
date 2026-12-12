@@ -129,17 +129,21 @@ internal object LiveTvCacheStore {
                 drm = channel.drm,
             )
         }.toMap()
-        val secretsByChannel = encryptedDrm?.channels ?: legacySecrets
-        if ((decoded.hasDrmMetadata || decoded.hasSensitiveMetadata) && secretsByChannel.isEmpty()) return null
-        if (legacySecrets.isNotEmpty() && encryptedDrm == null) {
-            val migrated = CachedLiveTvDrmPayload(decoded.signature, legacySecrets)
+        // Encrypted entries win; merge any legacy-only entries so an interrupted migration
+        // cannot drop channel credentials while the plaintext copy is being removed.
+        val secretsByChannel = legacySecrets + encryptedDrm?.channels.orEmpty()
+        if (decoded.hasDrmMetadata && secretsByChannel.values.none { it.drm != null }) return null
+        if (decoded.hasSensitiveMetadata && secretsByChannel.isEmpty()) return null
+        if (legacySecrets.isNotEmpty()) {
+            val migrated = CachedLiveTvDrmPayload(decoded.signature, secretsByChannel)
             ServerStorage.write(
                 ProfileScopedKey.of(ChannelsDrmCacheKey),
                 liveTvCacheJson.encodeToString(migrated),
             )
-            // Remove legacy plaintext DRM as soon as the encrypted migration commits.
+            // Remove legacy plaintext headers and DRM only after the encrypted migration commits.
             val sanitized = decoded.copy(
-                hasDrmMetadata = true,
+                hasDrmMetadata = decoded.hasDrmMetadata || legacySecrets.values.any { it.drm != null },
+                hasSensitiveMetadata = decoded.hasSensitiveMetadata || legacySecrets.isNotEmpty(),
                 channels = decoded.channels.map { it.copy(legacyHeaders = emptyMap(), drm = null) },
             )
             AppFileCache.write(ChannelsCachePath, liveTvCacheJson.encodeToString(sanitized))
