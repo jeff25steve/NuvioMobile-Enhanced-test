@@ -30,4 +30,5 @@ for expected in \
   }
 done
 
-printf 'PASS: Android host CI retains buildSrc XML test results and HTML reports, including an explicit missing-results diagnostic.\n'
+bash "$ROOT_DIR/scripts/tests/test-android-host-junit-summary.sh"
+printf 'PASS: Android host CI retains buildSrc XML test results and HTML reports, and publishes a failure-tolerant JUnit summary.\n'
