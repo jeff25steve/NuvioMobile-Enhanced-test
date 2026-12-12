@@ -100,4 +100,17 @@ class ApiHttpClientTest {
             withTimeout(25) { readBoundedResponseBody(channel, null, 8) }
         }
     }
+    @Test
+    fun `overflow sentinel rejects a live stream without waiting for EOF`() = runTest {
+        val channel = ByteChannel(autoFlush = true)
+        channel.writeFully("123456".encodeToByteArray())
+        try {
+            withTimeout(25) {
+                assertFailsWith<IOException> { readBoundedResponseBody(channel, null, 5) }
+            }
+        } finally {
+            channel.close()
+        }
+    }
+
 }
