@@ -33,4 +33,4 @@ for expected in \
   }
 done
 
-printf 'PASS: Android host CI retains buildSrc XML test results and HTML reports, including an explicit missing-results diagnostic.\n'
+printf 'PASS: Android host CI preserves the Gradle test exit code and uploads host/buildSrc diagnostics after failures.\n'
