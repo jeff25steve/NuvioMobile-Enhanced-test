@@ -89,6 +89,22 @@ class AndroidDownloadLifecycleTest {
     }
 
     @Test
+    fun enqueueRecreatesAnActiveStoreRecordWhosePersistedSystemJobDisappeared() {
+        val context = RuntimeEnvironment.getApplication()
+        val scheduler = AndroidDownloadScheduler(context)
+        val item = downloadItem().copy(fileName = "missing-system-job.mkv")
+        val original = scheduler.store.begin(item)
+
+        val enqueued = scheduler.enqueue(item)
+
+        assertNotEquals(original.generation, enqueued.generation)
+        assertEquals(DownloadStatus.Downloading, enqueued.item.status)
+        val jobs = context.getSystemService(JobScheduler::class.java)
+            .forNamespace(AndroidDownloadScheduler.JOB_NAMESPACE)
+        assertNotNull(jobs.getPendingJob(enqueued.jobId))
+    }
+
+    @Test
     fun missingSystemJobIsPausedInsteadOfSilentlyRescheduling() {
         val scheduler = AndroidDownloadScheduler(RuntimeEnvironment.getApplication())
         val transfer = scheduler.store.begin(downloadItem().copy(fileName = "stopped.mkv"))
