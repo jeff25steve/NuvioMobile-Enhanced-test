@@ -10,7 +10,7 @@ for expected in \
   '--reports-dir benchmark-diagnostics/host-tests' \
   '--output benchmark-diagnostics/host-tests/junit-summary.md' \
   '>> "$GITHUB_STEP_SUMMARY"'; do
-  grep -Fq "$expected" "$WORKFLOW" || {
+  grep -Fq -- "$expected" "$WORKFLOW" || {
     echo "FAIL: host JUnit summary workflow contract missing '$expected'." >&2
     exit 1
   }
