@@ -40,7 +40,7 @@ import sys
 
 root = pathlib.Path(sys.argv[1])
 for line in (root / "copied-results.txt").read_text(encoding="utf-8").splitlines():
-    relative, size_text, digest_text = line.split("\\t")
+    relative, size_text, digest_text = line.split(chr(9))
     copied = root / relative
     expected_size = int(size_text.removesuffix(" bytes"))
     expected_digest = digest_text.removeprefix("sha256:")
