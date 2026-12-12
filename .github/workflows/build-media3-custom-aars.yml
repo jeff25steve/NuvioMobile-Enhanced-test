@@ -1,9 +1,19 @@
 name: Build Media3 1.11.1 Custom AAR Family
 
-# Keep manual dispatch and run the expensive rebuild only when Media3 migration inputs
-# land on main-build-testing. The validated AARs are published atomically after all checks pass.
+# Keep manual dispatch, but qualify every Media3 source-patch PR with the full seven-AAR build.
+# Only a validated push to main-build-testing can stage artifacts back into the app branch.
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main-build-testing
+    paths:
+      - '.github/workflows/build-media3-custom-aars.yml'
+      - 'tools/media3/**'
+      - '!tools/media3/generated-aars/**'
+      - 'scripts/media3/**'
+      - 'scripts/tests/test-media3-*'
+      - 'docs/engineering/media3-custom-aar-provenance.md'
   push:
     branches:
       - main-build-testing
