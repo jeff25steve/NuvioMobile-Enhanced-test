@@ -357,11 +357,12 @@ private fun ribbonHalfWidth(
     phase: Float,
     envelope: Float,
 ): Float {
+    val temporalHarmonic = voiceSearchRibbonTemporalHarmonic(strand.toInt())
     val thicknessPulse = 0.68f + 0.32f * (
-        0.5f + 0.5f * sin(phase * 2f + strand * 1.7f)
+        0.5f + 0.5f * sin(phase * (temporalHarmonic + 1f) + strand * 1.7f)
     )
     val strandThickness = 0.82f + 0.18f * (strand % 2f)
-    return (0.025f + strength * 0.094f) *
+    return (0.032f + strength * 0.120f) *
         envelope * thicknessPulse * strandThickness
 }
 

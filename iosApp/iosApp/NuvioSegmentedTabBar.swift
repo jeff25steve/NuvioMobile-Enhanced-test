@@ -491,7 +491,7 @@ final class NuvioVoiceSearchWaveformView: UIView {
             0.5 + 0.5 * sin(phase * CGFloat(strand + 2) + index * 1.7)
         )
         let strandThickness = 0.82 + 0.18 * CGFloat(strand % 2)
-        let halfWidth = (0.025 + strength * 0.094) *
+        let halfWidth = (0.032 + strength * 0.120) *
             envelope * thicknessPulse * strandThickness
 
         return (
