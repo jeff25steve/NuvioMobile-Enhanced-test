@@ -21,6 +21,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v6
+        with:
+          persist-credentials: false
 
       - name: Validate Downloads, Cloud Library and Discover lazy layouts
         run: bash scripts/tests/test-downloads-discover-lazy-content-types.sh
