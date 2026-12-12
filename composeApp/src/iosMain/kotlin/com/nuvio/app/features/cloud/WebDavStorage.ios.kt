@@ -29,8 +29,7 @@ internal actual object WebDavStorage {
         // Older versions wrote the unscoped key into UserDefaults; support both it and
         // the profile-suffixed transitional key before deleting either plaintext copy.
         val defaults = NSUserDefaults.standardUserDefaults
-        val legacyPayload = defaults.stringForKey(key) ?: defaults.stringForKey(connectionsKey)
-            ?: return null
+        val legacyPayload = defaults.stringForKey(key) ?: defaults.stringForKey(connectionsKey) ?: return null
         ServerStorage.write(key, legacyPayload)
         removeLegacyEntries(key)
         return legacyPayload
