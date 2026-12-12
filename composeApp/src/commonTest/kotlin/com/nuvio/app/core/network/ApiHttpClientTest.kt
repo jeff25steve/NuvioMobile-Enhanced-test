@@ -37,9 +37,9 @@ class ApiHttpClientTest {
         val body = "first-" + "é🙂" + "-last"
         val bytes = body.encodeToByteArray()
         val writer = launch {
-            channel.writeFully(bytes, 0, 6)
+            channel.writeFully(bytes, 0, 7)
             yield()
-            channel.writeFully(bytes, 6, bytes.size - 6)
+            channel.writeFully(bytes, 7, bytes.size - 7)
             channel.close()
         }
 
