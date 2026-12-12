@@ -12,6 +12,7 @@ WORKFLOW="$ROOT_DIR/.github/workflows/android-host-regression.yml"
 for expected in \
   'Collect Android host test reports' \
   'name: Summarize Android host test failures' \
+  'continue-on-error: true' \
   'scripts/summarize-android-host-test-results.py' \
   'junit-summary.md' \
   'if [[ -d buildSrc/build/test-results ]]; then' \
