@@ -178,19 +178,23 @@ printf 'PASS: Baseline Profile text integrity, capture/run variants, packaged pr
 # The legacy runner uses an explicit short-lived github.token for its source
 # freshness API request. It must not also retain checkout credentials for
 # subsequent Gradle/scripts, which do not need authenticated Git operations.
-legacy_checkout_block="$(awk '
-  /uses: actions\/checkout@v7/ { in_checkout=1; print; next }
-  in_checkout && /^[[:space:]]+with:/ { print; next }
-  in_checkout && /^[[:space:]]+persist-credentials:[[:space:]]*false[[:space:]]*$/ { found=1; print; next }
-  in_checkout && /^[[:space:]]+[^[:space:]]/ { print; next }
-  in_checkout { in_checkout=0 }
+awk '
+  /uses: actions\/checkout@v7/ {
+    checkout_indent = match($0, /[^ ]/) - 1
+    in_checkout = 1
+    next
+  }
+  in_checkout {
+    current_indent = match($0, /[^ ]/) - 1
+    if ($0 ~ /^[[:space:]]*-[[:space:]]+name:/ && current_indent == checkout_indent) {
+      in_checkout = 0
+    }
+    if (in_checkout && $0 ~ /^[[:space:]]+persist-credentials:[[:space:]]*false[[:space:]]*$/) {
+      found = 1
+    }
+  }
   END { if (!found) exit 1 }
-' "$ROOT_DIR/.github/workflows/android-startup-profile-benchmark-ci.yml")" || {
+' "$ROOT_DIR/.github/workflows/android-startup-profile-benchmark-ci.yml" || {
   echo "FAIL: legacy benchmark checkout must disable persisted credentials." >&2
   exit 1
 }
-printf '%s\n' "$legacy_checkout_block" | grep -Fq 'persist-credentials: false' || {
-  echo "FAIL: legacy benchmark workflow retained checkout credentials." >&2
-  exit 1
-}
-
