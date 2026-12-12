@@ -1,13 +1,47 @@
 package com.nuvio.app.features.cloud
 
 import com.nuvio.app.features.addons.addonRequestMethodAllowsBody
+import com.nuvio.app.features.debrid.DebridProvider
+import com.nuvio.app.features.debrid.DebridServiceCredential
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class WebDavSecurityTest {
+
+    @Test
+    fun credentialFingerprintsAndDebugStringsDoNotExposeWebDavSecrets() {
+        val connection = WebDavConnection(
+            id = "safe-id",
+            name = "NAS",
+            url = "https://dav.example.test/library?token=signed-url-token",
+            username = "private-user",
+            password = "private-password",
+        )
+        val fingerprint = webDavCredentialFingerprint(connection)
+        assertEquals(fingerprint, webDavCredentialFingerprint(connection.copy()))
+        assertNotEquals(fingerprint, webDavCredentialFingerprint(connection.copy(password = "another-password")))
+        assertFalse(fingerprint.contains("dav.example.test"))
+        assertFalse(fingerprint.contains("private-user"))
+        assertFalse(fingerprint.contains("private-password"))
+
+        val connectionDebug = connection.toString()
+        assertFalse(connectionDebug.contains("signed-url-token"))
+        assertFalse(connectionDebug.contains("private-user"))
+        assertFalse(connectionDebug.contains("private-password"))
+        assertTrue(connectionDebug.contains("hasPassword=true"))
+
+        val credential = DebridServiceCredential(
+            provider = DebridProvider(id = "example", displayName = "Example", shortName = "Example"),
+            apiKey = "provider-api-secret",
+        )
+        assertFalse(credential.toString().contains("provider-api-secret"))
+        assertTrue(credential.toString().contains("hasApiKey=true"))
+    }
+
     @Test
     fun `href cannot change origin or escape the requested collection`() {
         val base = "https://dav.example.test/library/films/"
