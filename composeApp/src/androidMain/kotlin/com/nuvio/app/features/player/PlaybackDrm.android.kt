@@ -26,6 +26,7 @@ internal fun PlaybackDrm.exoDrmSessionManagerProvider(
         LocalMediaDrmCallback(clearKeyLicenseJson().encodeToByteArray())
     } else {
         val url = licenseUrl ?: return null
+        if (!isSafeDrmLicenseUrl(url)) return null
         val httpClient = createDrmLicenseHttpClient(
             sourceUrl = sourceUrl,
             licenseUrl = url,
@@ -47,7 +48,9 @@ internal fun createDrmLicenseHttpClient(
     licenseUrl: String,
     requestHeaders: Map<String, String>,
 ): OkHttpClient {
-    val safeSourceHeaders = requestHeaders.takeIf { hasSameHttpOrigin(sourceUrl, licenseUrl) }.orEmpty()
+    val safeSourceHeaders = requestHeaders.takeIf {
+        isSafeDrmLicenseUrl(licenseUrl) && hasSameHttpOrigin(sourceUrl, licenseUrl)
+    }.orEmpty()
     return OkHttpClient.Builder()
         // License redirects can move credentials to another endpoint. Require the exact
         // configured license URL and fail closed on every 3xx response.
@@ -63,6 +66,14 @@ internal fun createDrmLicenseHttpClient(
         }
         .build()
 }
+
+internal fun isSafeDrmLicenseUrl(value: String): Boolean = runCatching {
+    val uri = URI(value)
+    uri.scheme.equals("https", ignoreCase = true) &&
+        !uri.host.isNullOrBlank() &&
+        uri.rawUserInfo == null &&
+        uri.rawFragment == null
+}.getOrDefault(false)
 
 internal fun hasSameHttpOrigin(firstUrl: String, secondUrl: String): Boolean = runCatching {
     val first = URI(firstUrl)
