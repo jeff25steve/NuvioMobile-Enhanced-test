@@ -3,6 +3,8 @@
 package com.nuvio.app.features.player
 
 import kotlin.concurrent.Volatile
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlinx.serialization.json.Json
@@ -37,12 +39,13 @@ data class PlaybackDrm(
 }
 
 object PlaybackDrmRegistry {
+    private val lock = SynchronizedObject()
     @Volatile
     private var byUrl: Map<String, PlaybackDrm> = emptyMap()
 
-    fun register(url: String, drm: PlaybackDrm?) {
+    fun register(url: String, drm: PlaybackDrm?) = synchronized(lock) {
         val key = url.trim()
-        if (key.isEmpty()) return
+        if (key.isEmpty()) return@synchronized
         val current = byUrl
         if (drm == null) {
             if (key in current) byUrl = current - key
@@ -51,7 +54,9 @@ object PlaybackDrmRegistry {
         }
     }
 
-    fun forUrl(url: String?): PlaybackDrm? = url?.trim()?.let { byUrl[it] }
+    fun forUrl(url: String?): PlaybackDrm? = url?.trim()?.let { key ->
+        synchronized(lock) { byUrl[key] }
+    }
 }
 
 internal const val MpvBaseDemuxerLavfOptions = "protocol_whitelist=[file,crypto,data,http,https,tcp,tls]"
