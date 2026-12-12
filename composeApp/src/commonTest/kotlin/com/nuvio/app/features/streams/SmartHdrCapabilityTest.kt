@@ -1,0 +1,53 @@
+package com.nuvio.app.features.streams
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+
+class SmartHdrCapabilityTest {
+    @Test
+    fun hlgIsDistinctFromHdr10AndDolbyVision() {
+        assertEquals(SmartHdr.HLG, SmartStreamQuality.readHdrForTest("Show.HLG.2160p"))
+        assertEquals(SmartHdr.HDR10, SmartStreamQuality.readHdrForTest("Show.HDR10.2160p"))
+        assertEquals(SmartHdr.HDR10_PLUS, SmartStreamQuality.readHdrForTest("Show.HDR10Plus.2160p"))
+        assertEquals(SmartHdr.DOLBY_VISION, SmartStreamQuality.readHdrForTest("Show.DOVI.2160p"))
+    }
+
+    @Test
+    fun onlyHdr10AndHlgAreAcceptedByHdr10Display() {
+        assertTrue(SmartHdr.HDR10.isDisplayCompatibleWith(setOf(SmartHdr.HDR10)))
+        assertTrue(SmartHdr.HLG.isDisplayCompatibleWith(setOf(SmartHdr.HLG)))
+        assertFalse(SmartHdr.HDR10_PLUS.isDisplayCompatibleWith(setOf(SmartHdr.HDR10)))
+        assertFalse(SmartHdr.DOLBY_VISION.isDisplayCompatibleWith(setOf(SmartHdr.HDR10)))
+        assertFalse(SmartHdr.HLG.isDisplayCompatibleWith(setOf(SmartHdr.HDR10)))
+    }
+
+    @Test
+    fun codec4kCapabilityDoesNotLeakAcrossCodecs() {
+        val hevcOnly = SmartScreenInfo(
+            longSidePx = 3840,
+            shortSidePx = 2160,
+            hdrFormats = emptySet(),
+            hevcHardware = true,
+            av1Hardware = true,
+            hevc4k = true,
+            av1_4k = false,
+            decodes4k = true,
+            externalDisplay = false,
+            isTablet = false,
+        )
+        assertTrue(hevcOnly.supports4k(SmartCodec.HEVC))
+        assertFalse(hevcOnly.supports4k(SmartCodec.AV1))
+
+        val av1Only = hevcOnly.copy(hevc4k = false, av1_4k = true)
+        assertFalse(av1Only.supports4k(SmartCodec.HEVC))
+        assertTrue(av1Only.supports4k(SmartCodec.AV1))
+    }
+
+    @Test
+    fun hdrDisplayCapabilityUnknownIsNotAssumedToSupportAnyHdrFormat() {
+        assertFalse(smartHdrFormatsFromDisplayTypes(null).isKnown)
+        assertEquals(setOf(SmartHdr.HDR10, SmartHdr.HLG), smartHdrFormatsFromDisplayTypes(setOf(2, 3)).formats)
+    }
+}
