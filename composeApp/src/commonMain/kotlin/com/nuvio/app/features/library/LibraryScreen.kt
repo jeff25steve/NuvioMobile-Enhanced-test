@@ -87,6 +87,7 @@ import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.glass.LiquidGlassSettings
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.LiquidGlassTextContrastScope
+import com.nuvio.app.core.ui.glass.ambientLiquidGlass
 import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
 import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
 import com.nuvio.app.core.ui.glass.isLiquidGlassSurfacePreferenceEnabled
@@ -1091,6 +1092,21 @@ fun LibraryScreen(
                     DropdownMenu(
                         expanded = showLibraryActionsMenu,
                         onDismissRequest = { showLibraryActionsMenu = false },
+                        modifier = Modifier.ambientLiquidGlass(
+                            shape = RoundedCornerShape(18.dp),
+                            tint = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.38f),
+                            fallback = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.88f),
+                            blurRadius = 20.dp,
+                            refractionHeight = 0.dp,
+                            refractionAmount = 0.dp,
+                            withVibrancy = true,
+                            withHighlight = true,
+                            withShadow = true,
+                        ),
+                        shape = RoundedCornerShape(18.dp),
+                        containerColor = Color.Transparent,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
                     ) {
                         if (onOpenEpisodeCalendar != null) {
                             DropdownMenuItem(
@@ -1165,6 +1181,21 @@ fun LibraryScreen(
                 DropdownMenu(
                     expanded = showLibraryActionsMenu,
                     onDismissRequest = { showLibraryActionsMenu = false },
+                    modifier = Modifier.ambientLiquidGlass(
+                        shape = RoundedCornerShape(18.dp),
+                        tint = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.38f),
+                        fallback = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.88f),
+                        blurRadius = 20.dp,
+                        refractionHeight = 0.dp,
+                        refractionAmount = 0.dp,
+                        withVibrancy = true,
+                        withHighlight = true,
+                        withShadow = true,
+                    ),
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = Color.Transparent,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
                 ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(Res.string.library_layout_display)) },
