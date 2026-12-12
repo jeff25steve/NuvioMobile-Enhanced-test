@@ -20,6 +20,20 @@ class PlayerLaunchStoreTest {
     }
 
     @Test
+    fun retainsChannelSpecificDrmConfigurationInLaunchPayload() {
+        val drm = PlaybackDrm(
+            scheme = PlaybackDrmScheme.Widevine,
+            licenseUrl = "https://license.example.com/widevine",
+            licenseHeaders = mapOf("Authorization" to "Bearer launch-secret"),
+        )
+        val launchId = PlayerLaunchStore.put(testLaunch().copy(playbackDrm = drm))
+
+        assertEquals(drm, PlayerLaunchStore.get(launchId)?.playbackDrm)
+
+        PlayerLaunchStore.remove(launchId)
+    }
+
+    @Test
     fun updatesOnlyStoredLaunches() {
         val launchId = PlayerLaunchStore.put(testLaunch())
 
