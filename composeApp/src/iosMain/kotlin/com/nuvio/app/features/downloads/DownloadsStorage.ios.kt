@@ -72,4 +72,4 @@ internal actual object DownloadsStorage {
                 DownloadsCodec.encodePayload(items.filter { it.status == DownloadStatus.Completed }),
             )
         }
-    }}
+    }
