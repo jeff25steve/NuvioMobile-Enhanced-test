@@ -72,4 +72,17 @@ class BoundedImageSourceTest {
             withTimeout(25) { readBoundedImageSource(channel, 8) }
         }
     }
+    @Test
+    fun `overflow sentinel rejects a live image stream without waiting for EOF`() = runTest {
+        val channel = ByteChannel(autoFlush = true)
+        channel.writeFully(ByteArray(9) { (it + 1).toByte() })
+        try {
+            withTimeout(25) {
+                assertSame(BoundedImageSourceRead.TooLarge, readBoundedImageSource(channel, 8))
+            }
+        } finally {
+            channel.close()
+        }
+    }
+
 }
