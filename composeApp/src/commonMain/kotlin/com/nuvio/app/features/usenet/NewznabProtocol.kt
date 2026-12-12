@@ -667,6 +667,9 @@ internal object NewznabProtocol {
         rank: (UsenetRelease) -> Int = { 0 }): List<UsenetRelease> {
         // Indexers of equal priority tie, so their results mix; list order only picks the copy kept by [withoutDuplicates].
         val priority = config.indexers.associate { it.id to it.priority }
+        // INDEXER is the explicit user-order mode. Preserve list order when priorities tie;
+        // normalized configurations already place higher-priority indexers first.
+        val indexerOrder = config.indexers.mapIndexed { index, indexer -> indexer.id to index }.toMap()
         val filtered = releases.filter {
             !it.passworded && (!config.excludeLowQuality || !it.lowQuality) && (!config.excludeFullDisc || !it.fullDisc) &&
                 (config.minResolution == 0 || it.resolution >= config.minResolution) &&
@@ -698,7 +701,7 @@ internal object NewznabProtocol {
                 if (it.episodeSize(seasonEpisodes) > 0) shownSize(it) else Long.MAX_VALUE
             }
             UsenetSort.NEWEST -> compareByDescending<UsenetRelease> { it.publishedAt }
-            UsenetSort.INDEXER -> compareBy<UsenetRelease> { priority[it.indexerId] ?: Int.MAX_VALUE }
+            UsenetSort.INDEXER -> compareBy<UsenetRelease> { indexerOrder[it.indexerId] ?: Int.MAX_VALUE }
         }
         return filtered.sortedWith(compareBy(rank).then(primary).thenBy { priority[it.indexerId] ?: Int.MAX_VALUE }
             .thenByDescending { it.resolution }.thenByDescending { it.episodeSize(seasonEpisodes) }.thenBy { it.title }.thenBy { it.nzbUrl })
