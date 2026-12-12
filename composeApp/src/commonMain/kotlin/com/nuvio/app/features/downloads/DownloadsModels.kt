@@ -4,6 +4,7 @@ import com.nuvio.app.features.player.SubtitleAddonRequest
 import com.nuvio.app.features.streams.StreamSubtitle
 import com.nuvio.app.features.streams.StreamAutoPlaySource
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.Transient
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.downloads_enqueue_missing_url
 import nuvio.composeapp.generated.resources.downloads_enqueue_replaced
@@ -107,8 +108,8 @@ data class DownloadItem(
     val providerName: String,
     val providerAddonId: String? = null,
     val sourceUrl: String,
-    val sourceHeaders: Map<String, String> = emptyMap(),
-    val sourceResponseHeaders: Map<String, String> = emptyMap(),
+    @Transient val sourceHeaders: Map<String, String> = emptyMap(),
+    @Transient val sourceResponseHeaders: Map<String, String> = emptyMap(),
     val subtitleRequests: List<SubtitleAddonRequest> = emptyList(),
     val sourceSubtitles: List<StreamSubtitle> = emptyList(),
     val localFileUri: String? = null,

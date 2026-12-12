@@ -57,8 +57,9 @@ object DownloadsRepository {
     ): VoiceSearchTitleMetadataSnapshot = synchronized(voiceSearchMetadataLock) {
         val decoded = voiceSearchDecodedPayload
             .takeIf { voiceSearchDecodedPayloadProfileIndex == profileIndex } ?: run {
+            val storedPayload = DownloadsStorage.loadPayload(profileIndex).orEmpty()
             val payload = DownloadsCodec.decodePayload(
-                DownloadsStorage.loadPayload(profileIndex).orEmpty(),
+                migrateLegacyDownloadHeaders(profileIndex, storedPayload),
             )
             val showFingerprint = payload.showMetadata.hashCode()
             voiceSearchShowMetadataFingerprintByProfile[profileIndex] = showFingerprint
@@ -204,7 +205,8 @@ object DownloadsRepository {
         val sourceItems = if (updateVisibleState) {
             _uiState.value.items
         } else {
-            DownloadsCodec.decodeItems(DownloadsStorage.loadPayload(owner.profileIndex).orEmpty())
+            val storedPayload = DownloadsStorage.loadPayload(owner.profileIndex).orEmpty()
+            DownloadsCodec.decodeItems(migrateLegacyDownloadHeaders(owner.profileIndex, storedPayload))
         }
         var newlyCompleted = false
         val updatedItems = updateProfileDownloadItem(sourceItems, downloadId) { current ->
@@ -216,6 +218,7 @@ object DownloadsRepository {
             profileIndex = owner.profileIndex,
             payload = DownloadsCodec.encodeItems(updatedItems),
         )
+        if (newlyCompleted) DownloadsStorage.saveSourceHeaders(owner.profileIndex, downloadId, null)
         if (updateVisibleState) publish(updatedItems, newlyCompleted)
         return true
     }
@@ -558,6 +561,12 @@ object DownloadsRepository {
             createdAtEpochMs = now,
             updatedAtEpochMs = now,
         )
+        DownloadsStorage.saveSourceHeaders(
+            owner.profileIndex,
+            queuedItem.id,
+            DownloadsCodec.encodeSourceHeaders(queuedItem.sourceHeaders, queuedItem.sourceResponseHeaders),
+        )
+        replacement?.let { DownloadsStorage.saveSourceHeaders(owner.profileIndex, it.id, null) }
         currentItems.add(0, queuedItem)
         publish(currentItems)
         updateOfflineMetadata(
@@ -776,6 +785,7 @@ object DownloadsRepository {
             cancelDownloadOperation(owner, item.id)
             DownloadsPlatformDownloader.removeFile(playableLocalFileUri(item) ?: item.localFileUri)
             DownloadsPlatformDownloader.removePartialFile(item.id, item.fileName)
+            DownloadsStorage.saveSourceHeaders(owner.profileIndex, item.id, null)
         }
         publish(current.filterNot { it.id in ids })
         persist(owner)
@@ -787,7 +797,9 @@ object DownloadsRepository {
         _hasUnseenCompleted.value = false
         hasLoaded = true
         loadedProfileOwner = owner
-        val payload = DownloadsStorage.loadPayload(owner.profileIndex).orEmpty().trim()
+        val storedPayload = DownloadsStorage.loadPayload(owner.profileIndex).orEmpty().trim()
+        val payload = migrateLegacyDownloadHeaders(owner.profileIndex, storedPayload)
+        if (payload != storedPayload) DownloadsStorage.savePayload(owner.profileIndex, payload)
         if (payload.isEmpty()) {
             OfflineMetadataRepository.ensureLoaded()
             initialiseVoiceSearchMetadataRevision(
@@ -802,15 +814,29 @@ object DownloadsRepository {
         }
 
         val decoded = DownloadsCodec.decodePayload(payload)
+        val hydratedItems = decoded.items.map { item ->
+            if (item.status == DownloadStatus.Completed) {
+                DownloadsStorage.saveSourceHeaders(owner.profileIndex, item.id, null)
+                item
+            } else {
+                val headers = DownloadsCodec.decodeSourceHeaders(
+                    DownloadsStorage.loadSourceHeaders(owner.profileIndex, item.id),
+                )
+                item.copy(
+                    sourceHeaders = headers.request,
+                    sourceResponseHeaders = headers.response,
+                )
+            }
+        }
         initialiseVoiceSearchMetadataRevision(
             profileIndex = owner.profileIndex,
-            items = decoded.items,
+            items = hydratedItems,
             showMetadataFingerprint = decoded.showMetadata.hashCode(),
         )
         OfflineMetadataRepository.migrateLegacy(decoded.showMetadata)
 
         var shouldPersistNormalized = false
-        val normalized = decoded.items
+        val normalized = hydratedItems
             .map { item ->
                 val operationKey = DownloadOperationKey(owner, item.id)
                 val statusNormalized = if (operationKey in activeOperations) {
@@ -1050,6 +1076,17 @@ internal data class VoiceSearchTitleMetadataSnapshot(
 @Serializable
 private data class StoredDownloadItemsPayload(val items: List<DownloadItem> = emptyList())
 
+@Serializable
+internal data class StoredDownloadSourceHeaders(
+    val request: Map<String, String> = emptyMap(),
+    val response: Map<String, String> = emptyMap(),
+)
+
+private fun migrateLegacyDownloadHeaders(profileIndex: Int, payload: String): String =
+    DownloadsCodec.migrateLegacySourceHeaders(payload) { downloadId, encodedHeaders ->
+        DownloadsStorage.saveSourceHeaders(profileIndex, downloadId, encodedHeaders)
+    }
+
 internal object DownloadsCodec {
     private val json = Json {
         ignoreUnknownKeys = true
@@ -1073,6 +1110,64 @@ internal object DownloadsCodec {
 
     fun encodePayload(items: Collection<DownloadItem>): String =
         json.encodeToString(StoredDownloadItemsPayload(items = items.toList()))
+
+    fun encodeSourceHeaders(request: Map<String, String>, response: Map<String, String>): String? {
+        if (request.isEmpty() && response.isEmpty()) return null
+        return json.encodeToString(StoredDownloadSourceHeaders(request, response))
+    }
+
+    fun decodeSourceHeaders(payload: String?): StoredDownloadSourceHeaders =
+        payload?.let { runCatching { json.decodeFromString<StoredDownloadSourceHeaders>(it) }.getOrNull() }
+            ?: StoredDownloadSourceHeaders()
+
+    /**
+     * Move legacy request/response headers out of the plaintext queue JSON before any
+     * DownloadItem is decoded or re-encoded. The caller persists each small header record
+     * in the platform secure store, keyed by profile and download id.
+     */
+    fun migrateLegacySourceHeaders(
+        payload: String,
+        store: (downloadId: String, encodedHeaders: String) -> Unit,
+    ): String {
+        val root = try {
+            json.parseToJsonElement(payload) as? kotlinx.serialization.json.JsonObject
+        } catch (error: Throwable) {
+            if ("sourceHeaders" in payload || "sourceResponseHeaders" in payload) {
+                throw IllegalStateException("Unable to safely migrate legacy download credentials", error)
+            }
+            return payload
+        } ?: return payload
+        val items = root["items"] as? kotlinx.serialization.json.JsonArray ?: return payload
+        var changed = false
+        val sanitizedItems = items.map { element ->
+            val item = element as? kotlinx.serialization.json.JsonObject ?: return@map element
+            val requestElement = item["sourceHeaders"]
+            val responseElement = item["sourceResponseHeaders"]
+            if (requestElement == null && responseElement == null) return@map item
+            val downloadId = item["id"]?.let {
+                (it as? kotlinx.serialization.json.JsonPrimitive)?.content
+            }?.takeIf { it.isNotBlank() }
+                ?: throw IllegalStateException("Cannot migrate download credentials without a download id")
+            val request = requestElement?.let {
+                json.decodeFromJsonElement<Map<String, String>>(it)
+            }.orEmpty()
+            val response = responseElement?.let {
+                json.decodeFromJsonElement<Map<String, String>>(it)
+            }.orEmpty()
+            encodeSourceHeaders(request, response)?.let { store(downloadId, it) }
+            changed = true
+            kotlinx.serialization.json.JsonObject(item.filterKeys {
+                it != "sourceHeaders" && it != "sourceResponseHeaders"
+            })
+        }
+        if (!changed) return payload
+        val sanitizedRoot = kotlinx.serialization.json.JsonObject(
+            root.toMutableMap().apply {
+                put("items", kotlinx.serialization.json.JsonArray(sanitizedItems))
+            },
+        )
+        return json.encodeToString(kotlinx.serialization.json.JsonElement.serializer(), sanitizedRoot)
+    }
 }
 
 private fun voiceSearchMetadataFingerprint(
