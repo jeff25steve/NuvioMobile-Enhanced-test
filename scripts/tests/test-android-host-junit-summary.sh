@@ -35,6 +35,14 @@ cat > "$REPORTS/nested/TEST-results.xml" <<'XML'
     <testcase classname="com.nuvio.LibraryTest" name="skips unsupported device">
       <skipped message="not supported"/>
     </testcase>
+    <testcase classname="com.nuvio.PlayerTest" name="reports multiple assertions">
+      <failure message="first assertion"/>
+      <failure message="second assertion"/>
+    </testcase>
+    <testcase classname="com.nuvio.DownloadTest" name="reports mixed diagnostics">
+      <failure message="assertion failed"/>
+      <error message="fixture teardown failed"/>
+    </testcase>
   </testsuite>
 </testsuites>
 XML
@@ -49,13 +57,15 @@ printf '<testsuite><testcase>' > "$REPORTS/nested/malformed.xml"
 printf '<testsuite><testcase>' > "$REPORTS/other/malformed.xml"
 OUTPUT="$TMP/summary.md"
 python3 "$SUMMARIZER" --reports-dir "$TMP" --output "$OUTPUT" > "$TMP/stdout"
-grep -Fq 'Test cases: **5**' "$OUTPUT"
+grep -Fq 'Test cases: **7**' "$OUTPUT"
 grep -Fq 'Passed: **2**' "$OUTPUT"
-grep -Fq 'Failed: **1**' "$OUTPUT"
-grep -Fq 'Errors: **1**' "$OUTPUT"
+grep -Fq 'Failed: **2**' "$OUTPUT"
+grep -Fq 'Errors: **2**' "$OUTPUT"
 grep -Fq 'Skipped: **1**' "$OUTPUT"
 grep -Fq 'com.nuvio.PlayerTest &gt; rejects stale callback' "$OUTPUT"
 grep -Fq 'com.nuvio.DownloadTest &gt; restores job' "$OUTPUT"
+grep -Fq 'com.nuvio.PlayerTest &gt; reports multiple assertions' "$OUTPUT"
+grep -Fq 'com.nuvio.DownloadTest &gt; reports mixed diagnostics' "$OUTPUT"
 grep -Fq 'Malformed XML files: **2**' "$OUTPUT"
 grep -Fq 'nested/malformed.xml' "$OUTPUT"
 grep -Fq 'other/malformed.xml' "$OUTPUT"
