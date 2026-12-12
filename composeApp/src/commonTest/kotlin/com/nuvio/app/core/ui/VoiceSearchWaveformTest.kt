@@ -10,6 +10,28 @@ import kotlin.test.assertTrue
 class VoiceSearchWaveformTest {
 
     @Test
+    fun initialPacketsAreBalancedAroundThePillCentre() {
+        val centres = (0..2).map { voiceSearchPacketCenter(it, phase = 0f) }.sorted()
+
+        assertEquals(1f / 6f, centres[0], 0.0001f)
+        assertEquals(0.5f, centres[1], 0.0001f)
+        assertEquals(5f / 6f, centres[2], 0.0001f)
+        assertEquals(0.5f, centres.average().toFloat(), 0.0001f)
+    }
+
+    @Test
+    fun waveformDrawingHeightIsCentredAndCappedAtThirtyDp() {
+        assertEquals(30f, voiceSearchWaveformCanvasHeight(64f), 0.0001f)
+        val compactHeight = voiceSearchWaveformCanvasHeight(56f)
+        val smallestHeight = voiceSearchWaveformCanvasHeight(48f)
+
+        assertTrue(compactHeight in 22f..30f)
+        assertTrue(smallestHeight in 22f..compactHeight)
+        assertTrue(compactHeight < 30f)
+    }
+
+
+    @Test
     fun ribbonLayerOffsetsAreBalancedAcrossFourStrands() {
         assertEquals(4, VOICE_SEARCH_WAVEFORM_RIBBON_COUNT)
         val offsets = (0 until VOICE_SEARCH_WAVEFORM_RIBBON_COUNT).map(::voiceSearchRibbonLayerOffset)
@@ -34,7 +56,7 @@ class VoiceSearchWaveformTest {
             progress = voiceSearchPacketCenter(1, phase),
             phase = phase,
         )
-        val packetGap = voiceSearchRibbonEnvelope(progress = 0.5f, phase = phase)
+        val packetGap = voiceSearchRibbonEnvelope(progress = 1f / 3f, phase = phase)
         assertTrue(packetPeak > packetGap)
         assertTrue(packetGap > 0f)
         assertTrue(packetGap < packetPeak * 0.5f)

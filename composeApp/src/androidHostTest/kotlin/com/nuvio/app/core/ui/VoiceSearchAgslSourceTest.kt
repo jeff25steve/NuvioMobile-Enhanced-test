@@ -6,6 +6,22 @@ import kotlin.test.assertTrue
 class VoiceSearchAgslSourceTest {
 
     @Test
+    fun shaderStartsItsThreePacketsInABalancedCentredLayout() {
+        assertTrue(
+            VOICE_SEARCH_AGSL_SHADER.contains(
+                "phase / (2.0 * kVoicePi) + 1.0 / 6.0",
+            ),
+        )
+    }
+
+    @Test
+    fun shaderKeepsTheWaveVisibleAgainstTheLiquidGlassSurface() {
+        assertTrue(VOICE_SEARCH_AGSL_SHADER.contains("totalDensity * 0.72"))
+        assertTrue(VOICE_SEARCH_AGSL_SHADER.contains("filament * 0.42"))
+    }
+
+
+    @Test
     fun shaderDeclaresTheUniformsUsedByTheFrameClockRenderer() {
         val uniforms = listOf(
             "uniform float2 resolution;",
