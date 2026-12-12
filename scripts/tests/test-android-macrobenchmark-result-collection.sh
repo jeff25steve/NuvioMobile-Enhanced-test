@@ -15,7 +15,7 @@ write_valid_report() {
 import json, sys
 names = ["startupNoCompilation", "startupPartialWithoutBaselineProfile", "startupWithBaselineProfile"]
 metric_names = ["timeToInitialDisplayMs", "timeToFullDisplayMs", "artJitCount", "artJitSumMs", "artVerifyClassCount", "artVerifyClassSumMs"]
-metrics = {name: {"minimum": 1.0, "median": 2.0, "maximum": 3.0, "coefficientOfVariation": 0.1, "runs": [1.0, 2.0, 3.0]} for name in metric_names}
+metrics = {name: {"minimum": 1.0, "median": 2.0, "maximum": 3.0, "coefficientOfVariation": 0.5, "runs": [1.0, 2.0, 3.0]} for name in metric_names}
 data = {"context": {"build": {"model": "Fixture device", "fingerprint": "fixture/fingerprint", "version": {"sdk": 35}}}, "benchmarks": [{"name": name, "className": "com.nuvio.StartupBenchmark", "totalRunTimeNs": 1000000, "repeatIterations": 3, "metrics": metrics} for name in names]}
 with open(sys.argv[1], "w", encoding="utf-8") as output: json.dump(data, output)
 PY
@@ -96,6 +96,22 @@ PY
     exit 1
   fi
 done
+
+CV_REPORT="$TMP/coefficient-of-variation-mismatch-benchmarkData.json"
+cp "$FULL/full-benchmarkData.json" "$CV_REPORT"
+python3 - "$CV_REPORT" <<'PY'
+import json, sys
+path = sys.argv[1]
+data = json.load(open(path, encoding="utf-8"))
+metric = data["benchmarks"][0]["metrics"]["timeToInitialDisplayMs"]
+metric["coefficientOfVariation"] += 0.1
+with open(path, "w", encoding="utf-8") as output:
+    json.dump(data, output)
+PY
+if python3 "$ROOT_DIR/scripts/validate-android-macrobenchmark-json.py" "$CV_REPORT" >/dev/null 2>&1; then
+  echo "FAIL: a report with a coefficient of variation that disagrees with its raw runs was accepted." >&2
+  exit 1
+fi
 
 # Full-flavor output must not satisfy a Play Store collection.
 if bash "$COLLECTOR" "$SOURCE" "$DEST/playstore-missing" "$MARKER" playstore >/dev/null 2>&1; then
