@@ -84,3 +84,26 @@ internal fun currentSmartDeviceProfile(): SmartDeviceProfile = SmartDeviceProfil
     onWifi = runCatching { DownloadNetworkGuard.isOnWifi() }.getOrDefault(true),
     memoryMb = runCatching { PlaybackMemoryInfo.deviceMemoryMb() }.getOrDefault(4096),
 )
+
+internal data class SmartHdrDisplayCapabilities(
+    val formats: Set<SmartHdr>,
+    val isKnown: Boolean,
+)
+
+/**
+ * Display.HdrCapabilities HDR type values from the Android SDK:
+ * Dolby Vision=1, HDR10=2, HLG=3, HDR10+=4.
+ * Null indicates the active display could not be queried; an empty set is a known SDR-only result.
+ */
+internal fun smartHdrFormatsFromDisplayTypes(types: Set<Int>?): SmartHdrDisplayCapabilities {
+    if (types == null) return SmartHdrDisplayCapabilities(emptySet(), isKnown = false)
+    return SmartHdrDisplayCapabilities(
+        formats = buildSet {
+            if (2 in types) add(SmartHdr.HDR10)
+            if (3 in types) add(SmartHdr.HLG)
+            if (4 in types) add(SmartHdr.HDR10_PLUS)
+            if (1 in types) add(SmartHdr.DOLBY_VISION)
+        },
+        isKnown = true,
+    )
+}
