@@ -1,6 +1,8 @@
 package com.nuvio.app.features.livetv
 
 import com.nuvio.app.core.storage.AppFileCache
+import com.nuvio.app.core.storage.ProfileScopedKey
+import com.nuvio.app.features.servers.ServerStorage
 import com.nuvio.app.features.player.PlaybackDrm
 import com.nuvio.app.features.player.PlaybackDrmScheme
 import com.nuvio.app.features.profiles.ProfilePinCrypto
@@ -11,6 +13,7 @@ import kotlinx.serialization.json.Json
 
 private const val ChannelsCachePath = "live_tv/channels.json"
 private const val EpgCachePath = "live_tv/epg.json"
+private const val ChannelsDrmCacheKey = "live_tv_channels_drm"
 
 private val liveTvCacheJson = Json {
     ignoreUnknownKeys = true
@@ -29,7 +32,6 @@ private data class CachedLiveTvChannel(
     val streamType: String? = null,
     val stalkerCommand: String? = null,
     val epgId: String? = null,
-    val drm: CachedPlaybackDrm? = null,
 )
 
 @Serializable
@@ -63,6 +65,13 @@ private data class CachedLiveTvChannelsPayload(
     val savedAtMillis: Long,
     val epgUrls: List<String> = emptyList(),
     val channels: List<CachedLiveTvChannel> = emptyList(),
+    val hasDrmMetadata: Boolean = false,
+)
+
+@Serializable
+private data class CachedLiveTvDrmPayload(
+    val signature: String,
+    val channels: Map<String, CachedPlaybackDrm> = emptyMap(),
 )
 
 @Serializable
@@ -98,6 +107,11 @@ internal object LiveTvCacheStore {
     fun loadChannels(): LiveTvCachedChannels? = runCatching {
         val payload = AppFileCache.read(ChannelsCachePath)?.takeIf(String::isNotBlank) ?: return null
         val decoded = liveTvCacheJson.decodeFromString<CachedLiveTvChannelsPayload>(payload)
+        val encryptedDrm = ServerStorage.read(ProfileScopedKey.of(ChannelsDrmCacheKey))
+            ?.takeIf(String::isNotBlank)
+            ?.let { liveTvCacheJson.decodeFromString<CachedLiveTvDrmPayload>(it) }
+            ?.takeIf { it.signature == decoded.signature }
+        if (decoded.hasDrmMetadata && encryptedDrm == null) return null
         LiveTvCachedChannels(
             signature = decoded.signature,
             savedAtMillis = decoded.savedAtMillis,
@@ -115,7 +129,7 @@ internal object LiveTvCacheStore {
                     streamType = channel.streamType,
                     stalkerCommand = channel.stalkerCommand,
                     epgId = channel.epgId,
-                    drm = channel.drm?.toPlaybackDrm(),
+                    drm = encryptedDrm?.channels?.get(channel.id)?.toPlaybackDrm(),
                 )
             },
         )
@@ -127,6 +141,7 @@ internal object LiveTvCacheStore {
                 signature = signature,
                 savedAtMillis = savedAtMillis,
                 epgUrls = epgUrls,
+                hasDrmMetadata = channels.any { it.drm != null },
                 channels = channels.map { channel ->
                     CachedLiveTvChannel(
                         id = channel.id,
@@ -140,9 +155,20 @@ internal object LiveTvCacheStore {
                         streamType = channel.streamType,
                         stalkerCommand = channel.stalkerCommand,
                         epgId = channel.epgId,
-                        drm = channel.drm?.toCached(),
                     )
                 },
+            )
+            val drmPayload = CachedLiveTvDrmPayload(
+                signature = signature,
+                channels = channels.mapNotNull { channel ->
+                    channel.drm?.toCached()?.let { channel.id to it }
+                }.toMap(),
+            )
+            // License keys and authorization headers belong in the existing Keystore/Keychain
+            // encrypted store, never in the app's plaintext cache directory.
+            ServerStorage.write(
+                ProfileScopedKey.of(ChannelsDrmCacheKey),
+                drmPayload.takeIf { it.channels.isNotEmpty() }?.let(liveTvCacheJson::encodeToString),
             )
             AppFileCache.write(ChannelsCachePath, liveTvCacheJson.encodeToString(payload))
         }
@@ -197,7 +223,11 @@ internal object LiveTvCacheStore {
 
         val channelsCleared = clearPath(ChannelsCachePath)
         val epgCleared = clearPath(EpgCachePath)
-        return channelsCleared && epgCleared
+        val drmCleared = runCatching {
+            ServerStorage.write(ProfileScopedKey.of(ChannelsDrmCacheKey), null)
+            true
+        }.getOrDefault(false)
+        return channelsCleared && epgCleared && drmCleared
     }
 }
 
