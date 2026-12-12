@@ -58,9 +58,11 @@ object DownloadsRepository {
         val decoded = voiceSearchDecodedPayload
             .takeIf { voiceSearchDecodedPayloadProfileIndex == profileIndex } ?: run {
             val storedPayload = DownloadsStorage.loadPayload(profileIndex).orEmpty()
-            val payload = DownloadsCodec.decodePayload(
-                migrateLegacyDownloadSources(profileIndex, storedPayload),
-            )
+            val sanitizedPayload = migrateLegacyDownloadSources(profileIndex, storedPayload)
+            if (sanitizedPayload != storedPayload) {
+                DownloadsStorage.savePayload(profileIndex, sanitizedPayload)
+            }
+            val payload = DownloadsCodec.decodePayload(sanitizedPayload)
             val showFingerprint = payload.showMetadata.hashCode()
             voiceSearchShowMetadataFingerprintByProfile[profileIndex] = showFingerprint
             if (profileIndex !in voiceSearchMetadataRevisionByProfile) {
@@ -206,7 +208,11 @@ object DownloadsRepository {
             _uiState.value.items
         } else {
             val storedPayload = DownloadsStorage.loadPayload(owner.profileIndex).orEmpty()
-            DownloadsCodec.decodeItems(migrateLegacyDownloadSources(owner.profileIndex, storedPayload))
+            val sanitizedPayload = migrateLegacyDownloadSources(owner.profileIndex, storedPayload)
+            if (sanitizedPayload != storedPayload) {
+                DownloadsStorage.savePayload(owner.profileIndex, sanitizedPayload)
+            }
+            DownloadsCodec.decodeItems(sanitizedPayload)
         }
         var newlyCompleted = false
         val updatedItems = updateProfileDownloadItem(sourceItems, downloadId) { current ->
@@ -1170,7 +1176,10 @@ internal object DownloadsCodec {
         val root = try {
             json.parseToJsonElement(payload) as? kotlinx.serialization.json.JsonObject
         } catch (error: Throwable) {
-            if ("sourceHeaders" in payload || "sourceResponseHeaders" in payload) {
+            if (
+                "sourceUrl" in payload || "sourceHeaders" in payload ||
+                "sourceResponseHeaders" in payload || "sourceSubtitles" in payload
+            ) {
                 throw IllegalStateException("Unable to safely migrate legacy download credentials", error)
             }
             return payload

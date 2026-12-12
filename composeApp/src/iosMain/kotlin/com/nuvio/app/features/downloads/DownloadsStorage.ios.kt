@@ -58,6 +58,11 @@ internal actual object DownloadsStorage {
                 saveSourceHeaders(profileId, item.id, null)
                 DownloadsPlatformDownloader.removePartialFile(item.id, item.fileName)
             }
+            items.filter { it.status == DownloadStatus.Completed }.forEach { item ->
+                val existing = loadSourceHeaders(profileId, item.id)
+                val completed = DownloadsCodec.completedSourcePayload(existing)
+                if (completed != existing) saveSourceHeaders(profileId, item.id, completed)
+            }
             savePayload(
                 profileId,
                 DownloadsCodec.encodePayload(items.filter { it.status == DownloadStatus.Completed }),

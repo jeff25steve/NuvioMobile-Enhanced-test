@@ -75,6 +75,12 @@ internal actual object DownloadsStorage {
             val items = DownloadsCodec.decodePayload(payload).items
             val unfinished = items.filter { it.status != DownloadStatus.Completed }
             unfinished.forEach { item -> saveSourceHeaders(profileId, item.id, null) }
+            items.filter { it.status == DownloadStatus.Completed }.forEach { item ->
+                val key = ProfileScopedKey.of("download_source_headers:${item.id}", profileId)
+                val existing = ServerStorage.read(key)
+                val completed = DownloadsCodec.completedSourcePayload(existing)
+                if (completed != existing) ServerStorage.write(key, completed)
+            }
             unfinished.forEach { DownloadsPlatformDownloader.removePartialFile(it.id, it.fileName) }
             savePayload(
                 profileId,
