@@ -164,4 +164,53 @@ fi
 if bash "$COLLECTOR" "$SOURCE" "$DEST/full" "$MARKER" full >/dev/null 2>&1; then
   echo "FAIL: collector overwrote an existing result set." >&2; exit 1
 fi
+# JSON parsers commonly keep the last occurrence of a duplicate object key.
+# Such a report is ambiguous even when its final decoded value looks valid.
+DUPLICATE_KEY_REPORT="$TMP/duplicate-json-key-benchmarkData.json"
+cp "$FULL/full-benchmarkData.json" "$DUPLICATE_KEY_REPORT"
+python3 - "$DUPLICATE_KEY_REPORT" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+payload = path.read_text(encoding="utf-8")
+needle = '"model": "Fixture device"'
+assert payload.count(needle) == 1, "fixture model key must occur exactly once"
+path.write_text(payload.replace(needle, needle + ', "model": "Conflicting device"', 1), encoding="utf-8")
+PY
+if python3 "$ROOT_DIR/scripts/validate-android-macrobenchmark-json.py" "$DUPLICATE_KEY_REPORT" >/dev/null 2>&1; then
+  echo "FAIL: a report with duplicate JSON object keys was accepted." >&2
+  exit 1
+fi
+
 echo "PASS: variant isolation, stale-file exclusion, malformed-report rejection, atomic publication and overwrite protection are enforced."
+
+# Reject JSON numeric edge cases that Python's permissive decoder can otherwise
+# accept (NaN/Infinity) and booleans, which are subclasses of int in Python.
+for edge_case in nonfinite boolean_metric repeat_boolean duplicate_benchmark nonstandard_metadata; do
+  EDGE_REPORT="$TMP/$edge_case-benchmarkData.json"
+  cp "$FULL/full-benchmarkData.json" "$EDGE_REPORT"
+  python3 - "$EDGE_REPORT" "$edge_case" <<'PY'
+import json, math, sys
+path, case = sys.argv[1:]
+with open(path, encoding="utf-8") as source:
+    data = json.load(source)
+first = data["benchmarks"][0]
+metric = first["metrics"]["timeToInitialDisplayMs"]
+if case == "nonfinite":
+    metric["runs"][1] = math.nan
+elif case == "boolean_metric":
+    metric["runs"][1] = True
+elif case == "repeat_boolean":
+    first["repeatIterations"] = True
+elif case == "duplicate_benchmark":
+    data["benchmarks"].append(dict(first))
+elif case == "nonstandard_metadata":
+    data["context"]["build"]["temperatureTelemetry"] = math.nan
+with open(path, "w", encoding="utf-8") as output:
+    json.dump(data, output)
+PY
+  if python3 "$ROOT_DIR/scripts/validate-android-macrobenchmark-json.py" "$EDGE_REPORT" >/dev/null 2>&1; then
+    echo "FAIL: validator accepted $edge_case benchmark evidence." >&2
+    exit 1
+  fi
+done
+

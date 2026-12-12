@@ -48,9 +48,23 @@ def matches_summary(label, field, reported, expected):
         fail(f"{label}.{field} ({reported}) does not match the raw runs ({expected})")
 
 
+def reject_duplicate_keys(pairs):
+    """Reject ambiguous JSON objects instead of silently keeping the last value."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            fail(f"duplicate JSON object key: {key}")
+        result[key] = value
+    return result
+
+
 def validate(path):
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(
+            Path(path).read_text(encoding="utf-8"),
+            parse_constant=lambda value: fail(f"non-standard JSON numeric constant: {value}"),
+            object_pairs_hook=reject_duplicate_keys,
+        )
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         fail(f"cannot read valid UTF-8 JSON: {error}")
 
