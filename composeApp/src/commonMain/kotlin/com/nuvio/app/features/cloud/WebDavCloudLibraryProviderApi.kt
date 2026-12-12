@@ -55,12 +55,17 @@ internal class WebDavCloudLibraryProviderApi : CloudLibraryProviderApi {
         if (!file.playable) return CloudLibraryPlaybackResult.NotPlayable
         val connection = WebDavRepository.connectionForCredential(item.providerId, apiKey)
             ?: return CloudLibraryPlaybackResult.MissingCredentials
-        val fileUrl = file.id?.takeIf { it.isNotBlank() }
+        if (!webDavCredentialsAllowed(connection)) {
+            return CloudLibraryPlaybackResult.Failed("WebDAV credentials require an HTTPS connection")
+        }
+        val filePath = file.id?.takeIf { it.isNotBlank() }
             ?: return CloudLibraryPlaybackResult.NotPlayable
-        val safeUrl = WebDavClient.resolveHref(connection.url, fileUrl)
+        val safeUrl = WebDavClient.resolveHref(connection.url, filePath)
             ?: return CloudLibraryPlaybackResult.Failed("WebDAV file is outside the configured collection")
-        if (safeUrl != fileUrl) {
-            return CloudLibraryPlaybackResult.Failed("WebDAV file URL changed during validation")
+        val validatedPath = WebDavClient.filePathId(connection, safeUrl)
+            ?: return CloudLibraryPlaybackResult.Failed("WebDAV file path is invalid")
+        if (validatedPath != filePath) {
+            return CloudLibraryPlaybackResult.Failed("WebDAV file path changed during validation")
         }
         return CloudLibraryPlaybackResult.Success(
             url = safeUrl,
@@ -100,9 +105,10 @@ internal class WebDavCloudLibraryProviderApi : CloudLibraryProviderApi {
                     .filter { seenVideos.size < MaxFiles && seenVideos.add(it.url) }
                     .toList()
                 if (depth == 0) {
-                    videos.forEach { video -> items += singleFileItem(connection, video) }
+                    videos.mapNotNull { video -> singleFileItem(connection, video) }
+                        .forEach(items::add)
                 } else if (videos.isNotEmpty()) {
-                    items += folderItem(connection, folderUrl, videos)
+                    folderItem(connection, folderUrl, videos)?.let(items::add)
                 }
                 if (depth < MaxDepth && seenVideos.size < MaxFiles) {
                     entries.asSequence().filter { it.isCollection }.forEach {
@@ -115,36 +121,44 @@ internal class WebDavCloudLibraryProviderApi : CloudLibraryProviderApi {
         items
     }
 
-    private fun singleFileItem(connection: WebDavConnection, video: WebDavEntry): CloudLibraryItem =
-        CloudLibraryItem(
+    private fun singleFileItem(connection: WebDavConnection, video: WebDavEntry): CloudLibraryItem? {
+        val file = video.toCloudLibraryFile(connection) ?: return null
+        val filePath = file.id ?: return null
+        return CloudLibraryItem(
             providerId = connection.providerId,
             providerName = connection.name,
-            id = "file:${webDavStableId(video.url)}",
+            id = "file:${webDavStableId(filePath)}",
             type = CloudLibraryItemType.File,
             name = video.name,
             sizeBytes = video.sizeBytes,
-            files = listOf(video.toCloudLibraryFile()),
+            files = listOf(file),
         )
+    }
 
     private fun folderItem(
         connection: WebDavConnection,
         folderUrl: String,
         videos: List<WebDavEntry>,
-    ): CloudLibraryItem =
-        CloudLibraryItem(
+    ): CloudLibraryItem? {
+        val folderPath = WebDavClient.filePathId(connection, folderUrl) ?: return null
+        val files = videos.mapNotNull { it.toCloudLibraryFile(connection) }
+        if (files.isEmpty()) return null
+        return CloudLibraryItem(
             providerId = connection.providerId,
             providerName = connection.name,
-            id = "folder:${webDavStableId(folderUrl)}",
+            id = "folder:${webDavStableId(folderPath)}",
             type = CloudLibraryItemType.File,
-            name = WebDavClient.percentDecode(folderUrl.substringBefore('?').trimEnd('/').substringAfterLast('/'))
+            name = WebDavClient.percentDecode(folderPath.trimEnd('/').substringAfterLast('/'))
                 .ifBlank { connection.name },
             sizeBytes = videos.mapNotNull { it.sizeBytes }.takeIf { it.isNotEmpty() }?.sum(),
-            files = videos.sortedBy { it.name.lowercase() }.map { it.toCloudLibraryFile() },
+            files = files.sortedBy { it.name.lowercase() },
         )
+    }
 
-    private fun WebDavEntry.toCloudLibraryFile(): CloudLibraryFile =
+    private fun WebDavEntry.toCloudLibraryFile(connection: WebDavConnection): CloudLibraryFile? =
         CloudLibraryFile(
-            id = url,
+            // Persist only the validated path; signed href query parameters are transient.
+            id = WebDavClient.filePathId(connection, url) ?: return null,
             name = name,
             sizeBytes = sizeBytes,
             mimeType = contentType,

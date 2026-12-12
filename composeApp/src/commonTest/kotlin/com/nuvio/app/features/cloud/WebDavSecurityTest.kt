@@ -60,6 +60,35 @@ class WebDavSecurityTest {
     }
 
     @Test
+    fun `persisted file identity drops signed query parameters and keeps collection boundaries`() {
+        val connection = WebDavConnection(
+            id = "signed",
+            name = "Signed NAS",
+            url = "https://dav.example.test/library",
+        )
+
+        assertEquals(
+            "/library/movie.mkv",
+            WebDavClient.filePathId(
+                connection,
+                "https://dav.example.test/library/movie.mkv?token=private-signed-token",
+            ),
+        )
+        assertNull(
+            WebDavClient.filePathId(
+                connection,
+                "https://attacker.example.test/library/movie.mkv?token=private-signed-token",
+            ),
+        )
+        assertNull(
+            WebDavClient.filePathId(
+                connection,
+                "https://dav.example.test/private/movie.mkv?token=private-signed-token",
+            ),
+        )
+    }
+
+    @Test
     fun `credentials require tls and safe normalized urls reject userinfo and traversal`() {
         val authenticatedHttp = WebDavConnection(
             id = "1",

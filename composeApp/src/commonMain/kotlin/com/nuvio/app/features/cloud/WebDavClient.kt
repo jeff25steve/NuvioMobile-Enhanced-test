@@ -51,12 +51,13 @@ internal object WebDavClient {
         }
         val connectionUrl = parseUrl(connection.url)?.takeIf(::isSafeWebDavUrl)
             ?: throw WebDavException(0, "Invalid WebDAV connection URL")
-        val safeFolderUrl = resolveHref(connection.url.trimEnd('/') + "/", folderUrl)
+        val collectionRoot = ensureTrailingSlashBeforeQuery(connection.url)
+        val safeFolderUrl = resolveHref(collectionRoot, folderUrl)
         if (!sameOrigin(connectionUrl, base) || safeFolderUrl == null || safeFolderUrl != base.toString()) {
             throw WebDavException(0, "WebDAV folder URL is outside the configured collection")
         }
 
-        val requestUrl = folderUrl.trimEnd('/') + "/"
+        val requestUrl = ensureTrailingSlashBeforeQuery(folderUrl)
         val response = httpRequestRaw(
             method = "PROPFIND",
             url = requestUrl,
@@ -128,6 +129,22 @@ internal object WebDavClient {
         if (!insideBasePath || hasUnsafePathSegment(target.encodedPath)) return null
 
         return target.toString()
+    }
+
+    /**
+     * Return only the validated encoded path for persistence. WebDAV href query parameters can
+     * contain signed access tokens and must never be copied into the cloud-library cache.
+     */
+    internal fun filePathId(connection: WebDavConnection, href: String): String? {
+        val safeUrl = resolveHref(connection.url, href) ?: return null
+        return parseUrl(safeUrl)?.encodedPath?.takeIf { it.isNotBlank() }
+    }
+
+    private fun ensureTrailingSlashBeforeQuery(value: String): String {
+        val queryIndex = value.indexOf('?')
+        val path = if (queryIndex >= 0) value.substring(0, queryIndex) else value
+        val query = if (queryIndex >= 0) value.substring(queryIndex) else ""
+        return path.trimEnd('/') + "/" + query
     }
 
     private fun sameOrigin(first: Url, second: Url): Boolean =
