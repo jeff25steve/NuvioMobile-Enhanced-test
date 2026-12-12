@@ -118,8 +118,14 @@ internal fun PlayerScreenRuntime.showErrorUnlessSourceFallback(message: String?)
 
 /** Records only local Usenet engine failures; ordinary URLs cannot poison the release state. */
 internal fun PlayerScreenRuntime.recordUsenetPlaybackFailure(message: String?) {
-    if (message != null && UsenetPlayback.isEngineUrl(activeSourceUrl)) {
-        UsenetPlayback.onPlaybackFailure(activeSourceUrl, message)
+    if (message == null || !UsenetPlayback.isEngineUrl(activeSourceUrl)) return
+    val failureKind = UsenetPlayback.failureKind(activeSourceResponseHeaders)
+    if (failureKind != null) {
+        UsenetPlayback.onPlaybackFailure(activeSourceUrl, failureKind)
+    } else {
+        // Player errors are free-form text, not engine failure kinds. Mark the current URL for
+        // this player session without misclassifying it as a damaged/unavailable release.
+        UsenetPlayback.markPlaybackFailed(activeSourceUrl)
     }
 }
 

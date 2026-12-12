@@ -49,7 +49,7 @@ class UsenetPlaybackFallbackPolicyTest {
     }
 
     @Test
-    fun anExhaustedOrDisabledSessionCannotAdvance() {
+    fun aDisabledSessionCannotAdvance() {
         val selected = stream("selected")
         val disabled = UsenetFallbackSession(
             selected = selected,

@@ -142,6 +142,12 @@ object UsenetPlayback {
     /** The last startup's timings as JSON, for the diagnostics page; empty until one was measured. */
     val lastStartupReport: StateFlow<String> get() = UsenetPlatform.lastStartupReport
 
+    /** Marks a local engine session as failed when the player reports an unclassified error. */
+    fun markPlaybackFailed(url: String?) {
+        if (isEngineUrl(url)) failedForGoodUrl = url
+    }
+
+    /** Records a known engine failure kind; only recognized kinds affect release availability. */
     fun onPlaybackFailure(url: String?, failure: String?) {
         if (failure != null) failedForGoodUrl = url
         UsenetPlatform.onPlaybackFailure(url, failure)
