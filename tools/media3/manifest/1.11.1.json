@@ -351,7 +351,8 @@
     "0020-matroska-legacy-muxingapp-id.patch",
     "0021-gradle-wrapper-checksum.patch",
     "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
-    "0023-exoplayer-ad-seek-ack-fix.patch"
+    "0023-exoplayer-ad-seek-ack-fix.patch",
+    "0024-exoplayer-dolby-vision-profile8-hdr10plus-sei-filter.patch"
   ],
   "source_backports": {
     "source_line": "Post-1.11.1 AndroidX Media3 fixes selectively adapted to the pinned custom Media3 1.11.1 source tree",
@@ -463,7 +464,7 @@
     "reason": "The pinned Media3 source checkout does not contain gradle/verification-metadata.xml. Generate and review SHA-256 verification metadata only after resolving the exact trusted dependency/plugin set; do not bootstrap trust from an unreviewed build."
   },
   "release_gates": [
-    "Apply the complete 23-patch series to a disposable clean checkout and archive the patch hashes, tracked diff hash, and copied overlay hashes.",
+    "Apply the complete 24-patch series to a disposable clean checkout and archive the patch hashes, tracked diff hash, and copied overlay hashes.",
     "Run host regression tests, including the FFmpeg output-buffer growth test; status authored_not_executed.",
     "Build and inspect all four native ABIs; record FFmpeg configure inputs, static archive hashes, and linker/toolchain provenance.",
     "Complete codec EOS drain design and tests before release approval; currently not implemented.",
@@ -480,5 +481,18 @@
     "gradle_distribution_sha256": "61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83",
     "gradle_wrapper_jar_git_blob_sha1": "41d9927a4d4fb3f96a785543079b8df6723c946b",
     "rationale": "Upgrade the isolated Media3 build to Gradle 9.6.1 / AGP 9.1.1 / Kotlin 2.5.0, while verifying the Gradle distribution SHA-256 and the wrapper JAR against the pinned source commit."
+  },
+  "custom_video_compatibility": {
+    "hdr10plus_profile8_sei": {
+      "source_patch_file": "0024-exoplayer-dolby-vision-profile8-hdr10plus-sei-filter.patch",
+      "source_files": [
+        "HevcHdr10PlusSeiFilter.java",
+        "MediaCodecVideoRenderer.java"
+      ],
+      "regression_test": "HevcHdr10PlusSeiFilterTest.java",
+      "behavior": "Remove only HDR10+ ST 2094-40 SEI messages when Dolby Vision Profile 8 is decoded by a native Dolby Vision codec. Preserve other SEI messages and all HDR10+ metadata on HEVC fallback.",
+      "safety": "Fail open on malformed/oversized data; do not mutate encrypted or read-only buffers. No Media3 dependency version change.",
+      "status": "authored_not_executed"
+    }
   }
 }
