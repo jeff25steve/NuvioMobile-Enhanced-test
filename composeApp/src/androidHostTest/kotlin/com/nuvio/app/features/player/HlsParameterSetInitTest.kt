@@ -25,6 +25,8 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -224,6 +226,37 @@ class HlsParameterSetInitTest {
 
         assertEquals("done", resultWithin(1_000) { "done" })
         assertNull(resultWithin<String>(1_000) { throw IllegalStateException("host gone") })
+    }
+
+    @Test
+    fun inspectionWorkerPoolBoundsNonInterruptibleChecksAndFailsOpenWhenSaturated() {
+        val started = CountDownLatch(2)
+        val release = CountDownLatch(1)
+        val nonInterruptibleCheck: () -> String? = {
+            started.countDown()
+            while (release.count > 0L) {
+                try {
+                    release.await(10, TimeUnit.MILLISECONDS)
+                } catch (_: InterruptedException) {
+                    // Simulate platform/network I/O that does not promptly honor cancellation.
+                }
+            }
+            "finished"
+        }
+
+        try {
+            assertNull(resultWithin(50, block = nonInterruptibleCheck))
+            assertNull(resultWithin(50, block = nonInterruptibleCheck))
+            assertEquals(0L, started.count)
+            var thirdCheckStarted = false
+            assertNull(resultWithin(100) {
+                thirdCheckStarted = true
+                "must not run while both workers are occupied"
+            })
+            assertFalse(thirdCheckStarted)
+        } finally {
+            release.countDown()
+        }
     }
 
     private fun mediaPlaylist(ended: Boolean = true, extraHeader: String? = null): String = buildString {
