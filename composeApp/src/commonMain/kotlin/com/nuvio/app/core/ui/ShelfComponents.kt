@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -127,6 +128,10 @@ fun <T> NuvioShelfSection(
     state: LazyListState = rememberLazyListState(),
     titleTextStyle: TextStyle? = null,
     titleColor: Color? = null,
+    contentSpacing: Dp? = null,
+    showAccent: Boolean = true,
+    itemCountLabel: String? = null,
+    viewAllTextLabel: String? = null,
     itemContent: @Composable (T) -> Unit,
 ) {
     val tokens = MaterialTheme.nuvio
@@ -140,7 +145,7 @@ fun <T> NuvioShelfSection(
     }
     Column(
         modifier = modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(tokens.spacing.controlGap + NuvioTokens.Space.s2),
+        verticalArrangement = Arrangement.spacedBy(contentSpacing ?: tokens.spacing.controlGap + NuvioTokens.Space.s2),
     ) {
         if (title.isNotBlank()) {
             NuvioShelfSectionHeader(
@@ -150,6 +155,9 @@ fun <T> NuvioShelfSection(
                 viewAllPillSize = viewAllPillSize,
                 titleTextStyle = titleTextStyle,
                 titleColor = titleColor,
+                showAccent = showAccent,
+                itemCountLabel = itemCountLabel,
+                viewAllTextLabel = viewAllTextLabel,
             )
         }
         LazyRow(
@@ -352,9 +360,12 @@ private fun NuvioShelfSectionHeader(
     viewAllPillSize: NuvioViewAllPillSize = NuvioViewAllPillSize.Default,
     titleTextStyle: TextStyle? = null,
     titleColor: Color? = null,
+    showAccent: Boolean = true,
+    itemCountLabel: String? = null,
+    viewAllTextLabel: String? = null,
 ) {
     val tokens = MaterialTheme.nuvio
-    val showAccent = rememberShowCatalogAccentEnabled()
+    val catalogAccentEnabled = rememberShowCatalogAccentEnabled()
     Column(
         modifier = modifier.fillMaxWidth(),
     ) {
@@ -365,26 +376,62 @@ private fun NuvioShelfSectionHeader(
         ) {
             Text(
                 text = title,
-                modifier = Modifier.weight(1f),
+                modifier = Modifier.weight(1f, fill = false),
                 style = titleTextStyle ?: MaterialTheme.typography.titleLarge,
                 color = titleColor ?: tokens.colors.textPrimary,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            val viewAllPlaceholderModifier = if (onViewAllClick == null) {
-                Modifier
-                    .alpha(0f)
-                    .clearAndSetSemantics { }
-            } else {
-                Modifier
+            itemCountLabel?.let { label ->
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = tokens.colors.textMuted,
+                    maxLines = 1,
+                    softWrap = false,
+                )
             }
-            NuvioViewAllPill(
-                onClick = onViewAllClick,
-                size = viewAllPillSize,
-                modifier = viewAllPlaceholderModifier,
-            )
+            Spacer(Modifier.weight(1f))
+            if (viewAllTextLabel != null) {
+                if (onViewAllClick != null) {
+                    Row(
+                        modifier = Modifier
+                            .height(36.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(onClick = onViewAllClick)
+                            .padding(start = 8.dp, end = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = viewAllTextLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            color = tokens.colors.textPrimary,
+                            maxLines = 1,
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                            contentDescription = null,
+                            modifier = Modifier.size(20.dp),
+                            tint = tokens.colors.textPrimary,
+                        )
+                    }
+                }
+            } else {
+                val viewAllPlaceholderModifier = if (onViewAllClick == null) {
+                    Modifier.alpha(0f).clearAndSetSemantics { }
+                } else {
+                    Modifier
+                }
+                NuvioViewAllPill(
+                    onClick = onViewAllClick,
+                    size = viewAllPillSize,
+                    modifier = viewAllPlaceholderModifier,
+                )
+            }
         }
-        if (showAccent) {
+        if (showAccent && catalogAccentEnabled) {
             Box(
                 modifier = Modifier
                     .padding(top = NuvioTokens.Space.s6)

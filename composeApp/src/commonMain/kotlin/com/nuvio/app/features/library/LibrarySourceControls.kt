@@ -1,49 +1,41 @@
 package com.nuvio.app.features.library
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.nuvio.app.core.ui.FloatingNavigationBar
+import com.nuvio.app.core.ui.FloatingNavigationItem
+import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
+import com.nuvio.app.core.ui.glass.LiquidGlassEffectDefaults
+import com.nuvio.app.core.ui.glass.LiquidGlassEffectSettings
+import com.nuvio.app.core.ui.glass.LiquidGlassStyle
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.LiquidGlassTextContrastScope
+import com.nuvio.app.core.ui.glass.LiquidGlassSettings
+import com.nuvio.app.core.ui.glass.LocalLiquidGlassPreviewOverrides
+import com.nuvio.app.core.ui.glass.LocalLiquidGlassPreviewSettings
+import com.nuvio.app.core.ui.glass.effectiveLiquidGlassMaterial
 import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
 import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
 import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
-import com.nuvio.app.core.ui.NuvioNativeLiquidGlassSegmentedControl
-import com.nuvio.app.core.ui.isNativeLiquidGlassControlsAvailable
+import com.nuvio.app.core.ui.glass.isLiquidRefractionSupported
+import com.nuvio.app.core.ui.glass.liquidGlassSurfaceRecipe
 import com.nuvio.app.core.ui.shimmer
-import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.flow.map
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
@@ -61,12 +53,58 @@ internal fun LibrarySourceSwitch(
         preview = isPreview,
         platformSupported = if (isPreview) isLiquidGlassAvailable() else isLiquidGlassSupported(),
     )
-    val nativeSegmentedControlEnabled = isNativeLiquidGlassControlsAvailable() &&
-        isLiquidGlassSurfaceEffectivelyEnabled(
-            surface = LiquidGlassSurface.LIBRARY,
-            preview = isPreview,
-            platformSupported = true,
-        )
+
+    val previewSurfaceSettings = LocalLiquidGlassPreviewSettings.current
+    val isGlassPreview = isPreview || previewSurfaceSettings != null ||
+        LocalLiquidGlassPreviewOverrides.current != null
+    val libraryGlassOverrides = if (isGlassPreview) {
+        previewSurfaceSettings?.forSurface(LiquidGlassSurface.LIBRARY)
+            ?: LocalLiquidGlassPreviewOverrides.current
+            ?: LiquidGlassSettings.surfaceOverrides.forSurface(LiquidGlassSurface.LIBRARY)
+    } else {
+        LiquidGlassSettings.surfaceOverrides.forSurface(LiquidGlassSurface.LIBRARY)
+    }
+    val libraryGlassRecipe = liquidGlassSurfaceRecipe(
+        surface = LiquidGlassSurface.LIBRARY,
+        overrides = libraryGlassOverrides,
+    )
+    val libraryGlassMaterial = effectiveLiquidGlassMaterial(
+        surface = LiquidGlassSurface.LIBRARY,
+        material = libraryGlassOverrides.material,
+        refractionSupported = isLiquidRefractionSupported(),
+        cornerRadiusPercent = libraryGlassRecipe.cornerRadiusPercent,
+    )
+    val sourceSwitchGlassStyle = LiquidGlassStyle(
+        material = libraryGlassMaterial,
+        vibrancy = libraryGlassOverrides.withVibrancy ?: true,
+        edgeHighlight = libraryGlassOverrides.withHighlight ?: LiquidGlassSurface.LIBRARY.defaultWithHighlight,
+        shadow = libraryGlassOverrides.withShadow ?: LiquidGlassSurface.LIBRARY.defaultWithShadow,
+        // The selected lens is the Jelly selector's defining interaction, independent of the
+        // capsule's blur material. The per-surface refraction values below still govern its strength.
+        selectionLens = true,
+    )
+    val sourceSwitchBarEffects = LiquidGlassEffectSettings(
+        cornerRadiusPercent = libraryGlassRecipe.cornerRadiusPercent,
+        blurRadiusDp = libraryGlassRecipe.blurRadiusDp,
+        refractionHeightDp = libraryGlassRecipe.refractionHeightDp,
+        refractionAmountDp = libraryGlassRecipe.refractionAmountDp,
+        chromaticAberration = libraryGlassOverrides.chromaticAberration ?: false,
+        depthEffect = libraryGlassOverrides.depthEffect ?: false,
+        tintOpacity = libraryGlassRecipe.tintOpacity,
+        affectFloatingBar = true,
+    )
+    val sourceSwitchSelectionEffects = LiquidGlassEffectDefaults.selectionLens.copy(
+        cornerRadiusPercent = libraryGlassRecipe.cornerRadiusPercent,
+        blurRadiusDp = 0f,
+        refractionHeightDp = libraryGlassRecipe.refractionHeightDp,
+        refractionAmountDp = libraryGlassRecipe.refractionAmountDp,
+        chromaticAberration = libraryGlassOverrides.chromaticAberration ?: false,
+        depthEffect = libraryGlassOverrides.depthEffect ?: LiquidGlassEffectDefaults.selectionLens.depthEffect,
+        tintOpacity = 0f,
+        affectTabIcons = false,
+        affectFloatingBar = true,
+    )
+
     val sourceModes = buildList {
         add(LibraryViewMode.Saved)
         add(LibraryViewMode.Downloaded)
@@ -85,81 +123,29 @@ internal fun LibrarySourceSwitch(
         .fillMaxWidth()
         .heightIn(min = librarySourceSwitchMinimumHeight())
 
-    LiquidGlassTextContrastScope(enabled = sourceSwitchGlassEnabled) {
-        if (nativeSegmentedControlEnabled) {
-            Row(
-                modifier = sourceSwitchModifier.selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                NuvioNativeLiquidGlassSegmentedControl(
-                    items = sourceLabels,
-                    selectedIndex = sourceModes.indexOf(selectedMode).coerceAtLeast(0),
-                    modifier = Modifier.weight(1f),
-                    onSelectionChanged = { index ->
-                        sourceModes.getOrNull(index)?.let { mode ->
-                            onModeSelected(mode)
-                            onPreviewModeSelected?.invoke(mode)
-                        }
-                    },
-                )
-            }
-        } else {
-            // Fixed-weight chips truncate translated labels (notably "Téléchargements") and
-            // large text. Keep one row, let each tab take its natural width, and scroll only
-            // when the selected destination would otherwise be outside the viewport.
-            val sourceSwitchState = rememberLazyListState()
-            val selectedIndex = sourceModes.indexOf(selectedMode).coerceAtLeast(0)
-            LaunchedEffect(selectedMode, sourceModes.size) {
-                val layoutInfo = snapshotFlow { sourceSwitchState.layoutInfo }
-                    .first { info -> info.visibleItemsInfo.isNotEmpty() }
-                val selectedTab = layoutInfo.visibleItemsInfo.firstOrNull { item ->
-                    item.key == selectedMode.name
-                }
-                val selectedTabIsFullyVisible = selectedTab?.let { item ->
-                    librarySourceTabIsFullyVisible(
-                        itemStartPx = item.offset,
-                        itemEndPx = item.offset + item.size,
-                        viewportStartPx = layoutInfo.viewportStartOffset,
-                        viewportEndPx = layoutInfo.viewportEndOffset,
-                    )
-                } == true
-                if (!selectedTabIsFullyVisible) {
-                    sourceSwitchState.animateScrollToItem(selectedIndex)
-                }
-            }
+    val navigationItems = sourceModes.mapIndexed { index, mode ->
+        FloatingNavigationItem(
+            label = sourceLabels[index],
+            selected = selectedMode == mode,
+            onClick = {
+                onModeSelected(mode)
+                onPreviewModeSelected?.invoke(mode)
+            },
+        )
+    }
 
-            LazyRow(
-                state = sourceSwitchState,
-                modifier = sourceSwitchModifier
-                    .selectableGroup()
-                    .testTag("library_source_switch"),
-                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                items(
-                    count = sourceModes.size,
-                    key = { index -> sourceModes[index].name },
-                    contentType = { "library_source_chip" },
-                ) { index ->
-                    val mode = sourceModes[index]
-                    LibraryChip(
-                        label = sourceLabels[index],
-                        selected = selectedMode == mode,
-                        glassSelection = sourceSwitchGlassEnabled,
-                        compact = true,
-                        modifier = Modifier
-                            .widthIn(min = 72.dp)
-                            .testTag("library_source_tab_${mode.name.lowercase()}"),
-                        minimumTouchTargetHeight = 48.dp,
-                        onClick = {
-                            onModeSelected(mode)
-                            onPreviewModeSelected?.invoke(mode)
-                        },
-                    )
-                }
-            }
-        }
+    LiquidGlassTextContrastScope(enabled = sourceSwitchGlassEnabled) {
+        FloatingNavigationBar(
+            items = navigationItems,
+            modifier = sourceSwitchModifier.testTag("library_source_switch"),
+            backdrop = if (sourceSwitchGlassEnabled) LocalLiquidGlassBackdrop.current else null,
+            glassStyle = sourceSwitchGlassStyle,
+            liquidGlassBarEffects = sourceSwitchBarEffects,
+            liquidGlassSelectionEffects = sourceSwitchSelectionEffects,
+            contentPadding = PaddingValues(0.dp),
+            compactSize = true,
+            labelsOnly = true,
+        )
     }
 }
 

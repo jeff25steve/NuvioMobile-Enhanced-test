@@ -70,7 +70,6 @@ import com.nuvio.app.core.ui.glass.LiquidGlassSelectionSurface
 import com.nuvio.app.core.ui.glass.shouldCaptureFloatingBar
 import com.nuvio.app.core.ui.glass.shouldCaptureTabIcons
 import com.nuvio.app.core.ui.jelly.JellyMotion
-import com.nuvio.app.core.ui.jelly.JellySelectionSource
 import com.nuvio.app.core.ui.jelly.JellyTabRow
 import com.nuvio.app.core.ui.jelly.JellyTabTargets
 import com.nuvio.app.core.ui.jelly.drawJellyGlow
@@ -136,6 +135,7 @@ internal fun FloatingNavigationBar(
     voiceSearchLevel: StateFlow<Float> = idleVoiceSearchLevel,
     onVoiceSearchCancel: (() -> Unit)? = null,
     voiceSearchAccessibilityDescription: String = "Voice search active. Say a movie or TV show title.",
+    labelsOnly: Boolean = false,
 ) {
     if (items.isEmpty()) return
     val showGlow = !floatingNavigationGlowSupported || glowEnabled
@@ -231,17 +231,21 @@ internal fun FloatingNavigationBar(
     val currentIsRtl by rememberUpdatedState(isRtl)
     val currentVoiceSearchActive by rememberUpdatedState(voiceSearchActive)
     val density = LocalDensity.current
-    val trackHeight = if (inlineLabels) 48.dp + 4.dp * labelFraction
-    else 48.dp + (if (compactSize) 8.dp else 16.dp) * labelFraction
+    val trackHeight = when {
+        labelsOnly -> 40.dp
+        inlineLabels -> 48.dp + 4.dp * labelFraction
+        else -> 48.dp + (if (compactSize) 8.dp else 16.dp) * labelFraction
+    }
     // Normalize against this layout variant's expanded track height, then forward the
     // existing label-visibility animation directly; Voice Search owns no duplicate nav state.
     val expandedTrackHeight = when {
+        labelsOnly -> 40f
         inlineLabels -> 52f
         compactSize -> 56f
         else -> 64f
     }
     val voiceWaveformPresentationScale = (trackHeight.value / expandedTrackHeight).coerceIn(0.70f, 1f)
-    val horizontalPadding = 58.dp - 30.dp * labelFraction
+    val horizontalPadding = if (labelsOnly) 12.dp else 58.dp - 30.dp * labelFraction
     // Inline (tablet) pill: expanded fits icon + label per tab, compact shrinks to icon-only
     // slots instead of keeping most of the expanded width.
     val inlineMaxWidth = run {
@@ -251,12 +255,12 @@ internal fun FloatingNavigationBar(
     }
 
     SideEffect {
-        if (visualSelectedIndex >= 0 && JellySelectionSource.lastDragCommit == visualSelectedIndex) {
+        if (visualSelectedIndex >= 0 && motion.lastDragCommit == visualSelectedIndex) {
             motion.snap(visualSelectedIndex)
         }
     }
     LaunchedEffect(visualSelectedIndex, items.size) {
-        if (JellySelectionSource.lastDragCommit == visualSelectedIndex) {
+        if (motion.lastDragCommit == visualSelectedIndex) {
             motion.snap(visualSelectedIndex)
         } else {
             motion.select(visualSelectedIndex)
@@ -278,7 +282,7 @@ internal fun FloatingNavigationBar(
             .fillMaxWidth()
             .padding(contentPadding)
             .padding(horizontal = horizontalPadding),
-        contentAlignment = Alignment.BottomCenter,
+        contentAlignment = if (labelsOnly) Alignment.Center else Alignment.BottomCenter,
     ) {
         BoxWithConstraints(
             modifier = Modifier
@@ -421,7 +425,7 @@ internal fun FloatingNavigationBar(
                                     }
                                 },
                             ) {
-                                JellyTabRow(items, labelFraction, motion, active = false, compactSize = compactSize, modifier = Modifier.matchParentSize(), inlineLabels = inlineLabels, inactiveColorOverride = defaultIconColorOverride)
+                                JellyTabRow(items, labelFraction, motion, active = false, compactSize = compactSize, modifier = Modifier.matchParentSize(), inlineLabels = inlineLabels, inactiveColorOverride = defaultIconColorOverride, labelsOnly = labelsOnly)
                             }
                             if (liquidGlassIconsBackdrop != null) {
                                 // Capture the active tab row only when explicitly requested.
@@ -462,6 +466,7 @@ internal fun FloatingNavigationBar(
                                                 compactSize = compactSize,
                                                 modifier = Modifier.matchParentSize(),
                                                 inlineLabels = inlineLabels,
+                                                labelsOnly = labelsOnly,
                                                 inactiveColorOverride = defaultIconColorOverride,
                                             )
                                         }
@@ -490,6 +495,7 @@ internal fun FloatingNavigationBar(
                                                 compactSize = compactSize,
                                                 modifier = Modifier.matchParentSize(),
                                                 inlineLabels = inlineLabels,
+                                                labelsOnly = labelsOnly,
                                             )
                                         }
                                     }
@@ -616,7 +622,7 @@ internal fun FloatingNavigationBar(
                                             },
                                         ),
                                 ) {
-                                    JellyTabRow(items, labelFraction, motion, active = true, compactSize = compactSize, modifier = Modifier.matchParentSize(), inlineLabels = inlineLabels)
+                                    JellyTabRow(items, labelFraction, motion, active = true, compactSize = compactSize, modifier = Modifier.matchParentSize(), inlineLabels = inlineLabels, labelsOnly = labelsOnly)
                                 }
                             }
                         }

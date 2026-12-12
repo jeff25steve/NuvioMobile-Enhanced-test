@@ -102,6 +102,9 @@ import com.nuvio.app.core.ui.DisintegrationRequest
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioNetworkOfflineCard
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.NuvioTypeScale
+import com.nuvio.app.core.ui.nuvioTypeScale
+import androidx.compose.ui.text.TextStyle
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.LocalDynamicArtworkBackgroundActive
 import com.nuvio.app.core.ui.NuvioScreenHeader
@@ -153,6 +156,9 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
+
+/** The Library page title uses the larger Nuvio heading scale, not the compact toolbar title. */
+internal fun libraryHeaderTitleStyle(typeScale: NuvioTypeScale): TextStyle = typeScale.titleLg
 
 /** Only the Saved title header needs an opaque backing beneath its fading scrim. */
 internal fun libraryTitleHeaderNeedsOpaqueBackground(sourceMode: LibraryViewMode): Boolean =
@@ -1053,28 +1059,9 @@ fun LibraryScreen(
             },
         )
     }
+    // FloatingNavigationBar owns the glass capsule and moving Jelly lens. Avoid
+    // wrapping it in a second glass effect so the poster backdrop is sampled only once.
     val sourceSwitchGlassModifier = Modifier
-        .padding(horizontal = 16.dp)
-        .then(
-            if (libraryGlassEnabled) {
-                val shape = liquidGlassShape(LiquidGlassSurface.LIBRARY, RoundedCornerShape(50.dp))
-                Modifier.liquidGlassForSurface(
-                    surface = LiquidGlassSurface.LIBRARY,
-                    shape = shape,
-                    // Keep the pill translucent so scrolling poster artwork remains visible behind it.
-                    tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.22f),
-                    fallback = MaterialTheme.nuvio.colors.surfaceCard,
-                    blurRadius = 12.dp,
-                    refractionHeight = 6.dp,
-                    refractionAmount = 9.dp,
-                ).border(
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)),
-                    shape,
-                )
-            } else {
-                Modifier
-            },
-        )
     LaunchedEffect(sourceMode) {
         showLibraryActionsMenu = false
     }
@@ -1322,7 +1309,7 @@ fun LibraryScreen(
                         0.dp
                     },
                     bottomContentPadding = if (sourceMode == LibraryViewMode.Saved) 0.dp else NuvioTokens.Space.s4,
-                    titleStyle = MaterialTheme.typography.titleLarge,
+                    titleStyle = libraryHeaderTitleStyle(MaterialTheme.nuvioTypeScale),
                     actions = sourceSwitchTrailingActions,
                 )
                 if (librarySourceSwitchSlot(sourceMode) == LibrarySourceSwitchSlot.STANDARD_HEADER) {

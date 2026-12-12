@@ -1316,11 +1316,6 @@ internal fun LiquidGlassLibraryPreview(
                     defaultShape = RoundedCornerShape(50.dp),
                     preview = true,
                 )
-                val sourceSwitchGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
-                    surface = LiquidGlassSurface.LIBRARY,
-                    preview = true,
-                    platformSupported = rendererAvailable,
-                )
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1329,22 +1324,6 @@ internal fun LiquidGlassLibraryPreview(
                     LibrarySourceSwitch(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(
-                                if (sourceSwitchGlassEnabled) {
-                                    Modifier.liquidGlassForSurface(
-                                        surface = LiquidGlassSurface.LIBRARY,
-                                        shape = sourceSwitchShape,
-                                        tint = MaterialTheme.colorScheme.surface.copy(alpha = libraryRecipe.tintOpacity),
-                                        fallback = MaterialTheme.nuvio.colors.surfaceCard,
-                                        blurRadius = libraryRecipe.blurRadiusDp.dp,
-                                        refractionHeight = libraryRecipe.refractionHeightDp.dp,
-                                        refractionAmount = libraryRecipe.refractionAmountDp.dp,
-                                        preview = true,
-                                    )
-                                } else {
-                                    Modifier
-                                },
-                            )
                             .then(
                                 if (selectedSurface == LiquidGlassSurface.LIBRARY) {
                                     Modifier.border(2.dp, MaterialTheme.colorScheme.primary, sourceSwitchShape)

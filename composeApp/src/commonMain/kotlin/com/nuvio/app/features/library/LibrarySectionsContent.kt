@@ -49,16 +49,27 @@ internal fun LazyListScope.librarySections(
             onShelfStateChanged(section.type, shelfState)
             onDispose { onShelfStateChanged(section.type, null) }
         }
+        val itemCount = section.source?.items?.size ?: section.previewEntries.size
+        val itemCountLabel = stringResource(
+            if (itemCount == 1) Res.string.library_item_count_singular
+            else Res.string.library_item_count_plural,
+            itemCount,
+        )
         NuvioShelfSection(
             title = localizedLibrarySectionTitle(section.type, section.displayTitle),
             entries = section.previewEntries,
             modifier = libraryContentTransitionModifier(),
             headerHorizontalPadding = 16.dp,
-            rowContentPadding = PaddingValues(horizontal = 16.dp),
+            rowContentPadding = PaddingValues(horizontal = 12.dp),
+            itemSpacing = 8.dp,
+            contentSpacing = 8.dp,
+            showAccent = false,
             onViewAllClick = section.source
                 ?.takeIf { it.items.size > LIBRARY_SECTION_PREVIEW_LIMIT }
                 ?.let { source -> onSectionViewAllClick?.let { { it(source, sortOption) } } },
             viewAllPillSize = NuvioViewAllPillSize.Compact,
+            itemCountLabel = itemCountLabel,
+            viewAllTextLabel = stringResource(Res.string.library_view_all),
             key = { entry -> entry.globalKey },
             animatePlacement = true,
             state = shelfState,
