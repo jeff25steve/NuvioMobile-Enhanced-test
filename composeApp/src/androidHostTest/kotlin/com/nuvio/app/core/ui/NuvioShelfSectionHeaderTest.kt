@@ -2,12 +2,13 @@ package com.nuvio.app.core.ui
 
 import android.app.Application
 import androidx.compose.foundation.layout.Box
-import androidx.compose.ui.test.assertDoesNotExist
-import androidx.compose.ui.test.assertExists
+import androidx.compose.material3.Text
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.material3.Text
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -40,8 +41,8 @@ class NuvioShelfSectionHeaderTest {
             }
         }
 
-        compose.onNodeWithText("Movies").assertExists()
-        compose.onNodeWithText("128 items").assertExists()
+        compose.onNodeWithText("Movies").assertIsDisplayed()
+        compose.onNodeWithText("128 items").assertIsDisplayed()
         compose.onNodeWithText("See All").performClick()
         compose.runOnIdle {
             assertTrue(opened)
@@ -66,7 +67,7 @@ class NuvioShelfSectionHeaderTest {
             }
         }
 
-        compose.onNodeWithText("54 items").assertExists()
-        compose.onNodeWithText("See All").assertDoesNotExist()
+        compose.onNodeWithText("54 items").assertIsDisplayed()
+        compose.onAllNodesWithText("See All").assertCountEquals(0)
     }
 }
