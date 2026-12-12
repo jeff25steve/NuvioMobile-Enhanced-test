@@ -1,5 +1,7 @@
 package com.nuvio.app.features.addons
 
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlinx.coroutines.Job
 
 /**
@@ -10,17 +12,21 @@ import kotlinx.coroutines.Job
  * replacement's slot.
  */
 internal class AddonRefreshJobs {
-    private val lock = Any()
+    private val lock = SynchronizedObject()
     private val jobs = mutableMapOf<String, Job>()
 
-    fun start(manifestKey: String, job: Job): Boolean {
+    fun register(manifestKey: String, job: Job): Boolean {
+        var attachCompletionHandler = false
         val registered = synchronized(lock) {
             val existing = jobs[manifestKey]
-            if (existing != null && !existing.isCompleted) {
-                false
-            } else {
-                jobs[manifestKey] = job
-                true
+            when {
+                existing === job -> true
+                existing != null && !existing.isCompleted -> false
+                else -> {
+                    jobs[manifestKey] = job
+                    attachCompletionHandler = true
+                    true
+                }
             }
         }
 
@@ -29,15 +35,21 @@ internal class AddonRefreshJobs {
             return false
         }
 
-        job.invokeOnCompletion {
-            synchronized(lock) {
-                if (jobs[manifestKey] === job) {
-                    jobs.remove(manifestKey)
+        if (attachCompletionHandler) {
+            job.invokeOnCompletion {
+                synchronized(lock) {
+                    if (jobs[manifestKey] === job) {
+                        jobs.remove(manifestKey)
+                    }
                 }
             }
         }
-        job.start()
         return true
+    }
+
+    fun start(manifestKey: String, job: Job): Boolean {
+        if (!register(manifestKey, job)) return false
+        return job.start()
     }
 
     fun cancelAll() {
