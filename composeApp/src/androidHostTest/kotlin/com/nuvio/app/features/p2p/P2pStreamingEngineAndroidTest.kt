@@ -128,6 +128,22 @@ class P2pStreamingEngineAndroidTest {
     }
 
     @Test
+    fun failedNestedPayloadMovePreservesLegacyDataForRetry() {
+        val cacheDirectory = Files.createTempDirectory("nuvio-engine-cache-").toFile()
+        try {
+            val legacy = File(cacheDirectory, "payload/payload/$TORRENT_ID").apply { mkdirs() }
+            val legacyFile = File(legacy, "video.mkv").apply { writeText("recoverable") }
+
+            migrateNestedPayloadDirectory(cacheDirectory) { _, _ -> false }
+
+            assertEquals("recoverable", legacyFile.readText())
+            assertTrue(File(cacheDirectory, "payload/payload").exists())
+        } finally {
+            cacheDirectory.deleteRecursively()
+        }
+    }
+
+    @Test
     fun missingNestedPayloadLeavesCacheUntouched() {
         val cacheDirectory = Files.createTempDirectory("nuvio-engine-cache-").toFile()
         try {
