@@ -83,6 +83,8 @@ def validate(path):
     version = build.get("version")
     if not isinstance(version, dict) or not isinstance(version.get("sdk"), int) or isinstance(version.get("sdk"), bool):
         fail("context.build.version.sdk must be an integer")
+    if version["sdk"] <= 0:
+        fail("context.build.version.sdk must be a positive Android API level")
 
     benchmarks = data.get("benchmarks")
     if not isinstance(benchmarks, list) or not benchmarks:
@@ -124,6 +126,12 @@ def validate(path):
                 fail(f"{metric_label}.runs must be a non-empty array of finite numbers")
             if repeats is not None and len(runs) != repeats:
                 fail(f"{metric_label}.runs has {len(runs)} values but repeatIterations is {repeats}")
+
+            # Required startup duration and ART work metrics are counts or elapsed
+            # time; unlike FrameTimingMetric.frameOverrunMs, negative values have
+            # no valid interpretation for these fields.
+            if metric_name in REQUIRED_METRICS and any(value < 0 for value in runs):
+                fail(f"{metric_label}.runs must contain non-negative measurements")
 
             # AndroidX serializes min/max/median from the same per-iteration
             # measurements in MetricResult. Validate that evidence relationship,
