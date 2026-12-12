@@ -149,6 +149,59 @@ class LiveTvM3uDrmTest {
     }
 
     @Test
+    fun liveTvModelDebugStringsDoNotExposeCredentialsOrSignedUrls() {
+        val secretValues = listOf(
+            "stream-token",
+            "stream-cookie",
+            "license-token",
+            "license-secret",
+            "stalker-password",
+            "xtream-password",
+            "playlist-token",
+            "epg-token",
+        )
+        val channel = LiveTvChannel(
+            id = "live:safe-id",
+            name = "Protected channel",
+            streamUrl = "https://stream.example.com/live.mpd?token=stream-token",
+            headers = mapOf("Cookie" to "session=stream-cookie"),
+            drm = PlaybackDrm(
+                scheme = PlaybackDrmScheme.Widevine,
+                licenseUrl = "https://license.example.com/widevine?token=license-token",
+                licenseHeaders = mapOf("Authorization" to "Bearer license-secret"),
+            ),
+        )
+        val playlist = LiveTvPlaylist(
+            id = "playlist",
+            name = "Playlist",
+            type = LiveTvPlaylistType.Url,
+            source = "https://playlist.example.com/list.m3u?token=playlist-token",
+        )
+        val epg = LiveTvEpgSource(
+            id = "epg",
+            name = "EPG",
+            url = "https://epg.example.com/guide.xml?token=epg-token",
+        )
+        val stalker = LiveTvStalkerSettings(
+            portalUrl = "https://stalker.example.com/c/",
+            macAddress = "00:11:22:33:44:55",
+            username = "stalker-user",
+            password = "stalker-password",
+        )
+        val xtream = LiveTvXtreamSettings(
+            serverUrl = "https://xtream.example.com",
+            username = "xtream-user",
+            password = "xtream-password",
+        )
+        val debug = listOf(channel, playlist, epg, stalker, xtream, LiveTvUiState(channels = listOf(channel))).joinToString()
+
+        secretValues.forEach { secret -> assertFalse(debug.contains(secret), "Debug string exposed $secret") }
+        assertTrue(debug.contains("hasStreamUrl=true"))
+        assertTrue(debug.contains("hasSource=true"))
+        assertTrue(debug.contains("hasPassword=true"))
+    }
+
+    @Test
     fun drmDebugStringNeverIncludesLicenseUrlsKeysOrHeaderValues() {
         val drm = parseM3uPlaylist(
             """
