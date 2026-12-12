@@ -14,6 +14,23 @@ import kotlin.test.assertTrue
 
 class AddonRefreshJobsTest {
     @Test
+    fun aPreCancelledJobCannotClaimAManifestSlot() = runBlocking {
+        val refreshes = AddonRefreshJobs()
+        val cancelled = launch(Dispatchers.Unconfined, start = CoroutineStart.LAZY) { awaitCancellation() }
+        val replacement = launch(Dispatchers.Unconfined, start = CoroutineStart.LAZY) { awaitCancellation() }
+        try {
+            cancelled.cancel()
+
+            assertFalse(refreshes.register("same-manifest", cancelled))
+            assertTrue(refreshes.start("same-manifest", replacement))
+            assertTrue(refreshes.isCurrent("same-manifest", replacement))
+        } finally {
+            cancelled.cancel()
+            replacement.cancel()
+        }
+    }
+
+    @Test
     fun cancellingOneRefreshDoesNotInterruptCancellationOfTheRest() = runBlocking {
         val refreshes = AddonRefreshJobs()
         val first = launch(Dispatchers.Unconfined, start = CoroutineStart.LAZY) { awaitCancellation() }
