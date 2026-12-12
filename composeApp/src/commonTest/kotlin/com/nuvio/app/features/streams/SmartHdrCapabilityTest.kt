@@ -31,9 +31,9 @@ class SmartHdrCapabilityTest {
             hdrFormats = emptySet(),
             hevcHardware = true,
             av1Hardware = true,
+            decodes4k = true,
             hevc4k = true,
             av1_4k = false,
-            decodes4k = true,
             externalDisplay = false,
             isTablet = false,
         )
