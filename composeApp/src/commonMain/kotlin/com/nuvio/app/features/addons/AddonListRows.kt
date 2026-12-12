@@ -93,23 +93,19 @@ private fun moveAddonListRowStep(url: String?, direction: Int): Boolean {
     val from = url?.let(addonUrls::indexOf) ?: -1
     val moved = usenetIndex?.let { BuiltInUsenetOrder.move(addonUrls, it, url, direction) }
     return when {
-        usenetIndex == null -> {
-            if (from !in addonUrls.indices || from + direction !in addonUrls.indices) false
-            else {
-                AddonRepository.moveAddon(from, from + direction)
-                true
-            }
-        }
+        usenetIndex == null -> moveAddonOrder(from, from + direction, addonUrls)
         moved == null -> false
         // Two addons swapped places: that is the synced addon order.
-        moved.addonUrls != addonUrls -> {
-            if (from !in addonUrls.indices || from + direction !in addonUrls.indices) false
-            else {
-                AddonRepository.moveAddon(from, from + direction)
-                true
-            }
-        }
+        moved.addonUrls != addonUrls -> moveAddonOrder(from, from + direction, addonUrls)
         // Built-in Usenet and an addon swapped: only its place, kept on this device, changes.
         else -> UsenetRepository.updateSources { it.copy(addonsAbove = moved.addonsAbove) }.isSuccess
     }
+}
+
+private fun moveAddonOrder(from: Int, to: Int, currentUrls: List<String>): Boolean {
+    if (from !in currentUrls.indices || to !in currentUrls.indices || from == to) return false
+    val expectedOrder = currentUrls.toMutableList().apply { add(to, removeAt(from)) }
+    AddonRepository.moveAddon(from, to)
+    // The repository intentionally returns Unit; report success only when it applied the change.
+    return AddonRepository.uiState.value.addons.map { it.manifestUrl } == expectedOrder
 }
