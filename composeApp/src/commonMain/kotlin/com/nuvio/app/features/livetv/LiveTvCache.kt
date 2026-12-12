@@ -161,7 +161,7 @@ internal object LiveTvCacheStore {
                     streamType = channel.streamType,
                     stalkerCommand = channel.stalkerCommand,
                     epgId = channel.epgId,
-                    drm = drmByChannel[channel.id]?.toPlaybackDrm(),
+                    drm = secretsByChannel[channel.id]?.drm?.toPlaybackDrm(),
                 )
             },
         )
