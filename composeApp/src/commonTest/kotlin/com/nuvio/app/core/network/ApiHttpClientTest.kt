@@ -73,6 +73,21 @@ class ApiHttpClientTest {
     }
 
     @Test
+    fun `rejects a chunked body larger than the limit despite a smaller declared length`() = runTest {
+        val channel = ByteChannel(autoFlush = true)
+        val bytes = "123456".encodeToByteArray()
+        val writer = launch {
+            channel.writeFully(bytes, 0, 2)
+            yield()
+            channel.writeFully(bytes, 2, bytes.size - 2)
+            channel.close()
+        }
+
+        assertFailsWith<IOException> { readBoundedResponseBody(channel, 2L, 5) }
+        writer.join()
+    }
+
+    @Test
     fun `zero byte limit still rejects a non-empty unknown-length response`() = runTest {
         assertFailsWith<IOException> { readBoundedResponseBody(ByteReadChannel(byteArrayOf(1)), null, 0) }
     }
