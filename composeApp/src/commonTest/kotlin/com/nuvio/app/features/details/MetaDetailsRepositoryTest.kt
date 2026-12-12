@@ -50,7 +50,7 @@ class MetaDetailsRepositoryTest {
     @Test
     fun returnsFirstAvailableResponseWhenNoEpisodesExist() = runTest {
         val result = resolveMetaFromManifests("series", listOf(preferred, preferred.copy(name = "Other"))) { it }
-        assertEquals(1, result?.manifest)
+        assertSame(preferred, result?.manifest)
         assertSame(preferred, result?.meta)
         assertNull(resolveMetaFromManifests("series", listOf(1, 2)) { null })
     }
