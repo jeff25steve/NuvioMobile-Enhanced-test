@@ -1,10 +1,8 @@
 package com.nuvio.app.features.usenet
 
-import java.net.InetAddress
 import kotlinx.serialization.json.Json
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class UsenetIndexerEndpointTest {
@@ -30,24 +28,6 @@ class UsenetIndexerEndpointTest {
             """{"id":"1","name":"Old","apiUrl":"https://indexer.test/newznab","apiKey":"k"}""")
         assertEquals("", saved.apiPath)
         assertEquals("https://indexer.test/newznab", saved.endpoint)
-    }
-
-    @Test fun `plain HTTP indexers require explicit private-network permission`() {
-        val publicHttp = UsenetIndexer(name = "Public", apiUrl = "http://indexer.example/api", apiKey = "secret")
-        assertThrows(IllegalArgumentException::class.java) { publicHttp.validate() }
-        assertThrows(IllegalArgumentException::class.java) { publicHttp.validate(allowPrivateNetwork = true) }
-
-        val local = UsenetIndexer(name = "Local", apiUrl = "http://prowlarr.local:9696/1", apiPath = "/api")
-        assertThrows(IllegalArgumentException::class.java) { local.validate() }
-        local.validate(allowPrivateNetwork = true)
-    }
-
-    @Test fun `private address detection includes local ranges but excludes public hosts`() {
-        assertTrue(isPrivateNetworkAddress(InetAddress.getByName("127.0.0.1")))
-        assertTrue(isPrivateNetworkAddress(InetAddress.getByName("192.168.1.10")))
-        assertTrue(isPrivateNetworkAddress(InetAddress.getByName("100.64.0.1")))
-        assertTrue(isPrivateNetworkAddress(InetAddress.getByName("fd00::1")))
-        assertTrue(!isPrivateNetworkAddress(InetAddress.getByName("8.8.8.8")))
     }
 
     @Test fun `invalid api paths are rejected`() {

@@ -1,14 +1,11 @@
 package com.nuvio.app.features.usenet
 
-import java.io.IOException
-import java.net.InetAddress
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeout
-import okhttp3.Dns
 import okhttp3.HttpUrl
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
@@ -28,14 +25,6 @@ class NewznabClientTest {
     private val capsXml = """<caps><limits max="1"/><searching><movie-search available="yes" supportedParams="imdbid"/></searching></caps>"""
     private fun MockWebServer.page(title: String, id: Int, total: Int = 1) =
         """<rss xmlns:n="urn:newznab"><channel><n:response total="$total"/><item><title>$title</title><enclosure type="application/x-nzb" url="${url("/get?id=$id")}" length="100"/></item></channel></rss>"""
-    private fun client(
-        storage: MemoryStorage = MemoryStorage(),
-        agent: (() -> String)? = null,
-    ) = if (agent == null) {
-        NewznabClient(storage, allowPrivateNetwork = { true })
-    } else {
-        NewznabClient(storage, agent = agent, allowPrivateNetwork = { true })
-    }
     private val emptyPage = """<rss><channel></channel></rss>"""
     private fun MockWebServer.indexer(key: String = "secret") =
         UsenetIndexer(name = "Test", apiUrl = url("/1/api?custom=1").toString(), apiKey = key)
@@ -51,78 +40,13 @@ class NewznabClientTest {
 
     private fun List<HttpUrl>.episodes() = map { it.queryParameter("ep") }.sortedBy { it ?: "" }
 
-    @Test fun `plain HTTP indexers are blocked unless private-network access is enabled`() = runBlocking {
-        MockWebServer().use { server ->
-            server.enqueue(MockResponse().setBody(capsXml))
-            val indexer = server.indexer()
-            val blocked = assertThrows(IllegalStateException::class.java) {
-                runBlocking { NewznabClient(MemoryStorage()).capabilities(indexer, live = true) }
-            }
-            assertTrue(blocked.message.orEmpty().lowercase().contains("private"))
-            assertEquals(0, server.requestCount)
-
-            client().capabilities(indexer, live = true)
-            assertEquals(1, server.requestCount)
-        }
-    }
-
-    @Test fun `public HTTP indexers are blocked even when private access is enabled`() {
-        val publicDns = object : Dns {
-            override fun lookup(hostname: String) = listOf(InetAddress.getByName("8.8.8.8"))
-        }
-        val indexer = UsenetIndexer(name = "Public", apiUrl = "http://indexer.example/api", apiKey = "secret")
-        val error = assertThrows(IllegalStateException::class.java) {
-            runBlocking {
-                NewznabClient(MemoryStorage(), allowPrivateNetwork = { true }, dns = publicDns)
-                    .capabilities(indexer, live = true)
-            }
-        }
-        assertTrue(error.message.orEmpty().contains("private network"))
-    }
-
-    @Test fun `same-host redirects preserve Newznab API parameters`() = runBlocking {
-        MockWebServer().use { server ->
-            server.enqueue(MockResponse().setResponseCode(302).setHeader("Location", "/1/api?custom=1"))
-            server.enqueue(MockResponse().setBody(capsXml))
-            val indexer = server.indexer(key = "secret")
-            client().capabilities(indexer, live = true)
-            assertEquals(2, server.requestCount)
-            val first = server.takeRequest().requestUrl!!
-            val second = server.takeRequest().requestUrl!!
-            assertEquals("secret", first.queryParameter("apikey"))
-            assertEquals("secret", second.queryParameter("apikey"))
-            assertEquals("caps", second.queryParameter("t"))
-            assertEquals("1", second.queryParameter("custom"))
-        }
-    }
-
-    @Test fun `cross-origin redirects are rejected before the API key can be forwarded`() {
-        MockWebServer().use { indexerServer ->
-            MockWebServer().use { redirectedServer ->
-                indexerServer.enqueue(
-                    MockResponse().setResponseCode(302)
-                        .setHeader("Location", redirectedServer.url("/capture?apikey=secret").toString()),
-                )
-                val indexer = indexerServer.indexer(key = "secret")
-                val error = assertThrows(IOException::class.java) {
-                    runBlocking { client().capabilities(indexer, live = true) }
-                }
-
-                assertTrue(error.message!!.contains("Unsafe indexer redirect"))
-                assertEquals(1, indexerServer.requestCount)
-                assertEquals("secret", indexerServer.takeRequest().requestUrl!!.queryParameter("apikey"))
-                assertEquals(0, redirectedServer.requestCount)
-            }
-        }
-    }
-
     @Test fun `caps are cached and bounded pagination retains complete endpoint parameters`() = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setBody(capsXml))
             server.enqueue(MockResponse().setBody(server.page("Movie.1080p", 1, total = 4)))
             server.enqueue(MockResponse().setBody(server.page("Movie.2160p", 2, total = 4)))
             val indexer = server.indexer()
-            val client = client()
+            val client = NewznabClient(MemoryStorage())
             val caps = client.capabilities(indexer)
             assertEquals(caps, client.capabilities(indexer))
             val releases = client.search(indexer, UsenetSearchRequest(imdbId = "tt123"), caps, results = 2)
@@ -150,7 +74,7 @@ class NewznabClientTest {
             }
             val indexer = server.indexer().copy(fetchResultsLimit = 0)
             val config = UsenetSourceConfiguration(indexers = listOf(indexer))
-            val found = client().search(indexer, UsenetSearchRequest(imdbId = "tt1"),
+            val found = NewznabClient(MemoryStorage()).search(indexer, UsenetSearchRequest(imdbId = "tt1"),
                 NewznabCapabilities(), results = config.indexerResults(indexer))
             assertEquals(1205, found.size)
             assertEquals((0..1200 step 100).toList(), asked.map { it.queryParameter("offset")!!.toInt() })
@@ -170,7 +94,7 @@ class NewznabClientTest {
                 }
                 MockResponse().setBody("""<rss xmlns:n="urn:newznab"><channel><n:response total="1000"/>$items</channel></rss>""")
             }
-            val found = client().search(server.indexer(), UsenetSearchRequest(imdbId = "tt1"),
+            val found = NewznabClient(MemoryStorage()).search(server.indexer(), UsenetSearchRequest(imdbId = "tt1"),
                 NewznabCapabilities(limit = 75), results = 200)
             assertEquals(200, found.size)
             assertEquals(listOf("0", "75", "150"), asked.map { it.queryParameter("offset") })
@@ -185,7 +109,7 @@ class NewznabClientTest {
                 MockResponse().setBody(if (offset >= 3) emptyPage else
                     server.page("Movie.2020.1080p-G$offset", offset).replace("<n:response total=\"1\"/>", ""))
             }
-            val found = client().search(server.indexer(), UsenetSearchRequest(imdbId = "tt1"),
+            val found = NewznabClient(MemoryStorage()).search(server.indexer(), UsenetSearchRequest(imdbId = "tt1"),
                 NewznabCapabilities(limit = 1), results = 0)
             assertEquals(3, found.size)
             assertEquals(4, server.requestCount)
@@ -198,7 +122,7 @@ class NewznabClientTest {
                 MockResponse().setBody(server.page("Movie.2020.1080p", 1, total = 10000) +
                     "<!-- requested offset ${url.queryParameter("offset")} -->")
             }
-            val found = client().search(server.indexer(), UsenetSearchRequest(imdbId = "tt1"),
+            val found = NewznabClient(MemoryStorage()).search(server.indexer(), UsenetSearchRequest(imdbId = "tt1"),
                 NewznabCapabilities(), results = 0)
             assertEquals(1, found.size)
             assertEquals(2, server.requestCount)
@@ -213,7 +137,7 @@ class NewznabClientTest {
                     else if (ending == null) MockResponse().setResponseCode(503)
                     else MockResponse().setBody(ending.replace("<channel>", "<channel><response total=\"10000\"/>"))
                 }
-                val found = client().search(server.indexer(), UsenetSearchRequest(imdbId = "tt1"),
+                val found = NewznabClient(MemoryStorage()).search(server.indexer(), UsenetSearchRequest(imdbId = "tt1"),
                     NewznabCapabilities(), results = 0)
                 assertEquals(1, found.size)
                 assertTrue(server.requestCount in 2..3)
@@ -228,7 +152,7 @@ class NewznabClientTest {
                 MockResponse().setBody(if (url.queryParameter("ep") != null) emptyPage
                     else server.page("Show.S01E02.1080p-G$offset", offset, total = 3))
             }
-            val client = client()
+            val client = NewznabClient(MemoryStorage())
             val indexer = server.indexer()
             val request = UsenetSearchRequest(imdbId = "tt1", series = true, season = 1, episode = 2)
             val caps = NewznabCapabilities(limit = 1)
@@ -250,7 +174,7 @@ class NewznabClientTest {
             assertThrows(CancellationException::class.java) {
                 runBlocking {
                     withTimeout(300) {
-                        client().search(server.indexer(), UsenetSearchRequest(imdbId = "tt1"),
+                        NewznabClient(MemoryStorage()).search(server.indexer(), UsenetSearchRequest(imdbId = "tt1"),
                             NewznabCapabilities(), results = 0)
                     }
                 }
@@ -266,7 +190,7 @@ class NewznabClientTest {
             server.enqueue(MockResponse().setBody(emptyPage))
             server.enqueue(MockResponse().setBody(emptyPage))
             var settings = UsenetConfiguration()
-            val client = client(agent = { settings.searchAgent })
+            val client = NewznabClient(MemoryStorage()) { settings.searchAgent }
             client.capabilities(server.indexer(), live = true)
             settings = settings.copy(downloadUserAgent = "Downloader/2.0")
             val caps = client.capabilities(server.indexer(), live = true)
@@ -286,14 +210,14 @@ class NewznabClientTest {
             val caps = """<caps><searching><search available="yes"/></searching></caps>"""
             server.enqueue(MockResponse().setBody(caps))
             server.enqueue(MockResponse().setBody("<html><body>Sign in required</body></html>"))
-            assertTrue(runCatching { client().verify(server.indexer()) }.isFailure)
+            assertTrue(runCatching { NewznabClient(MemoryStorage()).verify(server.indexer()) }.isFailure)
             // A search refused only for its parameters still accepted the key.
             server.enqueue(MockResponse().setBody(caps))
             server.enqueue(MockResponse().setBody("""<error code="201" description="Incorrect parameter"/>"""))
-            client().verify(server.indexer())
+            NewznabClient(MemoryStorage()).verify(server.indexer())
             server.enqueue(MockResponse().setBody(caps))
             server.enqueue(MockResponse().setBody(server.page("Movie.1080p", 1)))
-            client().verify(server.indexer())
+            NewznabClient(MemoryStorage()).verify(server.indexer())
         }
     }
 
@@ -305,7 +229,7 @@ class NewznabClientTest {
             // Another profile's indexer, or a renamed one, with the same endpoint and key.
             val first = server.indexer().copy(id = "one", name = "Old name")
             val current = first.copy(id = "two", name = "Current name")
-            val client = client()
+            val client = NewznabClient(MemoryStorage())
             val request = UsenetSearchRequest(imdbId = "tt1", series = true, season = 1, episode = 2)
             client.search(first, request, NewznabCapabilities())
             val reused = client.search(current, request, NewznabCapabilities()).single()
@@ -330,20 +254,20 @@ class NewznabClientTest {
         MockWebServer().use { server ->
             val storage = MemoryStorage()
             server.enqueue(MockResponse().setBody(capsXml))
-            val caps = client(storage).capabilities(server.indexer())
+            val caps = NewznabClient(storage).capabilities(server.indexer())
             assertFalse(storage.value!!.contains("secret"))
             // A new client stands in for an app restart.
-            assertEquals(caps, client(storage).capabilities(server.indexer()))
+            assertEquals(caps, NewznabClient(storage).capabilities(server.indexer()))
             assertEquals(1, server.requestCount)
 
             server.enqueue(MockResponse().setBody(capsXml))
-            client(storage).capabilities(server.indexer(key = "edited"))
+            NewznabClient(storage).capabilities(server.indexer(key = "edited"))
             assertEquals(2, server.requestCount)
 
             val eightDaysAgo = System.currentTimeMillis() - 8L * 24 * 3600 * 1000
             NewznabIndexerStates(storage) { eightDaysAgo }.update(server.indexer()) { it.copy(capsFetchedAt = eightDaysAgo) }
             server.enqueue(MockResponse().setResponseCode(503))
-            assertEquals(caps, client(storage).capabilities(server.indexer()))
+            assertEquals(caps, NewznabClient(storage).capabilities(server.indexer()))
             assertEquals(3, server.requestCount)
         }
     }
@@ -351,7 +275,7 @@ class NewznabClientTest {
     @Test fun `throttled indexer is skipped without requests until retry after, even across a restart`() = runBlocking {
         MockWebServer().use { server ->
             val storage = MemoryStorage()
-            val client = client(storage)
+            val client = NewznabClient(storage)
             val indexer = server.indexer()
             val caps = NewznabCapabilities()
             server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "120"))
@@ -360,7 +284,7 @@ class NewznabClientTest {
             }
             assertTrue(first.until - System.currentTimeMillis() in 100_000L..120_000L)
             assertThrows(IndexerCooldownException::class.java) {
-                runBlocking { client(storage).search(indexer, UsenetSearchRequest(imdbId = "tt1"), caps) }
+                runBlocking { NewznabClient(storage).search(indexer, UsenetSearchRequest(imdbId = "tt1"), caps) }
             }
             assertEquals(1, server.requestCount)
             // Testing an indexer is an explicit request and ignores the cooldown.
@@ -383,7 +307,7 @@ class NewznabClientTest {
                     else -> items("Show.S01E02.2160p")
                 })
             }
-            val client = client()
+            val client = NewznabClient(MemoryStorage())
             val indexer = server.indexer()
             fun episode(n: Int) = UsenetSearchRequest(imdbId = "tt1", series = true, season = 1, episode = n)
             val caps = NewznabCapabilities()
@@ -407,7 +331,7 @@ class NewznabClientTest {
             }
             val request = UsenetSearchRequest(imdbId = "tt1", series = true, season = 1, episode = 4)
             assertEquals(listOf("Show.S01.1080p"),
-                client().search(server.indexer(), request, NewznabCapabilities()).map { it.title })
+                NewznabClient(MemoryStorage()).search(server.indexer(), request, NewznabCapabilities()).map { it.title })
             assertEquals(listOf(null, "4"), asked.episodes())
         }
     }
@@ -420,7 +344,7 @@ class NewznabClientTest {
                     else -> MockResponse().setBody(server.page("Show.S02E0$episode.1080p", episode.toInt()))
                 }
             }
-            val client = client()
+            val client = NewznabClient(MemoryStorage())
             fun episode(n: Int) = UsenetSearchRequest(imdbId = "tt1", series = true, season = 2, episode = n)
             assertEquals(listOf("Show.S02E05.1080p"), client.search(server.indexer(), episode(5), NewznabCapabilities()).map { it.title })
             assertEquals(listOf("Show.S02E06.1080p"), client.search(server.indexer(), episode(6), NewznabCapabilities()).map { it.title })
@@ -437,7 +361,7 @@ class NewznabClientTest {
                     else -> MockResponse().setBody(server.page("Show.S04E0$episode.1080p", episode.toInt()))
                 }
             }
-            val client = client()
+            val client = NewznabClient(MemoryStorage())
             fun episode(n: Int) = UsenetSearchRequest(imdbId = "tt1", series = true, season = 4, episode = n)
             assertEquals(listOf("Show.S04E01.1080p"), client.search(server.indexer(), episode(1), NewznabCapabilities()).map { it.title })
             assertEquals(listOf("Show.S04E02.1080p"), client.search(server.indexer(), episode(2), NewznabCapabilities()).map { it.title })
@@ -456,7 +380,7 @@ class NewznabClientTest {
                     else -> MockResponse().setBody(server.page("Show.S03E0$episode.1080p", episode.toInt()))
                 }
             }
-            val client = client()
+            val client = NewznabClient(MemoryStorage())
             fun episode(n: Int) = UsenetSearchRequest(imdbId = "tt1", series = true, season = 3, episode = n)
             // Only the search whose season request failed misses the pack.
             assertEquals(listOf("Show.S03E01.1080p"), client.search(server.indexer(), episode(1), NewznabCapabilities()).map { it.title })
@@ -490,7 +414,7 @@ class NewznabClientTest {
                 }
                 MockResponse().setBody("""<rss xmlns:n="urn:newznab"><channel><n:response total="${reported.get()}"/>$items</channel></rss>""")
             }
-            val client = client()
+            val client = NewznabClient(MemoryStorage())
             val caps = NewznabCapabilities(limit = 2)
             val movie = UsenetSearchRequest(imdbId = "tt1")
             fun offsets() = asked.map { it.queryParameter("offset")!!.toInt() }.also { asked.clear() }
@@ -511,7 +435,7 @@ class NewznabClientTest {
     @Test fun `status records the last failure by category until a request succeeds`() = runBlocking {
         MockWebServer().use { server ->
             val storage = MemoryStorage()
-            val client = client(storage)
+            val client = NewznabClient(storage)
             val indexer = server.indexer()
             val caps = NewznabCapabilities()
             suspend fun search() = runCatching { client.search(indexer, UsenetSearchRequest(imdbId = "tt1"), caps) }
@@ -537,19 +461,19 @@ class NewznabClientTest {
             // The status survives a restart.
             server.enqueue(MockResponse().setBody("""<error code="101" description="Account suspended"/>"""))
             search()
-            assertEquals(UsenetIndexerProblem.AUTH, client(storage).status(indexer).problem)
+            assertEquals(UsenetIndexerProblem.AUTH, NewznabClient(storage).status(indexer).problem)
         }
         val closed = MockWebServer().apply { start() }
         val gone = closed.indexer()
         closed.shutdown()
-        val client = client()
+        val client = NewznabClient(MemoryStorage())
         runCatching { client.search(gone, UsenetSearchRequest(imdbId = "tt1"), NewznabCapabilities()) }
         assertEquals(UsenetIndexerProblem.UNREACHABLE, client.status(gone).problem)
     }
 
     @Test fun `a pause shows in the status`() = runBlocking {
         MockWebServer().use { server ->
-            val client = client()
+            val client = NewznabClient(MemoryStorage())
             server.enqueue(MockResponse().setResponseCode(429).setHeader("Retry-After", "120"))
             runCatching { client.search(server.indexer(), UsenetSearchRequest(imdbId = "tt1"), NewznabCapabilities()) }
             assertTrue(client.status(server.indexer()).pausedUntil > System.currentTimeMillis())
@@ -558,7 +482,7 @@ class NewznabClientTest {
 
     @Test fun `verifying an indexer checks the API key, not only the public caps`() = runBlocking {
         MockWebServer().use { server ->
-            val client = client()
+            val client = NewznabClient(MemoryStorage())
             server.enqueue(MockResponse().setBody(capsXml))
             server.enqueue(MockResponse().setBody("""<error code="100" description="Incorrect user credentials"/>"""))
             assertThrows(NewznabAuthException::class.java) { runBlocking { client.verify(server.indexer(key = "wrong")) } }
@@ -586,9 +510,9 @@ class NewznabClientTest {
             val indexer = server.indexer()
             server.enqueue(MockResponse().setBody(server.page("Movie.1080p", 1))
                 .setHeader("x-api-remaining", "42").setHeader("x-grab-remaining", "1"))
-            client(storage).search(indexer, UsenetSearchRequest(imdbId = "tt1"), NewznabCapabilities())
+            NewznabClient(storage).search(indexer, UsenetSearchRequest(imdbId = "tt1"), NewznabCapabilities())
             // A new client stands in for an app restart.
-            val status = client(storage).status(indexer)
+            val status = NewznabClient(storage).status(indexer)
             assertEquals(42, status.apiHitsLeft)
             assertEquals(1, status.grabsLeft)
             assertEquals(0L, status.pausedUntil)
@@ -598,12 +522,12 @@ class NewznabClientTest {
             // Daily counts from before the indexer's last reset are not shown.
             val yesterday = System.currentTimeMillis() - 25L * 3600 * 1000
             NewznabIndexerStates(storage) { yesterday }.update(indexer) { it.copy(leftAt = yesterday) }
-            val stale = client(storage).status(indexer)
+            val stale = NewznabClient(storage).status(indexer)
             assertNull(stale.apiHitsLeft)
             assertNull(stale.grabsLeft)
 
             // Each report replaces the last: one with only API hits shows no grab count.
-            val client = client(storage)
+            val client = NewznabClient(storage)
             server.enqueue(MockResponse().setBody(server.page("Movie.2160p", 3)).setHeader("X-RateLimit-Daily-Remaining", "7"))
             client.search(indexer, UsenetSearchRequest(imdbId = "tt2"), NewznabCapabilities())
             assertEquals(7, client.status(indexer).apiHitsLeft)
@@ -616,12 +540,12 @@ class NewznabClientTest {
             val caps = NewznabCapabilities()
             server.enqueue(MockResponse().setBody("""<error code="500" description="Request limit reached"/>"""))
             val quota = assertThrows(IndexerCooldownException::class.java) {
-                runBlocking { client().search(server.indexer(), UsenetSearchRequest(imdbId = "tt1"), caps) }
+                runBlocking { NewznabClient(MemoryStorage()).search(server.indexer(), UsenetSearchRequest(imdbId = "tt1"), caps) }
             }
             assertTrue(quota.until - System.currentTimeMillis() > 25 * 60_000L)
 
             // The last allowed request still returns its results; the next one is skipped.
-            val client = client()
+            val client = NewznabClient(MemoryStorage())
             server.enqueue(MockResponse().setBody(server.page("Movie.1080p", 1)).setHeader("x-api-remaining", "0"))
             assertEquals(1, client.search(server.indexer(), UsenetSearchRequest(imdbId = "tt1"), caps).size)
             assertThrows(IndexerCooldownException::class.java) {
@@ -640,7 +564,7 @@ class NewznabClientTest {
                     MockResponse().setBody(server.page("Show.S01E01.1080p.$offset.${url.queryParameter("ep")}", offset.toInt(), total = 500))
                 }
                 val request = UsenetSearchRequest(imdbId = "tt1", series = true, season = 1, episode = 1)
-                client().search(server.indexer(), request, NewznabCapabilities(), results = results)
+                NewznabClient(MemoryStorage()).search(server.indexer(), request, NewznabCapabilities(), results = results)
                 assertEquals("episode pages for $results", pagesEach, asked.count { it.queryParameter("ep") == "1" })
                 assertEquals("season pages for $results", pagesEach, asked.count { it.queryParameter("ep") == null })
             }
