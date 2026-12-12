@@ -863,7 +863,7 @@ internal fun parseM3uPlaylist(
             }
         }
 
-    return channels.distinctBy { it.streamUrl to it.headers }
+    return channels.distinctBy { Triple(it.streamUrl, it.headers, it.streamType to it.drm) }
 }
 
 private class PendingKodiDrm {
