@@ -324,8 +324,12 @@ if "meson==1.6.1" not in workflow or "ninja==1.11.1" not in workflow:
     raise SystemExit("FAIL: workflow must install the pinned Meson and Ninja versions.")
 if "python -m pip install" not in workflow or "--user" not in workflow:
     raise SystemExit("FAIL: workflow must install Meson and Ninja into the user Python environment.")
-if re.search(r"^\s*(pull_request|schedule):", workflow, re.MULTILINE):
-    raise SystemExit("FAIL: custom AAR workflow must not run for pull requests or schedules.")
+if re.search(r"^\s*schedule:", workflow, re.MULTILINE):
+    raise SystemExit("FAIL: custom AAR workflow must not run on a schedule.")
+if not re.search(r"^\s*pull_request:\s*\n\s*branches:\s*\n\s*- main-build-testing\s*$", workflow, re.MULTILINE):
+    raise SystemExit("FAIL: custom AAR workflow must qualify Media3 patch pull requests against main-build-testing.")
+if "if: github.ref == 'refs/heads/main-build-testing'" not in workflow:
+    raise SystemExit("FAIL: AAR staging/promotion must remain restricted to main-build-testing pushes.")
 if not re.search(r"^\s*push:\s*\n\s*branches:\s*\n\s*- main-build-testing\s*$", workflow, re.MULTILINE):
     raise SystemExit("FAIL: custom AAR workflow push trigger must be restricted to main-build-testing.")
 for required_path in (
@@ -344,12 +348,14 @@ if 'case "$NINJA_VERSION" in' not in builder or 'PIP_NINJA_VERSION=' not in buil
 if "actions/upload-artifact" not in workflow:
     raise SystemExit("FAIL: manual workflow must publish the staged AAR family as an artifact.")
 
-if "workflow_dispatch:" not in source_test_workflow or re.search(r"^\s*(push|pull_request|schedule):", source_test_workflow, re.MULTILINE):
-    raise SystemExit("FAIL: source-patch test workflow must be manual-only.")
+if "workflow_dispatch:" not in source_test_workflow or re.search(r"^\s*(push|schedule):", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch test workflow must be manually dispatchable and must not run on push/schedule.")
+if not re.search(r"^\s*pull_request:\s*\n\s*branches:\s*\n\s*- main-build-testing\s*$", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch tests must run for Media3 qualification pull requests.")
 if chr(92) + chr(36) + "{" in workflow or chr(92) + chr(36) + "{" in source_test_workflow:
     raise SystemExit("FAIL: workflow shell expressions must not be escaped literally.")
-if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
-    raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor host tests.")
+if ":lib-extractor:test" not in source_test_workflow or ":lib-exoplayer:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
+    raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor plus ExoPlayer host tests.")
 if "cmake;" in source_test_workflow or "ndk;" in source_test_workflow:
     raise SystemExit("FAIL: source-only workflow must not install native build toolchains.")
 if "build-aar-family.sh" in source_test_workflow or "build-ffmpeg-6.1.sh" in source_test_workflow:
