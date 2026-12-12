@@ -19,7 +19,6 @@ import static com.google.common.truth.Truth.assertThat;
 
 import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
-import androidx.media3.test.utils.TestUtil;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import java.nio.ByteBuffer;
 import org.junit.Test;
@@ -112,20 +111,20 @@ public final class HevcHdr10PlusSeiFilterTest {
     byte[] input = seiNal(4, new byte[][] {HDR10_PLUS_MESSAGE});
     ByteBuffer readOnly = ByteBuffer.wrap(input).asReadOnlyBuffer();
     HevcHdr10PlusSeiFilter.stripHdr10PlusSeiFromBuffer(readOnly);
-    assertThat(readOnly.array()).isEqualTo(input);
+    assertThat(readRange(readOnly, 0, readOnly.limit())).isEqualTo(input);
   }
 
   @Test
   public void nativeDolbyVisionProfile8IsTheOnlyCodecPathThatEnablesFiltering() {
-    Format profile8 = Format.Builder
+    Format profile8 = new Format.Builder()
         .setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION)
         .setCodecs("dvhe.08.06")
         .build();
-    Format profile7 = Format.Builder
+    Format profile7 = new Format.Builder()
         .setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION)
         .setCodecs("dvhe.07.06")
         .build();
-    Format profile5 = Format.Builder
+    Format profile5 = new Format.Builder()
         .setSampleMimeType(MimeTypes.VIDEO_DOLBY_VISION)
         .setCodecs("dvhe.05.06")
         .build();
@@ -139,7 +138,7 @@ public final class HevcHdr10PlusSeiFilterTest {
     assertThat(MediaCodecVideoRenderer.shouldStripHdr10PlusSei(
         profile5, MimeTypes.VIDEO_DOLBY_VISION)).isFalse();
     assertThat(MediaCodecVideoRenderer.shouldStripHdr10PlusSei(
-        Format.Builder.setSampleMimeType(MimeTypes.VIDEO_H265)
+        new Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265)
             .setCodecs("hvc1.2.4.L153.B0").build(),
         MimeTypes.VIDEO_DOLBY_VISION)).isFalse();
   }
