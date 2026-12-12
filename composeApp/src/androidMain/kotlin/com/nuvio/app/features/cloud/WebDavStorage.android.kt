@@ -3,20 +3,45 @@ package com.nuvio.app.features.cloud
 import android.content.Context
 import android.content.SharedPreferences
 import com.nuvio.app.core.storage.ProfileScopedKey
+import com.nuvio.app.features.servers.ServerStorage
 
 internal actual object WebDavStorage {
     private const val preferencesName = "nuvio_webdav"
     private const val connectionsKey = "webdav_connections"
 
-    private var preferences: SharedPreferences? = null
+    private var legacyPreferences: SharedPreferences? = null
 
     fun initialize(context: Context) {
-        preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        legacyPreferences = context.applicationContext.getSharedPreferences(
+            preferencesName,
+            Context.MODE_PRIVATE,
+        )
+        // ServerStorage is initialized earlier in MainActivity and encrypts values with
+        // AES-GCM using an Android Keystore-managed key.
     }
 
-    actual fun load(): String? = preferences?.getString(ProfileScopedKey.of(connectionsKey), null)
+    actual fun load(): String? {
+        val key = ProfileScopedKey.of(connectionsKey)
+        ServerStorage.read(key)?.let { encryptedPayload ->
+            legacyPreferences?.edit()?.remove(key)?.commit()
+            return encryptedPayload
+        }
+
+        // One-time migration from the old plaintext preferences file. Never delete the
+        // legacy value until the encrypted write has been committed successfully.
+        val legacyPayload = legacyPreferences?.getString(key, null) ?: return null
+        ServerStorage.write(key, legacyPayload)
+        check(legacyPreferences?.edit()?.remove(key)?.commit() == true) {
+            "Unable to remove legacy plaintext WebDAV credentials"
+        }
+        return legacyPayload
+    }
 
     actual fun save(payload: String) {
-        preferences?.edit()?.putString(ProfileScopedKey.of(connectionsKey), payload)?.apply()
+        val key = ProfileScopedKey.of(connectionsKey)
+        ServerStorage.write(key, payload)
+        check(legacyPreferences?.edit()?.remove(key)?.commit() == true) {
+            "Unable to remove legacy plaintext WebDAV credentials"
+        }
     }
 }
