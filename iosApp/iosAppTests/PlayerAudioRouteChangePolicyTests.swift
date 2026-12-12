@@ -1,0 +1,76 @@
+import AVFoundation
+import XCTest
+@testable import Nuvio
+
+final class PlayerAudioRouteChangePolicyTests: XCTestCase {
+    func testReloadsForRouteConfigurationChangeWhenOutputPortsAreUnchanged() {
+        XCTAssertTrue(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .routeConfigurationChange,
+                previousOutputs: [.bluetoothA2DP],
+                currentOutputs: [.bluetoothA2DP]
+            )
+        )
+    }
+
+    func testRouteConfigurationChangeDoesNotPausePlayback() {
+        XCTAssertFalse(
+            PlayerAudioRouteChangePolicy.shouldPausePlayback(
+                reason: .routeConfigurationChange,
+                previousOutputs: [.bluetoothA2DP],
+                currentOutputs: [.bluetoothA2DP]
+            )
+        )
+    }
+
+    func testPausesWhenPersonalAudioOutputIsRemoved() {
+        XCTAssertTrue(
+            PlayerAudioRouteChangePolicy.shouldPausePlayback(
+                reason: .oldDeviceUnavailable,
+                previousOutputs: [.bluetoothA2DP],
+                currentOutputs: [.builtInSpeaker]
+            )
+        )
+    }
+
+    func testDoesNotPauseWhenOutputIsOverridden() {
+        XCTAssertFalse(
+            PlayerAudioRouteChangePolicy.shouldPausePlayback(
+                reason: .override,
+                previousOutputs: [.bluetoothA2DP],
+                currentOutputs: [.builtInSpeaker]
+            )
+        )
+    }
+
+    func testReloadsWhenNewOutputPortBecomesAvailable() {
+        XCTAssertTrue(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .newDeviceAvailable,
+                previousOutputs: [.builtInSpeaker],
+                currentOutputs: [.headphones]
+            )
+        )
+    }
+
+    func testDoesNotReloadForUnchangedPortsOnUnrelatedReason() {
+        XCTAssertFalse(
+            PlayerAudioRouteChangePolicy.shouldReloadAudioOutput(
+                reason: .categoryChange,
+                previousOutputs: [.bluetoothA2DP],
+                currentOutputs: [.bluetoothA2DP]
+            )
+        )
+    }
+}
+
+
+final class MpvTeardownGateTests: XCTestCase {
+    func testTeardownCanBeginOnlyOnce() {
+        let gate = MpvTeardownGate()
+
+        XCTAssertTrue(gate.beginTeardown())
+        XCTAssertFalse(gate.beginTeardown())
+        XCTAssertFalse(gate.beginTeardown())
+    }
+}
