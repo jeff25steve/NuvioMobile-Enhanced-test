@@ -120,7 +120,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
 
     // Preserve the previous physical speech-detection threshold (-46.6 dBFS) after changing
     // the displayed meter to the shared -60..-15 dBFS scale.
-    private static let speechDetectionLevelThreshold: Float = 0.298f
+    private static let speechDetectionLevelThreshold: Float = 0.298
 
     private var engine: AVAudioEngine?
     private var legacyRecognizer: SFSpeechRecognizer?
@@ -474,7 +474,7 @@ final class NuvioOfflineVoiceSearchEngine: ObservableObject {
                         // attached to each exact alternative; never re-index scores after filtering.
                         VoiceSearchCoordinator.shared.receivePlatformPartialTranscripts(
                             sessionId: coordinatorID,
-                            partialTranscripts: alternatives.map(\\.text),
+                            partialTranscripts: alternatives.map(\.text),
                             confidenceScores: alternatives.map { $0.confidence ?? -1 }
                         )
                     }
