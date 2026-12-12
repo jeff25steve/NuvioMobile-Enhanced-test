@@ -53,6 +53,7 @@ internal fun PlayerDestination(
         sourceResponseHeaders = launch.sourceResponseHeaders,
         externalSubtitles = launch.externalSubtitles,
         streamType = launch.streamType,
+        playbackDrm = launch.playbackDrm,
         logo = launch.logo,
         poster = launch.poster,
         background = launch.background,
