@@ -184,7 +184,7 @@ class LiquidGlassLibraryPreviewHostTest {
             }
         }
 
-        compose.onNodeWithText("Cloud").performClick()
+        compose.onNodeWithTag("library_source_tab_cloud").performClick()
         compose.onNodeWithText("Dune: Part Two").performClick()
         compose.onNodeWithText("Dune.Part.Two.2024.2160p.HDR.mkv").assertIsDisplayed()
         compose.onNodeWithContentDescription("Back").performClick()
@@ -203,7 +203,7 @@ class LiquidGlassLibraryPreviewHostTest {
             }
         }
 
-        compose.onNodeWithText("Cloud").performClick()
+        compose.onNodeWithTag("library_source_tab_cloud").performClick()
         compose.onNodeWithTag("library_cloud_preview_results")
             .performScrollToNode(hasContentDescription("Play Severance · Season 2"))
         compose.onNodeWithContentDescription("Play Severance · Season 2").performClick()

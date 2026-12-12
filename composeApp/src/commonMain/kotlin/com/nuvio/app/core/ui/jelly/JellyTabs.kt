@@ -35,7 +35,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -201,6 +201,7 @@ internal fun JellyTabTargets(
                         onClick = onClick,
                     )
                     .clearAndSetSemantics {
+                        item.testTag?.let { testTag = it }
                         if (enabled) {
                             role = Role.Tab
                             selected = item.selected
@@ -210,8 +211,8 @@ internal fun JellyTabTargets(
                                 onLongClick { handleLongClick(); true }
                             }
                         }
-                    }
-                    .then(item.testTag?.let { Modifier.testTag(it) } ?: Modifier),
+                    },
+
                 contentAlignment = Alignment.Center,
             ) {
                 if (item.content != null && inlineLabels) {
