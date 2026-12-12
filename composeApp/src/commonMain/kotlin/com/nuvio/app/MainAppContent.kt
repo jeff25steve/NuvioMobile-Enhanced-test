@@ -1605,6 +1605,7 @@ internal fun MainAppContent(
                         sourceUrl = playableChannel.streamUrl,
                         sourceHeaders = playableChannel.headers,
                         streamType = playableChannel.streamType,
+                        playbackDrm = playableChannel.drm,
                         logo = playableChannel.logoUrl,
                         streamTitle = playableChannel.name,
                         streamSubtitle = playableChannel.group,
