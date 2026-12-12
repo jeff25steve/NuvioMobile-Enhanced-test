@@ -841,7 +841,7 @@ internal fun parseM3uPlaylist(
                         }
                         val drm = pendingDrm.build()
                         channels += LiveTvChannel(
-                            id = stableChannelId(streamUrl, channels.size, drm),
+                            id = stableChannelId(streamUrl, channels.size, headers, pendingStreamType, drm),
                             name = name,
                             streamUrl = streamUrl,
                             logoUrl = info?.logoUrl?.takeIf(String::isNotBlank),
@@ -1181,11 +1181,21 @@ private fun epgSourceNameFromUrl(url: String): String {
 private fun stableEpgSourceId(source: String, index: Int): String =
     "epg:${source.hashCode().toUInt().toString(16)}:$index"
 
-private fun stableChannelId(streamUrl: String, index: Int, drm: PlaybackDrm?): String {
+private fun stableChannelId(
+    streamUrl: String,
+    index: Int,
+    headers: Map<String, String>,
+    streamType: String?,
+    drm: PlaybackDrm?,
+): String {
     val base = "live:${streamUrl.hashCode().toUInt().toString(16)}:$index"
-    // Preserve legacy IDs for unprotected channels so favorites/recent history remain stable.
-    // Append only an opaque DRM fingerprint when one URL has distinct channel key material.
-    return drm?.let { "$base:${it.hashCode().toUInt().toString(16)}" } ?: base
+    // Preserve legacy IDs for ordinary unprotected channels. Add an opaque variant fingerprint
+    // when the same URL is configured with different headers, packaging or DRM credentials.
+    if (drm == null && streamType.isNullOrBlank() && headers == defaultLiveTvStreamHeaders(streamUrl)) {
+        return base
+    }
+    val fingerprint = listOf(streamType.orEmpty(), headers.toSortedMap(), drm).hashCode()
+    return "$base:${fingerprint.toUInt().toString(16)}"
 }
 
 private fun stablePlaylistId(source: String, index: Int): String =
