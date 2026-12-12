@@ -115,7 +115,7 @@ jobs:
             2>&1 | tee benchmark-diagnostics/buildSrc/gradle.log
           status=${PIPESTATUS[0]}
           set -e
-          printf 'Gradle build-logic test exit status: %s\\n' "$status"
+          printf 'Gradle build-logic test exit status: %s\n' "$status"
           exit "$status"
 
       - name: Run Android host regression tests
