@@ -4,6 +4,13 @@ import java.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertFailsWith
 import kotlin.test.assertSame
+import kotlin.test.assertTrue
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
 import okhttp3.Interceptor
 import okhttp3.Request
 
@@ -35,6 +42,37 @@ class NetworkErrorInterceptorTest {
         }
 
         assertSame(ioFailure, actual)
+    }
+
+    @Test
+    fun deliversNestedIoFailureToAsynchronousOnFailureCallback() {
+        val ioFailure = IOException("TLS handshake failed")
+        val client = SharedOkHttpClient.base.newBuilder()
+            .addInterceptor(
+                Interceptor {
+                    throw RuntimeException("Android TLS setup", IllegalStateException("platform", ioFailure))
+                }
+            )
+            .build()
+        val completed = CountDownLatch(1)
+        val received = AtomicReference<IOException?>()
+
+        client.newCall(Request.Builder().url("https://example.com/").build()).enqueue(
+            object : Callback {
+                override fun onFailure(call: Call, error: IOException) {
+                    received.set(error)
+                    completed.countDown()
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    response.close()
+                    completed.countDown()
+                }
+            }
+        )
+
+        assertTrue(completed.await(5, TimeUnit.SECONDS), "OkHttp callback should complete")
+        assertSame(ioFailure, received.get())
     }
 
     @Test
