@@ -102,7 +102,7 @@ object CloudLibraryRepository {
     private val store = CloudLibraryStore(
         credentialsProvider = {
             DebridSettingsRepository.ensureLoaded()
-            DebridProviders.configuredServices(DebridSettingsRepository.snapshot())
+            DebridProviders.configuredServices(DebridSettingsRepository.snapshot()) + WebDavRepository.credentials()
         },
         providerApis = CloudLibraryProviderApis.all(),
     )
@@ -257,7 +257,7 @@ object CloudLibraryRepository {
     private fun connectedCloudCredentials(): List<DebridServiceCredential> =
         DebridSettingsRepository.snapshot()
             .takeIf { settings -> settings.cloudLibraryEnabled }
-            ?.let(DebridProviders::configuredServices)
+            ?.let { settings -> DebridProviders.configuredServices(settings) + WebDavRepository.credentials() }
             .orEmpty()
             .filter { credential -> credential.provider.supports(DebridProviderCapability.CloudLibrary) }
 

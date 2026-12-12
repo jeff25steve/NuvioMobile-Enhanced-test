@@ -1,0 +1,13 @@
+# Unblock Kotlin/Native iOS Simulator Tests and Preserve Toolchain Cache
+
+**Goal:** Make the common test suite discoverable by Kotlin/Native's iOS simulator test runner and avoid repeating expensive Kotlin/Native toolchain downloads after unrelated test failures.
+
+**Implementation:**
+- Rename the common test whose backtick name contains a comma; Kotlin/Native rejects that character when generating native test names.
+- Split the Kotlin/Native cache into explicit restore and save steps; run the save step with `if: always()` so downloaded toolchain files are retained even when a test fails.
+- Keep the existing cache key and restore prefixes unchanged, and save only when there was no exact cache hit.
+
+**Verification:**
+- Run the iOS simulator regression task and confirm it advances beyond test-name generation.
+- Run native iOS unit tests and Debug IPA packaging.
+- Run Android host regression and APK build checks to ensure the shared test rename has no regression.

@@ -9,6 +9,34 @@ import kotlin.test.assertTrue
 class StreamParserTest {
 
     @Test
+    fun `parse accepts NZB-only streams without exposing the NZB URL in diagnostics`() {
+        val stream = StreamParser.parse(
+            payload = """
+                {
+                  "streams": [
+                    {
+                      "name": "1080p Usenet",
+                      "nzbUrl": "https://indexer.example/get?id=123&apikey=private-secret",
+                      "servers": ["news.example:563"],
+                      "fileMustInclude": "1080p",
+                      "description": "A Usenet release"
+                    }
+                  ]
+                }
+            """.trimIndent(),
+            addonName = "Built-in Usenet",
+            addonId = "builtin.usenet",
+        ).single()
+
+        assertTrue(stream.isUsenet)
+        assertEquals("https://indexer.example/get?id=123&apikey=private-secret", stream.nzbUrl)
+        assertEquals(listOf("news.example:563"), stream.nzbServers)
+        assertEquals("1080p", stream.fileMustInclude)
+        assertFalse(stream.shouldOpenExternally)
+        assertFalse(stream.toString().contains("private-secret"))
+    }
+
+    @Test
     fun `parse keeps bingeGroup and explicit notWebReady`() {
         val streams = StreamParser.parse(
             payload =

@@ -35,6 +35,7 @@ import com.nuvio.app.features.player.skip.shouldAutoSkip
 import com.nuvio.app.features.player.skip.internalSkipAction
 import com.nuvio.app.features.player.skip.intervalsAtSeekPositions
 import com.nuvio.app.features.servers.ServerPlayback
+import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.servers.ServerStreams
 import com.nuvio.app.features.streams.BingeGroupCacheRepository
 import com.nuvio.app.features.streams.StreamLinkCacheRepository
@@ -478,7 +479,10 @@ internal fun PlayerScreenRuntime.BindPlayerRuntimeEffects() {
 
     DisposableEffect(activeSourceUrl) {
         val effectSourceUrl = activeSourceUrl
-        onDispose { ServerPlayback.stop(effectSourceUrl) }
+        onDispose {
+            ServerPlayback.stop(effectSourceUrl)
+            UsenetPlayback.release(effectSourceUrl)
+        }
     }
 
     DisposableEffect(playbackSession.videoId, activeSourceUrl, activeSourceAudioUrl) {
@@ -1131,6 +1135,7 @@ internal fun PlayerScreenRuntime.tryRefreshCredentialedSourceAfterError(message:
 
             flushWatchProgress()
             stopActiveP2pStream()
+            UsenetPlayback.release(activeSourceUrl)
             activeSourceUrl = refreshedUrl
             activeSourceAudioUrl = null
             activeSourceHeaders = sanitizePlaybackHeaders(stream.behaviorHints.proxyHeaders?.request)
@@ -1172,6 +1177,7 @@ private fun PlayerScreenRuntime.retryServerSourceAfterError(message: String?): B
             return@launch
         }
         externalSubtitles = playback.subtitles
+        UsenetPlayback.release(activeSourceUrl)
         activeSourceUrl = playback.url
         activeSourceHeaders = playback.headers
         activeInitialPositionMs = savedPositionMs

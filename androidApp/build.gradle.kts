@@ -108,12 +108,22 @@ android {
 
     sourceSets.getByName("androidTest").assets.directories.add("../testFixtures")
 
+    // The verified Usenet engine executable and its license notices.
+    sourceSets.getByName("main") {
+        jniLibs.directories.add("build/generated/usenet/jniLibs")
+        assets.directories.add("../native/usenet/licenses")
+    }
+
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
         jniLibs {
             useLegacyPackaging = true
+            // Preserve the published binary bytes for the runtime checksum verification.
+            keepDebugSymbols += "**/libnuvio_usenet.so"
+            // Sherpa's JNI C API is supplied by the app's single pinned runtime AAR.
+            excludes += listOf("lib/*/libsherpa-onnx-c-api.so", "lib/*/libsherpa-onnx-cxx-api.so")
             pickFirsts += listOf(
                 "lib/*/libc++_shared.so",
                 "lib/*/libavcodec.so",
@@ -384,6 +394,11 @@ val rust = tasks.register<CargoNdkBuild>("buildRust") {
     ndk = androidComponents.sdkComponents.ndkDirectory
     jniLibs = layout.buildDirectory.dir("cargo/jniLibs")
 }
+
+// Native Usenet binaries are downloaded and checksum-verified from the pinned release.
+extra["usenetSdkDirectory"] = androidComponents.sdkComponents.sdkDirectory.get().asFile.absolutePath
+extra["usenetNdkVersion"] = android.ndkVersion
+apply(from = rootProject.file("native/usenet/android.gradle.kts"))
 
 androidComponents {
     onVariants(selector().withBuildType("debug")) { variant ->

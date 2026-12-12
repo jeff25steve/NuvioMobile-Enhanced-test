@@ -70,6 +70,7 @@ import com.nuvio.app.features.mdblist.MdbListSettingsStorage
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationPlatform
 import com.nuvio.app.features.notifications.EpisodeReleaseNotificationsStorage
 import com.nuvio.app.features.player.PlayerSettingsStorage
+import com.nuvio.app.features.usenet.UsenetPlatform
 import com.nuvio.app.features.player.PlayerTrackPreferenceStorage
 import com.nuvio.app.features.player.ExternalPlayerPlatform
 import com.nuvio.app.features.player.SubtitleFileCache
@@ -77,6 +78,8 @@ import com.nuvio.app.features.player.PlayerPictureInPictureManager
 import com.nuvio.app.features.p2p.P2pSettingsStorage
 import com.nuvio.app.features.p2p.P2pStreamingEngine
 import com.nuvio.app.features.plugins.PluginStorage
+import com.nuvio.app.features.plugins.PluginScrapingStorage
+import com.nuvio.app.features.cloud.WebDavStorage
 import com.nuvio.app.features.profiles.AvatarStorage
 import com.nuvio.app.features.profiles.ProfileBiometricAuth
 import com.nuvio.app.features.profiles.ProfilePinCacheStorage
@@ -168,6 +171,7 @@ open class MainActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         PlatformVoiceSearch.bindActivity(this)
         traceStartupSection("Nuvio.Startup.identityNetwork") {
+            UsenetPlatform.initialize(applicationContext)
             ProfileBiometricAuth.initialize(this)
             AutoSyncPreferencesAndroid.initialize(applicationContext)
             window.setBackgroundDrawableResource(R.color.nuvio_background)
@@ -243,6 +247,8 @@ open class MainActivity : AppCompatActivity() {
             BingeGroupCacheStorage.initialize(applicationContext)
             ProfileTitleFactsStorage.initialize(applicationContext)
             PluginStorage.initialize(applicationContext)
+            PluginScrapingStorage.initialize(applicationContext)
+            WebDavStorage.initialize(applicationContext)
             CollectionMobileSettingsStorage.initialize(applicationContext)
             CollectionStorage.initialize(applicationContext)
             DownloadsStorage.initialize(applicationContext)
@@ -326,7 +332,13 @@ open class MainActivity : AppCompatActivity() {
         PlayerPictureInPictureManager.onPictureInPictureModeChanged(this, isInPictureInPictureMode)
     }
 
+    override fun onStart() {
+        super.onStart()
+        UsenetPlatform.onAppForegrounded()
+    }
+
     override fun onStop() {
+        UsenetPlatform.onAppBackgrounded()
         // Android may move the Activity to STOPPED while its runtime permission sheet is
         // visible. Preserve only that pending permission session; otherwise stop capture.
         if (PlatformVoiceSearch.shouldCancelOnActivityStop()) {

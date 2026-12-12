@@ -43,6 +43,7 @@ supabase = "3.9.0"
 quickjsKt = "1.0.15"
 ksoup = "0.2.6"
 reorderable = "3.0.0"
+re2j = "1.9"
 desugarJdkLibs = "2.1.5"
 sentry = "8.64.0"
 sentryGradle = "6.27.0"
@@ -121,6 +122,7 @@ supabase-realtime = { module = "io.github.jan-tennert.supabase:realtime-kt", ver
 quickjs-kt = { module = "io.github.dokar3:quickjs-kt", version.ref = "quickjsKt" }
 ksoup = { module = "com.fleeksoft.ksoup:ksoup", version.ref = "ksoup" }
 reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reorderable" }
+re2j = { module = "com.google.re2j:re2j", version.ref = "re2j" }
 desugar-jdk-libs = { module = "com.android.tools:desugar_jdk_libs", version.ref = "desugarJdkLibs" }
 sentry-android = { module = "io.sentry:sentry-android", version.ref = "sentry" }
 play-services-cast-framework = { module = "com.google.android.gms:play-services-cast-framework", version.ref = "play-services-cast-framework" }

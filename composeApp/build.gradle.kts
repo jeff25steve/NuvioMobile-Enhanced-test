@@ -557,6 +557,7 @@ kotlin {
                 implementation(libs.coil.gif)
                 implementation("androidx.recyclerview:recyclerview:1.4.0")
                 implementation("com.squareup.okhttp3:okhttp:4.12.0")
+                implementation(libs.re2j)
                 implementation("com.google.code.gson:gson:2.11.0")
                 // libass - atlas-based subtitle rendering (from NuvioMedia/nuvio-libass)
                 implementation(files("libs/nuvio-libass-release.aar"))
@@ -596,6 +597,7 @@ kotlin {
         val androidHostTest = getByName("androidHostTest") {
             dependencies {
                 implementation("org.robolectric:robolectric:4.16")
+                implementation("io.mockk:mockk:1.13.12")
                 implementation("androidx.compose.ui:ui-test-junit4:${libs.versions.composeLibraries.get()}")
                 implementation("androidx.compose.ui:ui-test-manifest:${libs.versions.composeLibraries.get()}")
                 implementation("androidx.work:work-testing:${libs.versions.androidx.work.get()}")
