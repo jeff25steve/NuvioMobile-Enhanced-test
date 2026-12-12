@@ -77,6 +77,7 @@ internal fun currentSmartDeviceProfile(): SmartDeviceProfile = SmartDeviceProfil
             hevcHardware = true,
             av1Hardware = false,
             decodes4k = false,
+            displayHdrCapabilitiesKnown = false,
             externalDisplay = false,
             isTablet = false,
         )
