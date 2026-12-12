@@ -388,3 +388,6 @@ class DisplayAwareTrackSelectorTest {
     }
 
 }
+
+
+// Baseline CI experiment: this branch intentionally retains the integration-branch test behavior.
