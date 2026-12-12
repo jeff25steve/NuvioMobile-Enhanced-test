@@ -1092,17 +1092,23 @@ fun LibraryScreen(
                     DropdownMenu(
                         expanded = showLibraryActionsMenu,
                         onDismissRequest = { showLibraryActionsMenu = false },
-                        modifier = Modifier.ambientLiquidGlass(
-                            shape = RoundedCornerShape(18.dp),
-                            tint = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.38f),
-                            fallback = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.88f),
-                            blurRadius = 20.dp,
-                            refractionHeight = 0.dp,
-                            refractionAmount = 0.dp,
-                            withVibrancy = true,
-                            withHighlight = true,
-                            withShadow = true,
-                        ),
+                        modifier = if (libraryGlassEnabled) {
+                            Modifier.ambientLiquidGlass(
+                                shape = RoundedCornerShape(18.dp),
+                                tint = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.38f),
+                                fallback = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.88f),
+                                blurRadius = 20.dp,
+                                refractionHeight = 0.dp,
+                                refractionAmount = 0.dp,
+                                withVibrancy = true,
+                                withHighlight = true,
+                                withShadow = true,
+                            )
+                        } else {
+                            Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.nuvio.colors.surface)
+                        },
                         shape = RoundedCornerShape(18.dp),
                         containerColor = Color.Transparent,
                         tonalElevation = 0.dp,
@@ -1181,17 +1187,23 @@ fun LibraryScreen(
                 DropdownMenu(
                     expanded = showLibraryActionsMenu,
                     onDismissRequest = { showLibraryActionsMenu = false },
-                    modifier = Modifier.ambientLiquidGlass(
-                        shape = RoundedCornerShape(18.dp),
-                        tint = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.38f),
-                        fallback = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.88f),
-                        blurRadius = 20.dp,
-                        refractionHeight = 0.dp,
-                        refractionAmount = 0.dp,
-                        withVibrancy = true,
-                        withHighlight = true,
-                        withShadow = true,
-                    ),
+                    modifier = if (libraryGlassEnabled) {
+                        Modifier.ambientLiquidGlass(
+                            shape = RoundedCornerShape(18.dp),
+                            tint = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.38f),
+                            fallback = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.88f),
+                            blurRadius = 20.dp,
+                            refractionHeight = 0.dp,
+                            refractionAmount = 0.dp,
+                            withVibrancy = true,
+                            withHighlight = true,
+                            withShadow = true,
+                        )
+                    } else {
+                        Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.nuvio.colors.surface)
+                    },
                     shape = RoundedCornerShape(18.dp),
                     containerColor = Color.Transparent,
                     tonalElevation = 0.dp,
