@@ -89,9 +89,9 @@
 - [x] Improve iOS Metal's signed ribbon cross-section so its upper specular rim and darker underside match the AGSL surface treatment.
 - [x] Move the iOS Metal amplitude variable to the shared fragment scope so the particle surface uses a valid shared amplitude value.
 - [x] Correct the stale common geometry test that still expected a 42–62 dp drawing height; the approved viewport is capped at 30 dp.
-- [ ] Execute the new common and Android-host tests (not run: no test/build execution was authorised).
+- [ ] Review the new common and Android-host tests in the automatically triggered PR workflows; no local Gradle test command was run.
 - [ ] Obtain Android/iOS device captures and compare quiet, speech, pause, compact and expanded states (not run).
 
 **Research applied:** Siri's independent curve timing/phase and spindle-like visual language informed the motion model; VoiceOrbs' smoothed, visibility-aware animation informed the motion discipline. The full WebGL renderer and browser microphone stack were not copied. The current local RMS audio pipeline, 50 ms attack / 185 ms release, 30/60 Hz cadence, reduced-motion behavior, lifecycle pause, existing Android AGSL/Compose and iOS Metal/Core Graphics paths remain in place. No dependency or new microphone path was added.
 
-**Verification boundary:** test-first changes and production changes are committed, but no build, test, benchmark, device run or CI workflow has been started for the new head. Earlier PR workflow results predate this motion pass and are not evidence for the current head.
+**Verification boundary:** GitHub automatically starts PR checks after branch updates. The current-head Android host regression, benchmark-contract, full Debug and Play Store Debug workflows must finish before merge. No manual workflow dispatch or local build/test command was run. Device captures are still required.
