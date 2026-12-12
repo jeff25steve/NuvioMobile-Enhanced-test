@@ -30,14 +30,15 @@ done
 
 # Require a visible reusable-workflow job. A mere text reference or a build
 # task inside another job is not equivalent to executing the host test suite.
+job_file="$(mktemp)"
+build_job="$(mktemp)"
+trap 'rm -f "$job_file" "$build_job"' EXIT
 awk '
   /^  host-regression:$/ { in_job=1; found=1; next }
   in_job && /^  [A-Za-z0-9_-]+:$/ { in_job=0 }
   in_job { print }
   END { if (!found) exit 1 }
-' "$CONTRACT_WORKFLOW" > "${TMPDIR:-/tmp}/nuvio-host-regression-job.$$"
-job_file="${TMPDIR:-/tmp}/nuvio-host-regression-job.$$"
-trap 'rm -f "$job_file"' EXIT
+' "$CONTRACT_WORKFLOW" > "$job_file"
 grep -Fq 'uses: ./.github/workflows/android-host-regression.yml' "$job_file" || {
   echo "FAIL: PR contract workflow must invoke the reusable Android host regression workflow." >&2
   exit 1
@@ -64,9 +65,7 @@ awk '
   in_job && /^  [A-Za-z0-9_-]+:$/ { in_job=0 }
   in_job { print }
   END { if (!found) exit 1 }
-' "$PUSH_BENCHMARK_WORKFLOW" > "${TMPDIR:-/tmp}/nuvio-benchmark-build-job.$"
-build_job="${TMPDIR:-/tmp}/nuvio-benchmark-build-job.$"
-trap 'rm -f "$build_job"' EXIT
+' "$PUSH_BENCHMARK_WORKFLOW" > "$build_job"
 grep -Fq 'needs: [preflight, host-tests]' "$build_job" || {
   echo "FAIL: profile/benchmark APK matrix must depend on both preflight and host regression jobs." >&2
   exit 1
