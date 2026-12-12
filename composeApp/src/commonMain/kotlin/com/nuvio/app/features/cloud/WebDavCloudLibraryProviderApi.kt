@@ -40,7 +40,6 @@ internal class WebDavCloudLibraryProviderApi : CloudLibraryProviderApi {
         if (!webDavCredentialsAllowed(connection)) return CloudLibraryPlaybackResult.NotPlayable
         val safeUrl = WebDavClient.resolveHref(connection.url.trimEnd('/') + "/", url)
             ?: return CloudLibraryPlaybackResult.NotPlayable
-        if (safeUrl != url) return CloudLibraryPlaybackResult.NotPlayable
         return CloudLibraryPlaybackResult.Success(
             url = url,
             filename = file.name,
