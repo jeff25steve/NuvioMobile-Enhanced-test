@@ -7,6 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
+import kotlin.test.assertNotEquals
 import kotlin.test.assertTrue
 
 class LiveTvM3uDrmTest {
@@ -112,6 +113,37 @@ class LiveTvM3uDrmTest {
         assertEquals(2, aggregated.size)
         assertEquals(PlaybackDrmScheme.ClearKey, aggregated[0].drm?.scheme)
         assertEquals(PlaybackDrmScheme.Widevine, aggregated[1].drm?.scheme)
+    }
+
+    @Test
+    fun identicalStreamUrlsWithDifferentDrmHaveDistinctStableChannelIds() {
+        val playlist = LiveTvPlaylist(
+            id = "playlist-main",
+            name = "Main",
+            type = LiveTvPlaylistType.Url,
+            source = "https://example.com/playlist.m3u",
+        )
+        val clearKey = parseM3uPlaylist(
+            """
+            #KODIPROP:inputstream.adaptive.license_type=clearkey
+            #KODIPROP:inputstream.adaptive.license_key=00112233445566778899aabbccddeeff:ffeeddccbbaa99887766554433221100
+            #EXTINF:-1,Channel
+            https://example.com/live.mpd
+            """.trimIndent(),
+            playlist = playlist,
+        ).single()
+        val widevine = parseM3uPlaylist(
+            """
+            #KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha
+            #KODIPROP:inputstream.adaptive.license_key=https://license.example.com/widevine
+            #EXTINF:-1,Channel
+            https://example.com/live.mpd
+            """.trimIndent(),
+            playlist = playlist,
+        ).single()
+
+        assertEquals(clearKey.streamUrl, widevine.streamUrl)
+        assertNotEquals(clearKey.id, widevine.id)
     }
 
     @Test
