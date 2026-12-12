@@ -53,7 +53,7 @@ internal actual object UsenetPlatform {
 
     fun initialize(context: Context) {
         appContext = context.applicationContext
-        UsenetStartupReports.initialize(appContext)
+        UsenetStartupReports.initialize(SharedUsenetPreferences(appContext, UsenetStartupReports.PREFERENCES))
     }
 
     private val ready: Boolean get() = ::appContext.isInitialized

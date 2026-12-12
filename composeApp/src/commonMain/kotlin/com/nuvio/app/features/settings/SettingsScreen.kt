@@ -71,6 +71,7 @@ import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.AppTheme
 import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
 import com.nuvio.app.core.ui.NuvioScreen
+import com.nuvio.app.core.ui.NuvioReorderableLazyColumn
 import com.nuvio.app.core.ui.NuvioScreenHeader
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.core.ui.PlatformBackHandler
@@ -1330,6 +1331,7 @@ private fun TabletSettingsScreen(
             }
 
             val listState = rememberLazyListState()
+            val addonRows = rememberAddonListRows()
             var highlightedSearchAnchorKey by remember(page) { mutableStateOf<String?>(null) }
             LaunchedEffect(
                 page,
@@ -1392,8 +1394,13 @@ private fun TabletSettingsScreen(
             }
             val watchPartyRowClick = watchPartyRow(onWatchPartyClick)
             ProfileInsightsPullToRefresh(enabled = page == SettingsPage.Profile) {
-            LazyColumn(
+            NuvioReorderableLazyColumn(
                 state = listState,
+                onReorder = if (
+                    page == SettingsPage.Addons ||
+                        (page == SettingsPage.Plugins && !AppFeaturePolicy.pluginsEnabled)
+                ) ::moveAddonListRow else null,
+                itemSpacing = 18.dp,
                 modifier = Modifier
                     .fillMaxSize()
                     .nestedScroll(rootSearchRevealConnection),
@@ -1403,7 +1410,6 @@ private fun TabletSettingsScreen(
                     end = 40.dp,
                     bottom = 40.dp + bottomOverlayPadding,
                 ),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
             ) {
                 if (showInternalHeader) {
                     item {
