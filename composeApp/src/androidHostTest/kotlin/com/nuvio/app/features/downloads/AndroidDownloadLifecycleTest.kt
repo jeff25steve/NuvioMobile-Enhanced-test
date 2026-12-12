@@ -1,6 +1,7 @@
 package com.nuvio.app.features.downloads
 
 import android.app.job.JobInfo
+import android.app.job.JobScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
