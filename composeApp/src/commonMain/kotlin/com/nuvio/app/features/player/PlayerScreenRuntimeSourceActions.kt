@@ -133,7 +133,11 @@ internal fun PlayerScreenRuntime.prepareUsenetForPlayer(
             val session = UsenetPlayback.fallbackSession(stream, shown)
             UsenetPlayback.prepareWithFallback(session, stream, season, episode) { message ->
                 NuvioToastController.show(message)
-            }.also { usenetFallbackSession = session }
+            }.also { prepared ->
+                // prepareWithFallback hands the session off by engine URL; consume it here because
+                // this player runtime already owns the same session.
+                usenetFallbackSession = UsenetPlayback.takeFallback(prepared.playableDirectUrl) ?: session
+            }
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: Exception) {
