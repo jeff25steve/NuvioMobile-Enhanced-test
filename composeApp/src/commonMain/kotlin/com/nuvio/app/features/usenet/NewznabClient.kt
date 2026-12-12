@@ -7,8 +7,10 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
+import io.ktor.http.takeFrom
 import io.ktor.http.contentLength
 import io.ktor.utils.io.readRemaining
 import kotlin.time.TimeSource
@@ -270,18 +272,58 @@ internal class NewznabClient(
 
     /** Errors never carry the URL, which holds the API key. */
     private suspend fun get(url: Url): IndexerResponse {
-        val response = try {
-            client.get(url) {
-                header(USER_AGENT, agent())
-                header("Cache-Control", "no-store")
-            }
-        } catch (e: CancellationException) { throw e }
-        catch (_: IOException) { throw IOException("Could not reach indexer") }
-        catch (_: Exception) { throw IllegalStateException("Indexer request failed") }
-        val body = try { body(response) }
-            catch (e: CancellationException) { throw e }
+        var requestUrl = url
+        var redirects = 0
+        val visited = hashSetOf<String>()
+        while (true) {
+            if (!visited.add(requestUrl.toString())) throw IOException("Indexer redirect loop")
+            val response = try {
+                client.get(requestUrl) {
+                    header(USER_AGENT, agent())
+                    header("Cache-Control", "no-store")
+                }
+            } catch (e: CancellationException) { throw e }
             catch (_: IOException) { throw IOException("Could not reach indexer") }
-        return IndexerResponse(response.status.value, response.headers, body)
+            catch (_: Exception) { throw IllegalStateException("Indexer request failed") }
+
+            val location = response.headers[HttpHeaders.Location]
+            if (response.status.value in REDIRECT_STATUS_CODES && !location.isNullOrBlank()) {
+                if (redirects >= MAX_REDIRECTS) {
+                    response.bodyAsChannel().cancel()
+                    throw IOException("Too many indexer redirects")
+                }
+                val redirectedBuilder = URLBuilder(requestUrl).apply {
+                    parameters.clear()
+                    takeFrom(location)
+                }
+                val redirected = redirectedBuilder.build()
+                if (requestUrl.protocol.name.equals("https", ignoreCase = true) &&
+                    !redirected.protocol.name.equals("https", ignoreCase = true)
+                ) {
+                    response.bodyAsChannel().cancel()
+                    throw IOException("Indexer redirect downgraded transport security")
+                }
+                val sameAuthority = requestUrl.protocol == redirected.protocol &&
+                    requestUrl.host.equals(redirected.host, ignoreCase = true) &&
+                    requestUrl.port == redirected.port
+                if (sameAuthority && !location.substringBefore('#').contains('?')) {
+                    redirectedBuilder.parameters.appendAll(requestUrl.parameters)
+                } else if (!sameAuthority) {
+                    // Query parameters can include API keys, search terms and offsets. Never send
+                    // any of them to an authority selected by the redirecting server.
+                    redirectedBuilder.parameters.clear()
+                }
+                response.bodyAsChannel().cancel()
+                requestUrl = redirectedBuilder.build()
+                redirects++
+                continue
+            }
+
+            val responseBody = try { body(response) }
+                catch (e: CancellationException) { throw e }
+                catch (_: IOException) { throw IOException("Could not reach indexer") }
+            return IndexerResponse(response.status.value, response.headers, responseBody)
+        }
     }
 
     private suspend fun body(response: HttpResponse): String {
@@ -293,6 +335,8 @@ internal class NewznabClient(
 
     private companion object {
         const val MAX_XML_BYTES = 4 * 1024 * 1024
+        const val MAX_REDIRECTS = 5
+        val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
         const val CAPS_TTL_MS = 7L * 24 * 3600 * 1000
         const val THROTTLE_MS = 60_000L
         const val MAX_THROTTLE_MS = 15 * 60_000L
