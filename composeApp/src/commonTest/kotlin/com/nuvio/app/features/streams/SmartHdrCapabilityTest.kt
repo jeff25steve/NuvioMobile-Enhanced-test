@@ -52,6 +52,9 @@ class SmartHdrCapabilityTest {
     @Test
     fun hdrDisplayCapabilityUnknownIsNotAssumedToSupportAnyHdrFormat() {
         assertFalse(smartHdrFormatsFromDisplayTypes(null).isKnown)
+        val knownSdr = smartHdrFormatsFromDisplayTypes(emptySet())
+        assertTrue(knownSdr.isKnown)
+        assertTrue(knownSdr.formats.isEmpty())
         assertEquals(setOf(SmartHdr.HDR10, SmartHdr.HLG, SmartHdr.HLG_PLUS), smartHdrFormatsFromDisplayTypes(setOf(2, 3, 6)).formats)
     }
 }
