@@ -67,6 +67,7 @@ grep -Fq 'com.nuvio.DownloadTest &gt; restores job' "$OUTPUT"
 grep -Fq 'com.nuvio.PlayerTest &gt; reports multiple assertions' "$OUTPUT"
 grep -Fq 'com.nuvio.DownloadTest &gt; reports mixed diagnostics' "$OUTPUT"
 grep -Fq 'Malformed XML files: **2**' "$OUTPUT"
+grep -Fq 'Summary is incomplete; 2 malformed XML report(s) were excluded' "$OUTPUT"
 grep -Fq 'nested/malformed.xml' "$OUTPUT"
 grep -Fq 'other/malformed.xml' "$OUTPUT"
 python3 "$SUMMARIZER" --reports-dir "$TMP/no-reports" --output "$TMP/empty.md" >/dev/null
