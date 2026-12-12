@@ -58,9 +58,17 @@ internal class WebDavCloudLibraryProviderApi : CloudLibraryProviderApi {
         if (!webDavCredentialsAllowed(connection)) {
             return CloudLibraryPlaybackResult.Failed("WebDAV credentials require an HTTPS connection")
         }
-        val filePath = file.id?.takeIf { it.isNotBlank() }
+        val storedFileId = file.id?.takeIf { it.isNotBlank() }
             ?: return CloudLibraryPlaybackResult.NotPlayable
-        val safeUrl = WebDavClient.resolveHref(connection.url, filePath)
+        // New cache entries store only a validated path. Older entries may still contain an
+        // absolute href; normalize both forms before comparing the resource identity.
+        val filePath = WebDavClient.filePathId(connection, storedFileId)
+            ?: return CloudLibraryPlaybackResult.Failed("WebDAV file is outside the configured collection")
+        // A fresh PROPFIND href can contain an expiring query token. Keep it transient in memory
+        // for this playback request, while CloudLibraryCache deliberately persists only file.id.
+        val playbackCandidate = file.playbackUrl?.takeIf { it.isNotBlank() } ?: storedFileId
+        val safeUrl = WebDavClient.resolveHref(connection.url, playbackCandidate)
+            ?: WebDavClient.resolveHref(connection.url, filePath)
             ?: return CloudLibraryPlaybackResult.Failed("WebDAV file is outside the configured collection")
         val validatedPath = WebDavClient.filePathId(connection, safeUrl)
             ?: return CloudLibraryPlaybackResult.Failed("WebDAV file path is invalid")
@@ -163,6 +171,8 @@ internal class WebDavCloudLibraryProviderApi : CloudLibraryProviderApi {
             name = name,
             sizeBytes = sizeBytes,
             mimeType = contentType,
+            // Not serialized by CloudLibraryCache: only used while this refresh remains in memory.
+            playbackUrl = url,
             playable = true,
         )
     }
