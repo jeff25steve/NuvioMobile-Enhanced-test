@@ -10,11 +10,20 @@ internal data class SmartScreenInfo(
     val hevcHardware: Boolean,
     val av1Hardware: Boolean,
     val decodes4k: Boolean,
+    val hevc4k: Boolean = false,
+    val av1_4k: Boolean = false,
+    val displayHdrCapabilitiesKnown: Boolean = true,
     val externalDisplay: Boolean,
     val isTablet: Boolean,
 ) {
     val hdr: Boolean
         get() = hdrFormats.isNotEmpty()
+
+    fun supports4k(codec: SmartCodec): Boolean = when (codec) {
+        SmartCodec.HEVC -> hevc4k
+        SmartCodec.AV1 -> av1_4k
+        else -> decodes4k
+    }
 }
 
 internal expect fun readSmartScreenInfo(): SmartScreenInfo
