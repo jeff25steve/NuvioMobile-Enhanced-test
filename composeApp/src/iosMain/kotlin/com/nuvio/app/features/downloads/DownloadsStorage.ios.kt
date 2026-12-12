@@ -7,28 +7,29 @@ import com.nuvio.app.features.servers.ServerStorage
 
 internal actual object DownloadsStorage {
     private const val payloadKey = "downloads_payload"
+    private const val sourceHeadersKey = "download_source_headers"
     private const val offlineMetadataKey = "downloads_offline_metadata"
     private const val downloadLocationUriKey = "download_location_uri"
 
-    actual fun loadPayload(profileIndex: Int): String? {
-        val defaults = NSUserDefaults.standardUserDefaults
-        val key = ProfileScopedKey.of(payloadKey, profileIndex)
-        return migrateLegacyDownloadsPayload(
-            securePayload = ServerStorage.read(key),
-            legacyPayload = defaults.stringForKey(key),
-            writeSecure = { ServerStorage.write(key, it) },
-            removeLegacy = {
-                defaults.removeObjectForKey(key)
-                true
-            },
+    actual fun loadPayload(profileIndex: Int): String? =
+        NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(payloadKey, profileIndex))
+
+    actual fun savePayload(profileIndex: Int, payload: String) {
+        NSUserDefaults.standardUserDefaults.setObject(
+            payload,
+            forKey = ProfileScopedKey.of(payloadKey, profileIndex),
         )
     }
 
-    actual fun savePayload(profileIndex: Int, payload: String) {
-        val key = ProfileScopedKey.of(payloadKey, profileIndex)
-        ServerStorage.write(key, payload)
-        NSUserDefaults.standardUserDefaults.removeObjectForKey(key)
+    actual fun loadSourceHeaders(profileIndex: Int, downloadId: String): String? =
+        ServerStorage.read(sourceHeadersStorageKey(profileIndex, downloadId))
+
+    actual fun saveSourceHeaders(profileIndex: Int, downloadId: String, payload: String?) {
+        ServerStorage.write(sourceHeadersStorageKey(profileIndex, downloadId), payload)
     }
+
+    private fun sourceHeadersStorageKey(profileIndex: Int, downloadId: String): String =
+        ProfileScopedKey.of("$sourceHeadersKey:$downloadId", profileIndex)
 
     actual fun loadOfflineMetadataPayload(): String? =
         NSUserDefaults.standardUserDefaults.stringForKey(ProfileScopedKey.of(offlineMetadataKey))
@@ -53,6 +54,7 @@ internal actual object DownloadsStorage {
         (1..MAX_PROFILES).forEach { profileId ->
             val payload = loadPayload(profileId) ?: return@forEach
             val items = DownloadsCodec.decodePayload(payload).items
+            items.forEach { item -> saveSourceHeaders(profileId, item.id, null) }
             items.filter { it.status != DownloadStatus.Completed }
                 .forEach { DownloadsPlatformDownloader.removePartialFile(it.id, it.fileName) }
             savePayload(

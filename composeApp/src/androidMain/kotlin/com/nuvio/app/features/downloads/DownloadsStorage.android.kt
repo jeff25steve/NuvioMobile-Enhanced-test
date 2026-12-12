@@ -9,6 +9,7 @@ import com.nuvio.app.features.servers.ServerStorage
 internal actual object DownloadsStorage {
     private const val preferencesName = "nuvio_downloads"
     private const val payloadKey = "downloads_payload"
+    private const val sourceHeadersKey = "download_source_headers"
     private const val offlineMetadataKey = "downloads_offline_metadata"
     private const val downloadLocationUriKey = "download_location_uri"
 
@@ -20,25 +21,25 @@ internal actual object DownloadsStorage {
         ServerStorage.initialize(appContext)
     }
 
-    actual fun loadPayload(profileIndex: Int): String? {
-        val prefs = preferences ?: return null
-        val key = ProfileScopedKey.of(payloadKey, profileIndex)
-        return migrateLegacyDownloadsPayload(
-            securePayload = ServerStorage.read(key),
-            legacyPayload = prefs.getString(key, null),
-            writeSecure = { ServerStorage.write(key, it) },
-            removeLegacy = { prefs.edit().remove(key).commit() },
-        )
-    }
+    actual fun loadPayload(profileIndex: Int): String? =
+        preferences?.getString(ProfileScopedKey.of(payloadKey, profileIndex), null)
 
     actual fun savePayload(profileIndex: Int, payload: String) {
-        val prefs = preferences ?: return
-        val key = ProfileScopedKey.of(payloadKey, profileIndex)
-        ServerStorage.write(key, payload)
-        check(prefs.edit().remove(key).commit()) {
-            "Unable to remove legacy plaintext download payload"
-        }
+        preferences
+            ?.edit()
+            ?.putString(ProfileScopedKey.of(payloadKey, profileIndex), payload)
+            ?.apply()
     }
+
+    actual fun loadSourceHeaders(profileIndex: Int, downloadId: String): String? =
+        ServerStorage.read(sourceHeadersStorageKey(profileIndex, downloadId))
+
+    actual fun saveSourceHeaders(profileIndex: Int, downloadId: String, payload: String?) {
+        ServerStorage.write(sourceHeadersStorageKey(profileIndex, downloadId), payload)
+    }
+
+    private fun sourceHeadersStorageKey(profileIndex: Int, downloadId: String): String =
+        ProfileScopedKey.of("$sourceHeadersKey:$downloadId", profileIndex)
 
     actual fun loadOfflineMetadataPayload(): String? =
         preferences?.getString(ProfileScopedKey.of(offlineMetadataKey), null)
@@ -68,6 +69,7 @@ internal actual object DownloadsStorage {
         (1..MAX_PROFILES).forEach { profileId ->
             val payload = loadPayload(profileId) ?: return@forEach
             val items = DownloadsCodec.decodePayload(payload).items
+            items.forEach { item -> saveSourceHeaders(profileId, item.id, null) }
             val unfinished = items.filter { it.status != DownloadStatus.Completed }
             unfinished.forEach { DownloadsPlatformDownloader.removePartialFile(it.id, it.fileName) }
             savePayload(
