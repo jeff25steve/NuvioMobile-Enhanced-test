@@ -64,6 +64,32 @@ class DownloadsStorageMigrationTest {
     }
 
     @Test
+    fun downloadItemToStringRedactsSignedUrlAndAuthorizationHeaders() {
+        val item = DownloadItem(
+            id = "download-1",
+            contentType = "movie",
+            parentMetaId = "movie-1",
+            parentMetaType = "movie",
+            videoId = "movie-1",
+            title = "Example",
+            streamTitle = "Example stream",
+            providerName = "Media server",
+            sourceUrl = "https://media.example.test/file.mkv?token=url-secret",
+            sourceHeaders = mapOf("Authorization" to "Bearer header-secret"),
+            sourceResponseHeaders = mapOf("Set-Cookie" to "session=cookie-secret"),
+            fileName = "example.mkv",
+            status = DownloadStatus.Queued,
+            createdAtEpochMs = 1L,
+            updatedAtEpochMs = 1L,
+        )
+        val rendered = item.toString()
+        kotlin.test.assertFalse(rendered.contains("url-secret"))
+        kotlin.test.assertFalse(rendered.contains("header-secret"))
+        kotlin.test.assertFalse(rendered.contains("cookie-secret"))
+        kotlin.test.assertTrue(rendered.contains("sourceHeaderCount=1"))
+    }
+
+    @Test
     fun missingPayloadRemainsMissing() {
         val result = migrateLegacyDownloadsPayload(
             securePayload = null,

@@ -148,6 +148,13 @@ data class DownloadItem(
                 .coerceIn(0f, 1f)
         }
 
+    // Source URLs and request/response headers can contain signed URLs, cookies, or auth tokens.
+    override fun toString(): String =
+        "DownloadItem(id=$id, contentType=$contentType, videoId=$videoId, title=$title, " +
+            "providerName=$providerName, hasSourceUrl=${sourceUrl.isNotBlank()}, " +
+            "sourceHeaderCount=${sourceHeaders.size}, responseHeaderCount=${sourceResponseHeaders.size}, " +
+            "status=$status, downloadedBytes=$downloadedBytes, totalBytes=$totalBytes)"
+
     val logicalContentKey: String
         get() = if (isEpisode) {
             "${parentMetaId.trim()}|${seasonNumber ?: -1}|${episodeNumber ?: -1}"
