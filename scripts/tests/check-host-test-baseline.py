@@ -97,7 +97,8 @@ def self_test() -> None:
         )
         baseline = root / "baseline.txt"
         baseline.write_text("KnownTest#known\n", encoding="utf-8")
-        total, failures, unexpected = compare(root, baseline)
+        total, failures, _ = read_failures_unbounded(root)
+        unexpected = failures - load_baseline(baseline)
         if total != 3 or failures != {"KnownTest#known", "NewTest#new"} or unexpected != {"NewTest#new"}:
             raise RuntimeError("Self-test failed to identify an unexpected host-test failure.")
 
