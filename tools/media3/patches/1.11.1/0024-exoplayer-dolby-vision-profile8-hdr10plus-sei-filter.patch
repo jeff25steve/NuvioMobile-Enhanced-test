@@ -2,7 +2,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/M
 index 0000000..0000000 100644
 --- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java
 +++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java
-@@ -239,6 +239,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+@@ -239,7 +239,8 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
    private @MonotonicNonNull CodecMaxValues codecMaxValues;
    private boolean codecNeedsSetOutputSurfaceWorkaround;
    private boolean codecNeedsStripNonHdr10PlusT35Workaround;
@@ -20,13 +20,13 @@ index 0000000..0000000 100644
      codecNeedsStripNonHdr10PlusT35Workaround =
          SDK_INT < 37 && checkNotNull(getCodecInfo()).mimeType.equals(MimeTypes.VIDEO_AV1);
      maybeSetupTunnelingForFirstFrame();
-@@ -1712,6 +1715,7 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+@@ -1712,4 +1715,5 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
    @Override
    protected void onCodecReleased(String name) {
      eventDispatcher.decoderReleased(name);
 +    stripHdr10PlusSeiNalUnits = false;
    }
-@@ -1785,6 +1789,10 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+@@ -1785,6 +1789,12 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
    @CallSuper
    @Override
    protected void onQueueInputBuffer(DecoderInputBuffer buffer) throws ExoPlaybackException {
@@ -39,7 +39,7 @@ index 0000000..0000000 100644
      String mimeType = checkNotNull(getCodecInfo()).mimeType;
      if (mimeType.equals(MimeTypes.VIDEO_AV1) && buffer.data != null) {
        ByteBuffer bufferData = buffer.data;
-@@ -1820,6 +1828,20 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+@@ -1820,5 +1830,18 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
      }
    }
  
