@@ -164,6 +164,23 @@ fi
 if bash "$COLLECTOR" "$SOURCE" "$DEST/full" "$MARKER" full >/dev/null 2>&1; then
   echo "FAIL: collector overwrote an existing result set." >&2; exit 1
 fi
+# JSON parsers commonly keep the last occurrence of a duplicate object key.
+# Such a report is ambiguous even when its final decoded value looks valid.
+DUPLICATE_KEY_REPORT="$TMP/duplicate-json-key-benchmarkData.json"
+cp "$FULL/full-benchmarkData.json" "$DUPLICATE_KEY_REPORT"
+python3 - "$DUPLICATE_KEY_REPORT" <<'PY'
+import pathlib, sys
+path = pathlib.Path(sys.argv[1])
+payload = path.read_text(encoding="utf-8")
+needle = '"model": "Fixture device"'
+assert payload.count(needle) == 1, "fixture model key must occur exactly once"
+path.write_text(payload.replace(needle, needle + ', "model": "Conflicting device"', 1), encoding="utf-8")
+PY
+if python3 "$ROOT_DIR/scripts/validate-android-macrobenchmark-json.py" "$DUPLICATE_KEY_REPORT" >/dev/null 2>&1; then
+  echo "FAIL: a report with duplicate JSON object keys was accepted." >&2
+  exit 1
+fi
+
 echo "PASS: variant isolation, stale-file exclusion, malformed-report rejection, atomic publication and overwrite protection are enforced."
 
 # Reject JSON numeric edge cases that Python's permissive decoder can otherwise
