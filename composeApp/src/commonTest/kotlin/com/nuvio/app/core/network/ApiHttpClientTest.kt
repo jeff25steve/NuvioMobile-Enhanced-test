@@ -4,8 +4,8 @@ import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlinx.io.IOException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -38,7 +38,7 @@ class ApiHttpClientTest {
         val bytes = body.encodeToByteArray()
         val writer = launch {
             channel.writeFully(bytes, 0, 7)
-            yield()
+            kotlinx.coroutines.yield()
             channel.writeFully(bytes, 7, bytes.size - 7)
             channel.close()
         }
@@ -63,7 +63,7 @@ class ApiHttpClientTest {
         val bytes = "123456".encodeToByteArray()
         val writer = launch {
             channel.writeFully(bytes, 0, 3)
-            yield()
+            kotlinx.coroutines.yield()
             channel.writeFully(bytes, 3, 3)
             channel.close()
         }
@@ -78,7 +78,7 @@ class ApiHttpClientTest {
         val bytes = "123456".encodeToByteArray()
         val writer = launch {
             channel.writeFully(bytes, 0, 2)
-            yield()
+            kotlinx.coroutines.yield()
             channel.writeFully(bytes, 2, bytes.size - 2)
             channel.close()
         }
@@ -90,5 +90,14 @@ class ApiHttpClientTest {
     @Test
     fun `zero byte limit still rejects a non-empty unknown-length response`() = runTest {
         assertFailsWith<IOException> { readBoundedResponseBody(ByteReadChannel(byteArrayOf(1)), null, 0) }
+    }
+
+    @Test
+    fun `cancellation while waiting for the next chunk is propagated`() = runTest {
+        val channel = ByteChannel(autoFlush = true)
+        channel.writeFully(byteArrayOf(1, 2, 3))
+        assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> {
+            withTimeout(25) { readBoundedResponseBody(channel, null, 8) }
+        }
     }
 }
