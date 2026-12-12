@@ -3,6 +3,7 @@
 package com.nuvio.app.features.player
 
 import android.view.Display
+import android.os.Build
 import androidx.media3.common.C
 import androidx.media3.common.ColorInfo
 import androidx.media3.common.Format
@@ -29,6 +30,31 @@ class DisplayAwareTrackSelectorTest {
         RendererCapabilities.HARDWARE_ACCELERATION_NOT_SUPPORTED,
         RendererCapabilities.DECODER_SUPPORT_FALLBACK_MIMETYPE,
     )
+
+    @Test
+    fun activeModeHdrTypesAreIntersectedWithEffectiveUserHdrCapabilities() {
+        val modeTypes = setOf(
+            Display.HdrCapabilities.HDR_TYPE_HDR10,
+            Display.HdrCapabilities.HDR_TYPE_HLG,
+        )
+        val effectiveTypes = setOf(Display.HdrCapabilities.HDR_TYPE_HDR10)
+
+        assertEquals(
+            setOf(Display.HdrCapabilities.HDR_TYPE_HDR10),
+            effectiveDisplayHdrTypes(modeTypes, effectiveTypes),
+        )
+    }
+
+    @Test
+    fun emptyEffectiveHdrCapabilitiesRemainKnownSdrOnly() {
+        assertEquals(emptySet(), effectiveDisplayHdrTypes(setOf(Display.HdrCapabilities.HDR_TYPE_HDR10), emptySet()))
+    }
+
+    @Test
+    fun unavailableDisplayHdrCapabilitiesRemainUnknown() {
+        assertEquals(null, effectiveDisplayHdrTypes(setOf(Display.HdrCapabilities.HDR_TYPE_HDR10), null))
+        assertEquals(null, effectiveDisplayHdrTypes(null, setOf(Display.HdrCapabilities.HDR_TYPE_HDR10)))
+    }
 
     @Test
     fun forceLowestBitrateBypassesDisplayHdrFiltering() {
