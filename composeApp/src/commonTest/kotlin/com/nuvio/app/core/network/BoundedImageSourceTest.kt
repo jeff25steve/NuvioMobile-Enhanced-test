@@ -4,10 +4,11 @@ import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.writeFully
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertSame
 
@@ -25,7 +26,7 @@ class BoundedImageSourceTest {
         val bytes = ByteArray(8) { (it + 1).toByte() }
         val writer = launch {
             channel.writeFully(bytes, 0, 3)
-            yield()
+            kotlinx.coroutines.yield()
             channel.writeFully(bytes, 3, bytes.size - 3)
             channel.close()
         }
@@ -47,7 +48,7 @@ class BoundedImageSourceTest {
         val bytes = ByteArray(9) { (it + 1).toByte() }
         val writer = launch {
             channel.writeFully(bytes, 0, 4)
-            yield()
+            kotlinx.coroutines.yield()
             channel.writeFully(bytes, 4, bytes.size - 4)
             channel.close()
         }
@@ -61,5 +62,14 @@ class BoundedImageSourceTest {
     fun `handles empty responses`() = runTest {
         val result = readBoundedImageSource(ByteReadChannel(ByteArray(0)), 8)
         assertSame(BoundedImageSourceRead.Empty, result)
+    }
+
+    @Test
+    fun `cancellation while waiting for more image bytes is propagated`() = runTest {
+        val channel = ByteChannel(autoFlush = true)
+        channel.writeFully(byteArrayOf(1, 2, 3))
+        assertFailsWith<kotlinx.coroutines.TimeoutCancellationException> {
+            withTimeout(25) { readBoundedImageSource(channel, 8) }
+        }
     }
 }
