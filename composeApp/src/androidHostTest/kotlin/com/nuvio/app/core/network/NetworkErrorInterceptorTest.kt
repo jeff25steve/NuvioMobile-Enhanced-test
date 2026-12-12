@@ -23,6 +23,21 @@ class NetworkErrorInterceptorTest {
     }
 
     @Test
+    fun unwrapsIoFailureThroughMultipleRuntimeWrappers() {
+        val ioFailure = IOException("socket setup failed")
+        val wrapped = RuntimeException("Android TLS setup", IllegalStateException("platform wrapper", ioFailure))
+        val client = SharedOkHttpClient.base.newBuilder()
+            .addInterceptor(Interceptor { throw wrapped })
+            .build()
+
+        val actual = assertFailsWith<IOException> {
+            client.newCall(Request.Builder().url("https://example.com/").build()).execute()
+        }
+
+        assertSame(ioFailure, actual)
+    }
+
+    @Test
     fun preservesRuntimeExceptionWithoutIoCause() {
         val failure = IllegalStateException("Invalid interceptor state")
         val client = SharedOkHttpClient.base.newBuilder()
@@ -34,5 +49,22 @@ class NetworkErrorInterceptorTest {
         }
 
         assertSame(failure, actual)
+    }
+
+    @Test
+    fun preservesOriginalRuntimeExceptionWhenCauseChainIsCyclic() {
+        val first = RuntimeException("first")
+        val second = RuntimeException("second")
+        first.initCause(second)
+        second.initCause(first)
+        val client = SharedOkHttpClient.base.newBuilder()
+            .addInterceptor(Interceptor { throw first })
+            .build()
+
+        val actual = assertFailsWith<RuntimeException> {
+            client.newCall(Request.Builder().url("https://example.com/").build()).execute()
+        }
+
+        assertSame(first, actual)
     }
 }
