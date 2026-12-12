@@ -1,6 +1,10 @@
 package com.nuvio.app.core.network
 
+import io.ktor.utils.io.ByteChannel
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.writeFully
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -13,6 +17,22 @@ class BoundedImageSourceTest {
         val bytes = ByteArray(8) { it.toByte() }
         val result = readBoundedImageSource(ByteReadChannel(bytes), bytes.size)
         assertContentEquals(bytes, assertIs<BoundedImageSourceRead.Bytes>(result).value)
+    }
+
+    @Test
+    fun `waits for a chunked image response to reach EOF within the byte limit`() = runTest {
+        val channel = ByteChannel(autoFlush = true)
+        val bytes = ByteArray(8) { (it + 1).toByte() }
+        val writer = launch {
+            channel.writeFully(bytes, 0, 3)
+            yield()
+            channel.writeFully(bytes, 3, bytes.size)
+            channel.close()
+        }
+
+        val result = readBoundedImageSource(channel, bytes.size)
+        assertContentEquals(bytes, assertIs<BoundedImageSourceRead.Bytes>(result).value)
+        writer.join()
     }
 
     @Test
