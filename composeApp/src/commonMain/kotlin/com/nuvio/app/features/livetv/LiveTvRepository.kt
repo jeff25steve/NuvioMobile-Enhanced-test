@@ -5,6 +5,9 @@ import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthState
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.addons.httpGetText
+import com.nuvio.app.features.player.PlaybackDrm
+import com.nuvio.app.features.player.PlaybackDrmRegistry
+import com.nuvio.app.features.player.parseKodiDrm
 import io.ktor.http.decodeURLQueryComponent
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -341,9 +344,12 @@ object LiveTvRepository {
         refreshEpg(force = true)
     }
 
-    suspend fun prepareForPlayback(channel: LiveTvChannel): LiveTvChannel =
-        if (channel.stalkerCommand.isNullOrBlank()) channel
+    suspend fun prepareForPlayback(channel: LiveTvChannel): LiveTvChannel {
+        val playable = if (channel.stalkerCommand.isNullOrBlank()) channel
         else preparePortalChannelForPlayback(channel, _uiState.value.stalkerSettings)
+        PlaybackDrmRegistry.register(playable.streamUrl, playable.drm)
+        return playable
+    }
 
     fun refresh() {
         ensureLoaded()
@@ -801,6 +807,8 @@ internal fun parseM3uPlaylist(
     val channels = mutableListOf<LiveTvChannel>()
     var pendingInfo: M3uInfo? = null
     val pendingHeaders = linkedMapOf<String, String>()
+    val pendingDrm = PendingKodiDrm()
+    var pendingStreamType: String? = null
 
     payload.lineSequence()
         .map(String::trim)
@@ -816,6 +824,10 @@ internal fun parseM3uPlaylist(
                 }
                 line.startsWith("#EXTHTTP:", ignoreCase = true) -> {
                     pendingHeaders.putAll(parseExtHttpHeaders(line))
+                }
+                line.startsWith("#KODIPROP:", ignoreCase = true) -> {
+                    parseKodiProp(line.substringAfter(':', missingDelimiterValue = ""), pendingHeaders, pendingDrm)
+                        ?.let { pendingStreamType = it }
                 }
                 line.startsWith("#") -> Unit
                 else -> {
@@ -838,16 +850,109 @@ internal fun parseM3uPlaylist(
                             playlistId = playlist?.id,
                             playlistName = playlist?.name,
                             headers = headers,
+                            streamType = pendingStreamType,
                             epgId = info?.epgId?.takeIf(String::isNotBlank),
+                            drm = pendingDrm.build(),
                         )
                     }
                     pendingInfo = null
                     pendingHeaders.clear()
+                    pendingStreamType = null
+                    pendingDrm.clear()
                 }
             }
         }
 
     return channels.distinctBy { it.streamUrl to it.headers }
+}
+
+private class PendingKodiDrm {
+    var licenseType: String? = null
+    var licenseKey: String? = null
+
+    fun build(): PlaybackDrm? = parseKodiDrm(licenseType, licenseKey, ::parseM3uHeaderQuery)
+
+    fun clear() {
+        licenseType = null
+        licenseKey = null
+    }
+}
+
+private fun parseKodiProp(
+    property: String,
+    headers: MutableMap<String, String>,
+    drm: PendingKodiDrm,
+): String? {
+    val key = property.substringBefore('=', missingDelimiterValue = "").trim().lowercase()
+    val value = property.substringAfter('=', missingDelimiterValue = "").trim()
+    if (value.isBlank()) return null
+
+    return when (key) {
+        "inputstream.adaptive.manifest_type" -> when (value.lowercase()) {
+            "mpd", "dash" -> "dash"
+            "hls", "m3u8" -> "hls"
+            "ism", "isml", "smoothstreaming" -> "ss"
+            else -> null
+        }
+        "mimetype" -> when {
+            value.contains("mpegurl", ignoreCase = true) -> "hls"
+            value.contains("dash", ignoreCase = true) -> "dash"
+            else -> null
+        }
+        "inputstream.adaptive.stream_headers",
+        "inputstream.adaptive.common_headers",
+        "inputstream.adaptive.manifest_headers" -> {
+            parseM3uHeaderQuery(value).forEach { (name, headerValue) ->
+                headers.putCanonicalM3uHeader(name, headerValue)
+            }
+            null
+        }
+        "inputstream.adaptive.license_type" -> {
+            drm.licenseType = value
+            null
+        }
+        "inputstream.adaptive.license_key" -> {
+            drm.licenseKey = value
+            null
+        }
+        "inputstream.adaptive.drm_legacy" -> {
+            val parts = value.split('|', limit = 2)
+            drm.licenseType = parts.first()
+            drm.licenseKey = parts.getOrNull(1)
+            null
+        }
+        else -> null
+    }
+}
+
+private fun parseM3uHeaderQuery(query: String): Map<String, String> =
+    query.split('&')
+        .mapNotNull { parameter ->
+            val separator = parameter.indexOf('=')
+            if (separator <= 0) return@mapNotNull null
+            val rawName = parameter.substring(0, separator)
+            val rawValue = parameter.substring(separator + 1)
+            val name = runCatching { rawName.decodeURLQueryComponent(plusIsSpace = true) }
+                .getOrNull()
+                ?.let(::canonicalM3uHeaderName)
+                ?.takeIf(String::isNotBlank)
+                ?: return@mapNotNull null
+            val value = runCatching { rawValue.decodeURLQueryComponent(plusIsSpace = true) }
+                .getOrNull()
+                ?.trim()
+                ?.trim('"')
+                ?.takeIf(String::isNotBlank)
+                ?: return@mapNotNull null
+            name to value
+        }
+        .toMap()
+
+private fun MutableMap<String, String>.putCanonicalM3uHeader(rawName: String, rawValue: String) {
+    val name = canonicalM3uHeaderName(rawName)
+    val value = rawValue.trim()
+    if (name.isBlank() || name.any { it.isWhitespace() || it == ':' } || value.isBlank()) return
+    keys.firstOrNull { it.equals(name, ignoreCase = true) }?.let(::remove)
+    put(name, value)
 }
 
 private fun parseVlcHeaderOption(line: String): Pair<String, String>? {
