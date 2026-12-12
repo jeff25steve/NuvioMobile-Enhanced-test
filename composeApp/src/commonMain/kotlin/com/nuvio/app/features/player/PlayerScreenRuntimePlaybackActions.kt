@@ -24,9 +24,12 @@ import com.nuvio.app.features.watchprogress.buildPlaybackVideoId
 import com.nuvio.app.features.watching.domain.isShortPlaceholderDuration
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.jetbrains.compose.resources.getString
+import com.nuvio.app.core.logging.InAppLogger
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.player_engine_switching_automatic_message
 import nuvio.composeapp.generated.resources.player_engine_switching_manual_message
+import nuvio.composeapp.generated.resources.player_error_stream_ended_early
 import kotlin.math.abs
 import kotlin.time.TimeSource
 
@@ -41,7 +44,24 @@ internal fun PlayerScreenRuntime.updatePlaybackSnapshot(
     playbackKey: PlaybackKey = activePlaybackKey,
 ): Boolean {
     if (playbackKey != activePlaybackKey) return false
-    val reported = if (partyRateNudge != null) snapshot.copy(playbackSpeed = partyBaseRate()) else snapshot
+    val rated = if (partyRateNudge != null) snapshot.copy(playbackSpeed = partyBaseRate()) else snapshot
+    val previous = playbackSnapshot.takeIf { playbackSnapshotKey == playbackKey }
+    if (!rated.isEnded) {
+        abruptEndPositionMs = null
+    } else if (abruptEndPositionMs == null && previous != null && !previous.isEnded) {
+        val durationMs = rated.durationMs.takeIf { it > 0L } ?: previous.durationMs
+        val preservedPosition = preservedPositionAfterAbruptEnd(true, previous.isEnded, previous.positionMs, scrubbingPositionMs, durationMs)
+        if (preservedPosition != null) {
+            abruptEndPositionMs = preservedPosition
+            InAppLogger.warn("Player", "Playback ended early at ${rated.positionMs}ms; preserving ${preservedPosition}ms")
+            scope.launch { errorMessage = getString(Res.string.player_error_stream_ended_early) }
+        }
+    }
+    val keptPositionMs = abruptEndPositionMs
+    val reported = if (keptPositionMs != null) rated.copy(
+        isEnded = false, isPlaying = false, isLoading = false, isOpening = false,
+        positionMs = keptPositionMs, bufferedPositionMs = keptPositionMs,
+    ) else rated
     playbackSnapshot = if (reported.durationMs <= 0L && playbackSnapshotKey == playbackKey) {
         reported.copy(durationMs = playbackSnapshot.durationMs)
     } else {
@@ -58,6 +78,16 @@ internal fun PlayerScreenRuntime.updatePlaybackSnapshot(
         scrubbingPositionMs = null
     }
     return true
+}
+
+internal fun preservedPositionAfterAbruptEnd(
+    ended: Boolean, previousEnded: Boolean, previousPositionMs: Long,
+    scrubbingPositionMs: Long?, durationMs: Long, minimumRemainingMs: Long = 60_000L,
+): Long? {
+    if (!ended || previousEnded || durationMs <= minimumRemainingMs) return null
+    if (isShortPlaceholderDuration(durationMs)) return null
+    val position = (scrubbingPositionMs ?: previousPositionMs).coerceAtLeast(0L)
+    return position.takeIf { it < durationMs - minimumRemainingMs }
 }
 
 internal val PlayerScreenRuntime.activePlaybackIdentity: String
