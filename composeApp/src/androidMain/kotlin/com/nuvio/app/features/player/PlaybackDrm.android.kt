@@ -55,10 +55,14 @@ internal fun PlaybackDrm.exoDrmSessionManagerProvider(
 internal fun hasSameHttpOrigin(firstUrl: String, secondUrl: String): Boolean = runCatching {
     val first = URI(firstUrl)
     val second = URI(secondUrl)
-    first.scheme.equals(second.scheme, ignoreCase = true) &&
-        first.host?.equals(second.host, ignoreCase = true) == true &&
-        effectiveHttpPort(first) == effectiveHttpPort(second) &&
-        first.scheme.equals("http", ignoreCase = true) || first.scheme.equals("https", ignoreCase = true)
+    val firstScheme = first.scheme?.lowercase() ?: return@runCatching false
+    val secondScheme = second.scheme?.lowercase() ?: return@runCatching false
+    val firstHost = first.host ?: return@runCatching false
+    val secondHost = second.host ?: return@runCatching false
+    firstScheme in setOf("http", "https") &&
+        firstScheme == secondScheme &&
+        firstHost.equals(secondHost, ignoreCase = true) &&
+        effectiveHttpPort(first) == effectiveHttpPort(second)
 }.getOrDefault(false)
 
 private fun effectiveHttpPort(uri: URI): Int =
