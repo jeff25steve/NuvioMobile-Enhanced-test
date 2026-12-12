@@ -48,6 +48,49 @@ def matches_summary(label, field, reported, expected):
         fail(f"{label}.{field} ({reported}) does not match the raw runs ({expected})")
 
 
+
+def validate_sampled_metrics(label, result, repeats):
+    """Validate AndroidX SampledMetricResult without inventing percentile math."""
+    sampled = result.get("sampledMetrics", {})
+    if not isinstance(sampled, dict):
+        fail(f"{label}.sampledMetrics must be an object when present")
+    for metric_name, metric in sampled.items():
+        metric_label = f"{label}.sampledMetrics.{metric_name}"
+        if not isinstance(metric, dict):
+            fail(f"{metric_label} must be an object")
+        percentiles = ("P50", "P90", "P95", "P99")
+        for field in percentiles:
+            if not finite_number(metric.get(field)):
+                fail(f"{metric_label}.{field} must be a finite number")
+        if not all(metric[left] <= metric[right] for left, right in zip(percentiles, percentiles[1:])):
+            fail(f"{metric_label} percentiles must be non-decreasing from P50 through P99")
+        runs = metric.get("runs")
+        if not isinstance(runs, list) or not runs:
+            fail(f"{metric_label}.runs must be a non-empty array of per-iteration samples")
+        if repeats is not None and len(runs) != repeats:
+            fail(f"{metric_label}.runs has {len(runs)} iterations but repeatIterations is {repeats}")
+        for iteration, samples in enumerate(runs):
+            if not isinstance(samples, list) or not samples:
+                fail(f"{metric_label}.runs[{iteration}] must be a non-empty sample array")
+            if not all(finite_number(value) for value in samples):
+                fail(f"{metric_label}.runs[{iteration}] must contain only finite numbers")
+
+
+def validate_optional_context(context):
+    """Validate AndroidX context fields when present, preserving older outputs."""
+    compilation_mode = context.get("compilationMode")
+    if compilation_mode is not None and (
+        not isinstance(compilation_mode, str) or not compilation_mode.strip()
+    ):
+        fail("context.compilationMode must be a non-empty string when present")
+    payload = context.get("payload")
+    if payload is not None and (
+        not isinstance(payload, dict)
+        or not all(isinstance(key, str) and isinstance(value, str) for key, value in payload.items())
+    ):
+        fail("context.payload must be an object containing string keys and values when present")
+
+
 def validate(path):
     try:
         data = json.loads(Path(path).read_text(encoding="utf-8"))
@@ -69,6 +112,8 @@ def validate(path):
     version = build.get("version")
     if not isinstance(version, dict) or not isinstance(version.get("sdk"), int) or isinstance(version.get("sdk"), bool):
         fail("context.build.version.sdk must be an integer")
+
+    validate_optional_context(context)
 
     benchmarks = data.get("benchmarks")
     if not isinstance(benchmarks, list) or not benchmarks:
@@ -92,6 +137,15 @@ def validate(path):
         repeats = result.get("repeatIterations")
         if repeats is not None and (not isinstance(repeats, int) or isinstance(repeats, bool) or repeats <= 0):
             fail(f"{label}.repeatIterations must be a positive integer when present")
+
+        params = result.get("params")
+        if params is not None and (
+            not isinstance(params, dict)
+            or not all(isinstance(key, str) and isinstance(value, str) for key, value in params.items())
+        ):
+            fail(f"{label}.params must be an object containing string keys and values when present")
+
+        validate_sampled_metrics(label, result, repeats)
 
         metrics = result.get("metrics")
         if not isinstance(metrics, dict) or not metrics:
