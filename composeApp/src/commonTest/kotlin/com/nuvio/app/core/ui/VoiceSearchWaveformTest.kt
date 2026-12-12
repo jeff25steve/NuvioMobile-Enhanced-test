@@ -59,6 +59,21 @@ class VoiceSearchWaveformTest {
     }
 
     @Test
+    fun ribbonThicknessRemainsLegibleAcrossIndependentTemporalHarmonics() {
+        val widths = (0 until VOICE_SEARCH_WAVEFORM_RIBBON_COUNT).map { strand ->
+            voiceSearchRibbonPoint(
+                inputLevel = 1f,
+                progress = 0.5f,
+                strand = strand,
+                phase = 0.4f,
+            ).halfWidth
+        }
+
+        assertTrue(widths.all { it in 0.08f..0.17f })
+        assertTrue(widths.maxOrNull()!! - widths.minOrNull()!! < 0.08f)
+    }
+
+    @Test
     fun travellingPacketsRiseAboveTheContinuousFilament() {
         val phase = 0f
         val packetPeak = voiceSearchRibbonEnvelope(
