@@ -54,9 +54,10 @@ internal actual object DownloadsStorage {
         (1..MAX_PROFILES).forEach { profileId ->
             val payload = loadPayload(profileId) ?: return@forEach
             val items = DownloadsCodec.decodePayload(payload).items
-            items.forEach { item -> saveSourceHeaders(profileId, item.id, null) }
-            items.filter { it.status != DownloadStatus.Completed }
-                .forEach { DownloadsPlatformDownloader.removePartialFile(it.id, it.fileName) }
+            items.filter { it.status != DownloadStatus.Completed }.forEach { item ->
+                saveSourceHeaders(profileId, item.id, null)
+                DownloadsPlatformDownloader.removePartialFile(item.id, item.fileName)
+            }
             savePayload(
                 profileId,
                 DownloadsCodec.encodePayload(items.filter { it.status == DownloadStatus.Completed }),

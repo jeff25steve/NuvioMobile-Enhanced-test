@@ -218,7 +218,15 @@ object DownloadsRepository {
             profileIndex = owner.profileIndex,
             payload = DownloadsCodec.encodeItems(updatedItems),
         )
-        if (newlyCompleted) DownloadsStorage.saveSourceHeaders(owner.profileIndex, downloadId, null)
+        if (newlyCompleted) {
+            DownloadsStorage.saveSourceHeaders(
+                owner.profileIndex,
+                downloadId,
+                DownloadsCodec.completedSourcePayload(
+                    DownloadsStorage.loadSourceHeaders(owner.profileIndex, downloadId),
+                ),
+            )
+        }
         if (updateVisibleState) publish(updatedItems, newlyCompleted)
         return true
     }
@@ -820,13 +828,20 @@ object DownloadsRepository {
 
         val decoded = DownloadsCodec.decodePayload(payload)
         val hydratedItems = decoded.items.map { item ->
+            val storedSource = DownloadsStorage.loadSourceHeaders(owner.profileIndex, item.id)
+            val source = DownloadsCodec.decodeSource(storedSource)
             if (item.status == DownloadStatus.Completed) {
-                DownloadsStorage.saveSourceHeaders(owner.profileIndex, item.id, null)
-                item
-            } else {
-                val source = DownloadsCodec.decodeSource(
-                    DownloadsStorage.loadSourceHeaders(owner.profileIndex, item.id),
+                val completedSource = DownloadsCodec.completedSourcePayload(storedSource)
+                if (completedSource != storedSource) {
+                    DownloadsStorage.saveSourceHeaders(owner.profileIndex, item.id, completedSource)
+                }
+                item.copy(
+                    sourceUrl = "",
+                    sourceHeaders = emptyMap(),
+                    sourceResponseHeaders = emptyMap(),
+                    sourceSubtitles = source.subtitles,
                 )
+            } else {
                 item.copy(
                     sourceUrl = source.url,
                     sourceHeaders = source.requestHeaders,
@@ -1133,6 +1148,16 @@ internal object DownloadsCodec {
     fun decodeSource(payload: String?): StoredDownloadSource =
         payload?.let { runCatching { json.decodeFromString<StoredDownloadSource>(it) }.getOrNull() }
             ?: StoredDownloadSource()
+
+    fun completedSourcePayload(payload: String?): String? {
+        val source = decodeSource(payload)
+        return encodeSource(
+            url = "",
+            requestHeaders = emptyMap(),
+            responseHeaders = emptyMap(),
+            subtitles = source.subtitles,
+        )
+    }
 
     /**
      * Move signed URLs, authenticated request/response headers and subtitle URLs out of

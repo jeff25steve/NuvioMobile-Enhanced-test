@@ -79,6 +79,27 @@ class DownloadsStorageMigrationTest {
     }
 
     @Test
+    fun completedDownloadRetainsSubtitleLinksButDropsTransferCredentials() {
+        val payload = DownloadsCodec.encodeSource(
+            url = "https://media.example.test/file.mkv?token=url-secret",
+            requestHeaders = mapOf("Authorization" to "Bearer header-secret"),
+            responseHeaders = mapOf("Set-Cookie" to "session=cookie-secret"),
+            subtitles = listOf(
+                StreamSubtitle(
+                    url = "https://media.example.test/sub.vtt?token=sub-secret",
+                    language = "en",
+                    headers = mapOf("Authorization" to "Bearer subtitle-secret"),
+                ),
+            ),
+        )
+        val completed = DownloadsCodec.decodeSource(DownloadsCodec.completedSourcePayload(payload))
+        assertEquals("", completed.url)
+        assertEquals(emptyMap(), completed.requestHeaders)
+        assertEquals(emptyMap(), completed.responseHeaders)
+        assertEquals("https://media.example.test/sub.vtt?token=sub-secret", completed.subtitles.single().url)
+    }
+
+    @Test
     fun emptySecureHeadersDecodeToEmptyMaps() {
         val decoded = DownloadsCodec.decodeSource(null)
         assertEquals(emptyMap(), decoded.request)
