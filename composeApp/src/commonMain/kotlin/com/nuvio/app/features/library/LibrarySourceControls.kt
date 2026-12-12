@@ -137,6 +137,7 @@ internal fun LibrarySourceSwitch(
                 onModeSelected(mode)
                 onPreviewModeSelected?.invoke(mode)
             },
+            testTag = "library_source_tab_${mode.name.lowercase()}",
         )
     }
 
