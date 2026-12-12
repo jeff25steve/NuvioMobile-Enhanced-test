@@ -70,7 +70,7 @@ rejected("duplicate profiler output labels", duplicate_trace_label)
 
 unsafe_trace_path = copy.deepcopy(trace_valid)
 unsafe_trace_path["benchmarks"][0]["profilerOutputs"][0]["filename"] = "../outside.trace"
-rejected("profiler trace path traversal", unsafe_trace_path)
+rejected("profiler trace path traversal", unsafe_trace_path)\n\nwindows_trace_path = copy.deepcopy(trace_valid)\nwindows_trace_path["benchmarks"][0]["profilerOutputs"][0]["filename"] = r"traces\..\outside.trace"\nrejected("Windows-style profiler trace path traversal on a POSIX runner", windows_trace_path)
 
 bad_order = copy.deepcopy(valid)
 bad_order["benchmarks"][0]["sampledMetrics"]["frameDurationCpuMs"]["P95"] = 8.5
