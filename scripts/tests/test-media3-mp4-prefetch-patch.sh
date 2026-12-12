@@ -249,4 +249,4 @@ for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PAT
     grep -Fq "$patch_name=" "$APPLIER" || fail "Applier is missing $patch_name."
 done
 
-printf 'PASS: all twenty-three Media3 1.11.1 source/build patches, FFmpeg downmix source fixtures and pinned-source applier checks are present. No Media3 build was run.\n'
+printf 'PASS: all twenty-four Media3 1.11.1 source/build patches, FFmpeg downmix source fixtures and pinned-source applier checks are present. No Media3 build was run.\n'
