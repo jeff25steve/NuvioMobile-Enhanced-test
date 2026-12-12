@@ -146,7 +146,14 @@ internal object LiveTvCacheStore {
                 hasSensitiveMetadata = decoded.hasSensitiveMetadata || legacySecrets.isNotEmpty(),
                 channels = decoded.channels.map { it.copy(legacyHeaders = emptyMap(), drm = null) },
             )
-            AppFileCache.write(ChannelsCachePath, liveTvCacheJson.encodeToString(sanitized))
+            try {
+                AppFileCache.write(ChannelsCachePath, liveTvCacheJson.encodeToString(sanitized))
+            } catch (error: Exception) {
+                // If sanitization cannot be persisted, try to remove the old plaintext payload
+                // rather than leave credential-bearing channel headers on disk.
+                runCatching { AppFileCache.write(ChannelsCachePath, "") }
+                throw error
+            }
         }
         LiveTvCachedChannels(
             signature = decoded.signature,
