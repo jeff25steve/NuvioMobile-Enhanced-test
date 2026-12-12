@@ -32,6 +32,8 @@ private data class CachedLiveTvChannel(
     val streamType: String? = null,
     val stalkerCommand: String? = null,
     val epgId: String? = null,
+    // Read-only compatibility with earlier PR builds that briefly wrote DRM into the cache file.
+    val drm: CachedPlaybackDrm? = null,
 )
 
 @Serializable
@@ -111,7 +113,24 @@ internal object LiveTvCacheStore {
             ?.takeIf(String::isNotBlank)
             ?.let { liveTvCacheJson.decodeFromString<CachedLiveTvDrmPayload>(it) }
             ?.takeIf { it.signature == decoded.signature }
-        if (decoded.hasDrmMetadata && encryptedDrm == null) return null
+        val legacyDrm = decoded.channels.mapNotNull { channel ->
+            channel.drm?.let { channel.id to it }
+        }.toMap()
+        val drmByChannel = encryptedDrm?.channels ?: legacyDrm
+        if (decoded.hasDrmMetadata && drmByChannel.isEmpty()) return null
+        if (legacyDrm.isNotEmpty() && encryptedDrm == null) {
+            val migrated = CachedLiveTvDrmPayload(decoded.signature, legacyDrm)
+            ServerStorage.write(
+                ProfileScopedKey.of(ChannelsDrmCacheKey),
+                liveTvCacheJson.encodeToString(migrated),
+            )
+            // Remove legacy plaintext DRM as soon as the encrypted migration commits.
+            val sanitized = decoded.copy(
+                hasDrmMetadata = true,
+                channels = decoded.channels.map { it.copy(drm = null) },
+            )
+            AppFileCache.write(ChannelsCachePath, liveTvCacheJson.encodeToString(sanitized))
+        }
         LiveTvCachedChannels(
             signature = decoded.signature,
             savedAtMillis = decoded.savedAtMillis,
@@ -129,7 +148,7 @@ internal object LiveTvCacheStore {
                     streamType = channel.streamType,
                     stalkerCommand = channel.stalkerCommand,
                     epgId = channel.epgId,
-                    drm = encryptedDrm?.channels?.get(channel.id)?.toPlaybackDrm(),
+                    drm = drmByChannel[channel.id]?.toPlaybackDrm(),
                 )
             },
         )
@@ -168,7 +187,7 @@ internal object LiveTvCacheStore {
             // encrypted store, never in the app's plaintext cache directory.
             ServerStorage.write(
                 ProfileScopedKey.of(ChannelsDrmCacheKey),
-                drmPayload.takeIf { it.channels.isNotEmpty() }?.let(liveTvCacheJson::encodeToString),
+                drmPayload.takeIf { it.channels.isNotEmpty() }?.let { liveTvCacheJson.encodeToString(it) },
             )
             AppFileCache.write(ChannelsCachePath, liveTvCacheJson.encodeToString(payload))
         }
