@@ -2,6 +2,19 @@
 set -Eeuo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 SUMMARIZER="$ROOT_DIR/scripts/summarize-android-host-test-results.py"
+WORKFLOW="$ROOT_DIR/.github/workflows/android-host-regression.yml"
+for expected in \
+  'name: Summarize Android host test failures' \
+  'if: always()' \
+  'continue-on-error: true' \
+  '--reports-dir benchmark-diagnostics/host-tests' \
+  '--output benchmark-diagnostics/host-tests/junit-summary.md' \
+  '>> "$GITHUB_STEP_SUMMARY"'; do
+  grep -Fq "$expected" "$WORKFLOW" || {
+    echo "FAIL: host JUnit summary workflow contract missing '$expected'." >&2
+    exit 1
+  }
+done
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 REPORTS="$TMP/reports"
