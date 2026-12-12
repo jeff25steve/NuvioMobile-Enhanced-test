@@ -194,6 +194,16 @@ internal class DisplayAwareDefaultTrackSelector(context: Context) : DefaultTrack
         }
     }}
 
+
+internal fun effectiveDisplayHdrTypes(
+    activeModeHdrTypes: Set<Int>?,
+    effectiveHdrTypes: Set<Int>?,
+): Set<Int>? {
+    if (activeModeHdrTypes == null || effectiveHdrTypes == null) return null
+    return activeModeHdrTypes intersect effectiveHdrTypes
+}
+
+
 internal fun copyRendererFormatSupport(
     rendererSupportFlags: IntArray?,
     expectedTrackCount: Int,
