@@ -18,12 +18,16 @@ internal object SharedReferenceCache {
             size > MAX_ENTRIES
     }
 
+    /**
+     * Return a snapshot: callers may retain or mutate their list while parsing/alignment proceeds,
+     * but must never be able to mutate the process-wide value used by another player instance.
+     */
     @Synchronized
-    fun get(url: String): List<Triple<Long, Long, String>>? = entries[url]
+    fun get(url: String): List<Triple<Long, Long, String>>? = entries[url]?.let(::ArrayList)
 
     @Synchronized
     fun put(url: String, dialogue: List<Triple<Long, Long, String>>) {
-        if (dialogue.isNotEmpty()) entries[url] = dialogue
+        if (dialogue.isNotEmpty()) entries[url] = ArrayList(dialogue)
     }
 
     @Synchronized

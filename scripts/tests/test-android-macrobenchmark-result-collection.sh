@@ -1,0 +1,63 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+ROOT_DIR="${1:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)}"
+COLLECTOR="$ROOT_DIR/scripts/collect-android-macrobenchmark-results.sh"
+[[ -s "$COLLECTOR" ]] || { echo "Missing result collector." >&2; exit 1; }
+TMP="$(mktemp -d)"
+trap 'rm -rf "$TMP"' EXIT
+SOURCE="$TMP/source"
+DEST="$TMP/destination"
+FULL="$SOURCE/fullBenchmarkReleaseAndroidTest/connected/device"
+PLAYSTORE="$SOURCE/playstoreBenchmarkReleaseAndroidTest/connected/device"
+mkdir -p "$FULL" "$PLAYSTORE"
+printf '{"stale":true}\n' > "$FULL/stale-benchmarkData.json"
+MARKER="$TMP/started"
+touch "$MARKER"
+sleep 1
+printf '{"fresh":"full"}\n' > "$FULL/full-benchmarkData.json"
+printf "full-trace\n" > "$FULL/iter001.perfetto-trace"
+printf "full-trace-two\n" > "$FULL/iter002.perfetto-trace"
+
+bash "$COLLECTOR" "$SOURCE" "$DEST/full" "$MARKER" full
+[[ -s "$DEST/full/fullBenchmarkReleaseAndroidTest/connected/device/full-benchmarkData.json" ]]
+[[ -s "$DEST/full/fullBenchmarkReleaseAndroidTest/connected/device/iter001.perfetto-trace" ]]
+[[ ! -e "$DEST/full/fullBenchmarkReleaseAndroidTest/connected/device/stale-benchmarkData.json" ]]
+[[ "$(wc -l < "$DEST/full/copied-results.txt" | tr -d " ")" -eq 3 ]]
+
+# Full-flavor output must not satisfy a Play Store collection.
+if bash "$COLLECTOR" "$SOURCE" "$DEST/playstore-missing" "$MARKER" playstore >/dev/null 2>&1; then
+  echo "FAIL: Full-flavor results were accepted as Play Store results." >&2
+  exit 1
+fi
+
+# Once the correct variant output exists, Play Store collection succeeds and
+# contains only Play Store paths.
+printf '{"fresh":"playstore"}\n' > "$PLAYSTORE/playstore-benchmarkData.json"
+printf "playstore-trace\n" > "$PLAYSTORE/iter001.perfetto-trace"
+bash "$COLLECTOR" "$SOURCE" "$DEST/playstore" "$MARKER" playstore
+[[ -s "$DEST/playstore/playstoreBenchmarkReleaseAndroidTest/connected/device/playstore-benchmarkData.json" ]]
+[[ ! -e "$DEST/playstore/fullBenchmarkReleaseAndroidTest/connected/device/full-benchmarkData.json" ]]
+! grep -q '^fullBenchmarkReleaseAndroidTest/' "$DEST/playstore/copied-results.txt"
+
+
+# A non-empty but malformed report must never be accepted as benchmark evidence.
+BAD_SOURCE="$TMP/malformed-source"
+BAD_DEST="$TMP/malformed-destination"
+mkdir -p "$BAD_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device"
+printf '{not-json}\n' > "$BAD_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/broken-benchmarkData.json"
+printf "trace\n" > "$BAD_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/iter001.perfetto-trace"
+BAD_MARKER="$TMP/malformed-started"
+touch "$BAD_MARKER"
+sleep 1
+if bash "$COLLECTOR" "$BAD_SOURCE" "$BAD_DEST" "$BAD_MARKER" full >/dev/null 2>&1; then
+  echo "FAIL: malformed benchmarkData.json was accepted." >&2
+  exit 1
+fi
+[[ ! -e "$BAD_DEST" ]] || { echo "FAIL: rejected collection left a published destination." >&2; exit 1; }
+if compgen -G "$BAD_DEST.staging.*" >/dev/null; then
+  echo "FAIL: rejected collection left a staging directory." >&2; exit 1
+fi
+if bash "$COLLECTOR" "$SOURCE" "$DEST/full" "$MARKER" full >/dev/null 2>&1; then
+  echo "FAIL: collector overwrote an existing result set." >&2; exit 1
+fi
+echo "PASS: variant isolation, stale-file exclusion, malformed-report rejection, atomic publication and overwrite protection are enforced."

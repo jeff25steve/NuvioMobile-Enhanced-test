@@ -93,6 +93,13 @@ require_startup_metrics() {
   done
 }
 
+collect_macrobenchmark_results() {
+  local flavor="$1" marker="$2"
+  local source_root="$ROOT_DIR/baselineProfile/build/outputs/connected_android_test_additional_output"
+  local destination="$OUTPUT_DIR/macrobenchmark/$flavor"
+  [[ -d "$source_root" ]] || fail "AndroidX Macrobenchmark output directory is missing: $source_root"
+  bash scripts/collect-android-macrobenchmark-results.sh "$source_root" "$destination" "$marker" "$flavor" || fail "Could not preserve fresh Macrobenchmark JSON and traces for $flavor."
+}
 printf 'Physical device: %s (API %s)\n' "$DEVICE_MODEL" "$API_LEVEL"
 printf 'Benchmark package: %s (production com.nuvio.media remains installed)\n' "$BENCHMARK_PACKAGE"
 printf 'Logs and results: %s\n' "$OUTPUT_DIR"
@@ -133,15 +140,21 @@ for flavor in full playstore; do
   grep -Eq '[^[:space:]]' "$startup_profile_file" || fail "Generated startup profile contains no rules: $startup_profile_file."
 done
 
+full_results_marker="$OUTPUT_DIR/.full-results-start"
+touch "$full_results_marker"
 run_gradle_step "03-benchmark-full-benchmarkRelease" \
   :baselineProfile:connectedFullBenchmarkReleaseAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=macrobenchmark \
   -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore
+collect_macrobenchmark_results full "$full_results_marker"
 require_startup_metrics "03-benchmark-full-benchmarkRelease"
+playstore_results_marker="$OUTPUT_DIR/.playstore-results-start"
+touch "$playstore_results_marker"
 run_gradle_step "04-benchmark-playstore-benchmarkRelease" \
   :baselineProfile:connectedPlaystoreBenchmarkReleaseAndroidTest \
   -Pandroid.testInstrumentationRunnerArguments.androidx.benchmark.enabledRules=macrobenchmark \
   -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore
+collect_macrobenchmark_results playstore "$playstore_results_marker"
 require_startup_metrics "04-benchmark-playstore-benchmarkRelease"
 
 : > "$OUTPUT_DIR/summary.txt"

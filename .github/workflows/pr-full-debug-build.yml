@@ -95,6 +95,25 @@ jobs:
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
 
+      - name: Compile full profile-capture app and generator APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          # These are the exact variants consumed by the physical-device profile-generation workflow.
+          ./gradlew :androidApp:assembleFullNonMinifiedRelease :baselineProfile:assembleFullNonMinifiedRelease -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Compile Play Store profile-capture app and generator APKs
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assemblePlaystoreNonMinifiedRelease :baselineProfile:assemblePlaystoreNonMinifiedRelease -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
       - name: Verify both Macrobenchmark instrumentation APK variants
         shell: bash
         run: |
@@ -110,7 +129,7 @@ jobs:
             fi
             printf 'Verified instrumentation APK: %s (%s bytes)\n' "$apk" "$(stat -c '%s' "$apk")"
           done
-          actual_count="$(find baselineProfile/build/outputs/apk -type f -name '*.apk' | wc -l)"
+          actual_count="$(find baselineProfile/build/outputs/apk -type f -name '*.apk' -path '*/benchmarkRelease/*.apk' | wc -l)"
           if [[ "$actual_count" -ne 2 ]]; then
             echo "FAIL: expected exactly two distribution-specific instrumentation APKs, found $actual_count." >&2
             find baselineProfile/build/outputs/apk -type f -name '*.apk' -print >&2
@@ -120,7 +139,9 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: macrobenchmark-instrumentation-apks
-          path: baselineProfile/build/outputs/apk/**/*.apk
+          path: |
+            baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk
+            baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk
           if-no-files-found: error
           retention-days: 7
 

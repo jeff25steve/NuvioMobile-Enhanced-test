@@ -54,6 +54,19 @@ grep -Fq ':baselineProfile:assembleFullBenchmarkRelease ' "$WORKFLOW" || {
   echo "FAIL: PR CI must assemble the fullDebug standalone Macrobenchmark instrumentation APK." >&2
   exit 1
 }
+# Profile generation uses non-minified release app/test APK pairs; compile every
+# flavor in PR CI so source/configuration drift cannot hide until device collection.
+for task in \
+  ':androidApp:assembleFullNonMinifiedRelease' \
+  ':baselineProfile:assembleFullNonMinifiedRelease' \
+  ':androidApp:assemblePlaystoreNonMinifiedRelease' \
+  ':baselineProfile:assemblePlaystoreNonMinifiedRelease'; do
+  grep -Fq "$task" "$WORKFLOW" || {
+    echo "FAIL: PR CI must compile the profile-capture task '$task'." >&2
+    exit 1
+  }
+done
+
 grep -Fq ':baselineProfile:assemblePlaystoreBenchmarkRelease ' "$WORKFLOW" || {
   echo "FAIL: PR CI must also assemble the Play Store Macrobenchmark instrumentation APK." >&2
   exit 1
@@ -63,10 +76,14 @@ for expected in \
   'Verify both Macrobenchmark instrumentation APK variants' \
   'baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk' \
   'baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk' \
+  'path: |' \
+  'baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk' \
+  'baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk' \
   'expected exactly two distribution-specific instrumentation APKs' \
   'Upload Macrobenchmark instrumentation APKs' \
   'name: macrobenchmark-instrumentation-apks' \
-  'path: baselineProfile/build/outputs/apk/**/*.apk' \
+  "actual_count=\"\$(find baselineProfile/build/outputs/apk -type f -name '*.apk' -path '*/benchmarkRelease/*.apk' | wc -l)\"" \
+  "*/benchmarkRelease/*.apk" \
   'if-no-files-found: error' \
   'retention-days: 7'; do
   grep -Fq "$expected" "$WORKFLOW" || {
