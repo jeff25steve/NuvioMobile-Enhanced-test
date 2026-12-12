@@ -119,6 +119,23 @@ def validate(path):
             matches_summary(metric_label, "median", metric["median"], percentile(sorted_runs, 50))
             matches_summary(metric_label, "maximum", metric["maximum"], sorted_runs[-1])
 
+            coefficient = metric.get("coefficientOfVariation")
+            if not finite_number(coefficient):
+                fail(f"{metric_label}.coefficientOfVariation must be a finite number")
+            mean = sum(runs) / len(runs)
+            if len(runs) == 1:
+                standard_deviation = 0.0
+            else:
+                squared_deviations = sum((value - mean) ** 2 for value in runs)
+                standard_deviation = math.sqrt(squared_deviations / (len(runs) - 1))
+            expected_coefficient = 0.0 if mean == 0 else standard_deviation / mean
+            matches_summary(
+                metric_label,
+                "coefficientOfVariation",
+                coefficient,
+                expected_coefficient,
+            )
+
     missing_benchmarks = EXPECTED_BENCHMARKS - by_name.keys()
     unexpected_missing = sorted(missing_benchmarks)
     if unexpected_missing:
