@@ -217,6 +217,23 @@ class DisplayAwareTrackSelectorTest {
     }
 
     @Test
+    fun hdr10PlusDoesNotSubstituteForDolbyVisionOrHlgDisplaySupport() {
+        val hdr10PlusOnly = setOf(Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS)
+        assertFalse(
+            isDisplayHdrTypeSupported(
+                Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION,
+                hdr10PlusOnly,
+            ),
+        )
+        assertFalse(
+            isDisplayHdrTypeSupported(
+                Display.HdrCapabilities.HDR_TYPE_HLG,
+                hdr10PlusOnly,
+            ),
+        )
+    }
+
+    @Test
     fun formatExceedingRendererCapabilitiesIsNotConsideredSupported() {
         assertFalse(isRendererFormatSupported(exceedsCapabilitiesSupport))
         assertTrue(isRendererFormatSupported(primaryDecoderSupport))
