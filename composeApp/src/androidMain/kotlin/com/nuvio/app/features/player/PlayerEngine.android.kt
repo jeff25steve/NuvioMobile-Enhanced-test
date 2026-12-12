@@ -384,14 +384,22 @@ actual fun PlatformPlayerSurface(
             ).localConfiguration?.mimeType
         }
     }
+    // Live TV DRM is registered by the channel repository before its PlayerRoute is opened.
+    // Keep DRM playback on Media3 so the configured license callback is actually consumed.
+    val registeredDrm = remember(sourceUrl) { PlaybackDrmRegistry.forUrl(sourceUrl) }
     // Media3 documents ClearKey CENC for DASH only. ClearKey HLS has no published
     // packaging specification and is explicitly not supported by the HLS implementation.
+    val drmClearKeyMarker = clearKeys?.takeIf(String::isNotBlank)
+        ?: registeredDrm?.takeIf { it.hasLocalClearKeys }?.let { "registered-clear-key" }
     val clearKeyHlsUnsupported =
-        isUnsupportedClearKeyHls(clearKeys, sourceMimeType, audioSourceMimeType) ||
-            isClearKeyHlsPlayback(clearKeys, streamType, sourceUrl, sourceAudioUrl)
+        isUnsupportedClearKeyHls(drmClearKeyMarker, sourceMimeType, audioSourceMimeType) ||
+            isClearKeyHlsPlayback(drmClearKeyMarker, streamType, sourceUrl, sourceAudioUrl)
     val requestedEngine = playbackEngine ?: playerSettings.androidPlaybackEngine
-    val activeEngine by remember(playerSourceKey, requestedEngine) {
-        mutableStateOf(requestedEngine.initialAndroidEngine())
+    val activeEngine by remember(playerSourceKey, requestedEngine, registeredDrm) {
+        mutableStateOf(
+            if (registeredDrm != null) ResolvedAndroidPlaybackEngine.ExoPlayer
+            else requestedEngine.initialAndroidEngine(),
+        )
     }
 
     LaunchedEffect(clearKeyHlsUnsupported, sourceUrl) {
@@ -419,6 +427,7 @@ actual fun PlatformPlayerSurface(
                 sourceHeaders = sourceHeaders,
                 sourceResponseHeaders = sourceResponseHeaders,
                 clearKeys = clearKeys,
+                playbackDrm = registeredDrm,
                 externalSubtitles = externalSubtitles,
                 streamType = streamType,
                 useYoutubeChunkedPlayback = useYoutubeChunkedPlayback,
@@ -504,6 +513,7 @@ private fun ExoPlayerSurface(
     sourceHeaders: Map<String, String>,
     sourceResponseHeaders: Map<String, String>,
     clearKeys: String?,
+    playbackDrm: PlaybackDrm?,
     externalSubtitles: List<com.nuvio.app.features.streams.StreamSubtitle>,
     streamType: String?,
     useYoutubeChunkedPlayback: Boolean,
@@ -559,10 +569,15 @@ private fun ExoPlayerSurface(
         useYoutubeChunkedPlayback,
         initialPositionRequestKey.orEmpty(),
         clearKeys.orEmpty(),
+        playbackDrm,
     )
-    // ClearKey DRM is answered locally from the stream's validated key pairs.
-    val drmSessionManagerProvider = remember(clearKeys) {
-        clearKeys?.takeIf(String::isNotBlank)?.let { keys ->
+    // Prefer parsed Live TV DRM, including its license URL and headers. Existing player
+    // ClearKey support remains the fallback for streams using the legacy clearKeys field.
+    val drmSessionManagerProvider = remember(clearKeys, playbackDrm, sanitizedSourceHeaders) {
+        playbackDrm?.exoDrmSessionManagerProvider(
+            sourceUrl = sourceUrl,
+            requestHeaders = sanitizedSourceHeaders,
+        ) ?: clearKeys?.takeIf(String::isNotBlank)?.let { keys ->
             Log.i(TAG, "DRM: ClearKey with ${keys.count { it == ',' } + 1} key(s)")
             DrmSessionManagerProvider { ClearKeyDrmSessionManager(keys) }
         }
