@@ -71,6 +71,26 @@ class LiveTvM3uDrmTest {
     }
 
     @Test
+    fun sameStreamUrlWithDifferentDrmConfigurationsKeepsBothChannels() {
+        val channels = parseM3uPlaylist(
+            """
+            #KODIPROP:inputstream.adaptive.license_type=org.w3.clearkey
+            #KODIPROP:inputstream.adaptive.license_key=00112233445566778899aabbccddeeff:ffeeddccbbaa99887766554433221100
+            #EXTINF:-1,Local ClearKey
+            https://example.com/live.mpd
+            #KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha
+            #KODIPROP:inputstream.adaptive.license_key=https://license.example.com/widevine
+            #EXTINF:-1,Widevine
+            https://example.com/live.mpd
+            """.trimIndent(),
+        )
+
+        assertEquals(2, channels.size)
+        assertEquals(PlaybackDrmScheme.ClearKey, channels[0].drm?.scheme)
+        assertEquals(PlaybackDrmScheme.Widevine, channels[1].drm?.scheme)
+    }
+
+    @Test
     fun drmDebugStringNeverIncludesLicenseUrlsKeysOrHeaderValues() {
         val drm = parseM3uPlaylist(
             """
