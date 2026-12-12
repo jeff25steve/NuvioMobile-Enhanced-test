@@ -35,8 +35,7 @@ final class HevcHdr10PlusSeiFilter {
   private static final int HDR10_PLUS_APPLICATION_IDENTIFIER = 4;
   private static final int MAX_SEI_RBSP_BYTES = 64 * 1024;
 
-  private static final ThreadLocal<Scratch> SCRATCH =
-      ThreadLocal.withInitial(Scratch::new);
+  private static final ThreadLocal<Scratch> SCRATCH = new ThreadLocal<>();
 
   private HevcHdr10PlusSeiFilter() {}
 
@@ -54,6 +53,10 @@ final class HevcHdr10PlusSeiFilter {
     }
 
     Scratch scratch = SCRATCH.get();
+    if (scratch == null) {
+      scratch = new Scratch();
+      SCRATCH.set(scratch);
+    }
     int writePosition = originalPosition;
     int nalStart = originalPosition;
 
