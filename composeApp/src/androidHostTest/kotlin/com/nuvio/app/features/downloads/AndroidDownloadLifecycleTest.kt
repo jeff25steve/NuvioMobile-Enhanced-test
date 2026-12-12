@@ -25,12 +25,22 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AndroidDownloadLifecycleTest {
     @get:Rule val temporary = TemporaryFolder()
+
+    @Test
+    fun platformDownloaderReusesOneApplicationScopedScheduler() {
+        val context = RuntimeEnvironment.getApplication()
+        assertSame(
+            DownloadsPlatformDownloader.scheduler(context),
+            DownloadsPlatformDownloader.scheduler(context.applicationContext),
+        )
+    }
 
     @Test
     fun scheduledDownloadsArePersistedUserInitiatedTransfers() {
