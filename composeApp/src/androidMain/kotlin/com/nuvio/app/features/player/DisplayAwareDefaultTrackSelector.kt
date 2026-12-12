@@ -229,7 +229,23 @@ internal fun shouldMaskHdrFormatForDisplay(
     ) return false
 
     val requiredHdrType = requiredDisplayHdrType(format, rendererSupportFlags) ?: return false
-    return requiredHdrType !in supportedHdrTypes
+    return !isDisplayHdrTypeSupported(requiredHdrType, supportedHdrTypes)
+}
+
+/**
+ * HDR10+ is an extension of the HDR10/PQ base format. An HDR10+-capable display can accept
+ * HDR10 content without dynamic metadata, so its capability also satisfies the PQ base layer.
+ * This only informs display compatibility; it does not prove that the decoder preserved
+ * HDR10+ dynamic metadata for the active stream.
+ */
+internal fun isDisplayHdrTypeSupported(
+    requiredHdrType: Int,
+    supportedHdrTypes: Set<Int>,
+): Boolean = when (requiredHdrType) {
+    Display.HdrCapabilities.HDR_TYPE_HDR10 ->
+        Display.HdrCapabilities.HDR_TYPE_HDR10 in supportedHdrTypes ||
+            Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS in supportedHdrTypes
+    else -> requiredHdrType in supportedHdrTypes
 }
 
 internal fun hasSupportedDisplayHdrTrack(
@@ -243,7 +259,7 @@ internal fun hasSupportedDisplayHdrTrack(
         if (!isRendererFormatSupported(supportFlags)) continue
         val requiredHdrType = requiredDisplayHdrType(group.getFormat(trackIndex), supportFlags)
             ?: continue
-        if (requiredHdrType in supportedHdrTypes) return true
+        if (isDisplayHdrTypeSupported(requiredHdrType, supportedHdrTypes)) return true
     }
     return false
 }
