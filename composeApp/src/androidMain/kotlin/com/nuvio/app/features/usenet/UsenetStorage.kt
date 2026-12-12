@@ -36,7 +36,7 @@ internal class UsenetSourceStorage(context: Context) {
 
     @Synchronized
     fun update(profileId: Int, value: UsenetSourceConfiguration) {
-        value.validate(allowPrivateNetwork = UsenetPlatform.loadEngineSettings().allowPrivateNetwork)
+        value.validate()
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, secretKey())
         cipher.updateAAD(key(profileId).toByteArray())

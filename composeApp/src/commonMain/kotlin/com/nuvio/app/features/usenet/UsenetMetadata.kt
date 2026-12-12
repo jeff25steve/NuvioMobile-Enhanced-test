@@ -67,6 +67,11 @@ internal data class UsenetSeriesDetails(
 
 internal data class UsenetSeasonSummary(val number: Int, val episodes: Int? = null, val airDate: String? = null)
 
+internal data class UsenetEpisodeSummary(
+    val name: String? = null,
+    val airDate: String? = null,
+)
+
 /** TMDB lookups of the built-in Usenet search. Failures read as unknown, never as errors. */
 internal object UsenetMetadata {
     private val json = Json { ignoreUnknownKeys = true }
@@ -90,6 +95,15 @@ internal object UsenetMetadata {
                 season.seasonNumber?.let { UsenetSeasonSummary(it, season.episodeCount, season.airDate) }
             },
         )
+    }
+
+    /** One episode's name and air date, used to distinguish similarly named TV releases. */
+    suspend fun episode(tmdbId: String, season: Int, episode: Int): UsenetEpisodeSummary? {
+        if (season < 0 || episode < 1) return null
+        val id = tmdbId.toIntOrNull() ?: return null
+        return fetch<TvEpisodeDetails>("tv/$id/season/$season/episode/$episode")?.let { result ->
+            UsenetEpisodeSummary(name = result.name, airDate = result.airDate)
+        }
     }
 
     /** [details], a series', give its names and years; a movie's are looked up here. */
@@ -194,6 +208,12 @@ internal object UsenetMetadata {
         @SerialName("first_air_date") val firstAirDate: String? = null,
         @SerialName("origin_country") val originCountry: List<String>? = null,
         @SerialName("vote_count") val voteCount: Int? = null,
+    )
+
+    @Serializable
+    private data class TvEpisodeDetails(
+        val name: String? = null,
+        @SerialName("air_date") val airDate: String? = null,
     )
 
     @Serializable

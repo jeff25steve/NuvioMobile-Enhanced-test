@@ -75,7 +75,8 @@ internal object AutoSyncReferenceConsistency {
             referenceActivity = reference.activity,
             targetActivity = target.activity,
             targetSize = target.cueCount,
-            maxAbsOffsetMs = MAX_AGREEING_OFFSET_MS,
+            allowAmbiguousMargin = false,
+            precomputedEvidence = null,
         ) ?: return false
         return abs(alignment.offsetMs) <= MAX_AGREEING_OFFSET_MS
     }

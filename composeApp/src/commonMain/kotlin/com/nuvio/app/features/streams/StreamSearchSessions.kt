@@ -137,6 +137,25 @@ internal object StreamSearchSessions {
         )
     }
 
+    /**
+     * Releases completed, cached searches when the app is under memory pressure. Active searches
+     * remain alive so a playback screen can still join them without restarting source requests.
+     */
+    fun releaseIdleSessions() {
+        scope.launch {
+            mutex.withLock {
+                val iterator = sessions.entries.iterator()
+                while (iterator.hasNext()) {
+                    val session = iterator.next().value
+                    if (session.progress.value.isComplete) {
+                        iterator.remove()
+                        session.cancel()
+                    }
+                }
+            }
+        }
+    }
+
     /** Drops every held search, for example after the source setup or the profile changed. */
     suspend fun clear() = mutex.withLock {
         sessions.values.forEach { it.cancel() }

@@ -120,10 +120,7 @@ internal object EmbeddedSubtitleTimelineLoader {
         sourceHeaders: Map<String, String> = emptyMap(),
     ) {
         scope.launch {
-            val loaded = load(sourceUrl, sourceHeaders)
-            if (loaded != null && loaded.tracks.isNotEmpty()) {
-                AutomaticSubtitleSync.warmIndexedReferences(loaded)
-            }
+            load(sourceUrl, sourceHeaders)
         }
     }
 

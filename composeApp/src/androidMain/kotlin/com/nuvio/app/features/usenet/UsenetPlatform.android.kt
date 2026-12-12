@@ -40,7 +40,6 @@ internal actual object UsenetPlatform {
             indexerStateStorage,
             sourceStats,
             { UsenetRepository.engineSettings().searchAgent },
-            allowPrivateNetwork = { UsenetRepository.engineSettings().allowPrivateNetwork },
         )
     }
     private val tester by lazy { NntpProviderTester() }
@@ -50,7 +49,7 @@ internal actual object UsenetPlatform {
             catalog = AppUsenetCatalogSource,
             sizeBadges = { withContext(Dispatchers.Main) { StreamBadgeSettingsRepository.showFileSizeBadgesSnapshot() } })
     }
-    private val sidecar by lazy { UsenetSidecar(appContext, { UsenetRepository.engineSettings() }, unplayable, sourceStats) }
+    private val sidecar by lazy { UsenetSidecar(AndroidUsenetEngineHost(appContext), { UsenetRepository.engineSettings() }, unplayable, sourceStats) }
 
     fun initialize(context: Context) {
         appContext = context.applicationContext
@@ -95,7 +94,7 @@ internal actual object UsenetPlatform {
 
     actual suspend fun testIndexer(indexer: UsenetIndexer): Boolean = withContext(Dispatchers.IO) {
         try {
-            indexer.validate(allowPrivateNetwork = UsenetRepository.engineSettings().allowPrivateNetwork)
+            indexer.validate()
             client.verify(indexer)
             true
         } catch (e: CancellationException) {
