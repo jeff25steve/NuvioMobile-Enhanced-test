@@ -188,6 +188,42 @@ class DolbyVisionDecoderSelectionTest {
     }
 
     @Test
+    fun profile7HevcFallbackIsNotTreatedAsDolbyVisionOutput() {
+        val profile7 = MimeTypes.VIDEO_DOLBY_VISION
+        val fallback = C.FORMAT_HANDLED or RendererCapabilities.DECODER_SUPPORT_FALLBACK_MIMETYPE
+        assertFalse(
+            shouldMaskHdrFormatForDisplay(
+                Format.Builder()
+                    .setSampleMimeType(profile7)
+                    .setCodecs("dvhe.07.06")
+                    .setColorInfo(
+                        androidx.media3.common.ColorInfo.Builder()
+                            .setColorSpace(C.COLOR_SPACE_BT2020)
+                            .setColorRange(C.COLOR_RANGE_LIMITED)
+                            .setColorTransfer(C.COLOR_TRANSFER_ST2084)
+                            .build(),
+                    )
+                    .build(),
+                fallback,
+                setOf(android.view.Display.HdrCapabilities.HDR_TYPE_HDR10),
+                hasSdrFallback = true,
+            ),
+        )
+    }
+
+    @Test
+    fun profile5DolbyVisionMustNotBeAdvertisedAsHdr10Fallback() {
+        assertFalse(
+            shouldPromoteDolbyVisionProfile8Support(
+                MimeTypes.VIDEO_DOLBY_VISION,
+                "dvhe.05.06",
+                C.COLOR_TRANSFER_ST2084,
+                displaySupportsDolbyVision = false,
+            ),
+        )
+    }
+
+    @Test
     fun trackLabelPrefersTheLocalizedMedia3Name() {
         assertEquals(
             "English (Stereo)",
