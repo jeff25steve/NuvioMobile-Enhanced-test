@@ -48,7 +48,7 @@ require_content_type_lambda "$LIB/LibraryReleaseCalendarUi.kt" "calendar_event"
 require_content_type "$LIB/LibraryReleaseCalendarUi.kt" "calendar_loading"
 require_content_type "$LIB/LibraryReleaseCalendarUi.kt" "calendar_spacer"
 require_content_type "$LIB/LibraryReleaseCalendarUi.kt" "calendar_agenda_header"
-require_content_type "$LIB/LibrarySourceControls.kt" "library_source_switch" # Stable test/accessibility identity for the shared Jelly selector.
+grep -Fq '.testTag("library_source_switch")' "$ROOT_DIR/$LIB/LibrarySourceControls.kt" || fail "Library source selector is missing its stable accessibility/test identity."
 grep -Fq "FloatingNavigationBar(" "$ROOT_DIR/$LIB/LibrarySourceControls.kt" || fail "Library source selector must reuse the shared Jelly floating navigation."
 grep -Fq "labelsOnly = true" "$ROOT_DIR/$LIB/LibrarySourceControls.kt" || fail "Library source selector must use the compact labels-only navigation layout."
 
