@@ -16,6 +16,18 @@ class PlayerAudioFocusTest {
     }
 
     @Test
+    fun repeatedTransientLossAfterAutomaticPausePreservesOriginalResumeIntent() {
+        val policy = AudioFocusResumePolicy()
+
+        policy.onTransientLoss(wasPlaying = true)
+        // The first loss pauses playback; a subsequent loss observes that paused state.
+        policy.onTransientLoss(wasPlaying = false)
+
+        assertTrue(policy.consumeResumeOnGain())
+        assertFalse(policy.consumeResumeOnGain())
+    }
+
+    @Test
     fun manualPauseDuringTransientLossCancelsAutomaticResume() {
         val policy = AudioFocusResumePolicy()
 

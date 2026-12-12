@@ -8,7 +8,8 @@ import kotlinx.atomicfu.locks.synchronized
  * that started before [clear] was called.
  *
  * All critical sections contain only map and counter operations. Callers perform
- * file and network I/O outside this lock.
+ * file and network I/O outside this lock. Byte arrays are copied at the cache
+ * boundary so callers cannot mutate entries after insertion or lookup.
  */
 internal class GenerationBoundedByteLruCache(
     private val maxBytes: Long,
@@ -26,30 +27,39 @@ internal class GenerationBoundedByteLruCache(
         generation
     }
 
-    fun lookup(key: String): ByteArray? = synchronized(lock) {
-        val bytes = entries.remove(key) ?: return@synchronized null
-        entries[key] = bytes
-        bytes
+    fun lookup(key: String): ByteArray? {
+        val cached = synchronized(lock) {
+            val bytes = entries.remove(key) ?: return@synchronized null
+            entries[key] = bytes
+            bytes
+        } ?: return null
+        return cached.copyOf()
     }
 
     fun putIfCurrent(
         key: String,
         bytes: ByteArray,
         expectedGeneration: Long,
-    ): Boolean = synchronized(lock) {
-        if (expectedGeneration != generation || bytes.size.toLong() > maxBytes) {
-            return@synchronized false
-        }
+    ): Boolean {
+        if (bytes.size.toLong() > maxBytes) return false
+        // Copy before taking the lock: array allocation/copying must not lengthen
+        // the critical section shared by concurrent cache lookups and writes.
+        val snapshot = bytes.copyOf()
+        return synchronized(lock) {
+            if (expectedGeneration != generation) {
+                return@synchronized false
+            }
 
-        entries.remove(key)?.let { cachedBytes -= it.size.toLong() }
-        entries[key] = bytes
-        cachedBytes += bytes.size.toLong()
+            entries.remove(key)?.let { cachedBytes -= it.size.toLong() }
+            entries[key] = snapshot
+            cachedBytes += snapshot.size.toLong()
 
-        while (cachedBytes > maxBytes && entries.isNotEmpty()) {
-            val oldestKey = entries.keys.first()
-            entries.remove(oldestKey)?.let { cachedBytes -= it.size.toLong() }
+            while (cachedBytes > maxBytes && entries.isNotEmpty()) {
+                val oldestKey = entries.keys.first()
+                entries.remove(oldestKey)?.let { cachedBytes -= it.size.toLong() }
+            }
+            true
         }
-        true
     }
 
     fun clear() {
