@@ -31,7 +31,9 @@ for expected in \
   'mkdir -p benchmark-diagnostics/buildSrc' \
   'tee benchmark-diagnostics/buildSrc/gradle.log' \
   'status=${PIPESTATUS[0]}' \
-  'exit "$status"'; do
+  'exit "$status"' \
+  'sha256sum > benchmark-diagnostics/SHA256SUMS' \
+  'find benchmark-diagnostics -type f ! -name SHA256SUMS -print0'; do
   grep -Fq "$expected" "$WORKFLOW" || {
     echo "FAIL: Android host CI must retain buildSrc test diagnostics ('$expected')." >&2
     exit 1
