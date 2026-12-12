@@ -37,7 +37,20 @@ for source_file in "${result_files[@]}"; do
   target="$staging/$relative_path"
   mkdir -p "$(dirname "$target")"
   cp -p "$source_file" "$target"
-  printf "%s\t%s bytes\n" "$relative_path" "$(wc -c < "$target" | tr -d " ")" >> "$manifest"
+  byte_count="$(wc -c < "$target" | tr -d " ")"
+  sha256="$(python3 - "$target" <<'PY'
+import hashlib
+import sys
+
+digest = hashlib.sha256()
+with open(sys.argv[1], "rb") as copied:
+    for chunk in iter(lambda: copied.read(1024 * 1024), b""):
+        digest.update(chunk)
+print(digest.hexdigest())
+PY
+)"
+  [[ "$sha256" =~ ^[0-9a-f]{64}$ ]] || { echo "Could not calculate SHA-256 for copied result: $relative_path" >&2; exit 1; }
+  printf "%s\t%s bytes\tsha256:%s\n" "$relative_path" "$byte_count" "$sha256" >> "$manifest"
 done
 [[ "$json_count" -eq 1 ]] || { echo "Expected exactly one fresh benchmarkData.json for $flavor; found $json_count." >&2; exit 1; }
 [[ "$trace_count" -gt 0 ]] || { echo "No fresh Macrobenchmark traces for $flavor." >&2; exit 1; }
