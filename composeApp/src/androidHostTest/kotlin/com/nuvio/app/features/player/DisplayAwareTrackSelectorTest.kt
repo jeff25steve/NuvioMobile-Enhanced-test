@@ -191,13 +191,27 @@ class DisplayAwareTrackSelectorTest {
     }
 
     @Test
-    fun hdr10PlusAloneDoesNotSatisfyPqBaseLayerSupport() {
-        assertTrue(
+    fun hdr10PlusDisplaySupportsTheBackwardCompatiblePqBaseLayer() {
+        assertFalse(
             shouldMaskHdrFormatForDisplay(
                 videoFormat(MimeTypes.VIDEO_H265, C.COLOR_TRANSFER_ST2084),
                 primaryDecoderSupport,
                 setOf(Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS),
                 hasSdrFallback = true,
+            ),
+        )
+    }
+
+    @Test
+    fun hdr10PlusDisplayQualifiesAsASupportedPqAlternative() {
+        val group = TrackGroup(
+            videoFormat(MimeTypes.VIDEO_H265, C.COLOR_TRANSFER_ST2084),
+        )
+        assertTrue(
+            hasSupportedDisplayHdrTrack(
+                group,
+                intArrayOf(primaryDecoderSupport),
+                setOf(Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS),
             ),
         )
     }
