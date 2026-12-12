@@ -31,6 +31,7 @@ internal actual fun readSmartScreenInfo(): SmartScreenInfo {
     val configuration = context?.resources?.configuration
     val smallestWidthDp = configuration?.smallestScreenWidthDp ?: (shortSide / metrics.density).toInt()
     val externalDisplay = (displayManager?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)?.size ?: 0) > 0
+    val hdrTypes = displayHdrTypes(display, mode)
     val decoders = hardwareVideoDecoders()
     val hevcDecoders = decoders.filter { it.supports(MIME_HEVC) }
     val av1Decoders = decoders.filter { it.supports(MIME_AV1) }
@@ -40,13 +41,15 @@ internal actual fun readSmartScreenInfo(): SmartScreenInfo {
     return SmartScreenInfo(
         longSidePx = longSide,
         shortSidePx = shortSide,
-        hdrFormats = displayHdrFormats(display, hasDolbyVisionDecoder = decoders.any { it.supports(MIME_DOLBY_VISION) }),
+        hdrFormats = smartHdrFormatsFromDisplayTypes(hdrTypes?.toSet()).formats.let { formats ->
+            if (decoders.any { it.supports(MIME_DOLBY_VISION) }) formats else formats - SmartHdr.DOLBY_VISION
+        },
         hevcHardware = hevcDecoders.isNotEmpty(),
         av1Hardware = av1Decoders.isNotEmpty(),
         decodes4k = decodes4k,
         hevc4k = hevc4k,
         av1_4k = av1_4k,
-        displayHdrCapabilitiesKnown = runCatching { display?.hdrCapabilities?.supportedHdrTypes }.getOrNull() != null,
+        displayHdrCapabilitiesKnown = hdrTypes != null,
         externalDisplay = externalDisplay,
         isTablet = smallestWidthDp >= 600 ||
             ((configuration?.screenLayout ?: 0) and Configuration.SCREENLAYOUT_SIZE_MASK) >= Configuration.SCREENLAYOUT_SIZE_LARGE,
@@ -54,12 +57,13 @@ internal actual fun readSmartScreenInfo(): SmartScreenInfo {
 }
 
 @Suppress("DEPRECATION")
-private fun displayHdrFormats(display: Display?, hasDolbyVisionDecoder: Boolean): Set<SmartHdr> {
-    val types = runCatching { display?.hdrCapabilities?.supportedHdrTypes }.getOrNull() ?: return emptySet()
-    return smartHdrFormatsFromDisplayTypes(types.toSet()).formats.let { formats ->
-        if (hasDolbyVisionDecoder) formats else formats - SmartHdr.DOLBY_VISION
+private fun displayHdrTypes(display: Display?, mode: Display.Mode?): IntArray? = runCatching {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        mode?.supportedHdrTypes
+    } else {
+        display?.hdrCapabilities?.supportedHdrTypes
     }
-}
+}.getOrNull()
 
 private fun hardwareVideoDecoders(): List<MediaCodecInfo> = runCatching {
     MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
