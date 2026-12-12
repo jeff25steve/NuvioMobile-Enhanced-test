@@ -19,8 +19,10 @@ metrics = (
 metric = {"minimum": 1.0, "median": 2.0, "maximum": 3.0,
           "runs": [1.0, 2.0, 3.0], "coefficientOfVariation": 0.5}
 valid = {
-    "context": {"build": {"model": "Fixture", "fingerprint": "fixture/fingerprint",
-                          "version": {"sdk": 35}}},
+    "context": {"cpuCoreCount": 8, "cpuLocked": False, "cpuMaxFreqHz": 2803200000,
+                 "memTotalBytes": 3753299968, "sustainedPerformanceModeEnabled": False,
+                 "build": {"brand": "Fixture", "device": "fixture_device", "model": "Fixture",
+                           "fingerprint": "fixture/fingerprint", "version": {"sdk": 35}}},
     "benchmarks": [
         {"name": name, "className": "com.example.StartupBenchmark",
          "totalRunTimeNs": 1000, "repeatIterations": 3,
@@ -64,3 +66,25 @@ invalid_sdk["context"]["build"]["version"]["sdk"] = 0
 rejected("zero Android API level", invalid_sdk)
 
 print("PASS: valid startup evidence remains accepted; negative startup durations, negative ART counts and invalid API levels are rejected.")
+
+missing_device = copy.deepcopy(valid)
+del missing_device["context"]["build"]["device"]
+rejected("missing Android device identifier", missing_device)
+
+invalid_cpu_cores = copy.deepcopy(valid)
+invalid_cpu_cores["context"]["cpuCoreCount"] = 0
+rejected("zero CPU core count", invalid_cpu_cores)
+
+invalid_cpu_lock = copy.deepcopy(valid)
+invalid_cpu_lock["context"]["cpuLocked"] = "true"
+rejected("non-boolean CPU lock metadata", invalid_cpu_lock)
+
+optional_hardware_metadata = copy.deepcopy(valid)
+for key in ("cpuCoreCount", "cpuLocked", "cpuMaxFreqHz", "memTotalBytes", "sustainedPerformanceModeEnabled"):
+    optional_hardware_metadata["context"].pop(key)
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "older-androidx-output.json"
+    path.write_text(json.dumps(optional_hardware_metadata), encoding="utf-8")
+    assert validate(path) == 3, "older AndroidX output without optional hardware metadata must remain accepted"
+
+print("PASS: device identity and present hardware metadata are validated without requiring optional fields from older AndroidX output.")
