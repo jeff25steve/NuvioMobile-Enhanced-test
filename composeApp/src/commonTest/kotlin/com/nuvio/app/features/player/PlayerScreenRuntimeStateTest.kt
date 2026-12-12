@@ -79,7 +79,7 @@ class PlayerScreenRuntimeStateTest {
         runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot())
         assertEquals(0L, runtime.playbackSnapshot.durationMs)
 
-        runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(durationMs = 121_000L))
+        runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(positionMs = 61_000L, durationMs = 121_000L))
         runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(isLoading = false, isEnded = true))
         assertTrue(runtime.isAtNextEpisodeThreshold())
     }
