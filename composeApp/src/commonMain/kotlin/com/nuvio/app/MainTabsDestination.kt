@@ -214,16 +214,17 @@ internal fun MainTabsDestination(
         VoiceSearchStatusMessage.Unknown -> stringResource(Res.string.voice_search_error_unknown)
         null -> null
     }
+    var voiceSearchFeedback by remember { mutableStateOf<String?>(null) }
     val onOpenTypedSearch: (() -> Unit)? =
         if (voiceSearchStatusOffersTypedSearch(voiceSearchUiState.statusMessage)) {
             {
                 VoiceSearchCoordinator.cancel()
+                voiceSearchFeedback = null
                 onTabSelected(AppScreenTab.Search)
             }
         } else {
             null
         }
-    var voiceSearchFeedback by remember { mutableStateOf<String?>(null) }
     if (voiceSearchUiState.phase == com.nuvio.app.features.voice.VoiceSearchPhase.ShowingChoices) {
         VoiceSearchChoiceDialog(
             choices = voiceSearchUiState.choices,
