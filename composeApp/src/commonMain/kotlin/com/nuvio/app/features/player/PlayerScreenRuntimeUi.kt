@@ -419,6 +419,7 @@ internal fun PlayerScreenRuntime.RenderPlayerRuntimeUi(
                     sourceHeaders = activeSourceHeaders,
                     sourceResponseHeaders = activeSourceResponseHeaders,
                     clearKeys = activeStream?.behaviorHints?.clearKeys,
+                    playbackDrm = playbackDrm,
                     externalSubtitles = externalSubtitles,
                     streamType = activeStreamType,
                     modifier = videoModifier,
@@ -800,7 +801,7 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
             },
             onOpenInExternalPlayer = args.onOpenInExternalPlayer
                 // External players cannot be handed ClearKey keys.
-                ?.takeUnless { ServerStreams.isServerSourceId(activeProviderAddonId) || !activeStream?.behaviorHints?.clearKeys.isNullOrBlank() }
+                ?.takeUnless { playbackDrm != null || ServerStreams.isServerSourceId(activeProviderAddonId) || !activeStream?.behaviorHints?.clearKeys.isNullOrBlank() }
                 ?.let { openExternal ->
                 {
                     val loadedSubtitles = addonSubtitles
