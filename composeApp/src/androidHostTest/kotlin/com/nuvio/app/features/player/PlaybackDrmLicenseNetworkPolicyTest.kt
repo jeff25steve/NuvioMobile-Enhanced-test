@@ -21,6 +21,16 @@ class PlaybackDrmLicenseNetworkPolicyTest {
     }
 
     @Test
+    fun externalLicenseUrlMustUseTlsAndCannotContainUserInfoOrFragment() {
+        assertTrue(isSafeDrmLicenseUrl("https://license.example.com/widevine"))
+        assertTrue(isSafeDrmLicenseUrl("https://license.example.com:8443/widevine?token=short-lived"))
+        assertFalse(isSafeDrmLicenseUrl("http://license.example.com/widevine"))
+        assertFalse(isSafeDrmLicenseUrl("https://user:password@license.example.com/widevine"))
+        assertFalse(isSafeDrmLicenseUrl("https://license.example.com/widevine#fragment"))
+        assertFalse(isSafeDrmLicenseUrl("file:///private/license"))
+    }
+
+    @Test
     fun licenseClientDoesNotFollowRedirectsOrForwardStreamCredentialsCrossOrigin() {
         val server = ServerSocket(0)
         val capturedRequest = AtomicReference<String?>()
