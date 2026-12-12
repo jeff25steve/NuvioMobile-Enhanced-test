@@ -181,6 +181,29 @@ class AndroidDownloadTransferTest {
         assertFalse(shouldRetryAndroidDownload(InvalidDownloadRangeException("invalid Content-Range"), 0))
         assertFalse(shouldRetryAndroidDownload(IOException("connection lost"), 4))
     }
+
+    @Test
+    fun retryPolicyCoversHttpStatusBoundariesAndRetryLimit() {
+        val retryable = listOf(408, 429, 500, 599)
+        val permanent = listOf(400, 401, 403, 404, 499, 600)
+
+        retryable.forEach { status ->
+            assertTrue(
+                shouldRetryAndroidDownload(DownloadHttpException(status), 0),
+                "HTTP $status should be retried",
+            )
+        }
+        permanent.forEach { status ->
+            assertFalse(
+                shouldRetryAndroidDownload(DownloadHttpException(status), 0),
+                "HTTP $status must not be retried",
+            )
+        }
+
+        assertTrue(shouldRetryAndroidDownload(IOException("connection lost"), 3))
+        assertFalse(shouldRetryAndroidDownload(IOException("connection lost"), 4))
+        assertFalse(shouldRetryAndroidDownload(InvalidDownloadRangeException("invalid range"), 0))
+    }
 }
 
 internal fun downloadItem(url: String = "https://example.com/video.mkv", id: String = "test-download") = DownloadItem(

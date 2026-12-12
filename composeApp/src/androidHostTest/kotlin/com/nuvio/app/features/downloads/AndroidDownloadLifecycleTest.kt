@@ -1,11 +1,17 @@
 package com.nuvio.app.features.downloads
 
 import android.app.job.JobInfo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeout
 import org.robolectric.RuntimeEnvironment
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.Rule
@@ -221,6 +227,53 @@ class AndroidDownloadLifecycleTest {
 
         assertEquals(DownloadStatus.Completed, scheduler.store.get(transfer.item.fileName)?.item?.status)
         assertEquals(10L, scheduler.store.get(transfer.item.fileName)?.item?.downloadedBytes)
+    }
+
+    @Test
+    fun cancellingWorkerAfterUserPauseKeepsPausedStateAndPartialBytes(): Unit = runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val scheduler = AndroidDownloadScheduler(context)
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse()
+                    .setBody("abcdefghij")
+                    .throttleBody(1, 10, TimeUnit.SECONDS),
+            )
+            val item = downloadItem(server.url("/video").toString(), "pause-cancel")
+                .copy(fileName = "pause-cancel.mkv")
+            val transfer = scheduler.store.begin(item)
+            val worker = androidx.work.testing.TestListenableWorkerBuilder<DownloadsTransferWorker>(context)
+                .setInputData(
+                    androidx.work.workDataOf(
+                        AndroidDownloadScheduler.FILE_NAME to item.fileName,
+                        AndroidDownloadScheduler.GENERATION to transfer.generation,
+                    ),
+                )
+                .setForegroundUpdater { _, _, _ ->
+                    androidx.work.impl.utils.futures.SettableFuture.create<Void>().apply { set(null) }
+                }
+                .build()
+
+            val running = async(Dispatchers.Default) { worker.doWork() }
+            try {
+                withContext(Dispatchers.IO) { assertNotNull(server.takeRequest(5, TimeUnit.SECONDS)) }
+                val partial = File(scheduler.directory, "${item.fileName}.part")
+                withTimeout(5_000L) {
+                    while (partial.length() == 0L) delay(10L)
+                }
+
+                val paused = assertNotNull(scheduler.pause(item.fileName, transfer.generation))
+                assertEquals(DownloadStatus.Paused, paused.item.status)
+                running.cancelAndJoin()
+
+                val persisted = assertNotNull(scheduler.store.get(item.fileName))
+                assertEquals(DownloadStatus.Paused, persisted.item.status)
+                assertTrue(partial.length() > 0L, "A user pause must preserve resumable partial bytes")
+                assertFalse(File(scheduler.directory, item.fileName).exists())
+            } finally {
+                running.cancelAndJoin()
+            }
+        }
     }
 
     @Test

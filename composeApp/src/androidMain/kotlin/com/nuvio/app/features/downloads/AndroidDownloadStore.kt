@@ -65,7 +65,15 @@ internal class AndroidDownloadStore(private val directory: File) {
         transform: (AndroidDownloadTransfer) -> AndroidDownloadTransfer,
     ): AndroidDownloadTransfer? = synchronized(lock) {
         val current = get(fileName)?.takeIf { it.generation == generation } ?: return@synchronized null
-        transform(current).also(::save)
+        transform(current).also { updated ->
+            require(updated.generation == current.generation) {
+                "A download update cannot replace its transfer generation"
+            }
+            require(updated.item.fileName == current.item.fileName) {
+                "A download update cannot change its persisted file identity"
+            }
+            save(updated)
+        }
     }
 
     fun remove(fileName: String, generation: String): AndroidDownloadTransfer? = synchronized(lock) {
