@@ -16,6 +16,33 @@ import kotlin.test.assertTrue
 
 class CloudLibraryStoreTest {
     @Test
+    fun `registered WebDAV provider resolves connection-scoped ids and preserves authenticated playback resolution`() {
+        val api = assertNotNull(CloudLibraryProviderApis.apiFor("webdav-connection-123"))
+
+        assertTrue(api.supportsProviderId("webdav-connection-123"))
+        assertFalse(api.supportsProviderId("torbox"))
+
+        val cachedFile = CloudLibraryFile(
+            id = "https://dav.example.test/library/movie.mkv",
+            name = "movie.mkv",
+            playbackUrl = "https://dav.example.test/library/movie.mkv",
+        )
+        assertNull(
+            api.cachedPlaybackResult(
+                CloudLibraryItem(
+                    providerId = "webdav-connection-123",
+                    providerName = "NAS",
+                    id = "folder:test",
+                    type = CloudLibraryItemType.File,
+                    name = "Movies",
+                    files = listOf(cachedFile),
+                ),
+                cachedFile,
+            ),
+        )
+    }
+
+    @Test
     fun `stale selected provider falls back to all currently connected providers`() {
         val alpha = cloudProvider(id = "alpha", name = "Alpha")
         val beta = cloudProvider(id = "beta", name = "Beta")

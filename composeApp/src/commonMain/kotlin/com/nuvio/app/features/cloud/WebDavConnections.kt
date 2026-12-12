@@ -118,19 +118,39 @@ object WebDavRepository {
     fun connection(providerId: String): WebDavConnection? =
         reload().firstOrNull { it.providerId.equals(providerId, ignoreCase = true) }
 
+    internal fun connectionForCredential(fingerprint: String): WebDavConnection? =
+        findConnectionForCredential(providerId = null, fingerprint = fingerprint)
+
+    internal fun connectionForCredential(providerId: String, fingerprint: String): WebDavConnection? =
+        findConnectionForCredential(providerId = providerId, fingerprint = fingerprint)
+
+    private fun findConnectionForCredential(providerId: String?, fingerprint: String): WebDavConnection? {
+        val normalizedFingerprint = fingerprint.trim().takeIf { it.isNotBlank() } ?: return null
+        return reload().firstOrNull { connection ->
+            (providerId == null || connection.providerId.equals(providerId, ignoreCase = true)) &&
+                webDavCredentialFingerprint(connection) == normalizedFingerprint
+        }
+    }
+
+    internal fun provider(providerId: String): DebridProvider? =
+        connection(providerId)?.let(::providerForConnection)
+
     internal fun credentials(): List<DebridServiceCredential> =
         reload().map { connection ->
             DebridServiceCredential(
-                provider = DebridProvider(
-                    id = connection.providerId,
-                    displayName = connection.name,
-                    shortName = connection.name,
-                    visibleInUi = false,
-                    capabilities = setOf(DebridProviderCapability.CloudLibrary),
-                ),
+                provider = providerForConnection(connection),
                 apiKey = webDavCredentialFingerprint(connection),
             )
         }
+
+    private fun providerForConnection(connection: WebDavConnection): DebridProvider =
+        DebridProvider(
+            id = connection.providerId,
+            displayName = connection.name,
+            shortName = connection.name,
+            visibleInUi = false,
+            capabilities = setOf(DebridProviderCapability.CloudLibrary),
+        )
 
     fun newId(): String = Random.nextLong().toULong().toString(36)
 

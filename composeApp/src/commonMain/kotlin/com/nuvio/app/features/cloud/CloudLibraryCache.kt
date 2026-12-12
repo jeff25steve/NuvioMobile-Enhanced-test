@@ -54,7 +54,9 @@ internal object CloudLibraryCacheStore {
         val decoded = cloudLibraryCacheJson.decodeFromString<CachedCloudLibraryPayload>(payload)
         if (decoded.signature != signature) return null
         decoded.providers.mapNotNull { cachedProvider ->
-            val provider = DebridProviders.byId(cachedProvider.providerId) ?: return@mapNotNull null
+            val provider = DebridProviders.byId(cachedProvider.providerId)
+                ?: WebDavRepository.provider(cachedProvider.providerId)
+                ?: return@mapNotNull null
             CloudLibraryProviderState(
                 provider = provider,
                 items = cachedProvider.items.mapNotNull { it.toCloudLibraryItem(provider) },

@@ -35,7 +35,7 @@ internal class CloudLibraryStore(
         val providerStates = coroutineScope {
             credentials.map { credential ->
                 async {
-                    val api = providerApis.firstOrNull { it.provider.id == credential.provider.id }
+                    val api = providerApis.firstOrNull { it.supportsProviderId(credential.provider.id) }
                     if (api == null) {
                         return@async CloudLibraryProviderState(
                             provider = credential.provider,
@@ -80,15 +80,9 @@ internal class CloudLibraryStore(
         val credential = credentialsProvider()
             .firstOrNull { credential -> credential.provider.id == item.providerId }
             ?: return CloudLibraryPlaybackResult.MissingCredentials
-        val api = providerApis.firstOrNull { it.provider.id == item.providerId }
+        val api = providerApis.firstOrNull { it.supportsProviderId(item.providerId) }
             ?: return CloudLibraryPlaybackResult.Failed()
-        file.playbackUrl?.takeIf { it.isNotBlank() }?.let { url ->
-            return CloudLibraryPlaybackResult.Success(
-                url = url,
-                filename = file.name.takeIf { it.isNotBlank() },
-                videoSizeBytes = file.sizeBytes,
-            )
-        }
+        api.cachedPlaybackResult(item, file)?.let { return it }
         return api.resolvePlayback(
             apiKey = credential.apiKey,
             item = item,
