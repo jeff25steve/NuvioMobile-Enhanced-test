@@ -56,6 +56,22 @@ def rejected(label, payload):
 
 accepted("AndroidX sampled metrics with three iteration arrays", valid)
 
+trace_valid = copy.deepcopy(valid)
+trace_valid["benchmarks"][0]["profilerOutputs"] = [
+    {"type": "PerfettoTrace", "label": "startup trace", "filename": "traces/startup.perfetto-trace"}
+]
+accepted("safe relative profiler trace reference", trace_valid)
+
+duplicate_trace_label = copy.deepcopy(trace_valid)
+duplicate_trace_label["benchmarks"][0]["profilerOutputs"].append(
+    {"type": "MethodTrace", "label": "startup trace", "filename": "traces/other.trace"}
+)
+rejected("duplicate profiler output labels", duplicate_trace_label)
+
+unsafe_trace_path = copy.deepcopy(trace_valid)
+unsafe_trace_path["benchmarks"][0]["profilerOutputs"][0]["filename"] = "../outside.trace"
+rejected("profiler trace path traversal", unsafe_trace_path)
+
 bad_order = copy.deepcopy(valid)
 bad_order["benchmarks"][0]["sampledMetrics"]["frameDurationCpuMs"]["P95"] = 8.5
 rejected("sampled percentile ordering that decreases from P90 to P95", bad_order)
