@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import com.nuvio.app.core.storage.ProfileScopedKey
 import com.nuvio.app.features.profiles.MAX_PROFILES
+import com.nuvio.app.features.servers.ServerStorage
 
 internal actual object DownloadsStorage {
     private const val preferencesName = "nuvio_downloads"
@@ -14,17 +15,29 @@ internal actual object DownloadsStorage {
     private var preferences: SharedPreferences? = null
 
     fun initialize(context: Context) {
-        preferences = context.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        val appContext = context.applicationContext
+        preferences = appContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+        ServerStorage.initialize(appContext)
     }
 
-    actual fun loadPayload(profileIndex: Int): String? =
-        preferences?.getString(ProfileScopedKey.of(payloadKey, profileIndex), null)
+    actual fun loadPayload(profileIndex: Int): String? {
+        val prefs = preferences ?: return null
+        val key = ProfileScopedKey.of(payloadKey, profileIndex)
+        return migrateLegacyDownloadsPayload(
+            securePayload = ServerStorage.read(key),
+            legacyPayload = prefs.getString(key, null),
+            writeSecure = { ServerStorage.write(key, it) },
+            removeLegacy = { prefs.edit().remove(key).commit() },
+        )
+    }
 
     actual fun savePayload(profileIndex: Int, payload: String) {
-        preferences
-            ?.edit()
-            ?.putString(ProfileScopedKey.of(payloadKey, profileIndex), payload)
-            ?.apply()
+        val prefs = preferences ?: return
+        val key = ProfileScopedKey.of(payloadKey, profileIndex)
+        ServerStorage.write(key, payload)
+        check(prefs.edit().remove(key).commit()) {
+            "Unable to remove legacy plaintext download payload"
+        }
     }
 
     actual fun loadOfflineMetadataPayload(): String? =
@@ -53,15 +66,14 @@ internal actual object DownloadsStorage {
     actual fun clearUnfinishedDownloads() {
         val prefs = preferences ?: return
         (1..MAX_PROFILES).forEach { profileId ->
-            val key = ProfileScopedKey.of(payloadKey, profileId)
-            val payload = prefs.getString(key, null) ?: return@forEach
+            val payload = loadPayload(profileId) ?: return@forEach
             val items = DownloadsCodec.decodePayload(payload).items
             val unfinished = items.filter { it.status != DownloadStatus.Completed }
             unfinished.forEach { DownloadsPlatformDownloader.removePartialFile(it.id, it.fileName) }
-            prefs.edit().putString(
-                key,
+            savePayload(
+                profileId,
                 DownloadsCodec.encodePayload(items.filter { it.status == DownloadStatus.Completed }),
-            ).apply()
+            )
         }
     }
 }
