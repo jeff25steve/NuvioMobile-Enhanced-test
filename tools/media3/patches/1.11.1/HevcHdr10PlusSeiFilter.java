@@ -145,6 +145,7 @@ final class HevcHdr10PlusSeiFilter {
     int position = 0;
     int filteredLength = 0;
     boolean foundHdr10Plus = false;
+    boolean foundPreservedMessage = false;
     boolean foundTrailingBits = false;
     while (position < rbspLength) {
       if (isTrailingBits(scratch.rbsp, position, rbspLength)) {
@@ -157,30 +158,30 @@ final class HevcHdr10PlusSeiFilter {
       }
 
       int messageStart = position;
-      IntResult payloadType = readExtendedValue(scratch.rbsp, position, rbspLength);
-      if (!payloadType.valid) {
+      if (!readExtendedValue(scratch.rbsp, position, rbspLength, scratch.value)) {
         return -1;
       }
-      position = payloadType.nextPosition;
-      IntResult payloadSize = readExtendedValue(scratch.rbsp, position, rbspLength);
-      if (!payloadSize.valid) {
+      int payloadType = scratch.value[0];
+      position = scratch.value[1];
+      if (!readExtendedValue(scratch.rbsp, position, rbspLength, scratch.value)) {
         return -1;
       }
-      position = payloadSize.nextPosition;
-      if (payloadSize.value > rbspLength - position) {
+      int payloadSize = scratch.value[0];
+      position = scratch.value[1];
+      if (payloadSize > rbspLength - position) {
         return -1;
       }
       int payloadStart = position;
-      int messageEnd = payloadStart + payloadSize.value;
+      int messageEnd = payloadStart + payloadSize;
 
-      if (isHdr10PlusMessage(
-          scratch.rbsp, payloadType.value, payloadStart, payloadSize.value)) {
+      if (isHdr10PlusMessage(scratch.rbsp, payloadType, payloadStart, payloadSize)) {
         foundHdr10Plus = true;
       } else {
         int messageLength = messageEnd - messageStart;
         System.arraycopy(
             scratch.rbsp, messageStart, scratch.filtered, filteredLength, messageLength);
         filteredLength += messageLength;
+        foundPreservedMessage = true;
       }
       position = messageEnd;
     }
@@ -190,7 +191,7 @@ final class HevcHdr10PlusSeiFilter {
     }
 
     // Only trailing bits remain: the entire SEI NAL can be dropped.
-    return filteredLength <= 1 ? 0 : filteredLength;
+    return foundPreservedMessage ? filteredLength : 0;
   }
 
   private static boolean isHdr10PlusMessage(
@@ -209,19 +210,22 @@ final class HevcHdr10PlusSeiFilter {
         && (rbsp[payloadStart + 6] & 0xFF) <= 1;
   }
 
-  private static IntResult readExtendedValue(byte[] data, int position, int limit) {
+  private static boolean readExtendedValue(
+      byte[] data, int position, int limit, int[] result) {
     int value = 0;
     while (position < limit) {
       int next = data[position++] & 0xFF;
       if (value > MAX_SEI_RBSP_BYTES - next) {
-        return IntResult.INVALID;
+        return false;
       }
       value += next;
       if (next != 0xFF) {
-        return new IntResult(value, position, true);
+        result[0] = value;
+        result[1] = position;
+        return true;
       }
     }
-    return IntResult.INVALID;
+    return false;
   }
 
   private static boolean isTrailingBits(byte[] data, int position, int limit) {
@@ -300,6 +304,7 @@ final class HevcHdr10PlusSeiFilter {
   private static final class Scratch {
     byte[] rbsp = new byte[1024];
     byte[] filtered = new byte[1024];
+    final int[] value = new int[2];
 
     boolean ensureCapacity(int required) {
       if (required > MAX_SEI_RBSP_BYTES) {
@@ -314,16 +319,4 @@ final class HevcHdr10PlusSeiFilter {
     }
   }
 
-  private static final class IntResult {
-    static final IntResult INVALID = new IntResult(0, 0, false);
-    final int value;
-    final int nextPosition;
-    final boolean valid;
-
-    IntResult(int value, int nextPosition, boolean valid) {
-      this.value = value;
-      this.nextPosition = nextPosition;
-      this.valid = valid;
-    }
-  }
 }
