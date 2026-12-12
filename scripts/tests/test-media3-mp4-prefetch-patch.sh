@@ -73,8 +73,8 @@ import sys
 manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 patch_dir = pathlib.Path(sys.argv[2])
 patches = manifest.get("source_patch_files", [])
-if len(patches) != 23 or len(set(patches)) != 23:
-    raise SystemExit(f"FAIL: expected 23 unique source patches, found {len(patches)}")
+if len(patches) != 24 or len(set(patches)) != 24:
+    raise SystemExit(f"FAIL: expected 24 unique source patches, found {len(patches)}")
 for name in patches:
     path = patch_dir / name
     if not path.is_file() or path.stat().st_size == 0:
@@ -82,7 +82,7 @@ for name in patches:
     content = path.read_text(encoding="utf-8")
     if "diff --git " not in content or "--- " not in content or "+++ " not in content:
         raise SystemExit(f"FAIL: not a Git unified patch: {name}")
-print("PASS: all 23 manifest patches exist and have Git diff structure.")
+print("PASS: all 24 manifest patches exist and have Git diff structure.")
 PY
 
 for file in \
