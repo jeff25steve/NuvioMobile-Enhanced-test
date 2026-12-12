@@ -55,7 +55,7 @@ done <<'AARS'
 lib-decoder-av1-release.aar 4caa18a79339cf5b0e7560b2c8068cffda478f01
 lib-decoder-ffmpeg-release.aar 75ec0a868a99b87d3ee3e1ccd4d191c3a49560e4
 lib-decoder-mpegh-release.aar e2b019207b80c838a4dbb73976d8120ff101d18f
-lib-nuvio-engine-android-0.1.6.aar c8d348fce387f4b2bbc4a815f1e1e109fd0f6b89
+lib-nuvio-engine-android-0.1.7.aar 9780e0a41016b7e413860ea53efadb96a3c3f9ea
 AARS
 
 if grep -R -n -E 'StuckPlayerException|androidx\.media3\.common\.Flags|androidx\.media3\.common\.util\.ExperimentalApi|Decoder\.Callback' "$HOST_TEST_ROOT"; then
