@@ -1,8 +1,15 @@
-name: Test Media3 1.11.1 Common and Extractor Patches
+name: Test Media3 1.11.1 Common, Extractor and ExoPlayer Patches
 
 # Manual-only test workflow. It does not build native decoders or package AARs.
 on:
   workflow_dispatch:
+  pull_request:
+    branches:
+      - main-build-testing
+    paths:
+      - 'tools/media3/**'
+      - 'scripts/tests/test-media3-*.sh'
+      - '.github/workflows/test-media3-source-patches.yml'
 
 permissions:
   contents: read
@@ -13,7 +20,7 @@ concurrency:
 
 jobs:
   test-source-patches:
-    name: Apply source patches and run common/extractor host tests
+    name: Apply source patches and run common/extractor/exoplayer host tests
     runs-on: ubuntu-24.04
     timeout-minutes: 90
 
@@ -68,7 +75,8 @@ jobs:
           cd media3-source
           ./gradlew --no-daemon --stacktrace --max-workers=2 \
             :lib-common:test \
-            :lib-extractor:test
+            :lib-extractor:test \
+            :lib-exoplayer:test
 
       - name: Upload host test reports
         if: always()
@@ -78,5 +86,6 @@ jobs:
           path: |
             media3-source/libraries/common/build/reports/tests/test/
             media3-source/libraries/extractor/build/reports/tests/test/
+            media3-source/libraries/exoplayer/build/reports/tests/test/
           if-no-files-found: warn
           retention-days: 14
