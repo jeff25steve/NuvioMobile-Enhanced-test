@@ -7,23 +7,38 @@ import platform.Foundation.NSUserDefaults
 internal actual object WebDavStorage {
     private const val connectionsKey = "webdav_connections"
 
+    private fun removeLegacyEntries(profileKey: String) {
+        val defaults = NSUserDefaults.standardUserDefaults
+        defaults.removeObjectForKey(profileKey)
+        defaults.removeObjectForKey(connectionsKey)
+        check(
+            defaults.objectForKey(profileKey) == null &&
+                defaults.objectForKey(connectionsKey) == null,
+        ) {
+            "Unable to remove legacy plaintext WebDAV credentials"
+        }
+    }
+
     actual fun load(): String? {
         val key = ProfileScopedKey.of(connectionsKey)
         ServerStorage.read(key)?.let { encryptedPayload ->
-            NSUserDefaults.standardUserDefaults.removeObjectForKey(key)
+            removeLegacyEntries(key)
             return encryptedPayload
         }
 
-        // Migrate old UserDefaults data into the existing Keychain-backed store.
-        val legacyPayload = NSUserDefaults.standardUserDefaults.stringForKey(key) ?: return null
+        // Older versions wrote the unscoped key into UserDefaults; support both it and
+        // the profile-suffixed transitional key before deleting either plaintext copy.
+        val defaults = NSUserDefaults.standardUserDefaults
+        val legacyPayload = defaults.stringForKey(key) ?: defaults.stringForKey(connectionsKey)
+            ?: return null
         ServerStorage.write(key, legacyPayload)
-        NSUserDefaults.standardUserDefaults.removeObjectForKey(key)
+        removeLegacyEntries(key)
         return legacyPayload
     }
 
     actual fun save(payload: String) {
         val key = ProfileScopedKey.of(connectionsKey)
         ServerStorage.write(key, payload)
-        NSUserDefaults.standardUserDefaults.removeObjectForKey(key)
+        removeLegacyEntries(key)
     }
 }
