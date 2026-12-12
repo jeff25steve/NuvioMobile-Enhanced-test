@@ -274,6 +274,7 @@ internal fun continueWatchingItemKey(item: ContinueWatchingItem): String {
 
 data class ContinueWatchingPreferencesUiState(
     val isVisible: Boolean = true,
+    val showPremieresInCw: Boolean = true,
     val style: ContinueWatchingSectionStyle = ContinueWatchingSectionStyle.Card,
     val upNextFromFurthestEpisode: Boolean = true,
     val useEpisodeThumbnails: Boolean = true,

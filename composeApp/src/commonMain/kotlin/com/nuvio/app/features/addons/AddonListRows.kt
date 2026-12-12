@@ -93,10 +93,22 @@ private fun moveAddonListRowStep(url: String?, direction: Int): Boolean {
     val from = url?.let(addonUrls::indexOf) ?: -1
     val moved = usenetIndex?.let { BuiltInUsenetOrder.move(addonUrls, it, url, direction) }
     return when {
-        usenetIndex == null -> from >= 0 && AddonRepository.moveAddon(from, from + direction)
+        usenetIndex == null -> {
+            if (from !in addonUrls.indices || from + direction !in addonUrls.indices) false
+            else {
+                AddonRepository.moveAddon(from, from + direction)
+                true
+            }
+        }
         moved == null -> false
         // Two addons swapped places: that is the synced addon order.
-        moved.addonUrls != addonUrls -> from >= 0 && AddonRepository.moveAddon(from, from + direction)
+        moved.addonUrls != addonUrls -> {
+            if (from !in addonUrls.indices || from + direction !in addonUrls.indices) false
+            else {
+                AddonRepository.moveAddon(from, from + direction)
+                true
+            }
+        }
         // Built-in Usenet and an addon swapped: only its place, kept on this device, changes.
         else -> UsenetRepository.updateSources { it.copy(addonsAbove = moved.addonsAbove) }.isSuccess
     }

@@ -1,9 +1,12 @@
 package com.nuvio.app.features.settings
 
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyListScope
-import com.nuvio.app.features.addons.AddonListRow
-import com.nuvio.app.features.addons.addonsPageContent
+import androidx.compose.ui.Modifier
+import com.nuvio.app.features.addons.AddonsSettingsPageContent
 
-internal fun LazyListScope.addonsSettingsContent(rows: List<AddonListRow>) {
-    addonsPageContent(rows)
+internal fun LazyListScope.addonsSettingsContent() {
+    item {
+        AddonsSettingsPageContent(modifier = Modifier.fillMaxWidth())
+    }
 }

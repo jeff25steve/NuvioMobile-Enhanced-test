@@ -516,18 +516,27 @@ object HomeCatalogSettingsRepository {
     }
 
 
-    fun moveByIndex(fromIndex: Int, toIndex: Int) {
+    fun moveByKey(fromKey: String, toKey: String): Boolean {
         ensureLoaded()
         val items = _uiState.value.items
-        if (fromIndex !in items.indices || toIndex !in items.indices || fromIndex == toIndex) return
+        val fromIndex = items.indexOfFirst { it.key == fromKey }
+        val toIndex = items.indexOfFirst { it.key == toKey }
+        if (fromIndex !in items.indices || toIndex !in items.indices || fromIndex == toIndex) return false
+        return moveByIndex(fromIndex, toIndex)
+    }
+
+    fun moveByIndex(fromIndex: Int, toIndex: Int): Boolean {
+        ensureLoaded()
+        val items = _uiState.value.items
+        if (fromIndex !in items.indices || toIndex !in items.indices || fromIndex == toIndex) return false
         fun section(item: HomeCatalogSettingsItem) = when {
             item.rowPlacement == HomeCatalogRowPlacement.PINNED_TOP || item.isPinnedToTop -> HomeCatalogRowPlacement.PINNED_TOP
             item.rowPlacement == HomeCatalogRowPlacement.PINNED_BOTTOM -> HomeCatalogRowPlacement.PINNED_BOTTOM
             else -> HomeCatalogRowPlacement.NORMAL
         }
         val fromSection = section(items[fromIndex])
-        if (fromSection != section(items[toIndex])) return
-        if (items.subList(minOf(fromIndex, toIndex), maxOf(fromIndex, toIndex) + 1).any { section(it) != fromSection }) return
+        if (fromSection != section(items[toIndex])) return false
+        if (items.subList(minOf(fromIndex, toIndex), maxOf(fromIndex, toIndex) + 1).any { section(it) != fromSection }) return false
         val orderedKeys = items.map { it.key }.toMutableList()
         orderedKeys.add(toIndex, orderedKeys.removeAt(fromIndex))
         val updatedPreferences = preferences.toMutableMap()
@@ -541,6 +550,7 @@ object HomeCatalogSettingsRepository {
         persist()
         HomeRepository.applyCurrentSettings()
         HomeCatalogSettingsSyncService.triggerPush()
+        return true
     }
 
     private fun ensureLoaded() {
