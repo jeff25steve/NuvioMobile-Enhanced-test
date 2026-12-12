@@ -26,7 +26,7 @@ class BoundedImageSourceTest {
         val writer = launch {
             channel.writeFully(bytes, 0, 3)
             yield()
-            channel.writeFully(bytes, 3, bytes.size)
+            channel.writeFully(bytes, 3, bytes.size - 3)
             channel.close()
         }
 
