@@ -60,9 +60,24 @@ def read_failures(results_dir: Path) -> tuple[int, set[str], list[str]]:
     return total_tests, failures, details
 
 
-def compare(results_dir: Path, baseline_file: Path = BASELINE_FILE) -> tuple[int, set[str], set[str]]:
+def compare(
+    results_dir: Path,
+    baseline_file: Path = BASELINE_FILE,
+    gradle_log: Path | None = None,
+) -> tuple[int, set[str], set[str]]:
     baseline = load_baseline(baseline_file)
     total_tests, failures, details = read_failures(results_dir)
+    if gradle_log is None:
+        gradle_log = REPO_ROOT / "benchmark-diagnostics/host-tests/gradle.log"
+    if not gradle_log.is_file():
+        raise RuntimeError(f"Gradle host-test log is missing: {gradle_log}")
+    log_text = gradle_log.read_text(encoding="utf-8", errors="replace")
+    if "BUILD FAILED" in log_text and "There were failing tests." not in log_text:
+        raise RuntimeError(
+            "Gradle host-test task failed for a non-test reason; baseline failures cannot mask build errors."
+        )
+    if "BUILD SUCCESSFUL" not in log_text and "There were failing tests." not in log_text:
+        raise RuntimeError("Gradle host-test log does not show a complete test task.")
     new_failures = failures - baseline
     recovered = baseline - failures
 
@@ -137,8 +152,9 @@ def main() -> int:
         print("PASS: host regression baseline checker self-tests.")
         return 0
     results_dir = Path(sys.argv[1]) if len(sys.argv) > 1 else REPO_ROOT / "composeApp/build/test-results/testAndroidHostTest"
+    gradle_log = Path(sys.argv[2]) if len(sys.argv) > 2 else REPO_ROOT / "benchmark-diagnostics/host-tests/gradle.log"
     try:
-        _, _, new_failures = compare(results_dir)
+        _, _, new_failures = compare(results_dir, gradle_log=gradle_log)
     except RuntimeError as error:
         print(f"FAIL: {error}", file=sys.stderr)
         return 2
