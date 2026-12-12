@@ -106,7 +106,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 // A persisted store row is not proof that JobScheduler still owns the job.
                 // Recreate the generation when the system job disappeared; this also makes
                 // any late callback from the old job harmless.
-                if (jobScheduler().getAllPendingJobs().any { it.id == transfer.jobId }) return@withLock transfer
+                if (hasScheduledJob(transfer.jobId)) return@withLock transfer
                 store.pauseIfDownloading(item.fileName, transfer.generation)
                 transfer = store.begin(item, exportTreeUri)
             }
@@ -153,6 +153,10 @@ internal class AndroidDownloadScheduler(val context: Context) {
     }
 
     @RequiresApi(34)
+    private fun hasScheduledJob(jobId: Int): Boolean =
+        jobScheduler().allPendingJobs.any { it.id == jobId }
+
+    @RequiresApi(34)
     internal fun buildJob(transfer: AndroidDownloadTransfer): JobInfo =
         JobInfo.Builder(transfer.jobId, ComponentName(context, DownloadsTransferJobService::class.java))
             .setUserInitiated(true)
@@ -181,7 +185,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 item.copy(status = DownloadStatus.Paused, errorMessage = null)
             } else item
         if (transfer.item.status == DownloadStatus.Downloading && Build.VERSION.SDK_INT >= 34 &&
-            jobScheduler().getPendingJob(transfer.jobId) == null) {
+            !hasScheduledJob(transfer.jobId)) {
             // A restored store row does not prove that Android still owns its user-initiated job.
             // Pause and require an explicit resume instead of silently scheduling a new job.
             transfer = pause(item.fileName, transfer.generation) ?: store.get(item.fileName) ?: transfer
