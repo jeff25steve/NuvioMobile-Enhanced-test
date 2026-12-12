@@ -166,6 +166,7 @@ jobs:
             cp -R build/reports/profile benchmark-diagnostics/host-tests/gradle-profiles
           fi
           find benchmark-diagnostics -type f -printf '%P (%s bytes)\n' | sort
+          find benchmark-diagnostics -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > benchmark-diagnostics/SHA256SUMS
 
       - name: Upload Android host regression diagnostics
         if: always()
