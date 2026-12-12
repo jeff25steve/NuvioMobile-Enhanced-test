@@ -88,8 +88,10 @@ object SubtitleFileCache {
         if (subtitles.isEmpty()) return null
         val context = appContext ?: return null
 
-        // Clean old cached subtitles before downloading new ones
-        clearCache()
+        // Keep caller-owned file:// sources intact while pruning stale cache entries.
+        // A source may itself live in this directory; deleting it first makes the
+        // subsequent local-file copy fail before the external player can be launched.
+        clearCache(localSubtitleSourceFiles(subtitles))
 
         val cached = subtitles.mapNotNull { input ->
             val localUri = cacheSubtitleOrSkip(
@@ -164,14 +166,34 @@ object SubtitleFileCache {
             }
         }
 
-    /** Removes all cached subtitle files. */
-    fun clearCache() {
+    /** Removes cached subtitle files without deleting any local sources being imported. */
+    fun clearCache() = clearCache(emptySet())
+
+    private fun clearCache(preservedFiles: Set<File>) {
         try {
-            cacheDir?.listFiles()?.forEach { it.delete() }
+            val files = cacheDir?.listFiles()?.toList().orEmpty()
+            filesToDelete(files, preservedFiles).forEach { it.delete() }
         } catch (e: Exception) {
             Log.w(TAG, "Failed to clear subtitle cache", e)
         }
     }
+
+    private fun localSubtitleSourceFiles(subtitles: List<SubtitleInput>): Set<File> =
+        subtitles.mapNotNull { subtitle ->
+            if (!subtitle.url.startsWith("file:")) return@mapNotNull null
+            runCatching { File(URI(subtitle.url)).canonicalFile }.getOrNull()
+        }.toSet()
+
+    internal fun filesToDelete(
+        cacheFiles: List<File>,
+        preservedFiles: Set<File>,
+    ): List<File> {
+        val preservedPaths = preservedFiles.mapTo(hashSetOf()) { normalizedPath(it) }
+        return cacheFiles.filter { normalizedPath(it) !in preservedPaths }
+    }
+
+    private fun normalizedPath(file: File): String =
+        runCatching { file.canonicalPath }.getOrElse { file.absolutePath }
 
     private fun guessExtension(url: String): String {
         val path = url.substringBefore('?').substringBefore('#').trimEnd('/')

@@ -7,6 +7,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
@@ -40,6 +41,30 @@ class AndroidDownloadStoreTest {
             assertEquals(item.id, restored?.item?.id)
             assertEquals(DownloadStatus.Downloading, restored?.item?.status)
             assertTrue(restoredStore.isLoaded)
+        } finally {
+            directory.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun updateCannotChangeTransferGenerationOrFileIdentity() {
+        val directory = Files.createTempDirectory("nuvio-download-store-identity-test").toFile()
+        try {
+            val item = downloadItem()
+            val store = AndroidDownloadStore(directory)
+            val transfer = store.begin(item)
+
+            assertFailsWith<IllegalArgumentException> {
+                store.update(item.fileName, transfer.generation) { current ->
+                    current.copy(generation = "replacement-generation")
+                }
+            }
+            assertFailsWith<IllegalArgumentException> {
+                store.update(item.fileName, transfer.generation) { current ->
+                    current.copy(item = current.item.copy(fileName = "different-file"))
+                }
+            }
+            assertEquals(transfer, store.get(item.fileName))
         } finally {
             directory.deleteRecursively()
         }

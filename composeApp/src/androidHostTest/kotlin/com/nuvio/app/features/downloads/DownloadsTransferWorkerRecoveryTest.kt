@@ -86,6 +86,37 @@ class DownloadsTransferWorkerRecoveryTest {
         }
     }
 
+    @Test
+    fun duplicateDeliveryForCompletedGenerationDoesNotRepeatNetworkWork(): Unit = kotlinx.coroutines.runBlocking {
+        val context = RuntimeEnvironment.getApplication()
+        val scheduler = DownloadsPlatformDownloader.scheduler(context)
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setBody("completed exactly once"))
+            val item = downloadItem(server.url("/duplicate").toString(), "worker-duplicate")
+                .copy(fileName = "worker-duplicate.mkv")
+            val transfer = scheduler.store.begin(item)
+            val input = workDataOf(
+                AndroidDownloadScheduler.FILE_NAME to item.fileName,
+                AndroidDownloadScheduler.GENERATION to transfer.generation,
+            )
+
+            val firstDelivery = worker(context, input)
+            assertEquals(ListenableWorker.Result.success(), firstDelivery.doWork())
+            val completed = assertNotNull(scheduler.store.get(item.fileName))
+            assertEquals(DownloadStatus.Completed, completed.item.status)
+            assertEquals("completed exactly once", java.io.File(scheduler.directory, item.fileName).readText())
+            assertEquals(1, server.requestCount)
+
+            // WorkManager may redeliver the same generation after the transfer has committed.
+            val duplicateDelivery = worker(context, input)
+            assertEquals(ListenableWorker.Result.success(), duplicateDelivery.doWork())
+
+            assertEquals(1, server.requestCount, "A completed generation must not issue another HTTP request")
+            assertEquals(completed, scheduler.store.get(item.fileName))
+            assertEquals("completed exactly once", java.io.File(scheduler.directory, item.fileName).readText())
+        }
+    }
+
     private fun worker(
         context: android.content.Context,
         input: androidx.work.Data,

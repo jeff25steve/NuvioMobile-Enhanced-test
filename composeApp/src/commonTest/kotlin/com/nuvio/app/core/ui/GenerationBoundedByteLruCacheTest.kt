@@ -71,4 +71,28 @@ class GenerationBoundedByteLruCacheTest {
         assertContentEquals(byteArrayOf(6, 7), cache.lookup("first"))
         assertContentEquals(byteArrayOf(8, 9), cache.lookup("third"))
     }
+
+    @Test
+    fun callerMutationCannotChangeBytesAlreadyStoredInTheCache() {
+        val cache = GenerationBoundedByteLruCache(maxBytes = 4L)
+        val generation = cache.generationSnapshot()
+        val source = byteArrayOf(1, 2, 3, 4)
+
+        assertTrue(cache.putIfCurrent("image", source, generation))
+        source[0] = 99
+
+        assertContentEquals(byteArrayOf(1, 2, 3, 4), cache.lookup("image"))
+    }
+
+    @Test
+    fun mutatingReturnedBytesCannotCorruptTheCachedEntry() {
+        val cache = GenerationBoundedByteLruCache(maxBytes = 4L)
+        val generation = cache.generationSnapshot()
+        assertTrue(cache.putIfCurrent("image", byteArrayOf(5, 6, 7, 8), generation))
+
+        val firstRead = cache.lookup("image")!!
+        firstRead[0] = 99
+
+        assertContentEquals(byteArrayOf(5, 6, 7, 8), cache.lookup("image"))
+    }
 }
