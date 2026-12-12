@@ -46,6 +46,56 @@ class NuvioDnsTest {
         }
     }
     @Test
+    fun rejectsDnsCompressionPointerCycleThroughAnOverlappingLabel() {
+        // The answer owner at N points to N-58. That byte is a 57-byte label
+        // whose payload ends at N, so parsing returns to and reprocesses the
+        // same backward pointer forever unless visited offsets are tracked.
+        val label = ByteArray(63) { 'a'.code.toByte() }.apply { this[10] = '9'.code.toByte() }
+        val question = byteArrayOf(63) + label + byteArrayOf(0, 0, 1, 0, 1)
+        val answerOffset = 12 + question.size
+        val cycleTarget = answerOffset - 58
+        assertEquals(57, question[cycleTarget - 12].toInt() and 0xFF)
+
+        val malformed = dnsResponseWithQuestion(
+            question,
+            answerRecord(
+                type = 1,
+                ttlSeconds = 60L,
+                data = byteArrayOf(203.toByte(), 0, 113, 7),
+                owner = byteArrayOf(0xC0.toByte(), cycleTarget.toByte()),
+            ),
+        )
+
+        assertFailsWith<IOException> {
+            DnsMessage.parseAnswer("example.com", malformed, 1)
+        }
+    }
+
+    @Test
+    fun rejectsExpandedDnsNamesLongerThanTheProtocolLimit() {
+        val overlongOwner = ByteArray(4 * 64 + 1).apply {
+            var offset = 0
+            repeat(4) {
+                this[offset++] = 63
+                repeat(63) { this[offset++] = 'a'.code.toByte() }
+            }
+            this[offset] = 0
+        }
+        val malformed = dnsResponse(
+            answerRecord(
+                type = 1,
+                ttlSeconds = 60L,
+                data = byteArrayOf(203.toByte(), 0, 113, 7),
+                owner = overlongOwner,
+            ),
+        )
+
+        assertFailsWith<IOException> {
+            DnsMessage.parseAnswer("example.com", malformed, 1)
+        }
+    }
+
+    @Test
     fun acceptsDnsOverHttpsResponseAtProtocolMaximum() {
         val bytes = ByteArray(MAX_DOH_RESPONSE_BYTES) { 7 }
 
@@ -328,6 +378,13 @@ class NuvioDnsTest {
 
 private fun dnsResponse(vararg answerRecords: ByteArray): ByteArray {
     val query = DnsMessage.query("example.com", 1)
+    return dnsResponseWithQuestion(query.copyOfRange(12, query.size), *answerRecords)
+}
+
+private fun dnsResponseWithQuestion(
+    question: ByteArray,
+    vararg answerRecords: ByteArray,
+): ByteArray {
     val header = byteArrayOf(
         0,
         0,
@@ -342,7 +399,6 @@ private fun dnsResponse(vararg answerRecords: ByteArray): ByteArray {
         0,
         0,
     )
-    val question = query.copyOfRange(12, query.size)
     val answers = answerRecords.fold(ByteArray(0)) { combined, record -> combined + record }
     return header + question + answers
 }

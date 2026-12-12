@@ -454,17 +454,25 @@ internal object DnsMessage {
         fun skipName(start: Int): Int {
             var at = start
             var nextPosition = -1
+            var expandedLength = 0
+            val visitedOffsets = mutableSetOf<Int>()
             while (true) {
+                if (!visitedOffsets.add(at)) {
+                    throw IOException("Cyclic DNS compression pointer")
+                }
                 val length = u8(at)
                 when {
-                    length == 0 -> return if (nextPosition >= 0) nextPosition else at + 1
+                    length == 0 -> {
+                        if (expandedLength >= 255) throw IOException("DNS name exceeds 255 octets")
+                        return if (nextPosition >= 0) nextPosition else at + 1
+                    }
                     length and 0xC0 == 0xC0 -> {
                         val pointerLow = u8(at + 1)
                         val pointer = ((length and 0x3F) shl 8) or pointerLow
-                        // RFC 1035 compression pointers refer to an earlier name.
-                        // Requiring a backward, in-packet target prevents cycles and
-                        // rejects malformed forward/self references before following them.
-                        if (pointer >= at || pointer >= data.size) {
+                        // RFC 1035 compression pointers refer to a prior name in the message.
+                        // Track every visited offset as label parsing can otherwise lead back
+                        // to the same pointer even when each pointer target is backward.
+                        if (pointer < 12 || pointer >= at || pointer >= data.size) {
                             throw IOException("Invalid DNS compression pointer")
                         }
                         if (nextPosition < 0) nextPosition = at + 2
@@ -475,7 +483,12 @@ internal object DnsMessage {
                         if (length > data.size - at - 1) {
                             throw IOException("Truncated DNS name")
                         }
-                        at += length + 1
+                        val labelBytes = length + 1
+                        if (labelBytes > 255 - expandedLength) {
+                            throw IOException("DNS name exceeds 255 octets")
+                        }
+                        expandedLength += labelBytes
+                        at += labelBytes
                     }
                 }
             }
