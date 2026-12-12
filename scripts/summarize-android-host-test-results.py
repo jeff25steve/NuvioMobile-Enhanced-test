@@ -21,7 +21,7 @@ def summarize(reports_dir):
         try:
             root = ET.parse(report).getroot()
         except (ET.ParseError, OSError) as exc:
-            malformed.append(f"{report.name}: {clean(str(exc))}")
+            malformed.append(f"{report.relative_to(reports_dir).as_posix()}: {clean(str(exc))}")
             continue
         for case in (node for node in root.iter() if local_name(node.tag) == "testcase"):
             total += 1

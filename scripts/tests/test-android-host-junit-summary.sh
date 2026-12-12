@@ -44,7 +44,9 @@ cat > "$TMP/buildSrc-test-results/TEST-buildSrc.xml" <<'XML'
   <testcase classname="com.nuvio.BuildLogicTest" name="configures android variants"/>
 </testsuite>
 XML
-printf '<testsuite><testcase>' > "$REPORTS/malformed.xml"
+mkdir -p "$REPORTS/other"
+printf '<testsuite><testcase>' > "$REPORTS/nested/malformed.xml"
+printf '<testsuite><testcase>' > "$REPORTS/other/malformed.xml"
 OUTPUT="$TMP/summary.md"
 python3 "$SUMMARIZER" --reports-dir "$TMP" --output "$OUTPUT" > "$TMP/stdout"
 grep -Fq 'Test cases: **5**' "$OUTPUT"
@@ -54,7 +56,9 @@ grep -Fq 'Errors: **1**' "$OUTPUT"
 grep -Fq 'Skipped: **1**' "$OUTPUT"
 grep -Fq 'com.nuvio.PlayerTest &gt; rejects stale callback' "$OUTPUT"
 grep -Fq 'com.nuvio.DownloadTest &gt; restores job' "$OUTPUT"
-grep -Fq 'Malformed XML files: **1**' "$OUTPUT"
+grep -Fq 'Malformed XML files: **2**' "$OUTPUT"
+grep -Fq 'nested/malformed.xml' "$OUTPUT"
+grep -Fq 'other/malformed.xml' "$OUTPUT"
 python3 "$SUMMARIZER" --reports-dir "$TMP/no-reports" --output "$TMP/empty.md" >/dev/null
 grep -Fq 'No JUnit XML reports were found' "$TMP/empty.md"
 
