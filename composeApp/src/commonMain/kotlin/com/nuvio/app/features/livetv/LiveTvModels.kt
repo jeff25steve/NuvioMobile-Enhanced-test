@@ -17,6 +17,9 @@ data class LiveTvChannel(
     val drm: PlaybackDrm? = null,
 )
 
+internal fun distinctLiveTvChannels(channels: List<LiveTvChannel>): List<LiveTvChannel> =
+    channels.distinctBy { Triple(it.streamUrl, it.headers, it.streamType to it.drm) }
+
 data class LiveTvEpgProgram(
     val title: String,
     val startMillis: Long,
