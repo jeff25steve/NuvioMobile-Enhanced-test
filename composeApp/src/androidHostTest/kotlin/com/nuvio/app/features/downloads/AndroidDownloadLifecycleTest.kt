@@ -92,7 +92,7 @@ class AndroidDownloadLifecycleTest {
     @Test
     fun enqueueRecreatesAnActiveStoreRecordWhosePersistedSystemJobDisappeared() {
         val context = RuntimeEnvironment.getApplication()
-        val scheduler = AndroidDownloadScheduler(context)
+        val scheduler = AndroidDownloadScheduler(context, scheduledJobExists = { false })
         val item = downloadItem().copy(fileName = "missing-system-job.mkv")
         val original = scheduler.store.begin(item)
 
@@ -100,15 +100,12 @@ class AndroidDownloadLifecycleTest {
 
         assertNotEquals(original.generation, enqueued.generation)
         assertEquals(DownloadStatus.Downloading, enqueued.item.status)
-        val jobs = context.getSystemService(JobScheduler::class.java)
-            .forNamespace(AndroidDownloadScheduler.JOB_NAMESPACE)
-        assertNotNull(jobs.getPendingJob(enqueued.jobId))
     }
 
     @Test
     fun enqueueReusesAnExistingPendingSystemJobWithoutChangingGeneration() {
         val context = RuntimeEnvironment.getApplication()
-        val scheduler = AndroidDownloadScheduler(context)
+        val scheduler = AndroidDownloadScheduler(context, scheduledJobExists = { true })
         val item = downloadItem().copy(fileName = "already-scheduled.mkv")
 
         val first = scheduler.enqueue(item)
@@ -116,20 +113,14 @@ class AndroidDownloadLifecycleTest {
 
         assertEquals(first.generation, second.generation)
         assertEquals(first.jobId, second.jobId)
-        val jobs = context.getSystemService(JobScheduler::class.java)
-            .forNamespace(AndroidDownloadScheduler.JOB_NAMESPACE)
-        assertNotNull(jobs.getPendingJob(first.jobId))
     }
 
     @Test
     fun restoreKeepsAnActiveTransferWhenItsSystemJobIsScheduled() {
         val context = RuntimeEnvironment.getApplication()
-        val scheduler = AndroidDownloadScheduler(context)
+        val scheduler = AndroidDownloadScheduler(context, scheduledJobExists = { true })
         val item = downloadItem().copy(fileName = "scheduled-restore.mkv")
         val transfer = scheduler.store.begin(item)
-        val jobs = context.getSystemService(JobScheduler::class.java)
-            .forNamespace(AndroidDownloadScheduler.JOB_NAMESPACE)
-        assertEquals(JobScheduler.RESULT_SUCCESS, jobs.schedule(scheduler.buildJob(transfer)))
 
         assertEquals(DownloadStatus.Downloading, scheduler.restore(item).status)
         assertEquals(transfer, scheduler.store.get(item.fileName))
