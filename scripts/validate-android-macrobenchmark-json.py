@@ -114,7 +114,7 @@ def validate_profiler_outputs(label, result):
         path = Path(filename)
         # Reject Windows separators too, so traversal cannot be smuggled through
         # a POSIX runner and interpreted differently by a later consumer.
-        if path.is_absolute() or ".." in path.parts or "\\" in filename or "\\x00" in filename:
+        if path.is_absolute() or ".." in path.parts or "\\" in filename:
             fail(f"{item_label}.filename must be a safe relative path")
 
 def validate(path):
