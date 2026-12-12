@@ -3468,7 +3468,7 @@
     <string name="voice_search_candidate_metadata">%1$s · %2$s</string>
     <string name="voice_search_error_no_media_types">Turn on Movies or TV shows in Voice Search settings.</string>
     <string name="voice_search_error_no_connected_match">No close match came back from connected sources. Try Search instead.</string>
-    <string name="voice_search_error_no_local_match">No close match on this device. Enable connected-source search in Settings or use Search.</string>
+    <string name="voice_search_error_no_local_match">No local match. Connected search is off.</string>
     <string name="voice_search_error_local_catalogue">Voice search couldn't read your local catalogue. Try Search instead.</string>
     <string name="voice_search_error_no_close_match">No close match was found. Try Search instead.</string>
     <string name="voice_search_error_permission_denied">Microphone access is off. Allow it in app permissions to use Voice Search.</string>
