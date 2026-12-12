@@ -29,10 +29,6 @@ private fun PlayerScreenRuntime.currentAutoSyncCandidates(): List<AutoSyncSubtit
 internal fun PlayerScreenRuntime.configureAutoSyncController(
     controller: PlayerEngineController,
 ) {
-    controller.setAutoSyncContent(
-        contentType = activeAddonSubtitleType.takeIf { it.isNotBlank() },
-        videoId = activeVideoId?.takeIf { it.isNotBlank() },
-    )
     controller.setAutoSyncSubtitleCandidates(currentAutoSyncCandidates())
     controller.setAutoSyncAppliedListener { subtitleUrl, delayMs ->
         val appliedSubtitle = addonSubtitles.firstOrNull { it.url == subtitleUrl }
@@ -74,12 +70,6 @@ internal fun PlayerScreenRuntime.BindAutoSyncRuntimeEffects() {
         if (selectedSubtitleIndex >= 0 || selectedAddonSubtitleId != null) return@LaunchedEffect
         preferredSubtitleSelectionApplied = false
         refreshTracks()
-    }
-    LaunchedEffect(playerController, activeAddonSubtitleType, activeVideoId) {
-        playerController?.setAutoSyncContent(
-            contentType = activeAddonSubtitleType.takeIf { it.isNotBlank() },
-            videoId = activeVideoId?.takeIf { it.isNotBlank() },
-        )
     }
     LaunchedEffect(playerController, externalSubtitles) {
         val controller = playerController ?: return@LaunchedEffect

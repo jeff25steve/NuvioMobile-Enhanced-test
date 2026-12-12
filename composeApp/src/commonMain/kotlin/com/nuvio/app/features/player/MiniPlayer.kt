@@ -155,7 +155,6 @@ internal fun PlayerScreenRuntime.BindMiniPlayerEffects(presentation: Boolean?) {
     PlatformBackHandler(enabled = presentation == false) {
         if (!handOffToMiniPlayer()) {
             flushWatchProgress()
-            playerController?.releaseForExit()
         }
         args.onBack()
     }
