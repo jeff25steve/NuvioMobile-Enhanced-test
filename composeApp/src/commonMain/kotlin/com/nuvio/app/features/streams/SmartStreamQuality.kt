@@ -14,6 +14,7 @@ internal enum class SmartHdr(val rank: Int, val label: String) {
     HDR10(1, "HDR10"),
     HDR10_PLUS(2, "HDR10+"),
     HLG(2, "HLG"),
+    HLG_PLUS(2, "HLG+"),
     DOLBY_VISION(3, "Dolby Vision");
 
     fun isDisplayCompatibleWith(displayFormats: Set<SmartHdr>): Boolean =
@@ -21,6 +22,7 @@ internal enum class SmartHdr(val rank: Int, val label: String) {
             HDR10 -> HDR10 in displayFormats
             HDR10_PLUS -> HDR10_PLUS in displayFormats
             HLG -> HLG in displayFormats
+            HLG_PLUS -> HLG_PLUS in displayFormats
             DOLBY_VISION -> DOLBY_VISION in displayFormats
         }
 }
@@ -89,6 +91,7 @@ internal object SmartStreamQuality {
     private val res720 = Regex("${B}(720p|1280x720)$E")
     private val resSd = Regex("${B}(480p|576p|360p|sd|dvdrip|dvd)$E")
 
+    private val hlgPlus = Regex("${B}hlg(?:\\+|plus)${E}")
     private val hlg = Regex("${B}hlg(?:10)?${E}")
     private val dolbyVision = Regex("${B}(dv|dovi|dolby ?vision)$E")
     private val hdr10Plus = Regex("${B}(hdr10\\+|hdr10plus|hdr10p)")
@@ -187,6 +190,7 @@ internal object SmartStreamQuality {
         return when {
             dolbyVision.containsMatchIn(all) -> SmartHdr.DOLBY_VISION
             hdr10Plus.containsMatchIn(all) -> SmartHdr.HDR10_PLUS
+            hlgPlus.containsMatchIn(all) -> SmartHdr.HLG_PLUS
             hlg.containsMatchIn(all) -> SmartHdr.HLG
             hdr10.containsMatchIn(all) -> SmartHdr.HDR10
             else -> null
