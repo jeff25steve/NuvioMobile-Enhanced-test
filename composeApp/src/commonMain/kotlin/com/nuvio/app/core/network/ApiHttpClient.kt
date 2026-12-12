@@ -2,18 +2,19 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.readAvailable
 import kotlinx.io.IOException
-import io.ktor.utils.io.readBuffer
-import kotlinx.io.readByteArray
 
 internal expect fun createApiHttpClient(): HttpClient
 
 internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
 
 /**
- * Read a streamed body through EOF, retaining at most [maxBytes] plus one sentinel byte.
- * Ktor's bounded readBuffer waits for the requested byte count or channel EOF, so the
- * extra sentinel byte detects overflow without polling a temporarily empty channel.
+ * Read a streamed body through EOF while retaining at most [maxBytes] plus one
+ * overflow sentinel byte. readAvailable suspends when the channel has no data,
+ * and returns -1 only after EOF, so temporarily empty chunks are not mistaken
+ * for a completed response.
+ *
  * Null means the body exceeded the configured limit.
  */
 internal suspend fun readBoundedResponseBytes(
@@ -21,15 +22,15 @@ internal suspend fun readBoundedResponseBytes(
     maxBytes: Int,
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
-    // Ktor's readBuffer(max) waits for the requested byte count or channel EOF. This
-    // preserves chunked bodies without polling readAvailable while the producer is idle.
-    val response = channel.readBuffer(maxBytes.toLong() + 1L)
-    try {
-        if (response.size > maxBytes.toLong()) return null
-        return response.readByteArray()
-    } finally {
-        response.close()
+    val bounded = ByteArray(maxBytes + 1)
+    var offset = 0
+    while (offset < bounded.size) {
+        val count = channel.readAvailable(bounded, offset, bounded.size - offset)
+        if (count < 0) break
+        offset += count
     }
+    if (offset > maxBytes) return null
+    return bounded.copyOf(offset)
 }
 
 internal suspend fun readBoundedResponseBody(
