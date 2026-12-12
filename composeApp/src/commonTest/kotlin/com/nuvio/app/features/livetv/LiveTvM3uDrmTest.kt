@@ -5,6 +5,7 @@ import com.nuvio.app.features.player.clearKeyLicenseJson
 import com.nuvio.app.features.player.mpvDemuxerLavfOptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -67,6 +68,25 @@ class LiveTvM3uDrmTest {
             """.trimIndent(),
         ).single().drm
         assertEquals(mapOf(kid to key), json?.clearKeys)
+    }
+
+    @Test
+    fun drmDebugStringNeverIncludesLicenseUrlsKeysOrHeaderValues() {
+        val drm = parseM3uPlaylist(
+            """
+            #KODIPROP:inputstream.adaptive.license_type=com.widevine.alpha
+            #KODIPROP:inputstream.adaptive.license_key=https://license.example.com/private?token=license-secret|Authorization=Bearer%20private-secret
+            #EXTINF:-1,Channel
+            https://example.com/index.mpd
+            """.trimIndent(),
+        ).single().drm
+
+        val debug = drm.toString()
+        assertTrue(debug.contains("licenseConfigured=true"))
+        assertFalse(debug.contains("license.example.com"))
+        assertFalse(debug.contains("license-secret"))
+        assertFalse(debug.contains("Bearer"))
+        assertFalse(debug.contains("private-secret"))
     }
 
     @Test
