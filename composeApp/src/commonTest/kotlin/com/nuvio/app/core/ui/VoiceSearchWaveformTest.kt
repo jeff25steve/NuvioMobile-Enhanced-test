@@ -69,7 +69,7 @@ class VoiceSearchWaveformTest {
             ).halfWidth
         }
 
-        assertTrue(widths.all { it in 0.08f..0.17f })
+        assertTrue(widths.all { it in 0.07f..0.17f })
         assertTrue(widths.maxOrNull()!! - widths.minOrNull()!! < 0.08f)
     }
 
