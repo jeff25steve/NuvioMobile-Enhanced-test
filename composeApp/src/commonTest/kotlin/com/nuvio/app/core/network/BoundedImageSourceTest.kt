@@ -42,6 +42,22 @@ class BoundedImageSourceTest {
     }
 
     @Test
+    fun `rejects chunked image response when later chunks exceed the byte limit`() = runTest {
+        val channel = ByteChannel(autoFlush = true)
+        val bytes = ByteArray(9) { (it + 1).toByte() }
+        val writer = launch {
+            channel.writeFully(bytes, 0, 4)
+            yield()
+            channel.writeFully(bytes, 4, bytes.size - 4)
+            channel.close()
+        }
+
+        val result = readBoundedImageSource(channel, 8)
+        assertSame(BoundedImageSourceRead.TooLarge, result)
+        writer.join()
+    }
+
+    @Test
     fun `handles empty responses`() = runTest {
         val result = readBoundedImageSource(ByteReadChannel(ByteArray(0)), 8)
         assertSame(BoundedImageSourceRead.Empty, result)
