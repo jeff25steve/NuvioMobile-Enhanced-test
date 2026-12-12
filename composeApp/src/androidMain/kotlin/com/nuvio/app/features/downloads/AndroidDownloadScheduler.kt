@@ -106,7 +106,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 // A persisted store row is not proof that JobScheduler still owns the job.
                 // Recreate the generation when the system job disappeared; this also makes
                 // any late callback from the old job harmless.
-                if (jobScheduler().getPendingJob(transfer.jobId) != null) return@withLock transfer
+                if (jobScheduler().getAllPendingJobs().any { it.id == transfer.jobId }) return@withLock transfer
                 store.pauseIfDownloading(item.fileName, transfer.generation)
                 transfer = store.begin(item, exportTreeUri)
             }
