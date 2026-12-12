@@ -2,6 +2,7 @@ package com.nuvio.app.features.cloud
 
 import com.nuvio.app.features.debrid.DebridProvider
 import com.nuvio.app.features.debrid.DebridProviderCapability
+import com.nuvio.app.features.profiles.ProfilePinCrypto
 import com.nuvio.app.features.debrid.DebridServiceCredential
 import com.nuvio.app.features.servers.ServerStorage
 import io.ktor.http.Url
@@ -42,8 +43,22 @@ data class WebDavConnection(
         }
 
     override fun toString(): String =
-        "WebDavConnection(id=$id, name=$name, url=$url, username=$username, password=<redacted>)"
+        "WebDavConnection(id=$id, name=$name, hasUrl=${url.isNotBlank()}, " +
+            "hasUsername=${username.isNotBlank()}, hasPassword=${password.isNotBlank()})"
 }
+
+
+internal fun webDavCredentialFingerprint(connection: WebDavConnection): String =
+    ProfilePinCrypto.sha256Hex(
+        buildString {
+            fun appendField(value: String) {
+                append(value.length).append(':').append(value).append(';')
+            }
+            appendField(connection.url.trimEnd('/'))
+            appendField(connection.username)
+            appendField(connection.password)
+        },
+    )
 
 internal const val WebDavProviderPrefix = "webdav-"
 
@@ -113,7 +128,7 @@ object WebDavRepository {
                     visibleInUi = false,
                     capabilities = setOf(DebridProviderCapability.CloudLibrary),
                 ),
-                apiKey = "${connection.url}|${connection.username}|${connection.password.hashCode()}",
+                apiKey = webDavCredentialFingerprint(connection),
             )
         }
 
