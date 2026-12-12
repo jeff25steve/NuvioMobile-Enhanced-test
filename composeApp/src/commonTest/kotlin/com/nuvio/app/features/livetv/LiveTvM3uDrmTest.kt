@@ -144,6 +144,8 @@ class LiveTvM3uDrmTest {
 
         assertEquals(clearKey.streamUrl, widevine.streamUrl)
         assertNotEquals(clearKey.id, widevine.id)
+        assertFalse(clearKey.id.contains("ffeeddccbbaa9988"))
+        assertFalse(widevine.id.contains("license.example.com"))
     }
 
     @Test
