@@ -1,22 +1,23 @@
 package com.nuvio.app.features.library
 
 import android.app.Application
-import androidx.compose.ui.test.assertDoesNotExist
-import androidx.compose.ui.test.assertExists
-import androidx.compose.ui.test.assertHeightIsAtLeast
-import androidx.compose.ui.test.assertIsSelected
-import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
-import androidx.compose.ui.test.onNodeWithTag
-import androidx.compose.ui.test.performClick
-import com.nuvio.app.core.ui.NuvioTheme
-import com.nuvio.app.core.ui.nuvioTypeScale
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertHeightIsAtLeast
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextStyle
-import org.junit.Rule
 import androidx.compose.ui.unit.dp
+import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.core.ui.nuvioTypeScale
+import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -56,9 +57,10 @@ class LibrarySourceSwitchTest {
         val expectedStyle = mutableStateOf<TextStyle?>(null)
         compose.setContent {
             NuvioTheme {
+                val typeScale = MaterialTheme.nuvioTypeScale
                 SideEffect {
-                    actualStyle.value = libraryHeaderTitleStyle(MaterialTheme.nuvioTypeScale)
-                    expectedStyle.value = MaterialTheme.nuvioTypeScale.titleLg
+                    actualStyle.value = libraryHeaderTitleStyle(typeScale)
+                    expectedStyle.value = typeScale.titleLg
                 }
             }
         }
@@ -78,7 +80,7 @@ class LibrarySourceSwitchTest {
                 )
             }
         }
-        compose.onNodeWithContentDescription("Servers").assertDoesNotExist()
+        compose.onAllNodesWithContentDescription("Servers").assertCountEquals(0)
     }
 
     @Test
@@ -92,6 +94,6 @@ class LibrarySourceSwitchTest {
                 )
             }
         }
-        compose.onNodeWithContentDescription("Servers").assertExists()
+        compose.onNodeWithContentDescription("Servers").assertIsDisplayed()
     }
 }
