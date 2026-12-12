@@ -33,6 +33,21 @@ bash "$COLLECTOR" "$SOURCE" "$DEST/full" "$MARKER" full
 [[ -s "$DEST/full/fullBenchmarkReleaseAndroidTest/connected/device/iter001.perfetto-trace" ]]
 [[ ! -e "$DEST/full/fullBenchmarkReleaseAndroidTest/connected/device/stale-benchmarkData.json" ]]
 [[ "$(wc -l < "$DEST/full/copied-results.txt" | tr -d " ")" -eq 3 ]]
+python3 - "$DEST/full" <<'PY'
+import hashlib
+import pathlib
+import sys
+
+root = pathlib.Path(sys.argv[1])
+for line in (root / "copied-results.txt").read_text(encoding="utf-8").splitlines():
+    relative, size_text, digest_text = line.split("\\t")
+    copied = root / relative
+    expected_size = int(size_text.removesuffix(" bytes"))
+    expected_digest = digest_text.removeprefix("sha256:")
+    payload = copied.read_bytes()
+    assert len(payload) == expected_size, f"size mismatch: {relative}"
+    assert hashlib.sha256(payload).hexdigest() == expected_digest, f"SHA-256 mismatch: {relative}"
+PY
 
 
 # A parseable but incomplete report must also be rejected (not just invalid JSON).
