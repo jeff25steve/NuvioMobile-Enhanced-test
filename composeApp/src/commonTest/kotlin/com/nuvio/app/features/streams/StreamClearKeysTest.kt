@@ -68,7 +68,7 @@ class StreamClearKeysTest {
     }
 
     @Test
-    fun `addon streams accept the object, array and string shapes`() {
+    fun `addon streams accept object array and string shapes`() {
         val streams = StreamParser.parse(
             payload = """
                 {"streams": [
