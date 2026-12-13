@@ -54,26 +54,55 @@ internal fun isSeekPreviewFrameWithinDistance(
     return distance <= maxDistanceMs
 }
 
-/**
- * Produces bounded seek-preview prefetch positions without overflowing timeline arithmetic.
- * The anchor is emitted first, followed by symmetric forward/backward positions.
- */
+internal fun isSeekPreviewCacheHitUsable(
+    cachedPositionMs: Long?,
+    requestedPositionMs: Long,
+    maxDistanceMs: Long,
+): Boolean = cachedPositionMs != null &&
+    isSeekPreviewFrameWithinDistance(cachedPositionMs, requestedPositionMs, maxDistanceMs)
+
+internal fun isSeekPreviewPrefetchResultForTarget(
+    framePositionMs: Long,
+    requestedPositionMs: Long,
+    maxDistanceMs: Long,
+): Boolean = isSeekPreviewFrameWithinDistance(framePositionMs, requestedPositionMs, maxDistanceMs)
+
 internal fun seekPreviewPrefetchTargets(
     anchorMs: Long,
     durationMs: Long,
     stepMs: Long,
+    targetCount: Int = 48,
+    localOffsetsMs: List<Long> = listOf(5_000L, 10_000L, 20_000L, 30_000L, 60_000L),
 ): Sequence<Long> = sequence {
-    if (durationMs < 0L || stepMs <= 0L) return@sequence
+    if (durationMs < 0L || stepMs <= 0L || targetCount <= 0) return@sequence
     val anchor = anchorMs.coerceIn(0L, durationMs)
+    val seen = LinkedHashSet<Long>(targetCount)
     yield(anchor)
+    seen += anchor
+
+    for (offset in localOffsetsMs) {
+        if (seen.size >= targetCount) break
+        if (offset <= 0L) continue
+        if (offset <= durationMs - anchor && seen.add(anchor + offset)) yield(anchor + offset)
+        if (seen.size >= targetCount) break
+        if (offset <= anchor && seen.add(anchor - offset)) yield(anchor - offset)
+    }
 
     var offset = stepMs
-    while (offset <= durationMs - anchor || offset <= anchor) {
-        if (offset <= durationMs - anchor) yield(anchor + offset)
-        if (offset <= anchor) yield(anchor - offset)
+    while (seen.size < targetCount && (offset <= durationMs - anchor || offset <= anchor)) {
+        if (offset <= durationMs - anchor && seen.add(anchor + offset)) yield(anchor + offset)
+        if (seen.size >= targetCount) break
+        if (offset <= anchor && seen.add(anchor - offset)) yield(anchor - offset)
 
-        // Stop before the next increment can wrap negative and keep the sequence alive forever.
         if (Long.MAX_VALUE - offset < stepMs) break
         offset += stepMs
     }
 }
+
+internal fun shouldRunSeekPreviewSpeculation(
+    enabled: Boolean,
+    controlsVisible: Boolean,
+    playbackBuffering: Boolean,
+    scrubbing: Boolean,
+    hasFeed: Boolean,
+): Boolean = enabled && controlsVisible && !playbackBuffering && !scrubbing && hasFeed
