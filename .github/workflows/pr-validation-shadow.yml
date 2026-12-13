@@ -38,6 +38,13 @@ jobs:
           restore-keys: |
             kt-affected-${{ runner.os }}-${{ github.event.pull_request.number }}-
 
+      # kt-affected v0.7.0's JSON summary uses PEP 701 f-string syntax.
+      # Pin Python 3.12 explicitly; the runner's system python3 may be older.
+      - name: Set up Python 3.12 for kt-affected
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+
       - name: Generate the affected-test proposal (shadow only)
         id: affected
         continue-on-error: true
