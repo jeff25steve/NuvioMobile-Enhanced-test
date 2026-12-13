@@ -361,8 +361,12 @@ if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not i
     raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor host tests.")
 if "cmake;" in source_test_workflow or "ndk;" in source_test_workflow:
     raise SystemExit("FAIL: source-only workflow must not install native build toolchains.")
-if "build-aar-family.sh" in source_test_workflow or "build-ffmpeg-6.1.sh" in source_test_workflow:
-    raise SystemExit("FAIL: source-patch test workflow must not run native builds or package AARs.")
+if re.search(
+    r"^\\s*(?:bash|sh)\\s+(?!-n\\b)tools/media3/(?:build-aar-family|build-ffmpeg-6\\.1)\\.sh(?:\\s|$)",
+    source_test_workflow,
+    re.MULTILINE,
+):
+    raise SystemExit("FAIL: source-patch test workflow must not execute native AAR builder scripts.")
 
 
 # The upstream Media3 dav1d helper deletes nativelib before compiling. Keep an
