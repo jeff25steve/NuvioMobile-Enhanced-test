@@ -409,6 +409,12 @@ if min(mirror_install, gradle_setup, host_tests) < 0 or not (gradle_setup < mirr
     raise SystemExit("FAIL: Maven Central mirror init script must be installed after Gradle setup and before host tests.")
 if "GRADLE_USER_HOME" not in source_test_workflow or "init.d" not in source_test_workflow or ".github/gradle/maven-central-mirror.init.gradle" not in source_test_workflow:
     raise SystemExit("FAIL: source-test workflow must install the reviewed Maven mirror init script into Gradle user home.")
+aar_mirror_install = workflow.find("Install Maven Central mirror init script")
+aar_build = workflow.find("Build and verify the seven-AAR family")
+if min(aar_mirror_install, aar_build) < 0 or aar_mirror_install > aar_build:
+    raise SystemExit("FAIL: trusted AAR workflow must install the Maven mirror before running Gradle.")
+if "GRADLE_USER_HOME" not in workflow or "init.d" not in workflow or ".github/gradle/maven-central-mirror.init.gradle" not in workflow:
+    raise SystemExit("FAIL: trusted AAR workflow must install the same reviewed Maven mirror init script.")
 if chr(92) + chr(36) + "{" in workflow or chr(92) + chr(36) + "{" in source_test_workflow:
     raise SystemExit("FAIL: workflow shell expressions must not be escaped literally.")
 if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
