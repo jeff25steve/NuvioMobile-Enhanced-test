@@ -76,6 +76,18 @@ windows_trace_path = copy.deepcopy(trace_valid)
 windows_trace_path["benchmarks"][0]["profilerOutputs"][0]["filename"] = r"traces\..\outside.trace"
 rejected("Windows-style profiler trace path traversal on a POSIX runner", windows_trace_path)
 
+for unsafe_filename in (
+    "C:outside.trace",
+    "C:\\\\outside.trace",
+    r"\\\\server\\share\\outside.trace",
+    ".",
+    "traces/",
+    " traces/startup.perfetto-trace",
+):
+    unsafe_path = copy.deepcopy(trace_valid)
+    unsafe_path["benchmarks"][0]["profilerOutputs"][0]["filename"] = unsafe_filename
+    rejected(f"non-portable profiler filename {unsafe_filename!r}", unsafe_path)
+
 bad_order = copy.deepcopy(valid)
 bad_order["benchmarks"][0]["sampledMetrics"]["frameDurationCpuMs"]["P95"] = 8.5
 rejected("sampled percentile ordering that decreases from P90 to P95", bad_order)
