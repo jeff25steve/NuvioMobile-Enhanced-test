@@ -349,7 +349,7 @@ public final class Mp4MuxLayoutTest {
     for (int i = 0; i < 4; i++) {
       mux.place(video, VIDEO_SAMPLE, 1000);
     }
-    mux.gap(2L * 1024 * 1024 + 4096);
+    mux.gap(2 * 1024 * 1024 + 4096);
     for (int i = 0; i < 4097; i++) {
       mux.place(text, tx3gCue("cue-" + i), 1000);
     }
