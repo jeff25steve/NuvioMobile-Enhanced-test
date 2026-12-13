@@ -16,13 +16,14 @@ PROVENANCE_TEST="$REPO_DIR/scripts/tests/test-media3-aar-provenance.sh"
 OUTPUT_BUFFER_HEADER="$REPO_DIR/tools/media3/patches/1.11.1/ffmpeg_output_buffer.h"
 OUTPUT_BUFFER_TEST="$REPO_DIR/tools/media3/tests/ffmpeg_output_buffer_test.cc"
 OUTPUT_BUFFER_RUNNER="$REPO_DIR/tools/media3/tests/test-downmix-math.sh"
+PATCH_TEST="$REPO_DIR/scripts/tests/test-media3-mp4-prefetch-patch.sh"
 
 fail() {
     printf 'FAIL: %s\n' "$1" >&2
     exit 1
 }
 
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER"; do
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$PATCH_TEST"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -32,6 +33,8 @@ sh -n "$PREPARE" || fail "Native dependency preparation script has invalid POSIX
 sh -n "$FFMPEG_BUILDER" || fail "FFmpeg native build script has invalid POSIX shell syntax."
 sh -n "$BUILDER" || fail "AAR family build script has invalid POSIX shell syntax."
 sh -n "$APK_VERIFIER" || fail "Final APK 16 KiB verification script has invalid POSIX shell syntax."
+grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached --verbose "$patch_file"' "$PATCH_TEST" \
+    || fail "Patch-series test does not enforce the same verbose alternate-index preflight."
 
 python3 - "$MANIFEST" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" <<'PY'
 import json
@@ -120,8 +123,8 @@ if len(backports.get("items", [])) != 9:
     raise SystemExit("FAIL: expected nine included source-only Media3 1.11.1 backports.")
 
 # Every patch in the fail-closed manifest must be preflighted and applied.
-if len(manifest["source_patch_files"]) != 23:
-    raise SystemExit("FAIL: expected twenty-three reviewed source/build patch files.")
+if len(manifest["source_patch_files"]) != 24:
+    raise SystemExit("FAIL: expected twenty-four reviewed source/build patch files.")
 for patch_file in manifest["source_patch_files"]:
     if patch_file not in patch_applier:
         raise SystemExit(f"FAIL: patch applier omits manifest patch {patch_file}.")
@@ -133,7 +136,7 @@ expected_patch_refs = (
     '"$AV1_PATCH"', '"$BUFFER_SEGMENT_PATCH"', '"$TRUEHD_CODEC_PATCH"',
     '"$ID3_SNIFF_PATCH"', '"$AAC_GAPLESS_PATCH"', '"$EMPTY_TRUN_PATCH"',
     '"$ADTS_MIDFRAME_PATCH"', '"$MATROSKA_LEGACY_PATCH"',
-    '"$WRAPPER_CHECKSUM_PATCH"', '"$ENDED_LOADING_PATCH"', '"$AD_SEEK_ACK_PATCH"',
+    '"$WRAPPER_CHECKSUM_PATCH"', '"$ENDED_LOADING_PATCH"', '"$AD_SEEK_ACK_PATCH"', '"$HDR10PLUS_PATCH"',
 )
 patch_loop_start = patch_applier.find("for patch_file in ")
 patch_loop_end = patch_applier.find("; do", patch_loop_start)
@@ -148,7 +151,7 @@ for patch_ref in expected_patch_refs:
 # source checkout. This protects the clean pinned checkout from a late patch
 # failure and preserves dependencies between patches in the series.
 preflight_index_init = patch_applier.find('GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD')
-preflight_apply = patch_applier.find('GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file"')
+preflight_apply = patch_applier.find('GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached --verbose "$patch_file"')
 working_tree_apply = patch_applier.find('git -C "$SOURCE_ROOT" apply "$patch_file"')
 if min(preflight_index_init, preflight_apply, working_tree_apply) < 0:
     raise SystemExit("FAIL: ordered alternate-index patch preflight is missing.")
@@ -177,8 +180,8 @@ if 'trap cleanup EXIT' not in patch_applier or "trap 'exit 1' HUP INT TERM" not 
     raise SystemExit("FAIL: patch preflight index cleanup must run on exit and signals.")
 
 for marker in (
-    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"',
-    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v26-applied"',
+    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v27-applied"',
+    'LEGACY_V26_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v26-applied"',
     'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"',
     'OLDER_V23_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v23-applied"',
     'OLDER_V22_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v22-applied"',
@@ -196,7 +199,26 @@ for marker in (
     'WRAPPER_CHECKSUM_PATCH="$PATCH_DIR/0021-gradle-wrapper-checksum.patch"',
     'ENDED_LOADING_PATCH="$PATCH_DIR/0022-exoplayer-ended-loading-and-ad-seek-fixes.patch"',
     'AD_SEEK_ACK_PATCH="$PATCH_DIR/0023-exoplayer-ad-seek-ack-fix.patch"',
-    'currentChapters.isEmpty()',
+    'HDR10PLUS_PATCH="$PATCH_DIR/0024-exoplayer-dolby-vision-profile8-hdr10plus-sei-filter.patch"',
+    'HDR10PLUS_FILTER_SOURCE_TARGET="$SOURCE_ROOT/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/HevcHdr10PlusSeiFilter.java"',
+    'HDR10PLUS_FILTER_TEST_TARGET="$SOURCE_ROOT/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/video/HevcHdr10PlusSeiFilterTest.java"',
+    'copy_or_compare "$PATCH_DIR/HevcHdr10PlusSeiFilter.java" "$HDR10PLUS_FILTER_SOURCE_TARGET"',
+    'copy_or_compare "$PATCH_DIR/HevcHdr10PlusSeiFilterTest.java" "$HDR10PLUS_FILTER_TEST_TARGET"',
+    'replace_pinned_source()',
+    '12b26781d6ae1ee16a14101114110c2793c1f91b',
+    '1a1502b914e3464501b01265114388f63b4101de',
+    'd989321f942f63580a333210efaa2af4dff55cd4',
+    '53bac0b2883eecffea4049dd707e7bf306539647',
+    '4dd42aaa3091e20af218c4d098517bf2a0cc2384',
+    '91aa557b9073fc43e26ea4a362501fb9509cb4c7',
+    'replace_pinned_source "$PATCH_DIR/FfmpegAudioDecoder.java" "$FFMPEG_DECODER_TARGET"',
+    'replace_pinned_source "$PATCH_DIR/FfmpegAudioRenderer.java" "$FFMPEG_RENDERER_TARGET"',
+    'replace_pinned_source "$PATCH_DIR/ffmpeg_jni.cc" "$FFMPEG_JNI_TARGET"',
+    'nativeDolbyVisionProfile8IsTheOnlyCodecPathThatEnablesFiltering',
+    'shouldSuppressHdr10PlusMetadataForNativeDolbyVisionProfile8',
+    'shouldSendHdr10PlusOutOfBandMetadata',
+    'hdr10PlusOutOfBandMetadataIsForwardedOnlyWhenNotSuppressed',
+    'currentChapter == null',
     'read_withStray0x80InInfo_skipsElement',
     'replaceMuxingAppWithLegacyElementId',
     'FIXED_HEADER_MASK = 0xFFFEFDC0',
@@ -318,8 +340,12 @@ if "meson==1.6.1" not in workflow or "ninja==1.11.1" not in workflow:
     raise SystemExit("FAIL: workflow must install the pinned Meson and Ninja versions.")
 if "python -m pip install" not in workflow or "--user" not in workflow:
     raise SystemExit("FAIL: workflow must install Meson and Ninja into the user Python environment.")
-if re.search(r"^\s*(pull_request|schedule):", workflow, re.MULTILINE):
-    raise SystemExit("FAIL: custom AAR workflow must not run for pull requests or schedules.")
+if re.search(r"^\s*schedule:", workflow, re.MULTILINE):
+    raise SystemExit("FAIL: custom AAR workflow must not run on a schedule.")
+if not re.search(r"^\s*pull_request:\s*\n\s*branches:\s*\n\s*- main-build-testing\s*$", workflow, re.MULTILINE):
+    raise SystemExit("FAIL: custom AAR workflow must qualify Media3 patch pull requests against main-build-testing.")
+if "if: github.ref == 'refs/heads/main-build-testing'" not in workflow:
+    raise SystemExit("FAIL: AAR staging/promotion must remain restricted to main-build-testing pushes.")
 if not re.search(r"^\s*push:\s*\n\s*branches:\s*\n\s*- main-build-testing\s*$", workflow, re.MULTILINE):
     raise SystemExit("FAIL: custom AAR workflow push trigger must be restricted to main-build-testing.")
 for required_path in (
@@ -338,12 +364,14 @@ if 'case "$NINJA_VERSION" in' not in builder or 'PIP_NINJA_VERSION=' not in buil
 if "actions/upload-artifact" not in workflow:
     raise SystemExit("FAIL: manual workflow must publish the staged AAR family as an artifact.")
 
-if "workflow_dispatch:" not in source_test_workflow or re.search(r"^\s*(push|pull_request|schedule):", source_test_workflow, re.MULTILINE):
-    raise SystemExit("FAIL: source-patch test workflow must be manual-only.")
+if "workflow_dispatch:" not in source_test_workflow or re.search(r"^\s*(push|schedule):", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch test workflow must be manually dispatchable and must not run on push/schedule.")
+if not re.search(r"^\s*pull_request:\s*\n\s*branches:\s*\n\s*- main-build-testing\s*$", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch tests must run for Media3 qualification pull requests.")
 if chr(92) + chr(36) + "{" in workflow or chr(92) + chr(36) + "{" in source_test_workflow:
     raise SystemExit("FAIL: workflow shell expressions must not be escaped literally.")
-if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
-    raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor host tests.")
+if ":lib-extractor:test" not in source_test_workflow or ":lib-exoplayer:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
+    raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor plus ExoPlayer host tests.")
 if "cmake;" in source_test_workflow or "ndk;" in source_test_workflow:
     raise SystemExit("FAIL: source-only workflow must not install native build toolchains.")
 if "build-aar-family.sh" in source_test_workflow or "build-ffmpeg-6.1.sh" in source_test_workflow:
@@ -373,7 +401,7 @@ if 'for abi in armeabi-v7a arm64-v8a x86 x86_64; do' not in prepare:
 if '[ -s "$DAV1D_OUTPUT/$abi/libdav1d.a" ]' not in prepare:
     raise SystemExit("FAIL: AV1 finalization must verify a nonempty libdav1d.a for each ABI.")
 
-print("PASS: seven-module source pins, native dependency pins, baseline ABI preservation, atomic output and manual-only workflows.")
+print("PASS: seven-module source pins, native dependency pins, baseline ABI preservation, atomic output, PR qualification and main-build-testing-only promotion.")
 PY
 
 printf 'PASS: Media3 1.11.1 build-pipeline static contract. No Gradle task or native build was run.\n'

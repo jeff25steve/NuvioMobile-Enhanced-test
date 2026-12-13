@@ -1,0 +1,78 @@
+diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java
+--- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java
++++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/MediaCodecVideoRenderer.java
+@@ -239,7 +239,8 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+   private @MonotonicNonNull CodecMaxValues codecMaxValues;
+   private boolean codecNeedsSetOutputSurfaceWorkaround;
+   private boolean codecNeedsStripNonHdr10PlusT35Workaround;
+   private boolean codecHandlesHdr10PlusOutOfBandMetadata;
++  private boolean suppressHdr10PlusMetadataForNativeDolbyVisionProfile8;
+   private boolean isApplyingContainerHagcMetadata;
+   private @MonotonicNonNull VideoSink videoSink;
+   private boolean hasSetVideoSink;
+@@ -1704,6 +1705,9 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+     codecNeedsSetOutputSurfaceWorkaround = codecNeedsSetOutputSurfaceWorkaround(name);
+     codecHandlesHdr10PlusOutOfBandMetadata =
+         checkNotNull(getCodecInfo()).isHdr10PlusOutOfBandMetadataSupported();
++    suppressHdr10PlusMetadataForNativeDolbyVisionProfile8 =
++        shouldSuppressHdr10PlusMetadataForNativeDolbyVisionProfile8(
++            configuration.format, configuration.codecInfo.codecMimeType);
+     codecNeedsStripNonHdr10PlusT35Workaround =
+         SDK_INT < 37 && checkNotNull(getCodecInfo()).mimeType.equals(MimeTypes.VIDEO_AV1);
+     maybeSetupTunnelingForFirstFrame();
+@@ -1712,4 +1716,5 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+   @Override
+   protected void onCodecReleased(String name) {
+     eventDispatcher.decoderReleased(name);
++    suppressHdr10PlusMetadataForNativeDolbyVisionProfile8 = false;
+   }
+@@ -1785,6 +1790,12 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+   @CallSuper
+   @Override
+   protected void onQueueInputBuffer(DecoderInputBuffer buffer) throws ExoPlaybackException {
++    if (suppressHdr10PlusMetadataForNativeDolbyVisionProfile8
++        && buffer.data != null
++        && !buffer.data.isReadOnly()
++        && !buffer.isEncrypted()) {
++      HevcHdr10PlusSeiFilter.stripHdr10PlusSeiFromBuffer(buffer.data);
++    }
+     String mimeType = checkNotNull(getCodecInfo()).mimeType;
+     if (mimeType.equals(MimeTypes.VIDEO_AV1) && buffer.data != null) {
+       ByteBuffer bufferData = buffer.data;
+@@ -1821,5 +1832,25 @@
+     }
+   }
++  /** Returns whether the selected native codec is Dolby Vision for a Profile 8 input format. */
++  static boolean shouldSuppressHdr10PlusMetadataForNativeDolbyVisionProfile8(
++      Format format, String codecMimeType) {
++    if (!MimeTypes.VIDEO_DOLBY_VISION.equals(format.sampleMimeType)
++        || !MimeTypes.VIDEO_DOLBY_VISION.equals(codecMimeType)) {
++      return false;
++    }
++    android.util.Pair<Integer, Integer> profileAndLevel =
++        androidx.media3.common.util.CodecSpecificDataUtil.getCodecProfileAndLevel(format);
++    return profileAndLevel != null
++        && profileAndLevel.first
++            == android.media.MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheSt;
++  }
++
++  static boolean shouldSendHdr10PlusOutOfBandMetadata(
++      boolean codecHandlesHdr10PlusOutOfBandMetadata,
++      boolean suppressHdr10PlusMetadataForNativeDolbyVisionProfile8) {
++    return codecHandlesHdr10PlusOutOfBandMetadata
++        && !suppressHdr10PlusMetadataForNativeDolbyVisionProfile8;
++  }
+ 
+   @Override
+   protected int getCodecBufferFlags(DecoderInputBuffer buffer) {
+@@ -2028,7 +2059,9 @@
+-        if (codecHandlesHdr10PlusOutOfBandMetadata) {
++        if (shouldSendHdr10PlusOutOfBandMetadata(
++            codecHandlesHdr10PlusOutOfBandMetadata,
++            suppressHdr10PlusMetadataForNativeDolbyVisionProfile8)) {
+           // The data is HDR10+ out-of-band metadata.
+           byte[] hdr10PlusInfo = new byte[data.remaining()];
+           data.get(hdr10PlusInfo);
+           data.position(0);
+           setHdr10PlusInfoV29(checkNotNull(getCodec()), hdr10PlusInfo);
+         }

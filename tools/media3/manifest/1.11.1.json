@@ -172,7 +172,18 @@
       "stable output-buffer base plus cumulative write offset after ByteBuffer growth",
       "checked packed-PCM byte arithmetic and cumulative capacity",
       "temporary output channel-layout cleanup on failed resolution"
-    ]
+    ],
+    "source_overlay_baseline_blob_sha1": {
+      "FfmpegAudioDecoder.java": "12b26781d6ae1ee16a14101114110c2793c1f91b",
+      "FfmpegAudioRenderer.java": "d989321f942f63580a333210efaa2af4dff55cd4",
+      "ffmpeg_jni.cc": "4dd42aaa3091e20af218c4d098517bf2a0cc2384"
+    },
+    "source_overlay_blob_sha1": {
+      "FfmpegAudioDecoder.java": "1a1502b914e3464501b01265114388f63b4101de",
+      "FfmpegAudioRenderer.java": "53bac0b2883eecffea4049dd707e7bf306539647",
+      "ffmpeg_jni.cc": "91aa557b9073fc43e26ea4a362501fb9509cb4c7"
+    },
+    "source_overlay_note": "These three local Nuvio downmix overlays intentionally replace the stock decoder/renderer/JNI files in the pinned Media3 source checkout. Their exact local blob hashes and the exact expected upstream baseline blob hashes are both pinned. The overlays are not byte-identical to the NuvioTV source_commit; they are reviewed local ports required for the app's custom downmix APIs."
   },
   "nuvio_common_extractor": {
     "source_repository": "https://github.com/halibiram/media.git",
@@ -351,7 +362,8 @@
     "0020-matroska-legacy-muxingapp-id.patch",
     "0021-gradle-wrapper-checksum.patch",
     "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
-    "0023-exoplayer-ad-seek-ack-fix.patch"
+    "0023-exoplayer-ad-seek-ack-fix.patch",
+    "0024-exoplayer-dolby-vision-profile8-hdr10plus-sei-filter.patch"
   ],
   "source_backports": {
     "source_line": "Post-1.11.1 AndroidX Media3 fixes selectively adapted to the pinned custom Media3 1.11.1 source tree",
@@ -463,7 +475,7 @@
     "reason": "The pinned Media3 source checkout does not contain gradle/verification-metadata.xml. Generate and review SHA-256 verification metadata only after resolving the exact trusted dependency/plugin set; do not bootstrap trust from an unreviewed build."
   },
   "release_gates": [
-    "Apply the complete 23-patch series to a disposable clean checkout and archive the patch hashes, tracked diff hash, and copied overlay hashes.",
+    "Apply the complete 24-patch series to a disposable clean checkout and archive the patch hashes, tracked diff hash, and copied overlay hashes.",
     "Run host regression tests, including the FFmpeg output-buffer growth test; status authored_not_executed.",
     "Build and inspect all four native ABIs; record FFmpeg configure inputs, static archive hashes, and linker/toolchain provenance.",
     "Complete codec EOS drain design and tests before release approval; currently not implemented.",
@@ -480,5 +492,18 @@
     "gradle_distribution_sha256": "61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83",
     "gradle_wrapper_jar_git_blob_sha1": "41d9927a4d4fb3f96a785543079b8df6723c946b",
     "rationale": "Upgrade the isolated Media3 build to Gradle 9.6.1 / AGP 9.1.1 / Kotlin 2.5.0, while verifying the Gradle distribution SHA-256 and the wrapper JAR against the pinned source commit."
+  },
+  "custom_video_compatibility": {
+    "hdr10plus_profile8_sei": {
+      "source_patch_file": "0024-exoplayer-dolby-vision-profile8-hdr10plus-sei-filter.patch",
+      "source_files": [
+        "HevcHdr10PlusSeiFilter.java",
+        "MediaCodecVideoRenderer.java"
+      ],
+      "regression_test": "HevcHdr10PlusSeiFilterTest.java",
+      "behavior": "Remove only HDR10+ ST 2094-40 SEI messages when Dolby Vision Profile 8 is decoded by a native Dolby Vision codec. Preserve other SEI messages and all HDR10+ metadata on HEVC fallback.",
+      "safety": "Fail open on malformed/oversized data; do not mutate encrypted or read-only buffers. No Media3 dependency version change.",
+      "status": "authored_not_executed"
+    }
   }
 }

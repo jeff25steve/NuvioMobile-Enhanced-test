@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -31,6 +32,12 @@ REQUIRED_DECODERS = {
     "vorbis", "opus", "flac", "alac", "pcm_mulaw", "pcm_alaw", "mp3",
     "amrnb", "amrwb", "aac", "ac3", "eac3", "dca", "mlp", "truehd",
 }
+
+EXPECTED_FFMPEG_OVERLAY_BASELINES = {
+    "FfmpegAudioDecoder.java": "12b26781d6ae1ee16a14101114110c2793c1f91b",
+    "FfmpegAudioRenderer.java": "d989321f942f63580a333210efaa2af4dff55cd4",
+    "ffmpeg_jni.cc": "4dd42aaa3091e20af218c4d098517bf2a0cc2384",
+}
 EXPECTED_SOURCE_PATCH_FILES = {
     "0001-mp4-out-of-band-text-prefetch.patch",
     "0002-ebml-reader-unknown-element-reset.patch",
@@ -55,6 +62,7 @@ EXPECTED_SOURCE_PATCH_FILES = {
     "0021-gradle-wrapper-checksum.patch",
     "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
     "0023-exoplayer-ad-seek-ack-fix.patch",
+    "0024-exoplayer-dolby-vision-profile8-hdr10plus-sei-filter.patch",
 }
 
 
@@ -70,6 +78,12 @@ def require(condition: bool, message: str) -> None:
 def require_sha(value: Any, pattern: re.Pattern[str], label: str) -> None:
     require(isinstance(value, str) and pattern.fullmatch(value) is not None,
             f"{label} must be a full lowercase hexadecimal digest")
+
+
+def git_blob_sha1(path: Path) -> str:
+    content = path.read_bytes()
+    header = f"blob {len(content)}\0".encode("ascii")
+    return hashlib.sha1(header + content).hexdigest()
 
 
 def validate(path: Path) -> None:
@@ -226,6 +240,27 @@ def validate(path: Path) -> None:
     require(set(ffmpeg.get("required_static_libraries", [])) == {"avcodec", "avutil", "swresample"},
             "FFmpeg native link contract changed")
 
+    overlay_baselines = ffmpeg.get("source_overlay_baseline_blob_sha1")
+    overlay_hashes = ffmpeg.get("source_overlay_blob_sha1")
+    require(isinstance(overlay_baselines, dict)
+            and set(overlay_baselines) == set(EXPECTED_FFMPEG_OVERLAY_BASELINES),
+            "FFmpeg stock-source overlay baseline hashes are incomplete")
+    require(overlay_baselines == EXPECTED_FFMPEG_OVERLAY_BASELINES,
+            "FFmpeg stock-source baseline hashes changed without review")
+    require(isinstance(overlay_hashes, dict)
+            and set(overlay_hashes) == set(EXPECTED_FFMPEG_OVERLAY_BASELINES),
+            "FFmpeg custom overlay hashes are incomplete")
+    overlay_root = Path(__file__).resolve().parents[2] / "tools/media3/patches/1.11.1"
+    for filename in sorted(EXPECTED_FFMPEG_OVERLAY_BASELINES):
+        require_sha(overlay_hashes.get(filename), SHA1, f"ffmpeg.source_overlay_blob_sha1.{filename}")
+        overlay_path = overlay_root / filename
+        require(overlay_path.is_file(), f"FFmpeg custom source overlay is missing: {filename}")
+        require(git_blob_sha1(overlay_path) == overlay_hashes[filename],
+                f"FFmpeg custom source overlay hash mismatch: {filename}")
+    require(isinstance(ffmpeg.get("source_overlay_note"), str)
+            and "not byte-identical" in ffmpeg["source_overlay_note"],
+            "FFmpeg local source overlays must be distinguished from their origin commit")
+
     patches = manifest.get("nuvio_common_extractor")
     require(isinstance(patches, dict), "nuvio_common_extractor section is missing")
     require_sha(patches.get("source_commit"), SHA1, "nuvio_common_extractor.source_commit")
@@ -255,8 +290,8 @@ def validate(path: Path) -> None:
             "all packaged JNI libraries must use at least 16 KiB ELF LOAD alignment")
 
     source_patch_files = manifest.get("source_patch_files")
-    require(isinstance(source_patch_files, list) and len(source_patch_files) == 23,
-            "all twenty-three reviewed Media3 source/build patches must be listed")
+    require(isinstance(source_patch_files, list) and len(source_patch_files) == 24,
+            "all twenty-four reviewed Media3 source/build patches must be listed")
     require(set(source_patch_files) == EXPECTED_SOURCE_PATCH_FILES,
             "Media3 source patch list is incomplete or contains an unreviewed patch")
 

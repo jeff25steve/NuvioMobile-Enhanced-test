@@ -73,8 +73,8 @@ import sys
 manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 patch_dir = pathlib.Path(sys.argv[2])
 patches = manifest.get("source_patch_files", [])
-if len(patches) != 23 or len(set(patches)) != 23:
-    raise SystemExit(f"FAIL: expected 23 unique source patches, found {len(patches)}")
+if len(patches) != 24 or len(set(patches)) != 24:
+    raise SystemExit(f"FAIL: expected 24 unique source patches, found {len(patches)}")
 for name in patches:
     path = patch_dir / name
     if not path.is_file() or path.stat().st_size == 0:
@@ -82,7 +82,7 @@ for name in patches:
     content = path.read_text(encoding="utf-8")
     if "diff --git " not in content or "--- " not in content or "+++ " not in content:
         raise SystemExit(f"FAIL: not a Git unified patch: {name}")
-print("PASS: all 23 manifest patches exist and have Git diff structure.")
+print("PASS: all 24 manifest patches exist and have Git diff structure.")
 PY
 
 for file in \
@@ -241,7 +241,7 @@ grep -Fq 'SPDX-License-Identifier: GPL-3.0-only' "$FFMPEG_JNI" || fail "FFmpeg J
 
 # The source applier must validate and apply the exact pinned 1.11.1 source in a clean checkout.
 grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD' "$APPLIER" || fail "Applier does not initialise the ordered alternate-index preflight."
-grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file"' "$APPLIER" || fail "Applier does not preflight the complete ordered patch series."
+grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached --verbose "$patch_file"' "$APPLIER" || fail "Applier does not preflight the complete ordered patch series."
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" || fail "Applier does not pin the exact Media3 source commit."
 grep -Fq 'nuvio-media3-1.11.1-patches-v26-applied' "$APPLIER" || fail "Applier does not record the v15 completion marker."
 grep -Fq 'LEGACY_STATE_FILE' "$APPLIER" || fail "Applier does not reject stale patch-set markers."
@@ -249,4 +249,4 @@ for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PAT
     grep -Fq "$patch_name=" "$APPLIER" || fail "Applier is missing $patch_name."
 done
 
-printf 'PASS: all twenty-three Media3 1.11.1 source/build patches, FFmpeg downmix source fixtures and pinned-source applier checks are present. No Media3 build was run.\n'
+printf 'PASS: all twenty-four Media3 1.11.1 source/build patches, FFmpeg downmix source fixtures and pinned-source applier checks are present. No Media3 build was run.\n'
