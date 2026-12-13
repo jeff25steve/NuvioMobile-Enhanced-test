@@ -13,26 +13,32 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_FILE = REPO_ROOT / "scripts/tests/known-host-test-failures.txt"
-MIN_EXPECTED_TESTS = 4946
 HOST_TASK = ":composeApp:testAndroidHostTest"
 FAILED_TASK = re.compile(r"^> Task (:[^\s]+) FAILED\s*$", re.MULTILINE)
 HOST_TASK_OUTCOME = re.compile(rf"^> Task {re.escape(HOST_TASK)}(?: (FAILED|SKIPPED|FROM-CACHE|UP-TO-DATE|NO-SOURCE))?\s*$", re.MULTILINE)
 
 
-def load_baseline(path: Path = BASELINE_FILE) -> set[str]:
+def load_baseline(path: Path = BASELINE_FILE) -> tuple[set[str], int]:
     if not path.is_file():
         raise RuntimeError(f"Known host-test baseline is missing: {path}")
+    lines = path.read_text(encoding="utf-8").splitlines()
+    count_lines = [line for line in lines if line.startswith("# test-count:")]
+    if len(count_lines) != 1:
+        raise RuntimeError("Known host-test baseline must declare exactly one '# test-count: N' metadata line.")
+    raw_count = count_lines[0].partition(":")[2].strip()
+    if not raw_count.isdecimal() or int(raw_count) <= 0:
+        raise RuntimeError(f"Known host-test baseline has an invalid test-count value: {raw_count!r}")
     entries = {
         line.strip()
-        for line in path.read_text(encoding="utf-8").splitlines()
+        for line in lines
         if line.strip() and not line.lstrip().startswith("#")
     }
     if not entries:
         raise RuntimeError("Known host-test baseline is empty; refusing to classify failures.")
-    return entries
+    return entries, int(raw_count)
 
 
-def read_failures(results_dir: Path) -> tuple[int, set[str], list[str]]:
+def read_failures(results_dir: Path, expected_tests: int) -> tuple[int, set[str], list[str]]:
     reports = sorted(results_dir.rglob("TEST-*.xml"))
     if not reports:
         raise RuntimeError(f"No JUnit XML reports found under {results_dir}")
@@ -78,10 +84,10 @@ def read_failures(results_dir: Path) -> tuple[int, set[str], list[str]]:
                 message = (node.attrib.get("message", "") if node is not None else "").strip()
                 details.append(f"{key}: {message[:240]}")
 
-    if total_tests < MIN_EXPECTED_TESTS:
+    if total_tests < expected_tests:
         raise RuntimeError(
             f"Incomplete host suite: found {total_tests} unique tests; expected at least "
-            f"{MIN_EXPECTED_TESTS}."
+            f"{expected_tests}."
         )
     return total_tests, failures, details
 
@@ -139,8 +145,8 @@ def compare(
     baseline_file: Path = BASELINE_FILE,
     gradle_log: Path | None = None,
 ) -> tuple[int, set[str], set[str]]:
-    baseline = load_baseline(baseline_file)
-    total_tests, failures, details = read_failures(results_dir)
+    baseline, expected_tests = load_baseline(baseline_file)
+    total_tests, failures, details = read_failures(results_dir, expected_tests)
     if gradle_log is None:
         gradle_log = REPO_ROOT / "benchmark-diagnostics/host-tests/gradle.log"
     if not gradle_log.is_file():
@@ -172,11 +178,8 @@ def self_test() -> None:
         duplicate_dir.mkdir()
         baseline = root / "baseline.txt"
         gradle_log = root / "gradle.log"
-        baseline.write_text("KnownTest#known\n", encoding="utf-8")
+        baseline.write_text("# test-count: 2\nKnownTest#known\n", encoding="utf-8")
 
-        global MIN_EXPECTED_TESTS
-        original_minimum = MIN_EXPECTED_TESTS
-        MIN_EXPECTED_TESTS = 2
         try:
             report.write_text(
                 '<testsuite><testcase classname="sample.KnownTest" name="known"><failure message="known"/></testcase>'
@@ -210,7 +213,7 @@ def self_test() -> None:
                 encoding="utf-8",
             )
             try:
-                read_failures(root)
+                read_failures(root, 2)
             except RuntimeError as error:
                 if "Ambiguous failing testcase identity" not in str(error):
                     raise
@@ -308,8 +311,6 @@ def self_test() -> None:
                     raise
             else:
                 raise RuntimeError("Self-test accepted a failure marker without host-task outcome evidence.")
-        finally:
-            MIN_EXPECTED_TESTS = original_minimum
 
 
 def main() -> int:
