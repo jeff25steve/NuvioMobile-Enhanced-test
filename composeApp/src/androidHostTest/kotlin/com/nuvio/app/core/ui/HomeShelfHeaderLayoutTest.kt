@@ -8,6 +8,8 @@ import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.testTag
 import androidx.compose.ui.unit.dp
 import org.junit.Rule
 import org.junit.runner.RunWith
@@ -37,7 +39,7 @@ class HomeShelfHeaderLayoutTest {
     private fun assertViewAllTrailingInset(title: String) {
         compose.setContent {
             NuvioTheme {
-                Box(Modifier.width(360.dp)) {
+                Box(Modifier.width(360.dp).testTag("shelf_test_parent")) {
                     NuvioShelfSection(
                         title = title,
                         entries = listOf("Poster"),
@@ -53,9 +55,12 @@ class HomeShelfHeaderLayoutTest {
             }
         }
 
+        val parentBounds = compose.onNodeWithTag("shelf_test_parent")
+            .fetchSemanticsNode().boundsInRoot
         val actionBounds = compose.onNodeWithContentDescription("View All")
             .fetchSemanticsNode().boundsInRoot
-        val expectedRight = with(compose.density) { 344.dp.toPx() }
+        val trailingInset = with(compose.density) { 16.dp.toPx() }
+        val expectedRight = parentBounds.right - trailingInset
         assertTrue(
             abs(actionBounds.right - expectedRight) <= 1f,
             "The $title shelf action should stay 16 dp from the parent's trailing edge; actual right=${actionBounds.right}, expected=$expectedRight",
