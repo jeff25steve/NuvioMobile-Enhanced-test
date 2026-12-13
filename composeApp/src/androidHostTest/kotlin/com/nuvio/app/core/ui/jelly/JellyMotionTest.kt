@@ -181,4 +181,15 @@ class JellyMotionTest {
         val contentScale: Float,
         val panelOffset: Float,
     )
+    
+    @Test
+    fun `drag commits are isolated between simultaneous navigation bars`() {
+        val libraryBar = JellyMotion(initialIndex = 0, count = 3)
+        val bottomBar = JellyMotion(initialIndex = 2, count = 4)
+
+        libraryBar.lastDragCommit = 2
+
+        assertEquals(2, libraryBar.lastDragCommit)
+        assertEquals(null, bottomBar.lastDragCommit)
+    }
 }

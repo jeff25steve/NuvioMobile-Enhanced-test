@@ -77,7 +77,7 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
 
     float voicePacketEnvelope(float x) {
         float packetPeak = 0.0;
-        float phaseCycle = phase / (2.0 * kVoicePi);
+        float phaseCycle = phase / (2.0 * kVoicePi) + 1.0 / 6.0;
         for (int packet = 0; packet < 3; ++packet) {
             float center = fract(phaseCycle + float(packet) / 3.0);
             float packetDistance = (x - center) / 0.15;
@@ -87,7 +87,7 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
             );
         }
         float edgeTaper = max(0.0, sin(kVoicePi * x));
-        return (0.12 + packetPeak * 0.88) * edgeTaper;
+        return (0.18 + packetPeak * 0.82) * edgeTaper;
     }
 
     float voiceShapeEnvelope(float envelope) {
@@ -95,7 +95,7 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
     }
 
     float voiceLayerDepth(float x, float layer) {
-        return sin(x * kVoicePi * 2.4 + phase + layer * 2.1);
+        return sin(x * kVoicePi * 2.4 + phase * (layer + 1.0) + layer * 2.1);
     }
 
     float voiceLayerPerspective(float depth) {
@@ -121,15 +121,18 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
         float activity,
         float envelope
     ) {
+        float temporalPhase = phase * (particleLayer + 1.0);
         float carrier = sin(
-            particleX * kVoicePi * (2.65 + particleLayer * 0.16) +
-                phase + particleLayer * 1.12
+            particleX * kVoicePi * (2.45 + particleLayer * 0.18) +
+                temporalPhase + particleLayer * 1.12
         );
         float detail = sin(
-            particleX * kVoicePi * 5.1 + phase * 2.0 + particleLayer * 0.93
+            particleX * kVoicePi * (4.8 + particleLayer * 0.32) +
+                temporalPhase * 2.0 + particleLayer * 0.93
         ) * 0.22;
         float fold = 0.62 + 0.38 * sin(
-            particleX * kVoicePi * 2.4 + phase + particleLayer * 0.72
+            particleX * kVoicePi * (2.2 + particleLayer * 0.12) +
+                temporalPhase + particleLayer * 0.72
         );
         float amplitude = 0.058 + activity * 0.245;
         float laneOffset = (particleLayer - 1.5) * 0.045 *
@@ -156,14 +159,18 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
         // colour and depth so crossings read as separate translucent silk ribbons.
         for (int layer = 0; layer < 4; ++layer) {
             float index = float(layer);
+            float temporalPhase = phase * (index + 1.0);
             float carrier = sin(
-                x * kVoicePi * (2.65 + index * 0.16) + phase + index * 1.12
+                x * kVoicePi * (2.45 + index * 0.18) +
+                    temporalPhase + index * 1.12
             );
             float detail = sin(
-                x * kVoicePi * 5.1 + phase * 2.0 + index * 0.93
+                x * kVoicePi * (4.8 + index * 0.32) +
+                    temporalPhase * 2.0 + index * 0.93
             ) * 0.22;
             float fold = 0.62 + 0.38 * sin(
-                x * kVoicePi * 2.4 + phase + index * 0.72
+                x * kVoicePi * (2.2 + index * 0.12) +
+                    temporalPhase + index * 0.72
             );
             float amplitude = 0.058 + activity * 0.245;
             float layerOffset = (index - 1.5) * 0.045 *
@@ -174,9 +181,9 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
             float depth = voiceLayerDepth(x, index);
             float perspective = voiceLayerPerspective(depth);
             float thicknessPulse = 0.68 + 0.32 *
-                (0.5 + 0.5 * sin(phase * 2.0 + index * 1.7));
+                (0.5 + 0.5 * sin(phase * (index + 2.0) + index * 1.7));
             float layerThickness = 0.82 + 0.18 * mod(index, 2.0);
-            float width = (0.025 + activity * 0.094) * envelope *
+            float width = (0.032 + activity * 0.120) * envelope *
                 thicknessPulse * layerThickness * perspective;
             width = max(width, 0.0005);
 
@@ -211,12 +218,15 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
         );
         float packetBloom = envelope * packetVerticalGlow *
             (0.025 + activity * 0.12);
-        float filament = exp(-pow(y / 0.0065, 2.0));
+        float filament = exp(-pow(y / 0.009, 2.0));
+        float filamentGlow = exp(-pow(y / 0.028, 2.0));
 
         float3 finalColor = accumulatedColor / max(totalDensity, 0.0001);
         finalColor += float3(0.16, 0.58, 1.0) * packetBloom;
+        finalColor += float3(0.10, 0.38, 0.78) *
+            filamentGlow * (0.08 + activity * 0.10);
         finalColor += float3(0.20, 0.68, 1.0) *
-            filament * (0.18 + activity * 0.18);
+            filament * (0.22 + activity * 0.24);
 
         // Invert the shared source-table x permutation (17^-1 mod 137 = 129).
         // This chooses the same evenly distributed active subset at every presentation scale.
@@ -269,10 +279,10 @@ internal const val VOICE_SEARCH_AGSL_SHADER = """
         finalColor += particleColor * particle;
 
         float outputAlpha = clamp(
-            totalDensity * 0.25 + packetBloom * 0.42 +
-                filament * 0.18 + particle * 0.40,
+            totalDensity * 0.72 + packetBloom * 0.65 +
+                filament * 0.42 + particle * 0.65,
             0.0,
-            0.92
+            0.96
         );
         finalColor = clamp(finalColor, 0.0, 1.0);
 
