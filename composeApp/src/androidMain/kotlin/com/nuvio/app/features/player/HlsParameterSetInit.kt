@@ -69,7 +69,7 @@ internal object HlsParameterSetInit {
     ): String? {
         val segmentUris = eligibleSegmentUris(playlist) ?: return null
         val first = fetchHead(UriUtil.resolve(baseUri, segmentUris[0]))?.let(::scanSegmentHead)
-        if (first?.hasParameterSets == true) {
+        if (first?.hasParameterSets == true && first.reachedFirstSlice) {
             // Healthy streams have decoder configuration in their first segment. Inspect it
             // before downloading segment 2; only the uncommon missing-SPS/PPS case needs the
             // second segment to decide whether an init map is required.

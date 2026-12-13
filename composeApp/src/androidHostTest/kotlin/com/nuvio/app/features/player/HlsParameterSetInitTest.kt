@@ -138,6 +138,30 @@ class HlsParameterSetInitTest {
     }
 
     @Test
+    fun firstSegmentWithIncompleteParameterSetsStillRunsTheExistingRepairCheck() {
+        val playlist = mediaPlaylist()
+        // The helper sees SPS/PPS only once the next NAL starts; omitting the IDR slice
+        // leaves the first segment's inspection inconclusive and must not short-circuit.
+        val incompleteFirst = segment(withParameterSets = true).copyOf(564)
+        val secondWithSets = segment(withParameterSets = true)
+        val fetched = ArrayList<String>()
+
+        val rewritten = HlsParameterSetInit.withParameterSetInit(
+            playlist,
+            "https://host/hls/index.m3u8",
+        ) { uri ->
+            fetched += uri
+            if (uri.endsWith("seg_000.ts")) incompleteFirst else secondWithSets
+        }
+
+        assertNull(rewritten)
+        assertEquals(
+            listOf("https://host/hls/seg_000.ts", "https://host/hls/seg_001.ts"),
+            fetched,
+        )
+    }
+
+    @Test
     fun firstSegmentWithoutParameterSetsStillRunsTheExistingRepairCheck() {
         val playlist = mediaPlaylist()
         val firstWithoutSets = segment(withParameterSets = false)
