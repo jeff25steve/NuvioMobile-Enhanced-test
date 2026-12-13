@@ -15,9 +15,9 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_FILE = REPO_ROOT / "scripts/tests/known-host-test-failures.txt"
 MIN_EXPECTED_TESTS = 4946
 HOST_TASK = ":composeApp:testAndroidHostTest"
-FAILED_TASK = re.compile(r"^> Task (:[^\\s]+) FAILED\\s*$", re.MULTILINE)
+FAILED_TASK = re.compile(r"^> Task (:[^\s]+) FAILED\s*$", re.MULTILINE)
 TASK_OUTCOME = re.compile(
-    r"^NUVIO_GRADLE_TASK_OUTCOME task=([^\\s]+) outcome=([A-Z-]+)\\s*$",
+    r"^NUVIO_GRADLE_TASK_OUTCOME task=([^\s]+) outcome=([A-Z-]+)\s*$",
     re.MULTILINE,
 )
 VALID_OUTCOMES = {"SUCCESS", "FAILED", "SKIPPED", "FROM-CACHE", "UP-TO-DATE", "NO-SOURCE"}
@@ -330,7 +330,7 @@ def self_test() -> None:
             try:
                 validate_gradle_log(mixed_log)
             except RuntimeError as error:
-                if "outside one terminal host-test assertion outcome" not in str(error):
+                if "not an isolated Gradle test-assertion failure" not in str(error):
                     raise
             else:
                 raise RuntimeError("Self-test allowed a mixed host-test and compilation failure.")
@@ -338,7 +338,7 @@ def self_test() -> None:
             try:
                 validate_gradle_log("There were failing tests.\nBUILD FAILED\n")
             except RuntimeError as error:
-                if "does not prove that the Android host test task executed successfully" not in str(error):
+                if "exactly one lifecycle outcome" not in str(error):
                     raise
             else:
                 raise RuntimeError("Self-test accepted a failure marker without host-task outcome evidence.")
