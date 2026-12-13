@@ -228,7 +228,6 @@ def self_test() -> None:
                 raise RuntimeError("Self-test allowed a mixed host-test and compilation failure.")
 
             # Duplicate case identities must also be rejected within one report.
-            (duplicate_dir / "TEST-copy.xml").unlink()
             report.write_text(
                 '<testsuite><testcase classname="sample.PassTest" name="duplicate"/>'
                 '<testcase classname="sample.PassTest" name="duplicate"/></testsuite>',
