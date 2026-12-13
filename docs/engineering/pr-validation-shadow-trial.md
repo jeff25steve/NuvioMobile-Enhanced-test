@@ -10,7 +10,7 @@
 
 Nuvio has a large Kotlin Multiplatform source tree. We are trialling declaration-level test-impact analysis to see whether it can identify a useful subset of JVM/host test classes for a change more accurately than manually maintained file/path rules.
 
-The selector is optional. Before checkout or tool installation, the workflow uses the read-only GitHub PR files API to decide whether the change can benefit from Kotlin test-impact analysis. It proceeds for changes in `composeApp/src/`, `androidApp/src/`, `baselineProfile/src/`, native/build-logic directories, and Gradle/build configuration. Documentation-only, CI-only and unrelated changes skip the selector setup entirely.
+The selector is optional. Before checkout or tool installation, the workflow uses the read-only GitHub PR files API to decide whether the change can benefit from Kotlin test-impact analysis. It proceeds for changes under any module `src/` tree, Kotlin/Java/Kotlin-DSL/Gradle source files, test fixtures, native/build-logic directories, and Gradle/build configuration. This also covers new modules and source sets without needing to add each module name to the gate. Documentation-only, CI-only and unrelated changes skip the selector setup entirely.
 
 If the API lookup fails, returns malformed/incomplete data, or reaches its 3,000-file response limit, the shadow analysis runs fail-open. Manual workflow dispatch also runs the selector. Top-level workflow path filters are intentionally avoided so the shadow workflow check itself is not left pending on filtered PRs.
 
