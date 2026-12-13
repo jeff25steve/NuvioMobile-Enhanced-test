@@ -1,7 +1,6 @@
 package com.nuvio.app.features.downloads
 
 import com.nuvio.app.features.servers.ServerStorage
-import java.util.Arrays
 import javax.crypto.spec.SecretKeySpec
 import org.junit.rules.TestRule
 import org.junit.runner.Description
@@ -21,11 +20,11 @@ class ServerStorageTestRule : TestRule {
                 try {
                     ServerStorage.setHostTestKey(SecretKeySpec(keyBytes, "AES"))
                     ServerStorage.initialize(context)
-                    ServerStorage.clear()
+                    // Keep the same host-only key for the whole test process. Gradle may run
+                    // test classes in parallel; per-test cleanup here would invalidate another
+                    // class's encrypted transfer record or remove its SharedPreferences entry.
                     base.evaluate()
                 } finally {
-                    ServerStorage.clear()
-                    ServerStorage.setHostTestKey(null)
                     Arrays.fill(keyBytes, 0)
                 }
             }
