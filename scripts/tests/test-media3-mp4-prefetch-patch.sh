@@ -17,6 +17,7 @@ DV_PATCH="$PATCH_DIR/0006-matroska-stale-dolby-vision-config.patch"
 HEVC_PATCH="$PATCH_DIR/0007-matroska-hevc-hlg-sei-detection.patch"
 DTS_PATCH="$PATCH_DIR/0009-dts-uhd-detection-bounded-header-peek.patch"
 DTS_EOF_PATCH="$PATCH_DIR/0026-matroska-dts-empty-stream-finalization.patch"
+DUPLICATE_TRACKS_PATCH="$PATCH_DIR/0027-matroska-skip-duplicate-tracks-after-replay.patch"
 HDMV_PATCH="$PATCH_DIR/0010-hdmv-pgs-truehd-streams.patch"
 BDAV_PATCH="$PATCH_DIR/0011-bdav-m2ts-192-byte-packet-stride.patch"
 FFMPEG_PATCH="$PATCH_DIR/0012-ffmpeg-16k-page-alignment.patch"
@@ -75,8 +76,8 @@ import sys
 manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 patch_dir = pathlib.Path(sys.argv[2])
 patches = manifest.get("source_patch_files", [])
-if len(patches) != 25 or len(set(patches)) != 25:
-    raise SystemExit(f"FAIL: expected 25 unique source patches, found {len(patches)}")
+if len(patches) != 26 or len(set(patches)) != 26:
+    raise SystemExit(f"FAIL: expected 26 unique source patches, found {len(patches)}")
 for name in patches:
     path = patch_dir / name
     if not path.is_file() or path.stat().st_size == 0:
@@ -84,12 +85,12 @@ for name in patches:
     content = path.read_text(encoding="utf-8")
     if "diff --git " not in content or "--- " not in content or "+++ " not in content:
         raise SystemExit(f"FAIL: not a Git unified patch: {name}")
-print("PASS: all 25 manifest patches exist and have Git diff structure.")
+print("PASS: all 26 manifest patches exist and have Git diff structure.")
 PY
 
 for file in \
     "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" \
-    "$DV_PATCH" "$HEVC_PATCH" "$DTS_PATCH" "$DTS_EOF_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" \
+    "$DV_PATCH" "$HEVC_PATCH" "$DTS_PATCH" "$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" \
     "$MP4_TEST" "$ZLIB_CLASS" "$ZLIB_TEST" "$TAIL_TEST" "$NESTED_TEST" \
     "$DV_TEST" "$HEVC_HELPER" "$HEVC_TEST" "$TRACKS_TEST" "$DTS_TEST" \
     "$HDMV_PGS_SOURCE" "$HDMV_TRUEHD_SOURCE" "$HDMV_PGS_TEST" "$HDMV_TRUEHD_TEST" \
@@ -185,6 +186,7 @@ grep -Fq 'truncatedCoreHeader_returnsOriginalFormat' "$DTS_TEST" || fail "Trunca
 grep -Fq 'catch (EOFException e)' "$DTS_PATCH" || fail "Truncated DTS peeks are not handled safely."
 grep -Fq 'waitingForDtsAnalysis' "$DTS_EOF_PATCH" || fail "Empty-stream DTS finalization is missing."
 grep -Fq 'maybeEndTracks();' "$DTS_EOF_PATCH" || fail "Empty-stream DTS does not complete track finalization."
+grep -Fq 'skipDuplicateTracks && !isLevel1Element(id)' "$DUPLICATE_TRACKS_PATCH" || fail "Duplicate Tracks replay must preserve EBML level-one boundaries."
 check_count "$DTS_TEST" 11
 
 # Blu-ray HDMV PGS/TrueHD payload readers use the 1.11.1 end-of-input lifecycle.
@@ -249,10 +251,11 @@ grep -Fq 'SPDX-License-Identifier: GPL-3.0-only' "$FFMPEG_JNI" || fail "FFmpeg J
 grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD' "$APPLIER" || fail "Applier does not initialise the ordered alternate-index preflight."
 grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file"' "$APPLIER" || fail "Applier does not preflight the complete ordered patch series."
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" || fail "Applier does not pin the exact Media3 source commit."
-grep -Fq 'nuvio-media3-1.11.1-patches-v28-applied' "$APPLIER" || fail "Applier does not record the v28 completion marker."
+grep -Fq 'nuvio-media3-1.11.1-patches-v29-applied' "$APPLIER" || fail "Applier does not record the v29 completion marker."
+grep -Fq 'OLDER_V28_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v28-applied"' "$APPLIER" || fail "Applier does not reject the v28 completion marker."
 grep -Fq 'LEGACY_STATE_FILE' "$APPLIER" || fail "Applier does not reject stale patch-set markers."
-for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH DTS_PATCH DTS_EOF_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH BUFFER_SEGMENT_PATCH TRUEHD_CODEC_PATCH ID3_SNIFF_PATCH AAC_GAPLESS_PATCH EMPTY_TRUN_PATCH ADTS_MIDFRAME_PATCH MATROSKA_LEGACY_PATCH WRAPPER_CHECKSUM_PATCH ENDED_LOADING_PATCH AD_SEEK_ACK_PATCH MP4_VIDEO_SCOPE_FIX_PATCH MATROSKA_COLOR_SCOPE_FIX_PATCH; do
+for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH DTS_PATCH DTS_EOF_PATCH DUPLICATE_TRACKS_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH BUFFER_SEGMENT_PATCH TRUEHD_CODEC_PATCH ID3_SNIFF_PATCH AAC_GAPLESS_PATCH EMPTY_TRUN_PATCH ADTS_MIDFRAME_PATCH MATROSKA_LEGACY_PATCH WRAPPER_CHECKSUM_PATCH ENDED_LOADING_PATCH AD_SEEK_ACK_PATCH MP4_VIDEO_SCOPE_FIX_PATCH MATROSKA_COLOR_SCOPE_FIX_PATCH; do
     grep -Fq "$patch_name=" "$APPLIER" || fail "Applier is missing $patch_name."
 done
 
-printf 'PASS: all twenty-five Media3 1.11.1 source/build patches, FFmpeg downmix source fixtures and pinned-source applier checks are present. No Media3 build was run.\n'
+printf 'PASS: all twenty-six Media3 1.11.1 source/build patches, FFmpeg downmix source fixtures and pinned-source applier checks are present. No Media3 build was run.\n'
