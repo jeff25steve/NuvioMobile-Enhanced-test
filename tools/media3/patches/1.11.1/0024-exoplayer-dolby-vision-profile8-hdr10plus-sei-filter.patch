@@ -39,7 +39,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/M
      String mimeType = checkNotNull(getCodecInfo()).mimeType;
      if (mimeType.equals(MimeTypes.VIDEO_AV1) && buffer.data != null) {
        ByteBuffer bufferData = buffer.data;
-@@ -1821,5 +1832,18 @@
+@@ -1821,5 +1832,24 @@
      }
   }
 +  /** Returns whether the selected native codec is Dolby Vision for a Profile 8 input format. */
@@ -55,13 +55,21 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/M
 +        && profileAndLevel.first
 +            == android.media.MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheSt;
 +  }
++
++  static boolean shouldSendHdr10PlusOutOfBandMetadata(
++      boolean codecHandlesHdr10PlusOutOfBandMetadata,
++      boolean suppressHdr10PlusMetadataForNativeDolbyVisionProfile8) {
++    return codecHandlesHdr10PlusOutOfBandMetadata
++        && !suppressHdr10PlusMetadataForNativeDolbyVisionProfile8;
++  }
  
    @Override
    protected int getCodecBufferFlags(DecoderInputBuffer buffer) {
-@@ -2028,7 +2052,8 @@
+@@ -2028,7 +2058,9 @@
 -        if (codecHandlesHdr10PlusOutOfBandMetadata) {
-+        if (codecHandlesHdr10PlusOutOfBandMetadata
-+            && !suppressHdr10PlusMetadataForNativeDolbyVisionProfile8) {
++        if (shouldSendHdr10PlusOutOfBandMetadata(
++            codecHandlesHdr10PlusOutOfBandMetadata,
++            suppressHdr10PlusMetadataForNativeDolbyVisionProfile8)) {
            // The data is HDR10+ out-of-band metadata.
            byte[] hdr10PlusInfo = new byte[data.remaining()];
            data.get(hdr10PlusInfo);
