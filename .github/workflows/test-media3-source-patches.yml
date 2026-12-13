@@ -130,6 +130,19 @@ jobs:
         with:
           cache-read-only: true
 
+      - name: Install Maven Central mirror init script
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle_user_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          init_dir="$gradle_user_home/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 \
+            "$GITHUB_WORKSPACE/.github/gradle/maven-central-mirror.init.gradle" \
+            "$init_dir/00-maven-central-mirror.init.gradle"
+          echo "Installed Maven Central mirror routing before the Media3 source host-test build."
+
       - name: Validate migration source contracts
         if: needs.plan.result == 'success'
         shell: bash
