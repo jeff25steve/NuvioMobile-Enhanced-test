@@ -463,8 +463,8 @@ verify_patched_tree() {
         || fail "HDR10+ out-of-band metadata suppression regression test is missing."
 
     SEEK_METHOD="$(sed -n '/protected void seekTo(/,/^  }/p' "$EXOPLAYER_IMPL_SOURCE")"
-    SEEK_AD_GUARD_LINE="$(printf '%s\\n' "$SEEK_METHOD" | grep -nF -m 1 'if (isPlayingAd()) {' | cut -d: -f1 || true)"
-    SEEK_NOTIFY_LINE="$(printf '%s\\n' "$SEEK_METHOD" | grep -nF -m 1 'analyticsCollector.notifySeekStarted();' | cut -d: -f1 || true)"
+    SEEK_AD_GUARD_LINE="$(printf '%s\n' "$SEEK_METHOD" | grep -nF -m 1 'if (isPlayingAd()) {' | cut -d: -f1 || true)"
+    SEEK_NOTIFY_LINE="$(printf '%s\n' "$SEEK_METHOD" | grep -nF -m 1 'analyticsCollector.notifySeekStarted();' | cut -d: -f1 || true)"
     [ -n "$SEEK_AD_GUARD_LINE" ] && [ -n "$SEEK_NOTIFY_LINE" ] \
         || fail "ExoPlayer seekTo method must contain both the ad guard and seek notification."
     [ "$SEEK_AD_GUARD_LINE" -lt "$SEEK_NOTIFY_LINE" ] \
