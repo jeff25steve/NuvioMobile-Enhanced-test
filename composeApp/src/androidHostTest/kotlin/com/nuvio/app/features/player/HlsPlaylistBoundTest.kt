@@ -67,7 +67,7 @@ class HlsPlaylistBoundTest {
 
     @Test
     fun stalledSegmentInspectionFailsOpenAndServesOriginalPlaylist() {
-        val playlist = "#EXTM3U\\n#EXTINF:4,\\nfirst.ts\\n#EXTINF:4,\\nsecond.ts\\n#EXT-X-ENDLIST\\n"
+        val playlist = "#EXTM3U\n#EXTINF:4,\nfirst.ts\n#EXTINF:4,\nsecond.ts\n#EXT-X-ENDLIST\n"
         val upstream = RecordingDataSourceFactory(playlist.encodeToByteArray(), resolveLength = true)
         val inspection = RecordingDataSourceFactory(ByteArray(0), resolveLength = true, zeroRead = true)
         val source = HlsParameterSetInitDataSource.Factory(upstream, inspection).createDataSource()
