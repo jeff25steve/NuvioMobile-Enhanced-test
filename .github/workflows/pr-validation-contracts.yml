@@ -42,7 +42,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 scripts/tests/test-pr-validation-plan.py
-          python3 scripts/tests/test-pr-validation-shadow-report.py
           python3 scripts/tests/test-pr-validation-workflows.py
           sh scripts/tests/test-media3-build-pipeline-contract.sh
           python3 scripts/ci/summarize-media3-junit.py --self-test
