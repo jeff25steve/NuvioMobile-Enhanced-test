@@ -42,7 +42,6 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/M
 @@ -1821,5 +1832,18 @@
      }
   }
- 
 +  /** Returns whether the selected native codec is Dolby Vision for a Profile 8 input format. */
 +  static boolean shouldSuppressHdr10PlusMetadataForNativeDolbyVisionProfile8(
 +      Format format, String codecMimeType) {
@@ -56,7 +55,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/M
 +        && profileAndLevel.first
 +            == android.media.MediaCodecInfo.CodecProfileLevel.DolbyVisionProfileDvheSt;
 +  }
-+
+ 
    @Override
    protected int getCodecBufferFlags(DecoderInputBuffer buffer) {
 @@ -2028,7 +2052,8 @@
