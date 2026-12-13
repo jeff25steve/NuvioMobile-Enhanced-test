@@ -1,17 +1,17 @@
 diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
 --- a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
 +++ b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
-@@ -668,2 +668,7 @@
-         Track track = tracks.valueAt(i);
-         track.assertOutputInitialized();
-+        if (track.waitingForDtsAnalysis) {
-+          updateTrackFormatWithMetadata(track);
-+          track.output.format(checkNotNull(track.format));
-+          track.waitingForDtsAnalysis = false;
-+        }
-@@ -672,2 +677,5 @@
-         track.outputPendingSampleMetadata();
-       }
-+      if (readTracks) {
-+        maybeEndTracks();
+@@ -720,2 +720,7 @@
+       Track track = tracks.valueAt(i);
+       track.assertOutputInitialized();
++      if (track.waitingForDtsAnalysis) {
++        updateTrackFormatWithMetadata(track);
++        track.output.format(checkNotNull(track.format));
++        track.waitingForDtsAnalysis = false;
 +      }
+@@ -723,2 +728,5 @@
+       track.outputPendingSampleMetadata();
+     }
++    if (readTracks) {
++      maybeEndTracks();
++    }
