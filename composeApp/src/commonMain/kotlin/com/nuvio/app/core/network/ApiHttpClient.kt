@@ -2,9 +2,8 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readBuffer
+import io.ktor.utils.io.readAvailable
 import kotlinx.io.IOException
-import kotlinx.io.readByteArray
 
 internal expect fun createApiHttpClient(): HttpClient
 
@@ -12,8 +11,8 @@ internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
 
 /**
  * Read a streamed body through EOF while retaining at most [maxBytes] plus one
- * overflow sentinel byte. Await content explicitly before each read: an empty
- * channel buffer is not EOF while its producer is still active.
+ * overflow sentinel byte. readAvailable suspends for subsequent producer data;
+ * an empty currently-buffered view is not evidence that the response is complete.
  *
  * Null means the body exceeded the configured limit.
  */
@@ -22,22 +21,25 @@ internal suspend fun readBoundedResponseBytes(
     maxBytes: Int,
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
-    val result = try {
-        // Ktor's bounded read drains bytes already queued when the producer closes.
-        // Do not break when awaitContent() returns false: EOF can coincide with
-        // unread bytes that were flushed into the channel's buffer.
-        channel.readBuffer(maxBytes.toLong() + 1L)
+    val bytes = ByteArray(maxBytes + 1)
+    var total = 0
+    try {
+        while (true) {
+            val count = channel.readAvailable(bytes, total, bytes.size - total)
+            if (count == -1) break
+            if (count == 0) continue
+            total += count
+            if (total > maxBytes) {
+                channel.cancel()
+                return null
+            }
+        }
+        channel.closedCause?.let { throw it }
+        return bytes.copyOf(total)
     } catch (cause: Throwable) {
         channel.cancel(cause)
         throw cause
     }
-
-    channel.closedCause?.let { throw it }
-    if (result.size > maxBytes.toLong()) {
-        channel.cancel()
-        return null
-    }
-    return result.readByteArray()
 }
 
 internal suspend fun readBoundedResponseBody(
