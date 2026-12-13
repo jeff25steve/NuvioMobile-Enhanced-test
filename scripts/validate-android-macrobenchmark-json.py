@@ -22,6 +22,10 @@ REQUIRED_METRICS = {
     "artVerifyClassCount",
     "artVerifyClassSumMs",
 }
+STARTUP_DURATION_METRICS = {
+    "timeToInitialDisplayMs",
+    "timeToFullDisplayMs",
+}
 
 
 def fail(message):
@@ -48,9 +52,103 @@ def matches_summary(label, field, reported, expected):
         fail(f"{label}.{field} ({reported}) does not match the raw runs ({expected})")
 
 
+
+def reject_duplicate_keys(pairs):
+    """Reject ambiguous JSON objects instead of silently keeping the last value."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            fail(f"duplicate JSON object key: {key}")
+        result[key] = value
+    return result
+
+
+def validate_sampled_metrics(label, result, repeats):
+    """Validate AndroidX SampledMetricResult without inventing percentile math."""
+    sampled = result.get("sampledMetrics", {})
+    if not isinstance(sampled, dict):
+        fail(f"{label}.sampledMetrics must be an object when present")
+    for metric_name, metric in sampled.items():
+        metric_label = f"{label}.sampledMetrics.{metric_name}"
+        if not isinstance(metric, dict):
+            fail(f"{metric_label} must be an object")
+        percentiles = ("P50", "P90", "P95", "P99")
+        for field in percentiles:
+            if not finite_number(metric.get(field)):
+                fail(f"{metric_label}.{field} must be a finite number")
+        if not all(metric[left] <= metric[right] for left, right in zip(percentiles, percentiles[1:])):
+            fail(f"{metric_label} percentiles must be non-decreasing from P50 through P99")
+        runs = metric.get("runs")
+        if not isinstance(runs, list) or not runs:
+            fail(f"{metric_label}.runs must be a non-empty array of per-iteration samples")
+        if repeats is not None and len(runs) != repeats:
+            fail(f"{metric_label}.runs has {len(runs)} iterations but repeatIterations is {repeats}")
+        for iteration, samples in enumerate(runs):
+            if not isinstance(samples, list) or not samples:
+                fail(f"{metric_label}.runs[{iteration}] must be a non-empty sample array")
+            if not all(finite_number(value) for value in samples):
+                fail(f"{metric_label}.runs[{iteration}] must contain only finite numbers")
+
+
+def validate_optional_context(context):
+    """Validate AndroidX context fields when present, preserving older outputs."""
+    for field in ("cpuCoreCount", "cpuMaxFreqHz", "memTotalBytes"):
+        value = context.get(field)
+        if value is not None and (
+            not isinstance(value, int) or isinstance(value, bool) or value <= 0
+        ):
+            fail(f"context.{field} must be a positive integer when present")
+    for field in ("cpuLocked", "sustainedPerformanceModeEnabled"):
+        value = context.get(field)
+        if value is not None and not isinstance(value, bool):
+            fail(f"context.{field} must be a boolean when present")
+
+    compilation_mode = context.get("compilationMode")
+    if compilation_mode is not None and (
+        not isinstance(compilation_mode, str) or not compilation_mode.strip()
+    ):
+        fail("context.compilationMode must be a non-empty string when present")
+    payload = context.get("payload")
+    if payload is not None and (
+        not isinstance(payload, dict)
+        or not all(isinstance(key, str) and isinstance(value, str) for key, value in payload.items())
+    ):
+        fail("context.payload must be an object containing string keys and values when present")
+
+
+
+def validate_profiler_outputs(label, result):
+    """Check trace references are unique, named, and confined to relative paths."""
+    outputs = result.get("profilerOutputs")
+    if outputs is None:
+        return
+    if not isinstance(outputs, list):
+        fail(f"{label}.profilerOutputs must be an array when present")
+    labels = set()
+    for index, output in enumerate(outputs):
+        item_label = f"{label}.profilerOutputs[{index}]"
+        if not isinstance(output, dict):
+            fail(f"{item_label} must be an object")
+        for field in ("type", "label", "filename"):
+            if not isinstance(output.get(field), str) or not output[field].strip():
+                fail(f"{item_label}.{field} must be a non-empty string")
+        if output["label"] in labels:
+            fail(f"{label}.profilerOutputs contains duplicate label: {output['label']}")
+        labels.add(output["label"])
+        filename = output["filename"]
+        path = Path(filename)
+        # Reject Windows separators too, so traversal cannot be smuggled through
+        # a POSIX runner and interpreted differently by a later consumer.
+        if path.is_absolute() or ".." in path.parts or "\\" in filename:
+            fail(f"{item_label}.filename must be a safe relative path")
+
 def validate(path):
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(
+            Path(path).read_text(encoding="utf-8"),
+            parse_constant=lambda value: fail(f"non-standard JSON numeric constant: {value}"),
+            object_pairs_hook=reject_duplicate_keys,
+        )
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         fail(f"cannot read valid UTF-8 JSON: {error}")
 
@@ -63,12 +161,16 @@ def validate(path):
     build = context.get("build")
     if not isinstance(build, dict):
         fail("context.build must be an object")
-    for field in ("model", "fingerprint"):
+    for field in ("brand", "device", "model", "fingerprint"):
         if not isinstance(build.get(field), str) or not build[field].strip():
             fail(f"context.build.{field} must be a non-empty string")
     version = build.get("version")
     if not isinstance(version, dict) or not isinstance(version.get("sdk"), int) or isinstance(version.get("sdk"), bool):
         fail("context.build.version.sdk must be an integer")
+    if version["sdk"] <= 0:
+        fail("context.build.version.sdk must be a positive Android API level")
+
+    validate_optional_context(context)
 
     benchmarks = data.get("benchmarks")
     if not isinstance(benchmarks, list) or not benchmarks:
@@ -93,6 +195,16 @@ def validate(path):
         if repeats is not None and (not isinstance(repeats, int) or isinstance(repeats, bool) or repeats <= 0):
             fail(f"{label}.repeatIterations must be a positive integer when present")
 
+        params = result.get("params")
+        if params is not None and (
+            not isinstance(params, dict)
+            or not all(isinstance(key, str) and isinstance(value, str) for key, value in params.items())
+        ):
+            fail(f"{label}.params must be an object containing string keys and values when present")
+
+        validate_sampled_metrics(label, result, repeats)
+        validate_profiler_outputs(label, result)
+
         metrics = result.get("metrics")
         if not isinstance(metrics, dict) or not metrics:
             fail(f"{label}.metrics must be a non-empty object")
@@ -110,6 +222,14 @@ def validate(path):
                 fail(f"{metric_label}.runs must be a non-empty array of finite numbers")
             if repeats is not None and len(runs) != repeats:
                 fail(f"{metric_label}.runs has {len(runs)} values but repeatIterations is {repeats}")
+
+            # Startup durations must be positive; ART counts and elapsed work
+            # measurements cannot be negative. Other metrics retain their own
+            # domain semantics (for example, frame-overrun deltas may be negative).
+            if metric_name in STARTUP_DURATION_METRICS and any(value <= 0 for value in runs):
+                fail(f"{metric_label}.runs must contain positive startup durations")
+            if metric_name in REQUIRED_METRICS - STARTUP_DURATION_METRICS and any(value < 0 for value in runs):
+                fail(f"{metric_label}.runs must contain non-negative measurements")
 
             # AndroidX serializes min/max/median from the same per-iteration
             # measurements in MetricResult. Validate that evidence relationship,
