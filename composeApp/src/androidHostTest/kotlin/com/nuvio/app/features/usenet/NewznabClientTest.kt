@@ -3,6 +3,7 @@ package com.nuvio.app.features.usenet
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeout
@@ -150,6 +151,30 @@ class NewznabClientTest {
             assertEquals("2", redirected.queryParameter("custom"))
             assertNull(redirected.queryParameter("t"))
             assertNull(redirected.queryParameter("offset"))
+        }
+    }
+
+    @Test fun redirectResponseBodyIsCancelledBeforeFollowingTheLocation() = runBlocking {
+        MockWebServer().use { server ->
+            val asked = server.answer { url ->
+                if (url.encodedPath == "/1/api") {
+                    MockResponse()
+                        .setResponseCode(302)
+                        .addHeader("Location", "/redirected-caps")
+                        .setBodyDelay(5, TimeUnit.SECONDS)
+                        .setBody("redirect body must not delay the next request")
+                } else {
+                    MockResponse().setBody(capsXml)
+                }
+            }
+
+            val caps = withTimeout(2_000) {
+                NewznabClient(MemoryStorage())
+                    .capabilities(server.indexer(), live = true)
+            }
+
+            assertEquals(setOf("imdbid"), caps.movieParams)
+            assertEquals(listOf("/1/api", "/redirected-caps"), asked.map { it.encodedPath })
         }
     }
 
