@@ -28,6 +28,27 @@ class SmartHdrCapabilityTest {
     }
 
     @Test
+    fun hdr10AndHdr10PlusShareBackwardCompatibleBaseLayer() {
+        assertTrue(SmartHdr.HDR10.isDisplayCompatibleWith(setOf(SmartHdr.HDR10_PLUS)))
+        assertTrue(SmartHdr.HDR10_PLUS.isDisplayCompatibleWith(setOf(SmartHdr.HDR10)))
+        assertTrue(SmartHdr.HDR10_PLUS.isDisplayCompatibleWith(setOf(SmartHdr.HDR10_PLUS)))
+    }
+
+    @Test
+    fun hdr10PlusBaseLayerFallbackDoesNotClaimDynamicMetadataSupport() {
+        val hdr10OnlyDisplay = setOf(SmartHdr.HDR10)
+        assertTrue(SmartHdr.HDR10_PLUS.isDisplayCompatibleWith(hdr10OnlyDisplay))
+        assertFalse(SmartHdr.HDR10_PLUS in hdr10OnlyDisplay)
+    }
+
+    @Test
+    fun hdr10PlusTokenMustEndAtAFormatBoundary() {
+        assertEquals(null, SmartStreamQuality.readHdrForTest("Show.HDR10PlusExtra.2160p"))
+        assertEquals(SmartHdr.HDR10_PLUS, SmartStreamQuality.readHdrForTest("Show.HDR10Plus.2160p"))
+        assertEquals(SmartHdr.HDR10_PLUS, SmartStreamQuality.readHdrForTest("Show.HDR10P.2160p"))
+    }
+
+    @Test
     fun codec4kCapabilityDoesNotLeakAcrossCodecs() {
         val hevcOnly = SmartScreenInfo(
             longSidePx = 3840,

@@ -86,9 +86,10 @@ private fun MediaCodecInfo.decodes4k(mime: String, main10Profile: Int): Boolean 
     val type = supportedTypes.first { it.equals(mime, ignoreCase = true) }
     val capabilities = getCapabilitiesForType(type)
     val video = capabilities.videoCapabilities ?: return@runCatching false
-    val sizeOk = video.isSizeSupported(3840, 2160) || video.isSizeSupported(3840, 1600)
-    val rateOk = video.areSizeAndRateSupported(3840, 2160, 23.976) ||
-        video.areSizeAndRateSupported(3840, 1600, 23.976)
+    // Keep resolution and frame-rate checks paired. A decoder supporting one size
+    // and another size's frame rate is not proof it can decode either combination.
+    val supportsUhd23_976 = video.areSizeAndRateSupported(3840, 2160, 23.976)
+    val supportsCinemaUhd23_976 = video.areSizeAndRateSupported(3840, 1600, 23.976)
     val main10 = capabilities.profileLevels.any { it.profile == main10Profile }
-    sizeOk && rateOk && main10
+    (supportsUhd23_976 || supportsCinemaUhd23_976) && main10
 }.getOrDefault(false)

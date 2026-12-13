@@ -151,13 +151,18 @@ internal object SmartStreamRanking {
         }
 
         if (info.hdr != null && device.screen.hdr) {
-            if (info.hdr.isDisplayCompatibleWith(device.screen.hdrFormats)) {
-                val bonus = 10.0 + 4.0 * info.hdr.rank
-                score += if (target.saveData) bonus / 2 else bonus
-            } else if (info.hdr == SmartHdr.DOLBY_VISION || info.hdr == SmartHdr.HLG || info.hdr == SmartHdr.HLG_PLUS) {
-                score -= 10.0
-            } else {
-                score += 4.0
+            val hdr10PlusBaseOnly = info.hdr == SmartHdr.HDR10_PLUS &&
+                SmartHdr.HDR10 in device.screen.hdrFormats &&
+                SmartHdr.HDR10_PLUS !in device.screen.hdrFormats
+            when {
+                hdr10PlusBaseOnly -> score += 4.0
+                info.hdr.isDisplayCompatibleWith(device.screen.hdrFormats) -> {
+                    val bonus = 10.0 + 4.0 * info.hdr.rank
+                    score += if (target.saveData) bonus / 2 else bonus
+                }
+                info.hdr == SmartHdr.DOLBY_VISION || info.hdr == SmartHdr.HLG || info.hdr == SmartHdr.HLG_PLUS ->
+                    score -= 10.0
+                else -> score += 4.0
             }
         }
 
@@ -265,7 +270,18 @@ internal object SmartStreamRanking {
             SmartCodec.AV1 -> if (device.screen.av1Hardware) add(SmartReason.DecodedByChip("AV1"))
             else -> Unit
         }
-        if (info.hdr != null && info.hdr in device.screen.hdrFormats) add(SmartReason.HdrShown(info.hdr.label))
+        info.hdr?.takeIf { it.isDisplayCompatibleWith(device.screen.hdrFormats) }?.let { hdr ->
+            val displayedLabel = if (
+                hdr == SmartHdr.HDR10_PLUS &&
+                SmartHdr.HDR10 in device.screen.hdrFormats &&
+                SmartHdr.HDR10_PLUS !in device.screen.hdrFormats
+            ) {
+                "HDR10 (base layer)"
+            } else {
+                hdr.label
+            }
+            add(SmartReason.HdrShown(displayedLabel))
+        }
         if (info.resolution != null && info.resolution.lines >= 2160 && device.memoryTier == SmartMemoryTier.AMPLE) {
             add(SmartReason.EnoughMemory(device.memoryLabel))
         }

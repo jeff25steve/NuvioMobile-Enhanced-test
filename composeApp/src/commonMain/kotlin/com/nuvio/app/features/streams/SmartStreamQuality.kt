@@ -17,10 +17,14 @@ internal enum class SmartHdr(val rank: Int, val label: String) {
     HLG_PLUS(2, "HLG+"),
     DOLBY_VISION(3, "Dolby Vision");
 
+    /**
+     * HDR10+ extends the HDR10 base format. Either format can therefore be decoded
+     * and displayed using the other format's compatible base layer, but dynamic
+     * HDR10+ metadata is only available when the display reports HDR10+ itself.
+     */
     fun isDisplayCompatibleWith(displayFormats: Set<SmartHdr>): Boolean =
         when (this) {
-            HDR10 -> HDR10 in displayFormats
-            HDR10_PLUS -> HDR10_PLUS in displayFormats
+            HDR10, HDR10_PLUS -> HDR10 in displayFormats || HDR10_PLUS in displayFormats
             HLG -> HLG in displayFormats
             HLG_PLUS -> HLG_PLUS in displayFormats
             DOLBY_VISION -> DOLBY_VISION in displayFormats
@@ -94,7 +98,7 @@ internal object SmartStreamQuality {
     private val hlgPlus = Regex("${B}hlg(?:\\+|plus)${E}")
     private val hlg = Regex("${B}hlg(?:10)?${E}")
     private val dolbyVision = Regex("${B}(dv|dovi|dolby ?vision)$E")
-    private val hdr10Plus = Regex("${B}(hdr10\\+|hdr10plus|hdr10p)")
+    private val hdr10Plus = Regex("${B}(hdr10\\+|hdr10plus|hdr10p)${E}")
     private val hdr10 = Regex("${B}(hdr10|hdr)$E")
 
     private val hevc = Regex("${B}(hevc|x265|h ?265)$E")
