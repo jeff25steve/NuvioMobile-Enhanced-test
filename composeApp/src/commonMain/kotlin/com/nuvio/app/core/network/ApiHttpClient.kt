@@ -47,7 +47,7 @@ internal suspend fun readBoundedResponseBody(
 ): String {
     if (maxBytes < 0 || maxBytes == Int.MAX_VALUE) throw IOException("Invalid response size limit")
     if (contentLength != null && contentLength > maxBytes.toLong()) {
-        channel.cancel()
+        channel.cancel(null)
         throw IOException("Response exceeds size limit")
     }
     val response = readBoundedResponseBytes(channel, maxBytes)
