@@ -47,6 +47,10 @@ internal class IndexerHttpException(val code: Int) : IllegalStateException("Inde
 internal fun isSearchRejection(e: Exception): Boolean = e is NewznabUnsupportedSearchException ||
     (e is IndexerHttpException && e.code in 400..499 && e.code !in setOf(401, 403, 408, 429))
 
+internal fun isIndexerRedirectDowngrade(from: Url, to: Url): Boolean =
+    from.protocol.name.equals("https", ignoreCase = true) &&
+        !to.protocol.name.equals("https", ignoreCase = true)
+
 internal class NewznabClient(
     storage: NewznabStateStorage,
     /** Counts every request; null in unit tests that do not look. */
@@ -294,9 +298,7 @@ internal class NewznabClient(
                 }
                 val redirectedBuilder = resolveIndexerRedirect(requestUrl, location)
                 val redirected = redirectedBuilder.build()
-                if (requestUrl.protocol.name.equals("https", ignoreCase = true) &&
-                    !redirected.protocol.name.equals("https", ignoreCase = true)
-                ) {
+                if (isIndexerRedirectDowngrade(requestUrl, redirected)) {
                     response.bodyAsChannel().cancel(null)
                     throw IOException("Indexer redirect downgraded transport security")
                 }
