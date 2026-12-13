@@ -7,6 +7,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeout
 import okhttp3.HttpUrl
+import io.ktor.http.Url
 import okhttp3.mockwebserver.Dispatcher
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -130,6 +131,68 @@ class NewznabClientTest {
             assertEquals(setOf("imdbid"), caps.movieParams)
             assertEquals("private-api-key", asked.last().queryParameter("apikey"))
         }
+    }
+
+    @Test fun sameAuthorityRedirectQueryReplacesRatherThanLeaksPreviousQuery() = runBlocking {
+        MockWebServer().use { server ->
+            val asked = server.answer { url ->
+                if (url.encodedPath == "/1/api") {
+                    MockResponse().setResponseCode(302).addHeader("Location", "/replacement-caps?apikey=replacement-key&custom=2")
+                } else MockResponse().setBody(capsXml)
+            }
+
+            val caps = NewznabClient(MemoryStorage())
+                .capabilities(server.indexer(key = "original-key"), live = true)
+
+            assertEquals(setOf("imdbid"), caps.movieParams)
+            val redirected = asked.last()
+            assertEquals("replacement-key", redirected.queryParameter("apikey"))
+            assertEquals("2", redirected.queryParameter("custom"))
+            assertNull(redirected.queryParameter("t"))
+            assertNull(redirected.queryParameter("offset"))
+        }
+    }
+
+    @Test fun redirectLoopIsRejectedBeforeIssuingTheRepeatedRequest() = runBlocking {
+        MockWebServer().use { server ->
+            val asked = server.answer {
+                MockResponse().setResponseCode(302).addHeader("Location", "/1/api")
+            }
+
+            val error = runCatching {
+                NewznabClient(MemoryStorage())
+                    .capabilities(server.indexer(), live = true)
+            }.exceptionOrNull()
+
+            assertNotNull(error)
+            assertTrue(error.message.orEmpty().contains("redirect loop"))
+            assertEquals(1, asked.size)
+        }
+    }
+
+    @Test fun redirectChainStopsAfterExactlyFiveFollowedRedirects() = runBlocking {
+        MockWebServer().use { server ->
+            val asked = server.answer { url ->
+                val next = if (url.encodedPath == "/1/api") 1
+                    else url.encodedPath.substringAfterLast('/').toInt() + 1
+                MockResponse().setResponseCode(302).addHeader("Location", "/redirect/$next")
+            }
+
+            val error = runCatching {
+                NewznabClient(MemoryStorage())
+                    .capabilities(server.indexer(), live = true)
+            }.exceptionOrNull()
+
+            assertNotNull(error)
+            assertTrue(error.message.orEmpty().contains("Too many indexer redirects"))
+            assertEquals(6, asked.size)
+        }
+    }
+
+    @Test fun httpsRedirectsCannotDowngradeToCleartextTransport() {
+        assertTrue(isIndexerRedirectDowngrade(Url("https://indexer.example/api"), Url("http://indexer.example/api")))
+        assertFalse(isIndexerRedirectDowngrade(Url("https://indexer.example/api"), Url("https://indexer.example/next")))
+        assertFalse(isIndexerRedirectDowngrade(Url("http://indexer.example/api"), Url("http://indexer.example/next")))
     }
 
     @Test fun `unlimited reads beyond the old bound and listing still applies its own limit`() = runBlocking {
