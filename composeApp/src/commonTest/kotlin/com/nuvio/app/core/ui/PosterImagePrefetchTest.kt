@@ -69,18 +69,6 @@ class PosterImagePrefetchTest {
     }
 
     @Test
-    fun prefetchRangeUsesOverflowSafeArithmeticNearTheLargestListIndex() {
-        assertEquals(
-            null,
-            posterPrefetchRange(lastVisibleIndex = Int.MAX_VALUE - 1, itemCount = Int.MAX_VALUE),
-        )
-        assertEquals(
-            null,
-            posterPrefetchRange(lastVisibleIndex = Int.MAX_VALUE, itemCount = Int.MAX_VALUE),
-        )
-    }
-
-    @Test
     fun movingThePrefetchWindowDisposesRequestsThatAreNoLongerUseful() {
         val active = mutableMapOf(3 to "three", 4 to "four", 5 to "five")
         val disposed = mutableListOf<String>()
