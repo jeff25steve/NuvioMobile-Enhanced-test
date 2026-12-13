@@ -153,7 +153,7 @@ def self_test() -> None:
         duplicate_dir.mkdir()
         baseline = root / "baseline.txt"
         gradle_log = root / "gradle.log"
-        baseline.write_text("KnownTest#known\\n", encoding="utf-8")
+        baseline.write_text("KnownTest#known\n", encoding="utf-8")
 
         global MIN_EXPECTED_TESTS
         original_minimum = MIN_EXPECTED_TESTS
@@ -165,7 +165,7 @@ def self_test() -> None:
                 encoding="utf-8",
             )
             gradle_log.write_text(
-                f"> Task {HOST_TASK} FAILED\\nThere were failing tests.\\nBUILD FAILED\\n",
+                f"> Task {HOST_TASK} FAILED\nThere were failing tests.\nBUILD FAILED\n",
                 encoding="utf-8",
             )
             with redirect_stdout(io.StringIO()):
@@ -246,8 +246,8 @@ def self_test() -> None:
 
             # A command mention or SKIPPED outcome is not proof that the test task ran.
             for skipped_log in (
-                f"Command: ./gradlew {HOST_TASK}\\n> Task {HOST_TASK} SKIPPED\\nBUILD SUCCESSFUL\\n",
-                f"Command: ./gradlew {HOST_TASK}\\nBUILD SUCCESSFUL\\n",
+                f"Command: ./gradlew {HOST_TASK}\n> Task {HOST_TASK} SKIPPED\nBUILD SUCCESSFUL\n",
+                f"Command: ./gradlew {HOST_TASK}\nBUILD SUCCESSFUL\n",
             ):
                 try:
                     validate_gradle_log(skipped_log)
@@ -256,12 +256,21 @@ def self_test() -> None:
                 else:
                     raise RuntimeError("Self-test accepted a skipped or unreported host-test task.")
 
-            validate_gradle_log(f"> Task {HOST_TASK}\\nBUILD SUCCESSFUL\\n")
+            validate_gradle_log(f"> Task {HOST_TASK}\nBUILD SUCCESSFUL\n")
+            try:
+                validate_gradle_log(
+                    f"> Task {HOST_TASK}\n> Task {HOST_TASK}\nBUILD SUCCESSFUL\n"
+                )
+            except RuntimeError as error:
+                if "exactly one task outcome line" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("Self-test accepted duplicate host-task outcome records.")
 
             # A host-test failure cannot hide an unrelated Gradle task failure.
             mixed_log = (
-                f"> Task {HOST_TASK} FAILED\\n> Task :composeApp:compileKotlinMetadata FAILED\\n"
-                "There were failing tests.\\nBUILD FAILED\\n"
+                f"> Task {HOST_TASK} FAILED\n> Task :composeApp:compileKotlinMetadata FAILED\n"
+                "There were failing tests.\nBUILD FAILED\n"
             )
             try:
                 validate_gradle_log(mixed_log)
@@ -272,7 +281,7 @@ def self_test() -> None:
                 raise RuntimeError("Self-test allowed a mixed host-test and compilation failure.")
 
             try:
-                validate_gradle_log("There were failing tests.\\nBUILD FAILED\\n")
+                validate_gradle_log("There were failing tests.\nBUILD FAILED\n")
             except RuntimeError as error:
                 if "exactly one task outcome line" not in str(error):
                     raise
