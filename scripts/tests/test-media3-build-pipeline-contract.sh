@@ -16,13 +16,16 @@ PROVENANCE_TEST="$REPO_DIR/scripts/tests/test-media3-aar-provenance.sh"
 OUTPUT_BUFFER_HEADER="$REPO_DIR/tools/media3/patches/1.11.1/ffmpeg_output_buffer.h"
 OUTPUT_BUFFER_TEST="$REPO_DIR/tools/media3/tests/ffmpeg_output_buffer_test.cc"
 OUTPUT_BUFFER_RUNNER="$REPO_DIR/tools/media3/tests/test-downmix-math.sh"
+PATCH_DIR="$REPO_DIR/tools/media3/patches/1.11.1"
+MP4_SCOPE_FIX_PATCH="$PATCH_DIR/0024-mp4-video-reference-track-scope-fix.patch"
+MATROSKA_COLOR_FIX_PATCH="$PATCH_DIR/0025-matroska-container-color-transfer-scope-fix.patch"
 
 fail() {
     printf 'FAIL: %s\n' "$1" >&2
     exit 1
 }
 
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER"; do
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -198,6 +201,8 @@ for marker in (
     'AD_SEEK_ACK_PATCH="$PATCH_DIR/0023-exoplayer-ad-seek-ack-fix.patch"',
     'currentChapter == null',
     'MAXIMUM_DECOMPRESSED_SAMPLE_SIZE = 4 * 1024 * 1024',
+    'containerColorTransfer != Format.NO_VALUE, containerColorTransfer',
+    'tracks[trackIndex].track.type == C.TRACK_TYPE_VIDEO',
     'read_withStray0x80InInfo_skipsElement',
     'replaceMuxingAppWithLegacyElementId',
     'FIXED_HEADER_MASK = 0xFFFEFDC0',
