@@ -170,7 +170,7 @@ internal class SeekPreviewController(
     }
 
     fun warmUp(positionMs: Long, durationMs: Long) {
-        if (isUnavailable || durationMs <= 0L || scrubbing) return
+        if (isUnavailable || durationMs <= 0L || scrubbing || playbackBuffering || !speculationAllowed) return
         if (openFeed() != null) {
             val target = positionMs.coerceIn(0L, durationMs)
             feedDurationMs = durationMs
