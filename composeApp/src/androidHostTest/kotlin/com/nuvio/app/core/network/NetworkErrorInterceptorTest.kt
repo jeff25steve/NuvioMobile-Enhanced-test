@@ -77,7 +77,7 @@ class NetworkErrorInterceptorTest {
 
     @Test
     fun findsIoFailureBeforeFollowingCyclicCauseTail() {
-        val ioFailure = IOException("socket failed", null)
+        val ioFailure = IOException("socket failed")
         val outer = RuntimeException("platform wrapper", ioFailure)
         ioFailure.initCause(outer)
         val client = SharedOkHttpClient.base.newBuilder()
