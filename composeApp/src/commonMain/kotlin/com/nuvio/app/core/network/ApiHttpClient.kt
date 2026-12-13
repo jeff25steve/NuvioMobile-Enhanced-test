@@ -4,7 +4,6 @@ import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.InternalAPI
 import kotlinx.io.IOException
-import kotlinx.io.exhausted
 
 internal expect fun createApiHttpClient(): HttpClient
 
