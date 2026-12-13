@@ -339,6 +339,7 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
 
     fun releaseMpv() {
         if (!released.compareAndSet(false, true)) return
+        observerRegistry.beginRelease()
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             synchronized(frameRateLock) {
                 latestFrameRateRequest = MpvSurfaceFrameRateRequest(
@@ -356,7 +357,6 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
                     if (mpvInstance.isInitialized()) {
                         runCatching { detachSurface() }.onFailure(::logFailure)
                     }
-                    observerRegistry.beginRelease()
                     if (mpvInstance.isInitialized()) {
                         observerRegistry.drainEventObservers().forEach { observer ->
                             runCatching { mpv.removeObserver(observer) }.onFailure(::logFailure)
