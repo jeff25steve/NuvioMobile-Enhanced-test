@@ -347,8 +347,14 @@ if 'case "$NINJA_VERSION" in' not in builder or 'PIP_NINJA_VERSION=' not in buil
 if "actions/upload-artifact" not in workflow:
     raise SystemExit("FAIL: manual workflow must publish the staged AAR family as an artifact.")
 
-if "workflow_dispatch:" not in source_test_workflow or re.search(r"^\s*(push|pull_request|schedule):", source_test_workflow, re.MULTILINE):
-    raise SystemExit("FAIL: source-patch test workflow must be manual-only.")
+if "workflow_dispatch:" not in source_test_workflow or "pull_request:" not in source_test_workflow:
+    raise SystemExit("FAIL: source-patch qualification must support both PR validation and manual dispatch.")
+if not re.search(r"^\s*branches:\s*\[main-build-testing\]", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch PR qualification must target main-build-testing.")
+if re.search(r"^\s*(push|schedule):", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch qualification must not run as a push/scheduled AAR publisher.")
+if not re.search(r"^permissions:\s*\n\s*contents:\s*read\s*$", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch PR qualification must remain read-only.")
 if chr(92) + chr(36) + "{" in workflow or chr(92) + chr(36) + "{" in source_test_workflow:
     raise SystemExit("FAIL: workflow shell expressions must not be escaped literally.")
 if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
