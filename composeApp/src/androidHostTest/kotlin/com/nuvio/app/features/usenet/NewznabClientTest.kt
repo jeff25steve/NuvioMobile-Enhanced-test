@@ -100,11 +100,11 @@ class NewznabClientTest {
             val client = NewznabClient(MemoryStorage())
             val caps = client.capabilities(server.indexer(key = "private-api-key"), live = true)
 
-            assertTrue(caps.searchAvailable)
             assertEquals(
                 listOf("/1/api", "/1/v2/alternate-caps", "/1/v2/final-caps"),
                 asked.map { it.encodedPath },
             )
+            assertTrue(caps.searchAvailable)
             asked.forEach { request ->
                 assertEquals("private-api-key", request.queryParameter("apikey"))
                 assertEquals("1", request.queryParameter("custom"))
@@ -126,8 +126,8 @@ class NewznabClientTest {
             val caps = NewznabClient(MemoryStorage())
                 .capabilities(server.indexer(key = "private-api-key"), live = true)
 
-            assertTrue(caps.searchAvailable)
             assertEquals(listOf("/1/api", "/v2-caps"), asked.map { it.encodedPath })
+            assertTrue(caps.searchAvailable)
             assertEquals("private-api-key", asked.last().queryParameter("apikey"))
         }
     }

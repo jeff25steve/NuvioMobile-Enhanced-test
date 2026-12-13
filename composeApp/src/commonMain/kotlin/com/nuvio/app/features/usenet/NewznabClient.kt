@@ -292,10 +292,7 @@ internal class NewznabClient(
                     response.bodyAsChannel().cancel(null)
                     throw IOException("Too many indexer redirects")
                 }
-                val redirectedBuilder = URLBuilder(requestUrl).apply {
-                    parameters.clear()
-                    takeFrom(location)
-                }
+                val redirectedBuilder = resolveIndexerRedirect(requestUrl, location)
                 val redirected = redirectedBuilder.build()
                 if (requestUrl.protocol.name.equals("https", ignoreCase = true) &&
                     !redirected.protocol.name.equals("https", ignoreCase = true)
@@ -306,12 +303,13 @@ internal class NewznabClient(
                 val sameAuthority = requestUrl.protocol == redirected.protocol &&
                     requestUrl.host.equals(redirected.host, ignoreCase = true) &&
                     requestUrl.port == redirected.port
-                if (sameAuthority && !location.substringBefore('#').contains('?')) {
-                    redirectedBuilder.parameters.appendAll(requestUrl.parameters)
-                } else if (!sameAuthority) {
+                if (!sameAuthority) {
                     // Query parameters can include API keys, search terms and offsets. Never send
                     // any of them to an authority selected by the redirecting server.
                     redirectedBuilder.parameters.clear()
+                } else if (!location.substringBefore('#').contains('?')) {
+                    redirectedBuilder.parameters.clear()
+                    redirectedBuilder.parameters.appendAll(requestUrl.parameters)
                 }
                 response.bodyAsChannel().cancel(null)
                 requestUrl = redirectedBuilder.build()
@@ -324,6 +322,60 @@ internal class NewznabClient(
                 catch (_: IOException) { throw IOException("Could not reach indexer") }
             return IndexerResponse(response.status.value, response.headers, responseBody)
         }
+    }
+
+    /**
+     * Resolve an HTTP Location reference against the current request per RFC 3986 section 5.2.
+     * Ktor's takeFrom(Location) parser appends relative path segments to the existing full path;
+     * HTTP redirects instead replace the final base-path segment with the reference path.
+     */
+    private fun resolveIndexerRedirect(base: Url, location: String): URLBuilder {
+        val reference = location.substringBefore('#')
+        val hasScheme = Regex("^[A-Za-z][A-Za-z0-9+.-]*:").containsMatchIn(reference)
+        if (hasScheme) return URLBuilder().apply { takeFrom(location) }
+        if (location.startsWith("//")) {
+            return URLBuilder().apply {
+                protocol = base.protocol
+                takeFrom(location)
+            }
+        }
+
+        val queryIndex = reference.indexOf('?')
+        val referencePath = if (queryIndex >= 0) reference.substring(0, queryIndex) else reference
+        val basePath = base.encodedPath.ifBlank { "/" }
+        val resolvedPath = when {
+            referencePath.isEmpty() -> basePath
+            referencePath.startsWith("/") -> referencePath
+            else -> basePath.substringBeforeLast('/', "") + "/" + referencePath
+        }
+
+        val builder = URLBuilder(base)
+        builder.encodedPathSegments = removeIndexerDotSegments(resolvedPath)
+        builder.encodedFragment = ""
+        if (queryIndex >= 0) {
+            builder.parameters.clear()
+            builder.takeFrom("?" + reference.substring(queryIndex + 1))
+        }
+        return builder
+    }
+
+    /** RFC 3986 dot-segment removal, matching Ktor 3.6.2's redirect implementation. */
+    private fun removeIndexerDotSegments(path: String): List<String> {
+        val rawSegments = path.split('/')
+        val segments = if (rawSegments.firstOrNull() == "") rawSegments else listOf("") + rawSegments
+        val output = ArrayList<String>(segments.size)
+        segments.forEachIndexed { index, segment ->
+            val isLast = index == segments.lastIndex
+            when (segment) {
+                "." -> if (isLast) output.add("")
+                ".." -> {
+                    if (output.size > 1) output.removeAt(output.lastIndex)
+                    if (isLast) output.add("")
+                }
+                else -> output.add(segment)
+            }
+        }
+        return output
     }
 
     private suspend fun body(response: HttpResponse): String {

@@ -1,5 +1,7 @@
 package com.nuvio.app.features.downloads
 
+import org.junit.Rule
+
 import java.nio.file.Files
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -13,6 +15,7 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AndroidDownloadStoreTest {
+    @get:Rule val serverStorageRule = ServerStorageTestRule()
     @Test
     fun jobIdAllocationDoesNotOverflowWhenLargestPersistedIdIsMaxInt() {
         assertEquals(1, nextAvailableDownloadJobId(listOf(Int.MAX_VALUE)))

@@ -41,6 +41,7 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DownloadSubtitlesTest {
+    @get:Rule val serverStorageRule = ServerStorageTestRule()
     @get:Rule val temporary = TemporaryFolder()
 
     @org.junit.Before

@@ -16,6 +16,10 @@ internal actual object ServerStorage {
     private const val keyAlias = "com.nuvio.media.servers.credentials.v1"
     private lateinit var preferences: SharedPreferences
     private val lock = Any()
+    @Volatile private var hostTestKey: SecretKey? = null
+
+    /** Test-only injection; production continues to use the Android Keystore provider. */
+    internal fun setHostTestKey(key: SecretKey?) = synchronized(lock) { hostTestKey = key }
 
     fun initialize(context: Context) {
         preferences = context.applicationContext.getSharedPreferences("nuvio_servers", Context.MODE_PRIVATE)
@@ -58,6 +62,7 @@ internal actual object ServerStorage {
     }
 
     private fun secretKey(): SecretKey {
+        hostTestKey?.let { return it }
         val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (keyStore.getKey(keyAlias, null) as? SecretKey)?.let { return it }
         return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").run {
