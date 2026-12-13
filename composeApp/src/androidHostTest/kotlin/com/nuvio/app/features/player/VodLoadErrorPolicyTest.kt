@@ -8,6 +8,10 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import java.io.IOException
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import org.junit.runner.RunWith
@@ -26,9 +30,7 @@ class VodLoadErrorPolicyTest {
         assertEquals(4_000L, policy.getRetryDelayMsFor(loadInfo(429, 3)))
         assertEquals(8_000L, policy.getRetryDelayMsFor(loadInfo(429, 4)))
         assertEquals(16_000L, policy.getRetryDelayMsFor(loadInfo(429, 5)))
-        assertEquals(32_000L, policy.getRetryDelayMsFor(loadInfo(429, 6)))
-        assertEquals(60_000L, policy.getRetryDelayMsFor(loadInfo(429, 7)))
-        assertEquals(C.TIME_UNSET, policy.getRetryDelayMsFor(loadInfo(429, 8)))
+        assertEquals(C.TIME_UNSET, policy.getRetryDelayMsFor(loadInfo(429, 6)))
     }
 
     @Test
@@ -47,6 +49,29 @@ class VodLoadErrorPolicyTest {
         assertEquals(1_000L, policy.getRetryDelayMsFor(loadInfo(503, 1)))
         assertEquals(8_000L, policy.getRetryDelayMsFor(loadInfo(502, 4)))
         assertEquals(C.TIME_UNSET, policy.getRetryDelayMsFor(loadInfo(503, 8)))
+    }
+
+    @Test
+    fun honorsRetryAfterSecondsForRateLimitsAndServiceUnavailable() {
+        assertEquals(10_000L, policy.getRetryDelayMsFor(loadInfo(429, 1, mapOf("retry-after" to listOf("10")))))
+        assertEquals(20_000L, policy.getRetryDelayMsFor(loadInfo(503, 1, mapOf("Retry-After" to listOf("20")))))
+    }
+
+    @Test
+    fun honorsHttpDateRetryAfterAndFallsBackForInvalidHeaders() {
+        val formatter = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("GMT")
+        }
+        val retryAt = formatter.format(Date(System.currentTimeMillis() + 5_000L))
+        val dateDelay = policy.getRetryDelayMsFor(loadInfo(429, 1, mapOf("Retry-After" to listOf(retryAt))))
+        assert(dateDelay in 4_000L..5_000L)
+
+        assertEquals(1_000L, policy.getRetryDelayMsFor(loadInfo(429, 1, mapOf("Retry-After" to listOf("not-a-date")))))
+    }
+
+    @Test
+    fun refusesRetryAfterBeyondTheBoundedWaitBudget() {
+        assertEquals(C.TIME_UNSET, policy.getRetryDelayMsFor(loadInfo(429, 1, mapOf("Retry-After" to listOf("31")))))
     }
 
     @Test
@@ -74,7 +99,11 @@ class VodLoadErrorPolicyTest {
         assertEquals(0L, policy.getRetryDelayMsFor(error))
     }
 
-    private fun loadInfo(status: Int, errorCount: Int): LoadErrorHandlingPolicy.LoadErrorInfo {
+    private fun loadInfo(
+        status: Int,
+        errorCount: Int,
+        responseHeaders: Map<String, List<String>> = emptyMap(),
+    ): LoadErrorHandlingPolicy.LoadErrorInfo {
         val uri = Uri.parse("https://cdn.example/video.m3u8")
         val exception = HttpDataSource.InvalidResponseCodeException(
             status,
@@ -89,7 +118,7 @@ class VodLoadErrorPolicyTest {
                 1L,
                 DataSpec(uri),
                 uri,
-                emptyMap(),
+                responseHeaders,
                 1L,
                 1L,
                 0L,
