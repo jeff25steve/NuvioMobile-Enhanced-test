@@ -1,6 +1,7 @@
 package com.nuvio.app.features.downloads
 
 import com.nuvio.app.features.servers.ServerStorage
+import java.util.Arrays
 import javax.crypto.spec.SecretKeySpec
 import org.junit.rules.TestRule
 import org.junit.runner.Description
