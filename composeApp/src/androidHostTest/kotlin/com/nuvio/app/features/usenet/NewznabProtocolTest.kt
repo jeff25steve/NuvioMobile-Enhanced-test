@@ -318,6 +318,15 @@ class NewznabProtocolTest {
         assertEquals("Indexer authentication failed", error.message)
     }
 
+    @Test fun `size sorts compare exact bytes below display rounding thresholds`() {
+        val config = UsenetSourceConfiguration(indexers = listOf(indexer))
+        val small = UsenetRelease("Small.2160p", "https://test/small", 4_000, 1_000, indexer.id)
+        val large = UsenetRelease("Large.1080p", "https://test/large", 8_000, 2_000, indexer.id)
+
+        assertEquals(large.title, NewznabProtocol.arrange(listOf(small, large), config.copy(sort = UsenetSort.LARGEST)).first().title)
+        assertEquals(small.title, NewznabProtocol.arrange(listOf(large, small), config.copy(sort = UsenetSort.SMALLEST)).first().title)
+    }
+
     @Test fun `sort modes distinguish resolution size date and user indexer priority`() {
         val preferred = indexer.copy(id = "preferred")
         val config = UsenetSourceConfiguration(indexers = listOf(preferred, indexer))
