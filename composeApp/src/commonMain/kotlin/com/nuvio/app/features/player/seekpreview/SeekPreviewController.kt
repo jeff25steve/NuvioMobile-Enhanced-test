@@ -234,6 +234,13 @@ internal class SeekPreviewController(
                 feedAskJob = null
                 return
             }
+        } else if (
+            frame?.positionMs?.let {
+                !isSeekPreviewFrameWithinDistance(it, positionMs, MaxCachedPreviewDistanceMs)
+            } == true
+        ) {
+            // Do not leave a previous seek's distant image visible while the new frame loads.
+            frame = null
         }
         if (feedAskJob?.isActive == true) return
         val waitMs = feedAskedAt?.let { ThumbnailAskMs - it.elapsedNow().inWholeMilliseconds } ?: 0L
