@@ -16,7 +16,7 @@ import okio.ByteString.Companion.toByteString
  * Such a playlist gets an EXT-X-MAP initialization segment built from segment 0: its PAT, its PMT
  * and one video PES holding only the SPS and PPS. ExoPlayer feeds the init segment into every fresh
  * extractor, so a segment from the middle starts with the parameters it needs. A playlist is only
- * changed when its second segment shows the problem, so well-formed streams are left alone.
+ * changed when the second segment shows the problem, so well-formed streams are left alone.
  */
 @OptIn(UnstableApi::class)
 internal object HlsParameterSetInit {
@@ -77,7 +77,6 @@ internal object HlsParameterSetInit {
         val init = buildInitSegment(first) ?: return null
         return insertInitSegment(playlist, "data:video/mp2t;base64," + init.toByteString().base64())
     }
-
     /**
      * Segment URIs of a playlist an init segment can be added to: a finished media playlist of at
      * least two clear segments with no init segment, byte ranges or discontinuities of its own.
@@ -217,7 +216,7 @@ internal object HlsParameterSetInit {
             val nalStart = startCode + 3
             if (nalStart >= es.size) break
             val type = es.u8(nalStart) and 0x1F
-            // Types 1 to 5 are coded slices, but only type 5 is an IDR that can start a
+            // Types 1 to 5 are coded slices, but only type 5 is an IDR that can start an
             // independently decodable segment after a seek or fresh extractor.
             if (type in 1..5) {
                 return ParameterSets(
