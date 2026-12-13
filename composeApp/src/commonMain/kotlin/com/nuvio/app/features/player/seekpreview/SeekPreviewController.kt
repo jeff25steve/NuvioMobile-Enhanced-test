@@ -54,7 +54,7 @@ private const val ThumbnailFallbackMs = 15_000L
 private const val WarmAttempts = 3
 private const val WarmRetryMs = 11_000L
 
-private const val PrefetchCount = 48L
+private const val PrefetchCount = 48
 private const val PrefetchMinStepMs = 30_000L
 private const val PrefetchDelayMs = 3_000L
 private const val PrefetchGapMs = 250L
@@ -114,11 +114,23 @@ internal class SeekPreviewController(
     private var feedAnchorMs = 0L
     private val feedCache = LinkedHashMap<Long, ImageBitmap>()
     private var feedArrived: CompletableDeferred<Unit>? = null
+    private var feedArrivedTargetMs: Long? = null
     private var prefetchJob: Job? = null
+    private var speculationAllowed = true
     private var disposed = false
 
     @Volatile
     var playbackBuffering = false
+        set(value) {
+            field = value
+            if (value) cancelPrefetch() else startPrefetch()
+        }
+
+    fun setSpeculationAllowed(allowed: Boolean) {
+        if (speculationAllowed == allowed) return
+        speculationAllowed = allowed
+        if (!allowed) cancelPrefetch() else startPrefetch()
+    }
 
     var frame by mutableStateOf<SeekPreviewFrame?>(null)
         private set
@@ -131,7 +143,8 @@ internal class SeekPreviewController(
         if (openFeed() != null) {
             scrubbing = true
             warmJob?.cancel()
-            prefetchJob?.cancel()
+            cancelPrefetch()
+            warmJob?.cancel()
             feedWarming = false
             feedDurationMs = durationMs
             wantFeed(positionMs.coerceIn(0L, durationMs))
@@ -152,7 +165,7 @@ internal class SeekPreviewController(
     }
 
     fun warmUpFeed(positionMs: Long, durationMs: Long) {
-        if (isUnavailable || durationMs <= 0L || scrubbing) return
+        if (isUnavailable || durationMs <= 0L || scrubbing || playbackBuffering || !speculationAllowed) return
         if (openFeed() != null) warmUp(positionMs, durationMs)
     }
 
@@ -164,15 +177,15 @@ internal class SeekPreviewController(
             feedAnchorMs = target
             warmJob?.cancel()
             val cached = nearestFeed(target)
-            if (cached != null && isSeekPreviewFrameCachedAtExactPosition(cached.positionMs, target)) {
-                frame = cached
+            if (isSeekPreviewCacheHitUsable(cached?.positionMs, target, MaxCachedPreviewDistanceMs)) {
+                if (cached != null) frame = cached
                 if (hasSucceeded) startPrefetch()
                 return
             }
             warmJob = scope.launch {
                 if (!hasSucceeded) delay(WarmUpDelayMs)
                 repeat(WarmAttempts) {
-                    if (scrubbing || feed == null) return@launch
+                    if (scrubbing || feed == null || playbackBuffering || !speculationAllowed) return@launch
                     feedWarming = true
                     feed?.want(target, frame?.positionMs)
                     if (hasSucceeded) return@launch
@@ -226,14 +239,12 @@ internal class SeekPreviewController(
     private fun wantFeed(positionMs: Long) {
         feedWanted = positionMs
         val cached = nearestFeed(positionMs)
-        if (cached != null) {
-            if (isCloser(cached.positionMs, positionMs)) frame = cached
-            if (isSeekPreviewFrameCachedAtExactPosition(cached.positionMs, positionMs)) {
-                // The exact frame is already visible or can be shown immediately; don't decode it again.
-                feedAskJob?.cancel()
-                feedAskJob = null
-                return
-            }
+        if (isSeekPreviewCacheHitUsable(cached?.positionMs, positionMs, MaxCachedPreviewDistanceMs)) {
+            if (cached != null && isCloser(cached.positionMs, positionMs)) frame = cached
+            // A frame inside the display tolerance is already useful for this bubble.
+            feedAskJob?.cancel()
+            feedAskJob = null
+            return
         }
         if (feedAskJob?.isActive == true) return
         val waitMs = feedAskedAt?.let { ThumbnailAskMs - it.elapsedNow().inWholeMilliseconds } ?: 0L
@@ -271,8 +282,7 @@ internal class SeekPreviewController(
             feedAskJob = null
             feedFallbackJob?.cancel()
             warmJob?.cancel()
-            prefetchJob?.cancel()
-            feedArrived = null
+            cancelPrefetch()
             feedCache.clear()
             val wanted = feedWanted
             feedWanted = null
@@ -288,7 +298,19 @@ internal class SeekPreviewController(
         feedCache.remove(positionMs)
         feedCache[positionMs] = bitmap
         trimSeekPreviewCache(feedCache, MaxCachedFrames, MaxCachedPreviewBytes) { it.estimatedRgbaBytes() }
-        feedArrived?.complete(Unit)
+        val pendingTarget = feedArrivedTargetMs
+        val pendingArrival = feedArrived
+        if (
+            pendingTarget != null &&
+            pendingArrival != null &&
+            isSeekPreviewPrefetchResultForTarget(positionMs, pendingTarget, MaxCachedPreviewDistanceMs)
+        ) {
+            pendingArrival.complete(Unit)
+            if (feedArrived === pendingArrival) {
+                feedArrived = null
+                feedArrivedTargetMs = null
+            }
+        }
         val wanted = feedWanted
         if (wanted != null) {
             if (isCloser(positionMs, wanted)) frame = SeekPreviewFrame(positionMs, bitmap)
@@ -319,27 +341,73 @@ internal class SeekPreviewController(
         return SeekPreviewFrame(key, bitmap)
     }
 
+    private fun cancelPrefetch() {
+        prefetchJob?.cancel()
+        prefetchJob = null
+        feedArrived?.cancel()
+        feedArrived = null
+        feedArrivedTargetMs = null
+    }
+
     private fun startPrefetch() {
-        if (disposed || scrubbing || feed == null || feedDurationMs <= 0L) return
+        if (!shouldRunSeekPreviewSpeculation(
+                enabled = speculationAllowed,
+                controlsVisible = speculationAllowed,
+                playbackBuffering = playbackBuffering,
+                scrubbing = scrubbing,
+                hasFeed = feed != null && hasSucceeded,
+            )
+        ) return
         if (prefetchJob?.isActive == true) return
         val durationMs = feedDurationMs
+        if (durationMs <= 0L) return
         val anchorMs = feedAnchorMs.coerceIn(0L, durationMs)
         val stepMs = (durationMs / PrefetchCount).coerceAtLeast(PrefetchMinStepMs)
-        prefetchJob = scope.launch {
+        val job = scope.launch {
             delay(PrefetchDelayMs)
-            for (target in prefetchTargets(anchorMs, durationMs, stepMs)) {
-                while (playbackBuffering && !scrubbing && feed != null) delay(PrefetchBufferingPollMs)
-                if (scrubbing || feed == null) return@launch
-                val near = nearestFeed(target)
-                if (near != null && abs(near.positionMs - target) < stepMs / 2) continue
-                val arrived = CompletableDeferred<Unit>()
-                feedArrived = arrived
-                feed?.want(target, null)
-                withTimeoutOrNull(PrefetchStepTimeoutMs) { arrived.await() }
-                if (feedArrived === arrived) feedArrived = null
-                delay(PrefetchGapMs)
+            try {
+                for (target in prefetchTargets(anchorMs, durationMs, stepMs)) {
+                    while (playbackBuffering && !scrubbing && feed != null && speculationAllowed) {
+                        delay(PrefetchBufferingPollMs)
+                    }
+                    if (!shouldRunSeekPreviewSpeculation(
+                            enabled = speculationAllowed,
+                            controlsVisible = speculationAllowed,
+                            playbackBuffering = playbackBuffering,
+                            scrubbing = scrubbing,
+                            hasFeed = feed != null,
+                        )
+                    ) return@launch
+
+                    val near = nearestFeed(target)
+                    if (isSeekPreviewCacheHitUsable(near?.positionMs, target, MaxCachedPreviewDistanceMs)) {
+                        continue
+                    }
+
+                    val arrived = CompletableDeferred<Unit>()
+                    feedArrived = arrived
+                    feedArrivedTargetMs = target
+                    try {
+                        feed?.want(target, null)
+                        withTimeoutOrNull(PrefetchStepTimeoutMs) { arrived.await() }
+                    } finally {
+                        if (feedArrived === arrived) {
+                            feedArrived = null
+                            feedArrivedTargetMs = null
+                        }
+                    }
+                    delay(PrefetchGapMs)
+                }
+            } finally {
+                if (feedArrived?.isCompleted != true) {
+                    feedArrived?.cancel()
+                    feedArrived = null
+                    feedArrivedTargetMs = null
+                }
+                if (prefetchJob === job) prefetchJob = null
             }
         }
+        prefetchJob = job
     }
 
     private fun prefetchTargets(anchorMs: Long, durationMs: Long, stepMs: Long): Sequence<Long> =
@@ -376,6 +444,7 @@ internal class SeekPreviewController(
 
     fun dispose() {
         disposed = true
+        cancelPrefetch()
         feed?.close()
         feed = null
         scope.cancel()

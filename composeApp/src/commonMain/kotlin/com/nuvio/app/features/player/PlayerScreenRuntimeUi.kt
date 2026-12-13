@@ -587,11 +587,15 @@ private fun PlayerScreenRuntime.RenderPlayerControls(
         headers = activeSourceHeaders,
     )
     val seekPreviewHasDuration by remember(seekPreview) { derivedStateOf { playbackSnapshot.durationMs > 0L } }
-    LaunchedEffect(seekPreview, seekPreviewHasDuration) {
-        if (seekPreviewHasDuration) seekPreview?.warmUpFeed(playbackSnapshot.positionMs, playbackSnapshot.durationMs)
-    }
-    LaunchedEffect(seekPreview, playbackSnapshot.isLoading) {
+    val seekPreviewSpeculationVisible = controlsVisible && !playerControlsLocked && !isInPip &&
+        !isMiniPresentation && !isLiveTvPlayback && activeTorrentInfoHash == null &&
+        playerSettingsUiState.seekPreviewEnabled
+    LaunchedEffect(seekPreview, seekPreviewHasDuration, playbackSnapshot.isLoading, seekPreviewSpeculationVisible) {
         seekPreview?.playbackBuffering = playbackSnapshot.isLoading
+        seekPreview?.setSpeculationAllowed(seekPreviewSpeculationVisible)
+        if (seekPreviewHasDuration && !playbackSnapshot.isLoading && seekPreviewSpeculationVisible) {
+            seekPreview?.warmUpFeed(playbackSnapshot.positionMs, playbackSnapshot.durationMs)
+        }
     }
     val userRatingTarget = currentUserRatingTarget()
     val canRate = rememberCanRate(userRatingTarget)
