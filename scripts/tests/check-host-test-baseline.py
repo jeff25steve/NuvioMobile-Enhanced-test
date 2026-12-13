@@ -31,6 +31,7 @@ def read_failures(results_dir: Path) -> tuple[int, set[str], list[str]]:
     total_tests = 0
     failures: set[str] = set()
     details: list[str] = []
+    failure_classnames: dict[str, str] = {}
     for report in reports:
         try:
             root = ET.parse(report).getroot()
@@ -47,6 +48,15 @@ def read_failures(results_dir: Path) -> tuple[int, set[str], list[str]]:
             error = case.find("error")
             if failure is not None or error is not None:
                 key = f"{classname}#{name}"
+                full_classname = case.attrib.get("classname", "")
+                previous_classname = failure_classnames.get(key)
+                if previous_classname is not None and previous_classname != full_classname:
+                    raise RuntimeError(
+                        f"Ambiguous failing testcase identity {key}: "
+                        f"{previous_classname} and {full_classname}. "
+                        "Use unique test class names before applying a baseline allowlist."
+                    )
+                failure_classnames[key] = full_classname
                 failures.add(key)
                 node = failure if failure is not None else error
                 message = (node.attrib.get("message", "") if node is not None else "").strip()
@@ -136,6 +146,21 @@ def self_test() -> None:
                 raise RuntimeError("Self-test failed to reject an unexpected host-test failure.")
 
             report.write_text(
+                '<testsuite tests="2" failures="2">'
+                '<testcase classname="first.KnownTest" name="known"><failure message="first"/></testcase>'
+                '<testcase classname="second.KnownTest" name="known"><failure message="second"/></testcase>'
+                '</testsuite>',
+                encoding="utf-8",
+            )
+            try:
+                read_failures(root)
+            except RuntimeError as error:
+                if "Ambiguous failing testcase identity" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("Self-test allowed colliding simple test identities to share a baseline entry.")
+
+            report.write_text(
                 '<testsuite tests="1" failures="0">'
                 '<testcase classname="sample.PassTest" name="pass"/>'
                 '</testsuite>',
@@ -175,22 +200,6 @@ def self_test() -> None:
                 raise RuntimeError("Self-test accepted malformed JUnit XML.")
         finally:
             MIN_EXPECTED_TESTS = original_minimum
-
-def read_failures_unbounded(results_dir: Path) -> tuple[int, set[str], list[str]]:
-    reports = sorted(results_dir.rglob("TEST-*.xml"))
-    total = 0
-    failures: set[str] = set()
-    details: list[str] = []
-    for report in reports:
-        root = ET.parse(report).getroot()
-        for case in root.iter("testcase"):
-            total += 1
-            key = f"{case.attrib.get('classname', '').rsplit('.', 1)[-1]}#{case.attrib.get('name', '')}"
-            if case.find("failure") is not None or case.find("error") is not None:
-                failures.add(key)
-                details.append(key)
-    return total, failures, details
-
 
 def main() -> int:
     if len(sys.argv) == 2 and sys.argv[1] == "--self-test":
