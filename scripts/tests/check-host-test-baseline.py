@@ -271,8 +271,11 @@ def self_test() -> None:
 
             # A command mention or SKIPPED outcome is not proof that the test task ran.
             for skipped_log in (
-                f"Command: ./gradlew {HOST_TASK}\nNUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=SKIPPED\nBUILD SUCCESSFUL\n",
-                f"Command: ./gradlew {HOST_TASK}\nBUILD SUCCESSFUL\n",
+                f"Command: ./gradlew {HOST_TASK}\\nNUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=SKIPPED\\nBUILD SUCCESSFUL\\n",
+                f"Command: ./gradlew {HOST_TASK}\\nNUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=FROM-CACHE\\nBUILD SUCCESSFUL\\n",
+                f"Command: ./gradlew {HOST_TASK}\\nNUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=UP-TO-DATE\\nBUILD SUCCESSFUL\\n",
+                f"Command: ./gradlew {HOST_TASK}\\nNUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=NO-SOURCE\\nBUILD SUCCESSFUL\\n",
+                f"Command: ./gradlew {HOST_TASK}\\nBUILD SUCCESSFUL\\n",
             ):
                 try:
                     validate_gradle_log(skipped_log)
