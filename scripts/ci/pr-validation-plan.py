@@ -272,6 +272,14 @@ def classify_paths(
             )
             continue
 
+        # Match the native AAR workflow's documentation exclusions before
+        # the broad Media3 source prefixes; otherwise README edits under
+        # tools/media3/patches would unnecessarily start source-test jobs.
+        if path.startswith(("tools/media3/", "scripts/media3/")) and path.lower().endswith(
+            (".md", ".rst", ".txt")
+        ):
+            continue
+
         if path in MEDIA3_SOURCE_FILES or _has_prefix(path, MEDIA3_SOURCE_PREFIXES):
             lanes["run_media3_source_tests"] = True
             reasons.append(f"Media3 source-patch input changed ({path}).")
@@ -388,9 +396,6 @@ def classify_paths(
                 reason=f"Unclassified Android application input ({path}); validate every lane.",
                 paths=normalized,
             )
-
-        if path.startswith("tools/media3/") and path.lower().endswith((".md", ".rst", ".txt")):
-            continue
 
         if path.startswith("scripts/"):
             return _make_plan(
