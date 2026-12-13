@@ -308,3 +308,6 @@ The custom FFmpeg decoder, renderer and JNI files are intentional local overlays
 - the exact Nuvio overlay Git blob SHA-1 that must be installed.
 
 The build refuses any third hash. A clean checkout must match the pinned upstream baseline; a rerun may match the already-installed overlay. This keeps the custom APIs reproducible without silently overwriting an unexpected upstream or locally modified file.
+
+
+The Dolby Vision Profile 8 workaround suppresses both in-band HEVC HDR10+ SEI messages and Media3's HDR10+ out-of-band codec metadata only while a native Dolby Vision Profile 8 decoder is active. The HEVC fallback path continues forwarding HDR10+ metadata, preserving the HDR10+ base-layer experience on devices without a native Dolby Vision decoder.
