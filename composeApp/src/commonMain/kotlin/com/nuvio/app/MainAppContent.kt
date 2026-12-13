@@ -1393,6 +1393,8 @@ internal fun MainAppContent(
             }
         }
 
+        val openPosterMeta = rememberOpenMeta(navController)
+
         val onCatalogClick: (HomeCatalogSection) -> Unit = { section ->
             val launchId = CatalogLaunchStore.put(
                 CatalogLaunch(
@@ -1741,7 +1743,7 @@ internal fun MainAppContent(
                         actions = { isTabletLayout ->
                             AppTabActions(
                                 onCatalogClick = onCatalogClick,
-                                onPosterClick = navController::openPreview,
+                                onPosterClick = openPosterMeta,
                                 onPosterLongClick = { meta ->
                                     openPosterActions(PosterActionTarget(preview = meta))
                                 },

@@ -2,6 +2,7 @@ package com.nuvio.app
 
 import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -175,4 +176,45 @@ class PosterDetailsNavigationTest {
 
         assertEquals("https://images.example/backdrop.jpg", preview.toDetailRoute().initialArtworkUrl)
     }
+    @Test
+    fun catalogTmdbIdentityRemainsAvailableForProviderSpecificMetadataLookup() {
+        val preview = MetaPreview(
+            id = "tmdb:12345",
+            type = "series",
+            name = "Provider-specific show",
+            preferredMetaProviderKey = "catalog-provider",
+        )
+
+        val route = preview.toDetailRoute()
+
+        assertEquals("tmdb:12345", route.id)
+        assertEquals("catalog-provider", route.preferredMetaProviderKey)
+    }
+    @Test
+    fun homeCatalogSectionPassesItsAddonIdentityIntoPosterDetails() {
+        val manifestUrl = "https://home-catalog.example/manifest.json"
+        val section = HomeCatalogSection(
+            key = "home:popular",
+            title = "Popular",
+            subtitle = "Example Add-on",
+            addonName = "Example Add-on",
+            target = CatalogTarget.Addon(
+                manifestUrl = manifestUrl,
+                contentType = "series",
+                catalogId = "popular",
+            ),
+            items = emptyList(),
+        )
+        val preview = MetaPreview(
+            id = "tmdb:12345",
+            type = "series",
+            name = "Example Show",
+        )
+
+        val route = preview.withCatalogDetailsProvider(section.target).toDetailRoute()
+
+        assertEquals(voiceSearchProviderKey(manifestUrl), route.preferredMetaProviderKey)
+        assertEquals("tmdb:12345", route.id)
+    }
+
 }
