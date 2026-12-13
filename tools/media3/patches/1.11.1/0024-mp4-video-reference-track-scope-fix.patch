@@ -1,0 +1,14 @@
+diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4Extractor.java b/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4Extractor.java
+--- a/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4Extractor.java
++++ b/libraries/extractor/src/main/java/androidx/media3/extractor/mp4/Mp4Extractor.java
+@@ -1594,4 +1594,6 @@
+-    if (firstVideoTrackIndex != C.INDEX_UNSET
+-        && tracks[firstVideoTrackIndex].sampleTable.sampleCount > 0) {
+-      return firstVideoTrackIndex;
+-    }
++    for (int trackIndex = 0; trackIndex < tracks.length; trackIndex++) {
++      if (tracks[trackIndex].track.type == C.TRACK_TYPE_VIDEO
++          && tracks[trackIndex].sampleTable.sampleCount > 0) {
++        return trackIndex;
++      }
++    }
