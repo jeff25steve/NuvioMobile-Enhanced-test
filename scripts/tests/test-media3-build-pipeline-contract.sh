@@ -376,6 +376,20 @@ if chr(92) + chr(36) + "{" in workflow or chr(92) + chr(36) + "{" in source_test
     raise SystemExit("FAIL: workflow shell expressions must not be escaped literally.")
 if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
     raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor host tests.")
+
+# Gradle's pinned Media3 checkout redirects module outputs to buildout/ and
+# Android library unit tests use the DebugUnitTest report variant. Keep both
+# machine-readable XML and human-readable HTML for every requested module.
+for report_path in (
+    "media3-source/libraries/*/buildout/reports/tests/testDebugUnitTest/",
+    "media3-source/libraries/*/buildout/test-results/testDebugUnitTest/",
+):
+    if report_path not in source_test_workflow:
+        raise SystemExit(f"FAIL: source-test workflow does not archive actual Gradle report output: {report_path}")
+if "if: always() && needs.plan.result == 'success'" not in source_test_workflow:
+    raise SystemExit("FAIL: source-test report collection must run after test failures.")
+if "if-no-files-found: warn" not in source_test_workflow:
+    raise SystemExit("FAIL: report collection must preserve the primary test failure when Gradle fails before emitting reports.")
 if "cmake;" in source_test_workflow or "ndk;" in source_test_workflow:
     raise SystemExit("FAIL: source-only workflow must not install native build toolchains.")
 if re.search(
