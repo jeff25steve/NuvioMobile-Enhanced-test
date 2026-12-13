@@ -85,7 +85,7 @@ class SettingsSearchAnchorTest {
 
     @Test
     fun voiceSearchSettingsRowsAnchorToTheNavigationControlsGroup() {
-        listOf("voice-search", "voice-search-movies", "voice-search-tv-shows").forEach { key ->
+        listOf("voice-search", "voice-search-movies", "voice-search-tv-shows", "voice-search-connected-sources", "voice-search-artwork-title").forEach { key ->
             val anchor = settingsSearchAnchor(SettingsPage.Layout, key, key, "")!!
             assertEquals(SettingsPage.Layout, anchor.page)
             assertEquals(3, anchor.sectionItemIndex)

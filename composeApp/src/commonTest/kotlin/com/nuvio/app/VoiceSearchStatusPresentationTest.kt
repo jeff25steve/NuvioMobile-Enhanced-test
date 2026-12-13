@@ -8,6 +8,35 @@ import kotlin.test.assertTrue
 class VoiceSearchStatusPresentationTest {
 
     @Test
+    fun localCatalogueMissKeepsTranscriptAndExplainsConnectedSearchRecovery() {
+        val content = voiceSearchNoLocalMatchContent(
+            transcript = "After",
+            phaseMessage = "No close title match on this device.",
+            spokenQueryLabel = "You said “After”.",
+            recoveryHint = "Enable connected search in Layout settings to check enabled add-ons and media servers.",
+        )
+
+        assertEquals("No close title match on this device.", content.primaryText)
+        assertEquals(
+            "You said “After”. Enable connected search in Layout settings to check enabled add-ons and media servers.",
+            content.supportingText,
+        )
+    }
+
+    @Test
+    fun localCatalogueMissDoesNotCreateAnEmptySpokenQuery() {
+        val content = voiceSearchNoLocalMatchContent(
+            transcript = "  ",
+            phaseMessage = "No close title match on this device.",
+            spokenQueryLabel = "",
+            recoveryHint = "Enable connected search in Layout settings.",
+        )
+
+        assertEquals("No close title match on this device.", content.primaryText)
+        assertEquals("Enable connected search in Layout settings.", content.supportingText)
+    }
+
+    @Test
     fun offersTypedSearchForCatalogueAndSourceMisses() {
         assertTrue(voiceSearchStatusOffersTypedSearch(VoiceSearchStatusMessage.NoLocalMatch))
         assertTrue(voiceSearchStatusOffersTypedSearch(VoiceSearchStatusMessage.NoConnectedMatch))
