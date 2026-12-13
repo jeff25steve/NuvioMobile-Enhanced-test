@@ -36,7 +36,7 @@ REQUIRED_DECODERS = {
 EXPECTED_FFMPEG_OVERLAY_BASELINES = {
     "FfmpegAudioDecoder.java": "12b26781d6ae1ee16a14101114110c2793c1f91b",
     "FfmpegAudioRenderer.java": "d989321f942f63580a333210efaa2af4dff55cd4",
-    "ffmpeg_jni.cc": "4dd42aaa3091e20af218c4d098517fb2a0cc2384",
+    "ffmpeg_jni.cc": "4dd42aaa3091e20af218c4d098517bf2a0cc2384",
 }
 EXPECTED_SOURCE_PATCH_FILES = {
     "0001-mp4-out-of-band-text-prefetch.patch",
