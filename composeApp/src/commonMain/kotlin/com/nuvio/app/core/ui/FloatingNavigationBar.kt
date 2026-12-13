@@ -646,28 +646,21 @@ internal fun FloatingNavigationBar(
                             enabled = !voiceSearchActive,
                         )
                             } else {
-                                Row(
+                                // Keep the active-state indicator audio-reactive across the full
+                                // pill track. The larger listening surface above the navigation
+                                // bar remains the primary waveform; this compact rendering keeps
+                                // the user's original full-width floating-bar interaction.
+                                VoiceSearchWaveform(
+                                    level = voiceSearchLevel,
+                                    presentationScale = voiceWaveformPresentationScale,
+                                    navigationExpanded = labelFraction >= 0.5f,
+                                    accessibilityDescription = voiceSearchAccessibilityDescription,
                                     modifier = Modifier
                                         .align(Alignment.Center)
                                         .fillMaxSize()
-                                        .padding(horizontal = 24.dp),
-                                    horizontalArrangement = Arrangement.Center,
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Mic,
-                                        contentDescription = voiceSearchAccessibilityDescription,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                    Spacer(Modifier.width(10.dp))
-                                    Text(
-                                        text = voiceSearchAccessibilityDescription.substringBefore('.'),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        color = MaterialTheme.colorScheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
-                                }
+                                        .height(trackHeight)
+                                        .clip(floatingBarShape),
+                                )
                             }
                             }
                             }
