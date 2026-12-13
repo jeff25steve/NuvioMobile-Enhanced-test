@@ -376,7 +376,7 @@ private fun NuvioShelfSectionHeader(
         ) {
             Text(
                 text = title,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f),
                 style = titleTextStyle ?: MaterialTheme.typography.titleLarge,
                 color = titleColor ?: tokens.colors.textPrimary,
                 maxLines = 1,
@@ -391,7 +391,6 @@ private fun NuvioShelfSectionHeader(
                     softWrap = false,
                 )
             }
-            Spacer(Modifier.weight(1f))
             if (viewAllTextLabel != null) {
                 if (onViewAllClick != null) {
                     Row(
