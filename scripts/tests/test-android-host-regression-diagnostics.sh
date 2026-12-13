@@ -31,6 +31,20 @@ for expected in \
   }
 done
 
+INIT_SCRIPT="$ROOT_DIR/scripts/ci/host-task-outcome.init.gradle"
+[ -s "$INIT_SCRIPT" ] || {
+  echo "FAIL: authoritative Gradle host-task lifecycle init script is missing." >&2
+  exit 1
+}
+grep -Fq 'gradle.taskGraph.afterTask' "$INIT_SCRIPT" || {
+  echo "FAIL: host-task outcome must come from Gradle's afterTask lifecycle callback." >&2
+  exit 1
+}
+grep -Fq 'NUVIO_GRADLE_TASK_OUTCOME task=' "$INIT_SCRIPT" || {
+  echo "FAIL: Gradle lifecycle callback must emit the machine-readable outcome marker." >&2
+  exit 1
+}
+
 [ -s "$ROOT_DIR/scripts/tests/check-host-test-baseline.py" ] || {
   echo "FAIL: host regression baseline checker is missing." >&2
   exit 1
