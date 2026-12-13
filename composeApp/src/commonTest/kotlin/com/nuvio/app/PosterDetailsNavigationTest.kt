@@ -189,4 +189,3 @@ class PosterDetailsNavigationTest {
         assertEquals("tmdb:12345", route.id)
         assertEquals("catalog-provider", route.preferredMetaProviderKey)
     }
-
