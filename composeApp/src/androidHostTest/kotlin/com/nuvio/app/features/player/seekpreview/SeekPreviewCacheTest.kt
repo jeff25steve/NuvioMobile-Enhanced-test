@@ -128,6 +128,14 @@ class SeekPreviewCacheTest {
     }
 
     @Test
+    fun lateThumbnailIsPublishedOnlyWhenItStillMatchesTheCurrentTarget() {
+        assertTrue(shouldPublishSeekPreviewFrame(9_500L, 10_000L, null, 1_000L))
+        assertFalse(shouldPublishSeekPreviewFrame(2_000L, 10_000L, null, 1_000L))
+        assertTrue(shouldPublishSeekPreviewFrame(9_500L, null, 10_000L, 1_000L))
+        assertFalse(shouldPublishSeekPreviewFrame(9_500L, null, null, 1_000L))
+    }
+
+    @Test
     fun prefetchTargetsTerminateWithoutOverflowForMaximumDuration() {
         val durationMs = Long.MAX_VALUE
         val anchorMs = durationMs / 2

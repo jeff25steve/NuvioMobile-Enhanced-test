@@ -290,11 +290,17 @@ internal class SeekPreviewController(
         trimSeekPreviewCache(feedCache, MaxCachedFrames, MaxCachedPreviewBytes) { it.estimatedRgbaBytes() }
         feedArrived?.complete(Unit)
         val wanted = feedWanted
-        if (wanted != null) {
-            if (isCloser(positionMs, wanted)) frame = SeekPreviewFrame(positionMs, bitmap)
-        } else if (feedWarming) {
-            feedWarming = false
+        val warmUpAnchor = feedAnchorMs.takeIf { feedWarming && wanted == null }
+        if (
+            shouldPublishSeekPreviewFrame(
+                candidatePositionMs = positionMs,
+                requestedPositionMs = wanted,
+                warmUpAnchorMs = warmUpAnchor,
+                maxDistanceMs = MaxCachedPreviewDistanceMs,
+            ) && (wanted == null || isCloser(positionMs, wanted))
+        ) {
             frame = SeekPreviewFrame(positionMs, bitmap)
+            if (warmUpAnchor != null) feedWarming = false
         }
         if (!scrubbing) startPrefetch()
     }

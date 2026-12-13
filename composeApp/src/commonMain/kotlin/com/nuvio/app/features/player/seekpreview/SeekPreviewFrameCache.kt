@@ -82,6 +82,20 @@ internal fun nearestSeekPreviewCachePosition(
 }
 
 /**
+ * A late thumbnail is useful only when it is still close to the pointer (or warm-up anchor).
+ * This prevents a slow response to an earlier seek from replacing the current preview.
+ */
+internal fun shouldPublishSeekPreviewFrame(
+    candidatePositionMs: Long,
+    requestedPositionMs: Long?,
+    warmUpAnchorMs: Long?,
+    maxDistanceMs: Long,
+): Boolean {
+    val target = requestedPositionMs ?: warmUpAnchorMs ?: return false
+    return isSeekPreviewFrameWithinDistance(candidatePositionMs, target, maxDistanceMs)
+}
+
+/**
  * Produces bounded seek-preview prefetch positions without overflowing timeline arithmetic.
  * The anchor is emitted first, followed by symmetric forward/backward positions.
  */
