@@ -280,27 +280,27 @@ internal class NewznabClient(
         var redirects = 0
         val visited = hashSetOf<String>()
         while (true) {
-            if (!visited.add(requestUrl.toString())) throw IOException("Indexer redirect loop")
+            if (!visited.add(requestUrl.toString())) throw IOException("Indexer redirect loop", null)
             val response = try {
                 client.get(requestUrl) {
                     header(USER_AGENT, agent())
                     header("Cache-Control", "no-store")
                 }
             } catch (e: CancellationException) { throw e }
-            catch (_: IOException) { throw IOException("Could not reach indexer") }
+            catch (error: IOException) { throw IOException("Could not reach indexer", error) }
             catch (_: Exception) { throw IllegalStateException("Indexer request failed") }
 
             val location = response.headers[HttpHeaders.Location]
             if (response.status.value in REDIRECT_STATUS_CODES && !location.isNullOrBlank()) {
                 if (redirects >= MAX_REDIRECTS) {
                     response.bodyAsChannel().cancel(null)
-                    throw IOException("Too many indexer redirects")
+                    throw IOException("Too many indexer redirects", null)
                 }
                 val redirectedBuilder = resolveIndexerRedirect(requestUrl, location)
                 val redirected = redirectedBuilder.build()
                 if (isIndexerRedirectDowngrade(requestUrl, redirected)) {
                     response.bodyAsChannel().cancel(null)
-                    throw IOException("Indexer redirect downgraded transport security")
+                    throw IOException("Indexer redirect downgraded transport security", null)
                 }
                 val sameAuthority = requestUrl.protocol == redirected.protocol &&
                     requestUrl.host.equals(redirected.host, ignoreCase = true) &&
