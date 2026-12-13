@@ -7,6 +7,8 @@ PATCH_DIR="$REPO_DIR/tools/media3/patches/1.11.1"
 APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
 
 MP4_PATCH="$PATCH_DIR/0001-mp4-out-of-band-text-prefetch.patch"
+MP4_VIDEO_SCOPE_FIX_PATCH="$PATCH_DIR/0024-mp4-video-reference-track-scope-fix.patch"
+MATROSKA_COLOR_SCOPE_FIX_PATCH="$PATCH_DIR/0025-matroska-container-color-transfer-scope-fix.patch"
 EBML_PATCH="$PATCH_DIR/0002-ebml-reader-unknown-element-reset.patch"
 ZLIB_PATCH="$PATCH_DIR/0003-matroska-zlib-content-compression.patch"
 TAIL_PATCH="$PATCH_DIR/0004-matroska-truncated-tail-recovery.patch"
@@ -73,8 +75,8 @@ import sys
 manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 patch_dir = pathlib.Path(sys.argv[2])
 patches = manifest.get("source_patch_files", [])
-if len(patches) != 23 or len(set(patches)) != 23:
-    raise SystemExit(f"FAIL: expected 23 unique source patches, found {len(patches)}")
+if len(patches) != 25 or len(set(patches)) != 25:
+    raise SystemExit(f"FAIL: expected 25 unique source patches, found {len(patches)}")
 for name in patches:
     path = patch_dir / name
     if not path.is_file() or path.stat().st_size == 0:
@@ -82,7 +84,7 @@ for name in patches:
     content = path.read_text(encoding="utf-8")
     if "diff --git " not in content or "--- " not in content or "+++ " not in content:
         raise SystemExit(f"FAIL: not a Git unified patch: {name}")
-print("PASS: all 23 manifest patches exist and have Git diff structure.")
+print("PASS: all 25 manifest patches exist and have Git diff structure.")
 PY
 
 for file in \
@@ -91,7 +93,7 @@ for file in \
     "$MP4_TEST" "$ZLIB_CLASS" "$ZLIB_TEST" "$TAIL_TEST" "$NESTED_TEST" \
     "$DV_TEST" "$HEVC_HELPER" "$HEVC_TEST" "$TRACKS_TEST" "$DTS_TEST" \
     "$HDMV_PGS_SOURCE" "$HDMV_TRUEHD_SOURCE" "$HDMV_PGS_TEST" "$HDMV_TRUEHD_TEST" \
-    "$BDAV_TEST" "$FFMPEG_PATCH" "$AV1_PATCH" "$FFMPEG_DECODER" "$FFMPEG_RENDERER" "$FFMPEG_JNI" \
+    "$BDAV_TEST" "$FFMPEG_PATCH" "$AV1_PATCH" "$MP4_VIDEO_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_SCOPE_FIX_PATCH" "$FFMPEG_DECODER" "$FFMPEG_RENDERER" "$FFMPEG_JNI" \
     "$DOWNMIX_HEADER" "$FFMPEG_API_TEST" "$FFMPEG_NOTICE" "$FFMPEG_LICENSE" \
     "$BUILD_FFMPEG" "$DOWNMIX_MATH_TEST" "$DOWNMIX_MATH_RUNNER" "$README" "$APPLIER"; do
     check_file "$file"
@@ -243,10 +245,10 @@ grep -Fq 'SPDX-License-Identifier: GPL-3.0-only' "$FFMPEG_JNI" || fail "FFmpeg J
 grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD' "$APPLIER" || fail "Applier does not initialise the ordered alternate-index preflight."
 grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file"' "$APPLIER" || fail "Applier does not preflight the complete ordered patch series."
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" || fail "Applier does not pin the exact Media3 source commit."
-grep -Fq 'nuvio-media3-1.11.1-patches-v26-applied' "$APPLIER" || fail "Applier does not record the v15 completion marker."
+grep -Fq 'nuvio-media3-1.11.1-patches-v27-applied' "$APPLIER" || fail "Applier does not record the v15 completion marker."
 grep -Fq 'LEGACY_STATE_FILE' "$APPLIER" || fail "Applier does not reject stale patch-set markers."
-for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_AFTER_CLUSTERS_PATCH DTS_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH BUFFER_SEGMENT_PATCH TRUEHD_CODEC_PATCH ID3_SNIFF_PATCH AAC_GAPLESS_PATCH EMPTY_TRUN_PATCH ADTS_MIDFRAME_PATCH MATROSKA_LEGACY_PATCH WRAPPER_CHECKSUM_PATCH ENDED_LOADING_PATCH AD_SEEK_ACK_PATCH; do
+for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_AFTER_CLUSTERS_PATCH DTS_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH BUFFER_SEGMENT_PATCH TRUEHD_CODEC_PATCH ID3_SNIFF_PATCH AAC_GAPLESS_PATCH EMPTY_TRUN_PATCH ADTS_MIDFRAME_PATCH MATROSKA_LEGACY_PATCH WRAPPER_CHECKSUM_PATCH ENDED_LOADING_PATCH AD_SEEK_ACK_PATCH MP4_VIDEO_SCOPE_FIX_PATCH MATROSKA_COLOR_SCOPE_FIX_PATCH; do
     grep -Fq "$patch_name=" "$APPLIER" || fail "Applier is missing $patch_name."
 done
 
-printf 'PASS: all twenty-three Media3 1.11.1 source/build patches, FFmpeg downmix source fixtures and pinned-source applier checks are present. No Media3 build was run.\n'
+printf 'PASS: all twenty-five Media3 1.11.1 source/build patches, FFmpeg downmix source fixtures and pinned-source applier checks are present. No Media3 build was run.\n'
