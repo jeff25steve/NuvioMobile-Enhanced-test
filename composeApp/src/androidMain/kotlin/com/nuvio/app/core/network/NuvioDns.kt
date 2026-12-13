@@ -18,6 +18,7 @@ import java.net.UnknownHostException
 import java.util.LinkedHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 private const val MAX_DNS_CACHE_TTL_SECONDS = 3_600L
@@ -270,6 +271,7 @@ internal data class DohResolution(
 private sealed interface Ipv6CompletionState {
     data object Pending : Ipv6CompletionState
     data object Returned : Ipv6CompletionState
+    data object LateCompleted : Ipv6CompletionState
     data class Completed(val result: Result<DohAnswer>) : Ipv6CompletionState
 }
 
@@ -287,22 +289,36 @@ internal fun resolveDohAnswers(
     require(resolutionDelayMs >= 0L) { "resolutionDelayMs must not be negative" }
     val ipv6Finished = CountDownLatch(1)
     val state = AtomicReference<Ipv6CompletionState>(Ipv6CompletionState.Pending)
+    val resolutionDeadlineNanos = AtomicLong(Long.MAX_VALUE)
+
+    fun cacheLateIpv6(result: Result<DohAnswer>) {
+        result.getOrNull()?.takeIf { it.addresses.isNotEmpty() }?.let(onLateIpv6)
+    }
+
     val completeIpv6: (Result<DohAnswer>) -> Unit = { result ->
         while (true) {
             when (val current = state.get()) {
                 Ipv6CompletionState.Pending -> {
-                    if (state.compareAndSet(current, Ipv6CompletionState.Completed(result))) {
+                    val completedWithinWindow = System.nanoTime() <= resolutionDeadlineNanos.get()
+                    val nextState = if (completedWithinWindow) {
+                        Ipv6CompletionState.Completed(result)
+                    } else {
+                        Ipv6CompletionState.LateCompleted
+                    }
+                    if (state.compareAndSet(current, nextState)) {
+                        if (!completedWithinWindow) cacheLateIpv6(result)
                         ipv6Finished.countDown()
                         break
                     }
                 }
                 Ipv6CompletionState.Returned -> {
-                    if (state.compareAndSet(current, Ipv6CompletionState.Completed(result))) {
-                        result.getOrNull()?.takeIf { it.addresses.isNotEmpty() }?.let(onLateIpv6)
+                    if (state.compareAndSet(current, Ipv6CompletionState.LateCompleted)) {
+                        cacheLateIpv6(result)
                         ipv6Finished.countDown()
                         break
                     }
                 }
+                Ipv6CompletionState.LateCompleted,
                 is Ipv6CompletionState.Completed -> break
             }
         }
@@ -322,8 +338,14 @@ internal fun resolveDohAnswers(
         throw failure
     }
 
+    val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(resolutionDelayMs)
+    resolutionDeadlineNanos.set(deadlineNanos)
+    val remainingNanos = (deadlineNanos - System.nanoTime()).coerceAtLeast(0L)
+
     try {
-        ipv6Finished.await(resolutionDelayMs, TimeUnit.MILLISECONDS)
+        if (remainingNanos > 0L) {
+            ipv6Finished.await(remainingNanos, TimeUnit.NANOSECONDS)
+        }
     } catch (interrupted: InterruptedException) {
         cancelIpv6()
         Thread.currentThread().interrupt()
@@ -337,7 +359,8 @@ internal fun resolveDohAnswers(
             Ipv6CompletionState.Pending -> if (state.compareAndSet(current, Ipv6CompletionState.Returned)) {
                 return combineDohAnswers(ipv4, null)
             }
-            Ipv6CompletionState.Returned -> return combineDohAnswers(ipv4, null)
+            Ipv6CompletionState.Returned,
+            Ipv6CompletionState.LateCompleted -> return combineDohAnswers(ipv4, null)
             is Ipv6CompletionState.Completed -> {
                 val ipv6 = current.result.getOrNull()?.takeIf { it.addresses.isNotEmpty() }
                 return combineDohAnswers(ipv4, ipv6)
