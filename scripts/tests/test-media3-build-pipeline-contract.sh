@@ -397,6 +397,10 @@ for marker in (
     "pluginManagement.repositories",
     "dependencyResolutionManagement.repositories",
     "gradlePluginPortal()",
+    "project.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach",
+    "robolectric.dependency.repo.url",
+    "robolectric.dependency.repo.id",
+    "mavenCentralGoogleMirror",
 ):
     if marker not in maven_mirror_init:
         raise SystemExit(f"FAIL: Maven Central mirror init script is missing required behavior: {marker}")
