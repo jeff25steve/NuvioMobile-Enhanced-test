@@ -11,6 +11,9 @@ import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceOverrides
 import com.nuvio.app.core.ui.glass.decodeLiquidGlassEffectSettings
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.membership.MemberAssetStorage
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -32,6 +35,7 @@ class ThemeSettingsRepositoryTest {
         context.getSharedPreferences("nuvio_theme_settings", Context.MODE_PRIVATE).edit().clear().commit()
         ThemeSettingsStorage.initialize(context)
         ThemeSettingsStorage.clearCustomSettingsBackgroundImage()
+        ThemeSettingsStorage.clearCustomLibraryCloudBackgroundImage()
         MemberAssetStorage.initialize(context)
         MemberAccessRepository.clearLocalState()
         ThemeSettingsRepository.clearLocalState()
@@ -41,6 +45,7 @@ class ThemeSettingsRepositoryTest {
     fun clearState() {
         ThemeSettingsRepository.clearLocalState()
         ThemeSettingsStorage.clearCustomSettingsBackgroundImage()
+        ThemeSettingsStorage.clearCustomLibraryCloudBackgroundImage()
     }
 
     @Test
@@ -337,6 +342,56 @@ class ThemeSettingsRepositoryTest {
         assertEquals(savedRevision + 1L, ThemeSettingsRepository.customSettingsBackgroundImageRevision.value)
         assertNull(ThemeSettingsRepository.customSettingsBackgroundImageUri.value)
         assertNull(ThemeSettingsStorage.loadCustomSettingsBackgroundImageUri())
+    }
+
+    @Test
+    fun profileChangeHydratesBackgroundImagesAfterAsynchronousFileLookup() = runBlocking {
+        val profileIndex = com.nuvio.app.features.profiles.ProfileRepository.activeProfileId
+        val imageBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x11, 0x22, 0xFF.toByte(), 0xD9.toByte())
+        val expectedSettingsUri = ThemeSettingsStorage.saveCustomSettingsBackgroundImage(imageBytes, profileIndex)
+        val expectedCloudUri = ThemeSettingsStorage.saveCustomLibraryCloudBackgroundImage(imageBytes, profileIndex)
+
+        try {
+            assertTrue(expectedSettingsUri?.startsWith("file:") == true)
+            assertTrue(expectedCloudUri?.startsWith("file:") == true)
+
+            ThemeSettingsRepository.clearLocalState()
+            ThemeSettingsRepository.ensureLoaded()
+
+            val settingsUri = withTimeout(5_000) {
+                ThemeSettingsRepository.customSettingsBackgroundImageUri.first {
+                    it?.startsWith("file:") == true
+                }
+            }
+            val cloudUri = withTimeout(5_000) {
+                ThemeSettingsRepository.customLibraryCloudBackgroundImageUri.first {
+                    it?.startsWith("file:") == true
+                }
+            }
+
+            assertEquals(expectedSettingsUri, settingsUri)
+            assertEquals(expectedCloudUri, cloudUri)
+        } finally {
+            ThemeSettingsRepository.clearLocalState()
+            ThemeSettingsStorage.clearCustomSettingsBackgroundImage(profileIndex)
+            ThemeSettingsStorage.clearCustomLibraryCloudBackgroundImage(profileIndex)
+        }
+    }
+
+    @Test
+    fun backgroundImageLookupUsesTheRequestedProfileRatherThanTheActiveProfile() {
+        val profileIndex = com.nuvio.app.features.profiles.ProfileRepository.activeProfileId + 10_000
+        val imageBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x33, 0x44, 0xFF.toByte(), 0xD9.toByte())
+        val expectedSettingsUri = ThemeSettingsStorage.saveCustomSettingsBackgroundImage(imageBytes, profileIndex)
+        val expectedCloudUri = ThemeSettingsStorage.saveCustomLibraryCloudBackgroundImage(imageBytes, profileIndex)
+
+        try {
+            assertEquals(expectedSettingsUri, ThemeSettingsStorage.loadCustomSettingsBackgroundImageUri(profileIndex))
+            assertEquals(expectedCloudUri, ThemeSettingsStorage.loadCustomLibraryCloudBackgroundImageUri(profileIndex))
+        } finally {
+            ThemeSettingsStorage.clearCustomSettingsBackgroundImage(profileIndex)
+            ThemeSettingsStorage.clearCustomLibraryCloudBackgroundImage(profileIndex)
+        }
     }
 
     @Test

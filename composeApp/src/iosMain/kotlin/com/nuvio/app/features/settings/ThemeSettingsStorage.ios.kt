@@ -344,9 +344,15 @@ actual object ThemeSettingsStorage {
         return size in 1..CUSTOM_SETTINGS_BACKGROUND_MAX_IMAGE_BYTES.toLong()
     }
 
-    actual fun loadCustomSettingsBackgroundImageUri(): String? {
-        clearLegacyCustomSettingsBackgroundUrl()
-        val path = settingsBackgroundImagePath()
+    actual fun loadCustomSettingsBackgroundImageUri(): String? =
+        loadCustomSettingsBackgroundImageUriForProfile(profileIndex = null)
+
+    actual fun loadCustomSettingsBackgroundImageUri(profileIndex: Int): String? =
+        loadCustomSettingsBackgroundImageUriForProfile(profileIndex)
+
+    private fun loadCustomSettingsBackgroundImageUriForProfile(profileIndex: Int?): String? {
+        clearLegacyCustomSettingsBackgroundUrl(profileIndex)
+        val path = settingsBackgroundImagePath(profileIndex)
         if (!NSFileManager.defaultManager.fileExistsAtPath(path)) return null
         if (!isValidCustomBackgroundImageSize(path)) return null
         if (!excludeFromBackup(path)) {
@@ -410,8 +416,14 @@ actual object ThemeSettingsStorage {
         return deleted
     }
 
-    actual fun loadCustomLibraryCloudBackgroundImageUri(): String? {
-        val path = libraryCloudBackgroundImagePath()
+    actual fun loadCustomLibraryCloudBackgroundImageUri(): String? =
+        loadCustomLibraryCloudBackgroundImageUriForProfile(profileIndex = null)
+
+    actual fun loadCustomLibraryCloudBackgroundImageUri(profileIndex: Int): String? =
+        loadCustomLibraryCloudBackgroundImageUriForProfile(profileIndex)
+
+    private fun loadCustomLibraryCloudBackgroundImageUriForProfile(profileIndex: Int?): String? {
+        val path = libraryCloudBackgroundImagePath(profileIndex)
         if (!NSFileManager.defaultManager.fileExistsAtPath(path)) return null
         if (!isValidCustomBackgroundImageSize(path)) return null
         if (!excludeFromBackup(path)) {

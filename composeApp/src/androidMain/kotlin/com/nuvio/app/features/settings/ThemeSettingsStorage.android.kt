@@ -305,9 +305,15 @@ actual object ThemeSettingsStorage {
         saveRawString(localLiquidGlassSurfaceSettingsKey, settings)
     }
 
-    actual fun loadCustomSettingsBackgroundImageUri(): String? {
-        clearLegacyCustomSettingsBackgroundUrl()
-        return settingsBackgroundImageFile()
+    actual fun loadCustomSettingsBackgroundImageUri(): String? =
+        loadCustomSettingsBackgroundImageUriForProfile(profileIndex = null)
+
+    actual fun loadCustomSettingsBackgroundImageUri(profileIndex: Int): String? =
+        loadCustomSettingsBackgroundImageUriForProfile(profileIndex)
+
+    private fun loadCustomSettingsBackgroundImageUriForProfile(profileIndex: Int?): String? {
+        clearLegacyCustomSettingsBackgroundUrl(profileIndex)
+        return settingsBackgroundImageFile(profileIndex)
             ?.takeIf { it.isFile && it.length() in 1..CUSTOM_SETTINGS_BACKGROUND_MAX_IMAGE_BYTES.toLong() }
             ?.toURI()
             ?.toString()
@@ -357,7 +363,13 @@ actual object ThemeSettingsStorage {
     }
 
     actual fun loadCustomLibraryCloudBackgroundImageUri(): String? =
-        libraryCloudBackgroundImageFile()
+        loadCustomLibraryCloudBackgroundImageUriForProfile(profileIndex = null)
+
+    actual fun loadCustomLibraryCloudBackgroundImageUri(profileIndex: Int): String? =
+        loadCustomLibraryCloudBackgroundImageUriForProfile(profileIndex)
+
+    private fun loadCustomLibraryCloudBackgroundImageUriForProfile(profileIndex: Int?): String? =
+        libraryCloudBackgroundImageFile(profileIndex)
             ?.takeIf { it.isFile && it.length() in 1..CUSTOM_SETTINGS_BACKGROUND_MAX_IMAGE_BYTES.toLong() }
             ?.toURI()
             ?.toString()
