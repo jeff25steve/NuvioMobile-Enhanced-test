@@ -10,7 +10,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_FILE = REPO_ROOT / "scripts/tests/known-host-test-failures.txt"
-MIN_EXPECTED_TESTS = 4900
+MIN_EXPECTED_TESTS = 4946
 
 
 def load_baseline(path: Path = BASELINE_FILE) -> set[str]:
