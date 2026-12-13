@@ -15,8 +15,9 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 PATCH_DIR="$REPO_ROOT/tools/media3/patches/1.11.1"
 EXPECTED_COMMIT="7286492527b8db7116f56abe836cba62002e3029"
-STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v28-applied"
+STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v29-applied"
 LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v26-applied"
+OLDER_V28_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v28-applied"
 OLDER_V25_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v25-applied"
 OLDER_V24_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"
 OLDER_V23_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v23-applied"
@@ -161,6 +162,10 @@ verify_patched_tree() {
         || fail "Matroska chapter-display element handling is missing."
     grep -Fq 'currentChapter == null' "$MATROSKA_SOURCE" \
         || fail "Matroska legacy 0x80 fallback is missing."
+    grep -Fq 'skipDuplicateTracks = true;' "$MATROSKA_SOURCE" \
+        || fail "Matroska replayed Tracks elements are not suppressed."
+    grep -Fq 'return EbmlProcessor.ELEMENT_TYPE_UNKNOWN;' "$MATROSKA_SOURCE" \
+        || fail "Matroska duplicate Tracks children are not skipped as a complete element."
     grep -Fq 'read_withStray0x80InInfo_skipsElement' "$MATROSKA_LEGACY_TEST_TARGET" \
         || fail "Matroska legacy 0x80 regression test is missing."
     grep -Fq 'replaceMuxingAppWithLegacyElementId' "$MATROSKA_LEGACY_TEST_TARGET" \
@@ -454,8 +459,8 @@ verify_patched_tree() {
         || fail "Ignored ad seeks must return before analytics notifications and pending operation acknowledgements."
 }
 
-if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_V25_STATE_FILE" ] || [ -f "$OLDER_V24_STATE_FILE" ] || [ -f "$OLDER_V23_STATE_FILE" ] || [ -f "$OLDER_V22_STATE_FILE" ] || [ -f "$OLDER_V21_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V19_STATE_FILE" ] || [ -f "$OLDER_V18_STATE_FILE" ] || [ -f "$OLDER_V17_STATE_FILE" ] || [ -f "$OLDER_V16_STATE_FILE" ] || [ -f "$OLDER_V15_STATE_FILE" ] || [ -f "$OLDER_V14_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
-    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v28."
+if { [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_V28_STATE_FILE" ] || [ -f "$OLDER_V25_STATE_FILE" ] || [ -f "$OLDER_V24_STATE_FILE" ] || [ -f "$OLDER_V23_STATE_FILE" ] || [ -f "$OLDER_V22_STATE_FILE" ] || [ -f "$OLDER_V21_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V19_STATE_FILE" ] || [ -f "$OLDER_V18_STATE_FILE" ] || [ -f "$OLDER_V17_STATE_FILE" ] || [ -f "$OLDER_V16_STATE_FILE" ] || [ -f "$OLDER_V15_STATE_FILE" ] || [ -f "$OLDER_V14_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
+    fail "An earlier Media3 patch-set version was applied. Use a fresh pinned checkout before applying v29."
 fi
 
 if [ -f "$STATE_FILE" ]; then
@@ -494,6 +499,7 @@ AD_SEEK_ACK_PATCH="$PATCH_DIR/0023-exoplayer-ad-seek-ack-fix.patch"
 MP4_VIDEO_SCOPE_FIX_PATCH="$PATCH_DIR/0024-mp4-video-reference-track-scope-fix.patch"
 MATROSKA_COLOR_SCOPE_FIX_PATCH="$PATCH_DIR/0025-matroska-container-color-transfer-scope-fix.patch"
 DTS_EOF_PATCH="$PATCH_DIR/0026-matroska-dts-empty-stream-finalization.patch"
+DUPLICATE_TRACKS_PATCH="$PATCH_DIR/0027-matroska-skip-duplicate-tracks-after-replay.patch"
 
 # Preflight the complete ordered patch series in a temporary Git index. Later
 # patches intentionally depend on earlier ones (for example 0019 follows the
@@ -505,7 +511,7 @@ rm -f "$PREFLIGHT_INDEX"
 GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD \
     || fail "Could not initialise the temporary Media3 patch preflight index."
 
-for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$WRAPPER_CHECKSUM_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH" "$MP4_VIDEO_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_SCOPE_FIX_PATCH" "$DTS_EOF_PATCH"; do
+for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$WRAPPER_CHECKSUM_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH" "$MP4_VIDEO_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_SCOPE_FIX_PATCH" "$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
     GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file" \
         || fail "Ordered patch preflight failed for pinned Media3 1.11.1: $(basename -- "$patch_file")"
@@ -551,4 +557,4 @@ git -C "$SOURCE_ROOT" diff --check \
 verify_patched_tree
 printf 'Nuvio Media3 1.11.1 source patches applied.\n' > "$STATE_FILE"
 
-printf 'PASS: 25 Media3 1.11.1 source patches, legacy Matroska 0x80 compatibility, ADTS mid-frame synchronization, empty fMP4 trun handling, AAC MP4 gapless trim, bounded ID3 sniffing, common buffer/TrueHD backports, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'
+printf 'PASS: 26 Media3 1.11.1 source patches, legacy Matroska 0x80 compatibility, ADTS mid-frame synchronization, empty fMP4 trun handling, AAC MP4 gapless trim, bounded ID3 sniffing, common buffer/TrueHD backports, FFmpeg downmix Java/JNI port, 16 KiB linker alignment and license assets installed on pinned source. No Gradle or native build was run.\n'
