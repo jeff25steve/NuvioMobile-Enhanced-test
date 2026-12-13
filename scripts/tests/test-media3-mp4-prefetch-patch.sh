@@ -241,7 +241,7 @@ grep -Fq 'SPDX-License-Identifier: GPL-3.0-only' "$FFMPEG_JNI" || fail "FFmpeg J
 
 # The source applier must validate and apply the exact pinned 1.11.1 source in a clean checkout.
 grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD' "$APPLIER" || fail "Applier does not initialise the ordered alternate-index preflight."
-grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file"' "$APPLIER" || fail "Applier does not preflight the complete ordered patch series."
+grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached --verbose "$patch_file"' "$APPLIER" || fail "Applier does not preflight the complete ordered patch series."
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" || fail "Applier does not pin the exact Media3 source commit."
 grep -Fq 'nuvio-media3-1.11.1-patches-v26-applied' "$APPLIER" || fail "Applier does not record the v15 completion marker."
 grep -Fq 'LEGACY_STATE_FILE' "$APPLIER" || fail "Applier does not reject stale patch-set markers."
