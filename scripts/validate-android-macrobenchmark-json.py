@@ -22,6 +22,10 @@ REQUIRED_METRICS = {
     "artVerifyClassCount",
     "artVerifyClassSumMs",
 }
+STARTUP_DURATION_METRICS = {
+    "timeToInitialDisplayMs",
+    "timeToFullDisplayMs",
+}
 
 
 def fail(message):
@@ -47,6 +51,16 @@ def matches_summary(label, field, reported, expected):
     if not math.isclose(reported, expected, rel_tol=1e-9, abs_tol=1e-9):
         fail(f"{label}.{field} ({reported}) does not match the raw runs ({expected})")
 
+
+
+def reject_duplicate_keys(pairs):
+    """Reject ambiguous JSON objects instead of silently keeping the last value."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            fail(f"duplicate JSON object key: {key}")
+        result[key] = value
+    return result
 
 
 def validate_sampled_metrics(label, result, repeats):
@@ -78,6 +92,17 @@ def validate_sampled_metrics(label, result, repeats):
 
 def validate_optional_context(context):
     """Validate AndroidX context fields when present, preserving older outputs."""
+    for field in ("cpuCoreCount", "cpuMaxFreqHz", "memTotalBytes"):
+        value = context.get(field)
+        if value is not None and (
+            not isinstance(value, int) or isinstance(value, bool) or value <= 0
+        ):
+            fail(f"context.{field} must be a positive integer when present")
+    for field in ("cpuLocked", "sustainedPerformanceModeEnabled"):
+        value = context.get(field)
+        if value is not None and not isinstance(value, bool):
+            fail(f"context.{field} must be a boolean when present")
+
     compilation_mode = context.get("compilationMode")
     if compilation_mode is not None and (
         not isinstance(compilation_mode, str) or not compilation_mode.strip()
@@ -119,7 +144,11 @@ def validate_profiler_outputs(label, result):
 
 def validate(path):
     try:
-        data = json.loads(Path(path).read_text(encoding="utf-8"))
+        data = json.loads(
+            Path(path).read_text(encoding="utf-8"),
+            parse_constant=lambda value: fail(f"non-standard JSON numeric constant: {value}"),
+            object_pairs_hook=reject_duplicate_keys,
+        )
     except (OSError, UnicodeError, json.JSONDecodeError) as error:
         fail(f"cannot read valid UTF-8 JSON: {error}")
 
@@ -132,12 +161,14 @@ def validate(path):
     build = context.get("build")
     if not isinstance(build, dict):
         fail("context.build must be an object")
-    for field in ("model", "fingerprint"):
+    for field in ("brand", "device", "model", "fingerprint"):
         if not isinstance(build.get(field), str) or not build[field].strip():
             fail(f"context.build.{field} must be a non-empty string")
     version = build.get("version")
     if not isinstance(version, dict) or not isinstance(version.get("sdk"), int) or isinstance(version.get("sdk"), bool):
         fail("context.build.version.sdk must be an integer")
+    if version["sdk"] <= 0:
+        fail("context.build.version.sdk must be a positive Android API level")
 
     validate_optional_context(context)
 
@@ -191,6 +222,14 @@ def validate(path):
                 fail(f"{metric_label}.runs must be a non-empty array of finite numbers")
             if repeats is not None and len(runs) != repeats:
                 fail(f"{metric_label}.runs has {len(runs)} values but repeatIterations is {repeats}")
+
+            # Startup durations must be positive; ART counts and elapsed work
+            # measurements cannot be negative. Other metrics retain their own
+            # domain semantics (for example, frame-overrun deltas may be negative).
+            if metric_name in STARTUP_DURATION_METRICS and any(value <= 0 for value in runs):
+                fail(f"{metric_label}.runs must contain positive startup durations")
+            if metric_name in REQUIRED_METRICS - STARTUP_DURATION_METRICS and any(value < 0 for value in runs):
+                fail(f"{metric_label}.runs must contain non-negative measurements")
 
             # AndroidX serializes min/max/median from the same per-iteration
             # measurements in MetricResult. Validate that evidence relationship,
