@@ -63,6 +63,7 @@ internal expect object ThemeSettingsStorage {
     fun saveLiquidGlassSurfaceSettings(settings: String)
     fun loadCustomSettingsBackgroundImageUri(): String?
     fun loadCustomSettingsBackgroundImageUri(profileIndex: Int): String?
+    fun clearLegacyCustomSettingsBackgroundUrl(profileIndex: Int)
     fun saveCustomSettingsBackgroundImage(bytes: ByteArray): String?
     fun saveCustomSettingsBackgroundImage(bytes: ByteArray, profileId: Int): String?
     fun clearCustomSettingsBackgroundImage(): Boolean

@@ -183,6 +183,9 @@ object ThemeSettingsRepository {
     private fun loadFromDisk() {
         invalidateBackgroundImageLoads()
         val profileIndex = ProfileRepository.activeProfileId
+        // Preserve the previous synchronous security cleanup: legacy remote URLs are discarded
+        // before any async local-file metadata lookup can complete.
+        ThemeSettingsStorage.clearLegacyCustomSettingsBackgroundUrl(profileIndex)
         hasLoaded = true
         val stored = ThemeSettingsStorage.loadSelectedTheme()
         val theme = if (stored != null) {

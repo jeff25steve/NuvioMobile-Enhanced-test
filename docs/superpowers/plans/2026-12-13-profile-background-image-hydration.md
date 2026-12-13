@@ -49,7 +49,7 @@
 - [x] Add profile-index overloads while preserving existing no-argument callers.
 - [x] Load each image URI independently on Dispatchers.IO.
 - [x] Invalidate each pending job on a new profile load, local-state reset, or matching save/clear publish.
-- [x] Preserve synchronous native/UI setting hydration and clear old-profile URIs before scheduling reads.
+- [x] Preserve synchronous native/UI setting hydration, legacy remote-URL cleanup, and clearing old-profile URIs before scheduling reads.
 
 ### Task 3: Cover actual storage and repository behavior
 

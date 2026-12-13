@@ -345,13 +345,20 @@ actual object ThemeSettingsStorage {
     }
 
     actual fun loadCustomSettingsBackgroundImageUri(): String? =
-        loadCustomSettingsBackgroundImageUriForProfile(profileIndex = null)
+        loadCustomSettingsBackgroundImageUriForProfile(profileIndex = null, clearLegacyUrl = true)
 
     actual fun loadCustomSettingsBackgroundImageUri(profileIndex: Int): String? =
-        loadCustomSettingsBackgroundImageUriForProfile(profileIndex)
+        loadCustomSettingsBackgroundImageUriForProfile(profileIndex, clearLegacyUrl = false)
 
-    private fun loadCustomSettingsBackgroundImageUriForProfile(profileIndex: Int?): String? {
-        clearLegacyCustomSettingsBackgroundUrl(profileIndex)
+    actual fun clearLegacyCustomSettingsBackgroundUrl(profileIndex: Int) {
+        clearLegacyCustomSettingsBackgroundUrlForProfile(profileIndex)
+    }
+
+    private fun loadCustomSettingsBackgroundImageUriForProfile(
+        profileIndex: Int?,
+        clearLegacyUrl: Boolean,
+    ): String? {
+        if (clearLegacyUrl) clearLegacyCustomSettingsBackgroundUrlForProfile(profileIndex)
         val path = settingsBackgroundImagePath(profileIndex)
         if (!NSFileManager.defaultManager.fileExistsAtPath(path)) return null
         if (!isValidCustomBackgroundImageSize(path)) return null
@@ -371,8 +378,8 @@ actual object ThemeSettingsStorage {
     @OptIn(ExperimentalForeignApi::class)
     private fun writeCustomSettingsBackgroundImage(bytes: ByteArray, profileId: Int?): String? {
         if (bytes.isEmpty() || bytes.size > CUSTOM_SETTINGS_BACKGROUND_MAX_IMAGE_BYTES) return null
-        if (profileId == null) clearLegacyCustomSettingsBackgroundUrl()
-        else clearLegacyCustomSettingsBackgroundUrl(profileId)
+        if (profileId == null) clearLegacyCustomSettingsBackgroundUrlForProfile(null)
+        else clearLegacyCustomSettingsBackgroundUrlForProfile(profileId)
         val path = settingsBackgroundImagePath(profileId)
         val directory = path.substringBeforeLast('/')
         val temporary = "$path.tmp"
@@ -405,14 +412,14 @@ actual object ThemeSettingsStorage {
 
     actual fun clearCustomSettingsBackgroundImage(): Boolean {
         val deleted = deleteSettingsBackgroundImage(settingsBackgroundImagePath())
-        clearLegacyCustomSettingsBackgroundUrl()
+        clearLegacyCustomSettingsBackgroundUrlForProfile(null)
         return deleted
     }
 
     actual fun clearCustomSettingsBackgroundImage(profileIndex: Int): Boolean {
         val path = settingsBackgroundImagePath(profileIndex)
         val deleted = deleteSettingsBackgroundImage(path)
-        clearLegacyCustomSettingsBackgroundUrl(profileIndex)
+        clearLegacyCustomSettingsBackgroundUrlForProfile(profileIndex)
         return deleted
     }
 
@@ -513,7 +520,7 @@ actual object ThemeSettingsStorage {
             error = null,
         )
 
-    private fun clearLegacyCustomSettingsBackgroundUrl(profileIndex: Int? = null) {
+    private fun clearLegacyCustomSettingsBackgroundUrlForProfile(profileIndex: Int?) {
         val key = profileIndex?.let { ProfileScopedKey.of(legacyCustomSettingsBackgroundUrlKey, it) }
             ?: ProfileScopedKey.of(legacyCustomSettingsBackgroundUrlKey)
         NSUserDefaults.standardUserDefaults.removeObjectForKey(key)

@@ -13,7 +13,7 @@ The remaining theme/settings hydration also applies native tab-bar state, app lo
 
 Keep theme, locale, tab-bar, Liquid Glass, migration, and native bridge work on the existing caller path. Move only the two local background-image URI/metadata reads to Dispatchers.IO.
 
-Capture the selected profile index at scheduling time and add explicit profile-index storage reads on each platform. Publish only when the corresponding image-load generation is still current and the selected profile still matches. Use independent generations/jobs for the settings background and Library Cloud background so saving or clearing one does not cancel the other's pending read.
+Keep legacy remote-URL removal synchronous on the profile-switch path. Capture the selected profile index at scheduling time and add explicit profile-index storage reads on each platform. Publish only when the corresponding image-load generation is still current and the selected profile still matches. Use independent generations/jobs for the settings background and Library Cloud background so saving or clearing one does not cancel the other's pending read.
 
 Clear previous-profile image URIs immediately during reload so artwork from one profile cannot flash in another. Increment the existing image revisions when clearing and when the asynchronous result is published.
 
