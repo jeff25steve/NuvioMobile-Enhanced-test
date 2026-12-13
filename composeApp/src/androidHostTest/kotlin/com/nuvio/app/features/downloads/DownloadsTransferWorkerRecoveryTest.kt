@@ -1,5 +1,7 @@
 package com.nuvio.app.features.downloads
 
+import org.junit.Rule
+
 import androidx.work.ForegroundInfo
 import androidx.work.ListenableWorker
 import androidx.work.impl.utils.futures.SettableFuture
@@ -19,6 +21,7 @@ import kotlin.test.assertNotNull
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26, 34])
 class DownloadsTransferWorkerRecoveryTest {
+    @get:Rule val serverStorageRule = ServerStorageTestRule()
     @Test
     fun transientHttpFailureReturnsRetryAndTheSameGenerationCanComplete(): Unit = kotlinx.coroutines.runBlocking {
         val context = RuntimeEnvironment.getApplication()

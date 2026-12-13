@@ -7,10 +7,11 @@ GENERATOR_SOURCE="$ROOT_DIR/baselineProfile/src/main/java/com/nuvio/android/base
 BENCHMARK_SOURCE="$ROOT_DIR/baselineProfile/src/main/java/com/nuvio/android/baselineprofile/StartupBenchmark.java"
 ANDROID_BUILD_SOURCE="$ROOT_DIR/androidApp/build.gradle.kts"
 PHONE_WORKFLOW_SOURCE="$ROOT_DIR/.github/workflows/android-startup-profile-benchmark.yml"
+LEGACY_WORKFLOW_SOURCE="$ROOT_DIR/.github/workflows/android-startup-profile-benchmark-ci.yml"
 PHONE_RUNNER_SOURCE="$ROOT_DIR/scripts/nuvio-phone-benchmark.sh"
 DESKTOP_RUNNER_SOURCE="$ROOT_DIR/scripts/run-android-startup-profile-benchmark.sh"
 
-for source in "$PROFILE_SOURCE" "$GENERATOR_SOURCE" "$BENCHMARK_SOURCE" "$ANDROID_BUILD_SOURCE" "$PHONE_WORKFLOW_SOURCE" "$PHONE_RUNNER_SOURCE" "$DESKTOP_RUNNER_SOURCE"; do
+for source in "$PROFILE_SOURCE" "$GENERATOR_SOURCE" "$BENCHMARK_SOURCE" "$ANDROID_BUILD_SOURCE" "$PHONE_WORKFLOW_SOURCE" "$LEGACY_WORKFLOW_SOURCE" "$PHONE_RUNNER_SOURCE" "$DESKTOP_RUNNER_SOURCE"; do
   [ -s "$source" ] || {
     echo "FAIL: required Baseline Profile source is missing or empty: $source" >&2
     exit 1
@@ -174,3 +175,45 @@ grep -Fq 'A newly collected profile' "$PHONE_WORKFLOW_SOURCE" &&
 }
 
 printf 'PASS: Baseline Profile text integrity, capture/run variants, packaged profile delivery and comparison arms are guarded.\n'
+
+# The legacy runner uses an explicit short-lived github.token for its source
+# freshness API request. It must not also retain checkout credentials for
+# subsequent Gradle/scripts, which do not need authenticated Git operations.
+awk '
+  /uses: actions\/checkout@v7/ {
+    checkout_indent = match($0, /[^ ]/) - 1
+    in_checkout = 1
+    next
+  }
+  in_checkout {
+    current_indent = match($0, /[^ ]/) - 1
+    if ($0 ~ /^[[:space:]]*-[[:space:]]+name:/ && current_indent == checkout_indent) {
+      in_checkout = 0
+    }
+    if (in_checkout && $0 ~ /^[[:space:]]+persist-credentials:[[:space:]]*false[[:space:]]*$/) {
+      found = 1
+    }
+  }
+  END { if (!found) exit 1 }
+' "$ROOT_DIR/.github/workflows/android-startup-profile-benchmark-ci.yml" || {
+  echo "FAIL: legacy benchmark checkout must disable persisted credentials." >&2
+  exit 1
+}
+
+# The legacy runner needs only read access for its source-freshness comparison.
+# Keep the token scoped to that single API step and reject broader workflow permissions.
+permissions_block="$(sed -n '/^permissions:/,/^[^[:space:]]/p' "$LEGACY_WORKFLOW_SOURCE")"
+printf '%s\n' "$permissions_block" | grep -Eq '^  contents:[[:space:]]+read[[:space:]]*$' || {
+  echo "FAIL: legacy benchmark workflow must retain read-only contents permissions." >&2
+  exit 1
+}
+if printf '%s\n' "$permissions_block" | grep -Eq ':[[:space:]]*(write|read-all|write-all)[[:space:]]*$'; then
+  echo "FAIL: legacy benchmark workflow must not grant write or all-repository permissions." >&2
+  exit 1
+fi
+token_lines="$(grep -c 'GH_TOKEN:' "$LEGACY_WORKFLOW_SOURCE" || true)"
+[ "$token_lines" -eq 1 ] &&
+  grep -Fq '          GH_TOKEN: ${{ github.token }}' "$LEGACY_WORKFLOW_SOURCE" || {
+  echo "FAIL: source-freshness API token must be scoped only to its single step." >&2
+  exit 1
+}
