@@ -32,11 +32,11 @@ internal suspend fun readBoundedResponseBytes(
         throw cause
     }
 
-    channel.closedCause?.let { throw it }
     if (result.size > maxBytes.toLong()) {
         channel.cancel()
         return null
     }
+    channel.closedCause?.let { throw it }
     return result.readByteArray()
 }
 
