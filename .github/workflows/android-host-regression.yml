@@ -121,10 +121,10 @@ jobs:
           set -euo pipefail
           mkdir -p benchmark-diagnostics/host-tests
           set +e
-          # The baseline gate requires a real test execution, not restored test outputs.
+          # The init script disables up-to-date/cache reuse only for this test task.
+          # Dependency compilation and other tasks retain normal Gradle build-cache behavior.
           ./gradlew :composeApp:testAndroidHostTest \
             --init-script scripts/ci/host-task-outcome.init.gradle \
-            --no-build-cache \
             -Dorg.gradle.jvmargs='-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
             -Dorg.gradle.vfs.watch=false \
             -Pkotlin.daemon.jvmargs='-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
