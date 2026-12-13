@@ -131,6 +131,18 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertNotIn("uses: chrisjenx/kt-affected@", workflow)
         self.assertNotIn("./gradlew", workflow)
 
+    def test_shadow_trial_artifact_records_exact_pr_and_tool_identity(self):
+        workflow = read(".github/workflows/pr-validation-shadow.yml")
+        self.assertIn("github.event.pull_request.base.sha", workflow)
+        self.assertIn("github.event.pull_request.head.sha", workflow)
+        self.assertIn("github.run_id", workflow)
+        self.assertIn("github.run_attempt", workflow)
+        self.assertIn("build-affected-test-shadow-report.py", workflow)
+        self.assertIn("kt-affected-shadow-pr-${{ github.event.pull_request.number }}-head-${{ github.event.pull_request.head.sha }}", workflow)
+        self.assertIn("steps.shadow-report.outcome == 'success'", workflow)
+        self.assertIn("This proposal did not skip or replace any Nuvio validation.", workflow)
+        self.assertIn("key: kt-affected-${{ runner.os }}-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}", workflow)
+
     def test_ci_contract_workflow_pins_actionlint_and_checks_every_workflow(self):
         workflow = read(".github/workflows/pr-validation-contracts.yml")
         self.assertIn("actionlint v1.7.12", workflow)
