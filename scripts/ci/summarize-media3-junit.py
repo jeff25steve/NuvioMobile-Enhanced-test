@@ -21,7 +21,10 @@ def summarize_root(root, source):
         classname = case.get("classname", "<unknown class>")
         for child in case:
             if child.tag in {"failure", "error"}:
-                message = (child.get("message") or (child.text or "").strip().splitlines()[0:1] or [""])[0]
+                message = child.get("message")
+                if not message:
+                    message = (child.text or "").strip().splitlines()
+                    message = message[0] if message else ""
                 failures.append((classname, name, child.tag, message[:240]))
             elif child.tag == "skipped":
                 skipped += 1
