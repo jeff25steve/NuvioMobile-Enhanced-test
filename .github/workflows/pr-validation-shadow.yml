@@ -185,18 +185,22 @@ jobs:
         run: |
           set -euo pipefail
           if [[ "$SCOPE_OUTCOME" == "success" && "$SCOPE_RUN" == "false" ]]; then
-            echo "Skipped optional kt-affected setup: $SCOPE_REASON." >> "$GITHUB_STEP_SUMMARY"
-            echo "No required validation was skipped or changed." >> "$GITHUB_STEP_SUMMARY"
+            {
+              echo "Skipped optional kt-affected setup: $SCOPE_REASON."
+              echo "No required validation was skipped or changed."
+            } >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$SCOPE_OUTCOME" == "failure" ]]; then
             echo "Scope detection failed; the optional selector continued fail-open." >> "$GITHUB_STEP_SUMMARY"
           elif [[ "$AFFECTED_OUTCOME" == "success" && -n "$PLAN_FILE" && -s "$PLAN_FILE" ]]; then
-            echo "kt-affected produced an informational proposal. Existing required test lanes run unchanged." >> "$GITHUB_STEP_SUMMARY"
-            echo "" >> "$GITHUB_STEP_SUMMARY"
-            echo "- PR: #$PR_NUMBER" >> "$GITHUB_STEP_SUMMARY"
-            echo "- Base SHA: `$BASE_SHA`" >> "$GITHUB_STEP_SUMMARY"
-            echo "- Head SHA: `$HEAD_SHA`" >> "$GITHUB_STEP_SUMMARY"
-            echo "- Workflow run/attempt: $RUN_ID / $RUN_ATTEMPT" >> "$GITHUB_STEP_SUMMARY"
-            echo "- Selector: kt-affected v0.7.0 (`cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6`)" >> "$GITHUB_STEP_SUMMARY"
+            {
+              echo "kt-affected produced an informational proposal. Existing required test lanes run unchanged."
+              echo ""
+              printf '%s\n' "- PR: #$PR_NUMBER"
+              printf '%s\n' "- Base SHA: $BASE_SHA"
+              printf '%s\n' "- Head SHA: $HEAD_SHA"
+              printf '%s\n' "- Workflow run/attempt: $RUN_ID / $RUN_ATTEMPT"
+              printf '%s\n' "- Selector: kt-affected v0.7.0 (cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6)"
+            } >> "$GITHUB_STEP_SUMMARY"
             python3 - "$PLAN_FILE" >> "$GITHUB_STEP_SUMMARY" <<'PY'
           import json, sys
           plan = json.load(open(sys.argv[1], encoding="utf-8"))
