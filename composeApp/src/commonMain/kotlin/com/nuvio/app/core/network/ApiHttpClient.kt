@@ -3,8 +3,8 @@ package com.nuvio.app.core.network
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.InternalAPI
-import io.ktor.utils.io.exhausted
 import kotlinx.io.IOException
+import kotlinx.io.exhausted
 
 internal expect fun createApiHttpClient(): HttpClient
 
@@ -26,11 +26,22 @@ internal suspend fun readBoundedResponseBytes(
     val response = ByteArray(maxBytes + 1)
     var bytesRead = 0
     try {
-        while (bytesRead < response.size && !channel.exhausted()) {
+        while (bytesRead < response.size) {
+            // Do not use ByteReadChannel.exhausted() as the EOF gate: when the
+            // producer closes, unread bytes may still remain in readBuffer.
+            // Drain the buffer first and only treat a closed, empty channel as EOF.
+            if (channel.readBuffer.exhausted()) {
+                if (channel.isClosedForRead) break
+                channel.awaitContent()
+                if (channel.readBuffer.exhausted() && channel.isClosedForRead) break
+            }
+
             val count = channel.readBuffer.readAtMostTo(response, bytesRead, response.size)
-            if (count < 0) break
-            if (count == 0) continue
-            bytesRead += count
+            if (count > 0) {
+                bytesRead += count
+            } else if (channel.isClosedForRead && channel.readBuffer.exhausted()) {
+                break
+            }
         }
 
         if (bytesRead > maxBytes) {
