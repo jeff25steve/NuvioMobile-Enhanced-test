@@ -100,7 +100,6 @@ jobs:
 
           print(f"run_shadow={'true' if run_shadow else 'false'}")
           print(f"reason={reason}")
-          print(f"run-shadow={'true' if run_shadow else 'false'}")
           PY
 
       - name: Checkout exact PR head and full history
