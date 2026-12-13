@@ -1,7 +1,7 @@
 // Maven Central is rate-limiting some shared GitHub-hosted runner egress with
 // HTTP 429. Prefer Google's GCS mirror to reduce direct Central traffic, but
-// retain Central last so newly published artifacts missing from the mirror
-// still resolve. The Gradle Plugin Portal remains in place for plugin markers.
+// retain direct Central as a fallback for newly published artifacts missing
+// from the mirror. The Gradle Plugin Portal remains in place for plugin markers.
 //
 // This is CI-only: the workflow installs it into GRADLE_USER_HOME/init.d for
 // the pinned Media3 source-validation build. It does not change repository
