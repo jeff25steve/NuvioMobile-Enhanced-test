@@ -91,9 +91,11 @@ class PrValidationWorkflowTests(unittest.TestCase):
 
     def test_shadow_selector_uses_pinned_cli_without_broken_composite_wrapper(self):
         workflow = read(".github/workflows/pr-validation-shadow.yml")
-        self.assertIn("repository: chrisjenx/kt-affected", workflow)
-        self.assertIn("ref: cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6", workflow)
-        self.assertIn("scripts/install.sh", workflow)
+        self.assertIn("KT_AFFECTED_SHA: cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6", workflow)
+        self.assertIn("https://github.com/chrisjenx/kt-affected.git", workflow)
+        self.assertIn('git -C "$RUNNER_TEMP/kt-affected-source" fetch --depth 1 origin "$KT_AFFECTED_SHA"', workflow)
+        self.assertIn('sh "$RUNNER_TEMP/kt-affected-source/scripts/install.sh"', workflow)
+        self.assertNotIn(".github/actions/kt-affected", workflow)
         self.assertIn("kt-affected select", workflow)
         self.assertNotIn("uses: chrisjenx/kt-affected@", workflow)
         self.assertIn("uses: actions/cache@v6\n        continue-on-error: true", workflow)
@@ -116,10 +118,11 @@ class PrValidationWorkflowTests(unittest.TestCase):
 
     def test_affected_test_analysis_is_pinned_and_non_blocking(self):
         workflow = read(".github/workflows/pr-validation-shadow.yml")
-        self.assertIn("repository: chrisjenx/kt-affected", workflow)
-        self.assertIn("ref: cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6", workflow)
+        self.assertIn("KT_AFFECTED_SHA: cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6", workflow)
         self.assertIn("KT_AFFECTED_VERSION: v0.7.0", workflow)
-        self.assertIn("scripts/install.sh", workflow)
+        self.assertIn("https://github.com/chrisjenx/kt-affected.git", workflow)
+        self.assertIn('sh "$RUNNER_TEMP/kt-affected-source/scripts/install.sh"', workflow)
+        self.assertNotIn(".github/actions/kt-affected", workflow)
         self.assertIn("continue-on-error: true", workflow)
         self.assertIn("pull_request.base.sha", workflow)
         self.assertIn("pull_request.head.sha", workflow)
