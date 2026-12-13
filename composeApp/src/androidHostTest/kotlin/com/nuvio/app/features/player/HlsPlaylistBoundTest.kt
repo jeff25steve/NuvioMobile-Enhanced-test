@@ -64,6 +64,23 @@ class HlsPlaylistBoundTest {
         }
     }
 
+
+    @Test
+    fun stalledSegmentInspectionFailsOpenAndServesOriginalPlaylist() {
+        val playlist = "#EXTM3U\\n#EXTINF:4,\\nfirst.ts\\n#EXTINF:4,\\nsecond.ts\\n#EXT-X-ENDLIST\\n"
+        val upstream = RecordingDataSourceFactory(playlist.encodeToByteArray(), resolveLength = true)
+        val inspection = RecordingDataSourceFactory(ByteArray(0), resolveLength = true, zeroRead = true)
+        val source = HlsParameterSetInitDataSource.Factory(upstream, inspection).createDataSource()
+
+        try {
+            assertEquals(playlist.encodeToByteArray().size.toLong(), source.open(playlistSpec()))
+            assertContentEquals(playlist.encodeToByteArray(), source.readAll())
+            assertEquals(1, inspection.createCount, "The second segment should be inspected once before fail-open")
+        } finally {
+            source.close()
+        }
+    }
+
     private fun playlistSpec() = DataSpec.Builder()
         .setUri(Uri.parse("https://host/live/index.m3u8"))
         .build()
