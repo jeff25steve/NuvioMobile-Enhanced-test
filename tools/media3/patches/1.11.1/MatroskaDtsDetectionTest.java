@@ -198,7 +198,7 @@ public final class MatroskaDtsDetectionTest {
             SubtitleParser.Factory.UNSUPPORTED, MatroskaExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA);
     FakeExtractorOutput output =
         deduplicateFormats
-            ? new FakeExtractorOutput((id, type) -> new FakeTrackOutput(true))
+            ? new FakeExtractorOutput((id, type) -> new FakeTrackOutput(type, /* deduplicateConsecutiveFormats= */ true))
             : new FakeExtractorOutput();
     extractor.init(output);
     FakeExtractorInput input = new FakeExtractorInput.Builder().setData(data).build();
