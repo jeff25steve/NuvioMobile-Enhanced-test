@@ -17,7 +17,7 @@ The allowlist in `scripts/tests/known-host-test-failures.txt` records those exac
 
 The Gradle host-test task still runs in full. Its non-zero exit is allowed to proceed only so the JUnit XML can be inspected. The follow-up checker then:
 
-1. Requires complete test reports (at least 4,900 test cases).
+1. Requires complete test reports (at least 4,946 test cases, matching the complete baseline run).
 2. Requires the Gradle log to show a completed test run or the explicit JUnit test-failure result; compilation/setup failures remain hard failures.
 3. Accepts only the exact known baseline failure identities.
 4. Fails on every new failure.
