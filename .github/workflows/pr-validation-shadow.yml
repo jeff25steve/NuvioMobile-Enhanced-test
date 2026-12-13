@@ -200,8 +200,7 @@ jobs:
               printf '%s\n' "- Head SHA: $HEAD_SHA"
               printf '%s\n' "- Workflow run/attempt: $RUN_ID / $RUN_ATTEMPT"
               printf '%s\n' "- Selector: kt-affected v0.7.0 (cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6)"
-            } >> "$GITHUB_STEP_SUMMARY"
-            python3 - "$PLAN_FILE" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+              python3 - "$PLAN_FILE" <<'PY'
           import json, sys
           plan = json.load(open(sys.argv[1], encoding="utf-8"))
           groups = plan.get("groups", [])
@@ -211,6 +210,6 @@ jobs:
           print(f"- Changed files analysed: {len(plan.get('changedFiles', []))}")
           print("\nThis proposal did not skip or replace any Nuvio validation.")
           PY
+            } >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "kt-affected analysis did not produce a usable plan (outcome: $AFFECTED_OUTCOME). This is non-blocking and does not change validation." >> "$GITHUB_STEP_SUMMARY"
-          fi
+            echo "kt-affected analysis did not produce a usable plan (outcome: $AFFECTED_OUTCOME). This is non-blocking and does not change validation."
