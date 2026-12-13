@@ -121,6 +121,44 @@ class HlsParameterSetInitTest {
     }
 
     @Test
+    fun healthyFirstSegmentSkipsSecondSegmentInspection() {
+        val playlist = mediaPlaylist()
+        val fetched = ArrayList<String>()
+
+        val rewritten = HlsParameterSetInit.withParameterSetInit(
+            playlist,
+            "https://host/hls/index.m3u8",
+        ) { uri ->
+            fetched += uri
+            segment(withParameterSets = true)
+        }
+
+        assertNull(rewritten)
+        assertEquals(listOf("https://host/hls/seg_000.ts"), fetched)
+    }
+
+    @Test
+    fun brokenSecondSegmentStillGetsInitSegmentFromFirstSegment() {
+        val playlist = mediaPlaylist()
+        val first = segment(withParameterSets = true)
+        val second = segment(withParameterSets = false)
+        val fetched = ArrayList<String>()
+
+        val rewritten = assertNotNull(
+            HlsParameterSetInit.withParameterSetInit(playlist, "https://host/hls/index.m3u8") { uri ->
+                fetched += uri
+                if (uri.endsWith("seg_000.ts")) first else second
+            }
+        )
+
+        assertEquals(
+            listOf("https://host/hls/seg_000.ts", "https://host/hls/seg_001.ts"),
+            fetched,
+        )
+        assertTrue(rewritten.contains("#EXT-X-MAP:URI=\"data:video/mp2t;base64,"))
+    }
+
+    @Test
     fun playlistGetsAnInitSegmentOnlyWhenTheSecondSegmentLacksParameterSets() {
         val playlist = mediaPlaylist()
         val first = segment(withParameterSets = true)

@@ -16,7 +16,7 @@ import okio.ByteString.Companion.toByteString
  * Such a playlist gets an EXT-X-MAP initialization segment built from segment 0: its PAT, its PMT
  * and one video PES holding only the SPS and PPS. ExoPlayer feeds the init segment into every fresh
  * extractor, so a segment from the middle starts with the parameters it needs. A playlist is only
- * changed when its second segment shows the problem, so well-formed streams are left alone.
+ * changed when the second segment shows the problem, so well-formed streams are left alone.
  */
 @OptIn(UnstableApi::class)
 internal object HlsParameterSetInit {
@@ -68,12 +68,23 @@ internal object HlsParameterSetInit {
         fetchHead: (uri: String) -> ByteArray?
     ): String? {
         val segmentUris = eligibleSegmentUris(playlist) ?: return null
+
+        // Most healthy H.264 streams put their decoder configuration in the first segment.
+        // Confirm that before downloading another segment head: it is not safe to skip repair
+        // merely because the first segment has SPS/PPS, since the second segment may be packaged
+        // differently and the repair exists specifically to protect fresh extractors after seeks.
+        val first = fetchHead(UriUtil.resolve(baseUri, segmentUris[0]))?.let(::scanSegmentHead)
+            ?: return null
+        if (!first.hasParameterSets) {
+            // The first segment cannot seed an init map. Keep the original probe order and fail
+            // open if the second segment is healthy or does not show the precise broken pattern.
+            return null
+        }
+
         val second = fetchHead(UriUtil.resolve(baseUri, segmentUris[1]))?.let(::scanSegmentHead)
             ?: return null
         if (!second.reachedFirstSlice || !second.firstSliceIsIdr || second.hasParameterSets) return null
-        val first = fetchHead(UriUtil.resolve(baseUri, segmentUris[0]))?.let(::scanSegmentHead)
-            ?: return null
-        if (!first.hasParameterSets || first.videoPid != second.videoPid) return null
+        if (first.videoPid != second.videoPid) return null
         val init = buildInitSegment(first) ?: return null
         return insertInitSegment(playlist, "data:video/mp2t;base64," + init.toByteString().base64())
     }
@@ -217,7 +228,7 @@ internal object HlsParameterSetInit {
             val nalStart = startCode + 3
             if (nalStart >= es.size) break
             val type = es.u8(nalStart) and 0x1F
-            // Types 1 to 5 are coded slices, but only type 5 is an IDR that can start a
+            // Types 1 to 5 are coded slices, but only type 5 is an IDR that can start an
             // independently decodable segment after a seek or fresh extractor.
             if (type in 1..5) {
                 return ParameterSets(
