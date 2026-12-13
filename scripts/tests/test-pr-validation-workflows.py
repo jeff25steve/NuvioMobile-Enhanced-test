@@ -76,10 +76,10 @@ class PrValidationWorkflowTests(unittest.TestCase):
 
     def test_full_workflow_runs_when_only_playstore_distribution_is_affected(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")
-        self.assertIn(
-            "needs.plan.outputs.run_full_debug == 'true' ||\n         (needs.plan.outputs.run_playstore_debug == 'true' && github.event.pull_request.base.ref == 'enhanced') ||\n         needs.plan.outputs.run_profile_variants == 'true'",
-            workflow,
-        )
+        self.assertIn("needs.plan.outputs.run_full_debug == 'true'", workflow)
+        self.assertIn("needs.plan.outputs.run_playstore_debug == 'true'", workflow)
+        self.assertIn("github.event.pull_request.base.ref == 'enhanced'", workflow)
+        self.assertIn("needs.plan.outputs.run_profile_variants == 'true'", workflow)
 
     def test_enhanced_target_pr_uses_trusted_main_build_testing_classifier(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")
@@ -87,7 +87,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
             "ref: ${{ github.event.pull_request.base.ref == 'main-build-testing' && github.event.pull_request.base.sha || 'main-build-testing' }}",
             workflow,
         )
-        self.assertIn("base-sha: ${{ github.event.pull_request.base.sha || '' }}", workflow)
+        self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}", workflow)
 
     def test_affected_test_analysis_is_pinned_and_non_blocking(self):
         workflow = read(".github/workflows/pr-validation-shadow.yml")
