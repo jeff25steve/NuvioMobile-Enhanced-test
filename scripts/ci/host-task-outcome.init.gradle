@@ -1,0 +1,21 @@
+// Emit an unambiguous terminal outcome from Gradle's task lifecycle.
+// Console task lines are progress output and must never be used as evidence.
+gradle.taskGraph.afterTask { task, state ->
+    if (task.path == ':composeApp:testAndroidHostTest') {
+        String outcome
+        if (state.failure != null) {
+            outcome = 'FAILED'
+        } else if (state.skipped) {
+            String reason = state.skipMessage ?: 'SKIPPED'
+            outcome = reason.toUpperCase(Locale.ROOT).replaceAll('[^A-Z0-9-]', '-')
+            if (!(outcome in ['SKIPPED', 'FROM-CACHE', 'UP-TO-DATE', 'NO-SOURCE'])) {
+                outcome = 'SKIPPED'
+            }
+        } else if (state.upToDate) {
+            outcome = 'UP-TO-DATE'
+        } else {
+            outcome = 'SUCCESS'
+        }
+        println("NUVIO_GRADLE_TASK_OUTCOME task=${task.path} outcome=${outcome}")
+    }
+}
