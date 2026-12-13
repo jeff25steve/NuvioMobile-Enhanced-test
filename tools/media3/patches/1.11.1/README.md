@@ -298,3 +298,13 @@ The filter parses Annex-B HEVC prefix/suffix SEI NAL units, removes only T.35 HD
 HevcHdr10PlusSeiFilterTest.java covers single/multiple HDR10+ messages, mixed-message preservation, non-HDR10+ T.35, prefix/suffix NALs, start-code lengths, malformed input, buffer-position preservation, and the native-DV-Profile-8 versus HEVC-fallback gate.
 
 The patch is isolated to the ExoPlayer AAR source and does not change the app's Media3 version or any of the other six AAR modules. It remains a draft qualification until the full seven-AAR build, app CI and real-device matrix pass.
+
+
+## Pinned FFmpeg downmix source overlays
+
+The custom FFmpeg decoder, renderer and JNI files are intentional local overlays over the stock files in the pinned Media3 source checkout. They expose Nuvio's downmix controls and are not byte-identical to the origin commit recorded for the FFmpeg module. The manifest therefore pins both sides of each replacement:
+
+- the exact upstream Media3 baseline Git blob SHA-1 that is permitted to be replaced;
+- the exact Nuvio overlay Git blob SHA-1 that must be installed.
+
+The build refuses any third hash. A clean checkout must match the pinned upstream baseline; a rerun may match the already-installed overlay. This keeps the custom APIs reproducible without silently overwriting an unexpected upstream or locally modified file.
