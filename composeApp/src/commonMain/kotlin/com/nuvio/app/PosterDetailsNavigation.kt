@@ -10,6 +10,11 @@ import com.nuvio.app.navigation.DetailRoute
  * Preserves the metadata source that supplied a poster so its detail page resolves against
  * the same add-on that voice search would pin for that result.
  */
+internal fun MetaPreview.withResolvedDetailId(resolvedId: String): MetaPreview {
+    val normalizedId = resolvedId.trim().takeIf(String::isNotEmpty) ?: return this
+    return if (normalizedId == id) this else copy(id = normalizedId)
+}
+
 internal fun MetaPreview.withPreferredDetailsProvider(providerKey: String?): MetaPreview {
     val resolvedKey = providerKey?.trim()?.takeIf(String::isNotEmpty)
         ?: return this
