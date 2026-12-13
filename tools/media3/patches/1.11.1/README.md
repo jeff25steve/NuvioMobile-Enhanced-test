@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 25 ordered source/build patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 26 ordered source/build patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, the separately authorized native dependency build is:
 
@@ -285,6 +285,12 @@ The pinned custom Media3 1.11.1 branch exposes `containerColorTransfer` rather t
 ## 0026 — Finalize provisional DTS format on empty Matroska streams
 
 A DTS track can be discovered from Matroska Track metadata even when the file ends before its first Cluster/sample. Previously, `waitingForDtsAnalysis` then prevented `endTracks()` forever. At end-of-input the extractor now emits the already-known provisional DTS format, clears the deferred-analysis state and completes track finalization. When samples do exist, the normal bounded first-sample analysis still refines DTS-HD and DTS:X formats. The no-Cluster regression is covered by `MatroskaDtsDetectionTest`.
+
+## 0027 — Skip duplicate Tracks when replaying Matroska clusters
+
+When a Matroska file stores `Tracks` after the first `Cluster`, the extractor seeks forward to parse the track definitions and then returns to the saved cluster content position. The EBML reader can subsequently encounter the same trailing `Tracks` master again during forward playback. Rebuilding those Track objects reset the DTS first-sample analysis state and could replace the correctly detected DTS-HD format with provisional DTS at end-of-input.
+
+The patch marks only this already-consumed `Tracks` master for skipping: its child elements are treated as unknown and skipped as a unit, then normal EBML parsing resumes after the master. The first parsed Track objects and their first-sample-derived formats remain intact. `MatroskaDtsDetectionTest.extractor_dtsTrackPlacedAfterCluster_refinesMimeViaWriteSampleDataFallback` covers the regression and checks both the extracted sample bytes and the final consumer-visible track MIME type.
 
 ## Further native and source-level hardening
 
