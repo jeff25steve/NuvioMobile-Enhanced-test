@@ -39,7 +39,7 @@ EXPECTED_SOURCE_PATCH_FILES = {
     "0005-matroska-nested-seekhead.patch",
     "0006-matroska-stale-dolby-vision-config.patch",
     "0007-matroska-hevc-hlg-sei-detection.patch",
-    "0008-matroska-tracks-after-clusters.patch",
+    "0026-matroska-dts-empty-stream-finalization.patch",
     "0009-dts-uhd-detection-bounded-header-peek.patch",
     "0010-hdmv-pgs-truehd-streams.patch",
     "0011-bdav-m2ts-192-byte-packet-stride.patch",
