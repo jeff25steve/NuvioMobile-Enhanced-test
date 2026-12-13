@@ -142,6 +142,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("'.github/gradle/**'", workflow)
         self.assertIn("'scripts/tests/test-media3-build-pipeline-contract.sh'", workflow)
         self.assertIn("sh scripts/tests/test-media3-build-pipeline-contract.sh", workflow)
+        self.assertIn("python3 scripts/ci/summarize-media3-junit.py --self-test", workflow)
 
     def test_media3_aar_build_is_post_merge_and_does_not_run_for_docs(self):
         workflow = read(".github/workflows/build-media3-custom-aars.yml")
