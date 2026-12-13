@@ -16,5 +16,5 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/Mat
 +      if (readTracks) {
 +        maybeEndTracks();
 +      }
-       return Extractor.RESULT_END_OF_INPUT;
+       return RESULT_END_OF_INPUT;
      }
