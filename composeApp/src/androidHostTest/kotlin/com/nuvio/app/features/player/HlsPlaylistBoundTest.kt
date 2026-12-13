@@ -49,6 +49,21 @@ class HlsPlaylistBoundTest {
         }
     }
 
+    @Test
+    fun unknownLengthPlaylistFailsFastWhenUpstreamMakesNoReadProgress() {
+        val upstream = RecordingDataSourceFactory(ByteArray(0), resolveLength = false, zeroRead = true)
+        val inspection = RecordingDataSourceFactory(ByteArray(0), resolveLength = true)
+        val source = HlsParameterSetInitDataSource.Factory(upstream, inspection).createDataSource()
+
+        try {
+            kotlin.test.assertFailsWith<java.io.InterruptedIOException> {
+                source.open(playlistSpec())
+            }
+        } finally {
+            source.close()
+        }
+    }
+
     private fun playlistSpec() = DataSpec.Builder()
         .setUri(Uri.parse("https://host/live/index.m3u8"))
         .build()
