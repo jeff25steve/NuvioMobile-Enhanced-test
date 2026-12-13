@@ -199,7 +199,8 @@ internal object SmartStreamRanking {
         if (filters.hdr.isNotEmpty()) {
             val kind = when (info.hdr) {
                 SmartHdr.DOLBY_VISION -> SmartHdrFilter.DOLBY_VISION
-                SmartHdr.HDR10, SmartHdr.HDR10_PLUS, SmartHdr.HLG, SmartHdr.HLG_PLUS -> SmartHdrFilter.HDR10
+                SmartHdr.HDR10, SmartHdr.HDR10_PLUS -> SmartHdrFilter.HDR10
+                SmartHdr.HLG, SmartHdr.HLG_PLUS -> SmartHdrFilter.HLG
                 null -> SmartHdrFilter.SDR
             }
             if (kind !in filters.hdr) return false

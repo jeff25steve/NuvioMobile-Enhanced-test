@@ -3,6 +3,7 @@ package com.nuvio.app.features.streams
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertNull
 
 class SmartStreamRankingTest {
@@ -66,12 +67,12 @@ class SmartStreamRankingTest {
             isLowQuality = false,
         )
 
-        assertFalse(
-            SmartStreamRanking.matches(
-                hlg,
-                SmartStreamFilters(hdr = setOf(SmartHdrFilter.HDR10)),
-            ),
-        )
+        val hlgPlus = hlg.copy(hdr = SmartHdr.HLG_PLUS)
+
+        assertFalse(SmartStreamRanking.matches(hlg, SmartStreamFilters(hdr = setOf(SmartHdrFilter.HDR10))))
+        assertFalse(SmartStreamRanking.matches(hlgPlus, SmartStreamFilters(hdr = setOf(SmartHdrFilter.HDR10))))
+        assertTrue(SmartStreamRanking.matches(hlg, SmartStreamFilters(hdr = setOf(SmartHdrFilter.HLG))))
+        assertTrue(SmartStreamRanking.matches(hlgPlus, SmartStreamFilters(hdr = setOf(SmartHdrFilter.HLG))))
     }
 
     @Test
