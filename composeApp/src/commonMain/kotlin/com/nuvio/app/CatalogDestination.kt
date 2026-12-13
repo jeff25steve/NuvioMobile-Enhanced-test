@@ -64,12 +64,13 @@ internal fun CatalogDestination(
     }
 
     val target = launch.target
+    val openCatalogMeta = rememberOpenMeta(navController, target)
     CatalogScreen(
         title = launch.title,
         subtitle = launch.subtitle,
         target = target,
         onBack = onBack,
-        onPosterClick = { meta -> navController.openPreview(meta, target) },
+        onPosterClick = openCatalogMeta,
         onPosterLongClick = { meta: MetaPreview ->
             onPosterLongClick(
                 if (target is CatalogTarget.Library) {
