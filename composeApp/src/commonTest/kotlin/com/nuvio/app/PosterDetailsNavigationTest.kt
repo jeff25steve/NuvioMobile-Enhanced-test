@@ -211,7 +211,7 @@ class PosterDetailsNavigationTest {
             name = "Example Show",
         )
 
-        val route = section.withDetailsProvider(preview).toDetailRoute()
+        val route = preview.withCatalogDetailsProvider(section.target).toDetailRoute()
 
         assertEquals(voiceSearchProviderKey(manifestUrl), route.preferredMetaProviderKey)
         assertEquals("tmdb:12345", route.id)
