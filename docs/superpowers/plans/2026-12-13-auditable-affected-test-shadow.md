@@ -1,25 +1,27 @@
-# Implementation Plan: Auditable Affected-Test Shadow Reports
+# Efficient Affected-Test Shadow Analysis — Implementation Plan
 
 **Date:** 2026-12-13  
 **Branch:** `ci/auditable-affected-test-shadow-20261213`
 
 ## Scope
 
-1. Add unit tests for the identity envelope and invalid/missing metadata.
-2. Implement a standard-library report builder that validates full SHA identities and positive PR/run identifiers.
-3. Update the shadow workflow to bind artifacts and cache keys to the exact PR head, record base/head/workflow SHAs and run attempt, and upload the versioned report.
-4. Extend workflow contract validation and CI contract execution.
-5. Update the trial procedure with the report schema and replay instructions.
+1. Extend the existing workflow contract tests to require a pre-checkout changed-files gate, fail-open handling, relevant source/build-graph coverage, and a single selector invocation.
+2. Add the read-only PR-files API gate at the start of the existing shadow job. Keep it ahead of checkout, cache restore and tool installation; do not use workflow-level path filters.
+3. Keep the selector pinned, run it once, and upload the unchanged JSON plan with PR/head/run/attempt in the artifact name. Include the same identity and proposal counts in the job summary.
+4. Remove the report-builder helper and its unit/compile-test plumbing. Update the trial procedure to describe when analysis is skipped and how the raw plan remains attributable.
+5. Run the existing planner and workflow contract suites and let the PR CI contract workflow lint and parse the changed workflow.
 
 ## Verification
 
-- Run `python3 scripts/tests/test-pr-validation-shadow-report.py`.
-- Run `python3 scripts/tests/test-pr-validation-workflows.py`.
-- Run `python3 scripts/tests/test-pr-validation-plan.py`.
-- Run `python3 -m py_compile scripts/ci/build-affected-test-shadow-report.py`.
-- Parse changed workflow YAML and run actionlint in CI.
-- Confirm the shadow selector remains non-blocking and the workflow never invokes Gradle or gates required validation.
+- `python3 scripts/tests/test-pr-validation-plan.py`
+- `python3 scripts/tests/test-pr-validation-workflows.py`
+- `python3 scripts/tests/test-media3-build-pipeline-contract.sh`
+- Python compile check for the unchanged trusted planner.
+- CI actionlint and YAML parsing of the changed workflow.
+- Confirm a docs/CI-only change skips checkout, cache restore, selector source clone, install, analysis and artifact upload.
+- Confirm API failure, incomplete file listing, or a 3,000-file response fails open to analysis.
+- Confirm the trusted validation planner and all existing required lanes are byte-for-byte unchanged.
 
 ## Non-goals
 
-Do not promote `kt-affected` from shadow mode, change planner lane selection, alter required checks, or modify app behavior.
+Do not promote `kt-affected` to required test selection, change planner lane selection, add dependencies, add a new helper script, change branch protection, or modify app behavior.
