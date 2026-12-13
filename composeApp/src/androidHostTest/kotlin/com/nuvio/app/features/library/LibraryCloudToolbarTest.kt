@@ -3,8 +3,14 @@ package com.nuvio.app.features.library
 import android.app.Application
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.background
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.stickyHeader
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -15,7 +21,6 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
-import com.nuvio.app.core.ui.nuvioConsumePointerEvents
 import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.features.cloud.CloudLibraryUiState
 import com.nuvio.app.features.cloud.CloudLibraryItemType
@@ -156,8 +161,9 @@ class LibraryCloudToolbarTest {
     }
 
 
+    @OptIn(ExperimentalFoundationApi::class)
     @Test
-    fun cloudFilterAndRefreshActionsRemainClickableInsideStickyHeaderPointerGuard() {
+    fun cloudFilterAndRefreshActionsRemainClickableInsideStickyHeader() {
         var selectedProvider: String? = null
         var selectedType: CloudLibraryItemType? = null
         var refreshCount = 0
@@ -165,31 +171,38 @@ class LibraryCloudToolbarTest {
 
         compose.setContent {
             NuvioTheme {
-                Column(
-                    modifier = Modifier.fillMaxWidth().nuvioConsumePointerEvents(),
-                ) {
-                    CloudLibraryToolbar(
-                        uiState = CloudLibraryUiState(
-                            isLoaded = true,
-                            isEnabled = true,
-                            isRefreshing = false,
-                        ),
-                        selectedProviderId = selectedProvider,
-                        selectedType = selectedType,
-                        availableTypes = listOf(
-                            CloudLibraryItemType.Torrent,
-                            CloudLibraryItemType.Usenet,
-                        ),
-                        onProviderSelected = { selectedProvider = it },
-                        onTypeSelected = { selectedType = it },
-                        onRefresh = { refreshCount += 1 },
-                        previewProviderOptions = listOf(
-                            NuvioDropdownOption(key = "", label = "All providers"),
-                            NuvioDropdownOption(key = "torbox", label = "Torbox"),
-                        ),
-                        showClearFilters = true,
-                        onClearFilters = { filtersCleared = true },
-                    )
+                LazyColumn(modifier = Modifier.fillMaxSize()) {
+                    stickyHeader(key = "cloud-toolbar-test", contentType = "cloud_search_toolbar") {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(Color.Black),
+                        ) {
+                            CloudLibraryToolbar(
+                                uiState = CloudLibraryUiState(
+                                    isLoaded = true,
+                                    isEnabled = true,
+                                    isRefreshing = false,
+                                ),
+                                selectedProviderId = selectedProvider,
+                                selectedType = selectedType,
+                                availableTypes = listOf(
+                                    CloudLibraryItemType.Torrent,
+                                    CloudLibraryItemType.Usenet,
+                                ),
+                                onProviderSelected = { selectedProvider = it },
+                                onTypeSelected = { selectedType = it },
+                                onRefresh = { refreshCount += 1 },
+                                modifier = Modifier.padding(horizontal = 16.dp),
+                                previewProviderOptions = listOf(
+                                    NuvioDropdownOption(key = "", label = "All providers"),
+                                    NuvioDropdownOption(key = "torbox", label = "Torbox"),
+                                ),
+                                showClearFilters = true,
+                                onClearFilters = { filtersCleared = true },
+                            )
+                        }
+                    }
                 }
             }
         }
