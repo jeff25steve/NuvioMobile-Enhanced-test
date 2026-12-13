@@ -16,7 +16,7 @@ import json, sys
 names = ["startupNoCompilation", "startupPartialWithoutBaselineProfile", "startupWithBaselineProfile"]
 metric_names = ["timeToInitialDisplayMs", "timeToFullDisplayMs", "artJitCount", "artJitSumMs", "artVerifyClassCount", "artVerifyClassSumMs"]
 metrics = {name: {"minimum": 1.0, "median": 2.0, "maximum": 3.0, "coefficientOfVariation": 0.5, "runs": [1.0, 2.0, 3.0]} for name in metric_names}
-data = {"context": {"build": {"model": "Fixture device", "fingerprint": "fixture/fingerprint", "version": {"sdk": 35}}}, "benchmarks": [{"name": name, "className": "com.nuvio.StartupBenchmark", "totalRunTimeNs": 1000000, "repeatIterations": 3, "metrics": metrics} for name in names]}
+data = {"context": {"build": {"brand": "Fixture", "device": "fixture_device", "model": "Fixture device", "fingerprint": "fixture/fingerprint", "version": {"sdk": 35}}}, "benchmarks": [{"name": name, "className": "com.nuvio.StartupBenchmark", "totalRunTimeNs": 1000000, "repeatIterations": 3, "metrics": metrics} for name in names]}
 with open(sys.argv[1], "w", encoding="utf-8") as output: json.dump(data, output)
 PY
 }
