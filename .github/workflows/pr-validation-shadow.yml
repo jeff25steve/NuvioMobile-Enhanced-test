@@ -212,4 +212,4 @@ jobs:
           PY
             } >> "$GITHUB_STEP_SUMMARY"
           else
-            echo "kt-affected analysis did not produce a usable plan (outcome: $AFFECTED_OUTCOME). This is non-blocking and does not change validation."
+            echo "kt-affected analysis did not produce a usable plan (outcome: $AFFECTED_OUTCOME). This is non-blocking and does not change validation." >> "$GITHUB_STEP_SUMMARY"
