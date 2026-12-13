@@ -144,11 +144,9 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.map
 import com.nuvio.app.core.poster.CustomPosterScreen
@@ -883,26 +881,23 @@ fun LibraryScreen(
                 val key = item.libraryReleaseInfoKey()
                 item.releaseInfo.isNullOrBlank() && key !in hydratedReleaseInfo && requestedKeys.add(key)
             }
-            missingItems.chunked(4).forEach { chunk ->
-                val resolved = kotlinx.coroutines.coroutineScope {
-                    chunk.map { item ->
-                        async {
-                            val peeked = MetaDetailsRepository.peek(item.type, item.id)
-                                ?.releaseInfo?.trim()?.takeIf(String::isNotBlank)
-                            val fetched = if (peeked != null) peeked else try {
-                                PlaybackActivity.awaitIdle()
-                                MetaDetailsRepository.fetch(item.type, item.id)
-                                    ?.releaseInfo?.trim()?.takeIf(String::isNotBlank)
-                            } catch (error: CancellationException) {
-                                throw error
-                            } catch (_: Throwable) {
-                                null
-                            }
-                            fetched?.let { item.libraryReleaseInfoKey() to it }
-                        }
-                    }.awaitAll().filterNotNull().toMap()
+            libraryMetadataResults(missingItems) { item ->
+                val peeked = MetaDetailsRepository.peek(item.type, item.id)
+                    ?.releaseInfo?.trim()?.takeIf(String::isNotBlank)
+                val fetched = if (peeked != null) peeked else try {
+                    // Keep metadata lookups out of active playback while allowing each
+                    // completed visible poster to update the UI independently.
+                    PlaybackActivity.awaitIdle()
+                    MetaDetailsRepository.fetch(item.type, item.id)
+                        ?.releaseInfo?.trim()?.takeIf(String::isNotBlank)
+                } catch (error: CancellationException) {
+                    throw error
+                } catch (_: Throwable) {
+                    null
                 }
-                if (resolved.isNotEmpty()) hydratedReleaseInfo = hydratedReleaseInfo + resolved
+                fetched?.let { item.libraryReleaseInfoKey() to it }
+            }.collect { (key, releaseInfo) ->
+                hydratedReleaseInfo = hydratedReleaseInfo + (key to releaseInfo)
             }
         }
     }
