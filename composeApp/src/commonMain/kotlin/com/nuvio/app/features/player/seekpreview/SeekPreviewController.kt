@@ -363,7 +363,7 @@ internal class SeekPreviewController(
         if (durationMs <= 0L) return
         val anchorMs = feedAnchorMs.coerceIn(0L, durationMs)
         val stepMs = (durationMs / PrefetchCount).coerceAtLeast(PrefetchMinStepMs)
-        val job = scope.launch {
+        prefetchJob = scope.launch {
             delay(PrefetchDelayMs)
             try {
                 for (target in prefetchTargets(anchorMs, durationMs, stepMs)) {
@@ -404,10 +404,9 @@ internal class SeekPreviewController(
                     feedArrived = null
                     feedArrivedTargetMs = null
                 }
-                if (prefetchJob === job) prefetchJob = null
+                prefetchJob = null
             }
         }
-        prefetchJob = job
     }
 
     private fun prefetchTargets(anchorMs: Long, durationMs: Long, stepMs: Long): Sequence<Long> =
