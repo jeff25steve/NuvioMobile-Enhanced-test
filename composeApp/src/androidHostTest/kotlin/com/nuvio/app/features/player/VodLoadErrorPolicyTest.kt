@@ -4,7 +4,7 @@ import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.exoplayer.source.LoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.source.LoadEventInfo
 import androidx.media3.exoplayer.source.MediaLoadData
 import java.io.IOException
@@ -59,13 +59,13 @@ class VodLoadErrorPolicyTest {
         val uri = Uri.parse("https://cdn.example/video.m3u8")
         val error = LoadErrorHandlingPolicy.LoadErrorInfo(
             LoadEventInfo(
-                taskId = 1L,
-                dataSpec = DataSpec(uri),
-                uri = uri,
-                responseHeaders = emptyMap(),
-                elapsedRealtimeMs = 1L,
-                loadDurationMs = 1L,
-                bytesLoaded = 0L,
+                1L,
+                DataSpec(uri),
+                uri,
+                emptyMap(),
+                1L,
+                1L,
+                0L,
             ),
             MediaLoadData(0, 0, null, 0, null, 0L, 0L),
             IOException("connection reset"),
@@ -86,13 +86,13 @@ class VodLoadErrorPolicyTest {
         )
         return LoadErrorHandlingPolicy.LoadErrorInfo(
             LoadEventInfo(
-                taskId = 1L,
-                dataSpec = DataSpec(uri),
-                uri = uri,
-                responseHeaders = emptyMap(),
-                elapsedRealtimeMs = 1L,
-                loadDurationMs = 1L,
-                bytesLoaded = 0L,
+                1L,
+                DataSpec(uri),
+                uri,
+                emptyMap(),
+                1L,
+                1L,
+                0L,
             ),
             MediaLoadData(0, 0, null, 0, null, 0L, 0L),
             exception,
