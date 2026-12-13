@@ -212,7 +212,7 @@ for marker in (
     'replace_pinned_source "$PATCH_DIR/FfmpegAudioRenderer.java" "$FFMPEG_RENDERER_TARGET"',
     'replace_pinned_source "$PATCH_DIR/ffmpeg_jni.cc" "$FFMPEG_JNI_TARGET"',
     'nativeDolbyVisionProfile8IsTheOnlyCodecPathThatEnablesFiltering',
-    'currentChapters.isEmpty()',
+    'currentChapter == null',
     'read_withStray0x80InInfo_skipsElement',
     'replaceMuxingAppWithLegacyElementId',
     'FIXED_HEADER_MASK = 0xFFFEFDC0',
