@@ -92,6 +92,7 @@ MEDIA3_SOURCE_FILES = {
     "tools/media3/verify-apk-16k.sh",
     ".github/workflows/build-media3-custom-aars.yml",
     ".github/workflows/test-media3-source-patches.yml",
+    ".github/gradle/maven-central-mirror.init.gradle",
 }
 BENCHMARK_WORKFLOWS = {
     ".github/workflows/android-startup-profile-benchmark.yml",
