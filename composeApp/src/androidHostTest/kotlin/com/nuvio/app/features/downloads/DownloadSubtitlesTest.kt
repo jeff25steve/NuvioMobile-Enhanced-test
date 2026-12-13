@@ -215,6 +215,11 @@ class DownloadSubtitlesTest {
             subtitleRequests = listOf(SubtitleAddonRequest("https://example.com/subtitles/movie/tt1.json", "addon", "Addon")),
             sourceSubtitles = listOf(StreamSubtitle("https://example.com/en.srt", "en", headers = mapOf("Authorization" to "subtitle"))),
         )
+        val serialized = Json.encodeToString(item)
+        val decoded = Json.decodeFromString<DownloadItem>(serialized)
+        assertEquals(item.subtitleRequests, decoded.subtitleRequests)
+        assertEquals(item.sourceSubtitles, decoded.sourceSubtitles)
+
         val directory = temporary.newFolder()
         val transfer = AndroidDownloadStore(directory).begin(item)
         val plainRecord = directory.listFiles().orEmpty().single { it.extension == "json" }.readText()
