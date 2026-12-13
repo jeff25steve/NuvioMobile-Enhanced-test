@@ -55,6 +55,33 @@ internal fun isSeekPreviewFrameWithinDistance(
 }
 
 /**
+ * Finds the closest cached frame that is still representative of the requested timeline position.
+ * Distant cache entries are deliberately ignored so an old preview is not shown for a new seek.
+ */
+internal fun nearestSeekPreviewCachePosition(
+    cachePositions: Iterable<Long>,
+    requestedPositionMs: Long,
+    maxDistanceMs: Long,
+): Long? {
+    if (requestedPositionMs < 0L || maxDistanceMs < 0L) return null
+    var bestPosition: Long? = null
+    var bestDistance = Long.MAX_VALUE
+    for (candidate in cachePositions) {
+        if (!isSeekPreviewFrameWithinDistance(candidate, requestedPositionMs, maxDistanceMs)) continue
+        val distance = if (candidate >= requestedPositionMs) {
+            candidate - requestedPositionMs
+        } else {
+            requestedPositionMs - candidate
+        }
+        if (distance < bestDistance) {
+            bestDistance = distance
+            bestPosition = candidate
+        }
+    }
+    return bestPosition
+}
+
+/**
  * Produces bounded seek-preview prefetch positions without overflowing timeline arithmetic.
  * The anchor is emitted first, followed by symmetric forward/backward positions.
  */

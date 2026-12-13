@@ -68,6 +68,9 @@ impl Session {
         for mut source in sources {
             let shared = shared.clone();
             crate::spawn("thumbs-fetch", move || {
+                // Thumbnail range reads are opportunistic work. Keep their CPU scheduling below
+                // playback and the foreground UI, just like the renderer thread below.
+                priority::background();
                 loop {
                     let (index, asked) = {
                         let mut s = shared.state.lock().unwrap();

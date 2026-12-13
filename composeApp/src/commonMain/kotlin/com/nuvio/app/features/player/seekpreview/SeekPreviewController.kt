@@ -305,16 +305,11 @@ internal class SeekPreviewController(
     }
 
     private fun nearestFeed(positionMs: Long): SeekPreviewFrame? {
-        var bestKey: Long? = null
-        var bestDistance = Long.MAX_VALUE
-        for (key in feedCache.keys) {
-            val distance = abs(key - positionMs)
-            if (distance < bestDistance) {
-                bestDistance = distance
-                bestKey = key
-            }
-        }
-        val key = bestKey ?: return null
+        val key = nearestSeekPreviewCachePosition(
+            cachePositions = feedCache.keys,
+            requestedPositionMs = positionMs,
+            maxDistanceMs = MaxCachedPreviewDistanceMs,
+        ) ?: return null
         val bitmap = feedCache[key] ?: return null
         return SeekPreviewFrame(key, bitmap)
     }
