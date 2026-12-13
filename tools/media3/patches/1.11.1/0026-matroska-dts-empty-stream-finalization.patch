@@ -9,7 +9,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/Mat
 +        track.output.format(checkNotNull(track.format));
 +        track.waitingForDtsAnalysis = false;
 +      }
-@@ -723,2 +728,5 @@
+@@ -722,2 +727,5 @@
        track.outputPendingSampleMetadata();
      }
 +    if (readTracks) {
