@@ -1,15 +1,19 @@
 diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java
 --- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java
 +++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java
-@@ -968,9 +968,5 @@
+@@ -968,3 +968,1 @@
 -    analyticsCollector.notifySeekStarted();
 -    pendingOperationAcks++;
      if (isPlayingAd()) {
+@@ -974,6 +972,2 @@
+       Log.w(TAG, "seekTo ignored because an ad is playing");
 -      ExoPlayerImplInternal.PlaybackInfoUpdate playbackInfoUpdate =
 -          new ExoPlayerImplInternal.PlaybackInfoUpdate(this.playbackInfo);
 -      playbackInfoUpdate.incrementPendingOperationAcks(1);
 -      playbackInfoUpdateListener.onPlaybackInfoUpdate(playbackInfoUpdate);
        return;
+@@ -980,2 +976,4 @@
      }
 +    analyticsCollector.notifySeekStarted();
 +    pendingOperationAcks++;
+     PlaybackInfo newPlaybackInfo = playbackInfo;
