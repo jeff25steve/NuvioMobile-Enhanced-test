@@ -104,7 +104,7 @@ def self_test() -> None:
         report = root / "TEST-sample.xml"
         baseline = root / "baseline.txt"
         gradle_log = root / "gradle.log"
-        baseline.write_text("KnownTest#known\\n", encoding="utf-8")
+        baseline.write_text("KnownTest#known\n", encoding="utf-8")
 
         # Keep the production threshold high, but lower it only inside this isolated self-test.
         global MIN_EXPECTED_TESTS
@@ -118,7 +118,7 @@ def self_test() -> None:
                 '</testsuite>',
                 encoding="utf-8",
             )
-            gradle_log.write_text("BUILD FAILED\\nThere were failing tests.\\n", encoding="utf-8")
+            gradle_log.write_text("BUILD FAILED\nThere were failing tests.\n", encoding="utf-8")
             total, failures, unexpected = compare(root, baseline, gradle_log)
             if total != 2 or failures != {"KnownTest#known"} or unexpected:
                 raise RuntimeError("Self-test failed to accept only a known baseline failure.")
@@ -156,7 +156,7 @@ def self_test() -> None:
                 '</testsuite>',
                 encoding="utf-8",
             )
-            gradle_log.write_text("BUILD FAILED\\nCompilation failed.\\n", encoding="utf-8")
+            gradle_log.write_text("BUILD FAILED\nCompilation failed.\n", encoding="utf-8")
             try:
                 compare(root, baseline, gradle_log)
             except RuntimeError as error:
