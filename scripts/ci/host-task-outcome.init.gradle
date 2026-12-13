@@ -1,5 +1,13 @@
 // Emit an unambiguous terminal outcome from Gradle's task lifecycle.
 // Console task lines are progress output and must never be used as evidence.
+// Force only the host regression task to execute; keep dependency build-cache reuse enabled.
+gradle.taskGraph.whenReady { graph ->
+    graph.allTasks.findAll { it.path == ':composeApp:testAndroidHostTest' }.each { hostTask ->
+        hostTask.outputs.upToDateWhen { false }
+        hostTask.outputs.cacheIf('Host regression evidence requires a fresh test execution') { false }
+    }
+}
+
 gradle.taskGraph.afterTask { task, state ->
     if (task.path == ':composeApp:testAndroidHostTest') {
         String outcome
