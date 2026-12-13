@@ -265,6 +265,7 @@ def classify_paths(
         if path.startswith("scripts/ci/") or path in {
             "scripts/tests/test-pr-validation-plan.py",
             "scripts/tests/test-pr-validation-workflows.py",
+            "scripts/tests/test-pr-validation-shadow-report.py",
         }:
             # Exercise the planner and workflow contracts without recompiling the app.
             mark(
