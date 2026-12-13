@@ -124,7 +124,7 @@ class ValidationPlanTests(unittest.TestCase):
 
     def test_changed_paths_splits_nul_delimited_filenames(self):
         completed = planner.subprocess.CompletedProcess(
-            args=[], returncode=0, stdout=b"first.py\\0second.py\\0", stderr=b""
+            args=[], returncode=0, stdout=b"first.py\0second.py\0", stderr=b""
         )
         with patch.object(planner.subprocess, "run", return_value=completed):
             paths = planner.changed_paths("base-sha", "head-sha")
