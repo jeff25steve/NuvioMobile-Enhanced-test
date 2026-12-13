@@ -96,6 +96,9 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("scripts/install.sh", workflow)
         self.assertIn("kt-affected select", workflow)
         self.assertNotIn("uses: chrisjenx/kt-affected@", workflow)
+        self.assertIn("uses: actions/cache@v6\\n        continue-on-error: true", workflow)
+        self.assertIn("uses: actions/upload-artifact@v7\\n        continue-on-error: true", workflow)
+        self.assertIn("name: Explain shadow-analysis result\\n        if: always()\\n        continue-on-error: true", workflow)
 
     def test_ci_workflows_use_current_checkout_major(self):
         for relative_path in (
