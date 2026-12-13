@@ -23,6 +23,13 @@ internal object VodLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
     private const val MAX_HTTP_RETRY_DELAY_MS = 16_000L
     private const val MAX_RETRY_AFTER_DELAY_MS = 30_000L
 
+    override fun getMinimumLoadableRetryCount(dataType: Int): Int =
+        if (dataType == C.DATA_TYPE_MEDIA_PROGRESSIVE_LIVE) {
+            super.getMinimumLoadableRetryCount(dataType)
+        } else {
+            MAX_HTTP_RETRIES
+        }
+
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         val statusCode = loadErrorInfo.exception.httpResponseCode()
             ?: return super.getRetryDelayMsFor(loadErrorInfo)
