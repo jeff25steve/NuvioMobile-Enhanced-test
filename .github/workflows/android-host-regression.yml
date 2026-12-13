@@ -123,6 +123,7 @@ jobs:
           set +e
           # The baseline gate requires a real test execution, not restored test outputs.
           ./gradlew :composeApp:testAndroidHostTest \
+            --init-script scripts/ci/host-task-outcome.init.gradle \
             --no-build-cache \
             -Dorg.gradle.jvmargs='-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
             -Dorg.gradle.vfs.watch=false \
