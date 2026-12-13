@@ -84,6 +84,14 @@ class ValidationPlanTests(unittest.TestCase):
         self.assertFalse(plan["run_media3_source_tests"])
         self.assertFalse(plan["run_full_debug"])
 
+    def test_media3_patch_directory_documentation_skips_source_tests(self):
+        plan = planner.classify_paths([
+            "tools/media3/patches/1.11.1/README.md"
+        ])
+        for lane in planner.LANE_KEYS:
+            self.assertFalse(plan[lane], lane)
+        self.assertEqual(plan["mode"], "scoped")
+
     def test_media3_native_build_and_cpp_contract_inputs_use_media3_lane(self):
         plan = planner.classify_paths([
             "tools/media3/build-ffmpeg-6.1.sh",
