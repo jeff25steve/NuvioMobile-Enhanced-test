@@ -130,6 +130,18 @@ jobs:
           sh scripts/tests/test-media3-build-pipeline-contract.sh
           sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
 
+      - name: Install Maven Central mirror init script
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle_user_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          init_dir="$gradle_user_home/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 \
+            "$GITHUB_WORKSPACE/.github/gradle/maven-central-mirror.init.gradle" \
+            "$init_dir/00-maven-central-mirror.init.gradle"
+          echo "Installed Maven Central mirror routing before the trusted Media3 AAR build."
+
       - name: Checkout pinned custom Media3 source
         shell: bash
         run: |
