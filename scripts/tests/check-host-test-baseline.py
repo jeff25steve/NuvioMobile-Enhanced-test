@@ -15,8 +15,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_FILE = REPO_ROOT / "scripts/tests/known-host-test-failures.txt"
 MIN_EXPECTED_TESTS = 4946
 HOST_TASK = ":composeApp:testAndroidHostTest"
-FAILED_TASK = re.compile(r"^> Task (:[^\s]+) FAILED\s*$", re.MULTILINE)
-HOST_TASK_OUTCOME = re.compile(rf"^> Task {re.escape(HOST_TASK)}(?: (FAILED|SKIPPED|FROM-CACHE|UP-TO-DATE|NO-SOURCE))?\s*$", re.MULTILINE)
+FAILED_TASK = re.compile(r"^> Task (:[^\\s]+) FAILED\\s*$", re.MULTILINE)
+TASK_OUTCOME = re.compile(
+    r"^NUVIO_GRADLE_TASK_OUTCOME task=([^\\s]+) outcome=([A-Z-]+)\\s*$",
+    re.MULTILINE,
+)
+VALID_OUTCOMES = {"SUCCESS", "FAILED", "SKIPPED", "FROM-CACHE", "UP-TO-DATE", "NO-SOURCE"}
 
 
 def load_baseline(path: Path = BASELINE_FILE) -> set[str]:
@@ -87,44 +91,50 @@ def read_failures(results_dir: Path) -> tuple[int, set[str], list[str]]:
 
 
 def validate_gradle_log(log_text: str) -> None:
-    # Bare task lines can be progress while Gradle is streaming output. An
-    # explicit status is authoritative; otherwise exactly one bare record is
-    # the successful terminal outcome. Never treat repeated progress as proof.
-    host_records = HOST_TASK_OUTCOME.findall(log_text)
-    explicit_outcomes = [record for record in host_records if record]
-    bare_records = host_records.count("")
+    # Only the Gradle init-script lifecycle callback can emit authoritative
+    # outcomes. Console task lines are progress and are intentionally ignored.
+    records = [
+        (task, outcome)
+        for task, outcome in TASK_OUTCOME.findall(log_text)
+        if task == HOST_TASK
+    ]
+    if len(records) != 1:
+        raise RuntimeError(
+            "Gradle log must contain exactly one lifecycle outcome for the Android host-test task; "
+            f"found {records!r}."
+        )
+
+    _, outcome = records[0]
+    if outcome not in VALID_OUTCOMES:
+        raise RuntimeError(f"Unknown terminal host-test task outcome: {outcome!r}.")
+
     failed_tasks = set(FAILED_TASK.findall(log_text))
     build_failed = "BUILD FAILED" in log_text
     build_successful = "BUILD SUCCESSFUL" in log_text
     test_failure_marker = "There were failing tests." in log_text
 
-    if build_failed and not build_successful:
+    if outcome == "FAILED":
         if (
-            explicit_outcomes != ["FAILED"]
+            not build_failed
+            or build_successful
             or failed_tasks != {HOST_TASK}
             or not test_failure_marker
         ):
             raise RuntimeError(
-                "Gradle build failed outside one terminal host-test assertion outcome; "
-                f"host records were {host_records!r}, failed tasks were {sorted(failed_tasks)}."
+                "Host-test FAILED outcome is not an isolated Gradle test-assertion failure; "
+                f"failed tasks were {sorted(failed_tasks)}."
             )
         return
 
-    if build_successful and not build_failed:
-        if (
-            explicit_outcomes
-            or bare_records != 1
-            or failed_tasks
-        ):
+    if outcome == "SUCCESS":
+        if not build_successful or build_failed or failed_tasks:
             raise RuntimeError(
-                "Gradle successful build must contain exactly one successful terminal host-test outcome; "
-                f"host records were {host_records!r}, failed tasks were {sorted(failed_tasks)}."
+                "Host-test SUCCESS outcome is inconsistent with the final Gradle build result."
             )
         return
 
     raise RuntimeError(
-        "Gradle log does not prove that the Android host test task executed successfully "
-        "or failed solely because of test assertions."
+        f"Host-test task did not execute successfully (terminal outcome: {outcome})."
     )
 
 
@@ -178,7 +188,8 @@ def self_test() -> None:
                 encoding="utf-8",
             )
             gradle_log.write_text(
-                f"> Task {HOST_TASK}\n> Task {HOST_TASK}\n> Task {HOST_TASK} FAILED\n"
+                f"> Task {HOST_TASK}\n> Task {HOST_TASK}\n"
+                f"NUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=FAILED\n"
                 "There were failing tests.\nBUILD FAILED\n",
                 encoding="utf-8",
             )
@@ -260,7 +271,7 @@ def self_test() -> None:
 
             # A command mention or SKIPPED outcome is not proof that the test task ran.
             for skipped_log in (
-                f"Command: ./gradlew {HOST_TASK}\n> Task {HOST_TASK} SKIPPED\nBUILD SUCCESSFUL\n",
+                f"Command: ./gradlew {HOST_TASK}\nNUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=SKIPPED\nBUILD SUCCESSFUL\n",
                 f"Command: ./gradlew {HOST_TASK}\nBUILD SUCCESSFUL\n",
             ):
                 try:
@@ -270,10 +281,11 @@ def self_test() -> None:
                 else:
                     raise RuntimeError("Self-test accepted a skipped or unreported host-test task.")
 
-            validate_gradle_log(f"> Task {HOST_TASK}\nBUILD SUCCESSFUL\n")
+            validate_gradle_log(f"> Task {HOST_TASK}\nNUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=SUCCESS\nBUILD SUCCESSFUL\n")
             try:
                 validate_gradle_log(
-                    f"> Task {HOST_TASK} FAILED\n> Task {HOST_TASK} FAILED\n"
+                    f"NUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=FAILED\n"
+                    f"NUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=FAILED\n"
                     "There were failing tests.\nBUILD FAILED\n"
                 )
             except RuntimeError as error:
@@ -284,14 +296,17 @@ def self_test() -> None:
 
             # Repeated bare records are progress when followed by one explicit terminal failure.
             validate_gradle_log(
-                f"> Task {HOST_TASK}\n> Task {HOST_TASK}\n> Task {HOST_TASK} FAILED\n"
+                f"> Task {HOST_TASK}\n> Task {HOST_TASK}\n"
+                f"NUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=FAILED\n"
                 "There were failing tests.\nBUILD FAILED\n"
             )
 
             # A successful task needs exactly one terminal success record.
             for duplicate_success in (
-                f"> Task {HOST_TASK}\n> Task {HOST_TASK}\nBUILD SUCCESSFUL\n",
-                f"> Task {HOST_TASK}\n> Task {HOST_TASK} UP-TO-DATE\nBUILD SUCCESSFUL\n",
+                f"NUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=SUCCESS\n"
+                f"NUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=SUCCESS\nBUILD SUCCESSFUL\n",
+                f"NUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=SUCCESS\n"
+                f"NUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=UP-TO-DATE\nBUILD SUCCESSFUL\n",
             ):
                 try:
                     validate_gradle_log(duplicate_success)
@@ -301,7 +316,7 @@ def self_test() -> None:
                     raise RuntimeError("Self-test accepted duplicate or non-executed terminal host outcomes.")
 
             try:
-                validate_gradle_log(f"> Task {HOST_TASK} SKIPPED\nBUILD SUCCESSFUL\n")
+                validate_gradle_log(f"NUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=SKIPPED\nBUILD SUCCESSFUL\n")
             except RuntimeError:
                 pass
             else:
@@ -309,7 +324,7 @@ def self_test() -> None:
 
             # A host-test failure cannot hide an unrelated Gradle task failure.
             mixed_log = (
-                f"> Task {HOST_TASK} FAILED\n> Task :composeApp:compileKotlinMetadata FAILED\n"
+                f"NUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=FAILED\n> Task :composeApp:compileKotlinMetadata FAILED\n"
                 "There were failing tests.\nBUILD FAILED\n"
             )
             try:
