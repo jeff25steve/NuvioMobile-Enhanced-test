@@ -320,6 +320,13 @@ def classify_paths(
             )
             continue
 
+        if path == "scripts/tests/test-android-host-pr-invocation.sh":
+            mark(
+                "run_benchmark_contracts",
+                reason="Android host PR invocation contract changed; run workflow contracts without device/app builds.",
+            )
+            continue
+
         if path in KNOWN_HOST_TEST_SCRIPTS or (
             path.startswith("scripts/tests/test-") and "lazy-content-type" in path
         ):
