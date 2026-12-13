@@ -207,7 +207,6 @@
       "0005-matroska-nested-seekhead.patch",
       "0006-matroska-stale-dolby-vision-config.patch",
       "0007-matroska-hevc-hlg-sei-detection.patch",
-      "0008-matroska-tracks-after-clusters.patch",
       "0009-dts-uhd-detection-bounded-header-peek.patch",
       "0010-hdmv-pgs-truehd-streams.patch",
       "0011-bdav-m2ts-192-byte-packet-stride.patch"
@@ -248,7 +247,15 @@
       "file_type_tests": 1,
       "verification_status": "authored_not_executed",
       "porting_note": "Rebased onto the pinned Media3 1.11.1 TsDurationReader and TsBinarySearchSeeker APIs. No-sniff extraction buffers five 192-byte packet slots before determining packet cadence, so partial network reads cannot cause the first M2TS timestamp header to be parsed as a TS header."
-    }
+    },
+    "superseded_source_patches": [
+      {
+        "file": "0008-matroska-tracks-after-clusters.patch",
+        "upstream_commit": "eb2965ce41951e8f8437fba7a4dfc318585eb08a",
+        "upstream_issue": "https://github.com/androidx/media/issues/3377",
+        "reason": "The pinned Media3 1.11.1 source already includes the upstream Tracks-after-Clusters fix. The extra detour duplicated that behavior and regressed sample_last_cluster seek-map output, so it is excluded from the applied patch series."
+      }
+    ]
   },
   "artifact_policy": {
     "output_directory": "composeApp/libs",
@@ -336,7 +343,6 @@
     "0005-matroska-nested-seekhead.patch",
     "0006-matroska-stale-dolby-vision-config.patch",
     "0007-matroska-hevc-hlg-sei-detection.patch",
-    "0008-matroska-tracks-after-clusters.patch",
     "0009-dts-uhd-detection-bounded-header-peek.patch",
     "0010-hdmv-pgs-truehd-streams.patch",
     "0011-bdav-m2ts-192-byte-packet-stride.patch",
@@ -353,7 +359,8 @@
     "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
     "0023-exoplayer-ad-seek-ack-fix.patch",
     "0024-mp4-video-reference-track-scope-fix.patch",
-    "0025-matroska-container-color-transfer-scope-fix.patch"
+    "0025-matroska-container-color-transfer-scope-fix.patch",
+    "0026-matroska-dts-empty-stream-finalization.patch"
   ],
   "source_backports": {
     "source_line": "Post-1.11.1 AndroidX Media3 fixes selectively adapted to the pinned custom Media3 1.11.1 source tree",
