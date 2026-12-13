@@ -45,7 +45,7 @@ class VodLoadErrorPolicyTest {
 
     @Test
     fun stopsRetryingPermanentHttpClientErrorsImmediately() {
-        for (status in listOf(400, 401, 403, 404, 405, 410, 422)) {
+        for (status in listOf(400, 401, 403, 404, 405, 409, 410, 415, 422, 451)) {
             assertEquals(
                 C.TIME_UNSET,
                 policy.getRetryDelayMsFor(loadInfo(status, 1)),
@@ -59,6 +59,15 @@ class VodLoadErrorPolicyTest {
         assertEquals(1_000L, policy.getRetryDelayMsFor(loadInfo(503, 1)))
         assertEquals(8_000L, policy.getRetryDelayMsFor(loadInfo(502, 4)))
         assertEquals(C.TIME_UNSET, policy.getRetryDelayMsFor(loadInfo(503, 8)))
+    }
+
+    @Test
+    fun retriesPayloadTooLargeOnlyWhenServerProvidesRetryAfter() {
+        assertEquals(C.TIME_UNSET, policy.getRetryDelayMsFor(loadInfo(413, 1)))
+        assertEquals(
+            10_000L,
+            policy.getRetryDelayMsFor(loadInfo(413, 1, mapOf("Retry-After" to listOf("10")))),
+        )
     }
 
     @Test
