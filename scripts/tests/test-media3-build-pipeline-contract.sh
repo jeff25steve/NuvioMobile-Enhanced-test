@@ -445,6 +445,8 @@ if "summarize-media3-junit.py --self-test" not in source_test_workflow:
     raise SystemExit("FAIL: source-test workflow must self-test its JUnit diagnostics parser.")
 if "summarize-media3-junit.py" not in source_test_workflow.split("Upload host test reports", 1)[1]:
     raise SystemExit("FAIL: source-test workflow must summarize retained JUnit reports after artifact upload.")
+if "summarize-media3-junit.py --allow-empty" not in source_test_workflow:
+    raise SystemExit("FAIL: JUnit summary must tolerate missing reports when earlier validation prevented Gradle tests from running.")
 if "cmake;" in source_test_workflow or "ndk;" in source_test_workflow:
     raise SystemExit("FAIL: source-only workflow must not install native build toolchains.")
 if re.search(
