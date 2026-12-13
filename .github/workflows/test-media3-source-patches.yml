@@ -107,12 +107,12 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Java 17
+      - name: Set up Java 21
         if: needs.plan.result == 'success'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Python 3.12.8
         if: needs.plan.result == 'success'
