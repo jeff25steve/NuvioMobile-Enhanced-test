@@ -417,8 +417,12 @@ internal fun MainTabsDestination(
                             com.nuvio.app.features.voice.VoiceSearchPhase.OpeningDetail -> true
                             else -> false
                         }
+                        // A catalogue miss has a clear recovery path; reserve error styling for
+                        // recognizer, permission and catalogue-read failures.
                         val voiceSearchHasError =
-                            voiceSearchUiState.statusMessage != null || voiceSearchFeedback != null
+                            (voiceSearchUiState.statusMessage != null &&
+                                voiceSearchUiState.statusMessage != VoiceSearchStatusMessage.NoLocalMatch) ||
+                                voiceSearchFeedback != null
                         if (floatingBarOnTop) {
                             MainFloatingNavigationBar(
                                 modifier = Modifier.fillMaxWidth(),
