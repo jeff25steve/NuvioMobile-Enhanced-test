@@ -337,7 +337,8 @@ for required_path in (
 for excluded_path in ("scripts/media3/**", "scripts/tests/test-media3-*", "tools/media3/tests/**"):
     if excluded_path in workflow:
         raise SystemExit(f"FAIL: validation-only input must not trigger the expensive native AAR rebuild: {excluded_path}")
-if "!tools/media3/generated-aars/**" not in workflow:
+trigger_paths = workflow.split("paths:", 1)[1].split("permissions:", 1)[0]
+if "tools/media3/generated-aars/" in trigger_paths:
     raise SystemExit("FAIL: generated AAR staging commits must not retrigger the custom source build.")
 if "tools/media3/generated-aars/" not in workflow or "composeApp/libs/" in workflow:
     raise SystemExit("FAIL: verified AARs must be staged outside the app until the dependency/API integration is ready.")
