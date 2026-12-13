@@ -6,9 +6,11 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main-build-testing]
+  workflow_dispatch:
 
 permissions:
   contents: read
+  pull-requests: read
 
 concurrency:
   group: pr-validation-shadow-${{ github.event.pull_request.number || github.ref }}
@@ -17,33 +19,101 @@ concurrency:
 jobs:
   affected-shadow:
     name: Analyse affected tests (non-blocking)
-    if: github.event.pull_request.draft == false
+    if: github.event_name == 'workflow_dispatch' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
       contents: read
+      pull-requests: read
     steps:
+      # Use the PR files API before checkout or tool installation. This leaves
+      # the optional selector off the critical path for docs/CI-only changes.
+      - name: Check whether Kotlin/build-graph changes affect tests
+        id: scope
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          EXPECTED_CHANGED_FILES: ${{ github.event.pull_request.changed_files || '' }}
+        run: |
+          set -euo pipefail
+          files_json="$RUNNER_TEMP/kt-affected-pr-files.json"
+          gh api --paginate --slurp \
+            "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/files?per_page=100" > "$files_json"
+
+          python3 - "$files_json" >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import os
+          import sys
+
+          payload = json.load(open(sys.argv[1], encoding="utf-8"))
+          if not isinstance(payload, list):
+              raise ValueError("GitHub PR files response was not a list")
+          pages = payload if payload and isinstance(payload[0], list) else [payload]
+          files = [
+              item["filename"]
+              for page in pages
+              for item in page
+              if isinstance(item, dict) and isinstance(item.get("filename"), str)
+          ]
+          if sum(len(page) for page in pages) != len(files):
+              raise ValueError("GitHub PR files response contained malformed entries")
+
+          expected = os.environ.get("EXPECTED_CHANGED_FILES", "").strip()
+          mismatch = bool(expected) and int(expected) != len(files)
+
+          # The REST endpoint returns at most 3,000 changed files. At the cap,
+          # or when the reported count disagrees, do not risk a false skip.
+          if len(files) >= 3000 or mismatch:
+              run_shadow = True
+              reason = "changed-file listing was incomplete; running shadow analysis fail-open"
+          else:
+              relevant_prefixes = ("buildSrc/", "build-logic/", "gradle/", "native/")
+              relevant_files = {"gradlew", "gradlew.bat"}
+              run_shadow = any(
+                  path.startswith(relevant_prefixes)
+                  or "/src/" in f"/{path}"
+                  or "/testFixtures/" in f"/{path}"
+                  or path in relevant_files
+                  or path.endswith(("gradle.properties", ".kt", ".java", ".kts", ".gradle"))
+                  for path in files
+              )
+              reason = (
+                  "Kotlin source or build-graph input changed"
+                  if run_shadow
+                  else "no relevant Kotlin source or build-graph changes"
+              )
+
+          print(f"run_shadow={'true' if run_shadow else 'false'}")
+          print(f"reason={reason}")
+          PY
+
       - name: Checkout exact PR head and full history
+        if: github.event_name != 'pull_request' || steps.scope.outputs.run_shadow == 'true' || steps.scope.outcome != 'success'
         uses: actions/checkout@v7
         continue-on-error: true
         with:
-          ref: ${{ github.event.pull_request.head.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
 
       - name: Restore incremental kt-affected graph
+        if: github.event_name != 'pull_request' || steps.scope.outputs.run_shadow == 'true' || steps.scope.outcome != 'success'
         uses: actions/cache@v6
         continue-on-error: true
         with:
           path: build/kt-affected/
-          key: kt-affected-${{ runner.os }}-${{ github.event.pull_request.number }}-${{ github.sha }}
+          key: kt-affected-${{ runner.os }}-${{ github.event.pull_request.number || 'manual' }}-${{ github.event.pull_request.head.sha || github.sha }}
           restore-keys: |
-            kt-affected-${{ runner.os }}-${{ github.event.pull_request.number }}-
+            kt-affected-${{ runner.os }}-${{ github.event.pull_request.number || 'manual' }}-
 
-      # Keep the tool's source checkout outside GITHUB_WORKSPACE. If it is
+      # Keep the tool's source checkout outside the PR worktree. If it is
       # placed inside the PR worktree, kt-affected treats its own untracked
       # checkout as a changed file and contaminates the proposal.
       - name: Checkout pinned kt-affected source outside the PR worktree
+        if: github.event_name != 'pull_request' || steps.scope.outputs.run_shadow == 'true' || steps.scope.outcome != 'success'
         continue-on-error: true
         shell: bash
         env:
@@ -59,6 +129,7 @@ jobs:
       # Bypass the composite wrapper's broken summary helper while retaining
       # its checksum-verified v0.7.0 binary and exact source revision.
       - name: Install pinned kt-affected binary
+        if: github.event_name != 'pull_request' || steps.scope.outputs.run_shadow == 'true' || steps.scope.outcome != 'success'
         continue-on-error: true
         shell: bash
         env:
@@ -73,26 +144,25 @@ jobs:
 
       - name: Generate the affected-test proposal (shadow only)
         id: affected
+        if: github.event_name != 'pull_request' || steps.scope.outputs.run_shadow == 'true' || steps.scope.outcome != 'success'
         continue-on-error: true
         shell: bash
         env:
-          BASE: ${{ github.event.pull_request.base.sha }}
+          BASE: ${{ github.event.pull_request.base.sha || '' }}
         run: |
           set -euo pipefail
           base=()
           [[ -z "$BASE" ]] || base=(--base "$BASE")
           plan="$RUNNER_TEMP/kt-affected-plan.json"
           kt-affected select "${base[@]}" --format json > "$plan"
-          args="$(kt-affected select "${base[@]}" --format gradle)"
           echo "plan-file=$plan" >> "$GITHUB_OUTPUT"
-          echo "gradle-args=$args" >> "$GITHUB_OUTPUT"
 
       - name: Upload the proposed test plan
         if: always() && steps.affected.outcome == 'success' && steps.affected.outputs.plan-file != ''
         uses: actions/upload-artifact@v7
         continue-on-error: true
         with:
-          name: kt-affected-shadow-plan-pr-${{ github.event.pull_request.number }}-${{ github.sha }}
+          name: kt-affected-shadow-plan-pr-${{ github.event.pull_request.number || 'manual' }}-head-${{ github.event.pull_request.head.sha || github.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
           path: ${{ steps.affected.outputs.plan-file }}
           if-no-files-found: error
           retention-days: 14
@@ -102,22 +172,45 @@ jobs:
         continue-on-error: true
         shell: bash
         env:
+          SCOPE_OUTCOME: ${{ steps.scope.outcome }}
+          SCOPE_RUN: ${{ steps.scope.outputs.run_shadow }}
+          SCOPE_REASON: ${{ steps.scope.outputs.reason }}
           AFFECTED_OUTCOME: ${{ steps.affected.outcome }}
           PLAN_FILE: ${{ steps.affected.outputs.plan-file }}
+          PR_NUMBER: ${{ github.event.pull_request.number || 'manual' }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || 'not-applicable' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
-          if [[ "$AFFECTED_OUTCOME" == "success" && -n "$PLAN_FILE" && -s "$PLAN_FILE" ]]; then
-            echo "kt-affected produced a proposal. It is informational only; existing required test lanes still run unchanged." >> "$GITHUB_STEP_SUMMARY"
-            python3 - "$PLAN_FILE" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          if [[ "$SCOPE_OUTCOME" == "success" && "$SCOPE_RUN" == "false" ]]; then
+            {
+              echo "Skipped optional kt-affected setup: $SCOPE_REASON."
+              echo "No required validation was skipped or changed."
+            } >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$SCOPE_OUTCOME" == "failure" ]]; then
+            echo "Scope detection failed; the optional selector continued fail-open." >> "$GITHUB_STEP_SUMMARY"
+          elif [[ "$AFFECTED_OUTCOME" == "success" && -n "$PLAN_FILE" && -s "$PLAN_FILE" ]]; then
+            {
+              echo "kt-affected produced an informational proposal. Existing required test lanes run unchanged."
+              echo ""
+              printf '%s\n' "- PR: #$PR_NUMBER"
+              printf '%s\n' "- Base SHA: $BASE_SHA"
+              printf '%s\n' "- Head SHA: $HEAD_SHA"
+              printf '%s\n' "- Workflow run/attempt: $RUN_ID / $RUN_ATTEMPT"
+              printf '%s\n' "- Selector: kt-affected v0.7.0 (cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6)"
+              python3 - "$PLAN_FILE" <<'PY'
           import json, sys
           plan = json.load(open(sys.argv[1], encoding="utf-8"))
           groups = plan.get("groups", [])
           classes = sum(len(group.get("classes", [])) for group in groups)
-          print(f"\n- Proposed test classes: {classes}")
+          print(f"- Proposed test classes: {classes}")
           print(f"- Proposed Gradle test tasks: {len(groups)}")
           print(f"- Changed files analysed: {len(plan.get('changedFiles', []))}")
           print("\nThis proposal did not skip or replace any Nuvio validation.")
           PY
+            } >> "$GITHUB_STEP_SUMMARY"
           else
             echo "kt-affected analysis did not produce a usable plan (outcome: $AFFECTED_OUTCOME). This is non-blocking and does not change validation." >> "$GITHUB_STEP_SUMMARY"
           fi
