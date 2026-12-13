@@ -18,6 +18,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.nuvio.app.features.servers.ServerStorage
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -90,6 +91,7 @@ internal class AndroidDownloadScheduler(
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
+        ServerStorage.initialize(context)
         AndroidDownloadExport.initialize(context)
     }
 
