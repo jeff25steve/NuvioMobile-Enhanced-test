@@ -172,7 +172,18 @@
       "stable output-buffer base plus cumulative write offset after ByteBuffer growth",
       "checked packed-PCM byte arithmetic and cumulative capacity",
       "temporary output channel-layout cleanup on failed resolution"
-    ]
+    ],
+    "source_overlay_baseline_blob_sha1": {
+      "FfmpegAudioDecoder.java": "12b26781d6ae1ee16a14101114110c2793c1f91b",
+      "FfmpegAudioRenderer.java": "d989321f942f63580a333210efaa2af4dff55cd4",
+      "ffmpeg_jni.cc": "4dd42aaa3091e20af218c4d098517fb2a0cc2384"
+    },
+    "source_overlay_blob_sha1": {
+      "FfmpegAudioDecoder.java": "1a1502b914e3464501b01265114388f63b4101de",
+      "FfmpegAudioRenderer.java": "53bac0b2883eecffea4049dd707e7bf306539647",
+      "ffmpeg_jni.cc": "91aa557b9073fc43e26ea4a362501fb9509cb4c7"
+    },
+    "source_overlay_note": "These three local Nuvio downmix overlays intentionally replace the stock decoder/renderer/JNI files in the pinned Media3 source checkout. Their exact local blob hashes and the exact expected upstream baseline blob hashes are both pinned. The overlays are not byte-identical to the NuvioTV source_commit; they are reviewed local ports required for the app's custom downmix APIs."
   },
   "nuvio_common_extractor": {
     "source_repository": "https://github.com/halibiram/media.git",
