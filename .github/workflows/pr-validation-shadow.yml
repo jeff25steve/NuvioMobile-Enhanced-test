@@ -70,26 +70,14 @@ jobs:
               run_shadow = True
               reason = "changed-file listing was incomplete; running shadow analysis fail-open"
           else:
-              relevant_prefixes = (
-                  "composeApp/src/",
-                  "androidApp/src/",
-                  "baselineProfile/src/",
-                  "buildSrc/",
-                  "build-logic/",
-                  "gradle/",
-                  "native/",
-                  "testFixtures/",
-              )
-              relevant_files = {
-                  "build.gradle", "build.gradle.kts",
-                  "settings.gradle", "settings.gradle.kts",
-                  "gradle.properties", "gradlew", "gradlew.bat",
-              }
+              relevant_prefixes = ("buildSrc/", "build-logic/", "gradle/", "native/")
+              relevant_files = {"gradlew", "gradlew.bat"}
               run_shadow = any(
                   path.startswith(relevant_prefixes)
                   or "/src/" in f"/{path}"
+                  or "/testFixtures/" in f"/{path}"
                   or path in relevant_files
-                  or path.endswith((".kt", ".java", ".kts", ".gradle", ".gradle.kts"))
+                  or path.endswith(("gradle.properties", ".kt", ".java", ".kts", ".gradle"))
                   for path in files
               )
               reason = (
