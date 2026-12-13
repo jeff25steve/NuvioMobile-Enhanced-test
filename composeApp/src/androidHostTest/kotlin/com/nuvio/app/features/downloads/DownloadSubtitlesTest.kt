@@ -218,7 +218,7 @@ class DownloadSubtitlesTest {
         val serialized = Json.encodeToString(item)
         val decoded = Json.decodeFromString<DownloadItem>(serialized)
         assertEquals(item.subtitleRequests, decoded.subtitleRequests)
-        assertEquals(item.sourceSubtitles, decoded.sourceSubtitles)
+        assertTrue(decoded.sourceSubtitles.isEmpty(), "Stream subtitle URLs and headers must not enter ordinary JSON")
 
         val directory = temporary.newFolder()
         val transfer = AndroidDownloadStore(directory).begin(item)
