@@ -160,7 +160,7 @@ TS_PAYLOAD_FACTORY_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androi
 verify_patched_tree() {
     grep -Fq 'case ID_CHAPTER_DISPLAY:' "$MATROSKA_SOURCE" \
         || fail "Matroska chapter-display element handling is missing."
-    grep -Fq 'currentChapters.isEmpty()' "$MATROSKA_SOURCE" \
+    grep -Fq 'currentChapter == null' "$MATROSKA_SOURCE" \
         || fail "Matroska legacy 0x80 fallback is missing."
     grep -Fq 'read_withStray0x80InInfo_skipsElement' "$MATROSKA_LEGACY_TEST_TARGET" \
         || fail "Matroska legacy 0x80 regression test is missing."
