@@ -320,10 +320,13 @@ def classify_paths(
             )
             continue
 
-        if path == "scripts/tests/test-android-host-pr-invocation.sh":
+        if path in {
+            "scripts/tests/test-android-host-pr-invocation.sh",
+            "scripts/tests/test-android-home-scroll-benchmark.sh",
+        }:
             mark(
                 "run_benchmark_contracts",
-                reason="Android host PR invocation contract changed; run workflow contracts without device/app builds.",
+                reason="Android host/benchmark workflow contract changed; run workflow contracts without device/app builds.",
             )
             continue
 
