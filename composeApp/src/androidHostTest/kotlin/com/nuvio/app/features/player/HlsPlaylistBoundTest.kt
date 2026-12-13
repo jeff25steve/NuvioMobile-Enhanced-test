@@ -82,6 +82,7 @@ class HlsPlaylistBoundTest {
     private class RecordingDataSourceFactory(
         private val bytes: ByteArray,
         private val resolveLength: Boolean,
+        private val zeroRead: Boolean = false,
     ) : DataSource.Factory {
         var createCount = 0
             private set
@@ -103,7 +104,7 @@ class HlsPlaylistBoundTest {
                 }
 
                 override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-                    if (length == 0) return 0
+                    if (length == 0 || zeroRead) return 0
                     if (position >= bytes.size) return C.RESULT_END_OF_INPUT
                     val count = minOf(length, bytes.size - position)
                     bytes.copyInto(buffer, offset, position, position + count)
