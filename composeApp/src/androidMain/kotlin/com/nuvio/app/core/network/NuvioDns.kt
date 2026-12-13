@@ -18,17 +18,22 @@ import java.net.UnknownHostException
 import java.util.LinkedHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
 private const val MAX_DNS_CACHE_TTL_SECONDS = 3_600L
 internal const val MAX_DOH_RESPONSE_BYTES = 65_535
 internal const val DOH_IPV6_RESOLUTION_DELAY_MS = 50L
 
+/**
+ * RFC 8484 limits an application/dns-message payload to 65,535 bytes.
+ * Enforce the limit while streaming so an unknown or dishonest Content-Length
+ * cannot make DNS resolution buffer an unbounded response.
+ */
 internal fun readBoundedDohResponse(input: InputStream, contentLength: Long): ByteArray {
     if (contentLength > MAX_DOH_RESPONSE_BYTES.toLong()) {
         throw IOException("DNS-over-HTTPS response exceeds $MAX_DOH_RESPONSE_BYTES bytes")
     }
+
     val output = ByteArrayOutputStream()
     val buffer = ByteArray(8 * 1024)
     var totalBytes = 0
@@ -70,7 +75,10 @@ internal object NuvioDns : Dns {
             }
         }
 
-    private data class ProviderSnapshot(val provider: DnsProvider, val cacheGeneration: Long)
+    private data class ProviderSnapshot(
+        val provider: DnsProvider,
+        val cacheGeneration: Long,
+    )
 
     private fun providerSnapshot(): ProviderSnapshot = synchronized(providerLock) {
         ProviderSnapshot(provider, cache.generation())
@@ -99,24 +107,32 @@ internal object NuvioDns : Dns {
 
     override fun lookup(hostname: String): List<InetAddress> {
         var snapshot = providerSnapshot()
+
         while (true) {
             val current = snapshot.provider
             val endpoint = DohEndpoint.forProvider(current)
             if (endpoint == null || hostname.isIpLiteral() || hostname.equals("localhost", ignoreCase = true)) {
                 return Dns.SYSTEM.lookup(hostname)
             }
+
             val key = "${current.storageId}|${hostname.lowercase()}"
             val cached = synchronized(providerLock) {
                 if (provider == current && cache.generation() == snapshot.cacheGeneration) {
                     cache.get(key, SystemClock.elapsedRealtime())
-                } else null
+                } else {
+                    null
+                }
             }
             if (cached != null) return cached
+
+            // A provider change between the initial snapshot and cache lookup must restart
+            // the lookup against the newly selected provider.
             val latestSnapshot = providerSnapshot()
             if (latestSnapshot != snapshot) {
                 snapshot = latestSnapshot
                 continue
             }
+
             val answer = try {
                 DohClient.resolve(endpoint, hostname) { ipv6 ->
                     cacheResolvedAddresses(key, current, snapshot.cacheGeneration, ipv6)
@@ -128,27 +144,39 @@ internal object NuvioDns : Dns {
                 return Dns.SYSTEM.lookup(hostname)
             }
             if (answer.addresses.isEmpty()) {
-                throw UnknownHostException("$hostname has no address (DNS over HTTPS via ${current.displayName})")
+                throw UnknownHostException(
+                    "$hostname has no address (DNS over HTTPS via ${current.displayName})",
+                )
             }
+
             cacheResolvedAddresses(key, current, snapshot.cacheGeneration, answer)
             return answer.addresses
         }
     }
 
-    private val ipv4Literal = Regex("""^\\d{1,3}(\\.\\d{1,3}){3}$""")
+    private val ipv4Literal = Regex("""^\d{1,3}(\.\d{1,3}){3}$""")
+
     private fun String.isIpLiteral(): Boolean = contains(':') || ipv4Literal.matches(this)
 }
 
 internal class DnsAddressCache(private val maxEntries: Int = 256) {
-    private data class Entry(val addresses: List<InetAddress>, val expiresAtMs: Long)
+    private data class Entry(
+        val addresses: List<InetAddress>,
+        val expiresAtMs: Long,
+    )
+
     private val entries = LinkedHashMap<String, Entry>(16, 0.75f, true)
     private var generation = 0L
 
-    init { require(maxEntries > 0) { "maxEntries must be greater than zero" } }
+    init {
+        require(maxEntries > 0) { "maxEntries must be greater than zero" }
+    }
 
-    @Synchronized fun generation(): Long = generation
+    @Synchronized
+    fun generation(): Long = generation
 
-    @Synchronized fun get(key: String, nowMs: Long): List<InetAddress>? {
+    @Synchronized
+    fun get(key: String, nowMs: Long): List<InetAddress>? {
         val entry = entries[key] ?: return null
         if (entry.expiresAtMs <= nowMs) {
             entries.remove(key)
@@ -158,8 +186,12 @@ internal class DnsAddressCache(private val maxEntries: Int = 256) {
     }
 
     @Synchronized
-    fun put(key: String, addresses: List<InetAddress>, expiresAtMs: Long, nowMs: Long): Boolean =
-        put(key, addresses, expiresAtMs, nowMs, generation)
+    fun put(
+        key: String,
+        addresses: List<InetAddress>,
+        expiresAtMs: Long,
+        nowMs: Long,
+    ): Boolean = put(key, addresses, expiresAtMs, nowMs, generation)
 
     @Synchronized
     fun put(
@@ -169,29 +201,47 @@ internal class DnsAddressCache(private val maxEntries: Int = 256) {
         nowMs: Long,
         expectedGeneration: Long,
     ): Boolean {
-        if (expectedGeneration != generation || addresses.isEmpty() || expiresAtMs <= nowMs) return false
+        if (expectedGeneration != generation || addresses.isEmpty() || expiresAtMs <= nowMs) {
+            return false
+        }
+
         val iterator = entries.entries.iterator()
-        while (iterator.hasNext()) if (iterator.next().value.expiresAtMs <= nowMs) iterator.remove()
+        while (iterator.hasNext()) {
+            if (iterator.next().value.expiresAtMs <= nowMs) iterator.remove()
+        }
+
         if (key !in entries && entries.size >= maxEntries) {
             val eldest = entries.entries.iterator()
-            if (eldest.hasNext()) { eldest.next(); eldest.remove() }
+            if (eldest.hasNext()) {
+                eldest.next()
+                eldest.remove()
+            }
         }
+
         entries[key] = Entry(addresses.toList(), expiresAtMs)
         return true
     }
 
-    @Synchronized fun clear() { entries.clear(); generation++ }
-    @Synchronized fun size(): Int = entries.size
+    @Synchronized
+    fun clear() {
+        entries.clear()
+        generation++
+    }
+
+    @Synchronized
+    fun size(): Int = entries.size
 }
 
 internal class DohEndpoint private constructor(val host: String, val bootstrapAddresses: List<String>) {
     val url: String get() = "https://$host/dns-query"
+
     companion object {
         private val cloudflare = DohEndpoint("cloudflare-dns.com", listOf("1.1.1.1", "1.0.0.1"))
         private val google = DohEndpoint("dns.google", listOf("8.8.8.8", "8.8.4.4"))
         private val adguard = DohEndpoint("dns.adguard-dns.com", listOf("94.140.14.14", "94.140.15.15"))
         private val quad9 = DohEndpoint("dns.quad9.net", listOf("9.9.9.9", "149.112.112.112"))
         private val all = listOf(cloudflare, google, adguard, quad9)
+
         fun forProvider(provider: DnsProvider): DohEndpoint? = when (provider) {
             DnsProvider.SYSTEM -> null
             DnsProvider.CLOUDFLARE -> cloudflare
@@ -199,6 +249,7 @@ internal class DohEndpoint private constructor(val host: String, val bootstrapAd
             DnsProvider.ADGUARD -> adguard
             DnsProvider.QUAD9 -> quad9
         }
+
         fun forHost(host: String): DohEndpoint? = all.firstOrNull { it.host.equals(host, ignoreCase = true) }
     }
 }
@@ -209,7 +260,11 @@ internal data class DohAnswer(
     val hasAnswerRecords: Boolean,
     val cacheExpiresAtMs: Long? = null,
 )
-internal data class DohResolution(val addresses: List<InetAddress>, val cacheExpiresAtMs: Long?)
+
+internal data class DohResolution(
+    val addresses: List<InetAddress>,
+    val cacheExpiresAtMs: Long?,
+)
 
 private sealed interface Ipv6CompletionState {
     data object Pending : Ipv6CompletionState
@@ -217,6 +272,11 @@ private sealed interface Ipv6CompletionState {
     data class Completed(val result: Result<DohAnswer>) : Ipv6CompletionState
 }
 
+/**
+ * Starts the independent IPv6 query before running the blocking IPv4 query.
+ * Returns after a short preference window if IPv6 is still pending; late
+ * positive IPv6 answers are retained for subsequent lookups.
+ */
 internal fun resolveDohAnswers(
     queryIpv4: () -> DohAnswer,
     startIpv6: (complete: (Result<DohAnswer>) -> Unit) -> (() -> Unit),
@@ -266,7 +326,9 @@ internal fun resolveDohAnswers(
     } catch (interrupted: InterruptedException) {
         cancelIpv6()
         Thread.currentThread().interrupt()
-        throw InterruptedIOException("Interrupted while resolving DNS addresses").apply { initCause(interrupted) }
+        throw InterruptedIOException("Interrupted while resolving DNS addresses").apply {
+            initCause(interrupted)
+        }
     }
 
     while (true) {
@@ -286,8 +348,13 @@ internal fun resolveDohAnswers(
 internal fun combineDohAnswers(v4: DohAnswer, v6: DohAnswer?): DohResolution {
     val answerBearingResponses = listOfNotNull(v4, v6).filter { it.hasAnswerRecords }
     val cacheExpiresAtMs = if (
-        answerBearingResponses.isNotEmpty() && answerBearingResponses.all { it.cacheExpiresAtMs != null }
-    ) answerBearingResponses.minOf { requireNotNull(it.cacheExpiresAtMs) } else null
+        answerBearingResponses.isNotEmpty() &&
+        answerBearingResponses.all { it.cacheExpiresAtMs != null }
+    ) {
+        answerBearingResponses.minOf { requireNotNull(it.cacheExpiresAtMs) }
+    } else {
+        null
+    }
     return DohResolution(v4.addresses + v6?.addresses.orEmpty(), cacheExpiresAtMs)
 }
 
@@ -305,7 +372,11 @@ internal fun remainingDnsTtlSeconds(ttlSeconds: Long?, ageHeader: String?): Long
     return ttl - age
 }
 
-internal fun dnsCacheExpiryAtMs(ttlSeconds: Long?, ageHeader: String?, requestStartedAtMs: Long): Long? {
+internal fun dnsCacheExpiryAtMs(
+    ttlSeconds: Long?,
+    ageHeader: String?,
+    requestStartedAtMs: Long,
+): Long? {
     val remainingTtl = remainingDnsTtlSeconds(ttlSeconds, ageHeader) ?: return null
     return requestStartedAtMs + remainingTtl.coerceAtMost(MAX_DNS_CACHE_TTL_SECONDS) * 1_000L
 }
@@ -313,16 +384,24 @@ internal fun dnsCacheExpiryAtMs(ttlSeconds: Long?, ageHeader: String?, requestSt
 internal object DohClient {
     private const val TYPE_A = 1
     private const val TYPE_AAAA = 28
+
     private val client: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            .dns { host -> DohEndpoint.forHost(host)?.bootstrapAddresses?.map { InetAddress.getByName(it) } ?: Dns.SYSTEM.lookup(host) }
+            .dns { host ->
+                DohEndpoint.forHost(host)?.bootstrapAddresses?.map { InetAddress.getByName(it) }
+                    ?: Dns.SYSTEM.lookup(host)
+            }
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(5, TimeUnit.SECONDS)
             .callTimeout(8, TimeUnit.SECONDS)
             .build()
     }
 
-    fun resolve(endpoint: DohEndpoint, hostname: String, cacheLateIpv6: (DohAnswer) -> Unit): DohResolution =
+    fun resolve(
+        endpoint: DohEndpoint,
+        hostname: String,
+        cacheLateIpv6: (DohAnswer) -> Unit,
+    ): DohResolution =
         resolveDohAnswers(
             queryIpv4 = { query(endpoint, hostname, TYPE_A) },
             startIpv6 = { complete -> queryAsync(endpoint, hostname, TYPE_AAAA, complete) },
@@ -336,38 +415,71 @@ internal object DohClient {
         }
     }
 
-    private fun queryAsync(endpoint: DohEndpoint, hostname: String, type: Int, complete: (Result<DohAnswer>) -> Unit): () -> Unit {
+    private fun queryAsync(
+        endpoint: DohEndpoint,
+        hostname: String,
+        type: Int,
+        complete: (Result<DohAnswer>) -> Unit,
+    ): () -> Unit {
         val requestStartedAtMs = SystemClock.elapsedRealtime()
         val call = client.newCall(createRequest(endpoint, hostname, type))
         call.enqueue(object : Callback {
-            override fun onFailure(call: Call, e: IOException) { complete(Result.failure(e)) }
+            override fun onFailure(call: Call, e: IOException) {
+                complete(Result.failure(e))
+            }
+
             override fun onResponse(call: Call, response: Response) {
-                complete(runCatching { response.use { parseResponse(endpoint, hostname, type, requestStartedAtMs, it) } })
+                complete(runCatching {
+                    response.use {
+                        parseResponse(endpoint, hostname, type, requestStartedAtMs, it)
+                    }
+                })
             }
         })
         return { call.cancel() }
     }
 
     private fun createRequest(endpoint: DohEndpoint, hostname: String, type: Int): Request {
-        val message = Base64.encodeToString(DnsMessage.query(hostname, type), Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
-        return Request.Builder().url("${endpoint.url}?dns=$message").header("Accept", "application/dns-message").build()
+        val message = Base64.encodeToString(
+            DnsMessage.query(hostname, type),
+            Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP,
+        )
+        return Request.Builder()
+            .url("${endpoint.url}?dns=$message")
+            .header("Accept", "application/dns-message")
+            .build()
     }
 
-    private fun parseResponse(endpoint: DohEndpoint, hostname: String, type: Int, requestStartedAtMs: Long, response: Response): DohAnswer {
+    private fun parseResponse(
+        endpoint: DohEndpoint,
+        hostname: String,
+        type: Int,
+        requestStartedAtMs: Long,
+        response: Response,
+    ): DohAnswer {
         if (!response.isSuccessful) throw IOException("HTTP ${response.code} from ${endpoint.host}")
         val body = response.body ?: throw IOException("Empty response from ${endpoint.host}")
-        val dnsMessage = body.byteStream().use { input -> readBoundedDohResponse(input, body.contentLength()) }
+        val dnsMessage = body.byteStream().use { input ->
+            readBoundedDohResponse(input, body.contentLength())
+        }
         val parsed = DnsMessage.parseAnswer(hostname, dnsMessage, type)
         return parsed.copy(
             cacheExpiresAtMs = if (parsed.hasAnswerRecords) {
-                dnsCacheExpiryAtMs(parsed.ttlSeconds, response.headers.values("Age").firstOrNull(), requestStartedAtMs)
-            } else null,
+                dnsCacheExpiryAtMs(
+                    ttlSeconds = parsed.ttlSeconds,
+                    ageHeader = response.headers.values("Age").firstOrNull(),
+                    requestStartedAtMs = requestStartedAtMs,
+                )
+            } else {
+                null
+            },
         )
     }
 }
 
 internal object DnsMessage {
     private const val RCODE_NXDOMAIN = 3
+
     fun query(hostname: String, type: Int): ByteArray {
         val out = ByteArrayOutputStream()
         out.write(byteArrayOf(0, 0, 0x01, 0x00, 0, 1, 0, 0, 0, 0, 0, 0))
@@ -381,6 +493,7 @@ internal object DnsMessage {
         out.write(byteArrayOf((type shr 8).toByte(), type.toByte(), 0, 1))
         return out.toByteArray()
     }
+
     fun parseAnswer(hostname: String, data: ByteArray, type: Int): DohAnswer {
         fun u8(at: Int): Int {
             if (at !in data.indices) throw IOException("Truncated DNS answer")
@@ -398,18 +511,26 @@ internal object DnsMessage {
                     length and 0xC0 == 0xC0 -> {
                         val pointerLow = u8(at + 1)
                         val pointer = ((length and 0x3F) shl 8) or pointerLow
-                        if (pointer >= at || pointer >= data.size) throw IOException("Invalid DNS compression pointer")
+                        // RFC 1035 compression pointers refer to an earlier name.
+                        // Requiring a backward, in-packet target prevents cycles and
+                        // rejects malformed forward/self references before following them.
+                        if (pointer >= at || pointer >= data.size) {
+                            throw IOException("Invalid DNS compression pointer")
+                        }
                         if (nextPosition < 0) nextPosition = at + 2
                         at = pointer
                     }
                     length and 0xC0 != 0 -> throw IOException("Invalid DNS label length")
                     else -> {
-                        if (length > data.size - at - 1) throw IOException("Truncated DNS name")
+                        if (length > data.size - at - 1) {
+                            throw IOException("Truncated DNS name")
+                        }
                         at += length + 1
                     }
                 }
             }
         }
+
         val rcode = u16(2) and 0x0F
         if (rcode == RCODE_NXDOMAIN) return DohAnswer(emptyList(), null, hasAnswerRecords = false)
         if (rcode != 0) throw IOException("DNS error code $rcode")
@@ -426,7 +547,11 @@ internal object DnsMessage {
             val length = u16(at + 8)
             val dataStart = at + 10
             if (dataStart + length > data.size) throw IOException("Truncated DNS answer")
+
+            // RFC 8484 requires the minimum TTL from the entire Answer section,
+            // not only the queried A/AAAA RRset (for example, a shorter CNAME).
             ttlSeconds = ttlSeconds?.let { minOf(it, recordTtl) } ?: recordTtl
+
             val expected = if (type == 1) 4 else 16
             if (recordType == type && length == expected) {
                 addresses += InetAddress.getByAddress(hostname, data.copyOfRange(dataStart, dataStart + length))
