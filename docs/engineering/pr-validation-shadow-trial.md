@@ -38,11 +38,11 @@ References:
 
 For each completed PR where the workflow produces a plan:
 
-1. Record the PR number, base SHA, head SHA, changed-file count, selected tasks/classes, and any selector warnings/errors.
+1. Download the identity-bound `kt-affected-shadow-pr-*` artifact. Its `schema_version: 1` report records the PR number, exact base/head/workflow SHAs, workflow run ID and attempt, pinned `kt-affected` version and source commit, Gradle proposal arguments, and the original selector JSON (`changedFiles` and selected `groups`). The artifact name also includes PR, head SHA, run ID and attempt.
 2. Compare the proposal with the validation tasks that actually ran.
 3. Compare selected tests with the actual test failures and the changed declarations/behavior involved. A failure only counts as a selector miss when the PR diff caused it and the missed test was a valid detector of that failure.
 4. Record false positives, missed failures, unsupported source sets, empty plans and fail-open reasons.
-5. Keep the report per PR so selection decisions can be replayed against later fixes.
+5. Keep the report per exact PR head/run attempt so selection decisions can be replayed against later fixes. A rerun is a distinct observation, not an overwrite of the earlier evidence.
 
 Do not infer safety from a successful selector exit or from a small plan alone.
 
