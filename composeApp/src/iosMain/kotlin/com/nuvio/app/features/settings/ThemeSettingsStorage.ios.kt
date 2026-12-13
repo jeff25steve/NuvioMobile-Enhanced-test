@@ -344,9 +344,22 @@ actual object ThemeSettingsStorage {
         return size in 1..CUSTOM_SETTINGS_BACKGROUND_MAX_IMAGE_BYTES.toLong()
     }
 
-    actual fun loadCustomSettingsBackgroundImageUri(): String? {
-        clearLegacyCustomSettingsBackgroundUrl()
-        val path = settingsBackgroundImagePath()
+    actual fun loadCustomSettingsBackgroundImageUri(): String? =
+        loadCustomSettingsBackgroundImageUriForProfile(profileIndex = null, clearLegacyUrl = true)
+
+    actual fun loadCustomSettingsBackgroundImageUri(profileIndex: Int): String? =
+        loadCustomSettingsBackgroundImageUriForProfile(profileIndex, clearLegacyUrl = false)
+
+    actual fun clearLegacyCustomSettingsBackgroundUrl(profileIndex: Int) {
+        clearLegacyCustomSettingsBackgroundUrlForProfile(profileIndex)
+    }
+
+    private fun loadCustomSettingsBackgroundImageUriForProfile(
+        profileIndex: Int?,
+        clearLegacyUrl: Boolean,
+    ): String? {
+        if (clearLegacyUrl) clearLegacyCustomSettingsBackgroundUrlForProfile(profileIndex)
+        val path = settingsBackgroundImagePath(profileIndex)
         if (!NSFileManager.defaultManager.fileExistsAtPath(path)) return null
         if (!isValidCustomBackgroundImageSize(path)) return null
         if (!excludeFromBackup(path)) {
@@ -365,8 +378,8 @@ actual object ThemeSettingsStorage {
     @OptIn(ExperimentalForeignApi::class)
     private fun writeCustomSettingsBackgroundImage(bytes: ByteArray, profileId: Int?): String? {
         if (bytes.isEmpty() || bytes.size > CUSTOM_SETTINGS_BACKGROUND_MAX_IMAGE_BYTES) return null
-        if (profileId == null) clearLegacyCustomSettingsBackgroundUrl()
-        else clearLegacyCustomSettingsBackgroundUrl(profileId)
+        if (profileId == null) clearLegacyCustomSettingsBackgroundUrlForProfile(null)
+        else clearLegacyCustomSettingsBackgroundUrlForProfile(profileId)
         val path = settingsBackgroundImagePath(profileId)
         val directory = path.substringBeforeLast('/')
         val temporary = "$path.tmp"
@@ -399,19 +412,25 @@ actual object ThemeSettingsStorage {
 
     actual fun clearCustomSettingsBackgroundImage(): Boolean {
         val deleted = deleteSettingsBackgroundImage(settingsBackgroundImagePath())
-        clearLegacyCustomSettingsBackgroundUrl()
+        clearLegacyCustomSettingsBackgroundUrlForProfile(null)
         return deleted
     }
 
     actual fun clearCustomSettingsBackgroundImage(profileIndex: Int): Boolean {
         val path = settingsBackgroundImagePath(profileIndex)
         val deleted = deleteSettingsBackgroundImage(path)
-        clearLegacyCustomSettingsBackgroundUrl(profileIndex)
+        clearLegacyCustomSettingsBackgroundUrlForProfile(profileIndex)
         return deleted
     }
 
-    actual fun loadCustomLibraryCloudBackgroundImageUri(): String? {
-        val path = libraryCloudBackgroundImagePath()
+    actual fun loadCustomLibraryCloudBackgroundImageUri(): String? =
+        loadCustomLibraryCloudBackgroundImageUriForProfile(profileIndex = null)
+
+    actual fun loadCustomLibraryCloudBackgroundImageUri(profileIndex: Int): String? =
+        loadCustomLibraryCloudBackgroundImageUriForProfile(profileIndex)
+
+    private fun loadCustomLibraryCloudBackgroundImageUriForProfile(profileIndex: Int?): String? {
+        val path = libraryCloudBackgroundImagePath(profileIndex)
         if (!NSFileManager.defaultManager.fileExistsAtPath(path)) return null
         if (!isValidCustomBackgroundImageSize(path)) return null
         if (!excludeFromBackup(path)) {
@@ -501,7 +520,7 @@ actual object ThemeSettingsStorage {
             error = null,
         )
 
-    private fun clearLegacyCustomSettingsBackgroundUrl(profileIndex: Int? = null) {
+    private fun clearLegacyCustomSettingsBackgroundUrlForProfile(profileIndex: Int?) {
         val key = profileIndex?.let { ProfileScopedKey.of(legacyCustomSettingsBackgroundUrlKey, it) }
             ?: ProfileScopedKey.of(legacyCustomSettingsBackgroundUrlKey)
         NSUserDefaults.standardUserDefaults.removeObjectForKey(key)
