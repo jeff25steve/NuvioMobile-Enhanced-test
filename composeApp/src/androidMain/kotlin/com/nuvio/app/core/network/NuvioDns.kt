@@ -137,7 +137,13 @@ internal object NuvioDns : Dns {
 
             val answer = try {
                 DohClient.resolve(endpoint, hostname) { ipv6 ->
-                    cacheResolvedAddresses(key, current, snapshot.cacheGeneration, ipv6.addresses, ipv6.cacheExpiresAtMs)
+                    cacheResolvedAddresses(
+                        key,
+                        current,
+                        snapshot.cacheGeneration,
+                        ipv6.addresses,
+                        ipv6.cacheExpiresAtMs,
+                    )
                 }
             } catch (error: IOException) {
                 log.w {
@@ -151,7 +157,13 @@ internal object NuvioDns : Dns {
                 )
             }
 
-            cacheResolvedAddresses(key, current, snapshot.cacheGeneration, answer.addresses, answer.cacheExpiresAtMs)
+            cacheResolvedAddresses(
+                key,
+                current,
+                snapshot.cacheGeneration,
+                answer.addresses,
+                answer.cacheExpiresAtMs,
+            )
             return answer.addresses
         }
     }
@@ -289,7 +301,8 @@ internal fun resolveDohAnswers(
     require(resolutionDelayMs >= 0L) { "resolutionDelayMs must not be negative" }
     val ipv6Finished = CountDownLatch(1)
     val state = AtomicReference<Ipv6CompletionState>(Ipv6CompletionState.Pending)
-    val resolutionDeadlineNanos = AtomicLong(Long.MAX_VALUE)
+    val resolutionStartedAtNanos = AtomicLong(Long.MIN_VALUE)
+    val resolutionDelayNanos = TimeUnit.MILLISECONDS.toNanos(resolutionDelayMs)
 
     fun cacheLateIpv6(result: Result<DohAnswer>) {
         result.getOrNull()?.takeIf { it.addresses.isNotEmpty() }?.let(onLateIpv6)
@@ -299,7 +312,9 @@ internal fun resolveDohAnswers(
         while (true) {
             when (val current = state.get()) {
                 Ipv6CompletionState.Pending -> {
-                    val completedWithinWindow = System.nanoTime() <= resolutionDeadlineNanos.get()
+                    val startedAtNanos = resolutionStartedAtNanos.get()
+                    val completedWithinWindow = startedAtNanos == Long.MIN_VALUE ||
+                        System.nanoTime() - startedAtNanos <= resolutionDelayNanos
                     val nextState = if (completedWithinWindow) {
                         Ipv6CompletionState.Completed(result)
                     } else {
@@ -327,8 +342,9 @@ internal fun resolveDohAnswers(
     val cancelIpv6: () -> Unit = try {
         startIpv6(completeIpv6)
     } catch (error: Exception) {
-        completeIpv6(Result.failure(error));
-        {}
+        completeIpv6(Result.failure(error))
+        val noOpCancellation: () -> Unit = {}
+        noOpCancellation
     }
 
     val ipv4 = try {
@@ -338,9 +354,10 @@ internal fun resolveDohAnswers(
         throw failure
     }
 
-    val deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(resolutionDelayMs)
-    resolutionDeadlineNanos.set(deadlineNanos)
-    val remainingNanos = (deadlineNanos - System.nanoTime()).coerceAtLeast(0L)
+    val startedAtNanos = System.nanoTime()
+    resolutionStartedAtNanos.set(startedAtNanos)
+    val elapsedNanos = System.nanoTime() - startedAtNanos
+    val remainingNanos = (resolutionDelayNanos - elapsedNanos).coerceAtLeast(0L)
 
     try {
         if (remainingNanos > 0L) {
