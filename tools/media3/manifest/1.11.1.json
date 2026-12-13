@@ -361,7 +361,8 @@
     "0023-exoplayer-ad-seek-ack-fix.patch",
     "0024-mp4-video-reference-track-scope-fix.patch",
     "0025-matroska-container-color-transfer-scope-fix.patch",
-    "0026-matroska-dts-empty-stream-finalization.patch"
+    "0026-matroska-dts-empty-stream-finalization.patch",
+    "0027-matroska-skip-duplicate-tracks-after-replay.patch"
   ],
   "source_backports": {
     "source_line": "Post-1.11.1 AndroidX Media3 fixes selectively adapted to the pinned custom Media3 1.11.1 source tree",
@@ -490,5 +491,13 @@
     "gradle_distribution_sha256": "61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83",
     "gradle_wrapper_jar_git_blob_sha1": "41d9927a4d4fb3f96a785543079b8df6723c946b",
     "rationale": "Upgrade the isolated Media3 build to Gradle 9.6.1 / AGP 9.1.1 / Kotlin 2.5.0, while verifying the Gradle distribution SHA-256 and the wrapper JAR against the pinned source commit."
-  }
+  },
+  "local_regressions": [
+    {
+      "patch": "0027-matroska-skip-duplicate-tracks-after-replay.patch",
+      "area": "MatroskaExtractor",
+      "behavior": "When Tracks is located after the first Cluster, the extractor temporarily seeks forward to parse Tracks and then replays Cluster contents. On the forward pass it must skip the already-consumed Tracks master rather than rebuilding Track objects and replacing first-sample-derived DTS-HD format state with a provisional DTS format.",
+      "regression_test": "MatroskaDtsDetectionTest.extractor_dtsTrackPlacedAfterCluster_refinesMimeViaWriteSampleDataFallback"
+    }
+  ]
 }
