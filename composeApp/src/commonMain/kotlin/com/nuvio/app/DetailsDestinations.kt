@@ -6,7 +6,6 @@ import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.details.MetaDetailsScreen
@@ -14,13 +13,11 @@ import com.nuvio.app.features.details.PersonDetailScreen
 import com.nuvio.app.features.details.TmdbEntityBrowseScreen
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tmdb.TmdbEntityKind
-import com.nuvio.app.features.tmdb.TmdbService
 import com.nuvio.app.navigation.CatalogRoute
 import com.nuvio.app.navigation.DetailRoute
 import com.nuvio.app.navigation.EntityBrowseRoute
 import com.nuvio.app.navigation.NuvioNavigator
 import com.nuvio.app.navigation.PersonDetailRoute
-import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.details_more_like_this
 import nuvio.composeapp.generated.resources.person_role_creator
@@ -49,25 +46,8 @@ internal typealias ContentPlayAction = (
 internal fun rememberOpenMeta(
     navController: NuvioNavigator,
     sourceTarget: CatalogTarget? = null,
-): (MetaPreview) -> Unit {
-    val scope = rememberCoroutineScope()
-    return { preview ->
-        scope.launch {
-            val resolvedId = if (preview.id.startsWith("tmdb:")) {
-                val tmdbId = preview.id.removePrefix("tmdb:").toIntOrNull()
-                val resolved = tmdbId?.let {
-                    TmdbService.tmdbToImdb(
-                        tmdbId = it,
-                        mediaType = preview.type,
-                    )
-                } ?: preview.id
-                resolved
-            } else {
-                preview.id
-            }
-            navController.openPreview(preview.withResolvedDetailId(resolvedId), sourceTarget)
-        }
-    }
+): (MetaPreview) -> Unit = remember(navController, sourceTarget) {
+    { preview -> navController.openPreview(preview, sourceTarget) }
 }
 
 @OptIn(ExperimentalSharedTransitionApi::class)
