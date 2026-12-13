@@ -77,6 +77,20 @@ class ValidationPlanTests(unittest.TestCase):
         self.assertFalse(plan["run_full_debug"])
         self.assertFalse(plan["run_playstore_debug"])
 
+    def test_maven_central_mirror_init_script_runs_media3_source_validation_only(self):
+        plan = planner.classify_paths([
+            ".github/gradle/maven-central-mirror.init.gradle"
+        ])
+        self.assertTrue(plan["run_media3_source_tests"])
+        for lane in (
+            "run_full_debug",
+            "run_playstore_debug",
+            "run_host_regression",
+            "run_benchmark_contracts",
+            "run_profile_variants",
+        ):
+            self.assertFalse(plan[lane], lane)
+
     def test_media3_documentation_change_does_not_rebuild_or_retest(self):
         plan = planner.classify_paths([
             "docs/engineering/media3-custom-aar-provenance.md"
