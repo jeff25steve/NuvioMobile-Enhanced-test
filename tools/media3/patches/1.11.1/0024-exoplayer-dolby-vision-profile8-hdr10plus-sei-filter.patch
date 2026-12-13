@@ -40,7 +40,7 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/M
      if (mimeType.equals(MimeTypes.VIDEO_AV1) && buffer.data != null) {
        ByteBuffer bufferData = buffer.data;
 @@ -1821,5 +1832,25 @@
-     }
+    }
   }
 +  /** Returns whether the selected native codec is Dolby Vision for a Profile 8 input format. */
 +  static boolean shouldSuppressHdr10PlusMetadataForNativeDolbyVisionProfile8(
