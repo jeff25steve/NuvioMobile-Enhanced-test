@@ -1,7 +1,7 @@
 diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java
 --- a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java
 +++ b/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/ExoPlayerImpl.java
-@@ -968,8 +968,5 @@
+@@ -968,9 +968,5 @@
 -    analyticsCollector.notifySeekStarted();
 -    pendingOperationAcks++;
      if (isPlayingAd()) {
