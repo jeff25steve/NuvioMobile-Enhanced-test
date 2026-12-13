@@ -7,8 +7,10 @@ import io.ktor.client.request.header
 import io.ktor.client.statement.HttpResponse
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.Headers
+import io.ktor.http.HttpHeaders
 import io.ktor.http.URLBuilder
 import io.ktor.http.Url
+import io.ktor.http.takeFrom
 import io.ktor.http.contentLength
 import io.ktor.utils.io.readRemaining
 import kotlin.time.TimeSource
@@ -44,6 +46,10 @@ internal class IndexerHttpException(val code: Int) : IllegalStateException("Inde
  */
 internal fun isSearchRejection(e: Exception): Boolean = e is NewznabUnsupportedSearchException ||
     (e is IndexerHttpException && e.code in 400..499 && e.code !in setOf(401, 403, 408, 429))
+
+internal fun isIndexerRedirectDowngrade(from: Url, to: Url): Boolean =
+    from.protocol.name.equals("https", ignoreCase = true) &&
+        !to.protocol.name.equals("https", ignoreCase = true)
 
 internal class NewznabClient(
     storage: NewznabStateStorage,
@@ -270,18 +276,108 @@ internal class NewznabClient(
 
     /** Errors never carry the URL, which holds the API key. */
     private suspend fun get(url: Url): IndexerResponse {
-        val response = try {
-            client.get(url) {
-                header(USER_AGENT, agent())
-                header("Cache-Control", "no-store")
+        var requestUrl = url
+        var redirects = 0
+        val visited = hashSetOf<String>()
+        while (true) {
+            if (!visited.add(requestUrl.toString())) throw IOException("Indexer redirect loop", null)
+            val response = try {
+                client.get(requestUrl) {
+                    header(USER_AGENT, agent())
+                    header("Cache-Control", "no-store")
+                }
+            } catch (e: CancellationException) { throw e }
+            catch (error: IOException) { throw IOException("Could not reach indexer", error) }
+            catch (_: Exception) { throw IllegalStateException("Indexer request failed") }
+
+            val location = response.headers[HttpHeaders.Location]
+            if (response.status.value in REDIRECT_STATUS_CODES && !location.isNullOrBlank()) {
+                if (redirects >= MAX_REDIRECTS) {
+                    response.bodyAsChannel().cancel(null)
+                    throw IOException("Too many indexer redirects", null)
+                }
+                val redirectedBuilder = resolveIndexerRedirect(requestUrl, location)
+                val redirected = redirectedBuilder.build()
+                if (isIndexerRedirectDowngrade(requestUrl, redirected)) {
+                    response.bodyAsChannel().cancel(null)
+                    throw IOException("Indexer redirect downgraded transport security", null)
+                }
+                val sameAuthority = requestUrl.protocol == redirected.protocol &&
+                    requestUrl.host.equals(redirected.host, ignoreCase = true) &&
+                    requestUrl.port == redirected.port
+                if (!sameAuthority) {
+                    // Query parameters can include API keys, search terms and offsets. Never send
+                    // any of them to an authority selected by the redirecting server.
+                    redirectedBuilder.parameters.clear()
+                } else if (!location.substringBefore('#').contains('?')) {
+                    redirectedBuilder.parameters.clear()
+                    redirectedBuilder.parameters.appendAll(requestUrl.parameters)
+                }
+                response.bodyAsChannel().cancel(null)
+                requestUrl = redirectedBuilder.build()
+                redirects++
+                continue
             }
-        } catch (e: CancellationException) { throw e }
-        catch (_: IOException) { throw IOException("Could not reach indexer") }
-        catch (_: Exception) { throw IllegalStateException("Indexer request failed") }
-        val body = try { body(response) }
-            catch (e: CancellationException) { throw e }
-            catch (_: IOException) { throw IOException("Could not reach indexer") }
-        return IndexerResponse(response.status.value, response.headers, body)
+
+            val responseBody = try { body(response) }
+                catch (e: CancellationException) { throw e }
+                catch (error: IOException) { throw IOException("Could not reach indexer", error) }
+            return IndexerResponse(response.status.value, response.headers, responseBody)
+        }
+    }
+
+    /**
+     * Resolve an HTTP Location reference against the current request per RFC 3986 section 5.2.
+     * Ktor's takeFrom(Location) parser appends relative path segments to the existing full path;
+     * HTTP redirects instead replace the final base-path segment with the reference path.
+     */
+    private fun resolveIndexerRedirect(base: Url, location: String): URLBuilder {
+        val reference = location.substringBefore('#')
+        val hasScheme = Regex("^[A-Za-z][A-Za-z0-9+.-]*:").containsMatchIn(reference)
+        if (hasScheme) return URLBuilder().apply { takeFrom(location) }
+        if (location.startsWith("//")) {
+            return URLBuilder().apply {
+                protocol = base.protocol
+                takeFrom(location)
+            }
+        }
+
+        val queryIndex = reference.indexOf('?')
+        val referencePath = if (queryIndex >= 0) reference.substring(0, queryIndex) else reference
+        val basePath = base.encodedPath.ifBlank { "/" }
+        val resolvedPath = when {
+            referencePath.isEmpty() -> basePath
+            referencePath.startsWith("/") -> referencePath
+            else -> basePath.substringBeforeLast('/', "") + "/" + referencePath
+        }
+
+        val builder = URLBuilder(base)
+        builder.encodedPathSegments = removeIndexerDotSegments(resolvedPath)
+        builder.encodedFragment = ""
+        if (queryIndex >= 0) {
+            builder.parameters.clear()
+            builder.takeFrom("?" + reference.substring(queryIndex + 1))
+        }
+        return builder
+    }
+
+    /** RFC 3986 dot-segment removal, matching Ktor 3.6.2's redirect implementation. */
+    private fun removeIndexerDotSegments(path: String): List<String> {
+        val rawSegments = path.split('/')
+        val segments = if (rawSegments.firstOrNull() == "") rawSegments else listOf("") + rawSegments
+        val output = ArrayList<String>(segments.size)
+        segments.forEachIndexed { index, segment ->
+            val isLast = index == segments.lastIndex
+            when (segment) {
+                "." -> if (isLast) output.add("")
+                ".." -> {
+                    if (output.size > 1) output.removeAt(output.lastIndex)
+                    if (isLast) output.add("")
+                }
+                else -> output.add(segment)
+            }
+        }
+        return output
     }
 
     private suspend fun body(response: HttpResponse): String {
@@ -293,6 +389,8 @@ internal class NewznabClient(
 
     private companion object {
         const val MAX_XML_BYTES = 4 * 1024 * 1024
+        const val MAX_REDIRECTS = 5
+        val REDIRECT_STATUS_CODES = setOf(301, 302, 303, 307, 308)
         const val CAPS_TTL_MS = 7L * 24 * 3600 * 1000
         const val THROTTLE_MS = 60_000L
         const val MAX_THROTTLE_MS = 15 * 60_000L

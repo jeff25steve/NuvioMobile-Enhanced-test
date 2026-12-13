@@ -111,7 +111,7 @@ internal object AutoSyncSubtitleTextRetimer {
                 inEvents && trimmed.startsWith("Dialogue:", ignoreCase = true) -> {
                     val colon = line.indexOf(':')
                     val parts = line.substring(colon + 1).split(',', limit = fieldCount).toMutableList()
-                    if (parts.size <= maxOf(startIndex, endIndex)) continue
+                    if (startIndex == endIndex || parts.size <= maxOf(startIndex, endIndex)) continue
                     val start = parseTimestamp(parts[startIndex].trim()) ?: continue
                     val end = parseTimestamp(parts[endIndex].trim()) ?: continue
                     val startMs = mapper.mapStartMs(start.ms)

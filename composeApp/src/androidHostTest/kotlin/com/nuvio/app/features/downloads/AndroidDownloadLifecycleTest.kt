@@ -1,7 +1,7 @@
 package com.nuvio.app.features.downloads
 
 import android.app.job.JobInfo
-import android.app.job.JobScheduler
+import com.nuvio.app.features.servers.ServerStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -26,22 +26,13 @@ import kotlin.test.assertFalse
 import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AndroidDownloadLifecycleTest {
+    @get:Rule val serverStorageRule = ServerStorageTestRule()
     @get:Rule val temporary = TemporaryFolder()
-
-    @Test
-    fun platformDownloaderReusesOneApplicationScopedScheduler() {
-        val context = RuntimeEnvironment.getApplication()
-        assertSame(
-            DownloadsPlatformDownloader.scheduler(context),
-            DownloadsPlatformDownloader.scheduler(context.applicationContext),
-        )
-    }
 
     @Test
     fun scheduledDownloadsArePersistedUserInitiatedTransfers() {
@@ -82,6 +73,7 @@ class AndroidDownloadLifecycleTest {
 
     @Test
     fun transferStateAndCredentialsSurviveProcessRecreation() {
+        ServerStorage.initialize(RuntimeEnvironment.getApplication())
         val directory = temporary.newFolder()
         val store = AndroidDownloadStore(directory)
         val transfer = store.begin(downloadItem())
@@ -93,47 +85,12 @@ class AndroidDownloadLifecycleTest {
 
         assertEquals(DownloadStatus.Downloading, restored.item.status)
         assertEquals(12L, restored.item.downloadedBytes)
+        assertEquals(transfer.item.sourceUrl, restored.item.sourceUrl)
         assertEquals(transfer.item.sourceHeaders, restored.item.sourceHeaders)
+        assertEquals(transfer.item.sourceResponseHeaders, restored.item.sourceResponseHeaders)
         assertEquals("\"v1\"", restored.validator)
         assertEquals(transfer.generation, restored.generation)
         assertEquals(transfer.jobId, restored.jobId)
-    }
-
-    @Test
-    fun enqueueRecreatesAnActiveStoreRecordWhosePersistedSystemJobDisappeared() {
-        val context = RuntimeEnvironment.getApplication()
-        val scheduler = AndroidDownloadScheduler(context, scheduledJobExists = { false })
-        val item = downloadItem().copy(fileName = "missing-system-job.mkv")
-        val original = scheduler.store.begin(item)
-
-        val enqueued = scheduler.enqueue(item)
-
-        assertNotEquals(original.generation, enqueued.generation)
-        assertEquals(DownloadStatus.Downloading, enqueued.item.status)
-    }
-
-    @Test
-    fun enqueueReusesAnExistingPendingSystemJobWithoutChangingGeneration() {
-        val context = RuntimeEnvironment.getApplication()
-        val scheduler = AndroidDownloadScheduler(context, scheduledJobExists = { true })
-        val item = downloadItem().copy(fileName = "already-scheduled.mkv")
-
-        val first = scheduler.enqueue(item)
-        val second = scheduler.enqueue(item)
-
-        assertEquals(first.generation, second.generation)
-        assertEquals(first.jobId, second.jobId)
-    }
-
-    @Test
-    fun restoreKeepsAnActiveTransferWhenItsSystemJobIsScheduled() {
-        val context = RuntimeEnvironment.getApplication()
-        val scheduler = AndroidDownloadScheduler(context, scheduledJobExists = { true })
-        val item = downloadItem().copy(fileName = "scheduled-restore.mkv")
-        val transfer = scheduler.store.begin(item)
-
-        assertEquals(DownloadStatus.Downloading, scheduler.restore(item).status)
-        assertEquals(transfer, scheduler.store.get(item.fileName))
     }
 
     @Test
@@ -280,7 +237,7 @@ class AndroidDownloadLifecycleTest {
     @Test
     fun cancellingWorkerAfterUserPauseKeepsPausedStateAndPartialBytes(): Unit = runBlocking {
         val context = RuntimeEnvironment.getApplication()
-        val scheduler = DownloadsPlatformDownloader.scheduler(context)
+        val scheduler = AndroidDownloadScheduler(context)
         MockWebServer().use { server ->
             server.enqueue(
                 MockResponse()

@@ -110,7 +110,7 @@ data class DownloadItem(
     @Transient val sourceUrl: String = "",
     @Transient val sourceHeaders: Map<String, String> = emptyMap(),
     @Transient val sourceResponseHeaders: Map<String, String> = emptyMap(),
-    val subtitleRequests: List<SubtitleAddonRequest> = emptyList(),
+    @Transient val subtitleRequests: List<SubtitleAddonRequest> = emptyList(),
     @Transient val sourceSubtitles: List<StreamSubtitle> = emptyList(),
     val localFileUri: String? = null,
     val fileName: String,
