@@ -3,8 +3,10 @@
 
 from __future__ import annotations
 
+import io
 import sys
 import tempfile
+from contextlib import redirect_stdout
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -129,7 +131,8 @@ def self_test() -> None:
                 encoding="utf-8",
             )
             gradle_log.write_text("BUILD FAILED\nThere were failing tests.\n", encoding="utf-8")
-            total, failures, unexpected = compare(root, baseline, gradle_log)
+            with redirect_stdout(io.StringIO()):
+                total, failures, unexpected = compare(root, baseline, gradle_log)
             if total != 2 or failures != {"KnownTest#known"} or unexpected:
                 raise RuntimeError("Self-test failed to accept only a known baseline failure.")
 
@@ -141,7 +144,8 @@ def self_test() -> None:
                 '</testsuite>',
                 encoding="utf-8",
             )
-            total, failures, unexpected = compare(root, baseline, gradle_log)
+            with redirect_stdout(io.StringIO()):
+                total, failures, unexpected = compare(root, baseline, gradle_log)
             if total != 3 or failures != {"KnownTest#known", "NewTest#new"} or unexpected != {"NewTest#new"}:
                 raise RuntimeError("Self-test failed to reject an unexpected host-test failure.")
 
