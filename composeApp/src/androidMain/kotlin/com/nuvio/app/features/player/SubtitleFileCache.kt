@@ -5,7 +5,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.core.content.FileProvider
 import com.nuvio.app.core.diagnostics.SentryNetworkBreadcrumbInterceptor
-import com.nuvio.app.core.network.NetworkErrorInterceptor
+import com.nuvio.app.core.network.SharedOkHttpClient
 import com.nuvio.app.features.streams.redactedForLogs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -51,11 +51,7 @@ object SubtitleFileCache {
 
     private var appContext: Context? = null
     private val okHttpClient: OkHttpClient by lazy {
-        OkHttpClient.Builder()
-            .dns(com.nuvio.app.core.network.NuvioDns)
-            .addInterceptor(NetworkErrorInterceptor())
-            .addInterceptor(SentryNetworkBreadcrumbInterceptor())
-            .build()
+        createSubtitleCacheHttpClient(SharedOkHttpClient.base)
     }
 
     fun initialize(context: Context) {
@@ -223,3 +219,10 @@ object SubtitleFileCache {
         return "${sanitizeFilename("${language}_${name}")}_${digest}.${sanitizeFilename(extension)}"
     }
 }
+
+
+/** Derive subtitle-specific diagnostics from the app client without allocating another pool. */
+internal fun createSubtitleCacheHttpClient(baseClient: OkHttpClient): OkHttpClient =
+    baseClient.newBuilder()
+        .addInterceptor(SentryNetworkBreadcrumbInterceptor())
+        .build()
