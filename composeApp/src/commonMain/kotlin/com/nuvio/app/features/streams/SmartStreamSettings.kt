@@ -26,6 +26,7 @@ internal enum class SmartMobileData {
 internal enum class SmartHdrFilter(val label: String) {
     DOLBY_VISION("Dolby Vision"),
     HDR10("HDR10 / HDR10+"),
+    HLG("HLG / HLG+"),
     SDR("SDR"),
 }
 

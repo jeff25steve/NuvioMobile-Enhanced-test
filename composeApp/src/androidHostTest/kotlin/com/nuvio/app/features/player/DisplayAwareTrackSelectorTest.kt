@@ -31,6 +31,36 @@ class DisplayAwareTrackSelectorTest {
     )
 
     @Test
+    fun api34UsesHdrTypesFromTheActiveModeWithoutASecondDisplayWideQuery() {
+        assertEquals(
+            setOf(Display.HdrCapabilities.HDR_TYPE_HDR10),
+            displayHdrTypesForApi(
+                sdkInt = 34,
+                activeModeHdrTypes = intArrayOf(Display.HdrCapabilities.HDR_TYPE_HDR10),
+                legacyHdrTypes = intArrayOf(Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS),
+            ),
+        )
+    }
+
+    @Test
+    fun pre34UsesTheLegacyCurrentModeHdrCapabilities() {
+        assertEquals(
+            setOf(Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS),
+            displayHdrTypesForApi(
+                sdkInt = 33,
+                activeModeHdrTypes = intArrayOf(Display.HdrCapabilities.HDR_TYPE_HDR10),
+                legacyHdrTypes = intArrayOf(Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS),
+            ),
+        )
+    }
+
+    @Test
+    fun missingActiveModeOrLegacyHdrSnapshotRemainsUnknown() {
+        assertEquals(null, displayHdrTypesForApi(34, null, intArrayOf(Display.HdrCapabilities.HDR_TYPE_HDR10)))
+        assertEquals(null, displayHdrTypesForApi(33, intArrayOf(Display.HdrCapabilities.HDR_TYPE_HDR10), null))
+    }
+
+    @Test
     fun forceLowestBitrateBypassesDisplayHdrFiltering() {
         assertFalse(shouldApplyDisplayHdrFiltering(emptySet(), forceLowestBitrate = true))
     }
@@ -166,13 +196,44 @@ class DisplayAwareTrackSelectorTest {
     }
 
     @Test
-    fun hdr10PlusAloneDoesNotSatisfyPqBaseLayerSupport() {
-        assertTrue(
+    fun hdr10PlusDisplaySupportsTheBackwardCompatiblePqBaseLayer() {
+        assertFalse(
             shouldMaskHdrFormatForDisplay(
                 videoFormat(MimeTypes.VIDEO_H265, C.COLOR_TRANSFER_ST2084),
                 primaryDecoderSupport,
                 setOf(Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS),
                 hasSdrFallback = true,
+            ),
+        )
+    }
+
+    @Test
+    fun hdr10PlusDisplayQualifiesAsASupportedPqAlternative() {
+        val group = TrackGroup(
+            videoFormat(MimeTypes.VIDEO_H265, C.COLOR_TRANSFER_ST2084),
+        )
+        assertTrue(
+            hasSupportedDisplayHdrTrack(
+                group,
+                intArrayOf(primaryDecoderSupport),
+                setOf(Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS),
+            ),
+        )
+    }
+
+    @Test
+    fun hdr10PlusDoesNotSubstituteForDolbyVisionOrHlgDisplaySupport() {
+        val hdr10PlusOnly = setOf(Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS)
+        assertFalse(
+            isDisplayHdrTypeSupported(
+                Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION,
+                hdr10PlusOnly,
+            ),
+        )
+        assertFalse(
+            isDisplayHdrTypeSupported(
+                Display.HdrCapabilities.HDR_TYPE_HLG,
+                hdr10PlusOnly,
             ),
         )
     }

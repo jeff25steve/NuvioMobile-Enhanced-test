@@ -31,18 +31,25 @@ internal actual fun readSmartScreenInfo(): SmartScreenInfo {
     val configuration = context?.resources?.configuration
     val smallestWidthDp = configuration?.smallestScreenWidthDp ?: (shortSide / metrics.density).toInt()
     val externalDisplay = (displayManager?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)?.size ?: 0) > 0
+    val hdrTypes = displayHdrTypes(display, mode)
     val decoders = hardwareVideoDecoders()
     val hevcDecoders = decoders.filter { it.supports(MIME_HEVC) }
     val av1Decoders = decoders.filter { it.supports(MIME_AV1) }
-    val decodes4k = hevcDecoders.any { it.decodes4k(MIME_HEVC, CodecProfileLevel.HEVCProfileMain10) } ||
-        av1Decoders.any { it.decodes4k(MIME_AV1, CodecProfileLevel.AV1ProfileMain10) }
+    val hevc4k = hevcDecoders.any { it.decodes4k(MIME_HEVC, CodecProfileLevel.HEVCProfileMain10) }
+    val av1_4k = av1Decoders.any { it.decodes4k(MIME_AV1, CodecProfileLevel.AV1ProfileMain10) }
+    val decodes4k = hevc4k || av1_4k
     return SmartScreenInfo(
         longSidePx = longSide,
         shortSidePx = shortSide,
-        hdrFormats = displayHdrFormats(display, hasDolbyVisionDecoder = decoders.any { it.supports(MIME_DOLBY_VISION) }),
+        hdrFormats = smartHdrFormatsFromDisplayTypes(hdrTypes?.toSet()).formats.let { formats ->
+            if (decoders.any { it.supports(MIME_DOLBY_VISION) }) formats else formats - SmartHdr.DOLBY_VISION
+        },
         hevcHardware = hevcDecoders.isNotEmpty(),
         av1Hardware = av1Decoders.isNotEmpty(),
         decodes4k = decodes4k,
+        hevc4k = hevc4k,
+        av1_4k = av1_4k,
+        displayHdrCapabilitiesKnown = hdrTypes != null,
         externalDisplay = externalDisplay,
         isTablet = smallestWidthDp >= 600 ||
             ((configuration?.screenLayout ?: 0) and Configuration.SCREENLAYOUT_SIZE_MASK) >= Configuration.SCREENLAYOUT_SIZE_LARGE,
@@ -50,18 +57,13 @@ internal actual fun readSmartScreenInfo(): SmartScreenInfo {
 }
 
 @Suppress("DEPRECATION")
-private fun displayHdrFormats(display: Display?, hasDolbyVisionDecoder: Boolean): Set<SmartHdr> {
-    val types = runCatching { display?.hdrCapabilities?.supportedHdrTypes }.getOrNull() ?: return emptySet()
-    return buildSet {
-        types.forEach { type ->
-            when (type) {
-                Display.HdrCapabilities.HDR_TYPE_HDR10 -> add(SmartHdr.HDR10)
-                Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS -> add(SmartHdr.HDR10_PLUS)
-                Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION -> if (hasDolbyVisionDecoder) add(SmartHdr.DOLBY_VISION)
-            }
-        }
+private fun displayHdrTypes(display: Display?, mode: Display.Mode?): IntArray? = runCatching {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+        mode?.supportedHdrTypes
+    } else {
+        display?.hdrCapabilities?.supportedHdrTypes
     }
-}
+}.getOrNull()
 
 private fun hardwareVideoDecoders(): List<MediaCodecInfo> = runCatching {
     MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.filter { info ->
@@ -84,9 +86,10 @@ private fun MediaCodecInfo.decodes4k(mime: String, main10Profile: Int): Boolean 
     val type = supportedTypes.first { it.equals(mime, ignoreCase = true) }
     val capabilities = getCapabilitiesForType(type)
     val video = capabilities.videoCapabilities ?: return@runCatching false
-    val sizeOk = video.isSizeSupported(3840, 2160) || video.isSizeSupported(3840, 1600)
-    val rateOk = video.areSizeAndRateSupported(3840, 2160, 23.976) ||
-        video.areSizeAndRateSupported(3840, 1600, 23.976)
+    // Keep resolution and frame-rate checks paired. A decoder supporting one size
+    // and another size's frame rate is not proof it can decode either combination.
+    val supportsUhd23_976 = video.areSizeAndRateSupported(3840, 2160, 23.976)
+    val supportsCinemaUhd23_976 = video.areSizeAndRateSupported(3840, 1600, 23.976)
     val main10 = capabilities.profileLevels.any { it.profile == main10Profile }
-    sizeOk && rateOk && main10
+    (supportsUhd23_976 || supportsCinemaUhd23_976) && main10
 }.getOrDefault(false)

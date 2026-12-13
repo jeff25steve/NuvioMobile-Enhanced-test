@@ -12,7 +12,10 @@ import androidx.media3.datasource.TransferListener
 import com.nuvio.app.core.logging.InAppLogger
 import java.io.ByteArrayOutputStream
 import java.io.InterruptedIOException
-import java.util.concurrent.Callable
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadFactory
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.RejectedExecutionException
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.FutureTask
 import java.util.concurrent.TimeUnit
@@ -172,13 +175,30 @@ internal class HlsParameterSetInitDataSource(
 
 private const val TAG = "HlsParameterSetInit"
 
+private val HLS_INSPECTION_EXECUTOR = ThreadPoolExecutor(
+    2,
+    2,
+    0L,
+    TimeUnit.MILLISECONDS,
+    SynchronousQueue<Runnable>(),
+    ThreadFactory { runnable -> Thread(runnable, TAG).apply { isDaemon = true } },
+    ThreadPoolExecutor.AbortPolicy(),
+)
+
 /**
  * Runs [block] on its own thread and returns its result, or null when it fails or [timeoutMs]
  * passes first. A block that overruns is interrupted and left to finish in the background.
  */
 internal fun <T : Any> resultWithin(timeoutMs: Long, onTimeout: () -> Unit = {}, block: () -> T?): T? {
-    val task = FutureTask(Callable { block() })
-    Thread(task, TAG).apply { isDaemon = true }.start()
+    val task = FutureTask<T> { block() }
+    try {
+        HLS_INSPECTION_EXECUTOR.execute(task)
+    } catch (_: RejectedExecutionException) {
+        // Timed-out operations may still be unwinding non-interruptible I/O. Fail open
+        // rather than spawning another unbounded daemon thread for optional inspection.
+        Log.w(TAG, "All HLS inspection workers are busy; playlist left unchanged")
+        return null
+    }
     return try {
         task.get(timeoutMs, TimeUnit.MILLISECONDS)
     } catch (e: TimeoutException) {

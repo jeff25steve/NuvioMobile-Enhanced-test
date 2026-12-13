@@ -10,11 +10,20 @@ internal data class SmartScreenInfo(
     val hevcHardware: Boolean,
     val av1Hardware: Boolean,
     val decodes4k: Boolean,
+    val hevc4k: Boolean = false,
+    val av1_4k: Boolean = false,
+    val displayHdrCapabilitiesKnown: Boolean = true,
     val externalDisplay: Boolean,
     val isTablet: Boolean,
 ) {
     val hdr: Boolean
         get() = hdrFormats.isNotEmpty()
+
+    fun supports4k(codec: SmartCodec): Boolean = when (codec) {
+        SmartCodec.HEVC -> hevc4k
+        SmartCodec.AV1 -> av1_4k
+        else -> decodes4k
+    }
 }
 
 internal expect fun readSmartScreenInfo(): SmartScreenInfo
@@ -68,6 +77,7 @@ internal fun currentSmartDeviceProfile(): SmartDeviceProfile = SmartDeviceProfil
             hevcHardware = true,
             av1Hardware = false,
             decodes4k = false,
+            displayHdrCapabilitiesKnown = false,
             externalDisplay = false,
             isTablet = false,
         )
@@ -75,3 +85,27 @@ internal fun currentSmartDeviceProfile(): SmartDeviceProfile = SmartDeviceProfil
     onWifi = runCatching { DownloadNetworkGuard.isOnWifi() }.getOrDefault(true),
     memoryMb = runCatching { PlaybackMemoryInfo.deviceMemoryMb() }.getOrDefault(4096),
 )
+
+internal data class SmartHdrDisplayCapabilities(
+    val formats: Set<SmartHdr>,
+    val isKnown: Boolean,
+)
+
+/**
+ * Display.HdrCapabilities HDR type values from the Android SDK:
+ * Dolby Vision=1, HDR10=2, HLG=3, HDR10+=4, HLG+=6.
+ * Null indicates the active display could not be queried; an empty set is a known SDR-only result.
+ */
+internal fun smartHdrFormatsFromDisplayTypes(types: Set<Int>?): SmartHdrDisplayCapabilities {
+    if (types == null) return SmartHdrDisplayCapabilities(emptySet(), isKnown = false)
+    return SmartHdrDisplayCapabilities(
+        formats = buildSet {
+            if (2 in types) add(SmartHdr.HDR10)
+            if (3 in types) add(SmartHdr.HLG)
+            if (4 in types) add(SmartHdr.HDR10_PLUS)
+            if (6 in types) add(SmartHdr.HLG_PLUS)
+            if (1 in types) add(SmartHdr.DOLBY_VISION)
+        },
+        isKnown = true,
+    )
+}

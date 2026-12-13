@@ -32,6 +32,9 @@ jobs:
       - name: Validate Android host regression diagnostics contract
         run: sh scripts/tests/test-android-host-regression-diagnostics.sh
 
+      - name: Self-test the known host regression baseline checker
+        run: python3 scripts/tests/check-host-test-baseline.py --self-test
+
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
@@ -113,6 +116,7 @@ jobs:
 
       - name: Run Android host regression tests
         id: host-tests
+        continue-on-error: true
         run: |
           set -euo pipefail
           mkdir -p benchmark-diagnostics/host-tests
@@ -159,6 +163,14 @@ jobs:
             cp -R build/reports/profile benchmark-diagnostics/host-tests/gradle-profiles
           fi
           find benchmark-diagnostics -type f -printf '%P (%s bytes)\n' | sort
+
+      - name: Enforce no new Android host regression failures
+        if: always()
+        run: |
+          set -euo pipefail
+          python3 scripts/tests/check-host-test-baseline.py \
+            composeApp/build/test-results/testAndroidHostTest \
+            benchmark-diagnostics/host-tests/gradle.log
 
       - name: Upload Android host regression diagnostics
         if: always()

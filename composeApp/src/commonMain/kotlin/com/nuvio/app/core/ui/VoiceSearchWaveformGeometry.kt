@@ -14,14 +14,16 @@ internal const val VOICE_SEARCH_WAVEFORM_MIN_SAMPLE_COUNT = 32
 internal const val VOICE_SEARCH_WAVEFORM_ATTACK_SECONDS = 0.050f
 internal const val VOICE_SEARCH_WAVEFORM_RELEASE_SECONDS = 0.185f
 internal const val VOICE_SEARCH_WAVEFORM_PACKET_SIGMA = 0.15f
-internal const val VOICE_SEARCH_WAVEFORM_PACKET_BASELINE = 0.12f
+internal const val VOICE_SEARCH_WAVEFORM_PACKET_BASELINE = 0.18f
 internal const val VOICE_SEARCH_WAVEFORM_MAX_SAMPLE_COUNT = 96
 internal const val VOICE_SEARCH_WAVEFORM_COMPACT_FRAME_INTERVAL_NANOS = 33_333_333L
 internal const val VOICE_SEARCH_WAVEFORM_EXPANDED_FRAME_INTERVAL_NANOS = 16_666_667L
 
-/** Keep the visual substantial inside the pill; density scaling must never shrink its height. */
-internal fun voiceSearchWaveformCanvasHeight(trackHeightDp: Float): Float =
-    (trackHeightDp - 2f).coerceAtLeast(42f)
+/** Keep the ribbon centred inside the existing pill without turning it into a full-height blur. */
+internal fun voiceSearchWaveformCanvasHeight(trackHeightDp: Float): Float {
+    val safeTrackHeight = if (trackHeightDp.isFinite()) trackHeightDp.coerceAtLeast(0f) else 64f
+    return (safeTrackHeight * 0.5f).coerceIn(22f, 30f)
+}
 
 internal data class VoiceSearchWaveformPresentation(
     val scale: Float,
@@ -121,7 +123,8 @@ internal fun normalizeVoiceSearchRecognizerRms(rmsDb: Float): Float {
 internal fun voiceSearchPacketCenter(packetIndex: Int, phase: Float): Float {
     val cycle = phase / (2f * PI.toFloat())
     val offset = packetIndex.coerceIn(0, 2).toFloat() / 3f
-    val shifted = cycle + offset
+    // Start the wrapped track with a visible packet at the midpoint and equal side packets.
+    val shifted = cycle + 1f / 6f + offset
     return shifted - floor(shifted)
 }
 
@@ -205,9 +208,14 @@ internal fun voiceSearchRibbonShapeEnvelope(envelope: Float): Float {
 }
 
 /** Local depth wave: front/back order changes along each ribbon, not once per whole strand. */
+/** Integer temporal harmonics keep all four ribbons fluid and phase-continuous at loop wrap. */
+internal fun voiceSearchRibbonTemporalHarmonic(strand: Int): Float =
+    (strand.coerceIn(0, VOICE_SEARCH_WAVEFORM_RIBBON_COUNT - 1) + 1).toFloat()
+
 internal fun voiceSearchRibbonDepth(progress: Float, strand: Int, phase: Float): Float {
     val position = progress.coerceIn(0f, 1f)
-    return sin(position * PI.toFloat() * 2.4f + phase + strand.toFloat() * 2.1f)
+    val temporalPhase = phase * voiceSearchRibbonTemporalHarmonic(strand)
+    return sin(position * PI.toFloat() * 2.4f + temporalPhase + strand.toFloat() * 2.1f)
 }
 
 
@@ -318,23 +326,26 @@ private fun ribbonCenterY(
     phase: Float,
     envelope: Float,
 ): Float {
+    val index = strand.toInt().coerceIn(0, VOICE_SEARCH_WAVEFORM_RIBBON_COUNT - 1)
+    val temporalPhase = phase * voiceSearchRibbonTemporalHarmonic(index)
+    // Each strand has its own spatial frequency and loop-safe temporal harmonic. Integer
+    // harmonics preserve a seamless 2π loop while producing fluid, non-repeating crossings.
     val carrier = sin(
-        position * PI.toFloat() * (2.65f + strand * 0.16f) +
-            phase + strand * 1.12f,
+        position * PI.toFloat() * (2.45f + strand * 0.18f) +
+            temporalPhase + strand * 1.12f,
     )
     val detail = sin(
-        position * PI.toFloat() * 5.1f +
-            phase * 2f + strand * 0.93f,
+        position * PI.toFloat() * (4.8f + strand * 0.32f) +
+            temporalPhase * 2f + strand * 0.93f,
     ) * 0.22f
     val fold = 0.62f + 0.38f * sin(
-        position * PI.toFloat() * 2.4f +
-            phase + strand * 0.72f,
+        position * PI.toFloat() * (2.2f + strand * 0.12f) +
+            temporalPhase + strand * 0.72f,
     )
     val motionEnvelope = voiceSearchRibbonShapeEnvelope(envelope)
     val amplitude = 0.058f + strength * 0.245f
     // Keep a little lane separation in the quiet state; speech opens the braid further.
-    val layerOffset = voiceSearchRibbonLayerOffset(strand.toInt()) *
-        (0.28f + strength * 0.72f)
+    val layerOffset = voiceSearchRibbonLayerOffset(index) * (0.28f + strength * 0.72f)
     return 0.5f +
         (carrier + detail) * amplitude * motionEnvelope * fold +
         layerOffset * motionEnvelope
@@ -346,11 +357,12 @@ private fun ribbonHalfWidth(
     phase: Float,
     envelope: Float,
 ): Float {
+    val temporalHarmonic = voiceSearchRibbonTemporalHarmonic(strand.toInt())
     val thicknessPulse = 0.68f + 0.32f * (
-        0.5f + 0.5f * sin(phase * 2f + strand * 1.7f)
+        0.5f + 0.5f * sin(phase * (temporalHarmonic + 1f) + strand * 1.7f)
     )
     val strandThickness = 0.82f + 0.18f * (strand % 2f)
-    return (0.025f + strength * 0.094f) *
+    return (0.032f + strength * 0.120f) *
         envelope * thicknessPulse * strandThickness
 }
 

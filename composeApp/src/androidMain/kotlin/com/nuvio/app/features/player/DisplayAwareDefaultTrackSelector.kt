@@ -4,6 +4,7 @@ package com.nuvio.app.features.player
 
 import android.content.Context
 import android.hardware.display.DisplayManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Display
@@ -171,13 +172,41 @@ internal class DisplayAwareDefaultTrackSelector(context: Context) : DefaultTrack
     private fun readDisplayHdrTypes(): Set<Int>? {
         return try {
             val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY) ?: return null
-            displayHdrTypesFromCapabilities(display.hdrCapabilities?.supportedHdrTypes)
+            displayHdrTypesForApi(
+                sdkInt = Build.VERSION.SDK_INT,
+                activeModeHdrTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    display.mode?.supportedHdrTypes
+                } else {
+                    null
+                },
+                legacyHdrTypes = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    display.hdrCapabilities?.supportedHdrTypes
+                } else {
+                    null
+                },
+            )
         } catch (_: RuntimeException) {
             // Unknown display state must not be treated as proof that HDR is unsupported.
             null
         }
     }
 }
+
+/**
+ * API 34 exposes HDR support per active display mode. Before API 34, use the
+ * current display mode's legacy HdrCapabilities snapshot. A missing snapshot
+ * remains unknown rather than being interpreted as an SDR-only display.
+ */
+internal fun displayHdrTypesForApi(
+    sdkInt: Int,
+    activeModeHdrTypes: IntArray?,
+    legacyHdrTypes: IntArray?,
+): Set<Int>? = if (sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+    activeModeHdrTypes?.toSet()
+} else {
+    legacyHdrTypes?.toSet()
+}
+
 
 internal fun copyRendererFormatSupport(
     rendererSupportFlags: IntArray?,
@@ -203,7 +232,23 @@ internal fun shouldMaskHdrFormatForDisplay(
     ) return false
 
     val requiredHdrType = requiredDisplayHdrType(format, rendererSupportFlags) ?: return false
-    return requiredHdrType !in supportedHdrTypes
+    return !isDisplayHdrTypeSupported(requiredHdrType, supportedHdrTypes)
+}
+
+/**
+ * HDR10+ is an extension of the HDR10/PQ base format. An HDR10+-capable display can accept
+ * HDR10 content without dynamic metadata, so its capability also satisfies the PQ base layer.
+ * This only informs display compatibility; it does not prove that the decoder preserved
+ * HDR10+ dynamic metadata for the active stream.
+ */
+internal fun isDisplayHdrTypeSupported(
+    requiredHdrType: Int,
+    supportedHdrTypes: Set<Int>,
+): Boolean = when (requiredHdrType) {
+    Display.HdrCapabilities.HDR_TYPE_HDR10 ->
+        Display.HdrCapabilities.HDR_TYPE_HDR10 in supportedHdrTypes ||
+            Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS in supportedHdrTypes
+    else -> requiredHdrType in supportedHdrTypes
 }
 
 internal fun hasSupportedDisplayHdrTrack(
@@ -217,7 +262,7 @@ internal fun hasSupportedDisplayHdrTrack(
         if (!isRendererFormatSupported(supportFlags)) continue
         val requiredHdrType = requiredDisplayHdrType(group.getFormat(trackIndex), supportFlags)
             ?: continue
-        if (requiredHdrType in supportedHdrTypes) return true
+        if (isDisplayHdrTypeSupported(requiredHdrType, supportedHdrTypes)) return true
     }
     return false
 }
