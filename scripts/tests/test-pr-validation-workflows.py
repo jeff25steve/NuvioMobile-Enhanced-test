@@ -168,7 +168,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("github.event.pull_request.head.sha", workflow)
         self.assertIn("github.run_id", workflow)
         self.assertIn("github.run_attempt", workflow)
-        self.assertIn("kt-affected-shadow-plan-pr-${{ github.event.pull_request.number }}-head-${{ github.event.pull_request.head.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}", workflow)
+        self.assertIn("kt-affected-shadow-plan-pr-${{ github.event.pull_request.number || 'manual' }}-head-${{ github.event.pull_request.head.sha || github.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}", workflow)
         self.assertIn("This proposal did not skip or replace any Nuvio validation.", workflow)
         self.assertNotIn("build-affected-test-shadow-report.py", workflow)
 
