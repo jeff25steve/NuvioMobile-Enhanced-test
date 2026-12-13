@@ -2,6 +2,7 @@ package com.nuvio.app
 
 import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -189,4 +190,31 @@ class PosterDetailsNavigationTest {
         assertEquals("tmdb:12345", route.id)
         assertEquals("catalog-provider", route.preferredMetaProviderKey)
     }
+    @Test
+    fun homeCatalogSectionPassesItsAddonIdentityIntoPosterDetails() {
+        val manifestUrl = "https://home-catalog.example/manifest.json"
+        val section = HomeCatalogSection(
+            key = "home:popular",
+            title = "Popular",
+            subtitle = "Example Add-on",
+            addonName = "Example Add-on",
+            target = CatalogTarget.Addon(
+                manifestUrl = manifestUrl,
+                contentType = "series",
+                catalogId = "popular",
+            ),
+            items = emptyList(),
+        )
+        val preview = MetaPreview(
+            id = "tmdb:12345",
+            type = "series",
+            name = "Example Show",
+        )
+
+        val route = section.withDetailsProvider(preview).toDetailRoute()
+
+        assertEquals(voiceSearchProviderKey(manifestUrl), route.preferredMetaProviderKey)
+        assertEquals("tmdb:12345", route.id)
+    }
+
 }
