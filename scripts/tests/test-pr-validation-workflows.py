@@ -89,6 +89,37 @@ class PrValidationWorkflowTests(unittest.TestCase):
         )
         self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}", workflow)
 
+    def test_shadow_scope_gate_precedes_checkout_and_fails_open(self):
+        workflow = read(".github/workflows/pr-validation-shadow.yml")
+        scope_step = workflow.index("Check whether Kotlin/build-graph changes affect tests")
+        checkout_step = workflow.index("Checkout exact PR head and full history")
+        self.assertLess(scope_step, checkout_step)
+        self.assertIn("pull-requests: read", workflow)
+        self.assertIn("gh api --paginate --slurp", workflow)
+        self.assertIn("EXPECTED_CHANGED_FILES", workflow)
+        self.assertIn("run-shadow=false", workflow)
+        self.assertIn("len(files) >= 3000", workflow)
+        self.assertIn("continue-on-error: true", workflow)
+        self.assertIn("steps.scope.outcome != 'success'", workflow)
+        self.assertIn("composeApp/src/", workflow)
+        self.assertIn("androidApp/src/", workflow)
+        self.assertIn("baselineProfile/src/", workflow)
+        self.assertIn("gradle/", workflow)
+        self.assertIn("settings.gradle.kts", workflow)
+        self.assertIn("native/", workflow)
+        self.assertGreaterEqual(
+            workflow.count("steps.scope.outputs.run_shadow == 'true'"),
+            5,
+        )
+
+    def test_shadow_analysis_runs_selector_once_and_only_for_relevant_changes(self):
+        workflow = read(".github/workflows/pr-validation-shadow.yml")
+        self.assertEqual(workflow.count("kt-affected select"), 1)
+        self.assertIn("github.event_name == 'workflow_dispatch'", workflow)
+        self.assertIn("no relevant Kotlin source or build-graph changes", workflow)
+        self.assertNotIn("build-affected-test-shadow-report.py", workflow)
+        self.assertNotIn("schema_version", workflow)
+
     def test_shadow_selector_uses_pinned_cli_without_broken_composite_wrapper(self):
         workflow = read(".github/workflows/pr-validation-shadow.yml")
         self.assertIn("KT_AFFECTED_SHA: cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6", workflow)
@@ -99,9 +130,9 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertNotIn(".github/actions/kt-affected", workflow)
         self.assertIn("kt-affected select", workflow)
         self.assertNotIn("uses: chrisjenx/kt-affected@", workflow)
-        self.assertIn("uses: actions/cache@v6\n        continue-on-error: true", workflow)
-        self.assertIn("uses: actions/upload-artifact@v7\n        continue-on-error: true", workflow)
-        self.assertIn("name: Explain shadow-analysis result\n        if: always()\n        continue-on-error: true", workflow)
+        self.assertIn("uses: actions/cache@v6", workflow)
+        self.assertIn("uses: actions/upload-artifact@v7", workflow)
+        self.assertIn("name: Explain shadow-analysis result", workflow)
 
     def test_ci_workflows_use_current_checkout_major(self):
         for relative_path in (
@@ -131,17 +162,15 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertNotIn("uses: chrisjenx/kt-affected@", workflow)
         self.assertNotIn("./gradlew", workflow)
 
-    def test_shadow_trial_artifact_records_exact_pr_and_tool_identity(self):
+    def test_shadow_artifact_is_bound_to_pr_head_and_run_by_its_name(self):
         workflow = read(".github/workflows/pr-validation-shadow.yml")
         self.assertIn("github.event.pull_request.base.sha", workflow)
         self.assertIn("github.event.pull_request.head.sha", workflow)
         self.assertIn("github.run_id", workflow)
         self.assertIn("github.run_attempt", workflow)
-        self.assertIn("build-affected-test-shadow-report.py", workflow)
-        self.assertIn("kt-affected-shadow-pr-${{ github.event.pull_request.number }}-head-${{ github.event.pull_request.head.sha }}", workflow)
-        self.assertIn("steps.shadow-report.outcome == 'success'", workflow)
+        self.assertIn("kt-affected-shadow-plan-pr-${{ github.event.pull_request.number }}-head-${{ github.event.pull_request.head.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}", workflow)
         self.assertIn("This proposal did not skip or replace any Nuvio validation.", workflow)
-        self.assertIn("key: kt-affected-${{ runner.os }}-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}", workflow)
+        self.assertNotIn("build-affected-test-shadow-report.py", workflow)
 
     def test_ci_contract_workflow_pins_actionlint_and_checks_every_workflow(self):
         workflow = read(".github/workflows/pr-validation-contracts.yml")
