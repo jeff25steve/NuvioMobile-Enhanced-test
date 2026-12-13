@@ -1,5 +1,6 @@
 package com.nuvio.app.features.downloads
 
+import android.content.Context
 import android.content.pm.ProviderInfo
 import android.os.Bundle
 import androidx.core.content.FileProvider
@@ -263,15 +264,17 @@ class DownloadSubtitlesTest {
             sourceHeaders = mapOf("Authorization" to "active-auth-secret"),
         )
 
-        for (unreadable in listOf(false, true)) {
+        for (sidecarState in listOf("missing", "invalid-json", "invalid-ciphertext")) {
             val directory = temporary.newFolder()
-            val item = original.copy(fileName = if (unreadable) "unreadable.mkv" else "missing.mkv")
+            val item = original.copy(fileName = "$sidecarState.mkv")
             AndroidDownloadStore(directory).begin(item)
             val key = sourceStorageKeyForTest(directory, item.fileName)
-            if (unreadable) {
-                ServerStorage.write(key, "{invalid encrypted payload JSON")
-            } else {
-                ServerStorage.write(key, null)
+            when (sidecarState) {
+                "missing" -> ServerStorage.write(key, null)
+                "invalid-json" -> ServerStorage.write(key, "{invalid encrypted payload JSON")
+                "invalid-ciphertext" -> RuntimeEnvironment.getApplication()
+                    .getSharedPreferences("nuvio_servers", Context.MODE_PRIVATE)
+                    .edit().putString(key, "!").commit()
             }
 
             val restored = assertNotNull(AndroidDownloadStore(directory).get(item.fileName)).item
