@@ -31,28 +31,33 @@ class DisplayAwareTrackSelectorTest {
     )
 
     @Test
-    fun activeModeHdrTypesAreIntersectedWithEffectiveUserHdrCapabilities() {
-        val modeTypes = setOf(
-            Display.HdrCapabilities.HDR_TYPE_HDR10,
-            Display.HdrCapabilities.HDR_TYPE_HLG,
-        )
-        val effectiveTypes = setOf(Display.HdrCapabilities.HDR_TYPE_HDR10)
-
+    fun api34UsesHdrTypesFromTheActiveModeWithoutASecondDisplayWideQuery() {
         assertEquals(
             setOf(Display.HdrCapabilities.HDR_TYPE_HDR10),
-            effectiveDisplayHdrTypes(modeTypes, effectiveTypes),
+            displayHdrTypesForApi(
+                sdkInt = 34,
+                activeModeHdrTypes = intArrayOf(Display.HdrCapabilities.HDR_TYPE_HDR10),
+                legacyHdrTypes = intArrayOf(Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS),
+            ),
         )
     }
 
     @Test
-    fun emptyEffectiveHdrCapabilitiesRemainKnownSdrOnly() {
-        assertEquals(emptySet(), effectiveDisplayHdrTypes(setOf(Display.HdrCapabilities.HDR_TYPE_HDR10), emptySet()))
+    fun pre34UsesTheLegacyCurrentModeHdrCapabilities() {
+        assertEquals(
+            setOf(Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS),
+            displayHdrTypesForApi(
+                sdkInt = 33,
+                activeModeHdrTypes = intArrayOf(Display.HdrCapabilities.HDR_TYPE_HDR10),
+                legacyHdrTypes = intArrayOf(Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS),
+            ),
+        )
     }
 
     @Test
-    fun unavailableDisplayHdrCapabilitiesRemainUnknown() {
-        assertEquals(null, effectiveDisplayHdrTypes(setOf(Display.HdrCapabilities.HDR_TYPE_HDR10), null))
-        assertEquals(null, effectiveDisplayHdrTypes(null, setOf(Display.HdrCapabilities.HDR_TYPE_HDR10)))
+    fun missingActiveModeOrLegacyHdrSnapshotRemainsUnknown() {
+        assertEquals(null, displayHdrTypesForApi(34, null, intArrayOf(Display.HdrCapabilities.HDR_TYPE_HDR10)))
+        assertEquals(null, displayHdrTypesForApi(33, intArrayOf(Display.HdrCapabilities.HDR_TYPE_HDR10), null))
     }
 
     @Test

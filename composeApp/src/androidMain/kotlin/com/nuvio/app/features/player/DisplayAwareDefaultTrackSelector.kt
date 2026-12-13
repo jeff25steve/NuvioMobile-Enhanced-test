@@ -172,23 +172,19 @@ internal class DisplayAwareDefaultTrackSelector(context: Context) : DefaultTrack
     private fun readDisplayHdrTypes(): Set<Int>? {
         return try {
             val display = displayManager?.getDisplay(Display.DEFAULT_DISPLAY) ?: return null
-            val modeTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                display.mode?.supportedHdrTypes?.toSet() ?: return null
-            } else {
-                displayHdrTypesFromCapabilities(display.hdrCapabilities?.supportedHdrTypes)
-                    ?: return null
-            }
-            // Display.Mode reports the capabilities of that specific mode. The effective
-            // HdrCapabilities query can additionally reflect user-disabled HDR output types.
-            // Intersect both sets on API 34+; never infer support from mode capability alone.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-                val effectiveTypes = displayHdrTypesFromCapabilities(
-                    display.hdrCapabilities?.supportedHdrTypes,
-                ) ?: return null
-                modeTypes intersect effectiveTypes
-            } else {
-                modeTypes
-            }
+            displayHdrTypesForApi(
+                sdkInt = Build.VERSION.SDK_INT,
+                activeModeHdrTypes = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    display.mode?.supportedHdrTypes
+                } else {
+                    null
+                },
+                legacyHdrTypes = if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    display.hdrCapabilities?.supportedHdrTypes
+                } else {
+                    null
+                },
+            )
         } catch (_: RuntimeException) {
             // Unknown display state must not be treated as proof that HDR is unsupported.
             null
@@ -196,12 +192,19 @@ internal class DisplayAwareDefaultTrackSelector(context: Context) : DefaultTrack
     }
 }
 
-internal fun effectiveDisplayHdrTypes(
-    activeModeHdrTypes: Set<Int>?,
-    effectiveHdrTypes: Set<Int>?,
-): Set<Int>? {
-    if (activeModeHdrTypes == null || effectiveHdrTypes == null) return null
-    return activeModeHdrTypes intersect effectiveHdrTypes
+/**
+ * API 34 exposes HDR support per active display mode. Before API 34, use the
+ * current display mode's legacy HdrCapabilities snapshot. A missing snapshot
+ * remains unknown rather than being interpreted as an SDR-only display.
+ */
+internal fun displayHdrTypesForApi(
+    sdkInt: Int,
+    activeModeHdrTypes: IntArray?,
+    legacyHdrTypes: IntArray?,
+): Set<Int>? = if (sdkInt >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+    activeModeHdrTypes?.toSet()
+} else {
+    legacyHdrTypes?.toSet()
 }
 
 
