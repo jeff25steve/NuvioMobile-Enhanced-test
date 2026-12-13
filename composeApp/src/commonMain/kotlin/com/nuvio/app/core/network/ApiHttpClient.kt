@@ -28,22 +28,19 @@ internal suspend fun readBoundedResponseBytes(
     val result = Buffer()
     var remaining = maxBytes.toLong() + 1L
 
-    // Drain readable bytes before checking isClosedForRead: a producer can close
-    // immediately after its final write while those bytes are still buffered.
-    // Checking closure in the loop condition would silently drop that final chunk.
+    // Keep awaiting content until EOF is confirmed. A closed producer can still
+    // have bytes queued outside the currently readable buffer; awaitContent drains
+    // those pending chunks before returning false for a fully exhausted channel.
     while (remaining > 0L) {
         val source = channel.readBuffer
-        if (!source.exhausted()) {
-            val count = minOf(remaining, source.remaining)
-            val read = source.readAtMostTo(result, count)
-            if (read > 0L) {
-                remaining -= read
-                continue
-            }
+        if (source.exhausted()) {
+            if (!channel.awaitContent()) break
+            continue
         }
 
-        if (channel.isClosedForRead) break
-        channel.awaitContent()
+        val count = minOf(remaining, source.remaining)
+        val read = source.readAtMostTo(result, count)
+        if (read > 0L) remaining -= read
     }
 
     channel.closedCause?.let { throw it }
