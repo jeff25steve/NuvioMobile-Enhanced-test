@@ -448,12 +448,18 @@ verify_patched_tree() {
         || fail "HDR10+ SEI filter source is missing or divergent."
     cmp -s "$PATCH_DIR/HevcHdr10PlusSeiFilterTest.java" "$HDR10PLUS_FILTER_TEST_TARGET" \
         || fail "HDR10+ SEI filter regression tests are missing or divergent."
-    grep -Fq 'shouldStripHdr10PlusSei(configuration.format, configuration.codecInfo.codecMimeType)' "$HDR10PLUS_RENDERER_SOURCE" \
+    grep -Fq 'shouldSuppressHdr10PlusMetadataForNativeDolbyVisionProfile8(configuration.format, configuration.codecInfo.codecMimeType)' "$HDR10PLUS_RENDERER_SOURCE" \
         || fail "HDR10+ filtering is not gated by the actual selected decoder configuration."
     grep -Fq '&& !buffer.isEncrypted()' "$HDR10PLUS_RENDERER_SOURCE" \
         || fail "HDR10+ filtering must never mutate encrypted input buffers."
+    grep -Fq 'shouldSendHdr10PlusOutOfBandMetadata(' "$HDR10PLUS_RENDERER_SOURCE" \
+        || fail "HDR10+ out-of-band metadata must use the native Dolby Vision suppression gate."
+    grep -Fq '&& !suppressHdr10PlusMetadataForNativeDolbyVisionProfile8' "$HDR10PLUS_RENDERER_SOURCE" \
+        || fail "Native Dolby Vision Profile 8 must suppress conflicting out-of-band HDR10+ metadata."
     grep -Fq 'nativeDolbyVisionProfile8IsTheOnlyCodecPathThatEnablesFiltering' "$HDR10PLUS_FILTER_TEST_TARGET" \
         || fail "HDR10+ native Dolby Vision Profile 8/fallback regression test is missing."
+    grep -Fq 'hdr10PlusOutOfBandMetadataIsForwardedOnlyWhenNotSuppressed' "$HDR10PLUS_FILTER_TEST_TARGET" \
+        || fail "HDR10+ out-of-band metadata suppression regression test is missing."
 
     SEEK_METHOD_BLOCK="$(sed -n '950,1005p' "$EXOPLAYER_IMPL_SOURCE")"
     SEEK_AD_GUARD_LINE="$(printf '%s\\n' "$SEEK_METHOD_BLOCK" | grep -n -m 1 'if (isPlayingAd()) {' | cut -d: -f1)"
