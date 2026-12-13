@@ -113,6 +113,25 @@ class NewznabClientTest {
         }
     }
 
+    @Test fun `relative redirect dot segments are normalized before the next request`() = runBlocking {
+        MockWebServer().use { server ->
+            val asked = server.answer { url ->
+                when (url.encodedPath) {
+                    "/1/api" -> MockResponse().setResponseCode(302).addHeader("Location", "../v2-caps")
+                    "/v2-caps" -> MockResponse().setBody(capsXml)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            val caps = NewznabClient(MemoryStorage())
+                .capabilities(server.indexer(key = "private-api-key"), live = true)
+
+            assertTrue(caps.searchAvailable)
+            assertEquals(listOf("/1/api", "/v2-caps"), asked.map { it.encodedPath })
+            assertEquals("private-api-key", asked.last().queryParameter("apikey"))
+        }
+    }
+
     @Test fun `unlimited reads beyond the old bound and listing still applies its own limit`() = runBlocking {
         MockWebServer().use { server ->
             val asked = server.answer { url ->
