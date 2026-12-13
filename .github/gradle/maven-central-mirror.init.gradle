@@ -25,8 +25,10 @@ def addCentralFallback = { RepositoryHandler repositories ->
 def routeCentralThroughMirror = { RepositoryHandler repositories ->
     def fallbackAdded = false
 
-    // Use all(), not configureEach(): repository order is significant and
-    // configureEach cannot safely insert/move the fallback repository.
+    // Rewrite repositories as they are declared, preserving the build's
+    // repository order. Insert the direct Central fallback immediately after
+    // the first Central declaration and leave later repositories (notably the
+    // Gradle Plugin Portal) after it.
     repositories.all { repository ->
         if (repository.name == fallbackName) {
             return
@@ -42,14 +44,6 @@ def routeCentralThroughMirror = { RepositoryHandler repositories ->
                     return
                 }
             }
-        }
-
-        // Build scripts may add repositories after settings evaluation.
-        // Keep the direct Central fallback last in every affected list.
-        def fallback = repositories.findByName(fallbackName)
-        if (fallbackAdded && fallback != null && !repositories.last().is(fallback)) {
-            repositories.remove(fallback)
-            repositories.add(fallback)
         }
     }
 }
