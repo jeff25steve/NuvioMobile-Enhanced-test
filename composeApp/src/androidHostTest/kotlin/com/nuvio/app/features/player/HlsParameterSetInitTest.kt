@@ -247,6 +247,7 @@ class HlsParameterSetInitTest {
         try {
             assertNull(resultWithin(50, block = nonInterruptibleCheck))
             assertNull(resultWithin(50, block = nonInterruptibleCheck))
+            assertTrue(started.await(1, TimeUnit.SECONDS), "both inspection workers should start")
             assertEquals(0L, started.count)
             var thirdCheckStarted = false
             assertNull(resultWithin(100) {
