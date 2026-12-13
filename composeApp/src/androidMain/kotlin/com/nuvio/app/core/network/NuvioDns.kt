@@ -88,16 +88,17 @@ internal object NuvioDns : Dns {
         key: String,
         current: DnsProvider,
         expectedGeneration: Long,
-        answer: DohAnswer,
+        addresses: List<InetAddress>,
+        expiresAtMs: Long?,
     ) {
-        val expiresAtMs = answer.cacheExpiresAtMs ?: return
-        if (answer.addresses.isEmpty()) return
+        val expiry = expiresAtMs ?: return
+        if (addresses.isEmpty()) return
         synchronized(providerLock) {
             if (provider == current && cache.generation() == expectedGeneration) {
                 cache.put(
                     key = key,
-                    addresses = answer.addresses,
-                    expiresAtMs = expiresAtMs,
+                    addresses = addresses,
+                    expiresAtMs = expiry,
                     nowMs = SystemClock.elapsedRealtime(),
                     expectedGeneration = expectedGeneration,
                 )
@@ -135,7 +136,7 @@ internal object NuvioDns : Dns {
 
             val answer = try {
                 DohClient.resolve(endpoint, hostname) { ipv6 ->
-                    cacheResolvedAddresses(key, current, snapshot.cacheGeneration, ipv6)
+                    cacheResolvedAddresses(key, current, snapshot.cacheGeneration, ipv6.addresses, ipv6.cacheExpiresAtMs)
                 }
             } catch (error: IOException) {
                 log.w {
@@ -149,7 +150,7 @@ internal object NuvioDns : Dns {
                 )
             }
 
-            cacheResolvedAddresses(key, current, snapshot.cacheGeneration, answer)
+            cacheResolvedAddresses(key, current, snapshot.cacheGeneration, answer.addresses, answer.cacheExpiresAtMs)
             return answer.addresses
         }
     }
@@ -310,7 +311,7 @@ internal fun resolveDohAnswers(
     val cancelIpv6: () -> Unit = try {
         startIpv6(completeIpv6)
     } catch (error: Exception) {
-        completeIpv6(Result.failure(error))
+        completeIpv6(Result.failure(error));
         {}
     }
 
