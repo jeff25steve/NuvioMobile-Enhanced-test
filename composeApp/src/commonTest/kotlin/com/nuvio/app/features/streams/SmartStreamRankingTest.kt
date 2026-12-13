@@ -2,6 +2,7 @@ package com.nuvio.app.features.streams
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 
 class SmartStreamRankingTest {
@@ -50,6 +51,27 @@ class SmartStreamRankingTest {
         )
 
         assertEquals(50.0, av1Score - hevcScore)
+    }
+
+    @Test
+    fun `HLG is not matched by the HDR10 filter`() {
+        val hlg = SmartStreamInfo(
+            resolution = null,
+            hdr = SmartHdr.HLG,
+            codec = null,
+            audio = emptySet(),
+            source = null,
+            sizeBytes = null,
+            instant = SmartInstant.UNKNOWN,
+            isLowQuality = false,
+        )
+
+        assertFalse(
+            SmartStreamRanking.matches(
+                hlg,
+                SmartStreamFilters(hdr = setOf(SmartHdrFilter.HDR10)),
+            ),
+        )
     }
 
     @Test
