@@ -196,5 +196,5 @@ jobs:
           path: |
             media3-source/libraries/*/buildout/reports/tests/testDebugUnitTest/
             media3-source/libraries/*/buildout/test-results/testDebugUnitTest/
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 14
