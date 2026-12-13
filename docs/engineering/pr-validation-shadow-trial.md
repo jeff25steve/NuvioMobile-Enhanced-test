@@ -10,14 +10,16 @@
 
 Nuvio has a large Kotlin Multiplatform source tree. We are trialling declaration-level test-impact analysis to see whether it can identify a useful subset of JVM/host test classes for a change more accurately than manually maintained file/path rules.
 
-This is an experiment, not a change to the test policy. The selector's output is uploaded as a workflow artifact so it can be inspected and compared with the full validation evidence.
+The selector is optional. Before checkout or tool installation, the workflow uses the read-only GitHub PR files API to decide whether the change can benefit from Kotlin test-impact analysis. It proceeds for changes in `composeApp/src/`, `androidApp/src/`, `baselineProfile/src/`, native/build-logic directories, and Gradle/build configuration. Documentation-only, CI-only and unrelated changes skip the selector setup entirely.
+
+If the API lookup fails, returns malformed/incomplete data, or reaches its 3,000-file response limit, the shadow analysis runs fail-open. Manual workflow dispatch also runs the selector. Top-level workflow path filters are intentionally avoided so the shadow workflow check itself is not left pending on filtered PRs.
 
 ## Safety boundary
 
 - The action is pinned to the immutable Git commit for release `v0.7.0`; it is not referenced by a moving branch or tag.
 - The CLI version is separately pinned to `v0.7.0`; the release installer verifies the downloaded archive against the published `SHA256SUMS`.
-- The analysis checks out the PR head with full Git history and compares against the exact PR base SHA.
-- Analysis failures are non-blocking and reported as unavailable shadow output.
+- For relevant PRs, the analysis checks out the exact PR head with full Git history and compares against the exact PR base SHA.
+- Analysis failures are non-blocking and reported as unavailable shadow output; scope-check failures run analysis rather than skipping it.
 - The workflow does not invoke Gradle and never runs, suppresses, or replaces required tests.
 - Existing Android host regression tests, their baseline gate, Android distribution builds, Media3 patch qualification and scheduled/integration-branch benchmark coverage remain authoritative.
 
@@ -33,16 +35,17 @@ References:
 - [v0.7.0 release](https://github.com/chrisjenx/kt-affected/releases/tag/v0.7.0)
 - [Accuracy and failure analysis](https://github.com/chrisjenx/kt-affected/blob/v0.7.0/docs/accuracy.md)
 - [CI integration and fail-open guidance](https://github.com/chrisjenx/kt-affected/blob/v0.7.0/docs/ci.md)
+- [GitHub Actions workflow path-filter behavior](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax)
 
 ## Trial procedure
 
 For each completed PR where the workflow produces a plan:
 
-1. Download the identity-bound `kt-affected-shadow-pr-*` artifact. Its `schema_version: 1` report records the PR number, exact base/head/workflow SHAs, workflow run ID and attempt, pinned `kt-affected` version and source commit, Gradle proposal arguments, and the original selector JSON (`changedFiles` and selected `groups`). The artifact name also includes PR, head SHA, run ID and attempt.
+1. Download the raw `kt-affected-shadow-plan-pr-*` artifact. The artifact name identifies the PR, exact head SHA, workflow run and attempt; the job summary records the base SHA, pinned selector version/commit, changed-file count, proposed test classes and proposed Gradle tasks.
 2. Compare the proposal with the validation tasks that actually ran.
 3. Compare selected tests with the actual test failures and the changed declarations/behavior involved. A failure only counts as a selector miss when the PR diff caused it and the missed test was a valid detector of that failure.
-4. Record false positives, missed failures, unsupported source sets, empty plans and fail-open reasons.
-5. Keep the report per exact PR head/run attempt so selection decisions can be replayed against later fixes. A rerun is a distinct observation, not an overwrite of the earlier evidence.
+4. Record false positives, missed failures, unsupported source sets, empty plans and fail-open reasons. Record scope-gate skips separately so they are not mistaken for selector results.
+5. Keep the raw plan and its workflow run as one observation. A rerun is a distinct observation, not an overwrite of the earlier evidence.
 
 Do not infer safety from a successful selector exit or from a small plan alone.
 
