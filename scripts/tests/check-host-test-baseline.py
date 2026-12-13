@@ -289,7 +289,7 @@ def self_test() -> None:
                     "There were failing tests.\nBUILD FAILED\n"
                 )
             except RuntimeError as error:
-                if "one terminal host-test assertion outcome" not in str(error):
+                if "exactly one lifecycle outcome" not in str(error):
                     raise
             else:
                 raise RuntimeError("Self-test accepted duplicate terminal host-task failure outcomes.")
