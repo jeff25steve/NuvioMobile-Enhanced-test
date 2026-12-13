@@ -194,7 +194,7 @@ jobs:
         with:
           name: media3-1.11.1-source-test-reports
           path: |
-            media3-source/libraries/common/build/reports/tests/test/
-            media3-source/libraries/extractor/build/reports/tests/test/
+            media3-source/libraries/*/buildout/reports/tests/testDebugUnitTest/
+            media3-source/libraries/*/buildout/test-results/testDebugUnitTest/
           if-no-files-found: warn
           retention-days: 14
