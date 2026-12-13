@@ -87,21 +87,12 @@ def read_failures(results_dir: Path) -> tuple[int, set[str], list[str]]:
 
 
 def validate_gradle_log(log_text: str) -> None:
-    # Gradle may print the task path more than once while streaming task output.
-    # Those bare lines are progress records, not multiple terminal outcomes.
+    # Bare task lines can be progress while Gradle is streaming output. An
+    # explicit status is authoritative; otherwise exactly one bare record is
+    # the successful terminal outcome. Never treat repeated progress as proof.
     host_records = HOST_TASK_OUTCOME.findall(log_text)
-    if not host_records:
-        raise RuntimeError(
-            f"Gradle log does not contain an outcome record for {HOST_TASK}."
-        )
-
-    terminal_failures = host_records.count("FAILED")
-    non_execution_outcomes = {
-        "SKIPPED",
-        "FROM-CACHE",
-        "UP-TO-DATE",
-        "NO-SOURCE",
-    }.intersection(host_records)
+    explicit_outcomes = [record for record in host_records if record]
+    bare_records = host_records.count("")
     failed_tasks = set(FAILED_TASK.findall(log_text))
     build_failed = "BUILD FAILED" in log_text
     build_successful = "BUILD SUCCESSFUL" in log_text
@@ -109,22 +100,25 @@ def validate_gradle_log(log_text: str) -> None:
 
     if build_failed and not build_successful:
         if (
-            terminal_failures != 1
-            or non_execution_outcomes
+            explicit_outcomes != ["FAILED"]
             or failed_tasks != {HOST_TASK}
             or not test_failure_marker
         ):
             raise RuntimeError(
                 "Gradle build failed outside one terminal host-test assertion outcome; "
-                f"host task records were {host_records!r}, failed tasks were {sorted(failed_tasks)}."
+                f"host records were {host_records!r}, failed tasks were {sorted(failed_tasks)}."
             )
         return
 
     if build_successful and not build_failed:
-        if terminal_failures or non_execution_outcomes or failed_tasks:
+        if (
+            explicit_outcomes
+            or bare_records != 1
+            or failed_tasks
+        ):
             raise RuntimeError(
-                "Gradle reported a successful build with a failed or non-executed host-test outcome; "
-                f"host task records were {host_records!r}, failed tasks were {sorted(failed_tasks)}."
+                "Gradle successful build must contain exactly one successful terminal host-test outcome; "
+                f"host records were {host_records!r}, failed tasks were {sorted(failed_tasks)}."
             )
         return
 
@@ -287,6 +281,31 @@ def self_test() -> None:
                     raise
             else:
                 raise RuntimeError("Self-test accepted duplicate terminal host-task failure outcomes.")
+
+            # Repeated bare records are progress when followed by one explicit terminal failure.
+            validate_gradle_log(
+                f"> Task {HOST_TASK}\\n> Task {HOST_TASK}\\n> Task {HOST_TASK} FAILED\\n"
+                "There were failing tests.\\nBUILD FAILED\\n"
+            )
+
+            # A successful task needs exactly one terminal success record.
+            for duplicate_success in (
+                f"> Task {HOST_TASK}\\n> Task {HOST_TASK}\\nBUILD SUCCESSFUL\\n",
+                f"> Task {HOST_TASK}\\n> Task {HOST_TASK} UP-TO-DATE\\nBUILD SUCCESSFUL\\n",
+            ):
+                try:
+                    validate_gradle_log(duplicate_success)
+                except RuntimeError:
+                    pass
+                else:
+                    raise RuntimeError("Self-test accepted duplicate or non-executed terminal host outcomes.")
+
+            try:
+                validate_gradle_log(f"> Task {HOST_TASK} SKIPPED\\nBUILD SUCCESSFUL\\n")
+            except RuntimeError:
+                pass
+            else:
+                raise RuntimeError("Self-test accepted a skipped host-test terminal outcome.")
 
             # A host-test failure cannot hide an unrelated Gradle task failure.
             mixed_log = (
