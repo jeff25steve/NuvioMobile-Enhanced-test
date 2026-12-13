@@ -231,4 +231,4 @@ jobs:
 
       - name: Summarize Media3 JUnit failures
         if: always() && needs.plan.result == 'success'
-        run: python3 scripts/ci/summarize-media3-junit.py
+        run: python3 scripts/ci/summarize-media3-junit.py --allow-empty
