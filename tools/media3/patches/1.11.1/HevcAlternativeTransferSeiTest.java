@@ -118,7 +118,7 @@ public final class HevcAlternativeTransferSeiTest {
             SubtitleParser.Factory.UNSUPPORTED, MatroskaExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA);
     FakeExtractorOutput output =
         new FakeExtractorOutput(
-            (id, type) -> new FakeTrackOutput(/* deduplicateConsecutiveFormats= */ true));
+            (id, type) -> new FakeTrackOutput(type, /* deduplicateConsecutiveFormats= */ true));
     extractor.init(output);
     FakeExtractorInput input = new FakeExtractorInput.Builder().setData(mkv).build();
     PositionHolder positionHolder = new PositionHolder();
