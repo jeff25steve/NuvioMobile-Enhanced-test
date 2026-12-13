@@ -82,7 +82,7 @@ def require_sha(value: Any, pattern: re.Pattern[str], label: str) -> None:
 
 def git_blob_sha1(path: Path) -> str:
     content = path.read_bytes()
-    header = f"blob {len(content)}\\0".encode("ascii")
+    header = f"blob {len(content)}\0".encode("ascii")
     return hashlib.sha1(header + content).hexdigest()
 
 
