@@ -207,6 +207,15 @@ class ValidationPlanTests(unittest.TestCase):
         self.assertFalse(plan["run_profile_variants"])
         self.assertFalse(plan["run_media3_source_tests"])
 
+    def test_host_pr_invocation_contract_change_does_not_trigger_app_builds(self):
+        plan = planner.classify_paths(["scripts/tests/test-android-host-pr-invocation.sh"])
+        self.assertTrue(plan["run_benchmark_contracts"])
+        self.assertFalse(plan["run_full_debug"])
+        self.assertFalse(plan["run_playstore_debug"])
+        self.assertFalse(plan["run_host_regression"])
+        self.assertFalse(plan["run_profile_variants"])
+        self.assertFalse(plan["run_media3_source_tests"])
+
     def test_validation_planner_change_runs_contract_validation_without_android_builds(self):
         plan = planner.classify_paths([
             "scripts/ci/pr-validation-plan.py",
