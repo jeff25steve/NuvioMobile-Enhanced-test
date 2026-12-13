@@ -55,6 +55,7 @@
 
 **Files:**
 - Modify: composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/ThemeSettingsRepositoryTest.kt
+- Modify: composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/ThemeSettingsStorageTest.kt
 
 - [x] Add Android host coverage for both image URIs hydrating after a profile reload.
 - [x] Add Android host coverage for explicit profile-index lookups.
@@ -62,7 +63,7 @@
 
 ### Task 4: Review and validate
 
-- [ ] Inspect the full diff for profile data leakage, stale-result races, coroutine cancellation and platform parity.
+- [x] Inspect the full diff for profile data leakage, stale-result races, coroutine cancellation and platform parity.
 - [ ] Run the targeted Android host tests and relevant common tests.
 - [ ] Open a focused PR against main-build-testing; review its latest-head checks before making any further changes.
 - [ ] Obtain before/after measurements on an Android phone/tablet before claiming a quantified profile-switch latency improvement.

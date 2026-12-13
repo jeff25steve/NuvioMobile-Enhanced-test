@@ -379,21 +379,6 @@ class ThemeSettingsRepositoryTest {
         }
     }
 
-    @Test
-    fun backgroundImageLookupUsesTheRequestedProfileRatherThanTheActiveProfile() {
-        val profileIndex = com.nuvio.app.features.profiles.ProfileRepository.activeProfileId + 10_000
-        val imageBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x33, 0x44, 0xFF.toByte(), 0xD9.toByte())
-        val expectedSettingsUri = ThemeSettingsStorage.saveCustomSettingsBackgroundImage(imageBytes, profileIndex)
-        val expectedCloudUri = ThemeSettingsStorage.saveCustomLibraryCloudBackgroundImage(imageBytes, profileIndex)
-
-        try {
-            assertEquals(expectedSettingsUri, ThemeSettingsStorage.loadCustomSettingsBackgroundImageUri(profileIndex))
-            assertEquals(expectedCloudUri, ThemeSettingsStorage.loadCustomLibraryCloudBackgroundImageUri(profileIndex))
-        } finally {
-            ThemeSettingsStorage.clearCustomSettingsBackgroundImage(profileIndex)
-            ThemeSettingsStorage.clearCustomLibraryCloudBackgroundImage(profileIndex)
-        }
-    }
 
     @Test
     fun savingBackgroundImagesForAnotherProfileDoesNotChangeActivePreviewState() {
