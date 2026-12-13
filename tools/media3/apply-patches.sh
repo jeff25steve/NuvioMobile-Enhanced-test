@@ -543,7 +543,7 @@ copy_or_compare "$PATCH_DIR/HdmvTrueHdReaderTest.java" "$HDMV_TRUEHD_TEST_TARGET
 copy_or_compare "$PATCH_DIR/BdavM2tsExtractorTest.java" "$BDAV_TEST_TARGET"
 replace_pinned_source "$PATCH_DIR/FfmpegAudioDecoder.java" "$FFMPEG_DECODER_TARGET" "12b26781d6ae1ee16a14101114110c2793c1f91b" "1a1502b914e3464501b01265114388f63b4101de"
 replace_pinned_source "$PATCH_DIR/FfmpegAudioRenderer.java" "$FFMPEG_RENDERER_TARGET" "d989321f942f63580a333210efaa2af4dff55cd4" "53bac0b2883eecffea4049dd707e7bf306539647"
-replace_pinned_source "$PATCH_DIR/ffmpeg_jni.cc" "$FFMPEG_JNI_TARGET" "4dd42aaa3091e20af218c4d098517fb2a0cc2384" "91aa557b9073fc43e26ea4a362501fb9509cb4c7"
+replace_pinned_source "$PATCH_DIR/ffmpeg_jni.cc" "$FFMPEG_JNI_TARGET" "4dd42aaa3091e20af218c4d098517bf2a0cc2384" "91aa557b9073fc43e26ea4a362501fb9509cb4c7"
 copy_or_compare "$PATCH_DIR/downmix_math.h" "$FFMPEG_DOWNMIX_HEADER_TARGET"
 copy_or_compare "$PATCH_DIR/ffmpeg_output_buffer.h" "$FFMPEG_OUTPUT_BUFFER_HEADER_TARGET"
 copy_or_compare "$PATCH_DIR/FfmpegDownmixApiContractTest.java" "$FFMPEG_API_TEST_TARGET"
