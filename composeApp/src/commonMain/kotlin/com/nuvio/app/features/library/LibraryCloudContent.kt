@@ -69,7 +69,6 @@ import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.core.ui.NuvioNativeLiquidGlassSearchField
 import com.nuvio.app.core.ui.isNativeLiquidGlassControlsAvailable
 import com.nuvio.app.core.ui.nuvio
-import com.nuvio.app.core.ui.nuvioConsumePointerEvents
 import com.nuvio.app.features.cloud.CloudLibraryFile
 import com.nuvio.app.features.cloud.CloudLibraryItem
 import com.nuvio.app.features.cloud.CloudLibraryItemType
@@ -179,8 +178,7 @@ internal fun LazyListScope.cloudLibraryContent(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(libraryCloudToolbarBackgroundColor(artworkBackgroundActive))
-                            .nuvioConsumePointerEvents(),
+                            .background(libraryCloudToolbarBackgroundColor(artworkBackgroundActive)),
                     ) {
                         CloudLibraryToolbar(
                             uiState = uiState,

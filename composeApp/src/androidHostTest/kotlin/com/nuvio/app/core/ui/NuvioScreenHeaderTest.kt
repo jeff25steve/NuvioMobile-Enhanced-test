@@ -96,6 +96,39 @@ class NuvioScreenHeaderTest {
         )
     }
 
+
+    @Test fun libraryHeaderContentInsetRemainsConsistentWithScreenSideBleed() {
+        compose.setContent {
+            CompositionLocalProvider(LocalNuvioScreenMetrics provides NuvioScreenMetrics(16.dp)) {
+                NuvioTheme {
+                    Box(Modifier.size(320.dp, 100.dp)) {
+                        NuvioScreenHeader(
+                            title = "Library",
+                            modifier = Modifier.fillMaxWidth().testTag("libraryHeader"),
+                            includeStatusBarPadding = false,
+                            contentHorizontalPadding = 16.dp,
+                            actions = { Box(Modifier.size(40.dp).testTag("libraryHeaderAction")) },
+                        )
+                    }
+                }
+            }
+        }
+
+        val titleBounds = compose.onNodeWithText("Library").fetchSemanticsNode().boundsInRoot
+        val actionBounds = compose.onNodeWithTag("libraryHeaderAction").fetchSemanticsNode().boundsInRoot
+        val expectedInsetPx = with(compose.density) { 16.dp.toPx() }
+        val parentWidthPx = with(compose.density) { 320.dp.toPx() }
+
+        assertTrue(
+            abs(titleBounds.left - expectedInsetPx) <= 1f,
+            "Library title must remain inside the 16 dp screen gutter after header side bleed",
+        )
+        assertTrue(
+            abs(actionBounds.right - (parentWidthPx - expectedInsetPx)) <= 1f,
+            "Library actions must retain the matching trailing gutter",
+        )
+    }
+
     @Test fun compactLibraryHeaderCanStopItsBackgroundBeforeThePinnedSourcePill() {
         val bottomPadding = mutableStateOf(4.dp)
         compose.setContent {
