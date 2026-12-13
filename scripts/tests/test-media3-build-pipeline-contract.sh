@@ -431,8 +431,16 @@ for report_path in (
         raise SystemExit(f"FAIL: source-test workflow does not archive actual Gradle report output: {report_path}")
 if "if: always() && needs.plan.result == 'success'" not in source_test_workflow:
     raise SystemExit("FAIL: source-test report collection must run after test failures.")
-if "if-no-files-found: error" not in source_test_workflow:
-    raise SystemExit("FAIL: source-test workflow must fail report collection when no Gradle test reports exist.")
+if "if-no-files-found: warn" not in source_test_workflow:
+    raise SystemExit("FAIL: report upload must not mask an earlier source/Gradle failure when no reports exist.")
+report_verify = source_test_workflow.find("Verify host test reports after successful Gradle run")
+report_upload = source_test_workflow.find("Upload host test reports")
+if report_verify < 0 or report_upload < 0 or report_verify > report_upload:
+    raise SystemExit("FAIL: successful Gradle host tests must verify reports before artifact upload.")
+if "id: host_tests" not in source_test_workflow or "steps.host_tests.outcome == 'success'" not in source_test_workflow:
+    raise SystemExit("FAIL: report existence must be required only after the Gradle test command succeeds.")
+if "find media3-source/libraries -path" not in source_test_workflow:
+    raise SystemExit("FAIL: successful host tests must verify that XML JUnit reports were actually generated.")
 if "summarize-media3-junit.py --self-test" not in source_test_workflow:
     raise SystemExit("FAIL: source-test workflow must self-test its JUnit diagnostics parser.")
 if "summarize-media3-junit.py" not in source_test_workflow.split("Upload host test reports", 1)[1]:
