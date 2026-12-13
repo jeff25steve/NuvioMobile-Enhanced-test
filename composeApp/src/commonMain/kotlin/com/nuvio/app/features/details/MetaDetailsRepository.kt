@@ -187,9 +187,9 @@ object MetaDetailsRepository {
                         return@launchActiveLoad
                     }
 
-                    val preferredManifest = manifests.firstOrNull {
-                        it.manifest.voiceSearchProviderKey() == pinnedProviderKey
-                    } ?: return@launchActiveLoad
+                    if (manifests.none { it.manifest.voiceSearchProviderKey() == pinnedProviderKey }) {
+                        return@launchActiveLoad
+                    }
 
                     _uiState.value = MetaDetailsUiState(
                         isLoading = true,
