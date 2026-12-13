@@ -3,6 +3,7 @@ package com.nuvio.app.core.network
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.InternalAPI
+import io.ktor.utils.io.core.remaining
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
