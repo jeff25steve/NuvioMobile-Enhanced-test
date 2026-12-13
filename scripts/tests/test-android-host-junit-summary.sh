@@ -20,7 +20,7 @@ for expected in \
   '--output benchmark-diagnostics/host-tests/junit-summary.md' \
   '>> "$GITHUB_STEP_SUMMARY"' \
   'name: Create Android host diagnostic checksums' \
-  'find . -type f ! -name SHA256SUMS -print0' \
+  'find benchmark-diagnostics -type f ! -name SHA256SUMS -print0' \
   'sha256sum --check SHA256SUMS'; do
   expect_contains "$expected" "$WORKFLOW"
 done
