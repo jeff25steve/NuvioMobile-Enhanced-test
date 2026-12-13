@@ -575,6 +575,7 @@ object MetaDetailsRepository {
                     type,
                     candidate.requestedId,
                     includeMdbList = false,
+                    enrichmentId = metaLookupId,
                 )
             }
         }
@@ -825,9 +826,10 @@ object MetaDetailsRepository {
         type: String,
         id: String,
         includeMdbList: Boolean,
+        enrichmentId: String = id,
     ): MetaDetails? {
         val meta = fetchAddonMeta(manifest, type, id) ?: return null
-        return enrichFetchedMeta(manifest, meta, id, includeMdbList)
+        return enrichFetchedMeta(manifest, meta, enrichmentId, includeMdbList)
     }
 
     private suspend fun fetchAddonMeta(
