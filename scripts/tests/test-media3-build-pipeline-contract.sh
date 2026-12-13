@@ -323,12 +323,20 @@ if re.search(r"^\s*(pull_request|schedule):", workflow, re.MULTILINE):
 if not re.search(r"^\s*push:\s*\n\s*branches:\s*\n\s*- main-build-testing\s*$", workflow, re.MULTILINE):
     raise SystemExit("FAIL: custom AAR workflow push trigger must be restricted to main-build-testing.")
 for required_path in (
-    "tools/media3/**",
-    "scripts/media3/**",
-    "scripts/tests/test-media3-*",
+    "tools/media3/apply-patches.sh",
+    "tools/media3/build-aar-family.sh",
+    "tools/media3/build-ffmpeg-6.1.sh",
+    "tools/media3/prepare-native-dependencies.sh",
+    "tools/media3/verify-apk-16k.sh",
+    "tools/media3/manifest/**",
+    "tools/media3/patches/**",
+    "!tools/media3/patches/**/*.md",
 ):
     if required_path not in workflow:
         raise SystemExit(f"FAIL: custom AAR workflow push trigger is missing its path filter: {required_path}")
+for excluded_path in ("scripts/media3/**", "scripts/tests/test-media3-*", "tools/media3/tests/**"):
+    if excluded_path in workflow:
+        raise SystemExit(f"FAIL: validation-only input must not trigger the expensive native AAR rebuild: {excluded_path}")
 if "!tools/media3/generated-aars/**" not in workflow:
     raise SystemExit("FAIL: generated AAR staging commits must not retrigger the custom source build.")
 if "tools/media3/generated-aars/" not in workflow or "composeApp/libs/" in workflow:
