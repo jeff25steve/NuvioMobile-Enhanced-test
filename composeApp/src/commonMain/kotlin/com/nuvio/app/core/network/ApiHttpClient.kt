@@ -2,7 +2,8 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.InternalAPI
+import io.ktor.utils.io.readAvailable
+import kotlinx.coroutines.yield
 import kotlinx.io.IOException
 
 internal expect fun createApiHttpClient(): HttpClient
@@ -10,38 +11,36 @@ internal expect fun createApiHttpClient(): HttpClient
 internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
 
 /**
- * Consume a response incrementally through EOF, retaining at most [maxBytes]
- * plus one sentinel byte. The sentinel lets callers reject inaccurate or
- * missing Content-Length values without buffering an unbounded response.
+ * Read a streamed body through EOF while retaining at most [maxBytes] plus one
+ * overflow sentinel byte. readAvailable() is non-blocking when no bytes are
+ * currently buffered, so yield in that case to let the channel producer run.
  *
- * Null means the response exceeded the configured limit.
+ * Null means the body exceeded the configured limit.
  */
-@OptIn(InternalAPI::class)
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
     maxBytes: Int,
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
-    val response = ByteArray(maxBytes + 1)
-    var bytesRead = 0
+    val bytes = ByteArray(maxBytes + 1)
+    var total = 0
     try {
-        // awaitContent() is the channel-level synchronization point. Unlike
-        // checking isClosedForRead first, it still exposes bytes already
-        // buffered when the producer closes the channel.
-        while (bytesRead < response.size && channel.awaitContent()) {
-            val count = channel.readBuffer.readAtMostTo(response, bytesRead, response.size)
-            if (count <= 0) {
-                throw IOException("Response channel reported content without readable bytes")
-            }
-            bytesRead += count
-            if (bytesRead > maxBytes) {
-                channel.cancel(null)
-                return null
+        while (true) {
+            val count = channel.readAvailable(bytes, total, bytes.size - total)
+            when {
+                count == -1 -> break
+                count == 0 -> yield()
+                else -> {
+                    total += count
+                    if (total > maxBytes) {
+                        channel.cancel()
+                        return null
+                    }
+                }
             }
         }
-
         channel.closedCause?.let { throw it }
-        return response.copyOf(bytesRead)
+        return bytes.copyOf(total)
     } catch (cause: Throwable) {
         channel.cancel(cause)
         throw cause
@@ -55,7 +54,7 @@ internal suspend fun readBoundedResponseBody(
 ): String {
     if (maxBytes < 0 || maxBytes == Int.MAX_VALUE) throw IOException("Invalid response size limit")
     if (contentLength != null && contentLength > maxBytes.toLong()) {
-        channel.cancel(null)
+        channel.cancel()
         throw IOException("Response exceeds size limit")
     }
     val response = readBoundedResponseBytes(channel, maxBytes)
