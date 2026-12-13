@@ -33,7 +33,7 @@ internal suspend fun readBoundedResponseBytes(
                 else -> {
                     total += count
                     if (total > maxBytes) {
-                        channel.cancel()
+                        channel.cancel(IOException("Response exceeds size limit"))
                         return null
                     }
                 }
@@ -54,7 +54,7 @@ internal suspend fun readBoundedResponseBody(
 ): String {
     if (maxBytes < 0 || maxBytes == Int.MAX_VALUE) throw IOException("Invalid response size limit")
     if (contentLength != null && contentLength > maxBytes.toLong()) {
-        channel.cancel()
+        channel.cancel(IOException("Response exceeds size limit"))
         throw IOException("Response exceeds size limit")
     }
     val response = readBoundedResponseBytes(channel, maxBytes)
