@@ -1,5 +1,41 @@
 package com.nuvio.app.features.library
 
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.launch
+
+internal const val LIBRARY_METADATA_MAX_CONCURRENT_FETCHES = 4
+
+/**
+ * Fetches visible Library metadata with a fixed worker pool and emits each successful result
+ * immediately. A slow provider for one poster cannot hold up faster posters in the same viewport.
+ */
+internal fun <T, R : Any> libraryMetadataResults(
+    items: List<T>,
+    maxConcurrent: Int = LIBRARY_METADATA_MAX_CONCURRENT_FETCHES,
+    fetch: suspend (T) -> R?,
+): Flow<R> = channelFlow {
+    require(maxConcurrent > 0) { "maxConcurrent must be greater than zero" }
+    if (items.isEmpty()) return@channelFlow
+
+    val workQueue = Channel<T>(capacity = maxConcurrent)
+    val output = this
+    repeat(minOf(maxConcurrent, items.size)) {
+        launch {
+            for (item in workQueue) {
+                fetch(item)?.let { result -> output.send(result) }
+            }
+        }
+    }
+
+    try {
+        items.forEach { item -> workQueue.send(item) }
+    } finally {
+        workQueue.close()
+    }
+}
+
 /** Selects only posters represented by currently visible lazy-layout keys. */
 internal fun libraryVisibleMetadataItems(
     layoutMode: LibraryLayoutMode,
@@ -49,7 +85,6 @@ internal fun libraryProjectionEntryIndexByLazyKey(
         put("library-list:${libraryDisplayItemKey(entry.item)}", index)
     }
 }
-
 
 /** Forget unsuccessful lookups once their items leave the viewport so they can be retried on re-entry. */
 internal fun retainVisibleMetadataRequestKeys(
