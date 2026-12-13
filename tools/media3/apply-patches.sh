@@ -61,6 +61,28 @@ copy_or_compare() {
     fi
 }
 
+# These three files are intentional Nuvio overlays of existing upstream FFmpeg
+# implementation files. Replace only the exact pinned upstream blob or an
+# already-installed identical overlay; reject any unexpected local modification.
+copy_or_compare_pinned_source() {
+    source_file="$1"
+    target_file="$2"
+    mkdir -p "$(dirname -- "$target_file")"
+    if [ -e "$target_file" ]; then
+        if cmp -s "$source_file" "$target_file"; then
+            return 0
+        fi
+        relative_path="${target_file#"$SOURCE_ROOT"/}"
+        expected_blob="$(git -C "$SOURCE_ROOT" rev-parse "$EXPECTED_COMMIT:$relative_path" 2>/dev/null)" \
+            || fail "Pinned upstream source is missing for $(basename -- "$target_file")."
+        actual_blob="$(git -C "$SOURCE_ROOT" hash-object --no-filters "$target_file")" \
+            || fail "Unable to hash existing $(basename -- "$target_file")."
+        [ "$actual_blob" = "$expected_blob" ] \
+            || fail "Existing $(basename -- "$target_file") differs from both pinned upstream and approved overlay."
+    fi
+    cp "$source_file" "$target_file"
+}
+
 [ "$ACTUAL_COMMIT" = "$EXPECTED_COMMIT" ] \
     || fail "Expected custom moneytoo/media 1.11.1 source commit $EXPECTED_COMMIT; found $ACTUAL_COMMIT."
 grep -Eq '^releaseVersion = "1\.11\.1"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
@@ -504,9 +526,9 @@ copy_or_compare "$PATCH_DIR/HdmvTrueHdReader.java" "$HDMV_TRUEHD_SOURCE_TARGET"
 copy_or_compare "$PATCH_DIR/HdmvPgsReaderTest.java" "$HDMV_PGS_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/HdmvTrueHdReaderTest.java" "$HDMV_TRUEHD_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/BdavM2tsExtractorTest.java" "$BDAV_TEST_TARGET"
-copy_or_compare "$PATCH_DIR/FfmpegAudioDecoder.java" "$FFMPEG_DECODER_TARGET"
-copy_or_compare "$PATCH_DIR/FfmpegAudioRenderer.java" "$FFMPEG_RENDERER_TARGET"
-copy_or_compare "$PATCH_DIR/ffmpeg_jni.cc" "$FFMPEG_JNI_TARGET"
+copy_or_compare_pinned_source "$PATCH_DIR/FfmpegAudioDecoder.java" "$FFMPEG_DECODER_TARGET"
+copy_or_compare_pinned_source "$PATCH_DIR/FfmpegAudioRenderer.java" "$FFMPEG_RENDERER_TARGET"
+copy_or_compare_pinned_source "$PATCH_DIR/ffmpeg_jni.cc" "$FFMPEG_JNI_TARGET"
 copy_or_compare "$PATCH_DIR/downmix_math.h" "$FFMPEG_DOWNMIX_HEADER_TARGET"
 copy_or_compare "$PATCH_DIR/ffmpeg_output_buffer.h" "$FFMPEG_OUTPUT_BUFFER_HEADER_TARGET"
 copy_or_compare "$PATCH_DIR/FfmpegDownmixApiContractTest.java" "$FFMPEG_API_TEST_TARGET"
