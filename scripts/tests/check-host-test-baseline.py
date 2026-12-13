@@ -234,7 +234,7 @@ def self_test() -> None:
 
             report.write_text("<testsuite><testcase", encoding="utf-8")
             try:
-                read_failures(root)
+                read_failures(root, 2)
             except RuntimeError as error:
                 if "Invalid JUnit XML" not in str(error):
                     raise
@@ -247,7 +247,7 @@ def self_test() -> None:
                 encoding="utf-8",
             )
             try:
-                read_failures(root)
+                read_failures(root, 2)
             except RuntimeError as error:
                 if "Duplicate JUnit testcase identity" not in str(error):
                     raise
@@ -260,7 +260,7 @@ def self_test() -> None:
             )
             (duplicate_dir / "TEST-copy.xml").write_text(report.read_text(encoding="utf-8"), encoding="utf-8")
             try:
-                read_failures(root)
+                read_failures(root, 2)
             except RuntimeError as error:
                 if "Duplicate JUnit testcase identity" not in str(error):
                     raise
