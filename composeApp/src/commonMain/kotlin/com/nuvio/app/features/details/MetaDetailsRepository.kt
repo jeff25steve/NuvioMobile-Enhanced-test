@@ -361,7 +361,7 @@ object MetaDetailsRepository {
             InAppLogger.info("Metadata/MetaDetailsRepository", "Resolved meta lookup id=$metaLookupId manifests=${manifests.size} originalId=$id")
             val attemptedPreferredProviderKey = preferredMetaProviderKey
                 ?.trim()
-                ?.takeIf { preferredKey -> manifests.any { it.voiceSearchProviderKey() == preferredKey } }
+                ?.takeIf { preferredKey -> manifests.any { it.manifest.voiceSearchProviderKey() == preferredKey } }
 
             if (manifests.isEmpty()) {
                 val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
@@ -670,17 +670,17 @@ object MetaDetailsRepository {
                 null
             }
             if (meta != null) {
-                if (isMetaForRequestedItem(meta, type, metaLookupId)) {
+                if (isMetaForRequestedItem(meta, type, requestId)) {
                     return MetaLookupOutcome.Loaded(meta)
                 }
                 log.w {
                     "Ignoring mismatched lightweight meta from ${manifest.name}: " +
-                        "requested $type/$metaLookupId, received ${meta.type}/${meta.id}"
+                        "requested $type/$requestId, received ${meta.type}/${meta.id}"
                 }
                 InAppLogger.warn(
                     "Metadata/AddonFetch",
                     "Rejected mismatched lightweight meta source=${manifest.name} " +
-                        "requested=$type/$metaLookupId received=${meta.type}/${meta.id}",
+                        "requested=$type/$requestId received=${meta.type}/${meta.id}",
                 )
             }
         }
