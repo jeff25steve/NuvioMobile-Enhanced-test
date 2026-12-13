@@ -76,6 +76,7 @@ jobs:
           bash scripts/tests/test-android-startup-device-preflight.sh
           bash scripts/tests/test-android-host-pr-invocation.sh
           sh scripts/tests/test-android-baseline-profile.sh
+          sh scripts/tests/test-media3-build-pipeline-contract.sh
           sh scripts/tests/test-android-benchmark-run-directory.sh
           python3 -m py_compile scripts/validate-android-macrobenchmark-json.py
           python3 -m py_compile scripts/tests/test-android-macrobenchmark-sampled-metrics.py
