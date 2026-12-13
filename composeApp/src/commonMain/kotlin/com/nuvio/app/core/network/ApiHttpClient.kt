@@ -27,12 +27,25 @@ internal suspend fun readBoundedResponseBytes(
     val result = Buffer()
     var remaining = maxBytes.toLong() + 1L
     while (remaining > 0L) {
-        // Await producer progress, then read the channel's buffered Source directly.
-        // readAvailable(ByteArray) can report -1 immediately after close even when
-        // the channel's internal Source still contains the final buffered chunk.
-        channel.awaitContent(1)
-        val count = channel.readBuffer.readAtMostTo(result, remaining)
-        if (count < 0L) break
+        // ByteChannel can flush its final bytes into the pending flush buffer just before
+        // close. awaitContent() may return false before those bytes are moved to readBuffer,
+        // so always reacquire readBuffer after awaiting and check it before declaring EOF.
+        var source = channel.readBuffer
+        if (!source.request(1L)) {
+            channel.awaitContent(1)
+            source = channel.readBuffer
+            if (!source.request(1L)) {
+                if (channel.isClosedForRead) break
+                continue
+            }
+        }
+
+        val count = source.readAtMostTo(result, remaining)
+        if (count < 0L) {
+            if (channel.isClosedForRead) break
+            continue
+        }
+        if (count == 0L) continue
         remaining -= count
     }
     if (result.size > maxBytes.toLong()) return null
