@@ -270,19 +270,29 @@ def self_test() -> None:
                 raise RuntimeError("Self-test accepted duplicate testcase identities across reports.")
 
             # A command mention or SKIPPED outcome is not proof that the test task ran.
-            for skipped_log in (
-                f"Command: ./gradlew {HOST_TASK}\\nNUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=SKIPPED\\nBUILD SUCCESSFUL\\n",
-                f"Command: ./gradlew {HOST_TASK}\\nNUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=FROM-CACHE\\nBUILD SUCCESSFUL\\n",
-                f"Command: ./gradlew {HOST_TASK}\\nNUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=UP-TO-DATE\\nBUILD SUCCESSFUL\\n",
-                f"Command: ./gradlew {HOST_TASK}\\nNUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=NO-SOURCE\\nBUILD SUCCESSFUL\\n",
-                f"Command: ./gradlew {HOST_TASK}\\nBUILD SUCCESSFUL\\n",
-            ):
+            for skipped_outcome in ("SKIPPED", "FROM-CACHE", "UP-TO-DATE", "NO-SOURCE"):
+                skipped_log = (
+                    f"Command: ./gradlew {HOST_TASK}\n"
+                    f"NUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome={skipped_outcome}\n"
+                    "BUILD SUCCESSFUL\n"
+                )
                 try:
                     validate_gradle_log(skipped_log)
-                except RuntimeError:
-                    pass
+                except RuntimeError as error:
+                    if f"terminal outcome: {skipped_outcome}" not in str(error):
+                        raise
                 else:
-                    raise RuntimeError("Self-test accepted a skipped or unreported host-test task.")
+                    raise RuntimeError(
+                        f"Self-test accepted a non-executed host-test outcome: {skipped_outcome}."
+                    )
+
+            try:
+                validate_gradle_log(f"Command: ./gradlew {HOST_TASK}\nBUILD SUCCESSFUL\n")
+            except RuntimeError as error:
+                if "exactly one lifecycle outcome" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("Self-test accepted a host-test command without lifecycle evidence.")
 
             validate_gradle_log(f"> Task {HOST_TASK}\nNUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=SUCCESS\nBUILD SUCCESSFUL\n")
             try:
