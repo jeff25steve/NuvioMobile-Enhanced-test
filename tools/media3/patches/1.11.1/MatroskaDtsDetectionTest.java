@@ -130,10 +130,12 @@ public final class MatroskaDtsDetectionTest {
     FakeExtractorOutput output = extractAll(mkv, /* deduplicateFormats= */ true);
     assertThat(output.tracksEnded).isTrue();
     FakeTrackOutput trackOutput = output.trackOutputs.get(1);
+    assertThat(trackOutput.getSampleCount()).isEqualTo(1);
+    byte[] extractedSample = trackOutput.getSampleData(0);
+    assertThat(extractedSample).isEqualTo(dtsHdSample);
+    assertThat(getDetectedMimeType(extractedSample)).isEqualTo(MimeTypes.AUDIO_DTS_HD);
     assertThat(trackOutput.lastFormat).isNotNull();
     assertThat(trackOutput.lastFormat.sampleMimeType).isEqualTo(MimeTypes.AUDIO_DTS_HD);
-    assertThat(trackOutput.getSampleCount()).isEqualTo(1);
-    assertThat(trackOutput.getSampleData(0)).isEqualTo(dtsHdSample);
   }
 
   private static String getDetectedMimeType(byte[] data) throws Exception {
