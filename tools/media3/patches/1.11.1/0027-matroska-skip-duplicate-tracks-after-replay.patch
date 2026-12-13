@@ -21,10 +21,9 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/Mat
 +      skipDuplicateTracks = true;
 +    }
      switch (id) {
-@@ -1067,2 +1073,6 @@
+@@ -1067,2 +1073,5 @@
        case ID_TRACKS:
 +        if (skipDuplicateTracks) {
 +          skipDuplicateTracks = false;
-+          break;
 +        }
          if (tracks.size() == 0) {
