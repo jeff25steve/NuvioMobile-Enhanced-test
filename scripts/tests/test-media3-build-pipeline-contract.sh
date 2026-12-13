@@ -362,7 +362,7 @@ if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not i
 if "cmake;" in source_test_workflow or "ndk;" in source_test_workflow:
     raise SystemExit("FAIL: source-only workflow must not install native build toolchains.")
 if re.search(
-    r"^\\s*(?:bash|sh)\\s+(?!-n\\b)tools/media3/(?:build-aar-family|build-ffmpeg-6\\.1)\\.sh(?:\\s|$)",
+    r"^\s*(?:bash|sh)\s+(?!-n\b)tools/media3/(?:build-aar-family|build-ffmpeg-6\.1)\.sh(?:\s|$)",
     source_test_workflow,
     re.MULTILINE,
 ):
