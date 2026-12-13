@@ -395,7 +395,7 @@ if 'for abi in armeabi-v7a arm64-v8a x86 x86_64; do' not in prepare:
 if '[ -s "$DAV1D_OUTPUT/$abi/libdav1d.a" ]' not in prepare:
     raise SystemExit("FAIL: AV1 finalization must verify a nonempty libdav1d.a for each ABI.")
 
-print("PASS: seven-module source pins, native dependency pins, baseline ABI preservation, atomic output and manual-only workflows.")
+print("PASS: seven-module source pins, native dependency pins, baseline ABI preservation, atomic output, PR qualification and main-build-testing-only promotion.")
 PY
 
 printf 'PASS: Media3 1.11.1 build-pipeline static contract. No Gradle task or native build was run.\n'
