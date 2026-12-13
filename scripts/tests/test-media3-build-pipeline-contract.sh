@@ -11,6 +11,7 @@ APK_VERIFIER="$REPO_DIR/tools/media3/verify-apk-16k.sh"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
 SOURCE_TEST_WORKFLOW="$REPO_DIR/.github/workflows/test-media3-source-patches.yml"
+MAVEN_MIRROR_INIT="$REPO_DIR/.github/gradle/maven-central-mirror.init.gradle"
 PATCH_APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
 PROVENANCE_TEST="$REPO_DIR/scripts/tests/test-media3-aar-provenance.sh"
 OUTPUT_BUFFER_HEADER="$REPO_DIR/tools/media3/patches/1.11.1/ffmpeg_output_buffer.h"
@@ -25,7 +26,7 @@ fail() {
     exit 1
 }
 
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH"; do
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -42,13 +43,14 @@ import pathlib
 import re
 import sys
 
-manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path, patch_applier_path, provenance_test_path, apk_verifier_path, output_buffer_header_path, output_buffer_test_path, output_buffer_runner_path = map(pathlib.Path, sys.argv[1:])
+manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path, maven_mirror_init_path, patch_applier_path, provenance_test_path, apk_verifier_path, output_buffer_header_path, output_buffer_test_path, output_buffer_runner_path = map(pathlib.Path, sys.argv[1:])
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 prepare = prepare_path.read_text(encoding="utf-8")
 ffmpeg_builder = ffmpeg_builder_path.read_text(encoding="utf-8")
 builder = builder_path.read_text(encoding="utf-8")
 workflow = workflow_path.read_text(encoding="utf-8")
 source_test_workflow = source_test_workflow_path.read_text(encoding="utf-8")
+maven_mirror_init = maven_mirror_init_path.read_text(encoding="utf-8")
 patch_applier = patch_applier_path.read_text(encoding="utf-8")
 provenance_test = provenance_test_path.read_text(encoding="utf-8")
 apk_verifier = apk_verifier_path.read_text(encoding="utf-8")
@@ -382,6 +384,31 @@ if re.search(r"^\s*(push|schedule):", source_test_workflow, re.MULTILINE):
     raise SystemExit("FAIL: source-patch qualification must not run as a push/scheduled AAR publisher.")
 if not re.search(r"^permissions:\s*\n\s*contents:\s*read\s*$", source_test_workflow, re.MULTILINE):
     raise SystemExit("FAIL: source-patch PR qualification must remain read-only.")
+
+# Maven Central can rate-limit shared GitHub-hosted runner egress. Route
+# central artifacts through the Google-hosted Central mirror first, preserve
+# Maven Central as a last-resort freshness fallback, and keep Plugin Portal
+# marker resolution intact. Never paper over repository failures with retries.
+for marker in (
+    "https://maven-central.storage-download.googleapis.com/maven2/",
+    "https://repo.maven.apache.org/maven2/",
+    "beforeSettings {",
+    "settingsEvaluated {",
+    "pluginManagement.repositories",
+    "dependencyResolutionManagement.repositories",
+    "gradlePluginPortal()",
+):
+    if marker not in maven_mirror_init:
+        raise SystemExit(f"FAIL: Maven Central mirror init script is missing required behavior: {marker}")
+if "clear()" in maven_mirror_init or "sleep(" in maven_mirror_init or "retry" in maven_mirror_init.lower():
+    raise SystemExit("FAIL: Maven Central mirror must preserve repositories and must not retry rate-limited requests.")
+mirror_install = source_test_workflow.find("Install Maven Central mirror init script")
+gradle_setup = source_test_workflow.find("Set up Gradle with read-only cache")
+host_tests = source_test_workflow.find("Run common and extractor host tests")
+if min(mirror_install, gradle_setup, host_tests) < 0 or not (gradle_setup < mirror_install < host_tests):
+    raise SystemExit("FAIL: Maven Central mirror init script must be installed after Gradle setup and before host tests.")
+if "GRADLE_USER_HOME" not in source_test_workflow or "init.d" not in source_test_workflow or ".github/gradle/maven-central-mirror.init.gradle" not in source_test_workflow:
+    raise SystemExit("FAIL: source-test workflow must install the reviewed Maven mirror init script into Gradle user home.")
 if chr(92) + chr(36) + "{" in workflow or chr(92) + chr(36) + "{" in source_test_workflow:
     raise SystemExit("FAIL: workflow shell expressions must not be escaped literally.")
 if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
