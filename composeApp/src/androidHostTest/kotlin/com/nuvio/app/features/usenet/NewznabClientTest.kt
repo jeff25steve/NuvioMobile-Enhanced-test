@@ -209,7 +209,7 @@ class NewznabClientTest {
             }.exceptionOrNull()
 
             assertNotNull(error)
-            assertTrue(error.message.orEmpty().contains("Too many indexer redirects"))
+            assertTrue(error?.message.orEmpty().contains("Too many indexer redirects") == true)
             assertEquals(6, asked.size)
         }
     }
