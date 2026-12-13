@@ -290,7 +290,7 @@ A DTS track can be discovered from Matroska Track metadata even when the file en
 
 When a Matroska file stores `Tracks` after the first `Cluster`, the extractor seeks forward to parse the track definitions and then returns to the saved cluster content position. The EBML reader can subsequently encounter the same trailing `Tracks` master again during forward playback. Rebuilding those Track objects reset the DTS first-sample analysis state and could replace the correctly detected DTS-HD format with provisional DTS at end-of-input.
 
-The patch marks only this already-consumed `Tracks` master for skipping: its child elements are treated as unknown and skipped as a unit, then normal EBML parsing resumes after the master. The first parsed Track objects and their first-sample-derived formats remain intact. `MatroskaDtsDetectionTest.extractor_dtsTrackPlacedAfterCluster_refinesMimeViaWriteSampleDataFallback` covers the regression and checks both the extracted sample bytes and the final consumer-visible track MIME type.
+The patch marks only this already-consumed `Tracks` master for skipping: non-level-one children are treated as unknown and skipped, while level-one boundaries remain visible so even an unknown-size master can close correctly. Normal EBML parsing resumes after the master. The first parsed Track objects and their first-sample-derived formats remain intact. `MatroskaDtsDetectionTest.extractor_dtsTrackPlacedAfterCluster_refinesMimeViaWriteSampleDataFallback` covers the regression and checks both the extracted sample bytes and the final consumer-visible track MIME type.
 
 ## Further native and source-level hardening
 
