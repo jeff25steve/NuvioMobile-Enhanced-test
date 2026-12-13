@@ -161,7 +161,7 @@ verify_patched_tree() {
     grep -Fq 'case ID_CHAPTER_DISPLAY:' "$MATROSKA_SOURCE" \
         || fail "Matroska chapter-display element handling is missing."
     grep -Fq 'currentChapter == null' "$MATROSKA_SOURCE" \
-        || fail "Matroska legacy 0x80 fallback is missing."
+        || fail "Matroska legacy 0x80 chapter-context fallback is missing."
     grep -Fq 'read_withStray0x80InInfo_skipsElement' "$MATROSKA_LEGACY_TEST_TARGET" \
         || fail "Matroska legacy 0x80 regression test is missing."
     grep -Fq 'replaceMuxingAppWithLegacyElementId' "$MATROSKA_LEGACY_TEST_TARGET" \
