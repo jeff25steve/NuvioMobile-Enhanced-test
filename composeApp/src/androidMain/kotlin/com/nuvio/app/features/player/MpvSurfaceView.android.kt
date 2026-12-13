@@ -353,9 +353,11 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
         destroyJob = mpvScope.launch {
             try {
                 withSurfaceLifecycleLock {
-                    runCatching { detachSurface() }.onFailure(::logFailure)
                     if (mpvInstance.isInitialized()) {
-                        observerRegistry.beginRelease()
+                        runCatching { detachSurface() }.onFailure(::logFailure)
+                    }
+                    observerRegistry.beginRelease()
+                    if (mpvInstance.isInitialized()) {
                         observerRegistry.drainEventObservers().forEach { observer ->
                             runCatching { mpv.removeObserver(observer) }.onFailure(::logFailure)
                         }
@@ -363,6 +365,9 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
                             runCatching { mpv.removeLogObserver(observer) }.onFailure(::logFailure)
                         }
                         mpv.close()
+                    } else {
+                        observerRegistry.drainEventObservers()
+                        observerRegistry.drainLogObservers()
                     }
                     releaseAllSurfaceResources()
                 }
