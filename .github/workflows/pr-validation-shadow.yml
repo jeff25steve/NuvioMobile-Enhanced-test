@@ -36,7 +36,7 @@ jobs:
         continue-on-error: true
         with:
           path: build/kt-affected/
-          key: kt-affected-${{ runner.os }}-${{ github.event.pull_request.number }}-${{ github.sha }}
+          key: kt-affected-${{ runner.os }}-${{ github.event.pull_request.number }}-${{ github.event.pull_request.head.sha }}
           restore-keys: |
             kt-affected-${{ runner.os }}-${{ github.event.pull_request.number }}-
 
@@ -87,13 +87,41 @@ jobs:
           echo "plan-file=$plan" >> "$GITHUB_OUTPUT"
           echo "gradle-args=$args" >> "$GITHUB_OUTPUT"
 
-      - name: Upload the proposed test plan
+      - name: Build identity-bound shadow report
+        id: shadow-report
         if: always() && steps.affected.outcome == 'success' && steps.affected.outputs.plan-file != ''
+        continue-on-error: true
+        shell: bash
+        env:
+          PLAN_FILE: ${{ steps.affected.outputs.plan-file }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          WORKFLOW_SHA: ${{ github.sha }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
+          TOOL_VERSION: v0.7.0
+          TOOL_COMMIT: cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6
+          GRADLE_ARGS: ${{ steps.affected.outputs.gradle-args }}
+        run: |
+          set -euo pipefail
+          report="$RUNNER_TEMP/kt-affected-shadow-report.json"
+          python3 scripts/ci/build-affected-test-shadow-report.py \
+            --plan "$PLAN_FILE" --output "$report" \
+            --pull-request "$PR_NUMBER" --base-sha "$BASE_SHA" \
+            --head-sha "$HEAD_SHA" --workflow-sha "$WORKFLOW_SHA" \
+            --run-id "$RUN_ID" --run-attempt "$RUN_ATTEMPT" \
+            --tool-version "$TOOL_VERSION" --tool-commit "$TOOL_COMMIT" \
+            --gradle-args "$GRADLE_ARGS"
+          echo "report-file=$report" >> "$GITHUB_OUTPUT"
+
+      - name: Upload the reproducible shadow report
+        if: always() && steps.shadow-report.outcome == 'success' && steps.shadow-report.outputs.report-file != ''
         uses: actions/upload-artifact@v7
         continue-on-error: true
         with:
-          name: kt-affected-shadow-plan-pr-${{ github.event.pull_request.number }}-${{ github.sha }}
-          path: ${{ steps.affected.outputs.plan-file }}
+          name: kt-affected-shadow-pr-${{ github.event.pull_request.number }}-head-${{ github.event.pull_request.head.sha }}-run-${{ github.run_id }}-attempt-${{ github.run_attempt }}
+          path: ${{ steps.shadow-report.outputs.report-file }}
           if-no-files-found: error
           retention-days: 14
 
@@ -103,21 +131,28 @@ jobs:
         shell: bash
         env:
           AFFECTED_OUTCOME: ${{ steps.affected.outcome }}
-          PLAN_FILE: ${{ steps.affected.outputs.plan-file }}
+          REPORT_OUTCOME: ${{ steps.shadow-report.outcome }}
+          REPORT_FILE: ${{ steps.shadow-report.outputs.report-file }}
         run: |
           set -euo pipefail
-          if [[ "$AFFECTED_OUTCOME" == "success" && -n "$PLAN_FILE" && -s "$PLAN_FILE" ]]; then
-            echo "kt-affected produced a proposal. It is informational only; existing required test lanes still run unchanged." >> "$GITHUB_STEP_SUMMARY"
-            python3 - "$PLAN_FILE" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          if [[ "$AFFECTED_OUTCOME" == "success" && "$REPORT_OUTCOME" == "success" && -n "$REPORT_FILE" && -s "$REPORT_FILE" ]]; then
+            echo "kt-affected produced an identity-bound proposal. It is informational only; existing required test lanes still run unchanged." >> "$GITHUB_STEP_SUMMARY"
+            python3 - "$REPORT_FILE" >> "$GITHUB_STEP_SUMMARY" <<'PY'
           import json, sys
-          plan = json.load(open(sys.argv[1], encoding="utf-8"))
+          report = json.load(open(sys.argv[1], encoding="utf-8"))
+          plan = report["proposal"]
+          source = report["source"]
           groups = plan.get("groups", [])
           classes = sum(len(group.get("classes", [])) for group in groups)
-          print(f"\n- Proposed test classes: {classes}")
+          print(f"\n- PR/head: #{source['pull_request']} / `{source['head_sha']}`")
+          print(f"- Base: `{source['base_sha']}`")
+          print(f"- Selector: {report['selector']['name']} {report['selector']['version']} (`{report['selector']['commit']}`)")
+          print(f"- Workflow run/attempt: {source['run_id']} / {source['run_attempt']}")
+          print(f"- Proposed test classes: {classes}")
           print(f"- Proposed Gradle test tasks: {len(groups)}")
           print(f"- Changed files analysed: {len(plan.get('changedFiles', []))}")
           print("\nThis proposal did not skip or replace any Nuvio validation.")
           PY
           else
-            echo "kt-affected analysis did not produce a usable plan (outcome: $AFFECTED_OUTCOME). This is non-blocking and does not change validation." >> "$GITHUB_STEP_SUMMARY"
+            echo "kt-affected shadow report unavailable (selector: $AFFECTED_OUTCOME; report: $REPORT_OUTCOME). This is non-blocking and does not change validation." >> "$GITHUB_STEP_SUMMARY"
           fi
