@@ -10,8 +10,10 @@ on:
     paths:
       - '.github/workflows/**'
       - '.github/actions/**'
+      - '.github/gradle/**'
       - 'scripts/ci/**'
       - 'scripts/tests/test-pr-validation-*.py'
+      - 'scripts/tests/test-media3-build-pipeline-contract.sh'
       - 'docs/superpowers/specs/*pr-validation*'
       - 'docs/superpowers/plans/*pr-validation*'
       - 'docs/engineering/pr-validation-shadow-trial.md'
@@ -41,6 +43,7 @@ jobs:
           set -euo pipefail
           python3 scripts/tests/test-pr-validation-plan.py
           python3 scripts/tests/test-pr-validation-workflows.py
+          sh scripts/tests/test-media3-build-pipeline-contract.sh
           python3 -m py_compile scripts/ci/pr-validation-plan.py
 
       - name: Install checksum-pinned actionlint v1.7.12
