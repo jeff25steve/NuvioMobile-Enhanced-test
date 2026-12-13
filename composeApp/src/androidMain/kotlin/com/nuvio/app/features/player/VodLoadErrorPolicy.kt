@@ -2,7 +2,7 @@ package com.nuvio.app.features.player
 
 import androidx.media3.common.C
 import androidx.media3.datasource.HttpDataSource
-import androidx.media3.exoplayer.source.LoadErrorHandlingPolicy
+import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 
 /**
