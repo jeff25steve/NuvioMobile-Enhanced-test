@@ -9,7 +9,7 @@ diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/Mat
    private long clusterTimecodeUs = C.TIME_UNSET;
 @@ -682,2 +683,5 @@
    protected @EbmlProcessor.ElementType int getElementType(int id) {
-+    if (skipDuplicateTracks) {
++    if (skipDuplicateTracks && !isLevel1Element(id)) {
 +      return EbmlProcessor.ELEMENT_TYPE_UNKNOWN;
 +    }
      switch (id) {
