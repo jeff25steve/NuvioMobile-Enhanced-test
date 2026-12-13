@@ -7,13 +7,13 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import com.nuvio.app.core.network.SharedOkHttpClient
 import kotlinx.coroutines.ensureActive
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
-internal val downloadHttpClient = OkHttpClient.Builder()
-    .dns(com.nuvio.app.core.network.NuvioDns)
+internal val downloadHttpClient = SharedOkHttpClient.base.newBuilder()
     .connectTimeout(60, TimeUnit.SECONDS)
     .readTimeout(60, TimeUnit.SECONDS)
     .writeTimeout(60, TimeUnit.SECONDS)
