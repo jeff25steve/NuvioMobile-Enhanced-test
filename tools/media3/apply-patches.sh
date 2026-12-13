@@ -462,13 +462,25 @@ verify_patched_tree() {
     grep -Fq 'hdr10PlusOutOfBandMetadataIsForwardedOnlyWhenNotSuppressed' "$HDR10PLUS_FILTER_TEST_TARGET" \
         || fail "HDR10+ out-of-band metadata suppression regression test is missing."
 
-    SEEK_METHOD="$(sed -n '/protected void seekTo(/,/^  }/p' "$EXOPLAYER_IMPL_SOURCE")"
-    SEEK_AD_GUARD_LINE="$(printf '%s\n' "$SEEK_METHOD" | grep -nF -m 1 'if (isPlayingAd()) {' | cut -d: -f1 || true)"
-    SEEK_NOTIFY_LINE="$(printf '%s\n' "$SEEK_METHOD" | grep -nF -m 1 'analyticsCollector.notifySeekStarted();' | cut -d: -f1 || true)"
-    [ -n "$SEEK_AD_GUARD_LINE" ] && [ -n "$SEEK_NOTIFY_LINE" ] \
-        || fail "ExoPlayer seekTo method must contain both the ad guard and seek notification."
-    [ "$SEEK_AD_GUARD_LINE" -lt "$SEEK_NOTIFY_LINE" ] \
+    SEEK_PATCH="$PATCH_DIR/0023-exoplayer-ad-seek-ack-fix.patch"
+    SEEK_AD_GUARD_LINE="$(grep -nF -m 1 -- '     if (isPlayingAd()) {' "$SEEK_PATCH" | cut -d: -f1 || true)"
+    SEEK_NOTIFY_REMOVE_LINE="$(grep -nF -m 1 -- '-    analyticsCollector.notifySeekStarted();' "$SEEK_PATCH" | cut -d: -f1 || true)"
+    SEEK_NOTIFY_ADD_LINE="$(grep -nF -m 1 -- '+    analyticsCollector.notifySeekStarted();' "$SEEK_PATCH" | cut -d: -f1 || true)"
+    SEEK_ACK_REMOVE_LINE="$(grep -nF -m 1 -- '-    pendingOperationAcks++;' "$SEEK_PATCH" | cut -d: -f1 || true)"
+    SEEK_ACK_ADD_LINE="$(grep -nF -m 1 -- '+    pendingOperationAcks++;' "$SEEK_PATCH" | cut -d: -f1 || true)"
+    [ -n "$SEEK_AD_GUARD_LINE" ] && [ -n "$SEEK_NOTIFY_REMOVE_LINE" ] && \
+        [ -n "$SEEK_NOTIFY_ADD_LINE" ] && [ -n "$SEEK_ACK_REMOVE_LINE" ] && \
+        [ -n "$SEEK_ACK_ADD_LINE" ] \
+        || fail "ExoPlayer ad-seek patch must move both seek notifications and acknowledgements."
+    [ "$SEEK_NOTIFY_REMOVE_LINE" -lt "$SEEK_AD_GUARD_LINE" ] && \
+        [ "$SEEK_AD_GUARD_LINE" -lt "$SEEK_NOTIFY_ADD_LINE" ] && \
+        [ "$SEEK_ACK_REMOVE_LINE" -lt "$SEEK_AD_GUARD_LINE" ] && \
+        [ "$SEEK_AD_GUARD_LINE" -lt "$SEEK_ACK_ADD_LINE" ] \
         || fail "Ignored ad seeks must return before analytics notifications and pending operation acknowledgements."
+    grep -Fq 'if (isPlayingAd()) {' "$EXOPLAYER_IMPL_SOURCE" || \
+        fail "Patched ExoPlayerImpl is missing the ad-seek guard."
+    grep -Fq 'analyticsCollector.notifySeekStarted();' "$EXOPLAYER_IMPL_SOURCE" || \
+        fail "Patched ExoPlayerImpl is missing seek-start notification."
 }
 
 if { [ -f "$LEGACY_V26_STATE_FILE" ] || [ -f "$LEGACY_STATE_FILE" ] || [ -f "$OLDER_V23_STATE_FILE" ] || [ -f "$OLDER_V22_STATE_FILE" ] || [ -f "$OLDER_V21_STATE_FILE" ] || [ -f "$OLDER_STATE_FILE" ] || [ -f "$OLDER_V19_STATE_FILE" ] || [ -f "$OLDER_V18_STATE_FILE" ] || [ -f "$OLDER_V17_STATE_FILE" ] || [ -f "$OLDER_V16_STATE_FILE" ] || [ -f "$OLDER_V15_STATE_FILE" ] || [ -f "$OLDER_V14_STATE_FILE" ] || [ -f "$OLDER_V13_STATE_FILE" ] || [ -f "$OLDER_V12_STATE_FILE" ] || [ -f "$OLDER_V11_STATE_FILE" ] || [ -f "$OLDER_V10_STATE_FILE" ] || [ -f "$OLDER_V9_STATE_FILE" ] || [ -f "$OLDEST_V1_STATE_FILE" ]; } && [ ! -f "$STATE_FILE" ]; then
