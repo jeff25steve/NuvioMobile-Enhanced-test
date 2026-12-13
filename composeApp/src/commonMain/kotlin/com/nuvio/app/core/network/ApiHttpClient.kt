@@ -2,7 +2,7 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readAvailable
+import io.ktor.utils.io.readBuffer
 import kotlinx.io.IOException
 
 internal expect fun createApiHttpClient(): HttpClient
@@ -21,28 +21,23 @@ internal suspend fun readBoundedResponseBytes(
     maxBytes: Int,
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
-    val buffer = ByteArray(maxBytes + 1)
-    var size = 0
-    try {
-        while (size < buffer.size) {
-            val count = channel.readAvailable(buffer, size, buffer.size - size)
-            when {
-                count == -1 -> break
-                count == 0 -> continue
-                else -> size += count
-            }
-        }
+    val response = try {
+        channel.readBuffer(maxBytes.toLong() + 1L)
     } catch (cause: Throwable) {
         channel.cancel(cause)
         throw cause
     }
 
-    if (size > maxBytes) {
+    if (response.size > maxBytes.toLong()) {
         channel.cancel(null)
         return null
     }
+
     channel.closedCause?.let { throw it }
-    return buffer.copyOf(size)
+
+    val bytes = ByteArray(response.size.toInt())
+    if (bytes.isNotEmpty()) response.readAtMostTo(bytes)
+    return bytes
 }
 
 internal suspend fun readBoundedResponseBody(
