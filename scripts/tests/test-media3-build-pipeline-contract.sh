@@ -123,7 +123,7 @@ if len(backports.get("items", [])) != 9:
     raise SystemExit("FAIL: expected nine included source-only Media3 1.11.1 backports.")
 
 # Every patch in the fail-closed manifest must be preflighted and applied.
-if len(manifest["source_patch_files"]) != 23:
+if len(manifest["source_patch_files"]) != 25:
     raise SystemExit("FAIL: expected twenty-three reviewed source/build patch files.")
 for patch_file in manifest["source_patch_files"]:
     if patch_file not in patch_applier:
