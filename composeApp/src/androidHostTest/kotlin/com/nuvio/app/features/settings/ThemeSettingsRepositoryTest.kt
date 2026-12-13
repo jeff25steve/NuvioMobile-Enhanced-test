@@ -345,9 +345,11 @@ class ThemeSettingsRepositoryTest {
     }
 
     @Test
-    fun profileChangeHydratesBackgroundImagesAfterAsynchronousFileLookup() = runBlocking {
+    fun profileReloadHydratesBackgroundImagesAfterAsynchronousFileLookup() = runBlocking {
         val profileIndex = com.nuvio.app.features.profiles.ProfileRepository.activeProfileId
         val imageBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x11, 0x22, 0xFF.toByte(), 0xD9.toByte())
+
+        ThemeSettingsRepository.ensureLoaded()
         val expectedSettingsUri = ThemeSettingsStorage.saveCustomSettingsBackgroundImage(imageBytes, profileIndex)
         val expectedCloudUri = ThemeSettingsStorage.saveCustomLibraryCloudBackgroundImage(imageBytes, profileIndex)
 
@@ -355,8 +357,7 @@ class ThemeSettingsRepositoryTest {
             assertTrue(expectedSettingsUri?.startsWith("file:") == true)
             assertTrue(expectedCloudUri?.startsWith("file:") == true)
 
-            ThemeSettingsRepository.clearLocalState()
-            ThemeSettingsRepository.ensureLoaded()
+            ThemeSettingsRepository.onProfileChanged()
 
             val settingsUri = withTimeout(5_000) {
                 ThemeSettingsRepository.customSettingsBackgroundImageUri.first {

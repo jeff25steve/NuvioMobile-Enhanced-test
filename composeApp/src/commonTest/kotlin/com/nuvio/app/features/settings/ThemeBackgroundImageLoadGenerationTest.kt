@@ -27,12 +27,15 @@ class ThemeBackgroundImageLoadGenerationTest {
     }
 
     @Test
-    fun publishingASavedImageInvalidatesAnOlderRead() {
-        val generation = ThemeBackgroundImageLoadGeneration()
-        val inFlightLoad = generation.begin()
+    fun invalidatingOneImageDoesNotInvalidateTheOtherImageRead() {
+        val settingsGeneration = ThemeBackgroundImageLoadGeneration()
+        val libraryCloudGeneration = ThemeBackgroundImageLoadGeneration()
+        val settingsLoad = settingsGeneration.begin()
+        val libraryCloudLoad = libraryCloudGeneration.begin()
 
-        generation.invalidate()
+        settingsGeneration.invalidate()
 
-        assertFalse(generation.isCurrent(inFlightLoad))
+        assertFalse(settingsGeneration.isCurrent(settingsLoad))
+        assertTrue(libraryCloudGeneration.isCurrent(libraryCloudLoad))
     }
 }

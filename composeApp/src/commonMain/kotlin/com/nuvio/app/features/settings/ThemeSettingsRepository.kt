@@ -270,14 +270,15 @@ object ThemeSettingsRepository {
                 ThemeSettingsStorage.loadCustomSettingsBackgroundImageUri(profileIndex)
             }?.takeIf(::isLocalBackgroundImageUri)
 
-            if (
-                !settingsBackgroundImageLoadGeneration.isCurrent(generation) ||
-                ProfileRepository.activeProfileId != profileIndex
-            ) return@launch
+            withContext(Dispatchers.Main) {
+                if (
+                    !settingsBackgroundImageLoadGeneration.isCurrent(generation) ||
+                    ProfileRepository.activeProfileId != profileIndex
+                ) return@withContext
 
-            _customSettingsBackgroundImageUri.value = imageUri
-            _customSettingsBackgroundImageRevision.value += 1L
-            settingsBackgroundImageLoadJob = null
+                _customSettingsBackgroundImageUri.value = imageUri
+                _customSettingsBackgroundImageRevision.value += 1L
+            }
         }
     }
 
@@ -289,14 +290,15 @@ object ThemeSettingsRepository {
                 ThemeSettingsStorage.loadCustomLibraryCloudBackgroundImageUri(profileIndex)
             }?.takeIf(::isLocalBackgroundImageUri)
 
-            if (
-                !libraryCloudBackgroundImageLoadGeneration.isCurrent(generation) ||
-                ProfileRepository.activeProfileId != profileIndex
-            ) return@launch
+            withContext(Dispatchers.Main) {
+                if (
+                    !libraryCloudBackgroundImageLoadGeneration.isCurrent(generation) ||
+                    ProfileRepository.activeProfileId != profileIndex
+                ) return@withContext
 
-            _customLibraryCloudBackgroundImageUri.value = imageUri
-            _customLibraryCloudBackgroundImageRevision.value += 1L
-            libraryCloudBackgroundImageLoadJob = null
+                _customLibraryCloudBackgroundImageUri.value = imageUri
+                _customLibraryCloudBackgroundImageRevision.value += 1L
+            }
         }
     }
 

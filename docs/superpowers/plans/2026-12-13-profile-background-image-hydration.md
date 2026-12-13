@@ -46,19 +46,19 @@
 - Modify: composeApp/src/iosMain/kotlin/com/nuvio/app/features/settings/ThemeSettingsStorage.ios.kt
 - Modify: composeApp/src/commonMain/kotlin/com/nuvio/app/features/settings/ThemeSettingsRepository.kt
 
-- [ ] Add profile-index overloads while preserving existing no-argument callers.
-- [ ] Load each image URI independently on Dispatchers.IO.
-- [ ] Invalidate each pending job on a new profile load, local-state reset, or matching save/clear publish.
-- [ ] Preserve synchronous native/UI setting hydration and clear old-profile URIs before scheduling reads.
+- [x] Add profile-index overloads while preserving existing no-argument callers.
+- [x] Load each image URI independently on Dispatchers.IO.
+- [x] Invalidate each pending job on a new profile load, local-state reset, or matching save/clear publish.
+- [x] Preserve synchronous native/UI setting hydration and clear old-profile URIs before scheduling reads.
 
 ### Task 3: Cover actual storage and repository behavior
 
 **Files:**
 - Modify: composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/settings/ThemeSettingsRepositoryTest.kt
 
-- [ ] Verify both image URIs eventually hydrate after ensureLoaded().
-- [ ] Verify explicit profile-index lookups do not rely on the current active profile.
-- [ ] Keep existing save/clear and other-profile preview tests intact.
+- [x] Add Android host coverage for both image URIs hydrating after a profile reload.
+- [x] Add Android host coverage for explicit profile-index lookups.
+- [x] Keep existing save/clear and other-profile preview tests intact.
 
 ### Task 4: Review and validate
 
