@@ -97,7 +97,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("pull-requests: read", workflow)
         self.assertIn("gh api --paginate --slurp", workflow)
         self.assertIn("EXPECTED_CHANGED_FILES", workflow)
-        self.assertIn("run-shadow=false", workflow)
+        self.assertIn('print(f"run_shadow={\'true\' if run_shadow else \'false\'}")', workflow)
         self.assertIn("len(files) >= 3000", workflow)
         self.assertIn("continue-on-error: true", workflow)
         self.assertIn("steps.scope.outcome != 'success'", workflow)
