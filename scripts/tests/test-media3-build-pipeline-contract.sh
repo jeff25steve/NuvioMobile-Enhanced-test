@@ -196,7 +196,7 @@ for marker in (
     'WRAPPER_CHECKSUM_PATCH="$PATCH_DIR/0021-gradle-wrapper-checksum.patch"',
     'ENDED_LOADING_PATCH="$PATCH_DIR/0022-exoplayer-ended-loading-and-ad-seek-fixes.patch"',
     'AD_SEEK_ACK_PATCH="$PATCH_DIR/0023-exoplayer-ad-seek-ack-fix.patch"',
-    'currentChapters.isEmpty()',
+    'currentChapter == null',
     'read_withStray0x80InInfo_skipsElement',
     'replaceMuxingAppWithLegacyElementId',
     'FIXED_HEADER_MASK = 0xFFFEFDC0',
