@@ -25,6 +25,15 @@ class VodLoadErrorPolicyTest {
     private val policy = VodLoadErrorPolicy
 
     @Test
+    fun appliesTheVODRetryBudgetWithoutChangingProgressiveLiveDefaults() {
+        assertEquals(5, policy.getMinimumLoadableRetryCount(C.DATA_TYPE_MEDIA))
+        assertEquals(
+            6,
+            policy.getMinimumLoadableRetryCount(C.DATA_TYPE_MEDIA_PROGRESSIVE_LIVE),
+        )
+    }
+
+    @Test
     fun retriesRateLimitWithBoundedIncreasingBackoff() {
         assertEquals(1_000L, policy.getRetryDelayMsFor(loadInfo(429, 1)))
         assertEquals(2_000L, policy.getRetryDelayMsFor(loadInfo(429, 2)))
