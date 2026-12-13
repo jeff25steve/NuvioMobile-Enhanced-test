@@ -48,10 +48,10 @@
 				<string>nuvio</string>
 				<string>stremio</string>
 			</array>
-			<key>CFBundleVersion</key>
-	<string>$(CURRENT_PROJECT_VERSION)</string>
-</dict>
+		</dict>
 	</array>
+	<key>CFBundleVersion</key>
+	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>NSFaceIDUsageDescription</key>
 	<string>Use biometric authentication to unlock your primary Nuvio profile.</string>
 	<key>NSMicrophoneUsageDescription</key>
