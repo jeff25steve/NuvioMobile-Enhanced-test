@@ -5,6 +5,7 @@ import importlib.util
 import os
 import pathlib
 import unittest
+from unittest.mock import patch
 
 ROOT = pathlib.Path(os.environ.get("NUVIO_REPO_ROOT", pathlib.Path(__file__).resolve().parents[2]))
 PLANNER_PATH = ROOT / "scripts" / "ci" / "pr-validation-plan.py"
@@ -120,6 +121,14 @@ class ValidationPlanTests(unittest.TestCase):
         for lane in planner.LANE_KEYS:
             self.assertTrue(plan[lane], lane)
         self.assertEqual(plan["mode"], "fail-open")
+
+    def test_changed_paths_splits_nul_delimited_filenames(self):
+        completed = planner.subprocess.CompletedProcess(
+            args=[], returncode=0, stdout=b"first.py\\0second.py\\0", stderr=b""
+        )
+        with patch.object(planner.subprocess, "run", return_value=completed):
+            paths = planner.changed_paths("base-sha", "head-sha")
+        self.assertEqual(paths, ["first.py", "second.py"])
 
     def test_control_characters_in_paths_and_errors_are_escaped(self):
         plan = planner.classify_paths(
