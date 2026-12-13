@@ -18,7 +18,7 @@ Improve the efficiency of the `kt-affected v0.7.0` shadow experiment introduced 
 
 - Keep the selector pinned to the existing immutable source commit and CLI release.
 - Inspect the complete PR changed-file list using the GitHub API before checkout or cache restoration.
-- Run the optional selector only for changes under `composeApp/src/`, `androidApp/src/`, `baselineProfile/src/`, native/build-logic directories, or Gradle/build configuration files.
+- Run the optional selector for changes under any module `src/` tree, `testFixtures/`, Kotlin/Java/Kotlin-DSL/Gradle files, native/build-logic directories, or Gradle/build configuration. This intentionally covers future modules without maintaining a module-name allowlist.
 - Skip all later setup and selector steps for docs-only, CI-only and unrelated changes.
 - If the API call fails, the response is malformed/incomplete, or the 3,000-file API limit is reached, fail open and run the shadow analysis. Manual dispatch also bypasses the scope gate.
 - Run `kt-affected select` once and retain the original JSON proposal. Bind it to the PR/head/run/attempt through the artifact name and the Actions job summary; do not add a report-builder layer.
