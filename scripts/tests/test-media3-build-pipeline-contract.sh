@@ -347,7 +347,8 @@ if not (has_legacy_trigger or has_narrow_trigger):
 if has_legacy_trigger and "!tools/media3/generated-aars/**" not in workflow:
     raise SystemExit("FAIL: legacy broad trigger must exclude generated AAR staging commits.")
 if has_narrow_trigger:
-    for forbidden in ("tools/media3/**", "scripts/media3/**", "scripts/tests/test-media3-*",
+    for forbidden in ("tools/media3/**", "tools/**", "scripts/**", "docs/**", "**/*.md",
+                      "scripts/media3/**", "scripts/tests/test-media3-*",
                       "docs/engineering/media3-custom-aar-provenance.md",
                       "tools/media3/generated-aars/**"):
         if forbidden in workflow:
