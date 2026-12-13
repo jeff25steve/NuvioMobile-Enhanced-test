@@ -321,7 +321,7 @@ internal class NewznabClient(
 
             val responseBody = try { body(response) }
                 catch (e: CancellationException) { throw e }
-                catch (_: IOException) { throw IOException("Could not reach indexer") }
+                catch (error: IOException) { throw IOException("Could not reach indexer", error) }
             return IndexerResponse(response.status.value, response.headers, responseBody)
         }
     }
