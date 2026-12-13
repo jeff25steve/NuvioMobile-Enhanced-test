@@ -12,7 +12,7 @@ import org.robolectric.RuntimeEnvironment
  * Supplies a deterministic software AES key only to Robolectric host tests.
  * Production code continues to use AndroidKeyStore-backed keys.
  */
-internal class ServerStorageTestRule : TestRule {
+class ServerStorageTestRule : TestRule {
     override fun apply(base: Statement, description: Description): Statement =
         object : Statement() {
             override fun evaluate() {
