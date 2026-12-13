@@ -45,6 +45,19 @@ grep -Fq 'NUVIO_GRADLE_TASK_OUTCOME task=' "$INIT_SCRIPT" || {
   exit 1
 }
 
+grep -Fq 'hostTask.outputs.upToDateWhen { false }' "$INIT_SCRIPT" || {
+  echo "FAIL: host regression task must execute rather than reuse up-to-date outputs." >&2
+  exit 1
+}
+grep -Fq "hostTask.outputs.cacheIf('Host regression evidence requires a fresh test execution') { false }" "$INIT_SCRIPT" || {
+  echo "FAIL: only the host regression task must opt out of cached test outputs." >&2
+  exit 1
+}
+! grep -Fq -- '--no-build-cache' "$WORKFLOW" || {
+  echo "FAIL: host regression must not disable build caching for the entire Gradle invocation." >&2
+  exit 1
+}
+
 [ -s "$ROOT_DIR/scripts/tests/check-host-test-baseline.py" ] || {
   echo "FAIL: host regression baseline checker is missing." >&2
   exit 1
