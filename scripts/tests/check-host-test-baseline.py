@@ -102,33 +102,79 @@ def self_test() -> None:
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         report = root / "TEST-sample.xml"
-        report.write_text(
-            '<testsuite tests="3" failures="2">'
-            '<testcase classname="sample.KnownTest" name="known"><failure message="known"/></testcase>'
-            '<testcase classname="sample.NewTest" name="new"><failure message="new"/></testcase>'
-            '<testcase classname="sample.PassTest" name="pass"/>'
-            '</testsuite>',
-            encoding="utf-8",
-        )
         baseline = root / "baseline.txt"
-        baseline.write_text("KnownTest#known\n", encoding="utf-8")
-        total, failures, _ = read_failures_unbounded(root)
-        unexpected = failures - load_baseline(baseline)
-        if total != 3 or failures != {"KnownTest#known", "NewTest#new"} or unexpected != {"NewTest#new"}:
-            raise RuntimeError("Self-test failed to identify an unexpected host-test failure.")
+        gradle_log = root / "gradle.log"
+        baseline.write_text("KnownTest#known\\n", encoding="utf-8")
 
-        report.write_text(
-            '<testsuite tests="2" failures="1">'
-            '<testcase classname="sample.KnownTest" name="known"><failure message="known"/></testcase>'
-            '<testcase classname="sample.PassTest" name="pass"/>'
-            '</testsuite>',
-            encoding="utf-8",
-        )
-        # Exercise the failure parser independently of the production minimum test-count gate.
-        count, known_failures, _ = read_failures_unbounded(root)
-        if count != 2 or known_failures != {"KnownTest#known"}:
-            raise RuntimeError("Self-test failed to accept a known baseline failure.")
+        # Keep the production threshold high, but lower it only inside this isolated self-test.
+        global MIN_EXPECTED_TESTS
+        original_minimum = MIN_EXPECTED_TESTS
+        MIN_EXPECTED_TESTS = 2
+        try:
+            report.write_text(
+                '<testsuite tests="2" failures="1">'
+                '<testcase classname="sample.KnownTest" name="known"><failure message="known"/></testcase>'
+                '<testcase classname="sample.PassTest" name="pass"/>'
+                '</testsuite>',
+                encoding="utf-8",
+            )
+            gradle_log.write_text("BUILD FAILED\\nThere were failing tests.\\n", encoding="utf-8")
+            total, failures, unexpected = compare(root, baseline, gradle_log)
+            if total != 2 or failures != {"KnownTest#known"} or unexpected:
+                raise RuntimeError("Self-test failed to accept only a known baseline failure.")
 
+            report.write_text(
+                '<testsuite tests="3" failures="2">'
+                '<testcase classname="sample.KnownTest" name="known"><failure message="known"/></testcase>'
+                '<testcase classname="sample.NewTest" name="new"><failure message="new"/></testcase>'
+                '<testcase classname="sample.PassTest" name="pass"/>'
+                '</testsuite>',
+                encoding="utf-8",
+            )
+            total, failures, unexpected = compare(root, baseline, gradle_log)
+            if total != 3 or failures != {"KnownTest#known", "NewTest#new"} or unexpected != {"NewTest#new"}:
+                raise RuntimeError("Self-test failed to reject an unexpected host-test failure.")
+
+            report.write_text(
+                '<testsuite tests="1" failures="0">'
+                '<testcase classname="sample.PassTest" name="pass"/>'
+                '</testsuite>',
+                encoding="utf-8",
+            )
+            try:
+                compare(root, baseline, gradle_log)
+            except RuntimeError as error:
+                if "Incomplete host suite" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("Self-test accepted an incomplete host-test report.")
+
+            report.write_text(
+                '<testsuite tests="2" failures="0">'
+                '<testcase classname="sample.PassTest" name="one"/>'
+                '<testcase classname="sample.PassTest" name="two"/>'
+                '</testsuite>',
+                encoding="utf-8",
+            )
+            gradle_log.write_text("BUILD FAILED\\nCompilation failed.\\n", encoding="utf-8")
+            try:
+                compare(root, baseline, gradle_log)
+            except RuntimeError as error:
+                if "non-test reason" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("Self-test allowed a non-test Gradle failure through the baseline gate.")
+
+            report.write_text("<testsuite><testcase", encoding="utf-8")
+            try:
+                read_failures(root)
+            except RuntimeError as error:
+                if "Invalid JUnit XML" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("Self-test accepted malformed JUnit XML.")
+        finally:
+            MIN_EXPECTED_TESTS = original_minimum
 
 def read_failures_unbounded(results_dir: Path) -> tuple[int, set[str], list[str]]:
     reports = sorted(results_dir.rglob("TEST-*.xml"))
