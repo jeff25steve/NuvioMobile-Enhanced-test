@@ -390,6 +390,10 @@ if "if: always() && needs.plan.result == 'success'" not in source_test_workflow:
     raise SystemExit("FAIL: source-test report collection must run after test failures.")
 if "if-no-files-found: error" not in source_test_workflow:
     raise SystemExit("FAIL: source-test workflow must fail report collection when no Gradle test reports exist.")
+if "summarize-media3-junit.py --self-test" not in source_test_workflow:
+    raise SystemExit("FAIL: source-test workflow must self-test its JUnit diagnostics parser.")
+if "summarize-media3-junit.py" not in source_test_workflow.split("Upload host test reports", 1)[1]:
+    raise SystemExit("FAIL: source-test workflow must summarize retained JUnit reports after artifact upload.")
 if "cmake;" in source_test_workflow or "ndk;" in source_test_workflow:
     raise SystemExit("FAIL: source-only workflow must not install native build toolchains.")
 if re.search(
