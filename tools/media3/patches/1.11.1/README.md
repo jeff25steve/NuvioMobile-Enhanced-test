@@ -106,13 +106,9 @@ Some SDR-compatible HLG HEVC encodes signal the preferred transfer through the H
 
 The parser is bounded to 64 KiB SEI NAL units, handles emulation-prevention bytes, rejects malformed/truncated payloads without changing playback position, and safely handles absent initialization data. Ten tests cover SEI parsing, NAL length fields, sample bounds, format precedence and an end-to-end Matroska HLG format update.
 
-## 0008 — Safely read Matroska Tracks placed after Clusters
+## Superseded — Tracks after Clusters (not applied)
 
-Source origin: Nuvio fork commit `7511d17682690c3373f824be5fec0247a0d747a2`.
-
-Media3 1.11.1 already has a basic Tracks seek, but it can repeatedly detour if a malformed SeekHead Tracks pointer actually lands on a Cluster. This port makes the detour conditional on Tracks being absent and the indexed position being after the current Cluster, permits only one attempt, and explicitly returns to the original Cluster when the pointer is invalid. If Tracks are found, the original read position is preserved while the extractor follows direct Cues or nested SeekHead indexes.
-
-The integration tests were adapted for the 1.11.1 per-track cue format by adding the required `CueTrack` entry. Six tests cover the detour predicate, one-attempt behavior, Tracks after Clusters, and the complete Tracks/Cues-after-Clusters seek-map path.
+The pinned Media3 1.11.1 source already contains the upstream fix for [issue #3377](https://github.com/androidx/media/issues/3377), commit [eb2965ce](https://github.com/androidx/media/commit/eb2965ce41951e8f8437fba7a4dfc318585eb08a). The additional Nuvio detour duplicated that behavior and regressed the existing `sample_last_cluster.mkv` seek-map tests, so it has been removed from the ordered patch series. `MatroskaTracksAfterClustersTest` now exercises the pinned upstream behavior directly rather than testing a second detour implementation.
 
 ## 0009 — Detect DTS-UHD Profile 2 and bound DTS-HD header peeking
 
@@ -285,6 +281,10 @@ The MP4 out-of-band text-prefetch helper originally reused `firstVideoTrackIndex
 ## 0025 — Use pinned Matroska container color fields for stale Dolby Vision guard
 
 The pinned custom Media3 1.11.1 branch exposes `containerColorTransfer` rather than the newer `hasColorInfo` / `colorTransfer` fields used by the initial backport. The compatibility patch checks the pinned field against `Format.NO_VALUE` and only suppresses stale Dolby Vision configuration when the container explicitly reports SDR transfer characteristics. Missing metadata and PQ/HLG HDR tracks retain Dolby Vision handling.
+
+## 0026 — Finalize provisional DTS format on empty Matroska streams
+
+A DTS track can be discovered from Matroska Track metadata even when the file ends before its first Cluster/sample. Previously, `waitingForDtsAnalysis` then prevented `endTracks()` forever. At end-of-input the extractor now emits the already-known provisional DTS format, clears the deferred-analysis state and completes track finalization. When samples do exist, the normal bounded first-sample analysis still refines DTS-HD and DTS:X formats. The no-Cluster regression is covered by `MatroskaDtsDetectionTest`.
 
 ## Further native and source-level hardening
 
