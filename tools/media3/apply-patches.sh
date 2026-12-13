@@ -255,7 +255,7 @@ verify_patched_tree() {
         || fail "Matroska zlib content compression is missing."
     grep -Fq 'zlibSampleDecompressor.decompress(input, size)' "$MATROSKA_SOURCE" \
         || fail "Matroska zlib samples are not routed through the bounded decompressor."
-    grep -Fq 'MAXIMUM_DECOMPRESSED_SAMPLE_SIZE = 64 * 1024 * 1024' "$ZLIB_CLASS_TARGET" \
+    grep -Fq 'MAXIMUM_DECOMPRESSED_SAMPLE_SIZE = 4 * 1024 * 1024' "$ZLIB_CLASS_TARGET" \
         || fail "Matroska zlib decompression output is not bounded."
     grep -Fq 'Zlib inflater made no progress' "$ZLIB_CLASS_TARGET" \
         || fail "Matroska zlib inflater has no no-progress guard."
