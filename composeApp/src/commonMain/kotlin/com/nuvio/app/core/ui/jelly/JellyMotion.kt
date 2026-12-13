@@ -23,12 +23,11 @@ internal data class JellyFrame(
     val glowOpacity: Float = 0f,
 )
 
-internal object JellySelectionSource {
-    var lastDragCommit: Int? = null
-}
-
 @Stable
 internal class JellyMotion(initialIndex: Int, count: Int) {
+    // Each floating bar owns its own drag commit. Library and bottom navigation can coexist
+    // without one bar's drag suppressing the other's selection animation.
+    var lastDragCommit: Int? = null
     private val position = JellySpring(initialIndex.coerceAtLeast(0).toDouble(), 1000.0, 1.0)
     private val velocity = JellySpring(0.0, 300.0, 0.5)
     private val press = JellySpring(0.0, 1000.0, 1.0)
@@ -146,7 +145,7 @@ internal class JellyMotion(initialIndex: Int, count: Int) {
         val wasDrag = !(movedDistance < 4 && tabWidth > 0)
         val index = if (!wasDrag) indexAt(downX)
         else floor(target + 0.5).toInt().coerceIn(0, maxIndex)
-        JellySelectionSource.lastDragCommit = if (wasDrag) index else null
+        lastDragCommit = if (wasDrag) index else null
         dragging = false
         tabIconRefractionActive = false
         panel.velocity = 0.0

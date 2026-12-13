@@ -10,6 +10,28 @@ import kotlin.test.assertTrue
 class VoiceSearchWaveformTest {
 
     @Test
+    fun initialPacketsAreBalancedAroundThePillCentre() {
+        val centres = (0..2).map { voiceSearchPacketCenter(it, phase = 0f) }.sorted()
+
+        assertEquals(1f / 6f, centres[0], 0.0001f)
+        assertEquals(0.5f, centres[1], 0.0001f)
+        assertEquals(5f / 6f, centres[2], 0.0001f)
+        assertEquals(0.5f, centres.average().toFloat(), 0.0001f)
+    }
+
+    @Test
+    fun waveformDrawingHeightIsCentredAndCappedAtThirtyDp() {
+        assertEquals(30f, voiceSearchWaveformCanvasHeight(64f), 0.0001f)
+        val compactHeight = voiceSearchWaveformCanvasHeight(56f)
+        val smallestHeight = voiceSearchWaveformCanvasHeight(48f)
+
+        assertTrue(compactHeight in 22f..30f)
+        assertTrue(smallestHeight in 22f..compactHeight)
+        assertTrue(compactHeight < 30f)
+    }
+
+
+    @Test
     fun ribbonLayerOffsetsAreBalancedAcrossFourStrands() {
         assertEquals(4, VOICE_SEARCH_WAVEFORM_RIBBON_COUNT)
         val offsets = (0 until VOICE_SEARCH_WAVEFORM_RIBBON_COUNT).map(::voiceSearchRibbonLayerOffset)
@@ -28,13 +50,37 @@ class VoiceSearchWaveformTest {
     }
 
     @Test
+    fun eachRibbonUsesItsOwnLoopSafeTemporalHarmonic() {
+        val harmonics = (0 until VOICE_SEARCH_WAVEFORM_RIBBON_COUNT)
+            .map(::voiceSearchRibbonTemporalHarmonic)
+
+        assertEquals(listOf(1f, 2f, 3f, 4f), harmonics)
+        assertEquals(VOICE_SEARCH_WAVEFORM_RIBBON_COUNT, harmonics.toSet().size)
+    }
+
+    @Test
+    fun ribbonThicknessRemainsLegibleAcrossIndependentTemporalHarmonics() {
+        val widths = (0 until VOICE_SEARCH_WAVEFORM_RIBBON_COUNT).map { strand ->
+            voiceSearchRibbonPoint(
+                inputLevel = 1f,
+                progress = 0.5f,
+                strand = strand,
+                phase = 0.4f,
+            ).halfWidth
+        }
+
+        assertTrue(widths.all { it in 0.07f..0.17f })
+        assertTrue(widths.maxOrNull()!! - widths.minOrNull()!! < 0.08f)
+    }
+
+    @Test
     fun travellingPacketsRiseAboveTheContinuousFilament() {
         val phase = 0f
         val packetPeak = voiceSearchRibbonEnvelope(
             progress = voiceSearchPacketCenter(1, phase),
             phase = phase,
         )
-        val packetGap = voiceSearchRibbonEnvelope(progress = 0.5f, phase = phase)
+        val packetGap = voiceSearchRibbonEnvelope(progress = 1f / 3f, phase = phase)
         assertTrue(packetPeak > packetGap)
         assertTrue(packetGap > 0f)
         assertTrue(packetGap < packetPeak * 0.5f)
@@ -43,11 +89,11 @@ class VoiceSearchWaveformTest {
     @Test
     fun ribbonMotionEnvelopeKeepsTheWaveVisibleBetweenEnergyPackets() {
         val phase = 0f
-        val gapEnvelope = voiceSearchRibbonEnvelope(progress = 0.5f, phase = phase)
+        val gapEnvelope = voiceSearchRibbonEnvelope(progress = 1f / 3f, phase = phase)
         val gapMotionEnvelope = voiceSearchRibbonShapeEnvelope(gapEnvelope)
 
         assertTrue(gapMotionEnvelope > gapEnvelope * 1.5f)
-        assertTrue(gapMotionEnvelope in 0.60f..1f)
+        assertTrue(gapMotionEnvelope in 0.55f..1f)
         assertEquals(0f, voiceSearchRibbonShapeEnvelope(0f), 0.0001f)
         assertEquals(1f, voiceSearchRibbonShapeEnvelope(1f), 0.0001f)
         assertEquals(0f, voiceSearchRibbonShapeEnvelope(Float.NaN), 0.0001f)
@@ -165,7 +211,7 @@ class VoiceSearchWaveformTest {
     fun expandedRibbonUsesAVisiblePortionOfTheAvailableBarHeight() {
         val point = voiceSearchRibbonPoint(
             inputLevel = 0.9f,
-            progress = 0.333f,
+            progress = 0.5f,
             strand = 1,
             phase = 0f,
         )
@@ -177,7 +223,7 @@ class VoiceSearchWaveformTest {
     @Test
     fun ribbonEnvelopeKeepsTheWaveContinuousBetweenEnergyPackets() {
         val middle = voiceSearchRibbonEnvelope(progress = 0.5f, phase = 0f)
-        val quarter = voiceSearchRibbonEnvelope(progress = 0.25f, phase = 0f)
+        val quarter = voiceSearchRibbonEnvelope(progress = 1f / 3f, phase = 0f)
 
         assertTrue(middle >= 0.35f)
         assertTrue(quarter >= 0.35f)
@@ -362,10 +408,10 @@ class VoiceSearchWaveformTest {
     }
 
     @Test
-    fun compactAndExpandedBarsGiveTheWaveformMostOfTheirAvailableHeight() {
-        assertEquals(46f, voiceSearchWaveformCanvasHeight(48f), 0.0001f)
-        assertEquals(62f, voiceSearchWaveformCanvasHeight(64f), 0.0001f)
-        assertEquals(42f, voiceSearchWaveformCanvasHeight(36f), 0.0001f)
+    fun compactAndExpandedBarsKeepWaveformInsideTheThirtyDpViewport() {
+        assertEquals(24f, voiceSearchWaveformCanvasHeight(48f), 0.0001f)
+        assertEquals(30f, voiceSearchWaveformCanvasHeight(64f), 0.0001f)
+        assertEquals(22f, voiceSearchWaveformCanvasHeight(36f), 0.0001f)
     }
 
     @Test

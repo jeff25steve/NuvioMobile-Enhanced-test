@@ -48,14 +48,16 @@ class LibrarySavedContentTest {
             }
         }
 
-        compose.onNodeWithText("Saved")
+        compose.onNodeWithTag("library_source_tab_saved")
             .assertIsSelected()
-        compose.onNodeWithText("Cloud")
+        compose.onNodeWithTag("library_source_tab_cloud")
             .assertIsNotSelected()
+        compose.onNodeWithTag("library_source_tab_saved")
+            .assertHeightIsAtLeast(48.dp)
     }
 
     @Test
-    fun compactSourceSwitchExposesHorizontalScrollingInsteadOfClippingDestinationLabels() {
+    fun compactSourceSwitchKeepsEveryDestinationAccessibleWithoutScrolling() {
         compose.setContent {
             NuvioTheme {
                 Box(Modifier.width(280.dp)) {
@@ -68,9 +70,13 @@ class LibrarySavedContentTest {
             }
         }
 
-        compose.onAllNodes(hasScrollAction()).assertCountEquals(1)
-        compose.onNodeWithText("Servers")
+        compose.onAllNodes(hasScrollAction()).assertCountEquals(0)
+        compose.onNodeWithTag("library_source_tab_saved").assertIsDisplayed()
+        compose.onNodeWithTag("library_source_tab_downloaded").assertIsDisplayed()
+        compose.onNodeWithTag("library_source_tab_cloud").assertIsDisplayed()
+        compose.onNodeWithTag("library_source_tab_servers")
             .assertIsSelected()
+            .assertHeightIsAtLeast(48.dp)
     }
 
     @Test

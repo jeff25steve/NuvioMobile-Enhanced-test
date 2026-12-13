@@ -62,6 +62,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
@@ -87,6 +88,7 @@ import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.glass.LiquidGlassSettings
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.LiquidGlassTextContrastScope
+import com.nuvio.app.core.ui.glass.ambientLiquidGlass
 import com.nuvio.app.core.ui.glass.LocalLiquidGlassBackdrop
 import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
 import com.nuvio.app.core.ui.glass.isLiquidGlassSurfacePreferenceEnabled
@@ -102,6 +104,9 @@ import com.nuvio.app.core.ui.DisintegrationRequest
 import com.nuvio.app.core.ui.NuvioScreen
 import com.nuvio.app.core.ui.NuvioNetworkOfflineCard
 import com.nuvio.app.core.ui.nuvio
+import com.nuvio.app.core.ui.NuvioTypeScale
+import com.nuvio.app.core.ui.nuvioTypeScale
+import androidx.compose.ui.text.TextStyle
 import com.nuvio.app.core.ui.NuvioTokens
 import com.nuvio.app.core.ui.LocalDynamicArtworkBackgroundActive
 import com.nuvio.app.core.ui.NuvioScreenHeader
@@ -153,6 +158,9 @@ import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
+
+/** The Library page title uses the larger Nuvio heading scale, not the compact toolbar title. */
+internal fun libraryHeaderTitleStyle(typeScale: NuvioTypeScale): TextStyle = typeScale.titleLg
 
 /** Only the Saved title header needs an opaque backing beneath its fading scrim. */
 internal fun libraryTitleHeaderNeedsOpaqueBackground(sourceMode: LibraryViewMode): Boolean =
@@ -1053,28 +1061,9 @@ fun LibraryScreen(
             },
         )
     }
+    // FloatingNavigationBar owns the glass capsule and moving Jelly lens. Avoid
+    // wrapping it in a second glass effect so the poster backdrop is sampled only once.
     val sourceSwitchGlassModifier = Modifier
-        .padding(horizontal = 16.dp)
-        .then(
-            if (libraryGlassEnabled) {
-                val shape = liquidGlassShape(LiquidGlassSurface.LIBRARY, RoundedCornerShape(50.dp))
-                Modifier.liquidGlassForSurface(
-                    surface = LiquidGlassSurface.LIBRARY,
-                    shape = shape,
-                    // Keep the pill translucent so scrolling poster artwork remains visible behind it.
-                    tint = MaterialTheme.colorScheme.surface.copy(alpha = 0.22f),
-                    fallback = MaterialTheme.nuvio.colors.surfaceCard,
-                    blurRadius = 12.dp,
-                    refractionHeight = 6.dp,
-                    refractionAmount = 9.dp,
-                ).border(
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.22f)),
-                    shape,
-                )
-            } else {
-                Modifier
-            },
-        )
     LaunchedEffect(sourceMode) {
         showLibraryActionsMenu = false
     }
@@ -1104,6 +1093,27 @@ fun LibraryScreen(
                     DropdownMenu(
                         expanded = showLibraryActionsMenu,
                         onDismissRequest = { showLibraryActionsMenu = false },
+                        modifier = if (libraryGlassEnabled) {
+                            Modifier.ambientLiquidGlass(
+                                shape = RoundedCornerShape(18.dp),
+                                tint = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.38f),
+                                fallback = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.88f),
+                                blurRadius = 20.dp,
+                                refractionHeight = 0.dp,
+                                refractionAmount = 0.dp,
+                                withVibrancy = true,
+                                withHighlight = true,
+                                withShadow = true,
+                            )
+                        } else {
+                            Modifier
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(MaterialTheme.nuvio.colors.surface)
+                        },
+                        shape = RoundedCornerShape(18.dp),
+                        containerColor = Color.Transparent,
+                        tonalElevation = 0.dp,
+                        shadowElevation = 0.dp,
                     ) {
                         if (onOpenEpisodeCalendar != null) {
                             DropdownMenuItem(
@@ -1178,6 +1188,27 @@ fun LibraryScreen(
                 DropdownMenu(
                     expanded = showLibraryActionsMenu,
                     onDismissRequest = { showLibraryActionsMenu = false },
+                    modifier = if (libraryGlassEnabled) {
+                        Modifier.ambientLiquidGlass(
+                            shape = RoundedCornerShape(18.dp),
+                            tint = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.38f),
+                            fallback = MaterialTheme.nuvio.colors.surface.copy(alpha = 0.88f),
+                            blurRadius = 20.dp,
+                            refractionHeight = 0.dp,
+                            refractionAmount = 0.dp,
+                            withVibrancy = true,
+                            withHighlight = true,
+                            withShadow = true,
+                        )
+                    } else {
+                        Modifier
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(MaterialTheme.nuvio.colors.surface)
+                    },
+                    shape = RoundedCornerShape(18.dp),
+                    containerColor = Color.Transparent,
+                    tonalElevation = 0.dp,
+                    shadowElevation = 0.dp,
                 ) {
                     DropdownMenuItem(
                         text = { Text(stringResource(Res.string.library_layout_display)) },
@@ -1322,7 +1353,7 @@ fun LibraryScreen(
                         0.dp
                     },
                     bottomContentPadding = if (sourceMode == LibraryViewMode.Saved) 0.dp else NuvioTokens.Space.s4,
-                    titleStyle = MaterialTheme.typography.titleLarge,
+                    titleStyle = libraryHeaderTitleStyle(MaterialTheme.nuvioTypeScale),
                     actions = sourceSwitchTrailingActions,
                 )
                 if (librarySourceSwitchSlot(sourceMode) == LibrarySourceSwitchSlot.STANDARD_HEADER) {

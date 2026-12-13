@@ -69,7 +69,7 @@ The navigation bar remains the source of truth for presentation. Do not add an i
 
 ## Travelling packet and particle constraints
 
-- Keep three spatially separated packet centres moving at constant speed on a wrapped horizontal track with 120-degree circular spacing. Their Gaussian envelopes taper to zero at both physical edges, concealing the wrap without two packets colliding.
+- Keep three spatially separated packet centres moving at constant speed on a wrapped horizontal track with 120-degree circular spacing. Start the wrapped phase at 1/6 cycle so the initial centres are 1/6, 1/2 and 5/6 of the beam; this keeps the first visible frame balanced around the pill centre instead of hiding one packet under the edge taper. Their Gaussian envelopes taper to zero at both physical edges, concealing the wrap without two packets colliding.
 - Keep the persistent blue filament visible between packets; the ribbon envelope must return to the filament at both physical ends of the drawing area.
 - The particle veil uses its own broader horizontal envelope so it can echo the full beam of reference 2 while the brighter braided ribbons remain localized into packets.
 - Particle coordinates and strand/sample/row mappings are deterministic and cached. Draw 36–137 active points from the same 137-point source table according to available drawing space. No particle history is stored and no audio-derived signal leaves the device.
