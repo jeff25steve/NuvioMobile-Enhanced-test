@@ -18,7 +18,6 @@ import coil3.size.Size
 import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -79,9 +78,13 @@ internal data class PosterPrefetchTarget(
 /** Return the bounded ahead window beyond the lazy row's own nearby cache window. */
 internal fun posterPrefetchRange(lastVisibleIndex: Int, itemCount: Int): IntRange? {
     if (lastVisibleIndex < 0 || itemCount <= 0) return null
-    val first = lastVisibleIndex + 1 + ShelfImagePrefetchSkipCount
-    val last = min(itemCount - 1, lastVisibleIndex + ShelfImagePrefetchSkipCount + ShelfImagePrefetchAheadCount)
-    return if (first <= last) first..last else null
+    val lastVisible = lastVisibleIndex.toLong()
+    val first = lastVisible + 1L + ShelfImagePrefetchSkipCount
+    val last = minOf(
+        itemCount.toLong() - 1L,
+        lastVisible + ShelfImagePrefetchSkipCount + ShelfImagePrefetchAheadCount,
+    )
+    return if (first <= last) first.toInt()..last.toInt() else null
 }
 
 /** Cancel prefetched requests as soon as their items leave the current ahead window. */
