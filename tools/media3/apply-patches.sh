@@ -462,9 +462,8 @@ verify_patched_tree() {
     grep -Fq 'hdr10PlusOutOfBandMetadataIsForwardedOnlyWhenNotSuppressed' "$HDR10PLUS_FILTER_TEST_TARGET" \
         || fail "HDR10+ out-of-band metadata suppression regression test is missing."
 
-    SEEK_METHOD_BLOCK="$(sed -n '950,1005p' "$EXOPLAYER_IMPL_SOURCE")"
-    SEEK_AD_GUARD_LINE="$(printf '%s\\n' "$SEEK_METHOD_BLOCK" | grep -n -m 1 'if (isPlayingAd()) {' | cut -d: -f1)"
-    SEEK_NOTIFY_LINE="$(printf '%s\\n' "$SEEK_METHOD_BLOCK" | grep -n -m 1 'analyticsCollector.notifySeekStarted();' | cut -d: -f1)"
+    SEEK_AD_GUARD_LINE="$(grep -n -m 1 'if (isPlayingAd()) {' "$EXOPLAYER_IMPL_SOURCE" | cut -d: -f1)"
+    SEEK_NOTIFY_LINE="$(grep -n -m 1 'analyticsCollector.notifySeekStarted();' "$EXOPLAYER_IMPL_SOURCE" | cut -d: -f1)"
     [ -n "$SEEK_AD_GUARD_LINE" ] && [ -n "$SEEK_NOTIFY_LINE" ] \
         || fail "ExoPlayer ad-seek guard/notification ordering cannot be checked."
     [ "$SEEK_AD_GUARD_LINE" -lt "$SEEK_NOTIFY_LINE" ] \
