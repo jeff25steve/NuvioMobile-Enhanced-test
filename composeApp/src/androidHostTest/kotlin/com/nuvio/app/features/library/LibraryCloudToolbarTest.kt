@@ -2,6 +2,7 @@ package com.nuvio.app.features.library
 
 import android.app.Application
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertHeightIsAtLeast
@@ -14,13 +15,16 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
+import com.nuvio.app.core.ui.nuvioConsumePointerEvents
 import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.features.cloud.CloudLibraryUiState
+import com.nuvio.app.features.cloud.CloudLibraryItemType
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import kotlin.test.Test
+import kotlin.test.assertEquals
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -149,6 +153,61 @@ class LibraryCloudToolbarTest {
             .assertHeightIsAtLeast(48.dp)
         compose.onNodeWithTag("library_cloud_type_filter_chip")
             .assertHeightIsAtLeast(48.dp)
+    }
+
+
+    @Test
+    fun cloudFilterAndRefreshActionsRemainClickableInsideStickyHeaderPointerGuard() {
+        var selectedProvider: String? = null
+        var selectedType: CloudLibraryItemType? = null
+        var refreshCount = 0
+        var filtersCleared = false
+
+        compose.setContent {
+            NuvioTheme {
+                Column(
+                    modifier = Modifier.fillMaxWidth().nuvioConsumePointerEvents(),
+                ) {
+                    CloudLibraryToolbar(
+                        uiState = CloudLibraryUiState(
+                            isLoaded = true,
+                            isEnabled = true,
+                            isRefreshing = false,
+                        ),
+                        selectedProviderId = selectedProvider,
+                        selectedType = selectedType,
+                        availableTypes = listOf(
+                            CloudLibraryItemType.Torrent,
+                            CloudLibraryItemType.Usenet,
+                        ),
+                        onProviderSelected = { selectedProvider = it },
+                        onTypeSelected = { selectedType = it },
+                        onRefresh = { refreshCount += 1 },
+                        previewProviderOptions = listOf(
+                            NuvioDropdownOption(key = "", label = "All providers"),
+                            NuvioDropdownOption(key = "torbox", label = "Torbox"),
+                        ),
+                        showClearFilters = true,
+                        onClearFilters = { filtersCleared = true },
+                    )
+                }
+            }
+        }
+
+        compose.onNodeWithTag("library_cloud_provider_filter_chip").performClick()
+        compose.onNodeWithText("Torbox").performClick()
+        compose.runOnIdle { assertEquals("torbox", selectedProvider) }
+
+        compose.onNodeWithTag("library_cloud_type_filter_chip").performClick()
+        compose.onNodeWithText("Usenet").performClick()
+        compose.runOnIdle { assertEquals(CloudLibraryItemType.Usenet, selectedType) }
+
+        compose.onNodeWithContentDescription("Refresh cloud library").performClick()
+        compose.onNodeWithText("Clear filters").performClick()
+        compose.runOnIdle {
+            assertEquals(1, refreshCount)
+            kotlin.test.assertTrue(filtersCleared)
+        }
     }
 
 }
