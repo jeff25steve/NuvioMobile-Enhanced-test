@@ -239,3 +239,12 @@ The implementation is deliberately narrower than a global HDR10+ setting: it str
 The reference is Kodi's merged [PR #24584](https://github.com/xbmc/xbmc/pull/24584), which parses and removes the ST 2094-40 message while preserving other messages in a shared SEI NAL. AndroidX Media3 [PR #3085](https://github.com/androidx/media/pull/3085) is a related but still-unmerged proposal; its simpler whole-NAL removal is not copied blindly.
 
 Patch 0024 adds a bounded Annex-B/RBSP parser, selected-codec gating in MediaCodecVideoRenderer, and tests for mixed messages, multiple HDR10+ messages, non-HDR10+ T.35, prefix/suffix NALs, emulation prevention, malformed input, buffer positions, and native-DV-Profile-8 versus HEVC fallback. It does not change the app's Media3 dependency version. The custom ExoPlayer AAR and the complete seven-AAR family must be rebuilt from the same pinned source, ABI-inspected, and tested before any integration. Device playback on both native-DV and HDR10+-only HEVC-fallback hardware is still required. Until those gates pass, this is a draft experiment, not a shipped fix.
+
+
+## FFmpeg downmix source-overlay provenance (12 December 2026)
+
+The first exact-source AAR build exposed a pre-existing mismatch: the three local Nuvio FFmpeg downmix overlays differ from the stock decoder/renderer/JNI files in the pinned Media3 source checkout. This is intentional because the overlays expose Nuvio-specific downmix controls, but the prior `copy_or_compare` policy treated any difference as an unreviewed overwrite and blocked the reproducible build.
+
+The fix is not an unconditional copy. The manifest now pins both the exact stock Media3 baseline Git blob SHA-1 and the exact local Nuvio overlay Git blob SHA-1 for each of the three files. The build replaces a file only when its current hash is exactly the pinned stock baseline; it is idempotent when the local overlay is already installed; every third hash fails closed. The provenance validator independently verifies the overlay files against their manifest hashes.
+
+This records the important distinction that the local overlays are reviewed ports, not byte-identical copies of the NuvioTV origin commit. The full seven-AAR build and FFmpeg tests must pass before these overlays are promoted into the app's local AAR directory.
