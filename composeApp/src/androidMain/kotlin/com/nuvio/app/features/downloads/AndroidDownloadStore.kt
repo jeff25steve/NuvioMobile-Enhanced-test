@@ -1,6 +1,7 @@
 package com.nuvio.app.features.downloads
 
 import android.util.AtomicFile
+import com.nuvio.app.features.player.SubtitleAddonRequest
 import com.nuvio.app.features.servers.ServerStorage
 import com.nuvio.app.features.streams.StreamSubtitle
 import java.io.File
@@ -47,10 +48,11 @@ private data class PersistedDownloadSourceData(
     val sourceHeaders: Map<String, String> = emptyMap(),
     val sourceResponseHeaders: Map<String, String> = emptyMap(),
     val sourceSubtitles: List<StreamSubtitle> = emptyList(),
+    val subtitleRequests: List<SubtitleAddonRequest> = emptyList(),
 ) {
     val isEmpty: Boolean
         get() = sourceUrl.isBlank() && sourceHeaders.isEmpty() &&
-            sourceResponseHeaders.isEmpty() && sourceSubtitles.isEmpty()
+            sourceResponseHeaders.isEmpty() && sourceSubtitles.isEmpty() && subtitleRequests.isEmpty()
 }
 
 internal class AndroidDownloadStore(private val directory: File) {
@@ -122,6 +124,7 @@ internal class AndroidDownloadStore(private val directory: File) {
             sourceHeaders = transfer.item.sourceHeaders,
             sourceResponseHeaders = transfer.item.sourceResponseHeaders,
             sourceSubtitles = transfer.item.sourceSubtitles,
+            subtitleRequests = transfer.item.subtitleRequests,
         )
         val sourceJson = sourcePayload.takeUnless { it.isEmpty }?.let { json.encodeToString(it) }
         val storageKey = sourceStorageKey(transfer.item.fileName)
@@ -158,6 +161,7 @@ internal class AndroidDownloadStore(private val directory: File) {
                         sourceHeaders = it.sourceHeaders,
                         sourceResponseHeaders = it.sourceResponseHeaders,
                         sourceSubtitles = it.sourceSubtitles,
+                        subtitleRequests = it.subtitleRequests,
                     ))
                 } ?: transfer
                 // Older versions lost transient source data when serializing active transfers.
