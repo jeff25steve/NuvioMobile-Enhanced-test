@@ -177,6 +177,10 @@ jobs:
           set -euo pipefail
           sh tools/media3/apply-patches.sh "$GITHUB_WORKSPACE/media3-source"
 
+      - name: Self-test Media3 JUnit diagnostics
+        if: needs.plan.result == 'success'
+        run: python3 scripts/ci/summarize-media3-junit.py --self-test
+
       - name: Run common and extractor host tests
         if: needs.plan.result == 'success'
         shell: bash
@@ -198,3 +202,7 @@ jobs:
             media3-source/libraries/*/buildout/test-results/testDebugUnitTest/
           if-no-files-found: error
           retention-days: 14
+
+      - name: Summarize Media3 JUnit failures
+        if: always() && needs.plan.result == 'success'
+        run: python3 scripts/ci/summarize-media3-junit.py
