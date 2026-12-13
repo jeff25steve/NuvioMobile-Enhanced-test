@@ -315,10 +315,10 @@ private fun inferMimeTypeFromDelimitedToken(value: String): String? =
         else -> null
     }
 
-internal fun probeMimeType(url: String, headers: Map<String, String>): String? {
+internal fun mimeProbeRequest(url: String, headers: Map<String, String>): okhttp3.Request? {
     if (!url.startsWith("http://") && !url.startsWith("https://")) return null
     return runCatching {
-        val request = okhttp3.Request.Builder()
+        okhttp3.Request.Builder()
             .url(url)
             .get()
             .header("User-Agent", "Mozilla/5.0")
@@ -335,6 +335,12 @@ internal fun probeMimeType(url: String, headers: Map<String, String>): String? {
                 }
             }
             .build()
+    }.getOrNull()
+}
+
+internal fun probeMimeType(url: String, headers: Map<String, String>): String? {
+    val request = mimeProbeRequest(url, headers) ?: return null
+    return runCatching {
         mimeProbeHttpClient.newCall(request).execute().use { response ->
             if (response.code !in 200..299) return@use null
             normalizeMimeType(response.header("Content-Type"))

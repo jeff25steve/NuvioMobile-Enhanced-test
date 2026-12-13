@@ -4,8 +4,36 @@ import androidx.media3.common.MimeTypes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertNotNull
 
 class PlaybackMimeProbeTest {
+    @Test
+    fun mimeProbeUsesOneBoundedGetAndForwardsNonTransportHeaders() {
+        val request = assertNotNull(
+            mimeProbeRequest(
+                "https://cdn.example/stream",
+                mapOf(
+                    "Authorization" to "Bearer secret",
+                    "X-Addon-Token" to "addon-token",
+                    "Range" to "bytes=100-200",
+                    "Accept-Encoding" to "gzip",
+                ),
+            )
+        )
+
+        assertEquals("GET", request.method)
+        assertEquals("bytes=0-4095", request.header("Range"))
+        assertEquals("identity", request.header("Accept-Encoding"))
+        assertEquals("Bearer secret", request.header("Authorization"))
+        assertEquals("addon-token", request.header("X-Addon-Token"))
+    }
+
+    @Test
+    fun mimeProbeRejectsNonHttpSources() {
+        assertNull(mimeProbeRequest("content://downloads/42", emptyMap()))
+        assertNull(mimeProbeRequest("file:///storage/video.mkv", emptyMap()))
+    }
+
     @Test
     fun recognizesHlsManifestPrefixWithoutResponseMimeType() {
         assertEquals(
