@@ -16,6 +16,7 @@ BASELINE_FILE = REPO_ROOT / "scripts/tests/known-host-test-failures.txt"
 MIN_EXPECTED_TESTS = 4946
 HOST_TASK = ":composeApp:testAndroidHostTest"
 FAILED_TASK = re.compile(r"^> Task (:[^\s]+) FAILED\s*$", re.MULTILINE)
+HOST_TASK_OUTCOME = re.compile(rf"^> Task {re.escape(HOST_TASK)}(?: (FAILED))?\s*$", re.MULTILINE)
 
 
 def load_baseline(path: Path = BASELINE_FILE) -> set[str]:
@@ -152,27 +153,71 @@ def self_test() -> None:
         duplicate_dir.mkdir()
         baseline = root / "baseline.txt"
         gradle_log = root / "gradle.log"
-        baseline.write_text("KnownTest#known\n", encoding="utf-8")
+        baseline.write_text("KnownTest#known\\n", encoding="utf-8")
+
         global MIN_EXPECTED_TESTS
         original_minimum = MIN_EXPECTED_TESTS
         MIN_EXPECTED_TESTS = 2
         try:
             report.write_text(
                 '<testsuite><testcase classname="sample.KnownTest" name="known"><failure message="known"/></testcase>'
-                '<testcase classname="sample.PassTest" name="pass"/></testsuite>', encoding="utf-8")
-            # A test-failure marker must not mask a second failed Gradle task.
+                '<testcase classname="sample.PassTest" name="pass"/></testsuite>',
+                encoding="utf-8",
+            )
             gradle_log.write_text(
-                f"> Task {HOST_TASK} FAILED\n> Task :composeApp:compileKotlinMetadata FAILED\n"
-                "There were failing tests.\nBUILD FAILED\n", encoding="utf-8")
+                f"> Task {HOST_TASK} FAILED\\nThere were failing tests.\\nBUILD FAILED\\n",
+                encoding="utf-8",
+            )
+            with redirect_stdout(io.StringIO()):
+                total, failures, unexpected = compare(root, baseline, gradle_log)
+            if total != 2 or failures != {"KnownTest#known"} or unexpected:
+                raise RuntimeError("Self-test failed to accept a known baseline-only test failure.")
+
+            report.write_text(
+                '<testsuite><testcase classname="sample.KnownTest" name="known"><failure message="known"/></testcase>'
+                '<testcase classname="sample.NewTest" name="new"><failure message="new"/></testcase>'
+                '<testcase classname="sample.PassTest" name="pass"/></testsuite>',
+                encoding="utf-8",
+            )
+            with redirect_stdout(io.StringIO()):
+                total, _, unexpected = compare(root, baseline, gradle_log)
+            if total != 3 or unexpected != {"NewTest#new"}:
+                raise RuntimeError("Self-test failed to detect a newly introduced host-test failure.")
+
+            report.write_text(
+                '<testsuite><testcase classname="first.KnownTest" name="known"><failure message="first"/></testcase>'
+                '<testcase classname="second.KnownTest" name="known"><failure message="second"/></testcase></testsuite>',
+                encoding="utf-8",
+            )
             try:
-                validate_gradle_log(gradle_log.read_text(encoding="utf-8"))
+                read_failures(root)
             except RuntimeError as error:
-                if "outside the host-test assertion outcome" not in str(error):
+                if "Ambiguous failing testcase identity" not in str(error):
                     raise
             else:
-                raise RuntimeError("Self-test allowed a mixed host-test and compilation failure.")
+                raise RuntimeError("Self-test accepted colliding failing-test baseline identities.")
 
-            # Duplicate case identities must also be rejected within one report.
+            report.write_text(
+                '<testsuite><testcase classname="sample.PassTest" name="only"/></testsuite>',
+                encoding="utf-8",
+            )
+            try:
+                compare(root, baseline, gradle_log)
+            except RuntimeError as error:
+                if "Incomplete host suite" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("Self-test accepted an incomplete host-test report.")
+
+            report.write_text("<testsuite><testcase", encoding="utf-8")
+            try:
+                read_failures(root)
+            except RuntimeError as error:
+                if "Invalid JUnit XML" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("Self-test accepted malformed JUnit XML.")
+
             report.write_text(
                 '<testsuite><testcase classname="sample.PassTest" name="duplicate"/>'
                 '<testcase classname="sample.PassTest" name="duplicate"/></testsuite>',
@@ -184,9 +229,8 @@ def self_test() -> None:
                 if "Duplicate JUnit testcase identity" not in str(error):
                     raise
             else:
-                raise RuntimeError("Self-test allowed repeated testcase identities in one report.")
+                raise RuntimeError("Self-test accepted duplicate testcase identities within one report.")
 
-            # A duplicated XML report must not inflate the unique testcase count.
             report.write_text(
                 '<testsuite><testcase classname="sample.PassTest" name="unique"/></testsuite>',
                 encoding="utf-8",
@@ -198,16 +242,42 @@ def self_test() -> None:
                 if "Duplicate JUnit testcase identity" not in str(error):
                     raise
             else:
-                raise RuntimeError("Self-test allowed duplicate testcase reports to inflate completeness.")
+                raise RuntimeError("Self-test accepted duplicate testcase identities across reports.")
 
-            # The host task must be present even if an unrelated test-failure phrase appears in the log.
+            # A command mention or SKIPPED outcome is not proof that the test task ran.
+            for skipped_log in (
+                f"Command: ./gradlew {HOST_TASK}\\n> Task {HOST_TASK} SKIPPED\\nBUILD SUCCESSFUL\\n",
+                f"Command: ./gradlew {HOST_TASK}\\nBUILD SUCCESSFUL\\n",
+            ):
+                try:
+                    validate_gradle_log(skipped_log)
+                except RuntimeError:
+                    pass
+                else:
+                    raise RuntimeError("Self-test accepted a skipped or unreported host-test task.")
+
+            validate_gradle_log(f"> Task {HOST_TASK}\\nBUILD SUCCESSFUL\\n")
+
+            # A host-test failure cannot hide an unrelated Gradle task failure.
+            mixed_log = (
+                f"> Task {HOST_TASK} FAILED\\n> Task :composeApp:compileKotlinMetadata FAILED\\n"
+                "There were failing tests.\\nBUILD FAILED\\n"
+            )
             try:
-                validate_gradle_log("There were failing tests.\nBUILD FAILED\n")
+                validate_gradle_log(mixed_log)
             except RuntimeError as error:
-                if HOST_TASK not in str(error):
+                if "outside the host-test assertion outcome" not in str(error):
                     raise
             else:
-                raise RuntimeError("Self-test accepted a log without the host-test task.")
+                raise RuntimeError("Self-test allowed a mixed host-test and compilation failure.")
+
+            try:
+                validate_gradle_log("There were failing tests.\\nBUILD FAILED\\n")
+            except RuntimeError as error:
+                if "exactly one task outcome line" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("Self-test accepted a failure marker without host-task outcome evidence.")
         finally:
             MIN_EXPECTED_TESTS = original_minimum
 
