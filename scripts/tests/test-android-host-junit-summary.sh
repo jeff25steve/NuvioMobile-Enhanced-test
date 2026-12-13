@@ -89,7 +89,7 @@ expect_contains 'nested/malformed.xml' "$OUTPUT"
 expect_contains 'other/malformed.xml' "$OUTPUT"
 expect_contains 'other/invalid-encoding.xml' "$OUTPUT"
 expect_contains 'JUnit suite metadata disagrees with testcase elements in 1 comparison(s)' "$OUTPUT"
-expect_contains 'buildSrc-test-results/TEST-buildSrc.xml: tests reports 2 but observed 1' "$OUTPUT"
+expect_contains 'buildSrc-test-results/TEST-buildSrc.xml: testsuite tests reports 2 but observed 1' "$OUTPUT"
 python3 "$SUMMARIZER" --reports-dir "$TMP/no-reports" --output "$TMP/empty.md" >/dev/null
 expect_contains 'No JUnit XML reports were found' "$TMP/empty.md"
 EMPTY_SUITE="$TMP/empty-suite"
