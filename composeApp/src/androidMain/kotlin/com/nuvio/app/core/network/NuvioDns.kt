@@ -307,7 +307,7 @@ internal fun resolveDohAnswers(
         }
     }
 
-    val cancelIpv6 = try {
+    val cancelIpv6: () -> Unit = try {
         startIpv6(completeIpv6)
     } catch (error: Exception) {
         completeIpv6(Result.failure(error))
