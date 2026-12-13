@@ -97,7 +97,7 @@ class ApiHttpClientTest {
         val channel = ByteChannel(autoFlush = true)
         val cause = IOException("upstream failed")
         channel.writeFully("partial".encodeToByteArray())
-        channel.close(cause)
+        channel.cancel(cause)
 
         val failure = assertFailsWith<IOException> {
             readBoundedResponseBody(channel, null, 64)
