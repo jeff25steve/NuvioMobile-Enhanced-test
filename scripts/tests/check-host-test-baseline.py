@@ -178,7 +178,26 @@ def self_test() -> None:
         duplicate_dir.mkdir()
         baseline = root / "baseline.txt"
         gradle_log = root / "gradle.log"
-        baseline.write_text("# test-count: 2\nKnownTest#known\n", encoding="utf-8")
+        baseline.write_text("# test-count: 2\\nKnownTest#known\\n", encoding="utf-8")
+
+        if load_baseline(baseline) != ({"KnownTest#known"}, 2):
+            raise RuntimeError("Self-test failed to load the declared host suite size.")
+
+        invalid_manifests = (
+            "KnownTest#known\\n",
+            "# test-count: 2\\n# test-count: 3\\nKnownTest#known\\n",
+            "# test-count: 0\\nKnownTest#known\\n",
+            "# test-count: many\\nKnownTest#known\\n",
+        )
+        for invalid_manifest in invalid_manifests:
+            malformed_baseline = root / "invalid-baseline.txt"
+            malformed_baseline.write_text(invalid_manifest, encoding="utf-8")
+            try:
+                load_baseline(malformed_baseline)
+            except RuntimeError:
+                pass
+            else:
+                raise RuntimeError("Self-test accepted missing, duplicate or invalid suite-count metadata.")
 
         try:
             report.write_text(
