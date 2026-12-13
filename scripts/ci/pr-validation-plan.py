@@ -439,7 +439,7 @@ def changed_paths(base_sha: str, head_sha: str) -> list[str]:
         text=False,
     )
     # NUL-delimited paths preserve filenames containing newlines or tabs.
-    return [os.fsdecode(path) for path in result.stdout.split(b"\\0") if path]
+    return [os.fsdecode(path) for path in result.stdout.split(b"\0") if path]
 
 
 def _write_github_outputs(plan: dict) -> None:
