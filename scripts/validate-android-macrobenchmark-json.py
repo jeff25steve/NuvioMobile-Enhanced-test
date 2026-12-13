@@ -132,6 +132,10 @@ def validate_profiler_outputs(label, result):
         for field in ("type", "label", "filename"):
             if not isinstance(output.get(field), str) or not output[field].strip():
                 fail(f"{item_label}.{field} must be a non-empty string")
+        # Keep this enum aligned with AndroidX BenchmarkData.ProfilerOutput.Type.
+        # Unknown types cannot be reliably interpreted by downstream trace tooling.
+        if output["type"] not in {"MethodTrace", "PerfettoTrace", "StackSamplingTrace"}:
+            fail(f"{item_label}.type is not a supported AndroidX profiler output type")
         if output["label"] in labels:
             fail(f"{label}.profilerOutputs contains duplicate label: {output['label']}")
         labels.add(output["label"])
