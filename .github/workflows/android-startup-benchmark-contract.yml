@@ -2,64 +2,125 @@ name: Android Startup Benchmark Contract
 
 on:
   pull_request:
-    branches:
-      - main-build-testing
-    paths:
-      - '.github/workflows/android-startup-profile-benchmark.yml'
-      - '.github/workflows/android-startup-profile-benchmark-ci.yml'
-      - '.github/workflows/android-host-regression.yml'
-      - '.github/workflows/android-startup-benchmark-contract.yml'
-      - 'docs/superpowers/specs/2026-12-05-android-startup-benchmark-parallel-workflow.md'
-      - 'androidApp/build.gradle.kts'
-      - 'androidApp/src/**'
-      - 'baselineProfile/build.gradle.kts'
-      - 'baselineProfile/src/**'
-      - 'composeApp/src/**'
-      - 'gradle/libs.versions.toml'
-      - 'gradle/wrapper/gradle-wrapper.properties'
-      - 'gradlew'
-      - 'gradlew.bat'
-      - 'androidApp/**'
-      - 'baselineProfile/**'
-      - 'buildSrc/**'
-      - 'composeApp/**'
-      - 'native/**'
-      - 'gradle/**'
-      - 'gradle.properties'
-      - 'settings.gradle.kts'
-      - 'build.gradle.kts'
-      - 'scripts/**'
-      - 'scripts/nuvio-phone-benchmark.sh'
-      - 'scripts/run-android-startup-profile-benchmark.sh'
-      - 'scripts/tests/**'
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    branches: [main-build-testing]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-startup-benchmark-contract-${{ github.ref }}
+  group: android-startup-benchmark-contract-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
+  plan:
+    name: Plan PR validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run_host_regression: ${{ steps.validation-plan.outputs.run_host_regression }}
+      run_benchmark_contracts: ${{ steps.validation-plan.outputs.run_benchmark_contracts }}
+    steps:
+      # The classifier is loaded from the PR base commit, not the candidate.
+      # This prevents a PR from weakening the rules used to classify its own diff.
+      - name: Checkout trusted base validation code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: trusted
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch PR head for the exact event diff
+        if: github.event_name == 'pull_request'
+        working-directory: trusted
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr-head/${PR_NUMBER}" || {
+            echo "::warning::Could not fetch the current PR head ref; the trusted planner will fail open if the event SHA is unavailable."
+          }
+
+      # Bootstrap only during the first rollout PR, before the trusted base
+      # has received this planner. After merge, all PRs execute the immutable
+      # base-branch classifier; no candidate script is executed.
+      - name: Ensure trusted validation planner is available
+        working-directory: trusted
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f scripts/ci/pr-validation-plan.py ]]; then
+            [[ "$EVENT_NAME" == "pull_request" && -n "$HEAD_SHA" ]] || {
+              echo "::error::Trusted PR validation planner is unavailable."
+              exit 1
+            }
+            mkdir -p scripts/ci
+            git show "${HEAD_SHA}:scripts/ci/pr-validation-plan.py" > scripts/ci/pr-validation-plan.py
+            echo "::notice::Bootstrapped the first trusted PR validation planner from this rollout PR."
+          fi
+
+      - name: Classify this PR's validation requirements
+        id: validation-plan
+        working-directory: trusted
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          DRAFT: ${{ github.event.pull_request.draft || false }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/pr-validation-plan.py \
+            --base-sha "$BASE_SHA" \
+            --head-sha "$HEAD_SHA" \
+            --draft "$DRAFT" \
+            --event-name "$EVENT_NAME"
+
   contracts:
     name: Validate startup benchmark contracts
+    needs: plan
+    if: >-
+      always() &&
+      (needs.plan.result != 'success' ||
+       github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.draft == false &&
+        needs.plan.outputs.run_benchmark_contracts == 'true'))
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     steps:
+      - name: Reject an invalid validation plan
+        if: needs.plan.result != 'success'
+        run: |
+          echo "::error::The PR validation planner failed. Refusing to report workflow contracts as successful."
+          exit 1
+
       - name: Checkout
         uses: actions/checkout@v7
         with:
           persist-credentials: false
 
-      - name: Parse workflow YAML
+      - name: Test PR validation planner and workflow contracts
         run: |
           set -euo pipefail
-          ruby -e 'require "psych"; ARGV.each { |path| Psych.parse_file(path); puts "PASS: YAML syntax #{path}" }' \
-            .github/workflows/android-startup-profile-benchmark.yml \
-            .github/workflows/android-startup-profile-benchmark-ci.yml \
-            .github/workflows/android-host-regression.yml \
-            .github/workflows/android-startup-benchmark-contract.yml
+          python3 scripts/tests/test-pr-validation-plan.py
+          python3 scripts/tests/test-pr-validation-workflows.py
+          python3 -m py_compile scripts/ci/pr-validation-plan.py
+
+      - name: Parse every workflow YAML
+        run: |
+          set -euo pipefail
+          ruby -e '
+            require "psych"
+            paths = Dir.glob(".github/workflows/*.{yml,yaml}")
+            abort "No workflow YAML files discovered" if paths.empty?
+            paths.sort.each do |path|
+              Psych.parse_file(path)
+              puts "PASS: YAML syntax #{path}"
+            end
+          '
 
       - name: Validate runner script syntax
         run: |
@@ -70,6 +131,7 @@ jobs:
       - name: Run phone and benchmark contract tests
         run: |
           set -euo pipefail
+          set -x
           sh scripts/tests/test-nuvio-phone-benchmark.sh
           sh scripts/tests/test-android-benchmark-bundle-assembly.sh
           sh scripts/tests/test-android-startup-metric-contract.sh
@@ -86,9 +148,16 @@ jobs:
             bash "$contract"
           done
 
-  # Reuse the exact same Android host gate that blocks the automatic main-branch
-  # benchmark pipeline. Pull requests cannot merge with these regressions red.
+  # Preserve the fresh, baseline-aware host regression gate for changes that
+  # can affect Android host behavior. It remains separate from script contracts.
   host-regression:
     name: Run Android host regression suite
+    needs: plan
+    if: >-
+      always() &&
+      needs.plan.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.draft == false &&
+        needs.plan.outputs.run_host_regression == 'true'))
     uses: ./.github/workflows/android-host-regression.yml
     secrets: inherit

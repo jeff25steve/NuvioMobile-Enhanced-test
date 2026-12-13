@@ -164,27 +164,42 @@ import java.util.List;
    * come from the existing colour info, else from the SPS in the initialization data.
    */
   public static Format withColorTransfer(Format format, @C.ColorTransfer int colorTransfer) {
-    ColorInfo.Builder builder;
-    if (format.colorInfo != null) {
-      builder = format.colorInfo.buildUpon();
-    } else {
-      builder =
-          new ColorInfo.Builder()
-              .setColorSpace(C.COLOR_SPACE_BT2020)
-              .setColorRange(C.COLOR_RANGE_LIMITED);
-      @Nullable List<byte[]> initializationData = format.initializationData;
-      @Nullable NalUnitUtil.H265SpsData sps =
-          initializationData == null ? null : findSps(initializationData);
-      if (sps != null) {
-        if (sps.colorSpace != Format.NO_VALUE) {
-          builder.setColorSpace(sps.colorSpace);
-        }
-        if (sps.colorRange != Format.NO_VALUE) {
-          builder.setColorRange(sps.colorRange);
-        }
-        builder
-            .setLumaBitdepth(sps.bitDepthLumaMinus8 + 8)
-            .setChromaBitdepth(sps.bitDepthChromaMinus8 + 8);
+    @Nullable ColorInfo existingColorInfo = format.colorInfo;
+    ColorInfo.Builder builder =
+        existingColorInfo == null ? new ColorInfo.Builder() : existingColorInfo.buildUpon();
+    boolean needsColorSpace =
+        existingColorInfo == null || existingColorInfo.colorSpace == Format.NO_VALUE;
+    boolean needsColorRange =
+        existingColorInfo == null || existingColorInfo.colorRange == Format.NO_VALUE;
+    boolean needsLumaBitdepth =
+        existingColorInfo == null || existingColorInfo.lumaBitdepth == Format.NO_VALUE;
+    boolean needsChromaBitdepth =
+        existingColorInfo == null || existingColorInfo.chromaBitdepth == Format.NO_VALUE;
+
+    // HLG alternative-transfer SEI is defined for BT.2020. Preserve known container/SPS values,
+    // but fill missing components so partially populated container Colour elements stay usable.
+    if (needsColorSpace) {
+      builder.setColorSpace(C.COLOR_SPACE_BT2020);
+    }
+    if (needsColorRange) {
+      builder.setColorRange(C.COLOR_RANGE_LIMITED);
+    }
+
+    @Nullable List<byte[]> initializationData = format.initializationData;
+    @Nullable NalUnitUtil.H265SpsData sps =
+        initializationData == null ? null : findSps(initializationData);
+    if (sps != null) {
+      if (needsColorSpace && sps.colorSpace != Format.NO_VALUE) {
+        builder.setColorSpace(sps.colorSpace);
+      }
+      if (needsColorRange && sps.colorRange != Format.NO_VALUE) {
+        builder.setColorRange(sps.colorRange);
+      }
+      if (needsLumaBitdepth) {
+        builder.setLumaBitdepth(sps.bitDepthLumaMinus8 + 8);
+      }
+      if (needsChromaBitdepth) {
+        builder.setChromaBitdepth(sps.bitDepthChromaMinus8 + 8);
       }
     }
     return format.buildUpon().setColorInfo(builder.setColorTransfer(colorTransfer).build()).build();

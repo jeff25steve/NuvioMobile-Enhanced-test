@@ -1,19 +1,21 @@
 name: Build Media3 1.11.1 Custom AAR Family
 
-# Keep manual dispatch and run the expensive rebuild only when Media3 migration inputs
-# land on main-build-testing. The validated AARs are published atomically after all checks pass.
+# Keep manual dispatch and run the expensive rebuild only for Media3 source/toolchain/test inputs
+# that land on main-build-testing. Documentation-only edits do not rebuild native artifacts.
 on:
   workflow_dispatch:
   push:
     branches:
       - main-build-testing
     paths:
-      - '.github/workflows/build-media3-custom-aars.yml'
-      - 'tools/media3/**'
-      - '!tools/media3/generated-aars/**'
-      - 'scripts/media3/**'
-      - 'scripts/tests/test-media3-*'
-      - 'docs/engineering/media3-custom-aar-provenance.md'
+      - 'tools/media3/apply-patches.sh'
+      - 'tools/media3/build-aar-family.sh'
+      - 'tools/media3/build-ffmpeg-6.1.sh'
+      - 'tools/media3/prepare-native-dependencies.sh'
+      - 'tools/media3/verify-apk-16k.sh'
+      - 'tools/media3/manifest/**'
+      - 'tools/media3/patches/**'
+      - '!tools/media3/patches/**/*.md'
 
 permissions:
   contents: write
@@ -35,7 +37,7 @@ jobs:
 
     steps:
       - name: Checkout Nuvio migration branch
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
 
       - name: Set up Java 17
         uses: actions/setup-java@v6
@@ -58,17 +60,21 @@ jobs:
           SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"
           export ANDROID_SDK_ROOT="$SDK_ROOT"
           export ANDROID_HOME="$SDK_ROOT"
-          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
-          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          {
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+            echo "ANDROID_HOME=$SDK_ROOT"
+          } >> "$GITHUB_ENV"
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0" \
             "ndk;${ANDROID_NDK_VERSION}" \
             "cmake;${ANDROID_CMAKE_VERSION}"
-          echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_ROOT=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}" >> "$GITHUB_ENV"
-          echo "ANDROID_NDK_HOST=linux-x86_64" >> "$GITHUB_ENV"
+          {
+            echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
+            echo "ANDROID_NDK_ROOT=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
+            echo "ANDROID_NDK_HOST=linux-x86_64"
+          } >> "$GITHUB_ENV"
           echo "$SDK_ROOT/cmake/${ANDROID_CMAKE_VERSION}/bin" >> "$GITHUB_PATH"
 
       - name: Install pinned Meson and Ninja
@@ -123,6 +129,18 @@ jobs:
           sh scripts/tests/test-media3-aar-provenance.sh
           sh scripts/tests/test-media3-build-pipeline-contract.sh
           sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
+
+      - name: Install Maven Central mirror init script
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle_user_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          init_dir="$gradle_user_home/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 \
+            "$GITHUB_WORKSPACE/.github/gradle/maven-central-mirror.init.gradle" \
+            "$init_dir/00-maven-central-mirror.init.gradle"
+          echo "Installed Maven Central mirror routing before the trusted Media3 AAR build."
 
       - name: Checkout pinned custom Media3 source
         shell: bash

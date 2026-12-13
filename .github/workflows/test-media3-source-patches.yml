@@ -1,19 +1,93 @@
 name: Test Media3 1.11.1 Common and Extractor Patches
 
-# Manual-only test workflow. It does not build native decoders or package AARs.
+# Source patch qualification is safe on PRs and never publishes AARs.
 on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    branches: [main-build-testing]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: media3-1.11.1-source-tests-${{ github.ref }}
-  cancel-in-progress: false
+  group: media3-1.11.1-source-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  plan:
+    name: Plan PR validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run_media3_source_tests: ${{ steps.validation-plan.outputs.run_media3_source_tests }}
+    steps:
+      # The classifier is loaded from the PR base commit, not the candidate.
+      # This prevents a PR from weakening the rules used to classify its own diff.
+      - name: Checkout trusted base validation code
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.pull_request.base.sha || github.sha }}
+          path: trusted
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch PR head for the exact event diff
+        if: github.event_name == 'pull_request'
+        working-directory: trusted
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr-head/${PR_NUMBER}" || {
+            echo "::warning::Could not fetch the current PR head ref; the trusted planner will fail open if the event SHA is unavailable."
+          }
+
+      # Bootstrap only during the first rollout PR, before the trusted base
+      # has received this planner. After merge, all PRs execute the immutable
+      # base-branch classifier; no candidate script is executed.
+      - name: Ensure trusted validation planner is available
+        working-directory: trusted
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f scripts/ci/pr-validation-plan.py ]]; then
+            [[ "$EVENT_NAME" == "pull_request" && -n "$HEAD_SHA" ]] || {
+              echo "::error::Trusted PR validation planner is unavailable."
+              exit 1
+            }
+            mkdir -p scripts/ci
+            git show "${HEAD_SHA}:scripts/ci/pr-validation-plan.py" > scripts/ci/pr-validation-plan.py
+            echo "::notice::Bootstrapped the first trusted PR validation planner from this rollout PR."
+          fi
+
+      - name: Classify this PR's validation requirements
+        id: validation-plan
+        working-directory: trusted
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          DRAFT: ${{ github.event.pull_request.draft || false }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/pr-validation-plan.py \
+            --base-sha "$BASE_SHA" \
+            --head-sha "$HEAD_SHA" \
+            --draft "$DRAFT" \
+            --event-name "$EVENT_NAME"
+
   test-source-patches:
     name: Apply source patches and run common/extractor host tests
+    needs: plan
+    if: >-
+      always() &&
+      (needs.plan.result != 'success' ||
+       github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.draft == false &&
+        needs.plan.outputs.run_media3_source_tests == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 90
 
@@ -21,24 +95,56 @@ jobs:
       MEDIA3_SOURCE_COMMIT: 7286492527b8db7116f56abe836cba62002e3029
 
     steps:
-      - name: Checkout Nuvio migration branch
-        uses: actions/checkout@v6
+      - name: Reject an invalid validation plan
+        if: needs.plan.result != 'success'
+        run: |
+          echo "::error::The PR validation planner failed. Refusing to report Media3 patch qualification as successful."
+          exit 1
 
-      - name: Set up Java 17
+      - name: Checkout Nuvio migration branch
+        if: needs.plan.result == 'success'
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Java 21
+        if: needs.plan.result == 'success'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Python 3.12.8
+        if: needs.plan.result == 'success'
         uses: actions/setup-python@v6
         with:
           python-version: '3.12.8'
 
       - name: Set up Android SDK
+        if: needs.plan.result == 'success'
         uses: android-actions/setup-android@v4
 
+      - name: Set up Gradle with read-only cache
+        if: needs.plan.result == 'success'
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          cache-read-only: true
+
+      - name: Install Maven Central mirror init script
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          gradle_user_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          init_dir="$gradle_user_home/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 \
+            "$GITHUB_WORKSPACE/.github/gradle/maven-central-mirror.init.gradle" \
+            "$init_dir/00-maven-central-mirror.init.gradle"
+          echo "Installed Maven Central mirror routing before the Media3 source host-test build."
+
       - name: Validate migration source contracts
+        if: needs.plan.result == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -46,7 +152,29 @@ jobs:
           sh scripts/tests/test-media3-build-pipeline-contract.sh
           sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
 
+      - name: Run existing Media3 inventory and compatibility contracts
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/tests/test-media3-custom-aar-compatibility.sh
+          sh scripts/tests/test-media3-aar-inventory.sh
+          sh scripts/tests/test-media3-mp4-prefetch-patch.sh
+
+      - name: Validate Media3 toolchain scripts and native unit tests
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh -n tools/media3/apply-patches.sh
+          sh -n tools/media3/build-aar-family.sh
+          sh -n tools/media3/build-ffmpeg-6.1.sh
+          sh -n tools/media3/prepare-native-dependencies.sh
+          sh -n tools/media3/verify-apk-16k.sh
+          sh tools/media3/tests/test-downmix-math.sh
+
       - name: Checkout pinned custom Media3 source
+        if: needs.plan.result == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -56,27 +184,51 @@ jobs:
           test "$(git -C media3-source rev-parse HEAD)" = "$MEDIA3_SOURCE_COMMIT"
 
       - name: Apply reviewed Nuvio source patches
+        if: needs.plan.result == 'success'
         shell: bash
         run: |
           set -euo pipefail
           sh tools/media3/apply-patches.sh "$GITHUB_WORKSPACE/media3-source"
 
+      - name: Self-test Media3 JUnit diagnostics
+        if: needs.plan.result == 'success'
+        run: python3 scripts/ci/summarize-media3-junit.py --self-test
+
       - name: Run common and extractor host tests
+        id: host_tests
+        if: needs.plan.result == 'success'
         shell: bash
         run: |
           set -euo pipefail
           cd media3-source
           ./gradlew --no-daemon --stacktrace --max-workers=2 \
             :lib-common:test \
-            :lib-extractor:test
+            :lib-extractor:test \
+            :lib-exoplayer:test
+
+      - name: Verify host test reports after successful Gradle run
+        if: steps.host_tests.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$(find media3-source/libraries -path '*/buildout/test-results/testDebugUnitTest/*.xml' -type f -print -quit)"
+          if [[ -z "$report" ]]; then
+            echo "Gradle host tests succeeded but produced no XML JUnit reports." >&2
+            exit 1
+          fi
+          echo "Verified JUnit report: $report"
 
       - name: Upload host test reports
-        if: always()
+        if: always() && needs.plan.result == 'success'
         uses: actions/upload-artifact@v7
         with:
           name: media3-1.11.1-source-test-reports
           path: |
-            media3-source/libraries/common/build/reports/tests/test/
-            media3-source/libraries/extractor/build/reports/tests/test/
+            media3-source/libraries/*/buildout/reports/tests/testDebugUnitTest/
+            media3-source/libraries/*/buildout/test-results/testDebugUnitTest/
           if-no-files-found: warn
           retention-days: 14
+
+      - name: Summarize Media3 JUnit failures
+        if: always() && needs.plan.result == 'success'
+        run: python3 scripts/ci/summarize-media3-junit.py --allow-empty
