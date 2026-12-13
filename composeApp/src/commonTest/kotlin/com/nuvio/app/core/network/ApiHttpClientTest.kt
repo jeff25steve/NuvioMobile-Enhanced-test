@@ -48,6 +48,16 @@ class ApiHttpClientTest {
     }
 
     @Test
+    fun `reads all buffered chunks when the producer closes before the consumer starts`() = runTest {
+        val channel = ByteChannel(autoFlush = true)
+        channel.writeFully("first-".encodeToByteArray())
+        channel.writeFully("second".encodeToByteArray())
+        channel.close()
+
+        assertEquals("first-second", readBoundedResponseBody(channel, null, 64))
+    }
+
+    @Test
     fun `rejects a declared response length over the limit`() = runTest {
         assertFailsWith<IOException> { readBoundedResponseBody(ByteReadChannel("x".encodeToByteArray()), 6L, 5) }
     }
@@ -113,6 +123,7 @@ class ApiHttpClientTest {
             withTimeout(25) { readBoundedResponseBody(channel, null, 8) }
         }
     }
+
     @Test
     fun `overflow sentinel rejects a live stream without waiting for EOF`() = runTest {
         val channel = ByteChannel(autoFlush = true)
@@ -125,5 +136,4 @@ class ApiHttpClientTest {
             channel.close()
         }
     }
-
 }
