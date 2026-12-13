@@ -388,8 +388,8 @@ for report_path in (
         raise SystemExit(f"FAIL: source-test workflow does not archive actual Gradle report output: {report_path}")
 if "if: always() && needs.plan.result == 'success'" not in source_test_workflow:
     raise SystemExit("FAIL: source-test report collection must run after test failures.")
-if "if-no-files-found: warn" not in source_test_workflow:
-    raise SystemExit("FAIL: report collection must preserve the primary test failure when Gradle fails before emitting reports.")
+if "if-no-files-found: error" not in source_test_workflow:
+    raise SystemExit("FAIL: source-test workflow must fail report collection when no Gradle test reports exist.")
 if "cmake;" in source_test_workflow or "ndk;" in source_test_workflow:
     raise SystemExit("FAIL: source-only workflow must not install native build toolchains.")
 if re.search(
