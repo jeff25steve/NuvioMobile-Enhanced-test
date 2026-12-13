@@ -284,14 +284,14 @@ def self_test() -> None:
 
             # Repeated bare records are progress when followed by one explicit terminal failure.
             validate_gradle_log(
-                f"> Task {HOST_TASK}\\n> Task {HOST_TASK}\\n> Task {HOST_TASK} FAILED\\n"
-                "There were failing tests.\\nBUILD FAILED\\n"
+                f"> Task {HOST_TASK}\n> Task {HOST_TASK}\n> Task {HOST_TASK} FAILED\n"
+                "There were failing tests.\nBUILD FAILED\n"
             )
 
             # A successful task needs exactly one terminal success record.
             for duplicate_success in (
-                f"> Task {HOST_TASK}\\n> Task {HOST_TASK}\\nBUILD SUCCESSFUL\\n",
-                f"> Task {HOST_TASK}\\n> Task {HOST_TASK} UP-TO-DATE\\nBUILD SUCCESSFUL\\n",
+                f"> Task {HOST_TASK}\n> Task {HOST_TASK}\nBUILD SUCCESSFUL\n",
+                f"> Task {HOST_TASK}\n> Task {HOST_TASK} UP-TO-DATE\nBUILD SUCCESSFUL\n",
             ):
                 try:
                     validate_gradle_log(duplicate_success)
@@ -301,7 +301,7 @@ def self_test() -> None:
                     raise RuntimeError("Self-test accepted duplicate or non-executed terminal host outcomes.")
 
             try:
-                validate_gradle_log(f"> Task {HOST_TASK} SKIPPED\\nBUILD SUCCESSFUL\\n")
+                validate_gradle_log(f"> Task {HOST_TASK} SKIPPED\nBUILD SUCCESSFUL\n")
             except RuntimeError:
                 pass
             else:
@@ -323,7 +323,7 @@ def self_test() -> None:
             try:
                 validate_gradle_log("There were failing tests.\nBUILD FAILED\n")
             except RuntimeError as error:
-                if "does not contain an outcome record" not in str(error):
+                if "does not prove that the Android host test task executed successfully" not in str(error):
                     raise
             else:
                 raise RuntimeError("Self-test accepted a failure marker without host-task outcome evidence.")
