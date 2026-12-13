@@ -158,18 +158,28 @@ public final class HevcHdr10PlusSeiFilterTest {
         .setCodecs("dvhe.05.06")
         .build();
 
-    assertThat(MediaCodecVideoRenderer.shouldStripHdr10PlusSei(
+    assertThat(MediaCodecVideoRenderer.shouldSuppressHdr10PlusMetadataForNativeDolbyVisionProfile8(
         profile8, MimeTypes.VIDEO_DOLBY_VISION)).isTrue();
-    assertThat(MediaCodecVideoRenderer.shouldStripHdr10PlusSei(
+    assertThat(MediaCodecVideoRenderer.shouldSuppressHdr10PlusMetadataForNativeDolbyVisionProfile8(
         profile8, MimeTypes.VIDEO_H265)).isFalse();
-    assertThat(MediaCodecVideoRenderer.shouldStripHdr10PlusSei(
+    assertThat(MediaCodecVideoRenderer.shouldSuppressHdr10PlusMetadataForNativeDolbyVisionProfile8(
         profile7, MimeTypes.VIDEO_DOLBY_VISION)).isFalse();
-    assertThat(MediaCodecVideoRenderer.shouldStripHdr10PlusSei(
+    assertThat(MediaCodecVideoRenderer.shouldSuppressHdr10PlusMetadataForNativeDolbyVisionProfile8(
         profile5, MimeTypes.VIDEO_DOLBY_VISION)).isFalse();
-    assertThat(MediaCodecVideoRenderer.shouldStripHdr10PlusSei(
+    assertThat(MediaCodecVideoRenderer.shouldSuppressHdr10PlusMetadataForNativeDolbyVisionProfile8(
         new Format.Builder().setSampleMimeType(MimeTypes.VIDEO_H265)
             .setCodecs("hvc1.2.4.L153.B0").build(),
         MimeTypes.VIDEO_DOLBY_VISION)).isFalse();
+  }
+
+  @Test
+  public void hdr10PlusOutOfBandMetadataIsForwardedOnlyWhenNotSuppressed() {
+    assertThat(MediaCodecVideoRenderer.shouldSendHdr10PlusOutOfBandMetadata(
+        true, false)).isTrue();
+    assertThat(MediaCodecVideoRenderer.shouldSendHdr10PlusOutOfBandMetadata(
+        true, true)).isFalse();
+    assertThat(MediaCodecVideoRenderer.shouldSendHdr10PlusOutOfBandMetadata(
+        false, false)).isFalse();
   }
 
   private static void assertFilteredEquals(byte[] input, byte[] expected) {
