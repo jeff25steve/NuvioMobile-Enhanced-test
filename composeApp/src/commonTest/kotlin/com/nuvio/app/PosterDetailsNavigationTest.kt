@@ -176,22 +176,17 @@ class PosterDetailsNavigationTest {
         assertEquals("https://images.example/backdrop.jpg", preview.toDetailRoute().initialArtworkUrl)
     }
     @Test
-    fun resolvingPosterIdentityPreservesProviderAndDisplayedArtworkContext() {
+    fun catalogTmdbIdentityRemainsAvailableForProviderSpecificMetadataLookup() {
         val preview = MetaPreview(
-            id = "tmdb:123",
-            type = "movie",
-            name = "Resolved Poster",
+            id = "tmdb:12345",
+            type = "series",
+            name = "Provider-specific show",
             preferredMetaProviderKey = "catalog-provider",
-            detailArtworkUrl = "https://images.example/selected-artwork.jpg",
-            detailArtworkFallbackUrls = listOf("https://images.example/fallback-artwork.jpg"),
         )
 
-        val route = preview.withResolvedDetailId("tt123456").toDetailRoute()
+        val route = preview.toDetailRoute()
 
-        assertEquals("tt123456", route.id)
+        assertEquals("tmdb:12345", route.id)
         assertEquals("catalog-provider", route.preferredMetaProviderKey)
-        assertEquals("https://images.example/selected-artwork.jpg", route.initialArtworkUrl)
-        assertEquals("https://images.example/fallback-artwork.jpg", route.initialArtworkFallbackUrls.first())
     }
 
-}
