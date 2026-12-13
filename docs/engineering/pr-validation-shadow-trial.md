@@ -1,0 +1,53 @@
+# PR Affected-Test Selection — Shadow Trial
+
+**Started:** 2026-12-13  
+**Tool:** [chrisjenx/kt-affected](https://github.com/chrisjenx/kt-affected)  
+**Action commit:** `cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6`  
+**CLI release:** `v0.7.0`  
+**Mode:** Informational only; never merge-blocking.
+
+## Purpose
+
+Nuvio has a large Kotlin Multiplatform source tree. We are trialling declaration-level test-impact analysis to see whether it can identify a useful subset of JVM/host test classes for a change more accurately than manually maintained file/path rules.
+
+This is an experiment, not a change to the test policy. The selector's output is uploaded as a workflow artifact so it can be inspected and compared with the full validation evidence.
+
+## Safety boundary
+
+- The action is pinned to the immutable Git commit for release `v0.7.0`; it is not referenced by a moving branch or tag.
+- The CLI version is separately pinned to `v0.7.0`; the release installer verifies the downloaded archive against the published `SHA256SUMS`.
+- The analysis checks out the PR head with full Git history and compares against the exact PR base SHA.
+- Analysis failures are non-blocking and reported as unavailable shadow output.
+- The workflow does not invoke Gradle and never runs, suppresses, or replaces required tests.
+- Existing Android host regression tests, their baseline gate, Android distribution builds, Media3 patch qualification and scheduled/integration-branch benchmark coverage remain authoritative.
+
+## Known limitations and published evidence
+
+The upstream project describes itself as early 0.x software. Its November 2026 v0.7.0 accuracy report replays 586 pull requests from one production KMP application. It reports that the selector would have included 99 of 103 diff-caused failing test cases (96%) while selecting 14.4% of the full test time. It still missed four failures. The project documents that the remaining misses included integration tests configured as direct-only.
+
+Its documentation also notes compatibility constraints: tests must use JUnit Platform; most Android device tests are not covered; tests from `buildSrc` and included builds are unsupported. Reflection, dynamic dispatch, external processes and test fixture/state assumptions can complicate static test impact analysis.
+
+These upstream results are promising but are not independent validation of Nuvio's source graph or test conventions.
+
+References:
+- [v0.7.0 release](https://github.com/chrisjenx/kt-affected/releases/tag/v0.7.0)
+- [Accuracy and failure analysis](https://github.com/chrisjenx/kt-affected/blob/v0.7.0/docs/accuracy.md)
+- [CI integration and fail-open guidance](https://github.com/chrisjenx/kt-affected/blob/v0.7.0/docs/ci.md)
+
+## Trial procedure
+
+For each completed PR where the workflow produces a plan:
+
+1. Record the PR number, base SHA, head SHA, changed-file count, selected tasks/classes, and any selector warnings/errors.
+2. Compare the proposal with the validation tasks that actually ran.
+3. Compare selected tests with the actual test failures and the changed declarations/behavior involved. A failure only counts as a selector miss when the PR diff caused it and the missed test was a valid detector of that failure.
+4. Record false positives, missed failures, unsupported source sets, empty plans and fail-open reasons.
+5. Keep the report per PR so selection decisions can be replayed against later fixes.
+
+Do not infer safety from a successful selector exit or from a small plan alone.
+
+## Promotion criteria
+
+Do not allow this tool to narrow required CI until a maintainer-reviewed Nuvio replay covers a meaningful set of real PRs, including playback/networking, common UI, shared source sets, build logic, DI/reflection, Media3 integration, fixtures, and tests. The review must account for every observed selector miss and must confirm conservative fallback for unsupported/unknown inputs.
+
+Even after a successful replay, retain broad/nightly regression execution and a manual full-validation override. Any promotion must be a separate reviewed change with explicit test-policy approval.

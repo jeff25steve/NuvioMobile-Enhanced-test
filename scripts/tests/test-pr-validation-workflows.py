@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""Static contracts for Nuvio's PR validation Actions workflows."""
+
+import os
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(os.environ.get("NUVIO_REPO_ROOT", pathlib.Path(__file__).resolve().parents[2]))
+
+
+def read(relative_path: str) -> str:
+    return (ROOT / relative_path).read_text(encoding="utf-8")
+
+
+class PrValidationWorkflowTests(unittest.TestCase):
+    def test_full_workflow_gates_draft_and_builds_both_when_shared_code_changes(self):
+        workflow = read(".github/workflows/pr-full-debug-build.yml")
+        self.assertIn("ready_for_review", workflow)
+        self.assertIn("converted_to_draft", workflow)
+        self.assertIn("python3 scripts/ci/pr-validation-plan.py", workflow)
+        self.assertIn("needs: plan", workflow)
+        self.assertIn("run_full_debug", workflow)
+        self.assertIn("run_playstore_debug", workflow)
+        self.assertIn(":androidApp:assembleFullDebug", workflow)
+        self.assertIn(":androidApp:assemblePlaystoreDebug", workflow)
+        self.assertIn("run_profile_variants", workflow)
+        self.assertIn("cache-read-only: ${{ github.ref != 'refs/heads/main-build-testing' }}", workflow)
+        self.assertIn("cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}", workflow)
+
+    def test_store_only_workflow_does_not_duplicate_shared_builds(self):
+        workflow = read(".github/workflows/pr-playstore-debug-build.yml")
+        self.assertIn("ready_for_review", workflow)
+        self.assertIn("converted_to_draft", workflow)
+        self.assertIn("python3 scripts/ci/pr-validation-plan.py", workflow)
+        self.assertIn("run_playstore_debug", workflow)
+        self.assertIn("run_full_debug", workflow)
+        self.assertIn(":androidApp:assemblePlaystoreDebug", workflow)
+
+    def test_startup_contract_and_host_regression_are_independent_lanes(self):
+        workflow = read(".github/workflows/android-startup-benchmark-contract.yml")
+        self.assertIn("python3 scripts/ci/pr-validation-plan.py", workflow)
+        self.assertIn("run_benchmark_contracts", workflow)
+        self.assertIn("run_host_regression", workflow)
+        self.assertIn("needs: plan", workflow)
+        self.assertIn("ready_for_review", workflow)
+
+    def test_media3_source_tests_run_only_for_qualified_ready_prs(self):
+        workflow = read(".github/workflows/test-media3-source-patches.yml")
+        self.assertIn("pull_request:", workflow)
+        self.assertIn("ready_for_review", workflow)
+        self.assertIn("python3 scripts/ci/pr-validation-plan.py", workflow)
+        self.assertIn("run_media3_source_tests", workflow)
+        self.assertIn(":lib-common:test", workflow)
+        self.assertIn(":lib-extractor:test", workflow)
+        self.assertIn(":lib-exoplayer:test", workflow)
+        self.assertIn("test-media3-custom-aar-compatibility.sh", workflow)
+        self.assertIn("test-media3-aar-inventory.sh", workflow)
+        self.assertIn("test-media3-mp4-prefetch-patch.sh", workflow)
+        self.assertIn("needs: plan", workflow)
+
+    def test_every_pr_planner_uses_trusted_base_code(self):
+        for relative_path in (
+            ".github/workflows/pr-full-debug-build.yml",
+            ".github/workflows/pr-playstore-debug-build.yml",
+            ".github/workflows/android-startup-benchmark-contract.yml",
+            ".github/workflows/test-media3-source-patches.yml",
+        ):
+            workflow = read(relative_path)
+            self.assertIn("path: trusted", workflow, relative_path)
+            self.assertIn("pull_request.base.sha", workflow, relative_path)
+            self.assertIn("refs/pull/", workflow, relative_path)
+            self.assertIn("working-directory: trusted", workflow, relative_path)
+            self.assertIn("if [[ ! -f scripts/ci/pr-validation-plan.py ]]", workflow, relative_path)
+            self.assertIn('git show "${HEAD_SHA}:scripts/ci/pr-validation-plan.py"', workflow, relative_path)
+            self.assertIn("python3 scripts/ci/pr-validation-plan.py", workflow, relative_path)
+
+    def test_full_workflow_runs_when_only_playstore_distribution_is_affected(self):
+        workflow = read(".github/workflows/pr-full-debug-build.yml")
+        self.assertIn(
+            "needs.plan.outputs.run_full_debug == 'true' ||\n         (needs.plan.outputs.run_playstore_debug == 'true' && github.event.pull_request.base.ref == 'enhanced') ||\n         needs.plan.outputs.run_profile_variants == 'true'",
+            workflow,
+        )
+
+    def test_enhanced_target_pr_uses_trusted_main_build_testing_classifier(self):
+        workflow = read(".github/workflows/pr-full-debug-build.yml")
+        self.assertIn(
+            "ref: ${{ github.event.pull_request.base.ref == 'main-build-testing' && github.event.pull_request.base.sha || 'main-build-testing' }}",
+            workflow,
+        )
+        self.assertIn("base-sha: ${{ github.event.pull_request.base.sha || '' }}", workflow)
+
+    def test_affected_test_analysis_is_pinned_and_non_blocking(self):
+        workflow = read(".github/workflows/pr-validation-shadow.yml")
+        self.assertIn("chrisjenx/kt-affected@cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6", workflow)
+        self.assertIn("version: v0.7.0", workflow)
+        self.assertIn("continue-on-error: true", workflow)
+        self.assertIn("pull_request.base.sha", workflow)
+        self.assertIn("pull_request.head.sha", workflow)
+        self.assertIn("upload-artifact", workflow)
+        self.assertNotIn("./gradlew", workflow)
+
+    def test_ci_contract_workflow_pins_actionlint_and_checks_every_workflow(self):
+        workflow = read(".github/workflows/pr-validation-contracts.yml")
+        self.assertIn("actionlint v1.7.12", workflow)
+        self.assertIn("8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8", workflow)
+        self.assertIn("git diff --name-only --diff-filter=ACMRT", workflow)
+        self.assertIn('actionlint -color "${workflow_files[@]}"', workflow)
+        self.assertNotIn("actionlint -color .github/workflows/*.yml", workflow)
+        self.assertIn("branches:", workflow)
+        self.assertIn("'ci/**'", workflow)
+        self.assertIn("paths:", workflow)
+        self.assertIn("'.github/workflows/**'", workflow)
+        self.assertIn("'scripts/ci/**'", workflow)
+
+    def test_media3_aar_build_is_post_merge_and_does_not_run_for_docs(self):
+        workflow = read(".github/workflows/build-media3-custom-aars.yml")
+        self.assertIn("push:", workflow)
+        self.assertNotIn("pull_request:", workflow)
+        self.assertNotIn("docs/engineering/media3-custom-aar-provenance.md", workflow)
+        self.assertIn("tools/media3/patches/**", workflow)
+        self.assertIn("!tools/media3/patches/**/*.md", workflow)
+        self.assertIn("tools/media3/manifest/**", workflow)
+        self.assertNotIn(".github/workflows/build-media3-custom-aars.yml", workflow)
+        self.assertNotIn("scripts/tests/test-media3-*", workflow)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

@@ -1,0 +1,502 @@
+#!/usr/bin/env python3
+"""Build a conservative, explainable validation plan for a Nuvio pull request.
+
+The classifier is deliberately deterministic. Unknown changes and diff failures
+run every validation lane; draft pull requests suppress expensive work until the
+ready_for_review event arrives.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import subprocess
+from pathlib import PurePosixPath
+from typing import Iterable
+
+LANE_KEYS = (
+    "run_full_debug",
+    "run_playstore_debug",
+    "run_host_regression",
+    "run_benchmark_contracts",
+    "run_profile_variants",
+    "run_media3_source_tests",
+)
+
+FULL_ONLY_PREFIXES = (
+    "androidApp/src/full/",
+    "composeApp/src/fullCommonMain/",
+    "composeApp/src/androidFull/",
+)
+PLAYSTORE_ONLY_PREFIXES = (
+    "androidApp/src/playstore/",
+    "composeApp/src/androidPlaystore/",
+)
+SHARED_ANDROID_PREFIXES = (
+    "androidApp/src/main/",
+    "androidApp/src/test/",
+    "androidApp/src/androidTest/",
+    "composeApp/src/commonMain/",
+    "composeApp/src/commonTest/",
+    "composeApp/src/androidMain/",
+    "composeApp/src/androidUnitTest/",
+)
+HOST_TEST_PREFIXES = (
+    "composeApp/src/commonMain/",
+    "composeApp/src/commonTest/",
+    "composeApp/src/androidMain/",
+    "composeApp/src/androidHostTest/",
+    "composeApp/src/androidUnitTest/",
+)
+IOS_OR_DESKTOP_PREFIXES = (
+    "iosApp/",
+    "fastlane/",
+    "composeApp/src/iosMain/",
+    "composeApp/src/iosFull/",
+    "composeApp/src/iosAppStore/",
+    "composeApp/src/iosSimulatorArm64Main/",
+    "composeApp/src/desktopMain/",
+    "composeApp/src/jsMain/",
+    "composeApp/src/wasmJsMain/",
+)
+BUILD_CONFIG_FILES = {
+    "build.gradle.kts",
+    "settings.gradle.kts",
+    "gradle.properties",
+    "gradlew",
+    "gradlew.bat",
+    "androidApp/build.gradle.kts",
+    "composeApp/build.gradle.kts",
+    "baselineProfile/build.gradle.kts",
+    "native/CMakeLists.txt",
+    "native/Cargo.toml",
+}
+BUILD_CONFIG_PREFIXES = (
+    "gradle/",
+    "buildSrc/",
+    "native/",
+    "androidApp/src/main/cpp/",
+)
+MEDIA3_SOURCE_PREFIXES = (
+    "tools/media3/patches/",
+    "tools/media3/manifest/",
+    "tools/media3/tests/",
+    "scripts/media3/",
+)
+MEDIA3_SOURCE_FILES = {
+    "tools/media3/apply-patches.sh",
+    "tools/media3/build-aar-family.sh",
+    "tools/media3/build-ffmpeg-6.1.sh",
+    "tools/media3/prepare-native-dependencies.sh",
+    "tools/media3/verify-apk-16k.sh",
+    ".github/workflows/build-media3-custom-aars.yml",
+    ".github/workflows/test-media3-source-patches.yml",
+}
+BENCHMARK_WORKFLOWS = {
+    ".github/workflows/android-startup-profile-benchmark.yml",
+    ".github/workflows/android-startup-profile-benchmark-ci.yml",
+    ".github/workflows/android-startup-benchmark-contract.yml",
+    "scripts/run-android-startup-profile-benchmark.sh",
+    "scripts/nuvio-phone-benchmark.sh",
+}
+KNOWN_HOST_TEST_SCRIPTS = {
+    "scripts/tests/test-home-library-details-lazy-content-types.sh",
+    "scripts/tests/test-downloads-discover-lazy-content-types.sh",
+    "scripts/tests/test-android-host-regression-diagnostics.sh",
+    "scripts/tests/test-android-pr-checkout-security.sh",
+}
+NON_ANDROID_PREFIXES = IOS_OR_DESKTOP_PREFIXES + (
+    "docs/",
+    ".github/ISSUE_TEMPLATE/",
+)
+NON_ANDROID_FILES = {
+    "README.md",
+    "CONTRIBUTING.md",
+    "CHANGELOG.md",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+}
+
+
+def _escape_control_chars(value: str) -> str:
+    """Render control/surrogate characters visibly before writing GitHub outputs."""
+    escaped: list[str] = []
+    for character in value:
+        if character.isprintable():
+            escaped.append(character)
+        elif ord(character) <= 0xFF:
+            escaped.append(f"\\x{ord(character):02x}")
+        else:
+            escaped.append(f"\\u{ord(character):04x}")
+    return "".join(escaped)
+
+
+def _has_prefix(path: str, prefixes: Iterable[str]) -> bool:
+    return any(path.startswith(prefix) for prefix in prefixes)
+
+
+def _normalize_paths(paths: Iterable[str]) -> list[str]:
+    normalized: set[str] = set()
+    for raw_path in paths:
+        # Filenames may legally contain whitespace and control characters. Keep
+        # their identity visible but never allow raw newlines into step outputs
+        # or GitHub job summaries.
+        path = _escape_control_chars(str(raw_path).replace("\\", "/"))
+        while path.startswith("./"):
+            path = path[2:]
+        path = str(PurePosixPath(path)) if path else ""
+        if path and path != ".":
+            normalized.add(path)
+    return sorted(normalized)
+
+
+def _make_plan(
+    lanes: dict[str, bool],
+    *,
+    mode: str,
+    reason: str,
+    paths: list[str],
+) -> dict:
+    return {
+        **{lane: bool(lanes.get(lane, False)) for lane in LANE_KEYS},
+        "mode": mode,
+        "reason": _escape_control_chars(reason),
+        "changed_files": len(paths),
+        "changed_paths": paths,
+    }
+
+
+def _all_lanes() -> dict[str, bool]:
+    return {lane: True for lane in LANE_KEYS}
+
+
+def classify_paths(
+    paths: Iterable[str],
+    *,
+    draft: bool = False,
+    force_all: bool = False,
+    diff_error: str | None = None,
+) -> dict:
+    """Return lane booleans and reasons for a set of changed repository paths."""
+    normalized = _normalize_paths(paths)
+    no_lanes = {lane: False for lane in LANE_KEYS}
+
+    if draft:
+        return _make_plan(
+            no_lanes,
+            mode="draft",
+            reason="Draft PR: expensive validation is deferred until ready_for_review.",
+            paths=normalized,
+        )
+
+    if force_all:
+        return _make_plan(
+            _all_lanes(),
+            mode="broad",
+            reason="Manual validation requested; run every validation lane.",
+            paths=normalized,
+        )
+
+    if diff_error:
+        return _make_plan(
+            _all_lanes(),
+            mode="fail-open",
+            reason=f"Could not calculate the exact PR diff ({diff_error}); running every lane.",
+            paths=normalized,
+        )
+
+    if not normalized:
+        return _make_plan(
+            _all_lanes(),
+            mode="fail-open",
+            reason="No changed paths were available; running every lane rather than assuming no impact.",
+            paths=normalized,
+        )
+
+    lanes = dict(no_lanes)
+    reasons: list[str] = []
+
+    def mark(*keys: str, reason: str) -> None:
+        for key in keys:
+            lanes[key] = True
+        reasons.append(reason)
+
+    for path in normalized:
+        # Some workflow changes must execute the subsystem whose gate they define.
+        # Keep these exceptions ahead of the generic CI-contract-only rule.
+        if path in {
+            ".github/workflows/build-media3-custom-aars.yml",
+            ".github/workflows/test-media3-source-patches.yml",
+        }:
+            mark(
+                "run_media3_source_tests",
+                "run_benchmark_contracts",
+                reason=f"Media3 qualification workflow changed ({path}); validate its workflow contract and patch suite.",
+            )
+            continue
+
+        if path == ".github/workflows/android-host-regression.yml":
+            mark(
+                "run_host_regression",
+                "run_benchmark_contracts",
+                reason="Android host regression workflow changed; execute the host suite and workflow contracts.",
+            )
+            continue
+
+        # Workflow/action changes can invalidate the validation contract.
+        if path.startswith(".github/workflows/") or path.startswith(".github/actions/"):
+            # CI definition changes need the YAML/contract suite, not APKs or host tests.
+            # Build-system and app inputs still select their own wider validation lanes.
+            mark(
+                "run_benchmark_contracts",
+                reason=f"CI workflow/action changed ({path}); run workflow and validation contracts.",
+            )
+            continue
+
+        if path in BUILD_CONFIG_FILES or _has_prefix(path, BUILD_CONFIG_PREFIXES):
+            return _make_plan(
+                _all_lanes(),
+                mode="broad",
+                reason=f"Build-system or native toolchain input changed ({path}); validate all lanes.",
+                paths=normalized,
+            )
+
+        if path.startswith("scripts/ci/") or path in {
+            "scripts/tests/test-pr-validation-plan.py",
+            "scripts/tests/test-pr-validation-workflows.py",
+        }:
+            # Exercise the planner and workflow contracts without recompiling the app.
+            mark(
+                "run_benchmark_contracts",
+                reason=f"PR validation planner/contract changed ({path}); run its unit and workflow contracts.",
+            )
+            continue
+
+        if path in MEDIA3_SOURCE_FILES or _has_prefix(path, MEDIA3_SOURCE_PREFIXES):
+            lanes["run_media3_source_tests"] = True
+            reasons.append(f"Media3 source-patch input changed ({path}).")
+            continue
+
+        if _has_prefix(path, ("tools/media3/generated-aars/",)):
+            mark(
+                "run_full_debug",
+                "run_playstore_debug",
+                "run_host_regression",
+                reason="Verified Media3 AAR outputs changed; compile both app distributions and run host regressions.",
+            )
+            continue
+
+        if path.startswith("scripts/tests/test-media3-"):
+            lanes["run_media3_source_tests"] = True
+            reasons.append(f"Media3 source test changed ({path}).")
+            continue
+
+        if path in BENCHMARK_WORKFLOWS:
+            mark(
+                "run_benchmark_contracts",
+                "run_profile_variants",
+                reason=f"Startup/profile benchmark implementation changed ({path}).",
+            )
+            continue
+
+        if (
+            path.startswith("scripts/tests/test-android-benchmark-")
+            or path.startswith("scripts/tests/test-android-startup-")
+            or path.startswith("scripts/tests/test-android-macrobenchmark-")
+            or path.startswith("scripts/tests/test-nuvio-phone-benchmark")
+            or path == "scripts/validate-android-macrobenchmark-json.py"
+        ):
+            mark(
+                "run_benchmark_contracts",
+                reason=f"Startup/profile benchmark contract test or validator changed ({path}).",
+            )
+            continue
+
+        if path.startswith("baselineProfile/src/"):
+            mark(
+                "run_benchmark_contracts",
+                "run_profile_variants",
+                reason=f"Baseline profile implementation changed ({path}).",
+            )
+            continue
+
+        if path in KNOWN_HOST_TEST_SCRIPTS or (
+            path.startswith("scripts/tests/test-") and "lazy-content-type" in path
+        ):
+            mark(
+                "run_host_regression" if path in KNOWN_HOST_TEST_SCRIPTS else "run_benchmark_contracts",
+                reason=f"Host/lazy-layout regression contract changed ({path}).",
+            )
+            continue
+
+        if _has_prefix(path, FULL_ONLY_PREFIXES):
+            lanes["run_full_debug"] = True
+            reasons.append(f"Full-only Android source changed ({path}).")
+            continue
+
+        if _has_prefix(path, PLAYSTORE_ONLY_PREFIXES):
+            lanes["run_playstore_debug"] = True
+            reasons.append(f"Play Store-only Android source changed ({path}).")
+            continue
+
+        if _has_prefix(path, (
+            "composeApp/src/commonTest/",
+            "composeApp/src/androidHostTest/",
+            "composeApp/src/androidUnitTest/",
+        )):
+            lanes["run_host_regression"] = True
+            reasons.append(f"Kotlin test source changed ({path}).")
+            continue
+
+        if _has_prefix(path, SHARED_ANDROID_PREFIXES):
+            lanes["run_full_debug"] = True
+            lanes["run_playstore_debug"] = True
+            reasons.append(f"Shared Android/KMP source changed ({path}).")
+            if _has_prefix(path, HOST_TEST_PREFIXES):
+                lanes["run_host_regression"] = True
+                lanes["run_benchmark_contracts"] = True
+            continue
+
+        if _has_prefix(path, ("composeApp/src/",)):
+            if _has_prefix(path, IOS_OR_DESKTOP_PREFIXES):
+                continue
+            # New or unfamiliar source sets are not safe to classify narrowly.
+            return _make_plan(
+                _all_lanes(),
+                mode="fail-open",
+                reason=f"Unrecognized Compose source set ({path}); validate every lane.",
+                paths=normalized,
+            )
+
+        if _has_prefix(path, IOS_OR_DESKTOP_PREFIXES):
+            continue
+
+        if path.startswith("androidApp/"):
+            return _make_plan(
+                _all_lanes(),
+                mode="fail-open",
+                reason=f"Unclassified Android application input ({path}); validate every lane.",
+                paths=normalized,
+            )
+
+        if path.startswith("tools/media3/") and path.lower().endswith((".md", ".rst", ".txt")):
+            continue
+
+        if path.startswith("scripts/"):
+            return _make_plan(
+                _all_lanes(),
+                mode="fail-open",
+                reason=f"Unclassified build/test script changed ({path}); validate every lane.",
+                paths=normalized,
+            )
+
+        if path.startswith("tools/"):
+            return _make_plan(
+                _all_lanes(),
+                mode="fail-open",
+                reason=f"Unclassified tooling input changed ({path}); validate every lane.",
+                paths=normalized,
+            )
+
+        if path in NON_ANDROID_FILES or _has_prefix(path, NON_ANDROID_PREFIXES) or path.lower().endswith((".md", ".rst", ".txt")):
+            continue
+
+        if path.startswith("testFixtures/"):
+            lanes["run_full_debug"] = True
+            lanes["run_playstore_debug"] = True
+            lanes["run_host_regression"] = True
+            reasons.append(f"Shared test fixture changed ({path}).")
+            continue
+
+        return _make_plan(
+            _all_lanes(),
+            mode="fail-open",
+            reason=f"Unknown input changed ({path}); validate every lane.",
+            paths=normalized,
+        )
+
+    if not any(lanes.values()):
+        reasons.append("Only documentation or known non-Android platform files changed.")
+    elif not reasons:
+        reasons.append("Validation lanes selected from the exact changed-file set.")
+
+    return _make_plan(
+        lanes,
+        mode="scoped",
+        reason=" ".join(dict.fromkeys(reasons)),
+        paths=normalized,
+    )
+
+
+def changed_paths(base_sha: str, head_sha: str) -> list[str]:
+    """Return exact changed paths using Git's merge-base (three-dot) diff."""
+    if not base_sha or not head_sha:
+        raise ValueError("Both base SHA and head SHA are required for a PR diff.")
+    result = subprocess.run(
+        ["git", "diff", "--name-only", "--no-renames", "-z", f"{base_sha}...{head_sha}"],
+        check=True,
+        capture_output=True,
+        text=False,
+    )
+    # NUL-delimited paths preserve filenames containing newlines or tabs.
+    return [os.fsdecode(path) for path in result.stdout.split(b"\\0") if path]
+
+
+def _write_github_outputs(plan: dict) -> None:
+    output_path = os.environ.get("GITHUB_OUTPUT")
+    if output_path:
+        with open(output_path, "a", encoding="utf-8") as output:
+            for lane in LANE_KEYS:
+                output.write(f"{lane}={'true' if plan[lane] else 'false'}\n")
+            output.write(f"mode={plan['mode']}\n")
+            output.write("reason<<NUVIO_PLAN_REASON\n")
+            output.write(f"{plan['reason']}\n")
+            output.write("NUVIO_PLAN_REASON\n")
+            output.write("plan_json<<NUVIO_PLAN_JSON\n")
+            output.write(json.dumps(plan, sort_keys=True, separators=(",", ":")) + "\n")
+            output.write("NUVIO_PLAN_JSON\n")
+
+    summary_path = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary_path:
+        with open(summary_path, "a", encoding="utf-8") as summary:
+            summary.write("### Nuvio PR validation plan\n\n")
+            summary.write(f"**Mode:** {plan['mode']}  \n")
+            summary.write(f"**Changed files:** {plan['changed_files']}  \n")
+            summary.write(f"**Reason:** {plan['reason']}\n\n")
+            summary.write("| Validation lane | Run |\n|---|---:|\n")
+            for lane in LANE_KEYS:
+                label = lane.removeprefix("run_").replace("_", " ").title()
+                summary.write(f"| {label} | {'yes' if plan[lane] else 'no'} |\n")
+            if plan["changed_paths"]:
+                summary.write("\n**Changed paths (first 30):**\n\n")
+                summary.write("\n".join(f"- {path}" for path in plan["changed_paths"][:30]))
+                summary.write("\n")
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--base-sha", default="")
+    parser.add_argument("--head-sha", default="")
+    parser.add_argument("--draft", default="false")
+    parser.add_argument("--event-name", default="pull_request")
+    args = parser.parse_args(argv)
+
+    draft = args.draft.strip().lower() in {"true", "1", "yes"}
+    if args.event_name == "workflow_dispatch":
+        plan = classify_paths([], force_all=True)
+    elif draft:
+        plan = classify_paths([], draft=True)
+    else:
+        try:
+            paths = changed_paths(args.base_sha, args.head_sha)
+            plan = classify_paths(paths)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            plan = classify_paths([], diff_error=str(error))
+
+    _write_github_outputs(plan)
+    print(json.dumps(plan, indent=2, sort_keys=True))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

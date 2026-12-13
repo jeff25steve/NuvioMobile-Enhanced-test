@@ -1,0 +1,99 @@
+name: PR Validation Contracts
+
+# Fast, independent validation for CI/process changes on ci/* branches.
+# This lets workflow contracts be proven before opening a PR and avoids
+# starting unrelated Android APK or device-test pipelines.
+on:
+  push:
+    branches:
+      - 'ci/**'
+    paths:
+      - '.github/workflows/**'
+      - '.github/actions/**'
+      - 'scripts/ci/**'
+      - 'scripts/tests/test-pr-validation-*.py'
+      - 'docs/superpowers/specs/*pr-validation*'
+      - 'docs/superpowers/plans/*pr-validation*'
+      - 'docs/engineering/pr-validation-shadow-trial.md'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-validation-contracts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  contracts:
+    name: Planner and workflow contracts
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Run validation planner and workflow contract tests
+        run: |
+          set -euo pipefail
+          python3 scripts/tests/test-pr-validation-plan.py
+          python3 scripts/tests/test-pr-validation-workflows.py
+          python3 -m py_compile scripts/ci/pr-validation-plan.py
+
+      - name: Install checksum-pinned actionlint v1.7.12
+        shell: bash
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint_1.7.12_linux_amd64.tar.gz"
+          curl --fail --silent --show-error --location \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            --output "$archive"
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum --check --status
+          mkdir -p "$RUNNER_TEMP/actionlint"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/actionlint" actionlint
+          "$RUNNER_TEMP/actionlint/actionlint" -version
+          echo "$RUNNER_TEMP/actionlint" >> "$GITHUB_PATH"
+
+      - name: Lint workflows changed by this PR
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin main-build-testing:refs/remotes/origin/main-build-testing
+          mapfile -t workflow_files < <(
+            git diff --name-only --diff-filter=ACMRT \
+              origin/main-build-testing...HEAD -- .github/workflows
+          )
+          if (( ${#workflow_files[@]} == 0 )); then
+            echo "No GitHub Actions workflow files changed; actionlint is not needed."
+            exit 0
+          fi
+          printf 'Linting changed workflow: %s\n' "${workflow_files[@]}"
+          actionlint -color "${workflow_files[@]}"
+
+      - name: Parse every workflow and composite action
+        run: |
+          set -euo pipefail
+          ruby -e '
+            require "psych"
+            paths = Dir.glob(".github/workflows/*.{yml,yaml}") +
+                    Dir.glob(".github/actions/**/*.{yml,yaml}")
+            abort "No workflow/action YAML files discovered" if paths.empty?
+            paths.sort.each do |path|
+              Psych.parse_file(path)
+              puts "PASS: YAML syntax #{path}"
+            end
+          '
+
+      - name: Validate changed CI helper shell scripts
+        run: |
+          set -euo pipefail
+          bash -n scripts/run-android-startup-profile-benchmark.sh
+          sh -n scripts/nuvio-phone-benchmark.sh
+          sh -n tools/media3/apply-patches.sh
+          sh -n tools/media3/build-aar-family.sh
+          sh -n tools/media3/build-ffmpeg-6.1.sh
+          sh -n tools/media3/prepare-native-dependencies.sh
+          sh -n tools/media3/verify-apk-16k.sh

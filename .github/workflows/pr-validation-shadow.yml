@@ -1,0 +1,80 @@
+name: PR Affected-Test Analysis (Shadow)
+
+# This workflow observes affected-test suggestions but never decides which
+# required tests run. It is intentionally non-blocking and draft-gated.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
+    branches: [main-build-testing]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pr-validation-shadow-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  affected-shadow:
+    name: Analyse affected tests (non-blocking)
+    if: github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout exact PR head and full history
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Restore incremental kt-affected graph
+        uses: actions/cache@v6
+        with:
+          path: build/kt-affected/
+          key: kt-affected-${{ runner.os }}-${{ github.event.pull_request.number }}-${{ github.sha }}
+          restore-keys: |
+            kt-affected-${{ runner.os }}-${{ github.event.pull_request.number }}-
+
+      - name: Generate the affected-test proposal (shadow only)
+        id: affected
+        continue-on-error: true
+        uses: chrisjenx/kt-affected@cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6
+        with:
+          version: v0.7.0
+          base: ${{ github.event.pull_request.base.sha }}
+
+      - name: Upload the proposed test plan
+        if: always() && steps.affected.outcome == 'success' && steps.affected.outputs.plan-file != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: kt-affected-shadow-plan-pr-${{ github.event.pull_request.number }}-${{ github.sha }}
+          path: ${{ steps.affected.outputs.plan-file }}
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Explain shadow-analysis result
+        if: always()
+        shell: bash
+        env:
+          AFFECTED_OUTCOME: ${{ steps.affected.outcome }}
+          PLAN_FILE: ${{ steps.affected.outputs.plan-file }}
+        run: |
+          set -euo pipefail
+          if [[ "$AFFECTED_OUTCOME" == "success" && -n "$PLAN_FILE" && -s "$PLAN_FILE" ]]; then
+            echo "kt-affected produced a proposal. It is informational only; existing required test lanes still run unchanged." >> "$GITHUB_STEP_SUMMARY"
+            python3 - "$PLAN_FILE" >> "$GITHUB_STEP_SUMMARY" <<'PY'
+          import json, sys
+          plan = json.load(open(sys.argv[1], encoding="utf-8"))
+          groups = plan.get("groups", [])
+          classes = sum(len(group.get("classes", [])) for group in groups)
+          print(f"\n- Proposed test classes: {classes}")
+          print(f"- Proposed Gradle test tasks: {len(groups)}")
+          print(f"- Changed files analysed: {len(plan.get('changedFiles', []))}")
+          print("\nThis proposal did not skip or replace any Nuvio validation.")
+          PY
+          else
+            echo "kt-affected analysis did not produce a usable plan (outcome: $AFFECTED_OUTCOME). This is non-blocking and does not change validation." >> "$GITHUB_STEP_SUMMARY"
+          fi
