@@ -322,7 +322,7 @@ if re.search(r"^\s*(pull_request|schedule):", workflow, re.MULTILINE):
     raise SystemExit("FAIL: custom AAR workflow must not run for pull requests or schedules.")
 if not re.search(r"^\s*push:\s*\n\s*branches:\s*\n\s*- main-build-testing\s*$", workflow, re.MULTILINE):
     raise SystemExit("FAIL: custom AAR workflow push trigger must be restricted to main-build-testing.")
-legacy_trigger_paths = (
+legacy_trigger_paths  = (
     "tools/media3/**",
     "scripts/media3/**",
     "scripts/tests/test-media3-*",
