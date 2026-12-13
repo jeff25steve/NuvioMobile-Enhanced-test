@@ -43,3 +43,28 @@ internal fun voiceSearchStatusOffersTypedSearch(statusMessage: VoiceSearchStatus
         VoiceSearchStatusMessage.LocalCatalogueReadFailed,
         VoiceSearchStatusMessage.NoCloseMatch,
     )
+
+
+/**
+ * A local catalogue miss is not a recognition failure. Keep the spoken title visible and
+ * explain the explicit connected-source recovery path without implying audio leaves the device.
+ */
+internal fun voiceSearchNoLocalMatchContent(
+    transcript: String,
+    phaseMessage: String,
+    spokenQueryLabel: String,
+    recoveryHint: String,
+): VoiceSearchStatusContent {
+    val supportingParts = buildList {
+        if (transcript.isNotBlank() && spokenQueryLabel.isNotBlank()) {
+            add(spokenQueryLabel.trim())
+        }
+        if (recoveryHint.isNotBlank()) {
+            add(recoveryHint.trim())
+        }
+    }
+    return VoiceSearchStatusContent(
+        primaryText = phaseMessage.trim(),
+        supportingText = supportingParts.joinToString(" ").ifBlank { null },
+    )
+}
