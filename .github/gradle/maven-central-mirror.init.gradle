@@ -70,4 +70,12 @@ settingsEvaluated { settings ->
 allprojects { project ->
     routeCentralThroughMirror(project.buildscript.repositories)
     routeCentralThroughMirror(project.repositories)
+
+    // Robolectric downloads Android framework jars at test runtime, outside
+    // Gradle's dependency repository resolver. Route those independent HTTP
+    // requests through the same Central mirror to avoid Maven Central 429s.
+    project.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+        systemProperty 'robolectric.dependency.repo.url', mirrorUrl
+        systemProperty 'robolectric.dependency.repo.id', 'mavenCentralGoogleMirror'
+    }
 }
