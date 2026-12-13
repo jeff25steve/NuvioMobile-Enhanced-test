@@ -20,11 +20,27 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/M
      codecNeedsStripNonHdr10PlusT35Workaround =
          SDK_INT < 37 && checkNotNull(getCodecInfo()).mimeType.equals(MimeTypes.VIDEO_AV1);
      maybeSetupTunnelingForFirstFrame();
-@@ -1712,4 +1716,25 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+@@ -1712,4 +1716,5 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
    @Override
    protected void onCodecReleased(String name) {
      eventDispatcher.decoderReleased(name);
 +    suppressHdr10PlusMetadataForNativeDolbyVisionProfile8 = false;
+   }
+@@ -1785,6 +1790,12 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
+   @CallSuper
+   @Override
+   protected void onQueueInputBuffer(DecoderInputBuffer buffer) throws ExoPlaybackException {
++    if (suppressHdr10PlusMetadataForNativeDolbyVisionProfile8
++        && buffer.data != null
++        && !buffer.data.isReadOnly()
++        && !buffer.isEncrypted()) {
++      HevcHdr10PlusSeiFilter.stripHdr10PlusSeiFromBuffer(buffer.data);
++    }
+     String mimeType = checkNotNull(getCodecInfo()).mimeType;
+     if (mimeType.equals(MimeTypes.VIDEO_AV1) && buffer.data != null) {
+       ByteBuffer bufferData = buffer.data;
+@@ -1821,5 +1832,24 @@
+     }
    }
 +  /** Returns whether the selected native codec is Dolby Vision for a Profile 8 input format. */
 +  static boolean shouldSuppressHdr10PlusMetadataForNativeDolbyVisionProfile8(
@@ -46,20 +62,10 @@ diff --git a/libraries/exoplayer/src/main/java/androidx/media3/exoplayer/video/M
 +    return codecHandlesHdr10PlusOutOfBandMetadata
 +        && !suppressHdr10PlusMetadataForNativeDolbyVisionProfile8;
 +  }
-@@ -1785,6 +1810,12 @@ public class MediaCodecVideoRenderer extends MediaCodecRenderer {
-   @CallSuper
+ 
    @Override
-   protected void onQueueInputBuffer(DecoderInputBuffer buffer) throws ExoPlaybackException {
-+    if (suppressHdr10PlusMetadataForNativeDolbyVisionProfile8
-+        && buffer.data != null
-+        && !buffer.data.isReadOnly()
-+        && !buffer.isEncrypted()) {
-+      HevcHdr10PlusSeiFilter.stripHdr10PlusSeiFromBuffer(buffer.data);
-+    }
-     String mimeType = checkNotNull(getCodecInfo()).mimeType;
-     if (mimeType.equals(MimeTypes.VIDEO_AV1) && buffer.data != null) {
-       ByteBuffer bufferData = buffer.data;
-@@ -2028,7 +2059,9 @@
+   protected int getCodecBufferFlags(DecoderInputBuffer buffer) {
+@@ -2028,7 +2058,9 @@
 -        if (codecHandlesHdr10PlusOutOfBandMetadata) {
 +        if (shouldSendHdr10PlusOutOfBandMetadata(
 +            codecHandlesHdr10PlusOutOfBandMetadata,
