@@ -25,27 +25,19 @@ internal suspend fun readBoundedResponseBytes(
     val response = ByteArray(maxBytes + 1)
     var bytesRead = 0
     try {
-        while (bytesRead < response.size) {
-            // Do not use ByteReadChannel.exhausted() as the EOF gate: when the
-            // producer closes, unread bytes may still remain in readBuffer.
-            // Drain the buffer first and only treat a closed, empty channel as EOF.
-            if (channel.readBuffer.exhausted()) {
-                if (channel.isClosedForRead) break
-                channel.awaitContent()
-                if (channel.readBuffer.exhausted() && channel.isClosedForRead) break
-            }
-
+        // awaitContent() is the channel-level synchronization point. Unlike
+        // checking isClosedForRead first, it still exposes bytes already
+        // buffered when the producer closes the channel.
+        while (bytesRead < response.size && channel.awaitContent()) {
             val count = channel.readBuffer.readAtMostTo(response, bytesRead, response.size)
-            if (count > 0) {
-                bytesRead += count
-            } else if (channel.isClosedForRead && channel.readBuffer.exhausted()) {
-                break
+            if (count <= 0) {
+                throw IOException("Response channel reported content without readable bytes")
             }
-        }
-
-        if (bytesRead > maxBytes) {
-            channel.cancel(null)
-            return null
+            bytesRead += count
+            if (bytesRead > maxBytes) {
+                channel.cancel(null)
+                return null
+            }
         }
 
         channel.closedCause?.let { throw it }
