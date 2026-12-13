@@ -79,7 +79,7 @@ for expected in \
   'path: |' \
   'baselineProfile/build/outputs/apk/full/benchmarkRelease/baselineProfile-full-benchmarkRelease.apk' \
   'baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk' \
-  'expected exactly two distribution-specific instrumentation APKs' \
+  'test "$actual_count" -eq 2' \
   'Upload Macrobenchmark instrumentation APKs' \
   'name: macrobenchmark-instrumentation-apks' \
   "actual_count=\"\$(find baselineProfile/build/outputs/apk -type f -name '*.apk' -path '*/benchmarkRelease/*.apk' | wc -l)\"" \
