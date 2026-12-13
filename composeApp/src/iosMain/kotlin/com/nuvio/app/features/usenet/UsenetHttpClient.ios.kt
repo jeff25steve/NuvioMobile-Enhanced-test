@@ -6,6 +6,7 @@ import io.ktor.client.plugins.HttpTimeout
 
 internal actual fun createUsenetHttpClient(socketTimeoutMillis: Long, requestTimeoutMillis: Long): HttpClient =
     HttpClient(Darwin) {
+        followRedirects = false
         expectSuccess = false
         install(HttpTimeout) {
             connectTimeoutMillis = 10_000
