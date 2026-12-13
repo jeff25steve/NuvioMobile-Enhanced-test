@@ -10,6 +10,40 @@ import kotlin.test.assertTrue
 
 class MpvSurfaceReadinessTest {
     @Test
+    fun observerRegistryRemovesRegistrationsAfterReleaseHasStarted() {
+        val registry = MpvObserverRegistry<String, String>()
+        val eventObserver = "event"
+        val logObserver = "log"
+
+        registry.addEvent(eventObserver)
+        registry.addLog(logObserver)
+        registry.beginRelease()
+
+        assertTrue(registry.removeEvent(eventObserver).not())
+        assertTrue(registry.removeLog(logObserver).not())
+        assertEquals(listOf(eventObserver), registry.drainEventObservers())
+        assertEquals(listOf(logObserver), registry.drainLogObservers())
+        assertTrue(registry.drainEventObservers().isEmpty())
+        assertTrue(registry.drainLogObservers().isEmpty())
+    }
+
+    @Test
+    fun observerRegistryDoesNotRetainObserversRemovedBeforeRelease() {
+        val registry = MpvObserverRegistry<String, String>()
+        val eventObserver = "event"
+        val logObserver = "log"
+
+        registry.addEvent(eventObserver)
+        registry.addLog(logObserver)
+        assertTrue(registry.removeEvent(eventObserver))
+        assertTrue(registry.removeLog(logObserver))
+        registry.beginRelease()
+
+        assertTrue(registry.drainEventObservers().isEmpty())
+        assertTrue(registry.drainLogObservers().isEmpty())
+    }
+
+    @Test
     fun invalidatedSurfaceGenerationCannotAttachAfterRecreation() {
         val generations = MpvSurfaceGeneration()
         val first = generations.begin()!!

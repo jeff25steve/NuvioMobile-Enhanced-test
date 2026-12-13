@@ -45,6 +45,7 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
     private var destroyJob: Job? = null
     private val surfaceLifecycleMutex = Mutex()
     private val surfaceReleases = CopyOnWriteArrayList<Pair<Long, () -> Unit>>()
+    private val observerRegistry = MpvObserverRegistry<MPV.EventObserver, MPV.LogObserver>()
     private val ownedSurfaceTextures = Collections.synchronizedSet(
         Collections.newSetFromMap(IdentityHashMap<SurfaceTexture, Boolean>()),
     )
@@ -100,18 +101,22 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
 
     fun addObserver(observer: MPV.EventObserver) = executeMpv {
         mpv.addObserver(observer)
+        observerRegistry.addEvent(observer)
     }
 
     fun removeObserver(observer: MPV.EventObserver) = executeMpv {
         mpv.removeObserver(observer)
+        observerRegistry.removeEvent(observer)
     }
 
     fun addLogObserver(observer: MPV.LogObserver) = executeMpv {
         mpv.addLogObserver(observer)
+        observerRegistry.addLog(observer)
     }
 
     fun removeLogObserver(observer: MPV.LogObserver) = executeMpv {
         mpv.removeLogObserver(observer)
+        observerRegistry.removeLog(observer)
     }
 
     protected fun updateMpvSurfaceFrameRateHint(
@@ -349,7 +354,16 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
             try {
                 withSurfaceLifecycleLock {
                     runCatching { detachSurface() }.onFailure(::logFailure)
-                    if (mpvInstance.isInitialized()) mpv.close()
+                    if (mpvInstance.isInitialized()) {
+                        observerRegistry.beginRelease()
+                        observerRegistry.drainEventObservers().forEach { observer ->
+                            runCatching { mpv.removeObserver(observer) }.onFailure(::logFailure)
+                        }
+                        observerRegistry.drainLogObservers().forEach { observer ->
+                            runCatching { mpv.removeLogObserver(observer) }.onFailure(::logFailure)
+                        }
+                        mpv.close()
+                    }
                     releaseAllSurfaceResources()
                 }
             } finally {
@@ -515,6 +529,50 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
     }
 }
 
+
+
+/**
+ * Owns registrations belonging to one MPV handle so release can unregister them even
+ * after the normal executeMpv() path has stopped accepting work.
+ */
+internal class MpvObserverRegistry<EventObserver : Any, LogObserver : Any> {
+    private val lock = Any()
+    private val eventObservers = LinkedHashSet<EventObserver>()
+    private val logObservers = LinkedHashSet<LogObserver>()
+    private var releasing = false
+
+    fun addEvent(observer: EventObserver): Boolean = synchronized(lock) {
+        if (releasing) return false
+        eventObservers.add(observer)
+    }
+
+    fun removeEvent(observer: EventObserver): Boolean = synchronized(lock) {
+        if (releasing) return false
+        eventObservers.remove(observer)
+    }
+
+    fun addLog(observer: LogObserver): Boolean = synchronized(lock) {
+        if (releasing) return false
+        logObservers.add(observer)
+    }
+
+    fun removeLog(observer: LogObserver): Boolean = synchronized(lock) {
+        if (releasing) return false
+        logObservers.remove(observer)
+    }
+
+    fun beginRelease() = synchronized(lock) {
+        releasing = true
+    }
+
+    fun drainEventObservers(): List<EventObserver> = synchronized(lock) {
+        eventObservers.toList().also { eventObservers.clear() }
+    }
+
+    fun drainLogObservers(): List<LogObserver> = synchronized(lock) {
+        logObservers.toList().also { logObservers.clear() }
+    }
+}
 
 internal class MpvSurfaceGeneration {
     private val current = AtomicLong(0)
