@@ -148,7 +148,7 @@ for patch_ref in expected_patch_refs:
 # source checkout. This protects the clean pinned checkout from a late patch
 # failure and preserves dependencies between patches in the series.
 preflight_index_init = patch_applier.find('GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD')
-preflight_apply = patch_applier.find('GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file"')
+preflight_apply = patch_applier.find('GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached --verbose "$patch_file"')
 working_tree_apply = patch_applier.find('git -C "$SOURCE_ROOT" apply "$patch_file"')
 if min(preflight_index_init, preflight_apply, working_tree_apply) < 0:
     raise SystemExit("FAIL: ordered alternate-index patch preflight is missing.")
