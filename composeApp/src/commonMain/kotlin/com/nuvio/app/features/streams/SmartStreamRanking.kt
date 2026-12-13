@@ -143,9 +143,12 @@ internal object SmartStreamRanking {
             null -> 0.0
         }
         // A 4K capability measured for another codec is not evidence this codec can decode 4K.
-        if (info.hdr != null && lines != null && lines >= 2160 && info.codec != null &&
-            info.codec in setOf(SmartCodec.HEVC, SmartCodec.AV1) &&
-            !device.screen.supports4k(info.codec)
+        val codec = info.codec
+        if (
+            lines != null &&
+            lines >= 2160 &&
+            (codec == SmartCodec.HEVC || codec == SmartCodec.AV1) &&
+            !device.screen.supports4k(codec)
         ) {
             score -= 50.0
         }

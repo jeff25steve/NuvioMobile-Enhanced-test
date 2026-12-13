@@ -7,6 +7,52 @@ import kotlin.test.assertNull
 class SmartStreamRankingTest {
 
     @Test
+    fun `codec-specific 4k capability penalizes unsupported SDR codec too`() {
+        val device = SmartDeviceProfile(
+            screen = SmartScreenInfo(
+                longSidePx = 3840,
+                shortSidePx = 2160,
+                hdrFormats = emptySet(),
+                hevcHardware = true,
+                av1Hardware = true,
+                decodes4k = true,
+                hevc4k = false,
+                av1_4k = true,
+                externalDisplay = false,
+                isTablet = false,
+            ),
+            onWifi = true,
+            memoryMb = 8192,
+        )
+        val settings = SmartStreamSettings(resolutionLimit = SmartResolutionLimit.P4K)
+        val target = SmartStreamRanking.target(device, settings)
+        val common = SmartStreamInfo(
+            resolution = SmartResolution.UHD4K,
+            hdr = null,
+            codec = null,
+            audio = emptySet(),
+            source = null,
+            sizeBytes = null,
+            instant = SmartInstant.UNKNOWN,
+            isLowQuality = false,
+        )
+        val hevcScore = SmartStreamRanking.score(
+            common.copy(codec = SmartCodec.HEVC),
+            device,
+            target,
+            runtimeSeconds = 120 * 60,
+        )
+        val av1Score = SmartStreamRanking.score(
+            common.copy(codec = SmartCodec.AV1),
+            device,
+            target,
+            runtimeSeconds = 120 * 60,
+        )
+
+        assertEquals(50.0, av1Score - hevcScore)
+    }
+
+    @Test
     fun `best recommendation obeys active resolution filter`() {
         val fourK = stream("Torrentio", "4K", "https://example.com/4k.mkv")
         val fullHd = stream("Torrentio", "1080p", "https://example.com/1080p.mkv")
