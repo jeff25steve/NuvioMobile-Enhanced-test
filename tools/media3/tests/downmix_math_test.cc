@@ -17,12 +17,20 @@ int main() {
     std::fprintf(stderr, "0 dB offset changed the metadata center level\n");
     return 1;
   }
-  if (!near(nuvio_media3::applyCenterMixDbOffset(minus3Db, -3), 0.5)) {
-    std::fprintf(stderr, "-3 dB center offset did not halve the linear amplitude\n");
+  const double minus3DbRatio = std::pow(10.0, -3.0 / 20.0);
+  const double plus3DbRatio = std::pow(10.0, 3.0 / 20.0);
+  const double attenuated = nuvio_media3::applyCenterMixDbOffset(minus3Db, -3);
+  if (!near(attenuated, minus3Db * minus3DbRatio)) {
+    std::fprintf(stderr, "-3 dB center offset did not apply the correct amplitude ratio\n");
     return 1;
   }
-  if (!near(nuvio_media3::applyCenterMixDbOffset(minus3Db, 3), 1.0)) {
-    std::fprintf(stderr, "+3 dB center offset did not restore unity amplitude\n");
+  if (!near(nuvio_media3::applyCenterMixDbOffset(minus3Db, 3),
+            minus3Db * plus3DbRatio)) {
+    std::fprintf(stderr, "+3 dB center offset did not apply the correct amplitude ratio\n");
+    return 1;
+  }
+  if (!near(nuvio_media3::applyCenterMixDbOffset(attenuated, 3), minus3Db)) {
+    std::fprintf(stderr, "Opposite dB offsets did not restore the original linear scale\n");
     return 1;
   }
   if (nuvio_media3::applyCenterMixDbOffset(0.0, 12) != 0.0) {
