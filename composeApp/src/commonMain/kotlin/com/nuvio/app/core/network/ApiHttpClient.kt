@@ -11,9 +11,9 @@ internal expect fun createApiHttpClient(): HttpClient
 internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
 
 /**
- * Read a streamed body through EOF while retaining at most [maxBytes] plus one
- * overflow sentinel byte. Await content explicitly before each read: an empty
- * channel buffer is not EOF while its producer is still active.
+ * Read a streamed body through EOF or [maxBytes] plus one overflow sentinel
+ * byte. Ktor's bounded read waits for subsequent chunks and drains buffered data
+ * when the producer closes.
  *
  * Null means the body exceeded the configured limit.
  */
@@ -33,7 +33,7 @@ internal suspend fun readBoundedResponseBytes(
     }
 
     if (result.size > maxBytes.toLong()) {
-        channel.cancel()
+        channel.cancel(null)
         return null
     }
     channel.closedCause?.let { throw it }
