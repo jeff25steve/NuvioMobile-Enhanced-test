@@ -296,7 +296,7 @@ def self_test() -> None:
             try:
                 validate_gradle_log(mixed_log)
             except RuntimeError as error:
-                if "outside the host-test assertion outcome" not in str(error):
+                if "outside one terminal host-test assertion outcome" not in str(error):
                     raise
             else:
                 raise RuntimeError("Self-test allowed a mixed host-test and compilation failure.")
@@ -304,7 +304,7 @@ def self_test() -> None:
             try:
                 validate_gradle_log("There were failing tests.\nBUILD FAILED\n")
             except RuntimeError as error:
-                if "exactly one task outcome line" not in str(error):
+                if "does not contain an outcome record" not in str(error):
                     raise
             else:
                 raise RuntimeError("Self-test accepted a failure marker without host-task outcome evidence.")
