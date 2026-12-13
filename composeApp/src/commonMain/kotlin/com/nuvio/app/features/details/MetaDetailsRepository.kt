@@ -950,8 +950,11 @@ object MetaDetailsRepository {
         val readyState = withTimeoutOrNull(METADATA_PROVIDER_READY_TIMEOUT_MS) {
             AddonRepository.uiState.first { state ->
                 val candidates = find(state)
-                val preferredProviderReady = preferredKey != null &&
+                val preferredProviderReady = if (preferredKey == null) {
+                    candidates.isNotEmpty()
+                } else {
                     candidates.any { it.manifest.voiceSearchProviderKey() == preferredKey }
+                }
                 preferredProviderReady || !state.hasPendingEnabledAddonManifests()
             }
         } ?: AddonRepository.uiState.value
