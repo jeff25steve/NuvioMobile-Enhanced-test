@@ -98,7 +98,7 @@ class SeekPreviewCacheTest {
     @Test
     fun nearestCachedFrameIgnoresDistantFramesAndSelectsTheClosestValidFrame() {
         assertEquals(
-            9_500L,
+            10_400L,
             nearestSeekPreviewCachePosition(
                 cachePositions = listOf(1_000L, 9_500L, 10_400L, 20_000L),
                 requestedPositionMs = 10_000L,
