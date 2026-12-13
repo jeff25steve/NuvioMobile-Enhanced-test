@@ -138,6 +138,28 @@ class HlsParameterSetInitTest {
     }
 
     @Test
+    fun firstSegmentWithoutParameterSetsStillRunsTheExistingRepairCheck() {
+        val playlist = mediaPlaylist()
+        val firstWithoutSets = segment(withParameterSets = false)
+        val secondWithSets = segment(withParameterSets = true)
+        val fetched = ArrayList<String>()
+
+        val rewritten = HlsParameterSetInit.withParameterSetInit(
+            playlist,
+            "https://host/hls/index.m3u8",
+        ) { uri ->
+            fetched += uri
+            if (uri.endsWith("seg_000.ts")) firstWithoutSets else secondWithSets
+        }
+
+        assertNull(rewritten)
+        assertEquals(
+            listOf("https://host/hls/seg_000.ts", "https://host/hls/seg_001.ts"),
+            fetched,
+        )
+    }
+
+    @Test
     fun brokenSecondSegmentStillGetsInitSegmentFromFirstSegment() {
         val playlist = mediaPlaylist()
         val first = segment(withParameterSets = true)

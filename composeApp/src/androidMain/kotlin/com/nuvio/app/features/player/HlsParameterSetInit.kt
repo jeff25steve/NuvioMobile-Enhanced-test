@@ -68,27 +68,26 @@ internal object HlsParameterSetInit {
         fetchHead: (uri: String) -> ByteArray?
     ): String? {
         val segmentUris = eligibleSegmentUris(playlist) ?: return null
-
-        // Most healthy H.264 streams put their decoder configuration in the first segment.
-        // Confirm that before downloading another segment head: it is not safe to skip repair
-        // merely because the first segment has SPS/PPS, since the second segment may be packaged
-        // differently and the repair exists specifically to protect fresh extractors after seeks.
         val first = fetchHead(UriUtil.resolve(baseUri, segmentUris[0]))?.let(::scanSegmentHead)
-            ?: return null
-        if (!first.hasParameterSets) {
-            // The first segment cannot seed an init map. Keep the original probe order and fail
-            // open if the second segment is healthy or does not show the precise broken pattern.
+        if (first?.hasParameterSets == true) {
+            // Healthy streams have decoder configuration in their first segment. Inspect it
+            // before downloading segment 2; only the uncommon missing-SPS/PPS case needs the
+            // second segment to decide whether an init map is required.
             return null
         }
 
+        // Preserve the established recovery probe for streams whose first segment cannot seed
+        // an init map: only insert one when the second segment starts on an IDR without SPS/PPS
+        // and the first segment can supply matching PAT/PMT and parameter sets.
         val second = fetchHead(UriUtil.resolve(baseUri, segmentUris[1]))?.let(::scanSegmentHead)
             ?: return null
         if (!second.reachedFirstSlice || !second.firstSliceIsIdr || second.hasParameterSets) return null
-        if (first.videoPid != second.videoPid) return null
-        val init = buildInitSegment(first) ?: return null
+        val firstHead = first ?: fetchHead(UriUtil.resolve(baseUri, segmentUris[0]))?.let(::scanSegmentHead)
+            ?: return null
+        if (!firstHead.hasParameterSets || firstHead.videoPid != second.videoPid) return null
+        val init = buildInitSegment(firstHead) ?: return null
         return insertInitSegment(playlist, "data:video/mp2t;base64," + init.toByteString().base64())
     }
-
     /**
      * Segment URIs of a playlist an init segment can be added to: a finished media playlist of at
      * least two clear segments with no init segment, byte ranges or discontinuities of its own.
