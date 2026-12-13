@@ -62,6 +62,16 @@ trace_valid["benchmarks"][0]["profilerOutputs"] = [
 ]
 accepted("safe relative profiler trace reference", trace_valid)
 
+for unsupported_type in ("", "perfetto", "UnknownTrace", "SourceStamp"):
+    unsupported_trace_type = copy.deepcopy(trace_valid)
+    unsupported_trace_type["benchmarks"][0]["profilerOutputs"][0]["type"] = unsupported_type
+    rejected(f"unsupported AndroidX profiler output type {unsupported_type!r}", unsupported_trace_type)
+
+for supported_type in ("MethodTrace", "PerfettoTrace", "StackSamplingTrace"):
+    supported_trace_type = copy.deepcopy(trace_valid)
+    supported_trace_type["benchmarks"][0]["profilerOutputs"][0]["type"] = supported_type
+    accepted(f"AndroidX profiler output type {supported_type}", supported_trace_type)
+
 duplicate_trace_label = copy.deepcopy(trace_valid)
 duplicate_trace_label["benchmarks"][0]["profilerOutputs"].append(
     {"type": "MethodTrace", "label": "startup trace", "filename": "traces/other.trace"}
