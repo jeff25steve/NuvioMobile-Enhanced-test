@@ -28,17 +28,22 @@ internal suspend fun readBoundedResponseBytes(
     val result = Buffer()
     var remaining = maxBytes.toLong() + 1L
 
-    // Mirror Ktor 3.6.2's own readTo loop. isClosedForRead remains false while
-    // Ktor has bytes in its pending flush buffer; accessing readBuffer moves those
-    // bytes into the readable buffer before we calculate and consume the next chunk.
-    while (!channel.isClosedForRead && remaining > 0L) {
-        if (channel.readBuffer.exhausted()) channel.awaitContent()
+    // Drain readable bytes before checking isClosedForRead: a producer can close
+    // immediately after its final write while those bytes are still buffered.
+    // Checking closure in the loop condition would silently drop that final chunk.
+    while (remaining > 0L) {
         val source = channel.readBuffer
-        val count = minOf(remaining, source.remaining)
-        if (count > 0L) {
+        if (!source.exhausted()) {
+            val count = minOf(remaining, source.remaining)
             val read = source.readAtMostTo(result, count)
-            if (read > 0L) remaining -= read
+            if (read > 0L) {
+                remaining -= read
+                continue
+            }
         }
+
+        if (channel.isClosedForRead) break
+        channel.awaitContent()
     }
 
     channel.closedCause?.let { throw it }
