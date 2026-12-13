@@ -26,28 +26,21 @@ internal suspend fun readBoundedResponseBytes(
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
     val result = Buffer()
     var remaining = maxBytes.toLong() + 1L
-    while (remaining > 0L) {
-        // ByteChannel can flush its final bytes into the pending flush buffer just before
-        // close. awaitContent() may return false before those bytes are moved to readBuffer,
-        // so always reacquire readBuffer after awaiting and check it before declaring EOF.
-        var source = channel.readBuffer
-        if (!source.request(1L)) {
-            channel.awaitContent(1)
-            source = channel.readBuffer
-            if (!source.request(1L)) {
-                if (channel.isClosedForRead) break
-                continue
-            }
-        }
 
-        val count = source.readAtMostTo(result, remaining)
-        if (count < 0L) {
-            if (channel.isClosedForRead) break
-            continue
+    // Mirror Ktor 3.6.2's own readTo loop. isClosedForRead remains false while
+    // Ktor has bytes in its pending flush buffer; accessing readBuffer moves those
+    // bytes into the readable buffer before we calculate and consume the next chunk.
+    while (!channel.isClosedForRead && remaining > 0L) {
+        if (channel.readBuffer.exhausted()) channel.awaitContent()
+        val source = channel.readBuffer
+        val count = minOf(remaining, source.remaining)
+        if (count > 0L) {
+            val read = source.readAtMostTo(result, count)
+            if (read > 0L) remaining -= read
         }
-        if (count == 0L) continue
-        remaining -= count
     }
+
+    channel.closedCause?.let { throw it }
     if (result.size > maxBytes.toLong()) return null
     return result.readByteArray()
 }
