@@ -209,6 +209,7 @@ for marker in (
     'MAXIMUM_DECOMPRESSED_SAMPLE_SIZE = 4 * 1024 * 1024',
     'containerColorTransfer != Format.NO_VALUE, containerColorTransfer',
     'skipDuplicateTracks = true;',
+    'if (skipDuplicateTracks)',
     'return EbmlProcessor.ELEMENT_TYPE_UNKNOWN;',
     'tracks[trackIndex].track.type == C.TRACK_TYPE_VIDEO',
     'read_withStray0x80InInfo_skipsElement',
