@@ -30,7 +30,7 @@ jobs:
       # The classifier is loaded from the PR base commit, not the candidate.
       # This prevents a PR from weakening the rules used to classify its own diff.
       - name: Checkout trusted base validation code
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           # The classifier is introduced on main-build-testing. For an
           # enhanced-targeted PR, trust that maintained copy while comparing
@@ -111,7 +111,7 @@ jobs:
 
       - name: Checkout
         if: needs.plan.result == 'success'
-        uses: actions/checkout@v6
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
