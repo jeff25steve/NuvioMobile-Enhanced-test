@@ -96,9 +96,9 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("scripts/install.sh", workflow)
         self.assertIn("kt-affected select", workflow)
         self.assertNotIn("uses: chrisjenx/kt-affected@", workflow)
-        self.assertIn("uses: actions/cache@v6\\n        continue-on-error: true", workflow)
-        self.assertIn("uses: actions/upload-artifact@v7\\n        continue-on-error: true", workflow)
-        self.assertIn("name: Explain shadow-analysis result\\n        if: always()\\n        continue-on-error: true", workflow)
+        self.assertIn("uses: actions/cache@v6\n        continue-on-error: true", workflow)
+        self.assertIn("uses: actions/upload-artifact@v7\n        continue-on-error: true", workflow)
+        self.assertIn("name: Explain shadow-analysis result\n        if: always()\n        continue-on-error: true", workflow)
 
     def test_ci_workflows_use_current_checkout_major(self):
         for relative_path in (
@@ -116,12 +116,15 @@ class PrValidationWorkflowTests(unittest.TestCase):
 
     def test_affected_test_analysis_is_pinned_and_non_blocking(self):
         workflow = read(".github/workflows/pr-validation-shadow.yml")
-        self.assertIn("chrisjenx/kt-affected@cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6", workflow)
-        self.assertIn("version: v0.7.0", workflow)
+        self.assertIn("repository: chrisjenx/kt-affected", workflow)
+        self.assertIn("ref: cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6", workflow)
+        self.assertIn("KT_AFFECTED_VERSION: v0.7.0", workflow)
+        self.assertIn("scripts/install.sh", workflow)
         self.assertIn("continue-on-error: true", workflow)
         self.assertIn("pull_request.base.sha", workflow)
         self.assertIn("pull_request.head.sha", workflow)
         self.assertIn("upload-artifact", workflow)
+        self.assertNotIn("uses: chrisjenx/kt-affected@", workflow)
         self.assertNotIn("./gradlew", workflow)
 
     def test_ci_contract_workflow_pins_actionlint_and_checks_every_workflow(self):
