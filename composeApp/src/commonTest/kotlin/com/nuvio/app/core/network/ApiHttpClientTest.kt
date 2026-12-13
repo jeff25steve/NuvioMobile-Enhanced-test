@@ -48,6 +48,16 @@ class ApiHttpClientTest {
     }
 
     @Test
+    fun `reads all bytes buffered before the producer closes`() = runTest {
+        val channel = ByteChannel(autoFlush = true)
+        channel.writeFully("first-".encodeToByteArray())
+        channel.writeFully("é🙂-last".encodeToByteArray())
+        channel.close()
+
+        assertEquals("first-é🙂-last", readBoundedResponseBody(channel, null, 64))
+    }
+
+    @Test
     fun `rejects a declared response length over the limit`() = runTest {
         assertFailsWith<IOException> { readBoundedResponseBody(ByteReadChannel("x".encodeToByteArray()), 6L, 5) }
     }
