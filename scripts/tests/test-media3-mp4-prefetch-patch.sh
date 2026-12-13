@@ -15,8 +15,8 @@ TAIL_PATCH="$PATCH_DIR/0004-matroska-truncated-tail-recovery.patch"
 NESTED_PATCH="$PATCH_DIR/0005-matroska-nested-seekhead.patch"
 DV_PATCH="$PATCH_DIR/0006-matroska-stale-dolby-vision-config.patch"
 HEVC_PATCH="$PATCH_DIR/0007-matroska-hevc-hlg-sei-detection.patch"
-TRACKS_PATCH="$PATCH_DIR/0008-matroska-tracks-after-clusters.patch"
 DTS_PATCH="$PATCH_DIR/0009-dts-uhd-detection-bounded-header-peek.patch"
+DTS_EOF_PATCH="$PATCH_DIR/0026-matroska-dts-empty-stream-finalization.patch"
 HDMV_PATCH="$PATCH_DIR/0010-hdmv-pgs-truehd-streams.patch"
 BDAV_PATCH="$PATCH_DIR/0011-bdav-m2ts-192-byte-packet-stride.patch"
 FFMPEG_PATCH="$PATCH_DIR/0012-ffmpeg-16k-page-alignment.patch"
@@ -89,7 +89,7 @@ PY
 
 for file in \
     "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" \
-    "$DV_PATCH" "$HEVC_PATCH" "$TRACKS_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" \
+    "$DV_PATCH" "$HEVC_PATCH" "$DTS_PATCH" "$DTS_EOF_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" \
     "$MP4_TEST" "$ZLIB_CLASS" "$ZLIB_TEST" "$TAIL_TEST" "$NESTED_TEST" \
     "$DV_TEST" "$HEVC_HELPER" "$HEVC_TEST" "$TRACKS_TEST" "$DTS_TEST" \
     "$HDMV_PGS_SOURCE" "$HDMV_TRUEHD_SOURCE" "$HDMV_PGS_TEST" "$HDMV_TRUEHD_TEST" \
@@ -166,12 +166,14 @@ grep -Fq 'extractor_hevcSampleWithHlgAlternativeTransferSei_updatesTrackColorInf
 check_count "$HEVC_TEST" 10
 
 # Tracks-after-Clusters: single detour and safe return from an invalid SeekHead pointer.
-grep -Fq 'shouldSeekForTracksBeforeCluster' "$TRACKS_PATCH" || fail "Tracks-after-Clusters detour predicate is missing."
-grep -Fq 'returnFromTracks' "$TRACKS_PATCH" || fail "Invalid Tracks SeekHead pointer recovery is missing."
-grep -Fq 'tracksPlacedAfterCluster_triggerDetour' "$TRACKS_TEST" || fail "Tracks-after-Clusters predicate test is missing."
 grep -Fq 'extractor_tracksAndCuesAfterCluster_readsTracksSeekMapAndSamples' "$TRACKS_TEST" || fail "Tracks/Cues-after-Clusters integration test is missing."
 grep -Fq 'ebmlUint(0xF7, 1)' "$TRACKS_TEST" || fail "Tracks-after-Clusters fixture lacks CueTrack."
-check_count "$TRACKS_TEST" 6
+check_count "$TRACKS_TEST" 2
+grep -Fq 'tracksContentPosition != C.INDEX_UNSET && !readTracks' "$APPLIER" || fail "Pinned source does not verify the upstream Tracks-after-Clusters fix."
+grep -Fq 'seekPositionAfterReadingTracks != C.INDEX_UNSET' "$APPLIER" || fail "Pinned source does not verify Tracks-after-Clusters seek-map finalization."
+if grep -Fq 'TRACKS_AFTER_CLUSTERS_PATCH' "$APPLIER"; then
+    fail "Do not apply a duplicate custom Tracks-after-Clusters patch over the pinned upstream fix."
+fi
 
 # DTS-UHD Profile 2 identification and bounded DTS-HD header parsing.
 grep -Fq 'MAX_DTS_HD_HEADER_SIZE = 4096' "$DTS_PATCH" || fail "DTS-HD header bound is missing."
@@ -181,6 +183,8 @@ grep -Fq 'largeSample_peeksOnlyBoundedHeaderBytes' "$DTS_TEST" || fail "Large-sa
 grep -Fq 'getMaxPeekLimit()' "$DTS_TEST" || fail "DTS tests do not assert bounded peeking."
 grep -Fq 'truncatedCoreHeader_returnsOriginalFormat' "$DTS_TEST" || fail "Truncated DTS core-header regression test is missing."
 grep -Fq 'catch (EOFException e)' "$DTS_PATCH" || fail "Truncated DTS peeks are not handled safely."
+grep -Fq 'waitingForDtsAnalysis' "$DTS_EOF_PATCH" || fail "Empty-stream DTS finalization is missing."
+grep -Fq 'maybeEndTracks();' "$DTS_EOF_PATCH" || fail "Empty-stream DTS does not complete track finalization."
 check_count "$DTS_TEST" 11
 
 # Blu-ray HDMV PGS/TrueHD payload readers use the 1.11.1 end-of-input lifecycle.
@@ -245,9 +249,9 @@ grep -Fq 'SPDX-License-Identifier: GPL-3.0-only' "$FFMPEG_JNI" || fail "FFmpeg J
 grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD' "$APPLIER" || fail "Applier does not initialise the ordered alternate-index preflight."
 grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file"' "$APPLIER" || fail "Applier does not preflight the complete ordered patch series."
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" || fail "Applier does not pin the exact Media3 source commit."
-grep -Fq 'nuvio-media3-1.11.1-patches-v27-applied' "$APPLIER" || fail "Applier does not record the v15 completion marker."
+grep -Fq 'nuvio-media3-1.11.1-patches-v28-applied' "$APPLIER" || fail "Applier does not record the v28 completion marker."
 grep -Fq 'LEGACY_STATE_FILE' "$APPLIER" || fail "Applier does not reject stale patch-set markers."
-for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH TRACKS_AFTER_CLUSTERS_PATCH DTS_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH BUFFER_SEGMENT_PATCH TRUEHD_CODEC_PATCH ID3_SNIFF_PATCH AAC_GAPLESS_PATCH EMPTY_TRUN_PATCH ADTS_MIDFRAME_PATCH MATROSKA_LEGACY_PATCH WRAPPER_CHECKSUM_PATCH ENDED_LOADING_PATCH AD_SEEK_ACK_PATCH MP4_VIDEO_SCOPE_FIX_PATCH MATROSKA_COLOR_SCOPE_FIX_PATCH; do
+for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH DTS_PATCH DTS_EOF_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH BUFFER_SEGMENT_PATCH TRUEHD_CODEC_PATCH ID3_SNIFF_PATCH AAC_GAPLESS_PATCH EMPTY_TRUN_PATCH ADTS_MIDFRAME_PATCH MATROSKA_LEGACY_PATCH WRAPPER_CHECKSUM_PATCH ENDED_LOADING_PATCH AD_SEEK_ACK_PATCH MP4_VIDEO_SCOPE_FIX_PATCH MATROSKA_COLOR_SCOPE_FIX_PATCH; do
     grep -Fq "$patch_name=" "$APPLIER" || fail "Applier is missing $patch_name."
 done
 
