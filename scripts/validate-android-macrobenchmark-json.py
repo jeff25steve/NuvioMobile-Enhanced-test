@@ -7,7 +7,7 @@ three startup cases, without requiring every optional AndroidX field.
 import json
 import math
 import sys
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 EXPECTED_BENCHMARKS = {
     "startupNoCompilation",
@@ -137,10 +137,23 @@ def validate_profiler_outputs(label, result):
         labels.add(output["label"])
         filename = output["filename"]
         path = Path(filename)
-        # Reject Windows separators too, so traversal cannot be smuggled through
-        # a POSIX runner and interpreted differently by a later consumer.
-        if path.is_absolute() or ".." in path.parts or "\\" in filename:
-            fail(f"{item_label}.filename must be a safe relative path")
+        windows_path = PureWindowsPath(filename)
+        # Trace references are consumed by CI artifact tooling on multiple
+        # operating systems. Validate both path grammars on every runner:
+        # Windows drive-relative paths (for example C:trace) are not absolute,
+        # but still escape the intended artifact-relative namespace.
+        if (
+            path.is_absolute()
+            or windows_path.is_absolute()
+            or bool(windows_path.drive)
+            or ".." in path.parts
+            or ".." in windows_path.parts
+            or "\\" in filename
+            or filename != filename.strip()
+            or filename.endswith(("/", "\\"))
+            or path == Path(".")
+        ):
+            fail(f"{item_label}.filename must be a safe relative file path")
 
 def validate(path):
     try:
