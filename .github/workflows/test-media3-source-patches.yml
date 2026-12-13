@@ -195,6 +195,7 @@ jobs:
         run: python3 scripts/ci/summarize-media3-junit.py --self-test
 
       - name: Run common and extractor host tests
+        id: host_tests
         if: needs.plan.result == 'success'
         shell: bash
         run: |
@@ -205,6 +206,18 @@ jobs:
             :lib-extractor:test \
             :lib-exoplayer:test
 
+      - name: Verify host test reports after successful Gradle run
+        if: steps.host_tests.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          report="$(find media3-source/libraries -path '*/buildout/test-results/testDebugUnitTest/*.xml' -type f -print -quit)"
+          if [[ -z "$report" ]]; then
+            echo "Gradle host tests succeeded but produced no XML JUnit reports." >&2
+            exit 1
+          fi
+          echo "Verified JUnit report: $report"
+
       - name: Upload host test reports
         if: always() && needs.plan.result == 'success'
         uses: actions/upload-artifact@v7
@@ -213,7 +226,7 @@ jobs:
           path: |
             media3-source/libraries/*/buildout/reports/tests/testDebugUnitTest/
             media3-source/libraries/*/buildout/test-results/testDebugUnitTest/
-          if-no-files-found: error
+          if-no-files-found: warn
           retention-days: 14
 
       - name: Summarize Media3 JUnit failures
