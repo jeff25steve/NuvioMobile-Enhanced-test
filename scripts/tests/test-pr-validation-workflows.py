@@ -101,14 +101,11 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("len(files) >= 3000", workflow)
         self.assertIn("continue-on-error: true", workflow)
         self.assertIn("steps.scope.outcome != 'success'", workflow)
-        self.assertIn("composeApp/src/", workflow)
-        self.assertIn("androidApp/src/", workflow)
         self.assertIn('or "/src/" in f"/{path}"', workflow)
-        self.assertIn('path.endswith((".kt", ".java", ".kts", ".gradle", ".gradle.kts"))', workflow)
-        self.assertIn("testFixtures/", workflow)
-        self.assertIn("baselineProfile/src/", workflow)
+        self.assertIn('path.endswith(("gradle.properties", ".kt", ".java", ".kts", ".gradle"))', workflow)
+        self.assertIn('"/testFixtures/" in f"/{path}"', workflow)
+        self.assertIn('relevant_files = {"gradlew", "gradlew.bat"}', workflow)
         self.assertIn("gradle/", workflow)
-        self.assertIn("settings.gradle.kts", workflow)
         self.assertIn("native/", workflow)
         self.assertGreaterEqual(
             workflow.count("steps.scope.outputs.run_shadow == 'true'"),
