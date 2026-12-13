@@ -195,7 +195,7 @@ def self_test() -> None:
             try:
                 compare(root, baseline, gradle_log)
             except RuntimeError as error:
-                if "outside the host-test assertion outcome" not in str(error):
+                if not any(message in str(error) for message in ("does not show execution", "outside the host-test assertion outcome")):
                     raise
             else:
                 raise RuntimeError("Self-test allowed a compilation failure through the baseline gate.")
