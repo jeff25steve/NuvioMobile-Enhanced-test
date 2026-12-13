@@ -534,8 +534,6 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
     }
 }
 
-
-
 /**
  * Owns registrations belonging to one MPV handle so release can unregister them even
  * after the normal executeMpv() path has stopped accepting work.
