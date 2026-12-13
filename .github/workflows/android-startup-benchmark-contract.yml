@@ -131,6 +131,7 @@ jobs:
       - name: Run phone and benchmark contract tests
         run: |
           set -euo pipefail
+          set -x
           sh scripts/tests/test-nuvio-phone-benchmark.sh
           sh scripts/tests/test-android-benchmark-bundle-assembly.sh
           sh scripts/tests/test-android-startup-metric-contract.sh
