@@ -164,6 +164,8 @@ verify_patched_tree() {
         || fail "Matroska legacy 0x80 fallback is missing."
     grep -Fq 'skipDuplicateTracks = true;' "$MATROSKA_SOURCE" \
         || fail "Matroska replayed Tracks elements are not suppressed."
+    grep -Fq 'if (skipDuplicateTracks)' "$MATROSKA_SOURCE" \
+        || fail "Matroska duplicate Tracks guard is missing."
     grep -Fq 'return EbmlProcessor.ELEMENT_TYPE_UNKNOWN;' "$MATROSKA_SOURCE" \
         || fail "Matroska duplicate Tracks children are not skipped as a complete element."
     grep -Fq 'read_withStray0x80InInfo_skipsElement' "$MATROSKA_LEGACY_TEST_TARGET" \
