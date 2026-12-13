@@ -2,8 +2,6 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readAvailable
-import kotlinx.coroutines.yield
 import kotlinx.io.IOException
 
 internal expect fun createApiHttpClient(): HttpClient
@@ -12,8 +10,8 @@ internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
 
 /**
  * Read a streamed body through EOF while retaining at most [maxBytes] plus one
- * overflow sentinel byte. readAvailable() is non-blocking when no bytes are
- * currently buffered, so yield in that case to let the channel producer run.
+ * overflow sentinel byte. awaitContent() is the channel-level synchronization
+ * point: it remains true while closed channels still have buffered bytes.
  *
  * Null means the body exceeded the configured limit.
  */
@@ -25,18 +23,17 @@ internal suspend fun readBoundedResponseBytes(
     val bytes = ByteArray(maxBytes + 1)
     var total = 0
     try {
-        while (true) {
-            val count = channel.readAvailable(bytes, total, bytes.size - total)
-            when {
-                count == -1 -> break
-                count == 0 -> yield()
-                else -> {
-                    total += count
-                    if (total > maxBytes) {
-                        channel.cancel(IOException("Response exceeds size limit"))
-                        return null
-                    }
-                }
+        while (channel.awaitContent()) {
+            // Drain the channel's exposed buffer only after awaitContent has
+            // confirmed data is readable. This preserves bytes flushed by close().
+            val count = channel.readBuffer.readAtMostTo(bytes, total, bytes.size)
+            if (count <= 0) {
+                throw IOException("Readable channel reported no buffered bytes")
+            }
+            total += count
+            if (total > maxBytes) {
+                channel.cancel(IOException("Response exceeds size limit"))
+                return null
             }
         }
         channel.closedCause?.let { throw it }
