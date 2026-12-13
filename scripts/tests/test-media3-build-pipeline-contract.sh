@@ -124,7 +124,7 @@ if len(backports.get("items", [])) != 9:
 
 # Every patch in the fail-closed manifest must be preflighted and applied.
 if len(manifest["source_patch_files"]) != 25:
-    raise SystemExit("FAIL: expected twenty-three reviewed source/build patch files.")
+    raise SystemExit("FAIL: expected twenty-five reviewed source/build patch files.")
 for patch_file in manifest["source_patch_files"]:
     if patch_file not in patch_applier:
         raise SystemExit(f"FAIL: patch applier omits manifest patch {patch_file}.")
@@ -137,6 +137,7 @@ expected_patch_refs = (
     '"$ID3_SNIFF_PATCH"', '"$AAC_GAPLESS_PATCH"', '"$EMPTY_TRUN_PATCH"',
     '"$ADTS_MIDFRAME_PATCH"', '"$MATROSKA_LEGACY_PATCH"',
     '"$WRAPPER_CHECKSUM_PATCH"', '"$ENDED_LOADING_PATCH"', '"$AD_SEEK_ACK_PATCH"',
+    '"$MP4_VIDEO_SCOPE_FIX_PATCH"', '"$MATROSKA_COLOR_SCOPE_FIX_PATCH"',
 )
 patch_loop_start = patch_applier.find("for patch_file in ")
 patch_loop_end = patch_applier.find("; do", patch_loop_start)
