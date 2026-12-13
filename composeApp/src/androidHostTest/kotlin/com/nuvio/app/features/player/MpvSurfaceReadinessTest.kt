@@ -19,6 +19,8 @@ class MpvSurfaceReadinessTest {
         registry.addLog(logObserver)
         registry.beginRelease()
 
+        assertTrue(registry.addEvent("late-event").not())
+        assertTrue(registry.addLog("late-log").not())
         assertTrue(registry.removeEvent(eventObserver).not())
         assertTrue(registry.removeLog(logObserver).not())
         assertEquals(listOf(eventObserver), registry.drainEventObservers())

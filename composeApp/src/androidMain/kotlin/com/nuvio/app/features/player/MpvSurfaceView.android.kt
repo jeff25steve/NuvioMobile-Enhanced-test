@@ -101,7 +101,9 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
 
     fun addObserver(observer: MPV.EventObserver) = executeMpv {
         mpv.addObserver(observer)
-        observerRegistry.addEvent(observer)
+        if (!observerRegistry.addEvent(observer)) {
+            mpv.removeObserver(observer)
+        }
     }
 
     fun removeObserver(observer: MPV.EventObserver) = executeMpv {
@@ -111,7 +113,9 @@ internal abstract class MpvSurfaceView(context: Context, private val vo: String)
 
     fun addLogObserver(observer: MPV.LogObserver) = executeMpv {
         mpv.addLogObserver(observer)
-        observerRegistry.addLog(observer)
+        if (!observerRegistry.addLog(observer)) {
+            mpv.removeLogObserver(observer)
+        }
     }
 
     fun removeLogObserver(observer: MPV.LogObserver) = executeMpv {
