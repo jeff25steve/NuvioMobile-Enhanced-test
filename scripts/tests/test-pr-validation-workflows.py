@@ -89,6 +89,20 @@ class PrValidationWorkflowTests(unittest.TestCase):
         )
         self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}", workflow)
 
+    def test_ci_workflows_use_current_checkout_major(self):
+        for relative_path in (
+            ".github/workflows/pr-full-debug-build.yml",
+            ".github/workflows/pr-playstore-debug-build.yml",
+            ".github/workflows/android-startup-benchmark-contract.yml",
+            ".github/workflows/test-media3-source-patches.yml",
+            ".github/workflows/build-media3-custom-aars.yml",
+            ".github/workflows/pr-validation-contracts.yml",
+            ".github/workflows/pr-validation-shadow.yml",
+        ):
+            workflow = read(relative_path)
+            self.assertIn("actions/checkout@v7", workflow, relative_path)
+            self.assertNotIn("actions/checkout@v6", workflow, relative_path)
+
     def test_affected_test_analysis_is_pinned_and_non_blocking(self):
         workflow = read(".github/workflows/pr-validation-shadow.yml")
         self.assertIn("chrisjenx/kt-affected@cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6", workflow)
