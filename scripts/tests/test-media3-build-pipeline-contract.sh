@@ -366,6 +366,12 @@ if "actions/upload-artifact" not in workflow:
 
 if "workflow_dispatch:" not in source_test_workflow or "pull_request:" not in source_test_workflow:
     raise SystemExit("FAIL: source-patch qualification must support both PR validation and manual dispatch.")
+
+# Robolectric SDK 36 requires Java 21; keep the source-test workflow toolchain aligned.
+if "java-version: '21'" not in source_test_workflow or "Set up Java 21" not in source_test_workflow:
+    raise SystemExit("FAIL: Media3 SDK 36 host tests must run on Java 21.")
+if "java-version: '17'" in source_test_workflow:
+    raise SystemExit("FAIL: Media3 SDK 36 host tests cannot run on Java 17.")
 if not re.search(r"^\s*branches:\s*\[main-build-testing\]", source_test_workflow, re.MULTILINE):
     raise SystemExit("FAIL: source-patch PR qualification must target main-build-testing.")
 if re.search(r"^\s*(push|schedule):", source_test_workflow, re.MULTILINE):
