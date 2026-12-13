@@ -17,10 +17,10 @@ class SmartHdrCapabilityTest {
     }
 
     @Test
-    fun onlyHdr10AndHlgAreAcceptedByHdr10Display() {
+    fun hdr10PlusBaseLayerIsCompatibleWhileHlgRemainsDistinct() {
         assertTrue(SmartHdr.HDR10.isDisplayCompatibleWith(setOf(SmartHdr.HDR10)))
         assertTrue(SmartHdr.HLG.isDisplayCompatibleWith(setOf(SmartHdr.HLG)))
-        assertFalse(SmartHdr.HDR10_PLUS.isDisplayCompatibleWith(setOf(SmartHdr.HDR10)))
+        assertTrue(SmartHdr.HDR10_PLUS.isDisplayCompatibleWith(setOf(SmartHdr.HDR10)))
         assertFalse(SmartHdr.DOLBY_VISION.isDisplayCompatibleWith(setOf(SmartHdr.HDR10)))
         assertFalse(SmartHdr.HLG.isDisplayCompatibleWith(setOf(SmartHdr.HDR10)))
         assertTrue(SmartHdr.HLG_PLUS.isDisplayCompatibleWith(setOf(SmartHdr.HLG_PLUS)))
