@@ -279,6 +279,10 @@ verify_patched_tree() {
 
     grep -Fq 'isStaleContainerDolbyVisionConfig' "$MATROSKA_SOURCE" \
         || fail "Stale Matroska Dolby Vision metadata guard is missing."
+    grep -Fq 'containerColorTransfer != Format.NO_VALUE, containerColorTransfer' "$MATROSKA_SOURCE" \
+        || fail "Matroska stale Dolby Vision guard does not use pinned container color fields."
+    grep -Fq 'tracks[trackIndex].track.type == C.TRACK_TYPE_VIDEO' "$MP4_SOURCE" \
+        || fail "MP4 prefetch reference-track selection must scan in-scope video tracks."
     grep -Fq 'Ignoring stale Matroska Dolby Vision config' "$MATROSKA_SOURCE" \
         || fail "Stale Matroska Dolby Vision metadata diagnostic is missing."
     cmp -s "$PATCH_DIR/MatroskaStaleDolbyVisionTest.java" "$DV_TEST_TARGET" \
