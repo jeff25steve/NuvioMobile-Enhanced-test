@@ -1,6 +1,6 @@
 package com.nuvio.app.features.usenet
 
-import com.nuvio.app.core.network.SharedOkHttpClient
+import com.nuvio.app.core.network.NuvioDns
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 import io.ktor.client.plugins.HttpTimeout
@@ -9,7 +9,7 @@ internal actual fun createUsenetHttpClient(socketTimeoutMillis: Long, requestTim
     HttpClient(OkHttp) {
         expectSuccess = false
         engine {
-            preconfigured = SharedOkHttpClient.base
+            dns = NuvioDns
         }
         install(HttpTimeout) {
             connectTimeoutMillis = 10_000
