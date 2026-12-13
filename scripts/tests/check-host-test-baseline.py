@@ -55,10 +55,10 @@ def read_failures(results_dir: Path) -> tuple[int, set[str], list[str]]:
                 raise RuntimeError(f"JUnit testcase missing classname/name in {report}")
             identity = f"{full_classname}#{name}"
             previous_report = seen_cases.get(identity)
-            if previous_report is not None and previous_report != report:
+            if previous_report is not None:
                 raise RuntimeError(
                     f"Duplicate JUnit testcase identity {identity} in {previous_report} and {report}; "
-                    "duplicate reports cannot inflate the completeness count."
+                    "duplicate testcase entries cannot inflate the completeness count."
                 )
             seen_cases[identity] = report
 
@@ -227,7 +227,26 @@ def self_test() -> None:
             else:
                 raise RuntimeError("Self-test allowed a mixed host-test and compilation failure.")
 
+            # Duplicate case identities must also be rejected within one report.
+            (duplicate_dir / "TEST-copy.xml").unlink()
+            report.write_text(
+                '<testsuite><testcase classname="sample.PassTest" name="duplicate"/>'
+                '<testcase classname="sample.PassTest" name="duplicate"/></testsuite>',
+                encoding="utf-8",
+            )
+            try:
+                read_failures(root)
+            except RuntimeError as error:
+                if "Duplicate JUnit testcase identity" not in str(error):
+                    raise
+            else:
+                raise RuntimeError("Self-test allowed repeated testcase identities in one report.")
+
             # A duplicated XML report must not inflate the unique testcase count.
+            report.write_text(
+                '<testsuite><testcase classname="sample.PassTest" name="unique"/></testsuite>',
+                encoding="utf-8",
+            )
             (duplicate_dir / "TEST-copy.xml").write_text(report.read_text(encoding="utf-8"), encoding="utf-8")
             try:
                 read_failures(root)
