@@ -184,12 +184,10 @@ class NewznabClientTest {
                 MockResponse().setResponseCode(302).addHeader("Location", "/1/api")
             }
 
-            val error = runCatching {
+            val error = requireNotNull(runCatching {
                 NewznabClient(MemoryStorage())
                     .capabilities(server.indexer(), live = true)
-            }.exceptionOrNull()
-
-            assertNotNull(error)
+            }.exceptionOrNull())
             assertTrue(error.message.orEmpty().contains("redirect loop"))
             assertEquals(1, asked.size)
         }
@@ -203,13 +201,11 @@ class NewznabClientTest {
                 MockResponse().setResponseCode(302).addHeader("Location", "/redirect/$next")
             }
 
-            val error = runCatching {
+            val error = requireNotNull(runCatching {
                 NewznabClient(MemoryStorage())
                     .capabilities(server.indexer(), live = true)
-            }.exceptionOrNull()
-
-            assertNotNull(error)
-            assertTrue(error?.message.orEmpty().contains("Too many indexer redirects") == true)
+            }.exceptionOrNull())
+            assertTrue(error.message.orEmpty().contains("Too many indexer redirects"))
             assertEquals(6, asked.size)
         }
     }
