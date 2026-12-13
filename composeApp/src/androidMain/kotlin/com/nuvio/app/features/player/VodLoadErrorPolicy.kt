@@ -33,19 +33,26 @@ internal object VodLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
     override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
         val statusCode = loadErrorInfo.exception.httpResponseCode()
             ?: return super.getRetryDelayMsFor(loadErrorInfo)
-        if (statusCode in PERMANENT_CLIENT_ERROR_CODES) return C.TIME_UNSET
-        if (statusCode !in RETRYABLE_HTTP_ERROR_CODES) return super.getRetryDelayMsFor(loadErrorInfo)
+        if (statusCode == 416) return super.getRetryDelayMsFor(loadErrorInfo)
+
+        val retryAfter = if (statusCode in RETRY_AFTER_STATUS_CODES) {
+            loadErrorInfo.loadEventInfo.responseHeaders.retryAfterDelayMs()
+        } else {
+            null
+        }
+        val retryable = statusCode in TRANSIENT_CLIENT_ERROR_CODES ||
+            statusCode in 500..599 ||
+            (statusCode == 413 && retryAfter != null)
+        if (statusCode in 400..499 && !retryable) return C.TIME_UNSET
+        if (!retryable) return super.getRetryDelayMsFor(loadErrorInfo)
         if (loadErrorInfo.errorCount > MAX_HTTP_RETRIES) return C.TIME_UNSET
 
         val exponent = (loadErrorInfo.errorCount - 1).coerceAtLeast(0).coerceAtMost(MAX_HTTP_RETRIES - 1)
         val backoff = (INITIAL_HTTP_RETRY_DELAY_MS * (1L shl exponent))
             .coerceAtMost(MAX_HTTP_RETRY_DELAY_MS)
-        if (statusCode == 429 || statusCode == 503) {
-            val retryAfter = loadErrorInfo.loadEventInfo.responseHeaders.retryAfterDelayMs()
-            if (retryAfter != null) {
-                if (retryAfter > MAX_RETRY_AFTER_DELAY_MS) return C.TIME_UNSET
-                return maxOf(backoff, retryAfter)
-            }
+        if (retryAfter != null) {
+            if (retryAfter > MAX_RETRY_AFTER_DELAY_MS) return C.TIME_UNSET
+            return maxOf(backoff, retryAfter)
         }
         return backoff
     }
@@ -81,6 +88,6 @@ internal object VodLoadErrorPolicy : DefaultLoadErrorHandlingPolicy() {
             .firstOrNull()
             ?.responseCode
 
-    private val PERMANENT_CLIENT_ERROR_CODES = setOf(400, 401, 403, 404, 405, 410, 422)
-    private val RETRYABLE_HTTP_ERROR_CODES = setOf(408, 425, 429) + (500..599)
+    private val TRANSIENT_CLIENT_ERROR_CODES = setOf(408, 425, 429)
+    private val RETRY_AFTER_STATUS_CODES = setOf(413, 429, 503)
 }
