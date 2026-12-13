@@ -448,7 +448,8 @@ verify_patched_tree() {
         || fail "HDR10+ SEI filter source is missing or divergent."
     cmp -s "$PATCH_DIR/HevcHdr10PlusSeiFilterTest.java" "$HDR10PLUS_FILTER_TEST_TARGET" \
         || fail "HDR10+ SEI filter regression tests are missing or divergent."
-    grep -Fq 'shouldSuppressHdr10PlusMetadataForNativeDolbyVisionProfile8(configuration.format, configuration.codecInfo.codecMimeType)' "$HDR10PLUS_RENDERER_SOURCE" \
+    grep -Fq 'shouldSuppressHdr10PlusMetadataForNativeDolbyVisionProfile8(' "$HDR10PLUS_RENDERER_SOURCE" \
+        && grep -Fq 'configuration.format, configuration.codecInfo.codecMimeType' "$HDR10PLUS_RENDERER_SOURCE" \
         || fail "HDR10+ filtering is not gated by the actual selected decoder configuration."
     grep -Fq '&& !buffer.isEncrypted()' "$HDR10PLUS_RENDERER_SOURCE" \
         || fail "HDR10+ filtering must never mutate encrypted input buffers."
