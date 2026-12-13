@@ -44,6 +44,7 @@
 
 **Files:**
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/DetailsDestinations.kt`
+- Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/PosterDetailsNavigation.kt`
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/MainAppContent.kt`
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/CatalogDestination.kt`
 - Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/PosterDetailsNavigationTest.kt`
