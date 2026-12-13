@@ -1,0 +1,7 @@
+diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
+--- a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
++++ b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
+@@ -3065,1 +3065,2 @@
+-          if (isStaleContainerDolbyVisionConfig(hasColorInfo, colorTransfer)) {
++          if (isStaleContainerDolbyVisionConfig(
++              containerColorTransfer != Format.NO_VALUE, containerColorTransfer)) {
