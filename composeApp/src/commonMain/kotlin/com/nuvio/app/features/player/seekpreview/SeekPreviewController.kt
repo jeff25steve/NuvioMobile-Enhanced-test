@@ -116,6 +116,7 @@ internal class SeekPreviewController(
     private var feedArrived: CompletableDeferred<Unit>? = null
     private var feedArrivedTargetMs: Long? = null
     private var prefetchJob: Job? = null
+    private var prefetchGeneration = 0
     private var speculationAllowed = true
     private var disposed = false
 
@@ -144,7 +145,6 @@ internal class SeekPreviewController(
             scrubbing = true
             warmJob?.cancel()
             cancelPrefetch()
-            warmJob?.cancel()
             feedWarming = false
             feedDurationMs = durationMs
             wantFeed(positionMs.coerceIn(0L, durationMs))
@@ -342,6 +342,7 @@ internal class SeekPreviewController(
     }
 
     private fun cancelPrefetch() {
+        prefetchGeneration++
         prefetchJob?.cancel()
         prefetchJob = null
         feedArrived?.cancel()
@@ -363,6 +364,7 @@ internal class SeekPreviewController(
         if (durationMs <= 0L) return
         val anchorMs = feedAnchorMs.coerceIn(0L, durationMs)
         val stepMs = (durationMs / PrefetchCount).coerceAtLeast(PrefetchMinStepMs)
+        val generation = ++prefetchGeneration
         prefetchJob = scope.launch {
             delay(PrefetchDelayMs)
             try {
@@ -404,7 +406,7 @@ internal class SeekPreviewController(
                     feedArrived = null
                     feedArrivedTargetMs = null
                 }
-                prefetchJob = null
+                if (prefetchGeneration == generation) prefetchJob = null
             }
         }
     }
