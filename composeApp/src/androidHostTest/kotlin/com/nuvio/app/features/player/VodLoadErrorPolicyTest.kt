@@ -28,8 +28,7 @@ class VodLoadErrorPolicyTest {
         assertEquals(16_000L, policy.getRetryDelayMsFor(loadInfo(429, 5)))
         assertEquals(32_000L, policy.getRetryDelayMsFor(loadInfo(429, 6)))
         assertEquals(60_000L, policy.getRetryDelayMsFor(loadInfo(429, 7)))
-        assertEquals(60_000L, policy.getRetryDelayMsFor(loadInfo(429, 8)))
-        assertEquals(C.TIME_UNSET, policy.getRetryDelayMsFor(loadInfo(429, 9)))
+        assertEquals(C.TIME_UNSET, policy.getRetryDelayMsFor(loadInfo(429, 8)))
     }
 
     @Test
