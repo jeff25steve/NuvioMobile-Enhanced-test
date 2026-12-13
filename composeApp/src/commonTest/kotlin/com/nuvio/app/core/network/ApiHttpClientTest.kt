@@ -93,6 +93,19 @@ class ApiHttpClientTest {
     }
 
     @Test
+    fun `propagates upstream failure after draining buffered response bytes`() = runTest {
+        val channel = ByteChannel(autoFlush = true)
+        val cause = IOException("upstream failed")
+        channel.writeFully("partial".encodeToByteArray())
+        channel.close(cause)
+
+        val failure = assertFailsWith<IOException> {
+            readBoundedResponseBody(channel, null, 64)
+        }
+        assertEquals("upstream failed", failure.message)
+    }
+
+    @Test
     fun `cancellation while waiting for the next chunk is propagated`() = runTest {
         val channel = ByteChannel(autoFlush = true)
         channel.writeFully(byteArrayOf(1, 2, 3))
