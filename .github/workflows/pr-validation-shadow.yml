@@ -38,20 +38,45 @@ jobs:
           restore-keys: |
             kt-affected-${{ runner.os }}-${{ github.event.pull_request.number }}-
 
-      # kt-affected v0.7.0's JSON summary uses PEP 701 f-string syntax.
-      # Pin Python 3.12 explicitly; the runner's system python3 may be older.
-      - name: Set up Python 3.12 for kt-affected
-        uses: actions/setup-python@v6
+      # Use the pinned upstream installer and binary directly. The composite
+      # action's own Python summary currently contains an invalid escaped-quote
+      # f-string, so bypass only that wrapper while retaining its checksum-verified
+      # v0.7.0 release binary and exact source revision.
+      - name: Checkout pinned kt-affected source
+        uses: actions/checkout@v7
+        continue-on-error: true
         with:
-          python-version: '3.12'
+          repository: chrisjenx/kt-affected
+          ref: cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6
+          path: .github/actions/kt-affected
+          persist-credentials: false
+
+      - name: Install pinned kt-affected binary
+        continue-on-error: true
+        shell: bash
+        env:
+          KT_AFFECTED_VERSION: v0.7.0
+          KT_AFFECTED_INSTALL_DIR: ${{ runner.temp }}/kt-affected-bin
+        run: |
+          set -euo pipefail
+          sh .github/actions/kt-affected/scripts/install.sh
+          echo "$KT_AFFECTED_INSTALL_DIR" >> "$GITHUB_PATH"
 
       - name: Generate the affected-test proposal (shadow only)
         id: affected
         continue-on-error: true
-        uses: chrisjenx/kt-affected@cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6
-        with:
-          version: v0.7.0
-          base: ${{ github.event.pull_request.base.sha }}
+        shell: bash
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          base=()
+          [[ -z "$BASE" ]] || base=(--base "$BASE")
+          plan="$RUNNER_TEMP/kt-affected-plan.json"
+          kt-affected select "${base[@]}" --format json > "$plan"
+          args="$(kt-affected select "${base[@]}" --format gradle)"
+          echo "plan-file=$plan" >> "$GITHUB_OUTPUT"
+          echo "gradle-args=$args" >> "$GITHUB_OUTPUT"
 
       - name: Upload the proposed test plan
         if: always() && steps.affected.outcome == 'success' && steps.affected.outputs.plan-file != ''
