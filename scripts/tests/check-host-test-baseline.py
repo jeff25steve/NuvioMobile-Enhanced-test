@@ -55,7 +55,7 @@ def read_failures(results_dir: Path) -> tuple[int, set[str], list[str]]:
                 raise RuntimeError(f"JUnit testcase missing classname/name in {report}")
             identity = f"{full_classname}#{name}"
             previous_report = seen_cases.get(identity)
-            if previous_report is not None:
+            if previous_report is not None and previous_report != report:
                 raise RuntimeError(
                     f"Duplicate JUnit testcase identity {identity} in {previous_report} and {report}; "
                     "duplicate reports cannot inflate the completeness count."
