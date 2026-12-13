@@ -4,7 +4,6 @@ import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.InternalAPI
 import io.ktor.utils.io.exhausted
-import kotlinx.io.Buffer
 import kotlinx.io.IOException
 
 internal expect fun createApiHttpClient(): HttpClient
@@ -24,24 +23,23 @@ internal suspend fun readBoundedResponseBytes(
     maxBytes: Int,
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
-    val response = Buffer()
+    val response = ByteArray(maxBytes + 1)
+    var bytesRead = 0
     try {
-        val limit = maxBytes.toLong() + 1L
-        while (response.size < limit && !channel.exhausted()) {
-            val count = minOf(limit - response.size, channel.readBuffer.remaining)
-            if (count > 0L) channel.readBuffer.readTo(response, count)
+        while (bytesRead < response.size && !channel.exhausted()) {
+            val count = channel.readBuffer.readAtMostTo(response, bytesRead, response.size)
+            if (count < 0) break
+            if (count == 0) continue
+            bytesRead += count
         }
 
-        if (response.size > maxBytes.toLong()) {
+        if (bytesRead > maxBytes) {
             channel.cancel(null)
             return null
         }
 
         channel.closedCause?.let { throw it }
-
-        val bytes = ByteArray(response.size.toInt())
-        if (bytes.isNotEmpty()) response.readAtMostTo(bytes)
-        return bytes
+        return response.copyOf(bytesRead)
     } catch (cause: Throwable) {
         channel.cancel(cause)
         throw cause
