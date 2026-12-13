@@ -86,6 +86,33 @@ class NewznabClientTest {
         }
     }
 
+    @Test fun `relative redirects resolve against each previous path and retain same-authority query credentials`() = runBlocking {
+        MockWebServer().use { server ->
+            val asked = server.answer { url ->
+                when (url.encodedPath) {
+                    "/1/api" -> MockResponse().setResponseCode(302).addHeader("Location", "v2/alternate-caps")
+                    "/1/v2/alternate-caps" -> MockResponse().setResponseCode(307).addHeader("Location", "final-caps")
+                    "/1/v2/final-caps" -> MockResponse().setBody(capsXml)
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+
+            val client = NewznabClient(MemoryStorage())
+            val caps = client.capabilities(server.indexer(key = "private-api-key"), live = true)
+
+            assertTrue(caps.searchAvailable)
+            assertEquals(
+                listOf("/1/api", "/1/v2/alternate-caps", "/1/v2/final-caps"),
+                asked.map { it.encodedPath },
+            )
+            asked.forEach { request ->
+                assertEquals("private-api-key", request.queryParameter("apikey"))
+                assertEquals("1", request.queryParameter("custom"))
+                assertEquals("caps", request.queryParameter("t"))
+            }
+        }
+    }
+
     @Test fun `unlimited reads beyond the old bound and listing still applies its own limit`() = runBlocking {
         MockWebServer().use { server ->
             val asked = server.answer { url ->
