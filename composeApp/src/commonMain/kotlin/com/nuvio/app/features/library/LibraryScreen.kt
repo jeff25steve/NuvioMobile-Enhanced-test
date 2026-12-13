@@ -1330,28 +1330,20 @@ fun LibraryScreen(
                     },
                     // Keep artwork edge-to-edge, but constrain the Saved fade to the title
                     // header itself so it cannot paint over the Saved/Cloud source-switch pill.
-                    modifier = (if (cloudHeaderBackdropActive || savedHeaderScrimEnabled) {
-                        Modifier
+                    modifier = if (
+                        savedHeaderScrimEnabled && libraryTitleHeaderNeedsOpaqueBackground(sourceMode)
+                    ) {
+                        Modifier.background(MaterialTheme.colorScheme.background)
                     } else {
-                        Modifier.padding(horizontal = 16.dp)
-                    }).then(
-                        if (savedHeaderScrimEnabled && libraryTitleHeaderNeedsOpaqueBackground(sourceMode)) {
-                            Modifier.background(MaterialTheme.colorScheme.background)
-                        } else {
-                            Modifier
-                        },
-                    ),
+                        Modifier
+                    },
                     backgroundBrushOverride = when {
                         cloudHeaderBackdropActive -> cloudHeaderBackgroundBrush
                         savedHeaderScrimEnabled -> savedHeaderScrimBrush
                         else -> null
                     },
                     backgroundBrushBottomInset = librarySavedHeaderScrimBottomInset(savedHeaderScrimEnabled),
-                    contentHorizontalPadding = if (cloudHeaderBackdropActive || savedHeaderScrimEnabled) {
-                        16.dp
-                    } else {
-                        0.dp
-                    },
+                    contentHorizontalPadding = 16.dp,
                     bottomContentPadding = if (sourceMode == LibraryViewMode.Saved) 0.dp else NuvioTokens.Space.s4,
                     titleStyle = libraryHeaderTitleStyle(MaterialTheme.nuvioTypeScale),
                     actions = sourceSwitchTrailingActions,
