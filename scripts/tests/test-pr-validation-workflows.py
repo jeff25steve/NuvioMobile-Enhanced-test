@@ -89,6 +89,13 @@ class PrValidationWorkflowTests(unittest.TestCase):
         )
         self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}", workflow)
 
+    def test_shadow_selector_uses_python_312_for_pep701_compatibility(self):
+        workflow = read(".github/workflows/pr-validation-shadow.yml")
+        python_setup = workflow.index("uses: actions/setup-python@v6")
+        selector = workflow.index("uses: chrisjenx/kt-affected@")
+        self.assertIn("python-version: '3.12'", workflow)
+        self.assertLess(python_setup, selector)
+
     def test_ci_workflows_use_current_checkout_major(self):
         for relative_path in (
             ".github/workflows/pr-full-debug-build.yml",
