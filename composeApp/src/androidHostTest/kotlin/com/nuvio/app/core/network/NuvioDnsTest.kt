@@ -4,6 +4,8 @@ import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.InetAddress
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -303,6 +305,119 @@ class NuvioDnsTest {
     }
 
     @Test
+    fun returnsIpv4AfterResolutionDelayWhenIpv6IsStillPending() {
+        val ipv4 = DohAnswer(
+            addresses = listOf(address(4)),
+            ttlSeconds = 120L,
+            hasAnswerRecords = true,
+            cacheExpiresAtMs = 121_000L,
+        )
+        val ipv6 = DohAnswer(
+            addresses = listOf(ipv6Address()),
+            ttlSeconds = 30L,
+            hasAnswerRecords = true,
+            cacheExpiresAtMs = 31_000L,
+        )
+        val completeIpv6 = AtomicReference<((Result<DohAnswer>) -> Unit)?>(null)
+        var lateAnswer: DohAnswer? = null
+        val startedAt = System.nanoTime()
+
+        val result = resolveDohAnswers(
+            queryIpv4 = { ipv4 },
+            startIpv6 = { complete -> completeIpv6.set(complete); {} },
+            onLateIpv6 = { lateAnswer = it },
+            resolutionDelayMs = 20L,
+        )
+        val elapsedMs = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startedAt)
+
+        assertEquals(listOf(address(4)), result.addresses)
+        assertEquals(121_000L, result.cacheExpiresAtMs)
+        assertTrue(elapsedMs < 250L, "Slow AAAA must not hold up the IPv4 result")
+        completeIpv6.get()!!.invoke(Result.success(ipv6))
+        assertSame(ipv6, lateAnswer)
+    }
+
+    @Test
+    fun includesIpv6ThatCompletesWithinResolutionDelay() {
+        val ipv4 = DohAnswer(
+            addresses = listOf(address(4)),
+            ttlSeconds = 120L,
+            hasAnswerRecords = true,
+            cacheExpiresAtMs = 121_000L,
+        )
+        val ipv6 = DohAnswer(
+            addresses = listOf(ipv6Address()),
+            ttlSeconds = 30L,
+            hasAnswerRecords = true,
+            cacheExpiresAtMs = 31_000L,
+        )
+        val result = resolveDohAnswers(
+            queryIpv4 = { ipv4 },
+            startIpv6 = { complete ->
+                complete(Result.success(ipv6));
+                {}
+            },
+            resolutionDelayMs = 50L,
+        )
+
+        assertEquals(listOf(address(4), ipv6Address()), result.addresses)
+        assertEquals(31_000L, result.cacheExpiresAtMs)
+    }
+
+    @Test
+    fun lateIpv6FailureDoesNotInvokeCacheCallback() {
+        val completeIpv6 = AtomicReference<((Result<DohAnswer>) -> Unit)?>(null)
+        var lateCallbacks = 0
+        val ipv4 = DohAnswer(
+            addresses = listOf(address(4)),
+            ttlSeconds = 120L,
+            hasAnswerRecords = true,
+            cacheExpiresAtMs = 121_000L,
+        )
+        val result = resolveDohAnswers(
+            queryIpv4 = { ipv4 },
+            startIpv6 = { complete -> completeIpv6.set(complete); {} },
+            onLateIpv6 = { lateCallbacks++ },
+            resolutionDelayMs = 1L,
+        )
+        completeIpv6.get()!!.invoke(Result.failure(IOException("late AAAA failure")))
+        assertEquals(listOf(address(4)), result.addresses)
+        assertEquals(0, lateCallbacks)
+    }
+
+    @Test
+    fun lateIpv6CannotRepopulateCacheAfterProviderGenerationChanges() {
+        val cache = DnsAddressCache(maxEntries = 2)
+        val generation = cache.generation()
+        val completeIpv6 = AtomicReference<((Result<DohAnswer>) -> Unit)?>(null)
+        val ipv6 = DohAnswer(
+            addresses = listOf(ipv6Address()),
+            ttlSeconds = 30L,
+            hasAnswerRecords = true,
+            cacheExpiresAtMs = 31_000L,
+        )
+
+        resolveDohAnswers(
+            queryIpv4 = { DohAnswer(listOf(address(4)), 120L, true, 121_000L) },
+            startIpv6 = { complete -> completeIpv6.set(complete); {} },
+            onLateIpv6 = { answer ->
+                cache.put(
+                    key = "provider|host",
+                    addresses = answer.addresses,
+                    expiresAtMs = requireNotNull(answer.cacheExpiresAtMs),
+                    nowMs = 1L,
+                    expectedGeneration = generation,
+                )
+            },
+            resolutionDelayMs = 1L,
+        )
+        cache.clear()
+        completeIpv6.get()!!.invoke(Result.success(ipv6))
+
+        assertNull(cache.get("provider|host", 2L))
+    }
+
+    @Test
     fun cancelsIpv6LookupWhenIpv4LookupFails() {
         val ipv4Failure = IOException("A lookup failed")
         var ipv6Cancelled = false
@@ -324,6 +439,10 @@ class NuvioDnsTest {
 
     private fun address(lastOctet: Int): InetAddress =
         InetAddress.getByAddress(byteArrayOf(192.toByte(), 0, 2, lastOctet.toByte()))
+
+    private fun ipv6Address(): InetAddress = InetAddress.getByAddress(
+        byteArrayOf(0x20, 0x01, 0x0d, 0xb8.toByte(), 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1),
+    )
 }
 
 private fun dnsResponse(vararg answerRecords: ByteArray): ByteArray {
