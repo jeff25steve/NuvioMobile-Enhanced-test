@@ -14,6 +14,7 @@ import java.util.Locale
 import java.util.TimeZone
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -64,7 +65,7 @@ class VodLoadErrorPolicyTest {
         }
         val retryAt = formatter.format(Date(System.currentTimeMillis() + 5_000L))
         val dateDelay = policy.getRetryDelayMsFor(loadInfo(429, 1, mapOf("Retry-After" to listOf(retryAt))))
-        assert(dateDelay in 4_000L..5_000L)
+        assertTrue(dateDelay in 4_000L..5_000L)
 
         assertEquals(1_000L, policy.getRetryDelayMsFor(loadInfo(429, 1, mapOf("Retry-After" to listOf("not-a-date")))))
     }
