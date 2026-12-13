@@ -4,7 +4,7 @@
 
 **Goal:** Keep every Home catalog arrow pinned to the trailing edge and make poster taps enter the same metadata-preserving detail route used by the richer detail flow.
 
-**Architecture:** Keep the shared shelf header as the single source of layout truth, using one expanding title slot followed by the trailing action. Route poster opens through the existing shared metadata resolver so TMDB identity conversion, source-provider pins, and selected artwork survive into the common DetailRoute/MetaDetailsScreen.
+**Architecture:** Keep the shared shelf header as the single source of layout truth, using one expanding title slot followed by the trailing action. Route poster opens through the common DetailRoute/MetaDetailsScreen while preserving the original catalog ID, source-provider pin, and selected artwork.
 
 **Tech Stack:** Kotlin, Compose Multiplatform 1.13.0, Navigation 3, commonTest, Android host tests.
 
@@ -20,7 +20,7 @@
 - Short and long localized shelf titles with and without item counts.
 - Shelf sections with no view-all callback retain layout but do not expose an action.
 - Catalog posters keep their originating addon/provider and exact displayed artwork.
-- TMDB-prefixed poster IDs use the existing resolver before opening details.
+- TMDB-prefixed poster IDs remain intact for their originating add-on; compatible IMDb providers use the resolved ID as fallback.
 - Server collection cards retain their collection navigation behavior.
 
 ---
@@ -53,9 +53,9 @@
 - Consumes: `rememberOpenMeta(navController)`, `MetaPreview.withCatalogDetailsProvider`, and `MetaPreview.toDetailRoute`.
 - Produces: a source-aware shared open handler that resolves TMDB IDs before navigating while preserving the original catalog target, provider pin, and displayed-artwork fallback chain.
 
-- [ ] Add a test proving a resolved poster ID changes only the ID and preserves provider/artwork fields.
+- [ ] Add tests proving source add-ons receive the original catalog ID and compatible IMDb providers receive only the resolved ID.
 - [ ] Run the focused common test and confirm it fails before the helper exists.
-- [ ] Extend `rememberOpenMeta` with an optional `CatalogTarget?` source; resolve the ID and then open with that source.
+- [ ] Extend `rememberOpenMeta` with an optional `CatalogTarget?` source; preserve the original catalog ID and open with that source.
 - [ ] Use the shared resolver for Home/Search/Settings poster taps and catalog-screen poster taps.
 - [ ] Run focused common tests and Android host tests.
 
