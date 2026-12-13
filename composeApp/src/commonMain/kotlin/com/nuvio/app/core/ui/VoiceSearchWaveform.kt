@@ -43,8 +43,9 @@ private const val WAVEFORM_MAX_FRAME_DELTA_NANOS = 66_666_666L
  * A compact audio-reactive 2.5D ribbon surface inspired by the supplied Siri-style references.
  *
  * Four independently phased translucent light sheets braid through three travelling packets.
- * A fine blue filament anchors the quiet state; packet-local bloom, surface shading and local
- * depth ordering add dimensionality without a full-view post-processing pass.
+ * Each strand uses its own spatial frequency and loop-safe temporal harmonic, producing fluid,
+ * non-repeating crossings. A fine blue filament anchors the quiet state; packet-local bloom,
+ * surface shading and local depth ordering add dimensionality without a full-view post-process.
  *
  * The recogniser supplies an amplitude envelope, not a frequency spectrum; the four spatial
  * harmonics are synthetic visual structure, while their intensity responds to the real mic level.

@@ -35,6 +35,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -62,6 +63,7 @@ internal fun JellyTabRow(
     modifier: Modifier,
     inlineLabels: Boolean = false,
     inactiveColorOverride: Color? = null,
+    labelsOnly: Boolean = false,
 ) {
     val tokens = MaterialTheme.nuvio
     val palette = MaterialTheme.themePalette
@@ -85,7 +87,26 @@ internal fun JellyTabRow(
                 },
                 contentAlignment = Alignment.Center,
             ) {
-                if (inlineLabels) {
+                if (labelsOnly) {
+                    Box(
+                        Modifier.height(labelHeight * labelFraction).fillMaxWidth().clipToBounds().alpha(labelFraction),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Text(
+                            text = item.label,
+                            color = color,
+                            style = TextStyle(
+                                fontSize = 14.sp,
+                                lineHeight = 16.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                textAlign = TextAlign.Center,
+                            ),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                        )
+                    }
+                } else if (inlineLabels) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(iconSize)) {
                             when {
@@ -142,7 +163,7 @@ internal fun JellyTabTargets(
         items.forEachIndexed { index, item ->
             val visualIndex = visualNavIndex(index, items.size, isRtl)
             val onClick = {
-                JellySelectionSource.lastDragCommit = null
+                motion.lastDragCommit = null
                 motion.select(visualIndex)
                 item.onClick()
             }
@@ -180,6 +201,7 @@ internal fun JellyTabTargets(
                         onClick = onClick,
                     )
                     .clearAndSetSemantics {
+                        item.testTag?.let { testTag = it }
                         if (enabled) {
                             role = Role.Tab
                             selected = item.selected
@@ -190,6 +212,7 @@ internal fun JellyTabTargets(
                             }
                         }
                     },
+
                 contentAlignment = Alignment.Center,
             ) {
                 if (item.content != null && inlineLabels) {

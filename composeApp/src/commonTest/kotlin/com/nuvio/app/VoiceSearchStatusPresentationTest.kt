@@ -1,9 +1,27 @@
 package com.nuvio.app
 
 import kotlin.test.Test
+import com.nuvio.app.features.voice.VoiceSearchStatusMessage
 import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
 class VoiceSearchStatusPresentationTest {
+
+    @Test
+    fun offersTypedSearchForCatalogueAndSourceMisses() {
+        assertTrue(voiceSearchStatusOffersTypedSearch(VoiceSearchStatusMessage.NoLocalMatch))
+        assertTrue(voiceSearchStatusOffersTypedSearch(VoiceSearchStatusMessage.NoConnectedMatch))
+        assertTrue(voiceSearchStatusOffersTypedSearch(VoiceSearchStatusMessage.NoCloseMatch))
+        assertTrue(voiceSearchStatusOffersTypedSearch(VoiceSearchStatusMessage.LocalCatalogueReadFailed))
+    }
+
+    @Test
+    fun keepsTypedSearchFallbackOffForRecognizerAndPermissionErrors() {
+        assertEquals(false, voiceSearchStatusOffersTypedSearch(VoiceSearchStatusMessage.NoSpeech))
+        assertEquals(false, voiceSearchStatusOffersTypedSearch(VoiceSearchStatusMessage.PermissionDenied))
+        assertEquals(false, voiceSearchStatusOffersTypedSearch(null))
+    }
+
     @Test
     fun keepsRecognisedQueryVisibleDuringSearchHandoff() {
         val content = voiceSearchStatusContent(
