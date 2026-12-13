@@ -21,7 +21,7 @@ for expected in \
   '>> "$GITHUB_STEP_SUMMARY"' \
   'name: Create Android host diagnostic checksums' \
   'find benchmark-diagnostics -type f ! -name SHA256SUMS -print0' \
-  'sha256sum --check SHA256SUMS'; do
+  'sha256sum --check benchmark-diagnostics/SHA256SUMS'; do
   expect_contains "$expected" "$WORKFLOW"
 done
 TMP="$(mktemp -d)"
