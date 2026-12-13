@@ -63,8 +63,9 @@ internal fun voiceSearchNoLocalMatchContent(
             add(recoveryHint.trim())
         }
     }
+    val supportingText = supportingParts.joinToString(" ").takeIf { it.isNotBlank() }
     return VoiceSearchStatusContent(
         primaryText = phaseMessage.trim(),
-        supportingText = supportingParts.joinToString(" ").ifBlank { null },
+        supportingText = supportingText,
     )
 }
