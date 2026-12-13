@@ -78,6 +78,7 @@ jobs:
                   "build-logic/",
                   "gradle/",
                   "native/",
+                  "testFixtures/",
               )
               relevant_files = {
                   "build.gradle", "build.gradle.kts",
@@ -86,8 +87,9 @@ jobs:
               }
               run_shadow = any(
                   path.startswith(relevant_prefixes)
+                  or "/src/" in f"/{path}"
                   or path in relevant_files
-                  or path.endswith((".gradle", ".gradle.kts"))
+                  or path.endswith((".kt", ".java", ".kts", ".gradle", ".gradle.kts"))
                   for path in files
               )
               reason = (
