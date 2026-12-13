@@ -349,7 +349,7 @@ internal fun probeMimeType(url: String, headers: Map<String, String>): String? {
         }
     }.getOrNull()
 }
-private fun mimeTypeFromRemoteHeader(header: ByteArray): String? {
+internal fun mimeTypeFromRemoteHeader(header: ByteArray): String? {
     if (header.isEmpty()) return null
     val text = header.decodeToString().trimStart('\uFEFF', ' ', '\t', '\r', '\n')
     return when {
