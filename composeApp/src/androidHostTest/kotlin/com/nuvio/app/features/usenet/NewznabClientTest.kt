@@ -76,7 +76,7 @@ class NewznabClientTest {
                 val caps = client.capabilities(source.indexer(key = "private-api-key"), live = true)
                 val redirectedRequest = destination.takeRequest().requestUrl!!
 
-                assertTrue(caps.searchAvailable)
+                assertEquals(setOf("imdbid"), caps.movieParams)
                 assertEquals(1, source.requestCount)
                 assertEquals(1, destination.requestCount)
                 assertNull(redirectedRequest.queryParameter("apikey"))
@@ -104,7 +104,7 @@ class NewznabClientTest {
                 listOf("/1/api", "/1/v2/alternate-caps", "/1/v2/final-caps"),
                 asked.map { it.encodedPath },
             )
-            assertTrue(caps.searchAvailable)
+            assertEquals(setOf("imdbid"), caps.movieParams)
             asked.forEach { request ->
                 assertEquals("private-api-key", request.queryParameter("apikey"))
                 assertEquals("1", request.queryParameter("custom"))
@@ -127,7 +127,7 @@ class NewznabClientTest {
                 .capabilities(server.indexer(key = "private-api-key"), live = true)
 
             assertEquals(listOf("/1/api", "/v2-caps"), asked.map { it.encodedPath })
-            assertTrue(caps.searchAvailable)
+            assertEquals(setOf("imdbid"), caps.movieParams)
             assertEquals("private-api-key", asked.last().queryParameter("apikey"))
         }
     }

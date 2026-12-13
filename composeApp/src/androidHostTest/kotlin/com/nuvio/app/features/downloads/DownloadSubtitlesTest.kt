@@ -219,7 +219,8 @@ class DownloadSubtitlesTest {
         val transfer = AndroidDownloadStore(directory).begin(item)
         val plainRecord = directory.listFiles().orEmpty().single { it.extension == "json" }.readText()
         assertFalse(plainRecord.contains("Authorization"))
-        assertFalse(plainRecord.contains("subtitle"))
+        assertFalse(plainRecord.contains("https://example.com/subtitles/movie/tt1.json"))
+        assertFalse(plainRecord.contains("https://example.com/en.srt"))
 
         val restored = assertNotNull(AndroidDownloadStore(directory).get(item.fileName)).item
         assertEquals(item.sourceUrl, restored.sourceUrl)
