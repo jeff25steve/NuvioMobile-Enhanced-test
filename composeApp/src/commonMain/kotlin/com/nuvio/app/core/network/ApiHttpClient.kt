@@ -5,7 +5,6 @@ import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.InternalAPI
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
-import kotlinx.io.exhausted
 import kotlinx.io.readByteArray
 
 internal expect fun createApiHttpClient(): HttpClient
@@ -28,14 +27,12 @@ internal suspend fun readBoundedResponseBytes(
     val result = Buffer()
     var remaining = maxBytes.toLong() + 1L
     while (remaining > 0L) {
-        val source = channel.readBuffer
-        if (source.exhausted() && !channel.awaitContent()) break
-
-        val available = source.remaining
-        if (available == 0L) continue
-
-        val count = minOf(remaining, available)
-        result.write(source, count)
+        // Await producer progress, then read the channel's buffered Source directly.
+        // readAvailable(ByteArray) can report -1 immediately after close even when
+        // the channel's internal Source still contains the final buffered chunk.
+        channel.awaitContent(1)
+        val count = channel.readBuffer.readAtMostTo(result, remaining)
+        if (count < 0L) break
         remaining -= count
     }
     if (result.size > maxBytes.toLong()) return null
