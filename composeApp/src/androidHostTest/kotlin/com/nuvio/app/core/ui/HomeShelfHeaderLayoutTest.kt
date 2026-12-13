@@ -53,7 +53,7 @@ class HomeShelfHeaderLayoutTest {
             }
         }
 
-        val actionBounds = compose.onNodeWithContentDescription("View all")
+        val actionBounds = compose.onNodeWithContentDescription("View All")
             .fetchSemanticsNode().boundsInRoot
         val expectedRight = with(compose.density) { 344.dp.toPx() }
         assertTrue(
