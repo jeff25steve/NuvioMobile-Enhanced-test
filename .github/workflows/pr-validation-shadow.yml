@@ -40,28 +40,35 @@ jobs:
           restore-keys: |
             kt-affected-${{ runner.os }}-${{ github.event.pull_request.number }}-
 
-      # Use the pinned upstream installer and binary directly. The composite
-      # action's own Python summary currently contains an invalid escaped-quote
-      # f-string, so bypass only that wrapper while retaining its checksum-verified
-      # v0.7.0 release binary and exact source revision.
-      - name: Checkout pinned kt-affected source
-        uses: actions/checkout@v7
+      # Keep the tool's source checkout outside GITHUB_WORKSPACE. If it is
+      # placed inside the PR worktree, kt-affected treats its own untracked
+      # checkout as a changed file and contaminates the proposal.
+      - name: Checkout pinned kt-affected source outside the PR worktree
         continue-on-error: true
-        with:
-          repository: chrisjenx/kt-affected
-          ref: cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6
-          path: .github/actions/kt-affected
-          persist-credentials: false
+        shell: bash
+        env:
+          KT_AFFECTED_SHA: cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6
+        run: |
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/kt-affected-source"
+          git clone --filter=blob:none --no-checkout https://github.com/chrisjenx/kt-affected.git "$source_dir"
+          git -C "$source_dir" fetch --depth 1 origin "$KT_AFFECTED_SHA"
+          git -C "$source_dir" checkout --detach "$KT_AFFECTED_SHA"
+          test "$(git -C "$source_dir" rev-parse HEAD)" = "$KT_AFFECTED_SHA"
 
+      # Bypass the composite wrapper's broken summary helper while retaining
+      # its checksum-verified v0.7.0 binary and exact source revision.
       - name: Install pinned kt-affected binary
         continue-on-error: true
         shell: bash
         env:
+          KT_AFFECTED_SHA: cd95bb9fb07e7e1d2eac35b6689b410b35c5b0f6
           KT_AFFECTED_VERSION: v0.7.0
           KT_AFFECTED_INSTALL_DIR: ${{ runner.temp }}/kt-affected-bin
         run: |
           set -euo pipefail
-          sh .github/actions/kt-affected/scripts/install.sh
+          test "$(git -C "$RUNNER_TEMP/kt-affected-source" rev-parse HEAD)" = "$KT_AFFECTED_SHA"
+          sh "$RUNNER_TEMP/kt-affected-source/scripts/install.sh"
           echo "$KT_AFFECTED_INSTALL_DIR" >> "$GITHUB_PATH"
 
       - name: Generate the affected-test proposal (shadow only)
