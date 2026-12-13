@@ -1,5 +1,6 @@
 package com.nuvio.app.features.downloads
 
+import android.content.Context
 import android.content.pm.ProviderInfo
 import android.os.Bundle
 import androidx.core.content.FileProvider
@@ -11,9 +12,11 @@ import com.nuvio.app.features.player.SubtitleFileCache
 import com.nuvio.app.features.player.prepareExternalPlayerLaunch
 import com.nuvio.app.features.player.SubtitleAddonRequest
 import com.nuvio.app.features.player.SubtitleRepository
+import com.nuvio.app.features.servers.ServerStorage
 import com.nuvio.app.features.streams.StreamSubtitle
 import java.io.File
 import java.net.URI
+import java.security.MessageDigest
 import java.util.Collections
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
@@ -40,6 +43,7 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class DownloadSubtitlesTest {
+    @get:Rule val serverStorageRule = ServerStorageTestRule()
     @get:Rule val temporary = TemporaryFolder()
 
     @org.junit.Before
@@ -206,16 +210,85 @@ class DownloadSubtitlesTest {
     }
 
     @Test
-    fun subtitleSourcesSurvivePersistenceAndLegacyDownloadsStillDecode() {
+    fun subtitleSourcesSurviveEncryptedTransferPersistenceAndLegacyDownloadsStillDecode() {
+        ServerStorage.initialize(RuntimeEnvironment.getApplication())
         val legacy = downloadItem()
         val item = legacy.copy(
             subtitleRequests = listOf(SubtitleAddonRequest("https://example.com/subtitles/movie/tt1.json", "addon", "Addon")),
+            sourceUrl = "https://cdn.example.com/movie.mkv?signature=signed-source-secret",
+            sourceHeaders = mapOf("Authorization" to "source-auth-secret", "Cookie" to "source-cookie-secret"),
+            sourceResponseHeaders = mapOf("Set-Cookie" to "response-cookie-secret", "X-Playback-Token" to "response-token-secret"),
             sourceSubtitles = listOf(StreamSubtitle("https://example.com/en.srt", "en", headers = mapOf("Authorization" to "subtitle"))),
         )
-        assertEquals(item, Json.decodeFromString<DownloadItem>(Json.encodeToString(item)))
+        val serialized = Json.encodeToString(item)
+        val decoded = Json.decodeFromString<DownloadItem>(serialized)
+        assertEquals(item.subtitleRequests, decoded.subtitleRequests)
+        assertTrue(decoded.sourceUrl.isBlank(), "Signed source URLs must not enter ordinary JSON")
+        assertTrue(decoded.sourceHeaders.isEmpty(), "Source request headers must not enter ordinary JSON")
+        assertTrue(decoded.sourceResponseHeaders.isEmpty(), "Source response headers must not enter ordinary JSON")
+        assertTrue(decoded.sourceSubtitles.isEmpty(), "Stream subtitle URLs and headers must not enter ordinary JSON")
+
+        val directory = temporary.newFolder()
+        val transfer = AndroidDownloadStore(directory).begin(item)
+        val plainRecord = directory.listFiles().orEmpty().single { it.extension == "json" }.readText()
+        listOf(
+            "Authorization",
+            "source-auth-secret",
+            "source-cookie-secret",
+            "response-cookie-secret",
+            "response-token-secret",
+            "signature=signed-source-secret",
+            "https://cdn.example.com/movie.mkv",
+            "https://example.com/subtitles/movie/tt1.json",
+            "https://example.com/en.srt",
+        ).forEach { secret -> assertFalse(plainRecord.contains(secret), "Plaintext record leaked: $secret") }
+
+        val restored = assertNotNull(AndroidDownloadStore(directory).get(item.fileName)).item
+        assertEquals(item.sourceUrl, restored.sourceUrl)
+        assertEquals(item.sourceHeaders, restored.sourceHeaders)
+        assertEquals(item.sourceResponseHeaders, restored.sourceResponseHeaders)
+        assertEquals(item.subtitleRequests, restored.subtitleRequests)
+        assertEquals(item.sourceSubtitles, restored.sourceSubtitles)
+        AndroidDownloadStore(directory).remove(item.fileName, transfer.generation)
+
         val decodedLegacy = Json.decodeFromString<DownloadItem>(Json.encodeToString(legacy))
         assertTrue(decodedLegacy.subtitleRequests.isEmpty())
         assertTrue(decodedLegacy.sourceSubtitles.isEmpty())
+    }
+
+    @Test
+    fun missingOrUnreadableEncryptedSourceSidecarPausesActiveTransfers() {
+        val original = downloadItem().copy(
+            status = DownloadStatus.Downloading,
+            sourceUrl = "https://cdn.example.com/active.mkv?signature=active-secret",
+            sourceHeaders = mapOf("Authorization" to "active-auth-secret"),
+        )
+
+        for (sidecarState in listOf("missing", "invalid-json", "invalid-ciphertext")) {
+            val directory = temporary.newFolder()
+            val item = original.copy(fileName = "$sidecarState.mkv")
+            AndroidDownloadStore(directory).begin(item)
+            val key = sourceStorageKeyForTest(directory, item.fileName)
+            when (sidecarState) {
+                "missing" -> ServerStorage.write(key, null)
+                "invalid-json" -> ServerStorage.write(key, "{invalid encrypted payload JSON")
+                "invalid-ciphertext" -> RuntimeEnvironment.getApplication()
+                    .getSharedPreferences("nuvio_servers", Context.MODE_PRIVATE)
+                    .edit().putString(key, "!").commit()
+            }
+
+            val restored = assertNotNull(AndroidDownloadStore(directory).get(item.fileName)).item
+            assertEquals(DownloadStatus.Paused, restored.status)
+            assertTrue(restored.sourceUrl.isBlank())
+            assertTrue(restored.errorMessage.orEmpty().contains("source unavailable", ignoreCase = true))
+        }
+    }
+
+    private fun sourceStorageKeyForTest(directory: File, fileName: String): String {
+        val identity = directory.absolutePath + "\u0000" + fileName
+        val digest = MessageDigest.getInstance("SHA-256").digest(identity.toByteArray())
+        val hash = digest.joinToString("") { "%02x".format(it) }
+        return "android_download_source_v1:$hash"
     }
 
     private val srt = "1\n00:00:01,000 --> 00:00:02,000\nHello\n"
