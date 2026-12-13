@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 23 ordered source/build patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 25 ordered source/build patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, the separately authorized native dependency build is:
 
@@ -58,7 +58,7 @@ The extractor patch supports Matroska `ContentCompAlgo=0` zlib samples, includin
 
 The reusable inflater is copied from `MatroskaZlibSampleDecompressor.java`, with additional defensive limits:
 - 64 MiB maximum compressed sample input
-- 64 MiB maximum decompressed output per sample
+- 4 MiB maximum decompressed output per sample
 - reject truncated streams, preset dictionaries, trailing bytes and no-progress inflater states
 - allow a valid zlib stream that decompresses to an empty sample
 - reuse the inflater and buffers between samples
@@ -251,9 +251,9 @@ An older Matroska muxer incorrectly encoded the `MuxingApp` element in Segment/I
 
 The backport keeps `ChapterDisplay` semantics inside chapter parsing and skips the stray legacy `0x80` element in other contexts. Its regression test uses the already-pinned `media/mkv/sample.mkv` fixture and rewrites the existing `MuxingApp` element in memory, preserving the file length. It does not import the newer binary fixture added upstream.
 
-## Deferred HLS candidate (not in the 23-patch build)
+## Deferred HLS candidate (not in the 25-patch build)
 
-AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 23-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
+AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 25-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
 
 ## Native decoder redistribution licenses
 
@@ -277,6 +277,14 @@ This source-only backport applies the 1.12.0-rc01 fix for [issue #3467](https://
 ## 0023 — Do not acknowledge seeks ignored during ads
 
 This source-only backport applies the 1.12.0-rc01 fix for [issue #3512](https://github.com/androidx/media/issues/3512). The active-ad guard now returns before notifying analytics or incrementing pending-operation acknowledgements. This avoids publishing a synthetic acknowledgement for a seek that ExoPlayer explicitly ignores, which could otherwise let stale masked playback state overwrite newer playback-thread state and freeze getCurrentPosition() when another player operation is pending.
+
+## 0024 — Keep MP4 prefetch reference-track selection in scope
+
+The MP4 out-of-band text-prefetch helper originally reused `firstVideoTrackIndex`, which is local to `processMoovAtom()` and is not visible to the helper method. This follow-up selects the first video track by scanning the already-filtered `Mp4Track[]`, preserving source track order and avoiding cross-method local state.
+
+## 0025 — Use pinned Matroska container color fields for stale Dolby Vision guard
+
+The pinned custom Media3 1.11.1 branch exposes `containerColorTransfer` rather than the newer `hasColorInfo` / `colorTransfer` fields used by the initial backport. The compatibility patch checks the pinned field against `Format.NO_VALUE` and only suppresses stale Dolby Vision configuration when the container explicitly reports SDR transfer characteristics. Missing metadata and PQ/HLG HDR tracks retain Dolby Vision handling.
 
 ## Further native and source-level hardening
 
