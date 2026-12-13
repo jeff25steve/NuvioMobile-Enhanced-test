@@ -46,7 +46,10 @@ internal typealias ContentPlayAction = (
 ) -> Unit
 
 @Composable
-internal fun rememberOpenMeta(navController: NuvioNavigator): (MetaPreview) -> Unit {
+internal fun rememberOpenMeta(
+    navController: NuvioNavigator,
+    sourceTarget: CatalogTarget? = null,
+): (MetaPreview) -> Unit {
     val scope = rememberCoroutineScope()
     return { preview ->
         scope.launch {
@@ -62,7 +65,7 @@ internal fun rememberOpenMeta(navController: NuvioNavigator): (MetaPreview) -> U
             } else {
                 preview.id
             }
-            navController.openPreview(preview.copy(id = resolvedId))
+            navController.openPreview(preview.withResolvedDetailId(resolvedId), sourceTarget)
         }
     }
 }
