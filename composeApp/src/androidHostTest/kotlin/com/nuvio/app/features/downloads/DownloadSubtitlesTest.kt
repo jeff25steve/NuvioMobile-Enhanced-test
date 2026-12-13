@@ -222,7 +222,7 @@ class DownloadSubtitlesTest {
         )
         val serialized = Json.encodeToString(item)
         val decoded = Json.decodeFromString<DownloadItem>(serialized)
-        assertEquals(item.subtitleRequests, decoded.subtitleRequests)
+        assertTrue(decoded.subtitleRequests.isEmpty(), "Addon request URLs must not enter ordinary JSON")
         assertTrue(decoded.sourceUrl.isBlank(), "Signed source URLs must not enter ordinary JSON")
         assertTrue(decoded.sourceHeaders.isEmpty(), "Source request headers must not enter ordinary JSON")
         assertTrue(decoded.sourceResponseHeaders.isEmpty(), "Source response headers must not enter ordinary JSON")
