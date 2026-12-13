@@ -31,7 +31,7 @@ def summarize_root(root, source):
     return len(cases), failures, skipped
 
 
-def render(reports):
+def render(reports, allow_empty=False):
     total = failed = skipped = 0
     details = []
     for path in reports:
@@ -45,6 +45,8 @@ def render(reports):
         skipped += skipped_count
         details.extend((path, *item) for item in errors)
     if not reports:
+        if allow_empty:
+            return "No JUnit XML reports were produced; inspect earlier validation/Gradle steps.\n"
         raise ValueError("no JUnit XML reports found")
     lines = [
         "### Media3 source-test report summary",
@@ -85,17 +87,25 @@ def self_test():
     else:
         raise AssertionError("empty JUnit suite must be rejected")
     try:
+        render([])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("empty report set must remain strict by default")
+    assert "No JUnit XML reports were produced" in render([], allow_empty=True)
+    try:
         summarize_root(ET.fromstring("<unexpected/>"), "wrong-root.xml")
     except ValueError:
         pass
     else:
         raise AssertionError("unexpected XML root must be rejected")
-    print("PASS: Media3 JUnit summary self-tests (failure, error, skipped, empty and invalid root)")
+    print("PASS: Media3 JUnit summary self-tests (failure, error, skipped, strict/allowed empty and invalid root)")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--allow-empty", action="store_true")
     parser.add_argument("--reports", default="media3-source/libraries/*/buildout/test-results/testDebugUnitTest/TEST-*.xml")
     args = parser.parse_args()
     if args.self_test:
@@ -103,7 +113,7 @@ def main():
         return 0
     paths = sorted(glob.glob(args.reports, recursive=True))
     try:
-        summary = render(paths)
+        summary = render(paths, allow_empty=args.allow_empty)
     except ValueError as error:
         print(f"ERROR: {error}", file=sys.stderr)
         return 1
