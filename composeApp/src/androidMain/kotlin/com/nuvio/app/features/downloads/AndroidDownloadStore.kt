@@ -1,6 +1,8 @@
 package com.nuvio.app.features.downloads
 
 import android.util.AtomicFile
+import com.nuvio.app.features.servers.ServerStorage
+import com.nuvio.app.features.streams.StreamSubtitle
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -37,6 +39,18 @@ internal fun nextAvailableDownloadJobId(usedJobIds: Collection<Int>): Int {
     }
     check(candidate <= Int.MAX_VALUE) { "No positive download job IDs remain" }
     return candidate.toInt()
+}
+
+@Serializable
+private data class PersistedDownloadSourceData(
+    val sourceUrl: String = "",
+    val sourceHeaders: Map<String, String> = emptyMap(),
+    val sourceResponseHeaders: Map<String, String> = emptyMap(),
+    val sourceSubtitles: List<StreamSubtitle> = emptyList(),
+) {
+    val isEmpty: Boolean
+        get() = sourceUrl.isBlank() && sourceHeaders.isEmpty() &&
+            sourceResponseHeaders.isEmpty() && sourceSubtitles.isEmpty()
 }
 
 internal class AndroidDownloadStore(private val directory: File) {
@@ -95,6 +109,7 @@ internal class AndroidDownloadStore(private val directory: File) {
 
     fun remove(fileName: String, generation: String): AndroidDownloadTransfer? = synchronized(lock) {
         val current = get(fileName)?.takeIf { it.generation == generation } ?: return@synchronized null
+        ServerStorage.write(sourceStorageKey(fileName), null)
         AtomicFile(recordFile(fileName)).delete()
         stateFlow.value = stateFlow.value - fileName
         current
@@ -102,6 +117,18 @@ internal class AndroidDownloadStore(private val directory: File) {
 
     private fun save(transfer: AndroidDownloadTransfer) {
         check(directory.isDirectory || directory.mkdirs()) { "Cannot create download state directory" }
+        val sourcePayload = PersistedDownloadSourceData(
+            sourceUrl = transfer.item.sourceUrl,
+            sourceHeaders = transfer.item.sourceHeaders,
+            sourceResponseHeaders = transfer.item.sourceResponseHeaders,
+            sourceSubtitles = transfer.item.sourceSubtitles,
+        )
+        val sourceJson = sourcePayload.takeUnless { it.isEmpty }?.let { json.encodeToString(it) }
+        val storageKey = sourceStorageKey(transfer.item.fileName)
+        if (ServerStorage.read(storageKey) != sourceJson) ServerStorage.write(storageKey, sourceJson)
+
+        // These fields are @Transient on DownloadItem by design. Credentials, signed URLs and
+        // subtitle headers live separately in the AES-GCM / Android Keystore-backed store.
         val file = AtomicFile(recordFile(transfer.item.fileName))
         val output = file.startWrite()
         try {
@@ -120,13 +147,36 @@ internal class AndroidDownloadStore(private val directory: File) {
         .distinct()
         .mapNotNull { file ->
             runCatching {
-                json.decodeFromString<AndroidDownloadTransfer>(AtomicFile(file).readFully().decodeToString())
+                val transfer = json.decodeFromString<AndroidDownloadTransfer>(
+                    AtomicFile(file).readFully().decodeToString(),
+                )
+                val payload = ServerStorage.read(sourceStorageKey(transfer.item.fileName))
+                    ?.let { runCatching { json.decodeFromString<PersistedDownloadSourceData>(it) }.getOrNull() }
+                val restored = payload?.let {
+                    transfer.copy(item = transfer.item.copy(
+                        sourceUrl = it.sourceUrl,
+                        sourceHeaders = it.sourceHeaders,
+                        sourceResponseHeaders = it.sourceResponseHeaders,
+                        sourceSubtitles = it.sourceSubtitles,
+                    ))
+                } ?: transfer
+                // Older versions lost transient source data when serializing active transfers.
+                // Never redeliver such a record to a worker with an empty source URL.
+                if (restored.item.status == DownloadStatus.Downloading && restored.item.sourceUrl.isBlank()) {
+                    restored.copy(item = restored.item.copy(
+                        status = DownloadStatus.Paused,
+                        errorMessage = "Download source unavailable. Resume to retry.",
+                    ))
+                } else restored
             }.getOrNull()
         }.associateBy { it.item.fileName }
 
-    private fun recordFile(fileName: String): File {
-        val key = MessageDigest.getInstance("SHA-256").digest(fileName.toByteArray())
+    private fun sourceStorageKey(fileName: String): String =
+        "android_download_source_v1:${sha256(directory.absolutePath + "\u0000" + fileName)}"
+
+    private fun recordFile(fileName: String): File = File(directory, "${sha256(fileName)}.json")
+
+    private fun sha256(value: String): String =
+        MessageDigest.getInstance("SHA-256").digest(value.toByteArray())
             .joinToString("") { "%02x".format(it) }
-        return File(directory, "$key.json")
-    }
 }
