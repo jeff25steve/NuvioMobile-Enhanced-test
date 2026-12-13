@@ -21,7 +21,7 @@ for path in \
   "      - 'baselineProfile/src/**'" \
   "      - 'scripts/**'" \
   "      - '.github/workflows/android-host-regression.yml'" \
-  "      - '.github/workflows/android-startup-benchmark-contract.yml'; do
+  "      - '.github/workflows/android-startup-benchmark-contract.yml'"; do
   grep -Fq "$path" "$CONTRACT_WORKFLOW" || {
     echo "FAIL: PR path filter omits host/benchmark-relevant source: $path" >&2
     exit 1
