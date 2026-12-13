@@ -25,6 +25,7 @@ jobs:
     steps:
       - name: Checkout exact PR head and full history
         uses: actions/checkout@v7
+        continue-on-error: true
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           fetch-depth: 0
@@ -32,6 +33,7 @@ jobs:
 
       - name: Restore incremental kt-affected graph
         uses: actions/cache@v6
+        continue-on-error: true
         with:
           path: build/kt-affected/
           key: kt-affected-${{ runner.os }}-${{ github.event.pull_request.number }}-${{ github.sha }}
@@ -81,6 +83,7 @@ jobs:
       - name: Upload the proposed test plan
         if: always() && steps.affected.outcome == 'success' && steps.affected.outputs.plan-file != ''
         uses: actions/upload-artifact@v7
+        continue-on-error: true
         with:
           name: kt-affected-shadow-plan-pr-${{ github.event.pull_request.number }}-${{ github.sha }}
           path: ${{ steps.affected.outputs.plan-file }}
@@ -89,6 +92,7 @@ jobs:
 
       - name: Explain shadow-analysis result
         if: always()
+        continue-on-error: true
         shell: bash
         env:
           AFFECTED_OUTCOME: ${{ steps.affected.outcome }}
