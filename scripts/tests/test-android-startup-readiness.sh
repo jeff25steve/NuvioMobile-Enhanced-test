@@ -15,6 +15,7 @@ ANDROID_BUILD_SOURCE="$ROOT_DIR/androidApp/build.gradle.kts"
 BENCHMARK_SOURCE="$ROOT_DIR/baselineProfile/src/main/java/com/nuvio/android/baselineprofile/StartupBenchmark.java"
 READINESS_SOURCE="$ROOT_DIR/baselineProfile/src/main/java/com/nuvio/android/baselineprofile/StartupReadiness.java"
 STARTUP_INITIALIZATION_TEST="$ROOT_DIR/scripts/tests/test-android-startup-initialization.sh"
+POST_FRAME_TRACE_TEST="$ROOT_DIR/scripts/tests/test-android-post-frame-warmup-tracing.sh"
 
 STALE_RETRY_TEST="$ROOT_DIR/scripts/tests/test-android-ui-automator-stale-retry.sh"
 [ -f "$STALE_RETRY_TEST" ] || {
@@ -38,6 +39,8 @@ done
   exit 1
 }
 sh "$STARTUP_INITIALIZATION_TEST" "$ROOT_DIR"
+[ -f "$POST_FRAME_TRACE_TEST" ] || { echo "FAIL: post-frame warmup tracing regression test is missing." >&2; exit 1; }
+sh "$POST_FRAME_TRACE_TEST" "$ROOT_DIR"
 
 # Home visibility is independently observable, but Android TTFD must follow the full
 # product readiness chain: Home -> MainAppContent -> AppGate -> Activity ReportDrawnWhen.
