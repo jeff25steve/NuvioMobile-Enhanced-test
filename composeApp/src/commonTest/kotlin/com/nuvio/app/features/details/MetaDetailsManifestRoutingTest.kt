@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class MetaDetailsManifestRoutingTest {
-    private fun manifest(name: String, prefix: String): AddonManifest = AddonManifest(
+    private fun manifest(name: String, prefix: String, type: String = "series"): AddonManifest = AddonManifest(
         id = name,
         name = name,
         description = "",
@@ -15,11 +15,11 @@ class MetaDetailsManifestRoutingTest {
         resources = listOf(
             AddonResource(
                 name = "meta",
-                types = listOf("series"),
+                types = listOf(type),
                 idPrefixes = listOf(prefix),
             ),
         ),
-        types = listOf("series"),
+        types = listOf(type),
         idPrefixes = listOf(prefix),
         transportUrl = "https://$name.example/manifest.json",
     )
@@ -165,6 +165,29 @@ class MetaDetailsManifestRoutingTest {
                 preferredProvider to "tmdb:12345",
                 resolvedProvider to "tt9876543",
                 catalogProvider to "tmdb:12345",
+            ),
+            candidates.map { it.manifest to it.requestedId },
+        )
+    }
+
+    @Test
+    fun moviePostersUseResolvedProviderBeforeCatalogFallback() {
+        val catalogProvider = manifest("movie-catalog", "tmdb:", type = "movie")
+        val imdbProvider = manifest("movie-imdb", "tt", type = "movie")
+
+        val candidates = buildMetaDetailsManifestCandidates(
+            manifests = listOf(catalogProvider, imdbProvider),
+            type = "movie",
+            originalId = "tmdb:67890",
+            resolvedId = "tt7654321",
+            preferredProviderKey = null,
+            catalogProviderKey = voiceSearchProviderKey(catalogProvider.transportUrl),
+        )
+
+        assertEquals(
+            listOf(
+                imdbProvider to "tt7654321",
+                catalogProvider to "tmdb:67890",
             ),
             candidates.map { it.manifest to it.requestedId },
         )
