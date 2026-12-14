@@ -10,9 +10,10 @@ internal data class MetaDetailsManifestCandidate(
 )
 
 /**
- * Keeps each add-on's catalog identity intact. A TMDB-to-IMDb mapping is useful for providers
- * that advertise IMDb IDs, but must never replace the original ID for the add-on that supplied
- * the catalog item.
+ * Uses the resolved identity for normal metadata providers. The originating catalog addon may
+ * retain its original ID, while an explicitly preferred provider may use that ID only when it
+ * cannot handle the resolved identity. The catalog addon remains the final fallback unless it
+ * is itself explicitly preferred.
  */
 internal fun buildMetaDetailsManifestCandidates(
     manifests: List<AddonManifest>,
@@ -22,15 +23,21 @@ internal fun buildMetaDetailsManifestCandidates(
     preferredProviderKey: String?,
     catalogProviderKey: String? = null,
 ): List<MetaDetailsManifestCandidate> {
-    val lookupIds = listOf(originalId, resolvedId).distinct()
+    val preferredKey = preferredProviderKey?.trim()?.takeIf(String::isNotEmpty)
+    val catalogKey = catalogProviderKey?.trim()?.takeIf(String::isNotEmpty)
     val candidates = manifests.mapNotNull { manifest ->
-        val requestedId = lookupIds.firstOrNull { id ->
-            manifest.supportsResource("meta", type, id)
+        val providerKey = manifest.voiceSearchProviderKey()
+        val isCatalogProvider = catalogKey != null && providerKey == catalogKey
+        val isPreferredProvider = preferredKey != null && providerKey == preferredKey
+        val requestedId = when {
+            isCatalogProvider && manifest.supportsResource("meta", type, originalId) -> originalId
+            manifest.supportsResource("meta", type, resolvedId) -> resolvedId
+            (isCatalogProvider || isPreferredProvider || resolvedId == originalId) &&
+                manifest.supportsResource("meta", type, originalId) -> originalId
+            else -> null
         } ?: return@mapNotNull null
         MetaDetailsManifestCandidate(manifest, requestedId)
     }
-    val preferredKey = preferredProviderKey?.trim()?.takeIf(String::isNotEmpty)
-    val catalogKey = catalogProviderKey?.trim()?.takeIf(String::isNotEmpty)
     if (preferredKey == null && catalogKey == null) return candidates
     return candidates.sortedBy { candidate ->
         val providerKey = candidate.manifest.voiceSearchProviderKey()
