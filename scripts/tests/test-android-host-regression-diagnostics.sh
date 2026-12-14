@@ -37,7 +37,7 @@ for expected in \
   'exit "$status"' \
   'sha256sum > benchmark-diagnostics/SHA256SUMS' \
   'find benchmark-diagnostics -type f ! -name SHA256SUMS -print0'; do
-  grep -Fq "$expected" "$WORKFLOW" || {
+  grep -Fq -- "$expected" "$WORKFLOW" || {
     echo "FAIL: Android host CI must retain buildSrc test diagnostics ('$expected')." >&2
     exit 1
   }
