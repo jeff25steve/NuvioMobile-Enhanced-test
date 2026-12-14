@@ -33,8 +33,10 @@ data class MetaPreview(
      */
     val customPosterOverlayApplied: Boolean = false,
     val alternateTitles: List<String> = emptyList(),
-    /** Non-secret provider pin retained in local home snapshots so voice-search results reopen from the same source. */
+    /** Non-secret provider pin retained for voice-search results that must reopen from their selected source. */
     val preferredMetaProviderKey: String? = null,
+    /** Originating catalogue provider; used only after resolved-ID metadata providers as a fallback. */
+    val catalogMetaProviderKey: String? = null,
     /** Artwork selected by the Home card, kept separate from provider poster metadata. */
     val detailArtworkUrl: String? = null,
     /** Alternate artwork URLs supplied to the Home card's built-in fallback request. */
