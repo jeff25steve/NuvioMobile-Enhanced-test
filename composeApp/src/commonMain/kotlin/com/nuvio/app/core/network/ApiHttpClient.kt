@@ -11,8 +11,7 @@ internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
 
 /**
  * Read a streamed body through EOF while retaining at most [maxBytes] plus one
- * overflow sentinel byte. awaitContent() is the channel-level synchronization
- * point: it remains true while closed channels still have buffered bytes.
+ * overflow sentinel byte.
  *
  * Null means the body exceeded the configured limit.
  */
@@ -25,14 +24,9 @@ internal suspend fun readBoundedResponseBytes(
     var total = 0
     try {
         while (true) {
-            // readAvailable() may return as soon as the currently buffered
-            // chunk is consumed. Await the next chunk (or EOF) before deciding
-            // that the response is complete.
-            if (!channel.awaitContent()) {
-                channel.closedCause?.let { throw it }
-                return bytes.copyOf(total)
-            }
-
+            // The suspending read waits for the next chunk when the current
+            // buffer is empty, and returns -1 only after buffered bytes drain
+            // and the channel reaches EOF.
             val count = channel.readAvailable(bytes, total, bytes.size - total)
             if (count == -1) {
                 channel.closedCause?.let { throw it }
