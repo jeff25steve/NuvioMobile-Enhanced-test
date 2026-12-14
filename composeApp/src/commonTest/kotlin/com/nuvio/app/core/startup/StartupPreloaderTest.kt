@@ -205,6 +205,11 @@ class StartupPreloaderTest {
             }
         }
 
+        // Start the child and run beginTrace before cancellation; otherwise runTest may
+        // cancel the undispatched async body before it records the cookie.
+        runCurrent()
+        assertEquals(73, startedCookie)
+
         warmup.cancelAndJoin()
 
         assertEquals(73, startedCookie)
