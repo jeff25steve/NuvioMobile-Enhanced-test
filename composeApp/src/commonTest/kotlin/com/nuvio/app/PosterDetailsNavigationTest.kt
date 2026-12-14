@@ -19,7 +19,7 @@ class PosterDetailsNavigationTest {
             preferredMetaProviderKey = "voice-search-provider",
         )
 
-        val route = preview.withCatalogDetailsProviderKey(catalogKey).toDetailRoute()
+        val route = preview.withCatalogDetailsProvider(catalogKey).toDetailRoute()
 
         assertEquals("voice-search-provider", route.preferredMetaProviderKey)
         assertEquals(catalogKey, route.catalogMetaProviderKey)
@@ -30,7 +30,7 @@ class PosterDetailsNavigationTest {
     fun blankCatalogProviderSourceDoesNotCreateFallbackIdentity() {
         val preview = MetaPreview(id = "tt123", type = "movie", name = "Example Movie")
 
-        val route = preview.withCatalogDetailsProviderKey("  ").toDetailRoute()
+        val route = preview.withCatalogDetailsProvider("  ").toDetailRoute()
 
         assertEquals(null, route.catalogMetaProviderKey)
         assertEquals(null, route.preferredMetaProviderKey)
