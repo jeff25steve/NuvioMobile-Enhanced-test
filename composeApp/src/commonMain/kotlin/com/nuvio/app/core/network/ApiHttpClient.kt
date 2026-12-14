@@ -2,17 +2,16 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readAvailable
+import io.ktor.utils.io.readBuffer
 import kotlinx.io.IOException
+import kotlinx.io.readByteArray
 
 internal expect fun createApiHttpClient(): HttpClient
 
 internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
 
 /**
- * Read a streamed body through EOF while retaining at most [maxBytes] plus one
- * overflow sentinel byte.
- *
+ * Read through EOF or until the single overflow sentinel byte is available.
  * Null means the body exceeded the configured limit.
  */
 internal suspend fun readBoundedResponseBytes(
@@ -20,30 +19,17 @@ internal suspend fun readBoundedResponseBytes(
     maxBytes: Int,
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
-    val bytes = ByteArray(maxBytes + 1)
-    var total = 0
-    try {
-        while (true) {
-            // The suspending read waits for the next chunk when the current
-            // buffer is empty, and returns -1 only after buffered bytes drain
-            // and the channel reaches EOF.
-            val count = channel.readAvailable(bytes, total, bytes.size - total)
-            if (count == -1) {
-                channel.closedCause?.let { throw it }
-                return bytes.copyOf(total)
-            }
-            if (count == 0) continue
 
-            total += count
-            if (total > maxBytes) {
-                channel.cancel(IOException("Response exceeds size limit"))
-                return null
-            }
-        }
-    } catch (cause: Throwable) {
-        channel.cancel(cause)
-        throw cause
+    // Ktor's bounded readBuffer drains each available buffer and suspends again
+    // when the producer pauses. It returns only at EOF or after maxBytes + 1.
+    val response = channel.readBuffer(maxBytes.toLong() + 1L)
+    if (response.size > maxBytes.toLong()) {
+        channel.cancel(IOException("Response exceeds size limit"))
+        return null
     }
+
+    channel.closedCause?.let { throw it }
+    return response.readByteArray()
 }
 
 internal suspend fun readBoundedResponseBody(
