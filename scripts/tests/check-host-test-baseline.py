@@ -91,6 +91,15 @@ def read_failures(results_dir: Path) -> tuple[int, set[str], list[str]]:
 
 
 def validate_gradle_log(log_text: str) -> None:
+    # Preserve the first causal Gradle failure when compilation prevents JUnit
+    # reports and therefore prevents the host task from reaching afterTask.
+    failed_tasks = set(FAILED_TASK.findall(log_text))
+    compiler_diagnostics = [
+        line.strip()
+        for line in log_text.splitlines()
+        if re.search(r"^e: file://|^> Task .* FAILED$", line.strip())
+    ][:6]
+
     # Only the Gradle init-script lifecycle callback can emit authoritative
     # outcomes. Console task lines are progress and are intentionally ignored.
     records = [
@@ -99,16 +108,19 @@ def validate_gradle_log(log_text: str) -> None:
         if task == HOST_TASK
     ]
     if len(records) != 1:
+        evidence = (
+            f"failed Gradle tasks: {sorted(failed_tasks)}; "
+            f"first causal diagnostics: {compiler_diagnostics}"
+        )
         raise RuntimeError(
             "Gradle log must contain exactly one lifecycle outcome for the Android host-test task; "
-            f"found {records!r}."
+            f"found {records!r}; {evidence}."
         )
 
     _, outcome = records[0]
     if outcome not in VALID_OUTCOMES:
         raise RuntimeError(f"Unknown terminal host-test task outcome: {outcome!r}.")
 
-    failed_tasks = set(FAILED_TASK.findall(log_text))
     build_failed = "BUILD FAILED" in log_text
     build_successful = "BUILD SUCCESSFUL" in log_text
     test_failure_marker = "There were failing tests." in log_text
@@ -144,12 +156,15 @@ def compare(
     gradle_log: Path | None = None,
 ) -> tuple[int, set[str], set[str]]:
     baseline = load_baseline(baseline_file)
-    total_tests, failures, details = read_failures(results_dir)
     if gradle_log is None:
         gradle_log = REPO_ROOT / "benchmark-diagnostics/host-tests/gradle.log"
     if not gradle_log.is_file():
         raise RuntimeError(f"Gradle host-test log is missing: {gradle_log}")
+    # Validate execution provenance before looking for JUnit output. A compile
+    # failure legitimately produces no host JUnit XML and must remain the
+    # primary diagnostic rather than being misreported as an empty test suite.
     validate_gradle_log(gradle_log.read_text(encoding="utf-8", errors="replace"))
+    total_tests, failures, details = read_failures(results_dir)
     new_failures = failures - baseline
     recovered = baseline - failures
 
@@ -355,6 +370,32 @@ def self_test() -> None:
                     raise
             else:
                 raise RuntimeError("Self-test accepted a failure marker without host-task outcome evidence.")
+
+            compile_failure_log = (
+                "> Task :composeApp:compileAndroidMain FAILED\\n"
+                "e: file:///workspace/PosterDetailsNavigation.kt:50:32 Unresolved reference 'catalogMetaProviderKey'.\\n"
+                "BUILD FAILED\\n"
+            )
+            try:
+                validate_gradle_log(compile_failure_log)
+            except RuntimeError as error:
+                message = str(error)
+                if "compileAndroidMain" not in message or "catalogMetaProviderKey" not in message:
+                    raise
+            else:
+                raise RuntimeError("Self-test lost the causal compile diagnostic when host lifecycle evidence was absent.")
+
+            empty_reports = root / "no-junit-reports"
+            empty_reports.mkdir(exist_ok=True)
+            try:
+                compare(empty_reports, baseline, gradle_log)
+            except RuntimeError as error:
+                if "exactly one lifecycle outcome" not in str(error):
+                    raise
+                if "No JUnit XML reports found" in str(error):
+                    raise RuntimeError("Self-test reported missing JUnit before the causal Gradle outcome.")
+            else:
+                raise RuntimeError("Self-test accepted missing host lifecycle evidence.")
         finally:
             MIN_EXPECTED_TESTS = original_minimum
 
