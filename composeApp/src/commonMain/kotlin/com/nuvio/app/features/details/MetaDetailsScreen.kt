@@ -457,7 +457,7 @@ fun MetaDetailsScreen(
         mdbListSettings,
     ) {
         if (displayedMeta != null && !uiState.isLoading) {
-            MetaDetailsRepository.load(type, id, preferredMetaProviderKey)
+            MetaDetailsRepository.load(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
         }
     }
 
@@ -478,7 +478,7 @@ fun MetaDetailsScreen(
                         hasPreferredMetaProvider = preferredMetaProviderKey?.isNotBlank() == true,
                     )
                 ) {
-                    MetaDetailsRepository.load(type, id, preferredMetaProviderKey)
+                    MetaDetailsRepository.load(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
                 }
             }
 
@@ -617,7 +617,7 @@ fun MetaDetailsScreen(
                         Button(
                             onClick = {
                                 NetworkStatusRepository.requestRefresh(force = true)
-                                MetaDetailsRepository.load(type, id, preferredMetaProviderKey)
+                                MetaDetailsRepository.load(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
                             },
                         ) {
                             Text(stringResource(Res.string.action_retry))
