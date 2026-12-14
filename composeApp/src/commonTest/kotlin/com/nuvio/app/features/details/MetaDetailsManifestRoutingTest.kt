@@ -35,15 +35,35 @@ class MetaDetailsManifestRoutingTest {
             type = "series",
             originalId = "tmdb:12345",
             resolvedId = "tt9876543",
-            preferredProviderKey = voiceSearchProviderKey(catalogProvider.transportUrl),
+            preferredProviderKey = null,
+            catalogProviderKey = voiceSearchProviderKey(catalogProvider.transportUrl),
         )
 
         assertEquals(
             listOf(
-                catalogProvider to "tmdb:12345",
                 imdbProvider to "tt9876543",
+                catalogProvider to "tmdb:12345",
             ),
             candidates.map { it.manifest to it.requestedId },
+        )
+    }
+
+    @Test
+    fun explicitVoiceProviderStaysFirstWhileCatalogProviderRemainsLastFallback() {
+        val catalogProvider = manifest("catalog", "tmdb:")
+        val voiceProvider = manifest("voice", "tt")
+        val otherProvider = manifest("other", "tt")
+        val candidates = buildMetaDetailsManifestCandidates(
+            manifests = listOf(catalogProvider, otherProvider, voiceProvider),
+            type = "series",
+            originalId = "tmdb:12345",
+            resolvedId = "tt9876543",
+            preferredProviderKey = voiceSearchProviderKey(voiceProvider.transportUrl),
+            catalogProviderKey = voiceSearchProviderKey(catalogProvider.transportUrl),
+        )
+        assertEquals(
+            listOf(voiceProvider, otherProvider, catalogProvider),
+            candidates.map { it.manifest },
         )
     }
 
