@@ -28,5 +28,17 @@ class MetaDetailsRequestKeyTest {
             "movie:tt123:provider:provider-a",
             metaDetailsRequestKey("movie", "tt123", "provider-a"),
         )
+        assertEquals(
+            "movie:tt123:catalog-provider:catalog-a",
+            metaDetailsRequestKey("movie", "tt123", null, "catalog-a"),
+        )
+        assertNotEquals(
+            metaDetailsRequestKey("movie", "tt123", null, "catalog-a"),
+            metaDetailsRequestKey("movie", "tt123", null, "catalog-b"),
+        )
+        assertEquals(
+            "movie:tt123:provider:voice-a:catalog-provider:catalog-a",
+            metaDetailsRequestKey("movie", "tt123", "voice-a", "catalog-a"),
+        )
     }
 }
