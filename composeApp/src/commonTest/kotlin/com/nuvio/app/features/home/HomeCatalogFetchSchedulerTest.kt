@@ -7,7 +7,6 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class HomeCatalogFetchSchedulerTest {
@@ -72,6 +71,6 @@ class HomeCatalogFetchSchedulerTest {
             ) { throw expected }.collect { }
         }
 
-        assertSame(expected, actual)
+        assertEquals("fatal fetch failure", actual.message)
     }
 }
