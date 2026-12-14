@@ -23,12 +23,16 @@ internal suspend fun readBoundedResponseBytes(
     val bytes = ByteArray(maxBytes + 1)
     var total = 0
     try {
-        while (channel.awaitContent()) {
-            // Drain the channel's exposed buffer only after awaitContent has
-            // confirmed data is readable. This preserves bytes flushed by close().
-            val count = channel.readBuffer.readAtMostTo(bytes, total, bytes.size)
+        while (true) {
+            // The public ByteReadChannel API drains buffered bytes before it
+            // reports EOF, including bytes retained when the producer closes.
+            val count = channel.readAvailable(bytes, total, bytes.size - total)
+            if (count == -1) {
+                channel.closedCause?.let { throw it }
+                return bytes.copyOf(total)
+            }
             if (count <= 0) {
-                throw IOException("Readable channel reported no buffered bytes")
+                throw IOException("Readable channel returned no bytes before EOF")
             }
             total += count
             if (total > maxBytes) {
@@ -36,8 +40,6 @@ internal suspend fun readBoundedResponseBytes(
                 return null
             }
         }
-        channel.closedCause?.let { throw it }
-        return bytes.copyOf(total)
     } catch (cause: Throwable) {
         channel.cancel(cause)
         throw cause
