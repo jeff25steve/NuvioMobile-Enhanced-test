@@ -7,8 +7,8 @@ import com.nuvio.app.features.voice.voiceSearchArtworkUrls
 import com.nuvio.app.navigation.DetailRoute
 
 /**
- * Preserves the metadata source that supplied a poster so its detail page resolves against
- * the same add-on that voice search would pin for that result.
+ * Keeps voice-search source preference separate from the catalogue provider that supplied a poster.
+ * Catalogue providers remain available as a metadata fallback without displacing richer providers.
  */
 internal fun MetaPreview.withPreferredDetailsProvider(providerKey: String?): MetaPreview {
     val resolvedKey = providerKey?.trim()?.takeIf(String::isNotEmpty)
@@ -42,14 +42,22 @@ internal fun MetaPreview.withDisplayedArtworkForDetails(
     }
 }
 
+internal fun MetaPreview.withCatalogDetailsProviderKey(
+    providerKey: String?,
+    overwriteExisting: Boolean = false,
+): MetaPreview {
+    val resolvedKey = providerKey?.trim()?.takeIf(String::isNotEmpty) ?: return this
+    if (!overwriteExisting && !catalogMetaProviderKey.isNullOrBlank()) return this
+    return if (catalogMetaProviderKey == resolvedKey) this else copy(catalogMetaProviderKey = resolvedKey)
+}
+
 internal fun MetaPreview.withCatalogDetailsProvider(target: CatalogTarget?): MetaPreview {
     val providerKey = (target as? CatalogTarget.Addon)
         ?.manifestUrl
         ?.takeIf(String::isNotBlank)
         ?.let(::voiceSearchProviderKey)
-    return withPreferredDetailsProvider(providerKey)
+    return withCatalogDetailsProviderKey(providerKey, overwriteExisting = true)
 }
-
 /** The same detail destination and artwork handoff are shared by voice and poster opens. */
 internal fun MetaPreview.toDetailRoute(): DetailRoute {
     // The card-selected URL and its fallback chain take priority over generic metadata art.
@@ -66,6 +74,7 @@ internal fun MetaPreview.toDetailRoute(): DetailRoute {
         id = id,
         title = name,
         preferredMetaProviderKey = preferredMetaProviderKey,
+        catalogMetaProviderKey = catalogMetaProviderKey,
         initialArtworkUrl = artworkCandidates.firstOrNull(),
         initialArtworkFallbackUrls = artworkCandidates.drop(1),
     )

@@ -35,6 +35,10 @@ data class LibraryItem(
     override val trackingProviderItemId: String? = null,
     override val trackingSourceUrl: String? = null,
     val savedAtEpochMs: Long,
+    /** Explicit voice-search preference retained when a saved poster is reopened. */
+    val preferredMetaProviderKey: String? = null,
+    /** Originating catalogue fallback used when a saved poster is reopened. */
+    val catalogMetaProviderKey: String? = null,
 ) : TrackingAttributedItem {
     override val trackingContentId: String
         get() = id
@@ -69,7 +73,11 @@ data class LibraryUiState(
     val storedDataCorrupted: Boolean = false,
 )
 
-fun MetaDetails.toLibraryItem(savedAtEpochMs: Long): LibraryItem =
+fun MetaDetails.toLibraryItem(
+    savedAtEpochMs: Long,
+    catalogMetaProviderKey: String? = null,
+    preferredMetaProviderKey: String? = null,
+): LibraryItem =
     LibraryItem(
         id = id,
         type = type,
@@ -83,10 +91,14 @@ fun MetaDetails.toLibraryItem(savedAtEpochMs: Long): LibraryItem =
         genres = genres,
         posterShape = PosterShape.Poster,
         imdbId = id.takeIf { it.startsWith("tt") },
+        preferredMetaProviderKey = preferredMetaProviderKey,
+        catalogMetaProviderKey = catalogMetaProviderKey,
         savedAtEpochMs = savedAtEpochMs,
     )
 
-fun MetaPreview.toLibraryItem(savedAtEpochMs: Long): LibraryItem =
+fun MetaPreview.toLibraryItem(
+    savedAtEpochMs: Long,
+): LibraryItem =
     LibraryItem(
         id = id,
         type = type,
@@ -100,6 +112,8 @@ fun MetaPreview.toLibraryItem(savedAtEpochMs: Long): LibraryItem =
         genres = genres,
         posterShape = posterShape,
         imdbId = id.takeIf { it.startsWith("tt") },
+        preferredMetaProviderKey = preferredMetaProviderKey,
+        catalogMetaProviderKey = catalogMetaProviderKey,
         savedAtEpochMs = savedAtEpochMs,
     )
 
@@ -118,4 +132,6 @@ fun LibraryItem.toMetaPreview(): MetaPreview =
         genres = genres,
         rawPosterUrl = rawPosterUrl,
         landscapePoster = landscapePoster,
+        preferredMetaProviderKey = preferredMetaProviderKey,
+        catalogMetaProviderKey = catalogMetaProviderKey,
     )

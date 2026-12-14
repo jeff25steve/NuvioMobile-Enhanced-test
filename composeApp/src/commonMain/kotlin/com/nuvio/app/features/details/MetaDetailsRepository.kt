@@ -73,10 +73,11 @@ internal fun metaDetailsRequestKey(
     type: String,
     id: String,
     preferredMetaProviderKey: String?,
-): String = if (preferredMetaProviderKey == null) {
-    "$type:$id"
-} else {
-    "$type:$id:provider:$preferredMetaProviderKey"
+    catalogMetaProviderKey: String? = null,
+): String = buildString {
+    append("$type:$id")
+    preferredMetaProviderKey?.trim()?.takeIf(String::isNotEmpty)?.let { append(":provider:$it") }
+    catalogMetaProviderKey?.trim()?.takeIf(String::isNotEmpty)?.let { append(":catalog-provider:$it") }
 }
 
 internal fun isMetaForRequestedItem(meta: MetaDetails, type: String, id: String): Boolean =
@@ -117,10 +118,15 @@ object MetaDetailsRepository {
         },
     )
 
-    fun load(type: String, id: String, preferredMetaProviderKey: String? = null) {
+    fun load(
+        type: String,
+        id: String,
+        preferredMetaProviderKey: String? = null,
+        catalogMetaProviderKey: String? = null,
+    ) {
         log.d { "load() called — type=$type id=$id" }
         InAppLogger.info("Metadata/MetaDetailsRepository", "Loading meta type=$type id=$id")
-        val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey)
+        val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
         ServerItemRef.parse(id)?.let { ref ->
             loadServerMeta(requestKey, ref)
             return
@@ -169,6 +175,7 @@ object MetaDetailsRepository {
                         originalId = id,
                         resolvedId = metaLookupId,
                         preferredProviderKey = pinnedProviderKey,
+                        catalogMetaProviderKey = catalogMetaProviderKey,
                     )
                     if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
                     val availableProviderKeys = manifests.map { it.manifest.voiceSearchProviderKey() }.toSet()
@@ -356,6 +363,7 @@ object MetaDetailsRepository {
                 originalId = id,
                 resolvedId = metaLookupId,
                 preferredProviderKey = preferredMetaProviderKey,
+                catalogMetaProviderKey = catalogMetaProviderKey,
             )
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             InAppLogger.info("Metadata/MetaDetailsRepository", "Resolved meta lookup id=$metaLookupId manifests=${manifests.size} originalId=$id")
@@ -480,8 +488,9 @@ object MetaDetailsRepository {
         type: String,
         id: String,
         preferredMetaProviderKey: String? = null,
+        catalogMetaProviderKey: String? = null,
     ): MetaDetails? {
-        val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey)
+        val requestKey = metaDetailsRequestKey(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
         val currentMeta = _uiState.value.meta?.takeIf {
             activeRequestKey == requestKey && it.type == type && it.id == id
         }
@@ -922,6 +931,7 @@ object MetaDetailsRepository {
         originalId: String,
         resolvedId: String,
         preferredProviderKey: String?,
+        catalogMetaProviderKey: String? = null,
     ): List<MetaDetailsManifestCandidate> {
         AddonRepository.initialize()
 
@@ -932,30 +942,27 @@ object MetaDetailsRepository {
                 originalId = originalId,
                 resolvedId = resolvedId,
                 preferredProviderKey = preferredProviderKey,
+                catalogProviderKey = catalogMetaProviderKey,
             )
 
         val preferredKey = preferredProviderKey?.trim()?.takeIf(String::isNotEmpty)
-        val currentCandidates = find(AddonRepository.uiState.value)
-        val currentHasPreferredProvider = preferredKey != null &&
-            currentCandidates.any { it.manifest.voiceSearchProviderKey() == preferredKey }
-        if (currentHasPreferredProvider) return currentCandidates
+        val catalogKey = catalogMetaProviderKey?.trim()?.takeIf(String::isNotEmpty)
+        val currentState = AddonRepository.uiState.value
+        val currentCandidates = find(currentState)
 
-        if (!AddonRepository.uiState.value.hasPendingEnabledAddonManifests()) {
-            return currentCandidates
+        fun hasRequiredProviders(candidates: List<MetaDetailsManifestCandidate>): Boolean {
+            val providerKeys = candidates.mapTo(mutableSetOf()) { it.manifest.voiceSearchProviderKey() }
+            return (preferredKey == null || preferredKey in providerKeys) &&
+                (catalogKey == null || catalogKey in providerKeys)
         }
-        if (preferredKey == null && currentCandidates.isNotEmpty()) {
+
+        if (hasRequiredProviders(currentCandidates) || !currentState.hasPendingEnabledAddonManifests()) {
             return currentCandidates
         }
 
         val readyState = withTimeoutOrNull(METADATA_PROVIDER_READY_TIMEOUT_MS) {
             AddonRepository.uiState.first { state ->
-                val candidates = find(state)
-                val preferredProviderReady = if (preferredKey == null) {
-                    candidates.isNotEmpty()
-                } else {
-                    candidates.any { it.manifest.voiceSearchProviderKey() == preferredKey }
-                }
-                preferredProviderReady || !state.hasPendingEnabledAddonManifests()
+                hasRequiredProviders(find(state)) || !state.hasPendingEnabledAddonManifests()
             }
         } ?: AddonRepository.uiState.value
 

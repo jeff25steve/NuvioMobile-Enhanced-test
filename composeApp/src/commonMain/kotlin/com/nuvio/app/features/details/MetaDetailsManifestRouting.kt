@@ -20,6 +20,7 @@ internal fun buildMetaDetailsManifestCandidates(
     originalId: String,
     resolvedId: String,
     preferredProviderKey: String?,
+    catalogProviderKey: String? = null,
 ): List<MetaDetailsManifestCandidate> {
     val lookupIds = listOf(originalId, resolvedId).distinct()
     val candidates = manifests.mapNotNull { manifest ->
@@ -29,8 +30,14 @@ internal fun buildMetaDetailsManifestCandidates(
         MetaDetailsManifestCandidate(manifest, requestedId)
     }
     val preferredKey = preferredProviderKey?.trim()?.takeIf(String::isNotEmpty)
-        ?: return candidates
+    val catalogKey = catalogProviderKey?.trim()?.takeIf(String::isNotEmpty)
+    if (preferredKey == null && catalogKey == null) return candidates
     return candidates.sortedBy { candidate ->
-        if (candidate.manifest.voiceSearchProviderKey() == preferredKey) 0 else 1
+        val providerKey = candidate.manifest.voiceSearchProviderKey()
+        when {
+            preferredKey != null && providerKey == preferredKey -> 0
+            catalogKey != null && providerKey == catalogKey -> 2
+            else -> 1
+        }
     }
 }

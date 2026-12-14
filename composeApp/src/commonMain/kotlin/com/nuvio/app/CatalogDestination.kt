@@ -72,15 +72,16 @@ internal fun CatalogDestination(
         onBack = onBack,
         onPosterClick = openCatalogMeta,
         onPosterLongClick = { meta: MetaPreview ->
+            val detailsPreview = meta.withCatalogDetailsProvider(target)
             onPosterLongClick(
                 if (target is CatalogTarget.Library) {
                     PosterActionTarget(
-                        preview = meta,
-                        libraryItem = meta.toLibraryItem(savedAtEpochMs = 0L),
+                        preview = detailsPreview,
+                        libraryItem = detailsPreview.toLibraryItem(savedAtEpochMs = 0L),
                         libraryListKey = target.sectionType,
                     )
                 } else {
-                    PosterActionTarget(preview = meta)
+                    PosterActionTarget(preview = detailsPreview)
                 },
             )
         },

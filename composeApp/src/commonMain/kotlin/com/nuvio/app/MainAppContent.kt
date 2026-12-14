@@ -299,7 +299,7 @@ internal fun MainAppContent(
         }
         LaunchedEffect(posterNavigation.active?.to) {
             posterNavigation.active?.to?.let { route ->
-                MetaDetailsRepository.load(route.type, route.id, route.preferredMetaProviderKey)
+                MetaDetailsRepository.load(route.type, route.id, route.preferredMetaProviderKey, route.catalogMetaProviderKey)
             }
         }
         DisposableEffect(posterNavigation) {

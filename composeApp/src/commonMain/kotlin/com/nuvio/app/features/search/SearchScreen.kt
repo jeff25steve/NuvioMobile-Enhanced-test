@@ -87,7 +87,7 @@ import com.nuvio.app.core.ui.glass.nuvioBackdropSource
 import com.nuvio.app.core.ui.glass.rememberNuvioBackdrop
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.voiceSearchProviderKey
-import com.nuvio.app.withPreferredDetailsProvider
+import com.nuvio.app.withCatalogDetailsProviderKey
 import com.nuvio.app.features.addons.firstEnabledManifestError
 import com.nuvio.app.features.addons.hasPendingEnabledManifests
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
@@ -344,6 +344,11 @@ fun SearchScreen(
                                 )
                             }
                         }
+                        val discoverCatalogProviderKey = discoverUiState.selectedCatalog
+                            ?.takeIf { it.server == null }
+                            ?.manifestUrl
+                            ?.takeIf(String::isNotBlank)
+                            ?.let(::voiceSearchProviderKey)
                         discoverContent(
                             state = discoverUiState,
                             isSourceLoading = addonManifestsLoading,
@@ -366,17 +371,21 @@ fun SearchScreen(
                             watchedKeys = watchedUiState.watchedKeys,
                             fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                             onPosterClick = onPosterClick?.let { click ->
-                                val providerKey = discoverUiState.selectedCatalog
-                                    ?.takeIf { it.server == null }
-                                    ?.manifestUrl
-                                    ?.takeIf(String::isNotBlank)
-                                    ?.let(::voiceSearchProviderKey)
-                                val pinPosterSource: (MetaPreview) -> Unit = { item ->
-                                    click(item.withPreferredDetailsProvider(providerKey))
+                                { item: MetaPreview ->
+                                    click(item.withCatalogDetailsProviderKey(
+                                        discoverCatalogProviderKey,
+                                        overwriteExisting = true,
+                                    ))
                                 }
-                                pinPosterSource
                             },
-                            onPosterLongClick = onPosterLongClick,
+                            onPosterLongClick = onPosterLongClick?.let { longClick ->
+                                { item: MetaPreview ->
+                                    longClick(item.withCatalogDetailsProviderKey(
+                                        discoverCatalogProviderKey,
+                                        overwriteExisting = true,
+                                    ))
+                                }
+                            },
                         )
                     } else {
                         val normalizedQuery = query.trim()

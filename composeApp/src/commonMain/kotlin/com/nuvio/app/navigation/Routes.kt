@@ -47,6 +47,8 @@ data class DetailRoute(
     val initialArtworkUrl: String? = null,
     /** Alternate preview artwork to try when the primary poster URL is unavailable. */
     val initialArtworkFallbackUrls: List<String> = emptyList(),
+    /** Originating catalogue add-on; used only after resolved-ID metadata providers fail. */
+    val catalogMetaProviderKey: String? = null,
 ) : AppRoute
 
 @Serializable
