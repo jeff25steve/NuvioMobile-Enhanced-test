@@ -2,7 +2,7 @@ name: PR Full Debug Build
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, ready_for_review]
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [enhanced, main-build-testing]
   workflow_dispatch:
 
@@ -14,29 +14,128 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  plan:
+    name: Plan PR validation
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      run_full_debug: ${{ steps.validation-plan.outputs.run_full_debug }}
+      run_playstore_debug: ${{ steps.validation-plan.outputs.run_playstore_debug }}
+      run_host_regression: ${{ steps.validation-plan.outputs.run_host_regression }}
+      run_benchmark_contracts: ${{ steps.validation-plan.outputs.run_benchmark_contracts }}
+      run_profile_variants: ${{ steps.validation-plan.outputs.run_profile_variants }}
+      run_media3_source_tests: ${{ steps.validation-plan.outputs.run_media3_source_tests }}
+      mode: ${{ steps.validation-plan.outputs.mode }}
+    steps:
+      # The classifier is loaded from the PR base commit, not the candidate.
+      # This prevents a PR from weakening the rules used to classify its own diff.
+      - name: Checkout trusted base validation code
+        uses: actions/checkout@v7
+        with:
+          # The classifier is introduced on main-build-testing. For an
+          # enhanced-targeted PR, trust that maintained copy while comparing
+          # against the exact enhanced base SHA supplied to the planner.
+          ref: ${{ github.event.pull_request.base.ref == 'main-build-testing' && github.event.pull_request.base.sha || 'main-build-testing' }}
+          path: trusted
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Fetch PR head for the exact event diff
+        if: github.event_name == 'pull_request'
+        working-directory: trusted
+        env:
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr-head/${PR_NUMBER}" || {
+            echo "::warning::Could not fetch the current PR head ref; the trusted planner will fail open if the event SHA is unavailable."
+          }
+
+      # Bootstrap only during the first rollout PR, before the trusted base
+      # has received this planner. After merge, all PRs execute the immutable
+      # base-branch classifier; no candidate script is executed.
+      - name: Ensure trusted validation planner is available
+        working-directory: trusted
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [[ ! -f scripts/ci/pr-validation-plan.py ]]; then
+            [[ "$EVENT_NAME" == "pull_request" && -n "$HEAD_SHA" ]] || {
+              echo "::error::Trusted PR validation planner is unavailable."
+              exit 1
+            }
+            mkdir -p scripts/ci
+            git show "${HEAD_SHA}:scripts/ci/pr-validation-plan.py" > scripts/ci/pr-validation-plan.py
+            echo "::notice::Bootstrapped the first trusted PR validation planner from this rollout PR."
+          fi
+
+      - name: Classify this PR's validation requirements
+        id: validation-plan
+        working-directory: trusted
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
+          DRAFT: ${{ github.event.pull_request.draft || false }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/pr-validation-plan.py \
+            --base-sha "$BASE_SHA" \
+            --head-sha "$HEAD_SHA" \
+            --draft "$DRAFT" \
+            --event-name "$EVENT_NAME"
+
   full-debug-build:
     name: Build fullDebug APK
+    needs: plan
+    if: >-
+      always() &&
+      (needs.plan.result != 'success' ||
+       github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.draft == false &&
+        (needs.plan.outputs.run_full_debug == 'true' ||
+         (needs.plan.outputs.run_playstore_debug == 'true' &&
+          github.event.pull_request.base.ref == 'enhanced') ||
+         needs.plan.outputs.run_profile_variants == 'true')))
     runs-on: ubuntu-latest
+    timeout-minutes: 180
 
     steps:
+      - name: Reject an invalid validation plan
+        if: needs.plan.result != 'success'
+        run: |
+          echo "::error::The PR validation planner failed. Refusing to report a successful build check."
+          exit 1
+
       - name: Checkout
-        uses: actions/checkout@v6
+        if: needs.plan.result == 'success'
+        uses: actions/checkout@v7
         with:
           persist-credentials: false
 
       - name: Validate Downloads, Cloud Library and Discover lazy layouts
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
         run: bash scripts/tests/test-downloads-discover-lazy-content-types.sh
 
       - name: Set up Java
-        uses: actions/setup-java@v5
+        if: needs.plan.result == 'success'
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '17'
 
       - name: Set up Gradle
+        if: needs.plan.result == 'success'
         uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: ${{ github.ref != 'refs/heads/main-build-testing' }}
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Prepare runtime properties
+        if: needs.plan.result == 'success'
         env:
           LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
         run: |
@@ -48,7 +147,7 @@ jobs:
             touch local.properties
           fi
 
-          # Never compile a stale backend URL/key from the properties secret.
+          # Never compile stale backend endpoints or signing credentials from the secret.
           sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE|NUVIO_SUPABASE_URL|NUVIO_SUPABASE_ANON_KEY|NUVIO_SUPABASE_FALLBACK_URL)[[:space:]]*=/d' local.properties
 
           discovery_json="$(curl --fail --silent --show-error --location \
@@ -58,7 +157,7 @@ jobs:
           nuvio_backend_url="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["backend_url"])')"
           nuvio_publishable_key="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["publishable_key"])')"
 
-          test -n "$nuvio_backend_url"
+          [[ "$nuvio_backend_url" == https://* ]]
           test -n "$nuvio_publishable_key"
 
           cat >> local.properties <<EOF
@@ -67,56 +166,91 @@ jobs:
           NUVIO_SUPABASE_FALLBACK_URL=
           EOF
 
-          test -s local.properties
-          grep -Eq '^NUVIO_SUPABASE_URL=.+$' local.properties
-          grep -Eq '^NUVIO_SUPABASE_ANON_KEY=.+$' local.properties
+          grep -Eq '^NUVIO_SUPABASE_URL=https://.+' local.properties
+          grep -Eq '^NUVIO_SUPABASE_ANON_KEY=.+' local.properties
 
       - name: Set up Rust
+        if: needs.plan.result == 'success'
         run: |
+          set -euo pipefail
           rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
           cargo install cargo-ndk --version 4.1.2 --locked
 
-      - name: Compile benchmarkRelease Macrobenchmark instrumentation APK
+      # Shared-source PRs build both distributions on this runner. Keep each
+      # distribution in its own Gradle invocation: composeApp enforces one
+      # nuvio.android.distribution value per invocation.
+      - name: Build Full debug APK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch')
         shell: bash
         run: |
           set -euo pipefail
-          # Macrobenchmark targets the isolated .benchmark application variant.
-          # The test module mirrors that variant's flavors/build type.
-          ./gradlew :baselineProfile:assembleFullBenchmarkRelease -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+          ./gradlew :androidApp:assembleFullDebug -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
             -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
 
-      - name: Compile playstoreBenchmarkRelease Macrobenchmark instrumentation APK
+      - name: Build Play Store debug APK on the shared runner
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
         shell: bash
         run: |
           set -euo pipefail
-          # Compile the second distribution flavor too; this catches flavor-specific source/dependency drift.
-          ./gradlew :baselineProfile:assemblePlaystoreBenchmarkRelease -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+          ./gradlew :androidApp:assemblePlaystoreDebug -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
             -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
 
-      - name: Compile full profile-capture app and generator APKs
+      # Profiling artifacts are expensive and are not needed to validate an
+      # ordinary feature/debug change. The full integration-branch benchmark
+      # pipeline continues to produce them after merge.
+      # Keep the four memory-intensive profile/Macrobenchmark phases
+      # isolated, as proven by the integration-branch benchmark pipeline.
+      # They still share this runner, toolchain, Gradle daemon and cache.
+      - name: Build Full Macrobenchmark instrumentation APK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch')
         shell: bash
         run: |
           set -euo pipefail
-          # These are the exact variants consumed by the physical-device profile-generation workflow.
-          ./gradlew :androidApp:assembleFullNonMinifiedRelease :baselineProfile:assembleFullNonMinifiedRelease -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+          ./gradlew :baselineProfile:assembleFullBenchmarkRelease \
+            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
             -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
 
-      - name: Compile Play Store profile-capture app and generator APKs
+      - name: Build Full profile-capture APK pair
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch')
         shell: bash
         run: |
           set -euo pipefail
-          ./gradlew :androidApp:assemblePlaystoreNonMinifiedRelease :baselineProfile:assemblePlaystoreNonMinifiedRelease -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+          ./gradlew :androidApp:assembleFullNonMinifiedRelease :baselineProfile:assembleFullNonMinifiedRelease \
+            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Build Play Store Macrobenchmark instrumentation APK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch')
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :baselineProfile:assemblePlaystoreBenchmarkRelease \
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Build Play Store profile-capture APK pair
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch')
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assemblePlaystoreNonMinifiedRelease :baselineProfile:assemblePlaystoreNonMinifiedRelease \
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
             -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
             --max-workers=2 --stacktrace
 
       - name: Verify both Macrobenchmark instrumentation APK variants
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch')
         shell: bash
         run: |
           set -euo pipefail
@@ -125,19 +259,14 @@ jobs:
             baselineProfile/build/outputs/apk/playstore/benchmarkRelease/baselineProfile-playstore-benchmarkRelease.apk
           )
           for apk in "${expected_apks[@]}"; do
-            if [[ ! -s "$apk" ]]; then
-              echo "FAIL: expected Macrobenchmark instrumentation APK is missing or empty: $apk" >&2
-              exit 1
-            fi
+            test -s "$apk" || { echo "Missing or empty Macrobenchmark APK: $apk" >&2; exit 1; }
             printf 'Verified instrumentation APK: %s (%s bytes)\n' "$apk" "$(stat -c '%s' "$apk")"
           done
           actual_count="$(find baselineProfile/build/outputs/apk -type f -name '*.apk' -path '*/benchmarkRelease/*.apk' | wc -l)"
-          if [[ "$actual_count" -ne 2 ]]; then
-            echo "FAIL: expected exactly two distribution-specific instrumentation APKs, found $actual_count." >&2
-            find baselineProfile/build/outputs/apk -type f -name '*.apk' -print >&2
-            exit 1
-          fi
+          test "$actual_count" -eq 2
+
       - name: Upload Macrobenchmark instrumentation APKs
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_profile_variants == 'true' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@v7
         with:
           name: macrobenchmark-instrumentation-apks
@@ -147,18 +276,20 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-      - name: Build fullDebug APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          ./gradlew :androidApp:assembleFullDebug -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
-            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
-            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
-            --max-workers=2 --stacktrace
-      - name: Upload fullDebug APK
+      - name: Upload Full debug APK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || github.event_name == 'workflow_dispatch')
         uses: actions/upload-artifact@v7
         with:
           path: androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload Play Store debug APK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
+        uses: actions/upload-artifact@v7
+        with:
+          path: androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
           archive: false
           if-no-files-found: error
           retention-days: 7

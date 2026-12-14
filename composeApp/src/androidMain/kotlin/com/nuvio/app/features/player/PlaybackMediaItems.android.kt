@@ -315,29 +315,41 @@ private fun inferMimeTypeFromDelimitedToken(value: String): String? =
         else -> null
     }
 
-internal fun probeMimeType(url: String, headers: Map<String, String>): String? {
+internal fun mimeProbeRequest(url: String, headers: Map<String, String>): okhttp3.Request? {
     if (!url.startsWith("http://") && !url.startsWith("https://")) return null
-    val methods = listOf("HEAD", "GET")
-    methods.forEach { method ->
-        runCatching {
-            val request = okhttp3.Request.Builder()
-                .url(url)
-                .method(method, null)
-                .header("User-Agent", "Mozilla/5.0")
-                .header("Accept", "*/*")
-                .apply { headers.forEach { (key, value) -> header(key, value) } }
-                .build()
-            mimeProbeHttpClient.newCall(request).execute().use { response ->
-                if (response.code !in 200..299) return@use null
-                normalizeMimeType(response.header("Content-Type"))
-                    ?: if (method == "GET") response.body.byteStream().use { mimeTypeFromRemoteHeader(it.readHeaderBytes()) } else null
+    return runCatching {
+        okhttp3.Request.Builder()
+            .url(url)
+            .get()
+            .header("User-Agent", "Mozilla/5.0")
+            .header("Accept", "*/*")
+            .header("Accept-Encoding", "identity")
+            .header("Range", "bytes=0-${MIME_PROBE_MAX_BYTES - 1}")
+            .apply {
+                headers.forEach { (key, value) ->
+                    if (!key.equals("Range", ignoreCase = true) &&
+                        !key.equals("Accept-Encoding", ignoreCase = true)
+                    ) {
+                        header(key, value)
+                    }
+                }
             }
-        }.getOrNull()?.let { return it }
-    }
-    return null
+            .build()
+    }.getOrNull()
 }
 
-private fun mimeTypeFromRemoteHeader(header: ByteArray): String? {
+internal fun probeMimeType(url: String, headers: Map<String, String>): String? {
+    val request = mimeProbeRequest(url, headers) ?: return null
+    return runCatching {
+        mimeProbeHttpClient.newCall(request).execute().use { response ->
+            if (response.code !in 200..299) return@use null
+            normalizeMimeType(response.header("Content-Type"))
+                ?: response.body.byteStream().use { it.readHeaderBytes() }
+                    .let(::mimeTypeFromRemoteHeader)
+        }
+    }.getOrNull()
+}
+internal fun mimeTypeFromRemoteHeader(header: ByteArray): String? {
     if (header.isEmpty()) return null
     val text = header.decodeToString().trimStart('\uFEFF', ' ', '\t', '\r', '\n')
     return when {
@@ -353,6 +365,7 @@ private val mimeProbeHttpClient by lazy {
     com.nuvio.app.core.network.SharedOkHttpClient.base.newBuilder()
         .connectTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
         .readTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
+        .callTimeout(3, java.util.concurrent.TimeUnit.SECONDS)
         .followRedirects(true)
         .followSslRedirects(true)
         .build()
@@ -361,6 +374,7 @@ private val mimeProbeHttpClient by lazy {
 private const val MIME_VIDEO_QUICK_TIME = "video/quicktime"
 private const val MIME_APPLICATION_OGG = "application/ogg"
 private const val HEADER_SNIFF_BYTES = 4096
+private const val MIME_PROBE_MAX_BYTES = 4096
 private const val MPEG_TS_PACKET_OFFSET = 188
 private const val MPEG_TS_SYNC_BYTE: Byte = 0x47
 private const val LOCAL_MIME_TYPE_CACHE_LIMIT = 64

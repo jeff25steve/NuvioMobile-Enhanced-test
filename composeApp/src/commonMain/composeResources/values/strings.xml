@@ -3423,13 +3423,14 @@
     <string name="settings_appearance_skip_startup_animation_description">Skip the animated Nuvio logo when the app opens. Profile selection and loading still work as usual.</string>
 
     <string name="settings_voice_search_title">Voice search</string>
-    <string name="settings_voice_search_description">Press and hold Search to find a movie or TV show by speaking. Speech is processed on this device.</string>
+    <string name="settings_voice_search_description">Tap the microphone in Search, or press and hold Search in the navigation bar. Speech is processed on this device.</string>
+    <string name="voice_search_launch">Start voice search</string>
     <string name="settings_voice_search_movies">Movies</string>
     <string name="settings_voice_search_movies_description">Include movies in voice search.</string>
     <string name="settings_voice_search_tv_shows">TV shows</string>
     <string name="settings_voice_search_tv_shows_description">Include TV shows in voice search.</string>
     <string name="settings_voice_search_connected_sources">Search connected sources</string>
-    <string name="settings_voice_search_connected_sources_description">When no clear local match is found, search your enabled add-ons and media servers using the final recognized title. Off by default.</string>
+    <string name="settings_voice_search_connected_sources_description">When no clear local match is found, search enabled add-ons and media servers using only the final recognized title. Off by default.</string>
     <string name="settings_voice_search_artwork_and_title">Show artwork and title logos</string>
     <string name="settings_voice_search_artwork_and_title_description">Show posters and official title artwork in voice search. Turn it off for a compact title list; IMDb ratings stay visible.</string>
     <string name="settings_voice_search_connected_disclosure_title">Search connected sources?</string>
@@ -3468,7 +3469,9 @@
     <string name="voice_search_candidate_metadata">%1$s · %2$s</string>
     <string name="voice_search_error_no_media_types">Turn on Movies or TV shows in Voice Search settings.</string>
     <string name="voice_search_error_no_connected_match">No close match came back from connected sources. Try Search instead.</string>
-    <string name="voice_search_error_no_local_match">No local match. Connected search is off.</string>
+    <string name="voice_search_error_no_local_match">No close title match on this device.</string>
+    <string name="voice_search_spoken_query">You said “%1$s”.</string>
+    <string name="voice_search_error_no_local_match_recovery">Enable connected search in Layout settings to check enabled add-ons and media servers.</string>
     <string name="voice_search_error_local_catalogue">Voice search couldn't read your local catalogue. Try Search instead.</string>
     <string name="voice_search_error_no_close_match">No close match was found. Try Search instead.</string>
     <string name="voice_search_error_permission_denied">Microphone access is off. Allow it in app permissions to use Voice Search.</string>

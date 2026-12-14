@@ -207,7 +207,6 @@
       "0005-matroska-nested-seekhead.patch",
       "0006-matroska-stale-dolby-vision-config.patch",
       "0007-matroska-hevc-hlg-sei-detection.patch",
-      "0008-matroska-tracks-after-clusters.patch",
       "0009-dts-uhd-detection-bounded-header-peek.patch",
       "0010-hdmv-pgs-truehd-streams.patch",
       "0011-bdav-m2ts-192-byte-packet-stride.patch"
@@ -248,7 +247,16 @@
       "file_type_tests": 1,
       "verification_status": "authored_not_executed",
       "porting_note": "Rebased onto the pinned Media3 1.11.1 TsDurationReader and TsBinarySearchSeeker APIs. No-sniff extraction buffers five 192-byte packet slots before determining packet cadence, so partial network reads cannot cause the first M2TS timestamp header to be parsed as a TS header."
-    }
+    },
+    "superseded_source_patches": [
+      {
+        "file": "0008-matroska-tracks-after-clusters.patch",
+        "upstream_commit": "eb2965ce41951e8f8437fba7a4dfc318585eb08a",
+        "upstream_issue": "https://github.com/androidx/media/issues/3377",
+        "reason": "The pinned Media3 1.11.1 source already includes the upstream Tracks-after-Clusters fix. The extra detour duplicated that behavior and regressed sample_last_cluster seek-map output, so it is excluded from the applied patch series.",
+        "source_commit": "7511d17682690c3373f824be5fec0247a0d747a2"
+      }
+    ]
   },
   "artifact_policy": {
     "output_directory": "composeApp/libs",
@@ -336,7 +344,6 @@
     "0005-matroska-nested-seekhead.patch",
     "0006-matroska-stale-dolby-vision-config.patch",
     "0007-matroska-hevc-hlg-sei-detection.patch",
-    "0008-matroska-tracks-after-clusters.patch",
     "0009-dts-uhd-detection-bounded-header-peek.patch",
     "0010-hdmv-pgs-truehd-streams.patch",
     "0011-bdav-m2ts-192-byte-packet-stride.patch",
@@ -351,7 +358,11 @@
     "0020-matroska-legacy-muxingapp-id.patch",
     "0021-gradle-wrapper-checksum.patch",
     "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
-    "0023-exoplayer-ad-seek-ack-fix.patch"
+    "0023-exoplayer-ad-seek-ack-fix.patch",
+    "0024-mp4-video-reference-track-scope-fix.patch",
+    "0025-matroska-container-color-transfer-scope-fix.patch",
+    "0026-matroska-dts-empty-stream-finalization.patch",
+    "0027-matroska-skip-duplicate-tracks-after-replay.patch"
   ],
   "source_backports": {
     "source_line": "Post-1.11.1 AndroidX Media3 fixes selectively adapted to the pinned custom Media3 1.11.1 source tree",
@@ -463,7 +474,7 @@
     "reason": "The pinned Media3 source checkout does not contain gradle/verification-metadata.xml. Generate and review SHA-256 verification metadata only after resolving the exact trusted dependency/plugin set; do not bootstrap trust from an unreviewed build."
   },
   "release_gates": [
-    "Apply the complete 23-patch series to a disposable clean checkout and archive the patch hashes, tracked diff hash, and copied overlay hashes.",
+    "Apply the complete 26-patch series to a disposable clean checkout and archive the patch hashes, tracked diff hash, and copied overlay hashes.",
     "Run host regression tests, including the FFmpeg output-buffer growth test; status authored_not_executed.",
     "Build and inspect all four native ABIs; record FFmpeg configure inputs, static archive hashes, and linker/toolchain provenance.",
     "Complete codec EOS drain design and tests before release approval; currently not implemented.",
@@ -480,5 +491,13 @@
     "gradle_distribution_sha256": "61ba77b3ff7167e60962763eb4bae79db7120c189b9544358d0ade3c1e712a83",
     "gradle_wrapper_jar_git_blob_sha1": "41d9927a4d4fb3f96a785543079b8df6723c946b",
     "rationale": "Upgrade the isolated Media3 build to Gradle 9.6.1 / AGP 9.1.1 / Kotlin 2.5.0, while verifying the Gradle distribution SHA-256 and the wrapper JAR against the pinned source commit."
-  }
+  },
+  "local_regressions": [
+    {
+      "patch": "0027-matroska-skip-duplicate-tracks-after-replay.patch",
+      "area": "MatroskaExtractor",
+      "behavior": "When Tracks is located after the first Cluster, the extractor temporarily seeks forward to parse Tracks and then replays Cluster contents. On the forward pass it must skip the already-consumed Tracks master rather than rebuilding Track objects and replacing first-sample-derived DTS-HD format state with a provisional DTS format.",
+      "regression_test": "MatroskaDtsDetectionTest.extractor_dtsTrackPlacedAfterCluster_refinesMimeViaWriteSampleDataFallback"
+    }
+  ]
 }

@@ -81,9 +81,14 @@ class VodLoadErrorPolicyTest {
         val formatter = SimpleDateFormat("EEE, dd MMM yyyy HH:mm:ss zzz", Locale.US).apply {
             timeZone = TimeZone.getTimeZone("GMT")
         }
-        val retryAt = formatter.format(Date(System.currentTimeMillis() + 5_000L))
+        // Leave enough headroom for slow CI scheduling: HTTP-date values have
+        // whole-second precision, and the parser compares against the live clock.
+        val retryAt = formatter.format(Date(System.currentTimeMillis() + 25_000L))
         val dateDelay = policy.getRetryDelayMsFor(loadInfo(429, 1, mapOf("Retry-After" to listOf(retryAt))))
-        assertTrue(dateDelay in 4_000L..5_000L)
+        assertTrue(
+            dateDelay in 2_000L..25_000L,
+            "Expected the parsed HTTP-date to override the 1s fallback; actual delay was $dateDelay ms",
+        )
 
         assertEquals(1_000L, policy.getRetryDelayMsFor(loadInfo(429, 1, mapOf("Retry-After" to listOf("not-a-date")))))
     }

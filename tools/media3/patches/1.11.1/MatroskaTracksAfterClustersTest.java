@@ -17,7 +17,6 @@ package androidx.media3.extractor.mkv;
 
 import static com.google.common.truth.Truth.assertThat;
 
-import androidx.media3.common.C;
 import androidx.media3.extractor.Extractor;
 import androidx.media3.extractor.PositionHolder;
 import androidx.media3.extractor.text.SubtitleParser;
@@ -34,29 +33,6 @@ import org.junit.runner.RunWith;
 /** Tests for reading Matroska Tracks placed after Clusters via SeekHead. */
 @RunWith(AndroidJUnit4.class)
 public final class MatroskaTracksAfterClustersTest {
-
-  @Test
-  public void tracksPlacedAfterCluster_triggerDetour() {
-    assertThat(MatroskaExtractor.shouldSeekForTracksBeforeCluster(0, 9_000L, 300L, false)).isTrue();
-  }
-
-  @Test
-  public void knownTracks_neverTriggerDetour() {
-    assertThat(MatroskaExtractor.shouldSeekForTracksBeforeCluster(2, 9_000L, 300L, false))
-        .isFalse();
-  }
-
-  @Test
-  public void tracksBeforeClusterOrUnknown_neverTriggerDetour() {
-    assertThat(MatroskaExtractor.shouldSeekForTracksBeforeCluster(0, 120L, 300L, false)).isFalse();
-    assertThat(MatroskaExtractor.shouldSeekForTracksBeforeCluster(0, C.INDEX_UNSET, 300L, false))
-        .isFalse();
-  }
-
-  @Test
-  public void detour_runsOnlyOnce() {
-    assertThat(MatroskaExtractor.shouldSeekForTracksBeforeCluster(0, 9_000L, 300L, true)).isFalse();
-  }
 
   @Test
   public void extractor_tracksAfterCluster_readsTracksAndSamples() throws Exception {

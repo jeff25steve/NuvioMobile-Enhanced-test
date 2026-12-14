@@ -717,11 +717,9 @@ private fun ExoPlayerSurface(
             useLongReadTimeout = loopbackSource,
             externalSubtitlesProvider = { externalSubtitlesRef.get() },
         ).let { factory ->
-            val hls = playbackMediaItemFromUrl(
-                url = sourceUrl,
-                responseHeaders = sanitizedSourceResponseHeaders,
-                streamType = normalizedStreamType,
-            ).localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8
+            // Reuse the resolved item from this composition. MIME resolution can inspect local
+            // provider content synchronously; constructing another item here repeats that work.
+            val hls = resolvedMediaItem.localConfiguration?.mimeType == MimeTypes.APPLICATION_M3U8
             if (hls) {
                 val inspectionFactory =
                     PlatformPlaybackDataSourceFactory.createHlsSegmentInspectionDataSourceFactory(

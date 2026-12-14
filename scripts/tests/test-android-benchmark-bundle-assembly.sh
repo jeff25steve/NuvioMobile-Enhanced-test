@@ -71,22 +71,23 @@ awk '
   }
 ' "$LEGACY_WORKFLOW"
 
-# The PR contract gate must mirror all build-input families watched by the push pipeline.
-for path in 'androidApp/**' 'baselineProfile/**' 'buildSrc/**' 'composeApp/**' 'native/**' 'gradle/**' 'gradle.properties' 'settings.gradle.kts' 'build.gradle.kts' 'scripts/**'; do
-  grep -Fq "      - '$path'" "$CONTRACT_WORKFLOW" || {
-    echo "FAIL: PR contract workflow must run when $path changes." >&2
-    exit 1
-  }
-done
+# PR workflows retain stable check contexts and let the trusted planner select
+# expensive lanes; do not use workflow-level path filters that can leave a
+# required check pending when a workflow is skipped.
+grep -Fq 'run_benchmark_contracts' "$CONTRACT_WORKFLOW" &&
+  grep -Fq 'python3 scripts/ci/pr-validation-plan.py' "$CONTRACT_WORKFLOW" || {
+  echo "FAIL: PR contract workflow must use the trusted changed-file planner." >&2
+  exit 1
+}
+if grep -Fq '    paths:' "$CONTRACT_WORKFLOW"; then
+  echo "FAIL: PR contract workflow must not suppress its stable check context with workflow-level paths filters." >&2
+  exit 1
+fi
 
-# Wrapper launcher edits are build inputs and must trigger both the branch pipeline and PR gate.
+# Wrapper launcher edits remain build inputs for the trusted push-time pipeline.
 for launcher in gradlew gradlew.bat; do
   grep -Fq "      - '$launcher'" "$WORKFLOW" || {
     echo "FAIL: parallel benchmark workflow must trigger when $launcher changes." >&2
-    exit 1
-  }
-  grep -Fq "      - '$launcher'" "$CONTRACT_WORKFLOW" || {
-    echo "FAIL: PR contract workflow must run when $launcher changes." >&2
     exit 1
   }
 done

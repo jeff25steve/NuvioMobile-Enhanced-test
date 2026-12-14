@@ -1,5 +1,7 @@
 package com.nuvio.app.features.downloads
 
+import org.junit.Rule
+
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.work.ForegroundInfo
@@ -24,6 +26,7 @@ import kotlin.test.assertNotNull
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [26, 34])
 class DownloadsTransferWorkerTest {
+    @get:Rule val serverStorageRule = ServerStorageTestRule()
     @Test
     fun completesDownloadsWithTheDistributionForegroundPolicy(): Unit = runBlocking {
         val context = RuntimeEnvironment.getApplication()

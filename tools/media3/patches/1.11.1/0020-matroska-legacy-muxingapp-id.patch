@@ -164,7 +164,7 @@ diff --git a/libraries/extractor/src/test/java/androidx/media3/extractor/mkv/Mat
 +  private static byte[] replaceMuxingAppWithLegacyElementId(byte[] data) {
 +    byte[] infoId = new byte[] {0x15, 0x49, (byte) 0xA9, 0x66};
 +    byte[] muxingAppId = new byte[] {0x4D, (byte) 0x80};
-+    int infoPosition = lastIndexOf(data, infoId, Math.min(data.length, 4_096));
++    int infoPosition = lastIndexOf(data, infoId, data.length);
 +    assertThat(infoPosition).isAtLeast(0);
 +    int muxingAppPosition =
 +        indexOf(data, muxingAppId, infoPosition, Math.min(data.length, infoPosition + 256));

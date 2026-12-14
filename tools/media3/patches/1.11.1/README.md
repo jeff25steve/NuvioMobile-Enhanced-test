@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 23 ordered source/build patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 26 ordered source/build patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, the separately authorized native dependency build is:
 
@@ -58,7 +58,7 @@ The extractor patch supports Matroska `ContentCompAlgo=0` zlib samples, includin
 
 The reusable inflater is copied from `MatroskaZlibSampleDecompressor.java`, with additional defensive limits:
 - 64 MiB maximum compressed sample input
-- 64 MiB maximum decompressed output per sample
+- 4 MiB maximum decompressed output per sample
 - reject truncated streams, preset dictionaries, trailing bytes and no-progress inflater states
 - allow a valid zlib stream that decompresses to an empty sample
 - reuse the inflater and buffers between samples
@@ -106,13 +106,9 @@ Some SDR-compatible HLG HEVC encodes signal the preferred transfer through the H
 
 The parser is bounded to 64 KiB SEI NAL units, handles emulation-prevention bytes, rejects malformed/truncated payloads without changing playback position, and safely handles absent initialization data. Ten tests cover SEI parsing, NAL length fields, sample bounds, format precedence and an end-to-end Matroska HLG format update.
 
-## 0008 — Safely read Matroska Tracks placed after Clusters
+## Superseded — Tracks after Clusters (not applied)
 
-Source origin: Nuvio fork commit `7511d17682690c3373f824be5fec0247a0d747a2`.
-
-Media3 1.11.1 already has a basic Tracks seek, but it can repeatedly detour if a malformed SeekHead Tracks pointer actually lands on a Cluster. This port makes the detour conditional on Tracks being absent and the indexed position being after the current Cluster, permits only one attempt, and explicitly returns to the original Cluster when the pointer is invalid. If Tracks are found, the original read position is preserved while the extractor follows direct Cues or nested SeekHead indexes.
-
-The integration tests were adapted for the 1.11.1 per-track cue format by adding the required `CueTrack` entry. Six tests cover the detour predicate, one-attempt behavior, Tracks after Clusters, and the complete Tracks/Cues-after-Clusters seek-map path.
+The pinned Media3 1.11.1 source already contains the upstream fix for [issue #3377](https://github.com/androidx/media/issues/3377), commit [eb2965ce](https://github.com/androidx/media/commit/eb2965ce41951e8f8437fba7a4dfc318585eb08a). The additional Nuvio detour duplicated that behavior and regressed the existing `sample_last_cluster.mkv` seek-map tests, so it has been removed from the ordered patch series. `MatroskaTracksAfterClustersTest` now exercises the pinned upstream behavior directly rather than testing a second detour implementation.
 
 ## 0009 — Detect DTS-UHD Profile 2 and bound DTS-HD header peeking
 
@@ -251,9 +247,9 @@ An older Matroska muxer incorrectly encoded the `MuxingApp` element in Segment/I
 
 The backport keeps `ChapterDisplay` semantics inside chapter parsing and skips the stray legacy `0x80` element in other contexts. Its regression test uses the already-pinned `media/mkv/sample.mkv` fixture and rewrites the existing `MuxingApp` element in memory, preserving the file length. It does not import the newer binary fixture added upstream.
 
-## Deferred HLS candidate (not in the 23-patch build)
+## Deferred HLS candidate (not in the 26-patch build)
 
-AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 23-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
+AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 26-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
 
 ## Native decoder redistribution licenses
 
@@ -277,6 +273,24 @@ This source-only backport applies the 1.12.0-rc01 fix for [issue #3467](https://
 ## 0023 — Do not acknowledge seeks ignored during ads
 
 This source-only backport applies the 1.12.0-rc01 fix for [issue #3512](https://github.com/androidx/media/issues/3512). The active-ad guard now returns before notifying analytics or incrementing pending-operation acknowledgements. This avoids publishing a synthetic acknowledgement for a seek that ExoPlayer explicitly ignores, which could otherwise let stale masked playback state overwrite newer playback-thread state and freeze getCurrentPosition() when another player operation is pending.
+
+## 0024 — Keep MP4 prefetch reference-track selection in scope
+
+The MP4 out-of-band text-prefetch helper originally reused `firstVideoTrackIndex`, which is local to `processMoovAtom()` and is not visible to the helper method. This follow-up selects the first video track by scanning the already-filtered `Mp4Track[]`, preserving source track order and avoiding cross-method local state.
+
+## 0025 — Use pinned Matroska container color fields for stale Dolby Vision guard
+
+The pinned custom Media3 1.11.1 branch exposes `containerColorTransfer` rather than the newer `hasColorInfo` / `colorTransfer` fields used by the initial backport. The compatibility patch checks the pinned field against `Format.NO_VALUE` and only suppresses stale Dolby Vision configuration when the container explicitly reports SDR transfer characteristics. Missing metadata and PQ/HLG HDR tracks retain Dolby Vision handling.
+
+## 0026 — Finalize provisional DTS format on empty Matroska streams
+
+A DTS track can be discovered from Matroska Track metadata even when the file ends before its first Cluster/sample. Previously, `waitingForDtsAnalysis` then prevented `endTracks()` forever. At end-of-input the extractor now emits the already-known provisional DTS format, clears the deferred-analysis state and completes track finalization. When samples do exist, the normal bounded first-sample analysis still refines DTS-HD and DTS:X formats. The no-Cluster regression is covered by `MatroskaDtsDetectionTest`.
+
+## 0027 — Skip duplicate Tracks when replaying Matroska clusters
+
+When a Matroska file stores `Tracks` after the first `Cluster`, the extractor seeks forward to parse the track definitions and then returns to the saved cluster content position. The EBML reader can subsequently encounter the same trailing `Tracks` master again during forward playback. Rebuilding those Track objects reset the DTS first-sample analysis state and could replace the correctly detected DTS-HD format with provisional DTS at end-of-input.
+
+The patch marks only this already-consumed `Tracks` master for skipping: non-level-one children are treated as unknown and skipped, while level-one boundaries remain visible so even an unknown-size master can close correctly. Normal EBML parsing resumes after the master. The first parsed Track objects and their first-sample-derived formats remain intact. `MatroskaDtsDetectionTest.extractor_dtsTrackPlacedAfterCluster_refinesMimeViaWriteSampleDataFallback` covers the regression and checks both the extracted sample bytes and the final consumer-visible track MIME type.
 
 ## Further native and source-level hardening
 

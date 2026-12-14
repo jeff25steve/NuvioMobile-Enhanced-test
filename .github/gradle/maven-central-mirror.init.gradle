@@ -1,0 +1,81 @@
+// Maven Central is rate-limiting some shared GitHub-hosted runner egress with
+// HTTP 429. Prefer Google's GCS mirror to reduce direct Central traffic, but
+// retain direct Central as a fallback for newly published artifacts missing
+// from the mirror. The Gradle Plugin Portal remains in place for plugin markers.
+//
+// This is CI-only: the workflow installs it into GRADLE_USER_HOME/init.d for
+// the pinned Media3 source-validation build. It does not change repository
+// declarations in the app or the Media3 source tree.
+def centralPattern = ~/^https:\/\/(repo\.maven\.apache\.org|repo1\.maven\.org)\/maven2\/?/
+def mirrorUrl = 'https://maven-central.storage-download.googleapis.com/maven2/'
+def fallbackName = 'mavenCentralBehindGoogleMirror'
+
+def addCentralFallback = { RepositoryHandler repositories ->
+    repositories.maven { repository ->
+        name = fallbackName
+        url = 'https://repo.maven.apache.org/maven2/'
+        // Gradle 9.3+ can disable a repository after repeated failures while
+        // resolving version ranges. Preserve mirror results in that case.
+        if (repository.hasProperty('allowInsecureContinueWhenDisabled')) {
+            repository.allowInsecureContinueWhenDisabled.set(true)
+        }
+    }
+}
+
+def routeCentralThroughMirror = { RepositoryHandler repositories ->
+    def fallbackAdded = false
+
+    // Rewrite repositories as they are declared, preserving the build's
+    // repository order. Insert the direct Central fallback immediately after
+    // the first Central declaration and leave later repositories (notably the
+    // Gradle Plugin Portal) after it.
+    repositories.all { repository ->
+        if (repository.name == fallbackName) {
+            return
+        }
+
+        if (repository instanceof MavenArtifactRepository) {
+            def originalUrl = repository.url.toString()
+            if (originalUrl ==~ centralPattern) {
+                repository.url = originalUrl.replaceFirst(centralPattern, mirrorUrl)
+                if (!fallbackAdded) {
+                    fallbackAdded = true
+                    addCentralFallback(repositories)
+                    return
+                }
+            }
+        }
+    }
+}
+
+beforeSettings { settings ->
+    routeCentralThroughMirror(settings.buildscript.repositories)
+    routeCentralThroughMirror(settings.pluginManagement.repositories)
+    routeCentralThroughMirror(settings.dependencyResolutionManagement.repositories)
+}
+
+settingsEvaluated { settings ->
+    // Included builds with no explicit plugin repositories otherwise fall
+    // straight through to the Plugin Portal, which redirects many dependency
+    // artifacts to Maven Central. Put the mirror/fallback before the portal.
+    if (settings.pluginManagement.repositories.isEmpty()) {
+        settings.pluginManagement.repositories { repositories ->
+            maven { url = mirrorUrl }
+            addCentralFallback(repositories)
+            gradlePluginPortal()
+        }
+    }
+}
+
+allprojects { project ->
+    routeCentralThroughMirror(project.buildscript.repositories)
+    routeCentralThroughMirror(project.repositories)
+
+    // Robolectric downloads Android framework jars at test runtime, outside
+    // Gradle's dependency repository resolver. Route those independent HTTP
+    // requests through the same Central mirror to avoid Maven Central 429s.
+    project.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach {
+        systemProperty 'robolectric.dependency.repo.url', mirrorUrl
+        systemProperty 'robolectric.dependency.repo.id', 'mavenCentralGoogleMirror'
+    }
+}

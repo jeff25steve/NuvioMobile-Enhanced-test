@@ -10,23 +10,17 @@ for file in "$CONTRACT_WORKFLOW" "$HOST_WORKFLOW" "$PUSH_BENCHMARK_WORKFLOW"; do
   [[ -s "$file" ]] || { echo "FAIL: required workflow is missing: $file" >&2; exit 1; }
 done
 
-# Android source/test PRs targeting the integration branch must activate the
-# contract workflow, not just APK compilation. Keep common and Android test
-# source trees in the path filter so host regressions cannot silently skip CI.
+# Every PR targeting the integration branch must receive the stable
+# contract check; the trusted planner selects the host lane by changed paths.
 grep -Fq 'pull_request:' "$CONTRACT_WORKFLOW" || { echo "FAIL: host regression gate must run on pull requests." >&2; exit 1; }
-grep -Fq '      - main-build-testing' "$CONTRACT_WORKFLOW" || { echo "FAIL: PR trigger must include main-build-testing." >&2; exit 1; }
-for path in \
-  "      - 'composeApp/src/**'" \
-  "      - 'androidApp/src/**'" \
-  "      - 'baselineProfile/src/**'" \
-  "      - 'scripts/**'" \
-  "      - '.github/workflows/android-host-regression.yml'" \
-  "      - '.github/workflows/android-startup-benchmark-contract.yml'"; do
-  grep -Fq "$path" "$CONTRACT_WORKFLOW" || {
-    echo "FAIL: PR path filter omits host/benchmark-relevant source: $path" >&2
-    exit 1
-  }
-done
+grep -Fq 'branches: [main-build-testing]' "$CONTRACT_WORKFLOW" || { echo "FAIL: PR trigger must include main-build-testing." >&2; exit 1; }
+grep -Fq 'ready_for_review' "$CONTRACT_WORKFLOW" || { echo "FAIL: ready-for-review must activate the validation lanes." >&2; exit 1; }
+grep -Fq 'run_host_regression' "$CONTRACT_WORKFLOW" || { echo "FAIL: trusted planner must select the host regression lane." >&2; exit 1; }
+grep -Fq 'python3 scripts/ci/pr-validation-plan.py' "$CONTRACT_WORKFLOW" || { echo "FAIL: PR workflow must use the trusted changed-file planner." >&2; exit 1; }
+if grep -Fq '    paths:' "$CONTRACT_WORKFLOW"; then
+  echo "FAIL: PR workflow-level paths filters can leave required checks pending." >&2
+  exit 1
+fi
 
 # Require a visible reusable-workflow job. A mere text reference or a build
 # task inside another job is not equivalent to executing the host test suite.

@@ -37,25 +37,29 @@ import org.junit.runner.RunWith;
 public final class MatroskaDtsDetectionTest {
 
   @Test
-  public void updateFormatWithDtsHdInfo_coreOnly_returnsAudioDts() {
+  public void updateFormatWithDtsHdInfo_coreOnly_returnsAudioDts()
+      throws Exception {
     byte[] coreFrame = buildDtsCoreFrame(/* coreFrameSize= */ 16, /* appendExtss= */ false);
     assertThat(getDetectedMimeType(coreFrame)).isEqualTo(MimeTypes.AUDIO_DTS);
   }
 
   @Test
-  public void updateFormatWithDtsHdInfo_coreFollowedByExtss_returnsAudioDtsHd() {
+  public void updateFormatWithDtsHdInfo_coreFollowedByExtss_returnsAudioDtsHd()
+      throws Exception {
     byte[] dtsHdFrame = buildDtsCoreFrame(/* coreFrameSize= */ 16, /* appendExtss= */ true);
     assertThat(getDetectedMimeType(dtsHdFrame)).isEqualTo(MimeTypes.AUDIO_DTS_HD);
   }
 
   @Test
-  public void updateFormatWithDtsHdInfo_standaloneExtss_returnsAudioDtsHd() {
+  public void updateFormatWithDtsHdInfo_standaloneExtss_returnsAudioDtsHd()
+      throws Exception {
     byte[] extss = new byte[] {0x64, 0x58, 0x20, 0x25, 0x00, 0x00, 0x00, 0x00};
     assertThat(getDetectedMimeType(extss)).isEqualTo(MimeTypes.AUDIO_DTS_HD);
   }
 
   @Test
-  public void updateFormatWithDtsHdInfo_uhdSyncAndNonSync_returnsAudioDtsUhdP2() {
+  public void updateFormatWithDtsHdInfo_uhdSyncAndNonSync_returnsAudioDtsUhdP2()
+      throws Exception {
     byte[] uhdSync = new byte[] {0x40, 0x41, 0x1B, (byte) 0xF2, 0x00, 0x00, 0x00, 0x00};
     byte[] uhdNonSync = new byte[] {0x71, (byte) 0xC4, 0x42, (byte) 0xE8, 0x00, 0x00, 0x00, 0x00};
     assertThat(getDetectedMimeType(uhdSync)).isEqualTo(MimeTypes.AUDIO_DTS_UHD_P2);
@@ -63,7 +67,8 @@ public final class MatroskaDtsDetectionTest {
   }
 
   @Test
-  public void updateFormatWithDtsHdInfo_shortOrUnknown_returnsAudioDts() {
+  public void updateFormatWithDtsHdInfo_shortOrUnknown_returnsAudioDts()
+      throws Exception {
     assertThat(getDetectedMimeType(new byte[] {0x7F, (byte) 0xFE}))
         .isEqualTo(MimeTypes.AUDIO_DTS);
     assertThat(getDetectedMimeType(new byte[] {0x00, 0x01, 0x02, 0x03}))
@@ -125,10 +130,12 @@ public final class MatroskaDtsDetectionTest {
     FakeExtractorOutput output = extractAll(mkv, /* deduplicateFormats= */ true);
     assertThat(output.tracksEnded).isTrue();
     FakeTrackOutput trackOutput = output.trackOutputs.get(1);
+    assertThat(trackOutput.getSampleCount()).isEqualTo(1);
+    byte[] extractedSample = trackOutput.getSampleData(0);
+    assertThat(extractedSample).isEqualTo(dtsHdSample);
+    assertThat(getDetectedMimeType(extractedSample)).isEqualTo(MimeTypes.AUDIO_DTS_HD);
     assertThat(trackOutput.lastFormat).isNotNull();
     assertThat(trackOutput.lastFormat.sampleMimeType).isEqualTo(MimeTypes.AUDIO_DTS_HD);
-    assertThat(trackOutput.getSampleCount()).isEqualTo(1);
-    assertThat(trackOutput.getSampleData(0)).isEqualTo(dtsHdSample);
   }
 
   private static String getDetectedMimeType(byte[] data) throws Exception {
@@ -198,7 +205,9 @@ public final class MatroskaDtsDetectionTest {
             SubtitleParser.Factory.UNSUPPORTED, MatroskaExtractor.FLAG_EMIT_RAW_SUBTITLE_DATA);
     FakeExtractorOutput output =
         deduplicateFormats
-            ? new FakeExtractorOutput((id, type) -> new FakeTrackOutput(true))
+            ? new FakeExtractorOutput(
+                (id, type) ->
+                    new FakeTrackOutput(type, /* deduplicateConsecutiveFormats= */ true))
             : new FakeExtractorOutput();
     extractor.init(output);
     FakeExtractorInput input = new FakeExtractorInput.Builder().setData(data).build();
