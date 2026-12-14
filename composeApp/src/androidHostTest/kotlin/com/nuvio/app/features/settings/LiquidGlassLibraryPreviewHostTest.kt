@@ -42,6 +42,12 @@ class LiquidGlassLibraryPreviewHostTest {
     val compose = createComposeRule()
 
     @Test
+    fun sourceSwitchTabRefractionIsEnabledOnlyForTheEditorPreview() {
+        assertEquals(false, shouldAffectLibrarySourceSwitchTabIcons(isPreview = false))
+        assertEquals(true, shouldAffectLibrarySourceSwitchTabIcons(isPreview = true))
+    }
+
+    @Test
     fun completedCloudPreviewRefreshDoesNotReplayAfterStateRestoration() {
         val restorationTester = StateRestorationTester(compose)
         var selectedSurfaceFromToolbar: LiquidGlassSurface? = null
