@@ -710,6 +710,12 @@ internal fun LiquidGlassLibraryPreview(
             settings.forSurface(LiquidGlassSurface.LIBRARY_CLOUD_SEARCH),
         )
     }
+    val savedSearchGlassRecipe = remember(settings) {
+        liquidGlassSurfaceRecipe(
+            LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
+            settings.forSurface(LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER),
+        )
+    }
     val savedSortOption = remember(savedSort) {
         runCatching { LibrarySortOption.valueOf(savedSort) }
             .getOrDefault(LibrarySortOption.ADDED_DESC)
@@ -1397,6 +1403,8 @@ internal fun LiquidGlassLibraryPreview(
                             .padding(top = 8.dp, bottom = 14.dp),
                         typeGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
                         sortGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
+                        searchGlassRecipe = savedSearchGlassRecipe,
+                        searchGlassEnabled = savedSortGlassEnabled,
                         previewGlass = true,
                         selectedPreviewSurface = selectedSurface,
                         onPreviewSurfaceSelected = selectPreviewSurface,

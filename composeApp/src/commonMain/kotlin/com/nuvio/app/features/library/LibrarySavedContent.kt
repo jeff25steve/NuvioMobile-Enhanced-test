@@ -62,6 +62,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -75,6 +76,8 @@ import com.nuvio.app.core.poster.withCustomPosterUrl
 import com.nuvio.app.core.ui.NuvioDropdownChip
 import com.nuvio.app.core.ui.NuvioDropdownOption
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
+import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceRecipe
+import com.nuvio.app.core.ui.glass.liquidGlassForSurface
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.PosterGridRow
 import com.nuvio.app.features.home.components.PosterGridSkeletonRow
@@ -161,6 +164,8 @@ internal fun LibrarySavedControls(
     onPreviewSurfaceSelected: ((LiquidGlassSurface) -> Unit)? = null,
     showClearFilters: Boolean = false,
     onClearFilters: () -> Unit = {},
+    searchGlassRecipe: LiquidGlassSurfaceRecipe? = null,
+    searchGlassEnabled: Boolean = false,
 ) {
     val sortOptions = availableLibrarySortOptions(sourceMode)
     var showFilterSheet by remember { mutableStateOf(false) }
@@ -390,6 +395,24 @@ internal fun LibrarySavedControls(
                     query = searchQuery,
                     onQueryChange = onSearchQueryChange,
                     autoFocus = searchExpanded,
+                    glassEnabled = searchGlassEnabled && searchGlassRecipe != null && sortGlassSurface != null,
+                    modifier = if (searchGlassEnabled && searchGlassRecipe != null && sortGlassSurface != null) {
+                        Modifier.liquidGlassForSurface(
+                            surface = sortGlassSurface,
+                            shape = RoundedCornerShape(16.dp),
+                            tint = MaterialTheme.colorScheme.surface.copy(alpha = searchGlassRecipe.tintOpacity),
+                            fallback = MaterialTheme.colorScheme.surface,
+                            blurRadius = searchGlassRecipe.blurRadiusDp.dp,
+                            refractionHeight = searchGlassRecipe.refractionHeightDp.dp,
+                            refractionAmount = searchGlassRecipe.refractionAmountDp.dp,
+                            preview = previewGlass,
+                        )
+                    } else {
+                        Modifier
+                    },
+                    onGlassSurfaceInteracted = {
+                        onPreviewSurfaceSelected?.invoke(LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER)
+                    },
                 )
             }
             if (primaryControlsFit) {
@@ -567,6 +590,8 @@ internal fun LibrarySavedSearchField(
     onQueryChange: (String) -> Unit,
     modifier: Modifier = Modifier,
     autoFocus: Boolean = false,
+    glassEnabled: Boolean = false,
+    onGlassSurfaceInteracted: (() -> Unit)? = null,
 ) {
     val focusManager = LocalFocusManager.current
     val focusRequester = remember { FocusRequester() }
@@ -577,7 +602,11 @@ internal fun LibrarySavedSearchField(
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        modifier = modifier.fillMaxWidth().focusRequester(focusRequester).testTag("library_saved_search_field"),
+        modifier = modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester)
+            .onFocusChanged { if (it.isFocused) onGlassSurfaceInteracted?.invoke() }
+            .testTag("library_saved_search_field"),
         singleLine = true,
         shape = RoundedCornerShape(16.dp),
         textStyle = MaterialTheme.typography.bodyLarge,
@@ -600,10 +629,10 @@ internal fun LibrarySavedSearchField(
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
         keyboardActions = KeyboardActions(onSearch = { focusManager.clearFocus() }),
         colors = OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            focusedBorderColor = MaterialTheme.colorScheme.outline,
-            unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+            focusedContainerColor = if (glassEnabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+            unfocusedContainerColor = if (glassEnabled) Color.Transparent else MaterialTheme.colorScheme.surfaceContainerLow,
+            focusedBorderColor = if (glassEnabled) Color.Transparent else MaterialTheme.colorScheme.outline,
+            unfocusedBorderColor = if (glassEnabled) Color.Transparent else MaterialTheme.colorScheme.outlineVariant,
         ),
     )
 }
