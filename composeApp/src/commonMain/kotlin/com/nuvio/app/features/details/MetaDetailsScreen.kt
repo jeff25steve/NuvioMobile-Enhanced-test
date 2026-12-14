@@ -217,10 +217,10 @@ fun MetaDetailsScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
     preferredMetaProviderKey: String? = null,
-    catalogMetaProviderKey: String? = null,
     initialArtworkUrl: String? = null,
     initialArtworkFallbackUrls: List<String> = emptyList(),
     initialTitle: String? = null,
+    catalogMetaProviderKey: String? = null,
 ) {
     val playbackAvailability = rememberPlaybackAvailability()
     val initialArtworkCandidates = remember(type, id, initialArtworkUrl, initialArtworkFallbackUrls) {
