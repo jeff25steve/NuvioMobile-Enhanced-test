@@ -51,24 +51,26 @@ internal val POST_FRAME_WARMUP_TRACE_LABELS = listOf(
  */
 internal suspend inline fun <T> tracePostFrameWarmup(
     name: String,
+    crossinline beginTrace: (String) -> Unit = ::beginPlatformTraceSection,
+    crossinline endTrace: () -> Unit = ::endPlatformTraceSection,
     crossinline operation: suspend () -> T,
 ): T {
     val sectionName = "Nuvio.Warmup.$name"
     val started = TimeSource.Monotonic.markNow()
-    beginPlatformTraceSection(sectionName)
+    // Trace APIs are diagnostic only: a platform tracing failure must never block warmup work.
+    val traceStarted = runCatching { beginTrace(sectionName) }.isSuccess
     try {
         return operation()
     } finally {
-        try {
-            endPlatformTraceSection()
-        } finally {
-            // Diagnostics must never replace a warmup result or its original failure.
-            runCatching {
-                InAppLogger.info(
-                    LogTag,
-                    "warmup $name finished in ${started.elapsedNow().inWholeMilliseconds}ms",
-                )
-            }
+        if (traceStarted) {
+            // A failed endSection must not replace the operation's result, exception or cancellation.
+            runCatching { endTrace() }
+        }
+        runCatching {
+            InAppLogger.info(
+                LogTag,
+                "warmup $name finished in ${started.elapsedNow().inWholeMilliseconds}ms",
+            )
         }
     }
 }
