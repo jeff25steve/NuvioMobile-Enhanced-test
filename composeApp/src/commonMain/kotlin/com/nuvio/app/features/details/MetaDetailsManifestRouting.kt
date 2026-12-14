@@ -10,9 +10,11 @@ internal data class MetaDetailsManifestCandidate(
 )
 
 /**
- * Keeps each add-on's catalog identity intact. A TMDB-to-IMDb mapping is useful for providers
- * that advertise IMDb IDs, but must never replace the original ID for the add-on that supplied
- * the catalog item.
+ * Keeps voice-search preference and poster provenance as separate routing signals.
+ *
+ * A voice-search provider remains first when explicitly selected. For ordinary poster opens,
+ * non-catalogue providers are queried with the resolved ID first; only the add-on that supplied
+ * the catalogue poster may use the original catalogue ID, and it remains a fallback candidate.
  */
 internal fun buildMetaDetailsManifestCandidates(
     manifests: List<AddonManifest>,
@@ -20,17 +22,39 @@ internal fun buildMetaDetailsManifestCandidates(
     originalId: String,
     resolvedId: String,
     preferredProviderKey: String?,
+    catalogProviderKey: String? = null,
 ): List<MetaDetailsManifestCandidate> {
-    val lookupIds = listOf(originalId, resolvedId).distinct()
+    val preferredKey = preferredProviderKey?.trim()?.takeIf(String::isNotEmpty)
+    val catalogKey = catalogProviderKey?.trim()?.takeIf(String::isNotEmpty)
     val candidates = manifests.mapNotNull { manifest ->
-        val requestedId = lookupIds.firstOrNull { id ->
-            manifest.supportsResource("meta", type, id)
+        val providerKey = manifest.voiceSearchProviderKey()
+        val isCatalogProvider = catalogKey != null && providerKey == catalogKey
+        val requestedId = if (isCatalogProvider) {
+            listOf(originalId, resolvedId).distinct().firstOrNull { id ->
+                manifest.supportsResource("meta", type, id)
+            }
+        } else {
+            resolvedId.takeIf { id -> manifest.supportsResource("meta", type, id) }
         } ?: return@mapNotNull null
         MetaDetailsManifestCandidate(manifest, requestedId)
     }
-    val preferredKey = preferredProviderKey?.trim()?.takeIf(String::isNotEmpty)
-        ?: return candidates
-    return candidates.sortedBy { candidate ->
-        if (candidate.manifest.voiceSearchProviderKey() == preferredKey) 0 else 1
+
+    val preferredCandidates = if (preferredKey == null) {
+        emptyList()
+    } else {
+        candidates.filter { it.manifest.voiceSearchProviderKey() == preferredKey }
     }
+    val remainingCandidates = candidates.filterNot { candidate ->
+        preferredKey != null && candidate.manifest.voiceSearchProviderKey() == preferredKey
+    }
+    val catalogFallbacks = if (catalogKey == null) {
+        emptyList()
+    } else {
+        remainingCandidates.filter { it.manifest.voiceSearchProviderKey() == catalogKey }
+    }
+    val resolvedIdCandidates = remainingCandidates.filterNot { candidate ->
+        catalogKey != null && candidate.manifest.voiceSearchProviderKey() == catalogKey
+    }
+
+    return preferredCandidates + resolvedIdCandidates + catalogFallbacks
 }
