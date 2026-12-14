@@ -26,14 +26,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.InsertDriveFile
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.CalendarMonth
@@ -109,6 +108,9 @@ import coil3.compose.LocalPlatformContext
 import coil3.request.CachePolicy
 import coil3.request.ImageRequest
 import com.nuvio.app.core.ui.LocalNuvioSheetBackdrop
+import com.nuvio.app.core.ui.FloatingNavigationBar
+import com.nuvio.app.core.ui.FloatingNavigationItem
+import com.nuvio.app.core.ui.NuvioShelfSection
 import com.nuvio.app.core.ui.NuvioBottomSheetActionRow
 import com.nuvio.app.core.ui.NuvioBottomSheetDivider
 import com.nuvio.app.core.ui.NuvioDropdownChip
@@ -177,8 +179,6 @@ import com.nuvio.app.features.downloads.DownloadsSettingsRepository
 import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.home.components.HomeCatalogRowSection
-import com.nuvio.app.features.home.components.PosterGridRow
-import com.nuvio.app.features.home.components.posterGridColumnCountForWidth
 
 import com.nuvio.app.features.library.ActiveDownloadCard
 import com.nuvio.app.features.library.ActiveDownloadPosterCard
@@ -187,11 +187,7 @@ import com.nuvio.app.features.library.cloudLibraryFilePickerContent
 import com.nuvio.app.features.library.CloudLibraryRow
 import com.nuvio.app.features.library.CloudLibraryToolbar
 import com.nuvio.app.features.library.LibraryCalendarGlassPreview
-import com.nuvio.app.features.library.LibraryDisplayOptionsSheet
 import com.nuvio.app.features.library.LibraryLayoutMode
-import com.nuvio.app.features.library.LibraryGridDensity
-import com.nuvio.app.features.library.LibraryListDensity
-import com.nuvio.app.features.library.libraryListContent
 import com.nuvio.app.features.library.LibrarySavedControls
 import com.nuvio.app.features.library.LibrarySavedSearchToggle
 import com.nuvio.app.features.library.LibraryServerShelf
@@ -199,7 +195,6 @@ import com.nuvio.app.features.library.LibrarySortOption
 import com.nuvio.app.features.library.LibrarySourceMode
 import com.nuvio.app.features.library.LibrarySourceSwitch
 import com.nuvio.app.features.library.LibraryWatchedFilter
-import com.nuvio.app.features.library.toMetaPreview
 import com.nuvio.app.features.library.libraryHasActiveSavedFilters
 import com.nuvio.app.features.library.LibraryViewMode
 import com.nuvio.app.features.library.libraryCloudHeaderScrimColorStops
@@ -228,9 +223,6 @@ import com.nuvio.app.features.streams.StreamSearchField
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import nuvio.composeapp.generated.resources.Res
-import nuvio.composeapp.generated.resources.library_layout_display
-import nuvio.composeapp.generated.resources.library_layout_show_vertical
-import nuvio.composeapp.generated.resources.library_layout_show_list
 import nuvio.composeapp.generated.resources.action_back
 import nuvio.composeapp.generated.resources.action_play
 import nuvio.composeapp.generated.resources.cloud_library_playable_file_count
@@ -255,6 +247,12 @@ import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_downlo
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_server_failure
 import nuvio.composeapp.generated.resources.settings_liquid_glass_preview_server_restore
 import nuvio.composeapp.generated.resources.library_title
+import nuvio.composeapp.generated.resources.library_item_count_plural
+import nuvio.composeapp.generated.resources.compose_nav_home
+import nuvio.composeapp.generated.resources.compose_nav_search
+import nuvio.composeapp.generated.resources.compose_nav_library
+import nuvio.composeapp.generated.resources.compose_nav_profile
+import nuvio.composeapp.generated.resources.compose_settings_root_downloads_title
 import nuvio.composeapp.generated.resources.media_series
 import nuvio.composeapp.generated.resources.profile_insights_stat_time
 import nuvio.composeapp.generated.resources.settings_appearance_section_display
@@ -348,39 +346,6 @@ import nuvio.composeapp.generated.resources.settings_nav_bar_glass_tint_opacity
 import nuvio.composeapp.generated.resources.settings_nav_bar_glass_vibrancy
 import org.jetbrains.compose.resources.stringResource
 
-/**
- * Studio fixture posters intentionally omit remote image URLs. Saved's backdrop uses local,
- * Compose-drawn poster tiles; content cards use NuvioPosterCard's deterministic artwork fallback.
- */
-@Composable
-private fun LiquidGlassLibraryPosterBackdrop(
-    state: androidx.compose.foundation.lazy.LazyListState,
-    baseBackground: Color,
-) {
-    LazyColumn(
-        state = state,
-        modifier = Modifier
-            .fillMaxSize()
-            .background(baseBackground),
-        contentPadding = PaddingValues(top = 28.dp, bottom = 12.dp, start = 8.dp, end = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        items(
-            items = liquidGlassSearchPreviewPosterRows,
-            key = { row -> row.first().title },
-        ) { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { poster ->
-                    LiquidGlassSearchPreviewPosterTile(
-                        poster = poster,
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-        }
-    }
-}
-
 @Composable
 private fun LiquidGlassLibraryCloudBackdrop() {
     val platformContext = LocalPlatformContext.current
@@ -425,6 +390,91 @@ private fun LiquidGlassLibraryCloudBackdrop() {
     }
 }
 
+private val libraryStudioPosterStyles = liquidGlassSearchPreviewPosterRows.flatten()
+
+private fun libraryStudioPosterStyle(item: MetaPreview): LiquidGlassSearchPreviewPoster {
+    val styleIndex = (item.id.hashCode() and Int.MAX_VALUE) % libraryStudioPosterStyles.size
+    return libraryStudioPosterStyles[styleIndex].copy(
+        title = item.name.uppercase(),
+        subtitle = item.releaseInfo.orEmpty(),
+    )
+}
+
+@Composable
+private fun LibraryStudioBlankPoster(
+    item: MetaPreview,
+    testTag: String? = null,
+) {
+    Column(
+        modifier = Modifier.width(124.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        LiquidGlassSearchPreviewPosterTile(
+            poster = libraryStudioPosterStyle(item),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(testTag?.let { Modifier.testTag(it) } ?: Modifier),
+        )
+        Text(
+            text = item.name,
+            modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.nuvio.colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+            text = item.releaseInfo.orEmpty(),
+            modifier = Modifier.fillMaxWidth(),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.nuvio.colors.textMuted,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun LiquidGlassLibraryBlankPosterBackdrop(
+    movieItems: List<MetaPreview>,
+    seriesItems: List<MetaPreview>,
+    baseBackground: Color,
+    headerHeight: Dp,
+) {
+    Column(
+        modifier = Modifier.fillMaxSize().background(baseBackground),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        Box(modifier = Modifier.height(headerHeight + 8.dp))
+        NuvioShelfSection(
+            title = "Movies",
+            entries = movieItems,
+            headerHorizontalPadding = 16.dp,
+            rowContentPadding = PaddingValues(horizontal = 12.dp),
+            itemSpacing = 8.dp,
+            contentSpacing = 8.dp,
+            showAccent = false,
+            itemCountLabel = stringResource(Res.string.library_item_count_plural, movieItems.size),
+            key = { item -> item.id },
+        ) { item ->
+            LibraryStudioBlankPoster(item)
+        }
+        NuvioShelfSection(
+            title = "Series",
+            entries = seriesItems,
+            headerHorizontalPadding = 16.dp,
+            rowContentPadding = PaddingValues(horizontal = 12.dp),
+            itemSpacing = 8.dp,
+            contentSpacing = 8.dp,
+            showAccent = false,
+            itemCountLabel = stringResource(Res.string.library_item_count_plural, seriesItems.size),
+            key = { item -> item.id },
+        ) { item ->
+            LibraryStudioBlankPoster(item)
+        }
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun LiquidGlassLibraryPreview(
@@ -435,25 +485,14 @@ internal fun LiquidGlassLibraryPreview(
     availableHeight: Dp = Dp.Infinity,
 ) {
     val backdrop = rememberNuvioBackdrop()
-    val posterBackdropListState = rememberLazyListState()
+    var selectedLibraryNavigationTab by rememberSaveable { mutableStateOf(2) }
     var viewModeName by rememberSaveable { mutableStateOf(LibraryViewMode.Saved.name) }
     val viewMode = remember(viewModeName) {
         runCatching { LibraryViewMode.valueOf(viewModeName) }.getOrDefault(LibraryViewMode.Saved)
     }
     var savedType by rememberSaveable { mutableStateOf<String?>(null) }
     var savedSort by rememberSaveable { mutableStateOf(LibrarySortOption.ADDED_DESC.name) }
-    var savedLayoutModeName by rememberSaveable { mutableStateOf(LibraryLayoutMode.VERTICAL.name) }
-    val savedLayoutMode = remember(savedLayoutModeName) {
-        LibraryLayoutMode.entries.firstOrNull { it.name == savedLayoutModeName } ?: LibraryLayoutMode.VERTICAL
-    }
-    var savedGridDensityName by rememberSaveable { mutableStateOf(LibraryGridDensity.READABLE.name) }
-    var savedListDensityName by rememberSaveable { mutableStateOf(LibraryListDensity.COMFORTABLE.name) }
-    val savedGridDensity = remember(savedGridDensityName) {
-        LibraryGridDensity.entries.firstOrNull { it.name == savedGridDensityName } ?: LibraryGridDensity.READABLE
-    }
-    val savedListDensity = remember(savedListDensityName) {
-        LibraryListDensity.entries.firstOrNull { it.name == savedListDensityName } ?: LibraryListDensity.COMFORTABLE
-    }
+    val savedLayoutMode = LibraryLayoutMode.HORIZONTAL
     var savedSectionKey by rememberSaveable { mutableStateOf("watchlist") }
     var savedGenre by rememberSaveable { mutableStateOf<String?>(null) }
     var savedYear by rememberSaveable { mutableStateOf<String?>(null) }
@@ -487,8 +526,6 @@ internal fun LiquidGlassLibraryPreview(
     var selectedCloudFileName by rememberSaveable { mutableStateOf<String?>(null) }
     var directPlayPreviewFileName by rememberSaveable { mutableStateOf<String?>(null) }
     var showLibraryActionsMenu by rememberSaveable { mutableStateOf(false) }
-    var showDisplayOptionsSheet by rememberSaveable { mutableStateOf(false) }
-    var showDownloadedActionsMenu by rememberSaveable { mutableStateOf(false) }
     var showCalendarPreview by rememberSaveable(selectedSurface) {
         mutableStateOf(selectedSurface == LiquidGlassSurface.LIBRARY_CALENDAR)
     }
@@ -501,16 +538,20 @@ internal fun LiquidGlassLibraryPreview(
 
     val previewSavedItems = remember {
         listOf(
-            MetaPreview("studio-saved-arrival", "movie", "Arrival", poster = null, releaseInfo = "2016", genres = listOf("Drama", "Science Fiction")),
-            MetaPreview("studio-saved-dune", "movie", "Dune", poster = null, releaseInfo = "2024", genres = listOf("Science Fiction", "Adventure")),
-            MetaPreview("studio-saved-blade-runner", "movie", "Blade Runner 2049", poster = null, releaseInfo = "2017", genres = listOf("Science Fiction", "Drama")),
-            MetaPreview("studio-saved-severance", "series", "Severance", poster = null, releaseInfo = "2022", genres = listOf("Drama", "Science Fiction")),
+            MetaPreview("studio-saved-john-wick", "movie", "John Wick: Chapter 4", poster = null, releaseInfo = "2023", genres = listOf("Action", "Thriller")),
+            MetaPreview("studio-saved-avatar-fire-and-ash", "movie", "Avatar: Fire and Ash", poster = null, releaseInfo = "2025", genres = listOf("Science Fiction", "Adventure")),
+            MetaPreview("studio-saved-thunderbolts", "movie", "Thunderbolts*", poster = null, releaseInfo = "2025", genres = listOf("Action", "Adventure")),
+            MetaPreview("studio-saved-dune-part-two", "movie", "Dune: Part Two", poster = null, releaseInfo = "2024", genres = listOf("Science Fiction", "Adventure")),
+            MetaPreview("studio-saved-superman-and-lois", "series", "Superman & Lois", poster = null, releaseInfo = "2021–2024", genres = listOf("Action", "Drama")),
+            MetaPreview("studio-saved-defenders", "series", "Marvel's The Defenders", poster = null, releaseInfo = "2017", genres = listOf("Action", "Drama")),
+            MetaPreview("studio-saved-the-boys", "series", "The Boys", poster = null, releaseInfo = "2019–2026", genres = listOf("Action", "Drama")),
+            MetaPreview("studio-saved-severance", "series", "Severance", poster = null, releaseInfo = "2022–2025", genres = listOf("Drama", "Science Fiction")),
             MetaPreview("studio-saved-silo", "series", "Silo", poster = null, releaseInfo = "2023", genres = listOf("Drama", "Science Fiction")),
             MetaPreview("studio-saved-foundation", "series", "Foundation", poster = null, releaseInfo = "2021", genres = listOf("Drama", "Science Fiction")),
         )
     }
     val previewSavedWatchedIds = remember {
-        setOf("studio-saved-arrival", "studio-saved-severance")
+        setOf("studio-saved-john-wick", "studio-saved-severance")
     }
     val previewDownloadedSection = remember {
         HomeCatalogSection(
@@ -714,6 +755,26 @@ internal fun LiquidGlassLibraryPreview(
         runCatching { LibrarySortOption.valueOf(savedSort) }
             .getOrDefault(LibrarySortOption.ADDED_DESC)
     }
+    val visiblePreviewSavedItems = remember(previewSavedItems, savedSearchQuery, savedSortOption) {
+        val query = savedSearchQuery.trim()
+        val filtered = previewSavedItems.filter { item ->
+            query.isBlank() || item.name.contains(query, ignoreCase = true)
+        }
+        when (savedSortOption) {
+            LibrarySortOption.ADDED_ASC -> filtered.reversed()
+            LibrarySortOption.TITLE_ASC -> filtered.sortedBy { it.name.lowercase() }
+            LibrarySortOption.TITLE_DESC -> filtered.sortedByDescending { it.name.lowercase() }
+            LibrarySortOption.RELEASED_ASC -> filtered.sortedBy { it.releaseInfo.orEmpty().take(4) }
+            LibrarySortOption.RELEASED_DESC -> filtered.sortedByDescending { it.releaseInfo.orEmpty().take(4) }
+            LibrarySortOption.DEFAULT, LibrarySortOption.ADDED_DESC -> filtered
+        }
+    }
+    val previewSavedMovieItems = remember(visiblePreviewSavedItems) {
+        visiblePreviewSavedItems.filter { it.type == "movie" }
+    }
+    val previewSavedSeriesItems = remember(visiblePreviewSavedItems) {
+        visiblePreviewSavedItems.filter { it.type == "series" }
+    }
     val previewSavedProjection = remember(
         previewSavedItems,
         savedSectionKey,
@@ -746,20 +807,19 @@ internal fun LiquidGlassLibraryPreview(
         density = density.density,
         fallback = when (viewMode) {
             LibraryViewMode.Cloud -> 132.dp
-            LibraryViewMode.Saved -> 312.dp
+            LibraryViewMode.Saved -> 176.dp
             LibraryViewMode.Downloaded, LibraryViewMode.Servers -> 104.dp
         },
     )
 
     BoxWithConstraints(modifier = modifier.fillMaxWidth()) {
-        val previewMaxWidth = maxWidth
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(liquidGlassLibraryStudioPreviewHeight(maxWidth, availableHeight))
                 .clip(RoundedCornerShape(14.dp)),
         ) {
-        // Saved uses poster artwork; Cloud uses black unless its custom image is available.
+        // Capture the same blank poster shelves that appear in the preview; the glass lens samples this layer.
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -767,9 +827,11 @@ internal fun LiquidGlassLibraryPreview(
         ) {
             when {
                 viewMode == LibraryViewMode.Cloud -> LiquidGlassLibraryCloudBackdrop()
-                libraryStudioUsesPosterBackdrop(viewMode) -> LiquidGlassLibraryPosterBackdrop(
-                    state = posterBackdropListState,
+                libraryStudioUsesPosterBackdrop(viewMode) -> LiquidGlassLibraryBlankPosterBackdrop(
+                    movieItems = previewSavedMovieItems,
+                    seriesItems = previewSavedSeriesItems,
                     baseBackground = baseBackground,
+                    headerHeight = headerHeight,
                 )
                 else -> Box(
                     modifier = Modifier
@@ -790,7 +852,7 @@ internal fun LiquidGlassLibraryPreview(
                         .fillMaxSize()
                         .padding(top = libraryCloudPreviewViewportTopInset(viewMode, headerHeight))
                         .testTag("library_cloud_preview_results"),
-                    contentPadding = PaddingValues(bottom = 8.dp, start = 8.dp, end = 8.dp),
+                    contentPadding = PaddingValues(bottom = 104.dp, start = 8.dp, end = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(MaterialTheme.nuvio.spacing.listGap),
                 ) {
                     if (selectedCloudPreviewItem == null) {
@@ -996,40 +1058,46 @@ internal fun LiquidGlassLibraryPreview(
                     }
                 }
             } else if (viewMode == LibraryViewMode.Saved) {
-                val savedGridColumns = posterGridColumnCountForWidth(
-                    previewMaxWidth,
-                    fontScale = density.fontScale,
-                    dense = savedGridDensity == LibraryGridDensity.DENSE,
-                )
-                val visibleSavedPreviewItems = remember(previewSavedProjection.entries) {
-                    previewSavedProjection.entries.map { entry -> entry.item.toMetaPreview() }
-                }
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(top = headerHeight + 8.dp),
-                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (savedLayoutMode == LibraryLayoutMode.LIST) 8.dp else 12.dp),
+                    contentPadding = PaddingValues(bottom = 104.dp),
+                    verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
-                    if (savedLayoutMode == LibraryLayoutMode.LIST) {
-                        libraryListContent(
-                            projection = previewSavedProjection,
-                            releaseInfoFor = { it.releaseInfo.orEmpty() },
-                            watchedKeys = emptySet(),
-                            fullyWatchedSeriesKeys = emptySet(),
-                            posterPattern = "",
-                            onPosterClick = {},
-                            onPosterLongClick = null,
-                            density = savedListDensity,
-                        )
-                    } else {
-                        items(
-                            items = visibleSavedPreviewItems.chunked(savedGridColumns),
-                            key = { row -> row.joinToString("|") { item -> item.id } },
-                        ) { posterRow ->
-                            PosterGridRow(
-                                items = posterRow,
-                                columns = savedGridColumns,
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                                onPosterClick = {},
+                    item(key = "library-studio-saved-movies") {
+                        NuvioShelfSection(
+                            title = "Movies",
+                            entries = previewSavedMovieItems,
+                            headerHorizontalPadding = 16.dp,
+                            rowContentPadding = PaddingValues(horizontal = 12.dp),
+                            itemSpacing = 8.dp,
+                            contentSpacing = 8.dp,
+                            showAccent = false,
+                            itemCountLabel = stringResource(Res.string.library_item_count_plural, previewSavedMovieItems.size),
+                            key = { item -> item.id },
+                            rowModifier = Modifier.testTag("library_studio_saved_movies_row"),
+                        ) { item ->
+                            LibraryStudioBlankPoster(
+                                item,
+                                testTag = "library_studio_blank_poster_${item.id}",
+                            )
+                        }
+                    }
+                    item(key = "library-studio-saved-series") {
+                        NuvioShelfSection(
+                            title = "Series",
+                            entries = previewSavedSeriesItems,
+                            headerHorizontalPadding = 16.dp,
+                            rowContentPadding = PaddingValues(horizontal = 12.dp),
+                            itemSpacing = 8.dp,
+                            contentSpacing = 8.dp,
+                            showAccent = false,
+                            itemCountLabel = stringResource(Res.string.library_item_count_plural, previewSavedSeriesItems.size),
+                            key = { item -> item.id },
+                            rowModifier = Modifier.testTag("library_studio_saved_series_row"),
+                        ) { item ->
+                            LibraryStudioBlankPoster(
+                                item,
+                                testTag = "library_studio_blank_poster_${item.id}",
                             )
                         }
                     }
@@ -1037,7 +1105,7 @@ internal fun LiquidGlassLibraryPreview(
             } else if (viewMode == LibraryViewMode.Downloaded) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(top = headerHeight + 8.dp),
-                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 12.dp),
+                    contentPadding = PaddingValues(start = 8.dp, end = 8.dp, bottom = 104.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     if (previewFolderLocationExpanded) {
@@ -1091,7 +1159,7 @@ internal fun LiquidGlassLibraryPreview(
             } else if (viewMode == LibraryViewMode.Servers) {
                 LazyColumn(
                     modifier = Modifier.fillMaxSize().padding(top = headerHeight + 8.dp),
-                    contentPadding = PaddingValues(bottom = 12.dp),
+                    contentPadding = PaddingValues(bottom = 104.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     serverLibraryContent(
@@ -1195,17 +1263,24 @@ internal fun LiquidGlassLibraryPreview(
                                                 showCalendarPreview = true
                                             },
                                         )
-                                        DropdownMenuItem(
-                                            text = { Text(stringResource(Res.string.library_layout_display)) },
-                                            leadingIcon = {
-                                                Icon(Icons.Rounded.GridView, contentDescription = null)
-                                            },
-                                            onClick = {
-                                                showLibraryActionsMenu = false
-                                                showDisplayOptionsSheet = true
-                                            },
-                                        )
                                     }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        viewModeName = LibraryViewMode.Downloaded.name
+                                        selectedCloudItemKey = null
+                                        onSelectSurface(LiquidGlassSurface.LIBRARY)
+                                    },
+                                    modifier = Modifier.size(48.dp).testTag("library_studio_downloads_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = stringResource(Res.string.compose_settings_root_downloads_title),
+                                        tint = liquidGlassIconTint(
+                                            LiquidGlassSurface.LIBRARY,
+                                            MaterialTheme.nuvio.colors.textMuted,
+                                        ),
+                                    )
                                 }
                             }
                         }
@@ -1249,7 +1324,7 @@ internal fun LiquidGlassLibraryPreview(
                                 }
                                 Box {
                                     IconButton(
-                                        onClick = { showDownloadedActionsMenu = true },
+                                        onClick = { showLibraryActionsMenu = true },
                                         modifier = Modifier.size(48.dp).testTag("library_studio_downloaded_more_actions"),
                                     ) {
                                         Icon(
@@ -1259,23 +1334,9 @@ internal fun LiquidGlassLibraryPreview(
                                         )
                                     }
                                     DropdownMenu(
-                                        expanded = showDownloadedActionsMenu,
-                                        onDismissRequest = { showDownloadedActionsMenu = false },
+                                        expanded = showLibraryActionsMenu,
+                                        onDismissRequest = { showLibraryActionsMenu = false },
                                     ) {
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    stringResource(Res.string.library_layout_display),
-                                                )
-                                            },
-                                            leadingIcon = {
-                                                Icon(Icons.Rounded.GridView, contentDescription = null)
-                                            },
-                                            onClick = {
-                                                showDownloadedActionsMenu = false
-                                                showDisplayOptionsSheet = true
-                                            },
-                                        )
                                         DropdownMenuItem(
                                             text = {
                                                 Text(stringResource(Res.string.downloads_show_active_queued))
@@ -1284,7 +1345,7 @@ internal fun LiquidGlassLibraryPreview(
                                                 Icon(Icons.Rounded.Schedule, contentDescription = null)
                                             },
                                             onClick = {
-                                                showDownloadedActionsMenu = false
+                                                showLibraryActionsMenu = false
                                                 previewActiveQueueVisible = !previewActiveQueueVisible
                                             },
                                         )
@@ -1332,14 +1393,14 @@ internal fun LiquidGlassLibraryPreview(
                                 },
                             ),
                         selectedMode = viewMode,
-                        showServers = true,
+                        showServers = false,
                         onModeSelected = { viewModeName = it.name },
                         onPreviewModeSelected = { mode ->
                             // Returning to a Library destination always restores its list/toolbar
                             // state, including when Cloud is tapped again from its file picker.
                             selectedCloudItemKey = null
                             selectedCloudFileName = null
-                                        directPlayPreviewFileName = null
+                            directPlayPreviewFileName = null
                             viewModeName = mode.name
                             onSelectSurface(libraryStudioPrimarySurface(mode))
                         },
@@ -1347,18 +1408,13 @@ internal fun LiquidGlassLibraryPreview(
                 }
 
                 if (viewMode == LibraryViewMode.Saved) {
-                    val savedTypeGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
-                        surface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
-                        preview = true,
-                        platformSupported = rendererAvailable,
-                    )
                     val savedSortGlassEnabled = isLiquidGlassSurfaceEffectivelyEnabled(
                         surface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
                         preview = true,
                         platformSupported = rendererAvailable,
                     )
                     LiquidGlassTextContrastScope(
-                        enabled = savedTypeGlassEnabled || savedSortGlassEnabled,
+                        enabled = savedSortGlassEnabled,
                     ) {
                     LibrarySavedControls(
                         layoutMode = savedLayoutMode,
@@ -1395,7 +1451,6 @@ internal fun LiquidGlassLibraryPreview(
                             .fillMaxWidth()
                             .padding(horizontal = 8.dp)
                             .padding(top = 8.dp, bottom = 14.dp),
-                        typeGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
                         sortGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
                         previewGlass = true,
                         selectedPreviewSurface = selectedSurface,
@@ -1404,17 +1459,47 @@ internal fun LiquidGlassLibraryPreview(
                     }
                 }
             }
-            if (showDisplayOptionsSheet) {
-                LibraryDisplayOptionsSheet(
-                    layoutMode = savedLayoutMode,
-                    onLayoutModeSelected = { savedLayoutModeName = it.name },
-                    listDensity = savedListDensity,
-                    onListDensitySelected = { savedListDensityName = it.name },
-                    gridDensity = savedGridDensity,
-                    onGridDensitySelected = { savedGridDensityName = it.name },
-                    onDismiss = { showDisplayOptionsSheet = false },
-                )
-            }
+            val previewBottomNavigationItems = listOf(
+                FloatingNavigationItem(
+                    label = stringResource(Res.string.compose_nav_home),
+                    selected = selectedLibraryNavigationTab == 0,
+                    onClick = { selectedLibraryNavigationTab = 0 },
+                    icon = Icons.Default.Home,
+                    testTag = "library_preview_navigation_home",
+                ),
+                FloatingNavigationItem(
+                    label = stringResource(Res.string.compose_nav_search),
+                    selected = selectedLibraryNavigationTab == 1,
+                    onClick = { selectedLibraryNavigationTab = 1 },
+                    drawable = Res.drawable.sidebar_search,
+                    testTag = "library_preview_navigation_search",
+                ),
+                FloatingNavigationItem(
+                    label = stringResource(Res.string.compose_nav_library),
+                    selected = selectedLibraryNavigationTab == 2,
+                    onClick = { selectedLibraryNavigationTab = 2 },
+                    drawable = Res.drawable.sidebar_library,
+                    testTag = "library_preview_navigation_library",
+                ),
+                FloatingNavigationItem(
+                    label = stringResource(Res.string.compose_nav_profile),
+                    selected = selectedLibraryNavigationTab == 3,
+                    onClick = { selectedLibraryNavigationTab = 3 },
+                    icon = Icons.Default.Person,
+                    testTag = "library_preview_navigation_profile",
+                ),
+            )
+            FloatingNavigationBar(
+                items = previewBottomNavigationItems,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(horizontal = 12.dp)
+                    .testTag("library_studio_bottom_navigation"),
+                backdrop = backdrop,
+                contentPadding = PaddingValues(vertical = 12.dp),
+                previewGlass = true,
+            )
+
             if (showCalendarPreview) {
                 Box(
                     modifier = Modifier

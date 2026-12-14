@@ -112,7 +112,7 @@ internal fun LibrarySourceSwitch(
         chromaticAberration = libraryGlassOverrides.chromaticAberration ?: false,
         depthEffect = libraryGlassOverrides.depthEffect ?: LiquidGlassEffectDefaults.selectionLens.depthEffect,
         tintOpacity = 0f,
-        affectTabIcons = false,
+        affectTabIcons = true,
         affectFloatingBar = true,
     )
 
@@ -163,6 +163,7 @@ internal fun LibrarySourceSwitch(
             contentPadding = PaddingValues(0.dp),
             compactSize = true,
             labelsOnly = true,
+            previewGlass = isPreview,
         )
     }
 }

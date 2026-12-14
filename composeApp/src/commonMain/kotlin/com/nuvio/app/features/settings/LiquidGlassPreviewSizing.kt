@@ -69,9 +69,10 @@ internal fun libraryStudioSelectableSurfaces(
     calendarVisible: Boolean,
     cloudToolbarVisible: Boolean = true,
 ): Set<LiquidGlassSurface> = when (mode) {
+    // The Studio preview is intentionally fixed to the phone's horizontal shelves. That
+    // production layout exposes the sort capsule but not the vertical-layout type facet.
     LibraryViewMode.Saved -> buildSet {
         add(LiquidGlassSurface.LIBRARY)
-        add(LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER)
         add(LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER)
         if (calendarVisible) add(LiquidGlassSurface.LIBRARY_CALENDAR)
     }

@@ -28,8 +28,8 @@ internal fun buildLibraryStudioSavedProjection(
         item.toLibraryItem(savedAtEpochMs = (items.size - index).toLong())
     }
     val watchlistIds = setOf(
-        "studio-saved-arrival",
-        "studio-saved-dune",
+        "studio-saved-john-wick",
+        "studio-saved-dune-part-two",
         "studio-saved-severance",
     )
     val sections = listOf(

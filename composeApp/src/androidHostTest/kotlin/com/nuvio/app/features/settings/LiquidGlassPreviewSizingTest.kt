@@ -38,7 +38,7 @@ class LiquidGlassPreviewSizingTest {
     }
 
     @Test
-    fun libraryStudioUsesSavedArtworkBackdropOnlyForSavedDestination() {
+    fun libraryStudioUsesBlankPosterBackdropOnlyForSavedDestination() {
         assertEquals(true, libraryStudioUsesPosterBackdrop(LibraryViewMode.Saved))
         assertEquals(false, libraryStudioUsesPosterBackdrop(LibraryViewMode.Downloaded))
         assertEquals(false, libraryStudioUsesPosterBackdrop(LibraryViewMode.Cloud))
@@ -228,10 +228,14 @@ class LiquidGlassPreviewSizingTest {
         )
     }
     @Test
-    fun libraryStudioExposesOnlyVisibleSavedSurfaces() {
+    fun libraryStudioExposesOnlySavedControlsPresentInTheHorizontalPhonePreview() {
         assertEquals(
-            setOf(LiquidGlassSurface.LIBRARY, LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER, LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER),
+            setOf(LiquidGlassSurface.LIBRARY, LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER),
             libraryStudioSelectableSurfaces(LibraryViewMode.Saved, calendarVisible = false),
+        )
+        assertFalse(
+            LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER in
+                libraryStudioSelectableSurfaces(LibraryViewMode.Saved, calendarVisible = false),
         )
         assertTrue(LiquidGlassSurface.LIBRARY_CALENDAR in libraryStudioSelectableSurfaces(LibraryViewMode.Saved, calendarVisible = true))
     }
