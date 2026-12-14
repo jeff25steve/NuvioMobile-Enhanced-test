@@ -15,7 +15,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 BASELINE_FILE = REPO_ROOT / "scripts/tests/known-host-test-failures.txt"
 HOST_TASK = ":composeApp:testAndroidHostTest"
 FAILED_TASK = re.compile(r"^> Task (:[^\s]+) FAILED\s*$", re.MULTILINE)
-HOST_TASK_OUTCOME = re.compile(rf"^> Task {re.escape(HOST_TASK)}(?: (FAILED|SKIPPED|FROM-CACHE|UP-TO-DATE|NO-SOURCE))?\s*$", re.MULTILINE)
+OUTCOME_MARKER = "NUVIO_HOST_TASK_OUTCOME="
 
 
 def load_baseline(path: Path = BASELINE_FILE) -> tuple[set[str], int]:
