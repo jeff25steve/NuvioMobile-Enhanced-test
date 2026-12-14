@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
@@ -70,6 +71,7 @@ import com.nuvio.app.core.ui.LocalNuvioBottomNavigationOverlayPadding
 import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.FloatingNavigationBar
 import com.nuvio.app.core.ui.FloatingNavigationItem
+import com.nuvio.app.core.ui.VoiceSearchWaveform
 import com.nuvio.app.core.ui.LocalNuvioNavBarScrollState
 import com.nuvio.app.core.ui.NuvioClassicNavigationBar
 import com.nuvio.app.core.ui.PlatformBackHandler
@@ -112,6 +114,8 @@ import nuvio.composeapp.generated.resources.voice_search_opening_prompt
 import nuvio.composeapp.generated.resources.voice_search_error_no_media_types
 import nuvio.composeapp.generated.resources.voice_search_error_no_connected_match
 import nuvio.composeapp.generated.resources.voice_search_error_no_local_match
+import nuvio.composeapp.generated.resources.voice_search_error_no_local_match_recovery
+import nuvio.composeapp.generated.resources.voice_search_spoken_query
 import nuvio.composeapp.generated.resources.voice_search_error_local_catalogue
 import nuvio.composeapp.generated.resources.voice_search_error_no_close_match
 import nuvio.composeapp.generated.resources.voice_search_error_permission_denied
@@ -413,8 +417,12 @@ internal fun MainTabsDestination(
                             com.nuvio.app.features.voice.VoiceSearchPhase.OpeningDetail -> true
                             else -> false
                         }
+                        // A catalogue miss has a clear recovery path; reserve error styling for
+                        // recognizer, permission and catalogue-read failures.
                         val voiceSearchHasError =
-                            voiceSearchUiState.statusMessage != null || voiceSearchFeedback != null
+                            (voiceSearchUiState.statusMessage != null &&
+                                voiceSearchUiState.statusMessage != VoiceSearchStatusMessage.NoLocalMatch) ||
+                                voiceSearchFeedback != null
                         if (floatingBarOnTop) {
                             MainFloatingNavigationBar(
                                 modifier = Modifier.fillMaxWidth(),
@@ -451,6 +459,8 @@ internal fun MainTabsDestination(
                                     isListening = voiceSearchIsListening,
                                     isBusy = voiceSearchIsBusy,
                                     isError = voiceSearchHasError,
+                                    voiceSearchLevel = voiceSearchLevel,
+                                    isLocalCatalogueMiss = voiceSearchUiState.statusMessage == VoiceSearchStatusMessage.NoLocalMatch,
                                     onCancel = VoiceSearchCoordinator::cancel,
                                     onOpenSearch = onOpenTypedSearch,
                                 )
@@ -473,6 +483,8 @@ internal fun MainTabsDestination(
                                     isListening = voiceSearchIsListening,
                                     isBusy = voiceSearchIsBusy,
                                     isError = voiceSearchHasError,
+                                    voiceSearchLevel = voiceSearchLevel,
+                                    isLocalCatalogueMiss = voiceSearchUiState.statusMessage == VoiceSearchStatusMessage.NoLocalMatch,
                                     onCancel = VoiceSearchCoordinator::cancel,
                                     onOpenSearch = onOpenTypedSearch,
                                 )
@@ -508,6 +520,8 @@ private fun VoiceSearchStatusCard(
     isListening: Boolean,
     isBusy: Boolean,
     isError: Boolean,
+    voiceSearchLevel: StateFlow<Float>,
+    isLocalCatalogueMiss: Boolean,
     onCancel: () -> Unit,
     onOpenSearch: (() -> Unit)? = null,
 ) {
@@ -519,11 +533,20 @@ private fun VoiceSearchStatusCard(
         isListening -> Icons.Rounded.Mic
         else -> Icons.Rounded.Search
     }
-    val statusContent = voiceSearchStatusContent(
-        transcript = transcript,
-        phaseMessage = message,
-        isError = isError,
-    )
+    val statusContent = if (isLocalCatalogueMiss) {
+        voiceSearchNoLocalMatchContent(
+            transcript = transcript,
+            phaseMessage = message,
+            spokenQueryLabel = stringResource(Res.string.voice_search_spoken_query, transcript),
+            recoveryHint = stringResource(Res.string.voice_search_error_no_local_match_recovery),
+        )
+    } else {
+        voiceSearchStatusContent(
+            transcript = transcript,
+            phaseMessage = message,
+            isError = isError,
+        )
+    }
 
     Surface(
         modifier = Modifier
@@ -534,109 +557,127 @@ private fun VoiceSearchStatusCard(
         contentColor = colors.onSurface,
         shadowElevation = 14.dp,
         tonalElevation = 3.dp,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
         border = BorderStroke(
             1.dp,
-            (if (isError) colors.error else colors.outlineVariant).copy(alpha = 0.38f),
+            (if (isError) colors.error else if (isListening) colors.primary else colors.outlineVariant)
+                .copy(alpha = if (isListening) 0.55f else 0.38f),
         ),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 14.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically,
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Box(
-                modifier = Modifier
-                    .size(42.dp)
-                    .background(
-                        color = accent.copy(alpha = 0.13f),
-                        shape = CircleShape,
-                    ),
-                contentAlignment = Alignment.Center,
-            ) {
-                if (isBusy && !isError) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(19.dp),
-                        color = accent,
-                        strokeWidth = 2.dp,
-                    )
-                } else {
-                    Icon(
-                        imageVector = icon,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
+            if ((isListening || isBusy) && !isError) {
+                VoiceSearchWaveform(
+                    level = voiceSearchLevel,
+                    presentationScale = 1f,
+                    navigationExpanded = true,
+                    accessibilityDescription = statusLabel,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(88.dp),
+                )
             }
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .background(
+                            color = accent.copy(alpha = 0.13f),
+                            shape = CircleShape,
+                        ),
+                    contentAlignment = Alignment.Center,
                 ) {
-                    if (isListening && !isError) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .background(accent, CircleShape),
+                    if (isBusy && !isError) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(19.dp),
+                            color = accent,
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        if (isListening && !isError) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .background(accent, CircleShape),
+                            )
+                        }
+                        Text(
+                            text = statusLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = colors.onSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                     Text(
-                        text = statusLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = colors.onSurfaceVariant,
+                        text = statusContent.primaryText,
+                        style = MaterialTheme.typography.bodyLarge,
                         fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
+                    statusContent.supportingText?.let { supportingText ->
+                        Text(
+                            text = supportingText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                Text(
-                    text = statusContent.primaryText,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                statusContent.supportingText?.let { supportingText ->
-                    Text(
-                        text = supportingText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-            if (onOpenSearch != null) {
-                TextButton(
-                    onClick = onOpenSearch,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) {
-                    Text(
-                        text = stringResource(Res.string.compose_nav_search),
-                        style = MaterialTheme.typography.labelMedium,
-                    )
-                }
-            } else {
-                IconButton(
-                    onClick = onCancel,
-                    shapes = IconButtonDefaults.shapes(),
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = stringResource(Res.string.voice_search_cancel),
-                        tint = colors.onSurfaceVariant,
-                    )
+                if (onOpenSearch != null) {
+                    TextButton(
+                        onClick = onOpenSearch,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.compose_nav_search),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                } else {
+                    IconButton(
+                        onClick = onCancel,
+                        shapes = IconButtonDefaults.shapes(),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = stringResource(Res.string.voice_search_cancel),
+                            tint = colors.onSurfaceVariant,
+                        )
+                    }
                 }
             }
         }
     }
 }
+
 /**
  * Keep the high-frequency glass-effect draft flows subscribed in the navigation-bar leaf.
  * Dragging effect sliders then updates this bar without invalidating MainTabsDestination and its tab host.
