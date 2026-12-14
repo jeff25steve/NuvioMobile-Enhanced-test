@@ -3,6 +3,7 @@ set -eu
 
 ROOT_DIR="${1:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)}"
 WORKFLOW="$ROOT_DIR/.github/workflows/android-host-regression.yml"
+INIT_SCRIPT="$ROOT_DIR/scripts/gradle/host-test-outcome.init.gradle"
 
 [ -s "$WORKFLOW" ] || {
   echo "FAIL: reusable Android host regression workflow is missing." >&2
@@ -22,6 +23,8 @@ for expected in \
   'if-no-files-found: warn' \
   'if: always()' \
   'tee benchmark-diagnostics/host-tests/gradle.log' \
+  '--no-configuration-cache' \
+  '--init-script scripts/gradle/host-test-outcome.init.gradle' \
   'status=${PIPESTATUS[0]}' \
   'exit "$status"' \
   'name: Upload Android host regression diagnostics' \
@@ -39,6 +42,26 @@ for expected in \
     exit 1
   }
 done
+
+[ -s "$INIT_SCRIPT" ] || {
+  echo "FAIL: authoritative host-task outcome init script is missing." >&2
+  exit 1
+}
+for expected in \
+  'gradle.taskGraph.afterTask' \
+  'NUVIO_HOST_TASK_OUTCOME=' \
+  'hostTask.outputs.upToDateWhen { false }' \
+  'hostTask.outputs.cacheIf'; do
+  grep -Fq "$expected" "$INIT_SCRIPT" || {
+    echo "FAIL: host-task lifecycle init script must contain '$expected'." >&2
+    exit 1
+  }
+done
+
+if grep -Fq -- '--no-build-cache' "$WORKFLOW"; then
+  echo "FAIL: host regression must preserve dependency build-cache reuse." >&2
+  exit 1
+fi
 
 # Exercise the exact tee/PIPESTATUS pattern used by the reusable workflow.
 tmp_dir="$(mktemp -d)"
