@@ -12,8 +12,6 @@ import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.addons.fetchAddonResponseText
 import com.nuvio.app.features.addons.httpRequestRaw
 import com.nuvio.app.core.poster.withCustomPosterUrls
-import com.nuvio.app.features.addons.supportsResource
-import com.nuvio.app.features.addons.prioritizeMetaManifestsForVoiceSearchProvider
 import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.features.home.HomeCatalogSettingsRepository
 import com.nuvio.app.features.home.filterReleasedItems
