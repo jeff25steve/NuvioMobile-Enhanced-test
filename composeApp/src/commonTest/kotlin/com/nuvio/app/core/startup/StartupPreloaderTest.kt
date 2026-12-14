@@ -10,6 +10,8 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.coroutines.ContinuationInterceptor
 import kotlin.coroutines.CoroutineContext
@@ -117,6 +119,54 @@ class StartupPreloaderTest {
     @Test
     fun `post frame trace section names stay within Android trace label limit`() {
         assertTrue(POST_FRAME_WARMUP_TRACE_LABELS.all { "Nuvio.Warmup.$it".length <= 127 })
+    }
+
+    @Test
+    fun `trace begin failure does not block warmup work`() = runTest {
+        var operationRan = false
+        var endCalls = 0
+
+        val result = tracePostFrameWarmup(
+            name = "test",
+            beginTrace = { throw IllegalStateException("trace unavailable") },
+            endTrace = { endCalls++ },
+        ) {
+            operationRan = true
+            "warmup-result"
+        }
+
+        assertTrue(operationRan)
+        assertEquals(0, endCalls)
+        assertEquals("warmup-result", result)
+    }
+
+    @Test
+    fun `trace end failure does not replace warmup result`() = runTest {
+        val result = tracePostFrameWarmup(
+            name = "test",
+            beginTrace = {},
+            endTrace = { throw IllegalStateException("trace close failed") },
+        ) {
+            "warmup-result"
+        }
+
+        assertEquals("warmup-result", result)
+    }
+
+    @Test
+    fun `trace end failure does not replace original warmup exception`() = runTest {
+        val original = IllegalArgumentException("warmup failed")
+        val thrown = assertFailsWith<IllegalArgumentException> {
+            tracePostFrameWarmup(
+                name = "test",
+                beginTrace = {},
+                endTrace = { throw IllegalStateException("trace close failed") },
+            ) {
+                throw original
+            }
+        }
+
+        assertSame(original, thrown)
     }
 
 }
