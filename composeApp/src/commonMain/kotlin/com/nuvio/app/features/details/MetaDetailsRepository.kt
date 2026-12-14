@@ -946,27 +946,23 @@ object MetaDetailsRepository {
             )
 
         val preferredKey = preferredProviderKey?.trim()?.takeIf(String::isNotEmpty)
-        val currentCandidates = find(AddonRepository.uiState.value)
-        val currentHasPreferredProvider = preferredKey != null &&
-            currentCandidates.any { it.manifest.voiceSearchProviderKey() == preferredKey }
-        if (currentHasPreferredProvider) return currentCandidates
+        val catalogKey = catalogMetaProviderKey?.trim()?.takeIf(String::isNotEmpty)
+        val currentState = AddonRepository.uiState.value
+        val currentCandidates = find(currentState)
 
-        if (!AddonRepository.uiState.value.hasPendingEnabledAddonManifests()) {
-            return currentCandidates
+        fun hasRequiredProviders(candidates: List<MetaDetailsManifestCandidate>): Boolean {
+            val providerKeys = candidates.mapTo(mutableSetOf()) { it.manifest.voiceSearchProviderKey() }
+            return (preferredKey == null || preferredKey in providerKeys) &&
+                (catalogKey == null || catalogKey in providerKeys)
         }
-        if (preferredKey == null && currentCandidates.isNotEmpty()) {
+
+        if (hasRequiredProviders(currentCandidates) || !currentState.hasPendingEnabledAddonManifests()) {
             return currentCandidates
         }
 
         val readyState = withTimeoutOrNull(METADATA_PROVIDER_READY_TIMEOUT_MS) {
             AddonRepository.uiState.first { state ->
-                val candidates = find(state)
-                val preferredProviderReady = if (preferredKey == null) {
-                    candidates.isNotEmpty()
-                } else {
-                    candidates.any { it.manifest.voiceSearchProviderKey() == preferredKey }
-                }
-                preferredProviderReady || !state.hasPendingEnabledAddonManifests()
+                hasRequiredProviders(find(state)) || !state.hasPendingEnabledAddonManifests()
             }
         } ?: AddonRepository.uiState.value
 
