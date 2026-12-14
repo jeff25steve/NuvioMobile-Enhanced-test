@@ -2,7 +2,7 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readAvailable
+import io.ktor.utils.io.InternalAPI
 import kotlinx.io.IOException
 
 internal expect fun createApiHttpClient(): HttpClient
@@ -13,25 +13,32 @@ internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
  * Read through EOF or until the single overflow sentinel byte is available.
  * Null means the body exceeded the configured limit.
  */
+@OptIn(InternalAPI::class)
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
     maxBytes: Int,
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // readAvailable may return a partial chunk immediately. Await content on
-    // every iteration so a producer pause is not mistaken for end-of-response.
+    // Ktor's readAvailable() returns -1 as soon as the channel is closed, even
+    // when its internal read buffer still contains bytes. Drain that buffer
+    // before consulting the closed state so a close cannot truncate the body.
     val buffer = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
-    while (totalBytesRead < buffer.size && channel.awaitContent()) {
-        val bytesRead = channel.readAvailable(
-            buffer,
-            totalBytesRead,
-            buffer.size - totalBytesRead,
-        )
-        if (bytesRead == -1) break
-        if (bytesRead == 0) continue
-        totalBytesRead += bytesRead
+    while (totalBytesRead < buffer.size) {
+        val source = channel.readBuffer
+        if (!source.exhausted()) {
+            val count = minOf(
+                source.remaining,
+                (buffer.size - totalBytesRead).toLong(),
+            ).toInt()
+            source.readTo(buffer, totalBytesRead, totalBytesRead + count)
+            totalBytesRead += count
+            continue
+        }
+
+        if (channel.isClosedForRead) break
+        channel.awaitContent()
     }
 
     if (totalBytesRead > maxBytes) {
