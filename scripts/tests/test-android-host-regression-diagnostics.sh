@@ -53,6 +53,11 @@ grep -Fq "hostTask.outputs.cacheIf('Host regression evidence requires a fresh te
   echo "FAIL: only the host regression task must opt out of cached test outputs." >&2
   exit 1
 }
+grep -Fq -- '--no-configuration-cache' "$WORKFLOW" || {
+  echo "FAIL: host lifecycle listener requires configuration cache to be disabled for this invocation." >&2
+  exit 1
+}
+
 ! grep -Fq -- '--no-build-cache' "$WORKFLOW" || {
   echo "FAIL: host regression must not disable build caching for the entire Gradle invocation." >&2
   exit 1
