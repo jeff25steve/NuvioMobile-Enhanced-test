@@ -25,7 +25,7 @@ class MetaDetailsManifestRoutingTest {
     )
 
     @Test
-    fun originatingAddonReceivesTheExactCatalogIdWhileOtherAddonsUseResolvedId() {
+    fun resolvedIdProvidersAreTriedBeforeCatalogOnlyProviderForRicherDetails() {
         val catalogProvider = manifest("catalog", "tmdb:")
         val imdbProvider = manifest("imdb", "tt")
         val unrelatedProvider = manifest("unrelated", "mal:")
@@ -40,8 +40,8 @@ class MetaDetailsManifestRoutingTest {
 
         assertEquals(
             listOf(
-                catalogProvider to "tmdb:12345",
                 imdbProvider to "tt9876543",
+                catalogProvider to "tmdb:12345",
             ),
             candidates.map { it.manifest to it.requestedId },
         )
