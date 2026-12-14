@@ -36,7 +36,10 @@ internal actual object ServerStorage {
             cipher.updateAAD("$keyAlias:$key".toByteArray(Charsets.UTF_8))
             cipher.doFinal(decode(parts[1])).toString(Charsets.UTF_8)
         } catch (_: Exception) {
-            preferences.edit().remove(key).commit()
+            // A failed decrypt does not prove that the ciphertext is corrupt. Android Keystore
+            // can be temporarily unavailable (for example BackendBusyException); deleting here
+            // turns a transient provider failure into permanent credential/source loss. Keep the
+            // original bytes so a later read can recover when the key service is available again.
             null
         }
     }

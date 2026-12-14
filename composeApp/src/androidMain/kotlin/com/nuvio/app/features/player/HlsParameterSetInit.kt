@@ -107,10 +107,33 @@ internal object HlsParameterSetInit {
 
     /** Puts an EXT-X-MAP for [initUri] in front of the first segment. */
     fun insertInitSegment(playlist: String, initUri: String): String? {
-        val firstSegment = Regex("(?m)^#EXTINF").find(playlist)?.range?.first ?: return null
-        return playlist.substring(0, firstSegment) +
-            "#EXT-X-MAP:URI=\"$initUri\"\n" +
-            playlist.substring(firstSegment)
+        val versionedPlaylist = ensureMapProtocolVersion(playlist) ?: return null
+        val firstSegment = Regex("(?m)^#EXTINF").find(versionedPlaylist)?.range?.first ?: return null
+        val newline = if (versionedPlaylist.contains("\r\n")) "\r\n" else "\n"
+        return versionedPlaylist.substring(0, firstSegment) +
+            "#EXT-X-MAP:URI=\"$initUri\"$newline" +
+            versionedPlaylist.substring(firstSegment)
+    }
+
+    /**
+     * EXT-X-MAP requires protocol version 6 or later. Raise a missing/older version without
+     * lowering newer playlists; retain the original playlist's line ending style.
+     */
+    private fun ensureMapProtocolVersion(playlist: String): String? {
+        val versionTag = Regex("(?m)^#EXT-X-VERSION:(\\d+)[ \\t]*$")
+        val existing = versionTag.find(playlist)
+        if (existing != null) {
+            val version = existing.groupValues[1].toIntOrNull() ?: return null
+            if (version >= 6) return playlist
+            return versionTag.replaceFirst(playlist, "#EXT-X-VERSION:6")
+        }
+
+        val header = Regex("(?m)^#EXTM3U[ \\t]*$")
+        val match = header.find(playlist) ?: return null
+        val insertion = match.range.last + 1
+        val newline = if (playlist.contains("\r\n")) "\r\n" else "\n"
+        return playlist.substring(0, insertion) + newline +
+            "#EXT-X-VERSION:6" + playlist.substring(insertion)
     }
 
     /** Reads the tables and the parameter sets ahead of the first video slice, or null if not H.264 TS. */
