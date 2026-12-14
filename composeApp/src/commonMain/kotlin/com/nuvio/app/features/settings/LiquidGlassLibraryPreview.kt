@@ -1065,7 +1065,10 @@ internal fun LiquidGlassLibraryPreview(
                 }
             } else if (viewMode == LibraryViewMode.Saved) {
                 LazyColumn(
-                    modifier = Modifier.fillMaxSize().padding(top = headerHeight + 8.dp),
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(top = headerHeight + 8.dp)
+                        .testTag("library_studio_saved_shelves"),
                     contentPadding = PaddingValues(bottom = 104.dp),
                     verticalArrangement = Arrangement.spacedBy(24.dp),
                 ) {
