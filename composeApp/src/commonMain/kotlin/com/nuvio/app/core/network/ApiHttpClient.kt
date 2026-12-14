@@ -3,12 +3,46 @@ package com.nuvio.app.core.network
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
 import kotlinx.io.IOException
-import io.ktor.utils.io.readBuffer
-import kotlinx.io.readByteArray
 
 internal expect fun createApiHttpClient(): HttpClient
 
 internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
+
+/**
+ * Read a streamed body through EOF while retaining at most [maxBytes] plus one
+ * overflow sentinel byte. awaitContent() is the channel-level synchronization
+ * point: it remains true while closed channels still have buffered bytes.
+ *
+ * Null means the body exceeded the configured limit.
+ */
+internal suspend fun readBoundedResponseBytes(
+    channel: ByteReadChannel,
+    maxBytes: Int,
+): ByteArray? {
+    require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
+    val bytes = ByteArray(maxBytes + 1)
+    var total = 0
+    try {
+        while (channel.awaitContent()) {
+            // Drain the channel's exposed buffer only after awaitContent has
+            // confirmed data is readable. This preserves bytes flushed by close().
+            val count = channel.readBuffer.readAtMostTo(bytes, total, bytes.size)
+            if (count <= 0) {
+                throw IOException("Readable channel reported no buffered bytes")
+            }
+            total += count
+            if (total > maxBytes) {
+                channel.cancel(IOException("Response exceeds size limit"))
+                return null
+            }
+        }
+        channel.closedCause?.let { throw it }
+        return bytes.copyOf(total)
+    } catch (cause: Throwable) {
+        channel.cancel(cause)
+        throw cause
+    }
+}
 
 internal suspend fun readBoundedResponseBody(
     channel: ByteReadChannel,
@@ -16,13 +50,11 @@ internal suspend fun readBoundedResponseBody(
     maxBytes: Int = API_RESPONSE_MAX_BYTES,
 ): String {
     if (maxBytes < 0 || maxBytes == Int.MAX_VALUE) throw IOException("Invalid response size limit")
-    if (contentLength != null && contentLength > maxBytes.toLong()) throw IOException("Response exceeds size limit")
-    // One extra byte detects overflow when Content-Length is absent or inaccurate.
-    val response = channel.readBuffer(maxBytes + 1)
-    try {
-        if (response.size > maxBytes.toLong()) throw IOException("Response exceeds size limit")
-        return response.readByteArray().decodeToString()
-    } finally {
-        response.close()
+    if (contentLength != null && contentLength > maxBytes.toLong()) {
+        channel.cancel(IOException("Response exceeds size limit"))
+        throw IOException("Response exceeds size limit")
     }
+    val response = readBoundedResponseBytes(channel, maxBytes)
+        ?: throw IOException("Response exceeds size limit")
+    return response.decodeToString()
 }
