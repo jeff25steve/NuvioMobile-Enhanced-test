@@ -192,4 +192,23 @@ class MetaDetailsManifestRoutingTest {
             candidates.map { it.manifest to it.requestedId },
         )
     }
+
+    @Test
+    fun explicitlyPreferredCatalogProviderUsesResolvedIdWhenItSupportsIt() {
+        val provider = dualIdManifest()
+
+        val candidates = buildMetaDetailsManifestCandidates(
+            manifests = listOf(provider),
+            type = "series",
+            originalId = "tmdb:12345",
+            resolvedId = "tt9876543",
+            preferredProviderKey = voiceSearchProviderKey(provider.transportUrl),
+            catalogProviderKey = voiceSearchProviderKey(provider.transportUrl),
+        )
+
+        assertEquals(
+            listOf(provider to "tt9876543"),
+            candidates.map { it.manifest to it.requestedId },
+        )
+    }
 }
