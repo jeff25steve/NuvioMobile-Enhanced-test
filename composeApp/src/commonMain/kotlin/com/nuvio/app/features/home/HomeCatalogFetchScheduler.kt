@@ -29,7 +29,7 @@ internal fun <T, R> homeCatalogFetchResults(
                     Result.success(fetch(request))
                 } catch (cancellation: CancellationException) {
                     throw cancellation
-                } catch (error: Throwable) {
+                } catch (error: Exception) {
                     Result.failure(error)
                 }
                 output.send(request to result)
