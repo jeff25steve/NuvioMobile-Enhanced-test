@@ -93,6 +93,29 @@ class MetaDetailsManifestRoutingTest {
     }
 
     @Test
+    fun voiceSearchPreferredProviderCanStillReceiveOriginalIdWhenItDoesNotSupportResolvedId() {
+        val preferredProvider = manifest("preferred", "tmdb:")
+        val otherProvider = manifest("other", "tt")
+
+        val candidates = buildMetaDetailsManifestCandidates(
+            manifests = listOf(otherProvider, preferredProvider),
+            type = "series",
+            originalId = "tmdb:12345",
+            resolvedId = "tt9876543",
+            preferredProviderKey = voiceSearchProviderKey(preferredProvider.transportUrl),
+            catalogProviderKey = null,
+        )
+
+        assertEquals(
+            listOf(
+                preferredProvider to "tmdb:12345",
+                otherProvider to "tt9876543",
+            ),
+            candidates.map { it.manifest to it.requestedId },
+        )
+    }
+
+    @Test
     fun catalogProviderRemainsAvailableWhenNoResolvedIdProviderExists() {
         val catalogProvider = manifest("catalog", "tmdb:")
 

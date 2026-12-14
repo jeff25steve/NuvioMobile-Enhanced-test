@@ -29,12 +29,18 @@ internal fun buildMetaDetailsManifestCandidates(
     val candidates = manifests.mapNotNull { manifest ->
         val providerKey = manifest.voiceSearchProviderKey()
         val isCatalogProvider = catalogKey != null && providerKey == catalogKey
-        val requestedId = if (isCatalogProvider) {
-            listOf(originalId, resolvedId).distinct().firstOrNull { id ->
-                manifest.supportsResource("meta", type, id)
-            }
-        } else {
-            resolvedId.takeIf { id -> manifest.supportsResource("meta", type, id) }
+        val requestedId = when {
+            // Voice search explicitly selected this provider. Keep its original-ID compatibility
+            // even when an IMDb mapping exists; the provider may not advertise the resolved ID.
+            preferredKey != null && providerKey == preferredKey ->
+                listOf(originalId, resolvedId).distinct().firstOrNull { id ->
+                    manifest.supportsResource("meta", type, id)
+                }
+            isCatalogProvider ->
+                listOf(originalId, resolvedId).distinct().firstOrNull { id ->
+                    manifest.supportsResource("meta", type, id)
+                }
+            else -> resolvedId.takeIf { id -> manifest.supportsResource("meta", type, id) }
         } ?: return@mapNotNull null
         MetaDetailsManifestCandidate(manifest, requestedId)
     }
