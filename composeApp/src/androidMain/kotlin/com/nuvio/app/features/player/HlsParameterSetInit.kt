@@ -109,8 +109,9 @@ internal object HlsParameterSetInit {
     fun insertInitSegment(playlist: String, initUri: String): String? {
         val versionedPlaylist = ensureMapProtocolVersion(playlist) ?: return null
         val firstSegment = Regex("(?m)^#EXTINF").find(versionedPlaylist)?.range?.first ?: return null
+        val newline = if (versionedPlaylist.contains("\r\n")) "\r\n" else "\n"
         return versionedPlaylist.substring(0, firstSegment) +
-            "#EXT-X-MAP:URI=\"$initUri\"\n" +
+            "#EXT-X-MAP:URI=\"$initUri\"$newline" +
             versionedPlaylist.substring(firstSegment)
     }
 
