@@ -8,6 +8,33 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class PosterDetailsNavigationTest {
+
+    @Test
+    fun catalogProviderSourceIsRetainedAsFallbackWithoutReplacingVoicePreference() {
+        val catalogKey = voiceSearchProviderKey("https://catalog.example/manifest.json")
+        val preview = MetaPreview(
+            id = "tmdb:12345",
+            type = "series",
+            name = "Example Show",
+            preferredMetaProviderKey = "voice-search-provider",
+        )
+
+        val route = preview.withCatalogDetailsProviderKey(catalogKey).toDetailRoute()
+
+        assertEquals("voice-search-provider", route.preferredMetaProviderKey)
+        assertEquals(catalogKey, route.catalogMetaProviderKey)
+        assertEquals("tmdb:12345", route.id)
+    }
+
+    @Test
+    fun blankCatalogProviderSourceDoesNotCreateFallbackIdentity() {
+        val preview = MetaPreview(id = "tt123", type = "movie", name = "Example Movie")
+
+        val route = preview.withCatalogDetailsProviderKey("  ").toDetailRoute()
+
+        assertEquals(null, route.catalogMetaProviderKey)
+        assertEquals(null, route.preferredMetaProviderKey)
+    }
     @Test
     fun addonCatalogPosterCarriesCatalogFallbackWithoutSettingVoicePreference() {
         val manifestUrl = "https://catalog.example/manifest.json"
