@@ -622,6 +622,7 @@ object MetaDetailsRepository {
             originalId = id,
             resolvedId = metaLookupId,
             preferredProviderKey = null,
+            catalogProviderKey = null,
         )
         if (manifests.isEmpty()) {
             return tryFetchTmdbFallbackMeta(type = type, id = id)
