@@ -27,7 +27,8 @@ class PosterDetailsNavigationTest {
             ),
         ).toDetailRoute()
 
-        assertEquals(voiceSearchProviderKey(manifestUrl), route.preferredMetaProviderKey)
+        assertEquals(null, route.preferredMetaProviderKey)
+        assertEquals(voiceSearchProviderKey(manifestUrl), route.catalogMetaProviderKey)
         assertEquals("https://images.example/poster.jpg", route.initialArtworkUrl)
         assertEquals("tt123", route.id)
     }
@@ -50,6 +51,10 @@ class PosterDetailsNavigationTest {
         )
 
         assertEquals("voice-provider", routed.preferredMetaProviderKey)
+        assertEquals(
+            voiceSearchProviderKey("https://other.example/manifest.json"),
+            routed.catalogMetaProviderKey,
+        )
     }
 
     @Test
