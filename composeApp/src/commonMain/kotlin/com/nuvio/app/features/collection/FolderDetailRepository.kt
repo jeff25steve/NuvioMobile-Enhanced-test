@@ -2,6 +2,8 @@ package com.nuvio.app.features.collection
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.AddonRepository
+import com.nuvio.app.voiceSearchProviderKey
+import com.nuvio.app.withCatalogDetailsProviderKey
 import com.nuvio.app.features.catalog.CATALOG_PAGE_SIZE
 import com.nuvio.app.features.catalog.CatalogPage
 import com.nuvio.app.features.catalog.CatalogTarget
@@ -355,22 +357,33 @@ object FolderDetailRepository {
                     )
                 }.withUnreleasedFilter()
             }.onSuccess { page ->
+                val catalogProviderKey = currentTab.manifestUrl
+                    ?.takeIf(String::isNotBlank)
+                    ?.let(::voiceSearchProviderKey)
+                val sourceAwarePage = page.copy(
+                    items = page.items.map { item ->
+                        item.withCatalogDetailsProviderKey(
+                            catalogProviderKey,
+                            overwriteExisting = true,
+                        )
+                    },
+                )
                 val posterPattern = com.nuvio.app.core.poster.CustomPosterUrlRepository.let { repo ->
                     repo.ensureLoaded()
                     repo.patternForScreen(com.nuvio.app.core.poster.CustomPosterScreen.COLLECTIONS)
                 }
                 updateTab(index) { tab ->
                     val mergedItems = if (reset) {
-                        page.items
+                        sourceAwarePage.items
                     } else {
-                        mergeCatalogItems(tab.items, page.items)
+                        mergeCatalogItems(tab.items, sourceAwarePage.items)
                     }.withCustomPosterUrls(posterPattern)
-                    val supportsPagination = tab.supportsPagination || page.rawItemCount >= CATALOG_PAGE_SIZE
+                    val supportsPagination = tab.supportsPagination || sourceAwarePage.rawItemCount >= CATALOG_PAGE_SIZE
                     val loadedNewItems = reset || mergedItems.size > tab.items.size
                     val paginationState = nextCatalogPaginationState(
                         supportsPagination = supportsPagination,
                         requestedSkip = requestedSkip,
-                        page = page,
+                        page = sourceAwarePage,
                         loadedNewItems = loadedNewItems,
                         consecutiveDuplicatePages = if (reset) 0 else tab.consecutiveDuplicatePages,
                     )
