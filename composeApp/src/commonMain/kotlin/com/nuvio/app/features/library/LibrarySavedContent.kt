@@ -62,6 +62,7 @@ import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.testTag
@@ -604,8 +605,8 @@ internal fun LibrarySavedSearchField(
         modifier = modifier
             .fillMaxWidth()
             .focusRequester(focusRequester)
-            .testTag("library_saved_search_field")
-            .then(if (onGlassSurfaceInteracted != null) Modifier.clickable { onGlassSurfaceInteracted() } else Modifier),
+            .onFocusChanged { if (it.isFocused) onGlassSurfaceInteracted?.invoke() }
+            .testTag("library_saved_search_field"),
         singleLine = true,
         shape = RoundedCornerShape(16.dp),
         textStyle = MaterialTheme.typography.bodyLarge,
