@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -166,10 +167,17 @@ class LiquidGlassLibraryPreviewHostTest {
             }
         }
 
-        compose.onNodeWithTag("library_studio_saved_movies_row").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithTag("library_studio_saved_series_row").performScrollTo().assertIsDisplayed()
+        val savedShelves = compose.onNodeWithTag("library_studio_saved_shelves")
+        savedShelves.performScrollToNode(hasTestTag("library_studio_saved_movies_row"))
+        compose.onNodeWithTag("library_studio_saved_movies_row").assertIsDisplayed()
+        compose.onNodeWithTag("library_studio_saved_movies_row")
+            .performScrollToNode(hasTestTag("library_studio_blank_poster_studio-saved-john-wick"))
         compose.onNodeWithTag("library_studio_blank_poster_studio-saved-john-wick").assertIsDisplayed()
-        compose.onNodeWithTag("library_studio_blank_poster_studio-saved-the-boys").performScrollTo().assertIsDisplayed()
+        savedShelves.performScrollToNode(hasTestTag("library_studio_saved_series_row"))
+        compose.onNodeWithTag("library_studio_saved_series_row").assertIsDisplayed()
+        compose.onNodeWithTag("library_studio_saved_series_row")
+            .performScrollToNode(hasTestTag("library_studio_blank_poster_studio-saved-the-boys"))
+        compose.onNodeWithTag("library_studio_blank_poster_studio-saved-the-boys").assertIsDisplayed()
         compose.onAllNodesWithTag("library_source_tab_servers").assertCountEquals(0)
 
         compose.onNodeWithTag("library_source_tab_downloaded").performClick()
@@ -179,7 +187,9 @@ class LiquidGlassLibraryPreviewHostTest {
         compose.onNodeWithText("Torrentio").assertIsDisplayed()
 
         compose.onNodeWithTag("library_source_tab_saved").performClick()
-        compose.onNodeWithTag("library_studio_saved_movies_row").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("library_studio_saved_shelves")
+            .performScrollToNode(hasTestTag("library_studio_saved_movies_row"))
+        compose.onNodeWithTag("library_studio_saved_movies_row").assertIsDisplayed()
     }
 
     @Test
