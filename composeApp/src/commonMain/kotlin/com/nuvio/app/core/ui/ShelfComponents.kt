@@ -243,20 +243,13 @@ fun NuvioPosterCard(
             contentAlignment = Alignment.Center,
         ) {
             if (imageUrl != null) {
-                val platformContext = coil3.compose.LocalPlatformContext.current
-                val hasFallback = !fallbackImageUrl.isNullOrBlank() && fallbackImageUrl != imageUrl
-                val imageModel = remember(imageUrl, fallbackImageUrl, platformContext) {
-                    posterImageModel(
-                        platformContext = platformContext,
-                        imageUrl = imageUrl,
-                        fallbackImageUrl = fallbackImageUrl.takeIf { hasFallback },
-                    )
-                }
-                AsyncImage(
-                    model = imageModel,
+                NuvioAsyncImage(
+                    imageUrl = imageUrl,
                     contentDescription = title,
                     modifier = Modifier.matchParentSize(),
                     contentScale = ContentScale.Crop,
+                    animateIfPossible = false,
+                    fallbackImageUrl = fallbackImageUrl,
                 )
             } else {
                 NuvioPosterFallbackArtwork(title = title, modifier = Modifier.matchParentSize())

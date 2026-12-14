@@ -34,15 +34,14 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
-import coil3.compose.AsyncImage
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.ui.NuvioCardDepthSurface
 import com.nuvio.app.core.ui.NuvioPosterWatchedOverlay
+import com.nuvio.app.core.ui.NuvioAsyncImage
 import com.nuvio.app.features.library.LocalLibraryMembershipLookup
 import com.nuvio.app.core.ui.SkeletonPoster
 import com.nuvio.app.core.ui.nuvioCardDepth
 import com.nuvio.app.core.ui.posterCardClickable
-import com.nuvio.app.core.ui.posterImageModel
 import com.nuvio.app.core.ui.resolvePosterImageUrls
 import com.nuvio.app.core.ui.rememberPosterCardStyleUiState
 import com.nuvio.app.features.home.MetaPreview
@@ -258,20 +257,13 @@ private fun PosterGridTile(
                 overflow = TextOverflow.Ellipsis,
             )
             if (posterUrl != null) {
-                val platformContext = coil3.compose.LocalPlatformContext.current
-                val fallbackUrl = posterImageUrls.fallbackUrl
-                val imageModel = remember(posterUrl, fallbackUrl, platformContext) {
-                    posterImageModel(
-                        platformContext = platformContext,
-                        imageUrl = posterUrl,
-                        fallbackImageUrl = fallbackUrl,
-                    )
-                }
-                AsyncImage(
-                    model = imageModel,
+                NuvioAsyncImage(
+                    imageUrl = posterUrl,
                     contentDescription = item.name,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop,
+                    animateIfPossible = false,
+                    fallbackImageUrl = posterImageUrls.fallbackUrl,
                 )
             }
             NuvioPosterWatchedOverlay(

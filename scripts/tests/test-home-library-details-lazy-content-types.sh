@@ -39,4 +39,7 @@ require "$SEARCH_FILE" 'item(key = "search-empty-state", contentType = SEARCH_EM
 require "$SERVER_FILE" 'items(count = 3, key = { "server-skeleton:$it" }, contentType = { "server_skeleton_row" })'
 require "$SERVER_FILE" 'item(key = "server-library-empty", contentType = "library_empty_state")'
 
+# Run the poster renderer contract from the host regression workflow entrypoint.
+bash "$ROOT_DIR/scripts/tests/test-home-poster-style-propagation.sh" "$ROOT_DIR"
+
 echo "PASS: Home, Library and Details lazy items declare stable keys and structural content types."
