@@ -188,7 +188,7 @@ def self_test() -> None:
                 encoding="utf-8",
             )
             gradle_log.write_text(
-                f"> Task {HOST_TASK}\n> Task {HOST_TASK}\n"
+                f"> Task {HOST_TASK}\n> Task {HOST_TASK}\n> Task {HOST_TASK} FAILED\n"
                 f"NUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=FAILED\n"
                 "There were failing tests.\nBUILD FAILED\n",
                 encoding="utf-8",
@@ -309,7 +309,7 @@ def self_test() -> None:
 
             # Repeated bare records are progress when followed by one explicit terminal failure.
             validate_gradle_log(
-                f"> Task {HOST_TASK}\n> Task {HOST_TASK}\n"
+                f"> Task {HOST_TASK}\n> Task {HOST_TASK}\n> Task {HOST_TASK} FAILED\n"
                 f"NUVIO_GRADLE_TASK_OUTCOME task={HOST_TASK} outcome=FAILED\n"
                 "There were failing tests.\nBUILD FAILED\n"
             )
