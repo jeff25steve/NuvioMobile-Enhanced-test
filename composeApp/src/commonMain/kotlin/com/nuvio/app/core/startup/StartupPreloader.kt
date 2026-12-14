@@ -62,7 +62,13 @@ internal suspend inline fun <T> tracePostFrameWarmup(
         try {
             android.os.Trace.endSection()
         } finally {
-            InAppLogger.info(LogTag, "warmup $name finished in ${started.elapsedNow().inWholeMilliseconds}ms")
+            // Diagnostics must never replace a warmup result or its original failure.
+            runCatching {
+                InAppLogger.info(
+                    LogTag,
+                    "warmup $name finished in ${started.elapsedNow().inWholeMilliseconds}ms",
+                )
+            }
         }
     }
 }
