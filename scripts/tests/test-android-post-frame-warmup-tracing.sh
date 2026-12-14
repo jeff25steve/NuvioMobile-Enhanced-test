@@ -13,9 +13,10 @@ for file in "$SOURCE" "$COMMON_TEST" "$ANDROID_TRACE" "$IOS_TRACE" "$DESKTOP_TRA
 done
 
 trace_helper="$(sed -n '/^internal suspend inline fun <T> tracePostFrameWarmup(/,/^}/p' "$SOURCE")"
-printf '%s\n' "$trace_helper" | grep -Fq 'beginPlatformTraceSection(sectionName)' &&
+printf '%s\n' "$trace_helper" | grep -Fq 'runCatching { beginTrace(sectionName) }.isSuccess' &&
+  printf '%s\n' "$trace_helper" | grep -Fq 'if (traceStarted)' &&
+  printf '%s\n' "$trace_helper" | grep -Fq 'runCatching { endTrace() }' &&
   printf '%s\n' "$trace_helper" | grep -Fq 'finally {' &&
-  printf '%s\n' "$trace_helper" | grep -Fq 'endPlatformTraceSection()' &&
   printf '%s\n' "$trace_helper" | grep -Fq 'started.elapsedNow().inWholeMilliseconds' || {
     echo "FAIL: warmup tracing must be balanced and duration-measured in finally." >&2
     exit 1
