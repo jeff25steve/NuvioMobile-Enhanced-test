@@ -86,6 +86,7 @@ import coil3.request.ImageRequest
 import com.nuvio.app.core.ui.ScreenActivityEffect
 import com.nuvio.app.core.ui.LocalScreenActive
 import com.nuvio.app.core.ui.glass.LiquidGlassSettings
+import com.nuvio.app.core.ui.glass.liquidGlassSurfaceRecipe
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.LiquidGlassTextContrastScope
 import com.nuvio.app.core.ui.glass.ambientLiquidGlass
@@ -972,6 +973,12 @@ fun LibraryScreen(
         isLiquidGlassSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER)
     val savedSortGlassEnabled = LiquidGlassSettings.enabled &&
         isLiquidGlassSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER)
+    val savedSearchGlassRecipe = remember(LiquidGlassSettings.surfaceOverrides) {
+        liquidGlassSurfaceRecipe(
+            LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
+            LiquidGlassSettings.surfaceOverrides.forSurface(LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER),
+        )
+    }
     val cloudFiltersGlassEnabled = LiquidGlassSettings.enabled &&
         isLiquidGlassSurfacePreferenceEnabled(LiquidGlassSurface.LIBRARY_CLOUD_FILTERS)
     val cloudSearchGlassEnabled = LiquidGlassSettings.enabled &&
@@ -1432,6 +1439,8 @@ fun LibraryScreen(
                                         onClearFilters = clearSavedFilters,
                                         typeGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_TYPE_FILTER,
                                         sortGlassSurface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
+                                        searchGlassRecipe = savedSearchGlassRecipe,
+                                        searchGlassEnabled = savedSortGlassEnabled,
                                         modifier = Modifier
                                             .onSizeChanged { size -> savedControlsMeasuredHeightPx = size.height }
                                             .padding(horizontal = 16.dp)
