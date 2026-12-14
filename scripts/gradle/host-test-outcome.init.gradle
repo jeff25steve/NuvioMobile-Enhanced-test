@@ -1,0 +1,32 @@
+// Gradle init script for trustworthy Android host-test execution evidence.
+// Configuration cache is disabled for this one invocation because task-graph
+// listeners are not configuration-cache compatible.
+def hostTaskPath = ':composeApp:testAndroidHostTest'
+
+gradle.taskGraph.whenReady { graph ->
+    def hostTask = graph.allTasks.find { it.path == hostTaskPath }
+    if (hostTask != null) {
+        // A host regression report is evidence only when this task really runs.
+        // Keep dependency build-cache and up-to-date behavior untouched.
+        hostTask.outputs.upToDateWhen { false }
+        hostTask.outputs.cacheIf('Host regression evidence requires a fresh execution') { false }
+    }
+}
+
+gradle.taskGraph.afterTask { task, state ->
+    if (task.path == hostTaskPath) {
+        def outcome
+        if (state.failure != null) {
+            outcome = 'FAILED'
+        } else if (state.skipped) {
+            outcome = 'SKIPPED'
+        } else if (state.noSource) {
+            outcome = 'NO-SOURCE'
+        } else if (state.upToDate) {
+            outcome = 'UP-TO-DATE'
+        } else {
+            outcome = 'SUCCESS'
+        }
+        println("NUVIO_HOST_TASK_OUTCOME=${outcome}")
+    }
+}
