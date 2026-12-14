@@ -25,16 +25,21 @@ internal suspend fun readBoundedResponseBytes(
     var total = 0
     try {
         while (true) {
-            // The public ByteReadChannel API drains buffered bytes before it
-            // reports EOF, including bytes retained when the producer closes.
+            // readAvailable() may return as soon as the currently buffered
+            // chunk is consumed. Await the next chunk (or EOF) before deciding
+            // that the response is complete.
+            if (!channel.awaitContent()) {
+                channel.closedCause?.let { throw it }
+                return bytes.copyOf(total)
+            }
+
             val count = channel.readAvailable(bytes, total, bytes.size - total)
             if (count == -1) {
                 channel.closedCause?.let { throw it }
                 return bytes.copyOf(total)
             }
-            if (count <= 0) {
-                throw IOException("Readable channel returned no bytes before EOF")
-            }
+            if (count == 0) continue
+
             total += count
             if (total > maxBytes) {
                 channel.cancel(IOException("Response exceeds size limit"))
