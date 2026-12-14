@@ -7,7 +7,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class MetaDetailsManifestRoutingTest {
-    private fun manifest(name: String, prefix: String): AddonManifest = AddonManifest(
+    private fun manifest(name: String, vararg prefixes: String): AddonManifest = AddonManifest(
         id = name,
         name = name,
         description = "",
@@ -16,26 +16,27 @@ class MetaDetailsManifestRoutingTest {
             AddonResource(
                 name = "meta",
                 types = listOf("series"),
-                idPrefixes = listOf(prefix),
+                idPrefixes = prefixes.toList(),
             ),
         ),
         types = listOf("series"),
-        idPrefixes = listOf(prefix),
+        idPrefixes = prefixes.toList(),
         transportUrl = "https://$name.example/manifest.json",
     )
 
     @Test
-    fun resolvedIdProvidersAreTriedBeforeCatalogOnlyProviderForRicherDetails() {
+    fun resolvedIdProvidersAreTriedBeforeCatalogProviderFallback() {
         val catalogProvider = manifest("catalog", "tmdb:")
         val imdbProvider = manifest("imdb", "tt")
         val unrelatedProvider = manifest("unrelated", "mal:")
 
         val candidates = buildMetaDetailsManifestCandidates(
-            manifests = listOf(imdbProvider, unrelatedProvider, catalogProvider),
+            manifests = listOf(catalogProvider, unrelatedProvider, imdbProvider),
             type = "series",
             originalId = "tmdb:12345",
             resolvedId = "tt9876543",
-            preferredProviderKey = voiceSearchProviderKey(catalogProvider.transportUrl),
+            preferredProviderKey = null,
+            catalogProviderKey = voiceSearchProviderKey(catalogProvider.transportUrl),
         )
 
         assertEquals(
@@ -48,32 +49,62 @@ class MetaDetailsManifestRoutingTest {
     }
 
     @Test
-    fun originalCatalogIdWinsWhenAProviderAcceptsBothOriginalAndResolvedIds() {
-        val provider = AddonManifest(
-            id = "dual",
-            name = "Dual ID provider",
-            description = "",
-            version = "1.0.0",
-            resources = listOf(
-                AddonResource(
-                    name = "meta",
-                    types = listOf("series"),
-                    idPrefixes = listOf("tmdb:", "tt"),
-                ),
-            ),
-            types = listOf("series"),
-            idPrefixes = listOf("tmdb:", "tt"),
-            transportUrl = "https://dual.example/manifest.json",
-        )
+    fun catalogProviderKeepsOriginalIdButStaysBehindResolvedIdProvidersWhenItSupportsBoth() {
+        val catalogProvider = manifest("catalog", "tmdb:", "tt")
+        val imdbProvider = manifest("imdb", "tt")
 
         val candidates = buildMetaDetailsManifestCandidates(
-            manifests = listOf(provider),
+            manifests = listOf(catalogProvider, imdbProvider),
             type = "series",
             originalId = "tmdb:12345",
             resolvedId = "tt9876543",
             preferredProviderKey = null,
+            catalogProviderKey = voiceSearchProviderKey(catalogProvider.transportUrl),
         )
 
-        assertEquals(listOf("tmdb:12345"), candidates.map { it.requestedId })
+        assertEquals(
+            listOf(
+                imdbProvider to "tt9876543",
+                catalogProvider to "tmdb:12345",
+            ),
+            candidates.map { it.manifest to it.requestedId },
+        )
+    }
+
+    @Test
+    fun voiceSearchPreferredProviderStillWinsAmongResolvedIdProviders() {
+        val preferredProvider = manifest("preferred", "tt")
+        val otherProvider = manifest("other", "tt")
+
+        val candidates = buildMetaDetailsManifestCandidates(
+            manifests = listOf(otherProvider, preferredProvider),
+            type = "series",
+            originalId = "tmdb:12345",
+            resolvedId = "tt9876543",
+            preferredProviderKey = voiceSearchProviderKey(preferredProvider.transportUrl),
+            catalogProviderKey = null,
+        )
+
+        assertEquals(
+            listOf(preferredProvider, otherProvider),
+            candidates.map { it.manifest },
+        )
+        assertEquals(listOf("tt9876543", "tt9876543"), candidates.map { it.requestedId })
+    }
+
+    @Test
+    fun catalogProviderRemainsAvailableWhenNoResolvedIdProviderExists() {
+        val catalogProvider = manifest("catalog", "tmdb:")
+
+        val candidates = buildMetaDetailsManifestCandidates(
+            manifests = listOf(catalogProvider),
+            type = "series",
+            originalId = "tmdb:12345",
+            resolvedId = "tt9876543",
+            preferredProviderKey = null,
+            catalogProviderKey = voiceSearchProviderKey(catalogProvider.transportUrl),
+        )
+
+        assertEquals(listOf(catalogProvider to "tmdb:12345"), candidates.map { it.manifest to it.requestedId })
     }
 }
