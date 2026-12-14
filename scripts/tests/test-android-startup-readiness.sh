@@ -453,4 +453,6 @@ grep -Fq 'Test APK source SHA-256:' "$ROOT_DIR/scripts/nuvio-phone-benchmark.sh"
   echo "FAIL: provenance must record the instrumentation APK hash." >&2
   exit 1
 }
+sh "$ROOT_DIR/scripts/tests/test-android-post-frame-warmup-tracing.sh" "$ROOT_DIR"
+
 printf 'PASS: readiness selectors, visible-root diagnostics, provenance capture and file-backed dumpsys checks are guarded.\n'
