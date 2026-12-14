@@ -72,6 +72,7 @@ internal fun DetailsDestination(
         type = route.type,
         id = route.id,
         preferredMetaProviderKey = route.preferredMetaProviderKey,
+        catalogMetaProviderKey = route.catalogMetaProviderKey,
         initialArtworkUrl = route.initialArtworkUrl,
         initialArtworkFallbackUrls = route.initialArtworkFallbackUrls,
         initialTitle = route.title,
