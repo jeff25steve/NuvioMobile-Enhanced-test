@@ -14,12 +14,13 @@ for file in "$SOURCE" "$COMMON_TEST" "$EXPECT_TRACE" "$ANDROID_TRACE" "$IOS_TRAC
 done
 
 trace_helper="$(sed -n '/^internal suspend inline fun <T> tracePostFrameWarmup(/,/^}/p' "$SOURCE")"
-printf '%s\n' "$trace_helper" | grep -Fq 'runCatching { beginTrace(sectionName) }.isSuccess' &&
-  printf '%s\n' "$trace_helper" | grep -Fq 'if (traceStarted)' &&
-  printf '%s\n' "$trace_helper" | grep -Fq 'runCatching { endTrace() }' &&
+printf '%s\n' "$trace_helper" | grep -Fq 'runCatching { beginTrace(sectionName) }.getOrNull()' &&
+  printf '%s\n' "$trace_helper" | grep -Fq 'val traceCookie' &&
+  printf '%s\n' "$trace_helper" | grep -Fq 'if (traceCookie != null)' &&
+  printf '%s\n' "$trace_helper" | grep -Fq 'runCatching { endTrace(sectionName, traceCookie) }' &&
   printf '%s\n' "$trace_helper" | grep -Fq 'finally {' &&
   printf '%s\n' "$trace_helper" | grep -Fq 'started.elapsedNow().inWholeMilliseconds' || {
-    echo "FAIL: warmup tracing must be balanced and duration-measured in finally." >&2
+    echo "FAIL: async warmup tracing must pair its original name/cookie and measure duration in finally." >&2
     exit 1
   }
 
