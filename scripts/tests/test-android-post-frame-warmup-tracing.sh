@@ -5,10 +5,11 @@ ROOT_DIR="${1:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)}"
 SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/core/startup/StartupPreloader.kt"
 COMMON_TEST="$ROOT_DIR/composeApp/src/commonTest/kotlin/com/nuvio/app/core/startup/StartupPreloaderTest.kt"
 ANDROID_TRACE="$ROOT_DIR/composeApp/src/androidMain/kotlin/com/nuvio/app/core/startup/PlatformTrace.android.kt"
+EXPECT_TRACE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/core/startup/PlatformTrace.kt"
 IOS_TRACE="$ROOT_DIR/composeApp/src/iosMain/kotlin/com/nuvio/app/core/startup/PlatformTrace.ios.kt"
 DESKTOP_TRACE="$ROOT_DIR/composeApp/src/desktopMain/kotlin/com/nuvio/app/core/startup/PlatformTrace.desktop.kt"
 
-for file in "$SOURCE" "$COMMON_TEST" "$ANDROID_TRACE" "$IOS_TRACE" "$DESKTOP_TRACE"; do
+for file in "$SOURCE" "$COMMON_TEST" "$EXPECT_TRACE" "$ANDROID_TRACE" "$IOS_TRACE" "$DESKTOP_TRACE"; do
   [ -s "$file" ] || { echo "FAIL: missing post-frame tracing source: $file" >&2; exit 1; }
 done
 
@@ -24,6 +25,8 @@ printf '%s\n' "$trace_helper" | grep -Fq 'runCatching { beginTrace(sectionName) 
 
 # Android system tracing must stay in androidMain; shared and non-Android source sets
 # must not reference android.os.Trace directly.
+grep -Fq 'internal expect fun beginPlatformAsyncTraceSection(name: String): Int?' "$EXPECT_TRACE"
+grep -Fq 'internal expect fun endPlatformAsyncTraceSection(name: String, cookie: Int)' "$EXPECT_TRACE"
 grep -Fq 'Trace.beginAsyncSection(name, cookie)' "$ANDROID_TRACE"
 grep -Fq 'Trace.endAsyncSection(name, cookie)' "$ANDROID_TRACE"
 grep -Fq 'AtomicInteger' "$ANDROID_TRACE"
