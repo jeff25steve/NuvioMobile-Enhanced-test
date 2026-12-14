@@ -1139,3 +1139,14 @@ Added pure tests for adjacent-page wrapping, one-item behavior, duplicate artwor
 The change bounds outstanding hero prefetch work to the image targets used by the adjacent pages and prevents metadata-only hero updates from cancelling and re-enqueueing unchanged requests. This is a resource/contention improvement hypothesis; it is not evidence of faster page transitions or lower memory on a device.
 
 No Gradle test, compile, build, CI, APK generation, physical-device trace or benchmark was run. Acceptance still requires the authorized Home browse frame-timing / Perfetto run on the same device, comparing fast carousel paging with request counts and frame-time distributions.
+
+
+## Post-ready warmup attribution — 14 December 2026
+
+The existing first-frame strategy intentionally starts Library, Live TV, Player, P2P, Server, Meta Screen and Downloads restoration after the first Compose frame. The pre-existing aggregate log measured total warmup duration but did not expose per-operation trace spans, making it difficult to determine whether first-interaction contention correlates with a particular initializer.
+
+Added system trace sections named `Nuvio.Warmup.<operation>` around the eight existing post-frame operations: downloads transfer store, downloads repository, Live TV, Player settings, P2P settings, Servers, Meta Screen and Library. Each span also records the elapsed operation duration through the existing in-app logger. The trace helper uses a `finally` block so the trace stack remains balanced on exceptions and cancellation.
+
+This change is instrumentation-only: it does not change dispatchers, concurrency, ordering, readiness, error isolation, storage, network requests or UI behavior. The new source-contract test checks the complete stable label inventory and that every operation remains inside its existing `step()` wrapper. Common tests additionally pin the label inventory and trace-label length.
+
+No startup or first-interaction performance improvement is claimed. The next physical-device experiment should compare the immediate-first-interaction and post-warmup-drained journeys and inspect these spans alongside frame timing, CPU scheduling, IO and memory. No build, Gradle test, CI, or device run was performed for this source update.
