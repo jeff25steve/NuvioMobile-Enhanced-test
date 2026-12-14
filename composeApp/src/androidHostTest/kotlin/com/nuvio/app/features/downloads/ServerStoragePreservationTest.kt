@@ -7,9 +7,11 @@ import kotlin.test.assertNotNull
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
+@Config(manifest = Config.NONE)
 class ServerStoragePreservationTest {
     @get:Rule
     val storageRule = ServerStorageTestRule()
