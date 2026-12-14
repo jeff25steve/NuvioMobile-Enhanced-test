@@ -345,9 +345,9 @@ def self_test() -> None:
 
         # A host-test failure cannot hide an unrelated Gradle task failure.
         mixed_log = (
-            f"> Task {HOST_TASK} FAILED\\n> Task :composeApp:compileKotlinMetadata FAILED\\n"
-            f"{OUTCOME_MARKER}FAILED\\n"
-            "There were failing tests.\\nBUILD FAILED\\n"
+            f"> Task {HOST_TASK} FAILED\n> Task :composeApp:compileKotlinMetadata FAILED\n"
+            f"{OUTCOME_MARKER}FAILED\n"
+            "There were failing tests.\nBUILD FAILED\n"
         )
         try:
             validate_gradle_log(mixed_log)
