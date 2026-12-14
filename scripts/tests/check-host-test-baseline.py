@@ -385,6 +385,9 @@ def self_test() -> None:
             else:
                 raise RuntimeError("Self-test lost the causal compile diagnostic when host lifecycle evidence was absent.")
 
+            # Reuse the compile-failure log so compare() must report the missing
+            # lifecycle evidence before attempting to parse absent JUnit XML.
+            gradle_log.write_text(compile_failure_log, encoding="utf-8")
             empty_reports = root / "no-junit-reports"
             empty_reports.mkdir(exist_ok=True)
             try:
