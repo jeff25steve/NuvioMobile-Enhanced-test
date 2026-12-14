@@ -6,9 +6,63 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MpvSurfaceReadinessTest {
+    @Test
+    fun observerRegistryRemovesRegistrationsAfterReleaseHasStarted() {
+        val registry = MpvObserverRegistry<String, String>()
+        val eventObserver = "event"
+        val logObserver = "log"
+
+        registry.addEvent(eventObserver)
+        registry.addLog(logObserver)
+        registry.beginRelease()
+
+        assertFalse(registry.addEvent("late-event"))
+        assertFalse(registry.addLog("late-log"))
+        assertFalse(registry.removeEvent(eventObserver))
+        assertFalse(registry.removeLog(logObserver))
+        assertEquals(listOf(eventObserver), registry.drainEventObservers())
+        assertEquals(listOf(logObserver), registry.drainLogObservers())
+        assertTrue(registry.drainEventObservers().isEmpty())
+        assertTrue(registry.drainLogObservers().isEmpty())
+    }
+
+    @Test
+    fun duplicateObserverRegistrationRemainsTrackedUntilRelease() {
+        val registry = MpvObserverRegistry<String, String>()
+        val eventObserver = "event"
+        val logObserver = "log"
+
+        assertTrue(registry.addEvent(eventObserver))
+        assertFalse(registry.addEvent(eventObserver))
+        assertTrue(registry.addLog(logObserver))
+        assertFalse(registry.addLog(logObserver))
+
+        registry.beginRelease()
+
+        assertEquals(listOf(eventObserver), registry.drainEventObservers())
+        assertEquals(listOf(logObserver), registry.drainLogObservers())
+    }
+
+    @Test
+    fun observerRegistryDoesNotRetainObserversRemovedBeforeRelease() {
+        val registry = MpvObserverRegistry<String, String>()
+        val eventObserver = "event"
+        val logObserver = "log"
+
+        registry.addEvent(eventObserver)
+        registry.addLog(logObserver)
+        assertTrue(registry.removeEvent(eventObserver))
+        assertTrue(registry.removeLog(logObserver))
+        registry.beginRelease()
+
+        assertTrue(registry.drainEventObservers().isEmpty())
+        assertTrue(registry.drainLogObservers().isEmpty())
+    }
+
     @Test
     fun invalidatedSurfaceGenerationCannotAttachAfterRecreation() {
         val generations = MpvSurfaceGeneration()
