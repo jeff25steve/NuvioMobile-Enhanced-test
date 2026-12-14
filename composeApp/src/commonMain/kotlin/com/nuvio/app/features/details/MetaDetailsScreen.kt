@@ -217,6 +217,7 @@ fun MetaDetailsScreen(
     animatedVisibilityScope: AnimatedVisibilityScope? = null,
     modifier: Modifier = Modifier,
     preferredMetaProviderKey: String? = null,
+    catalogMetaProviderKey: String? = null,
     initialArtworkUrl: String? = null,
     initialArtworkFallbackUrls: List<String> = emptyList(),
     initialTitle: String? = null,
@@ -262,8 +263,8 @@ fun MetaDetailsScreen(
         shuffleWasInactive = !active
     }
     val uiState by MetaDetailsRepository.uiState.collectAsStateWithLifecycle()
-    val displayedMeta = if (preferredMetaProviderKey != null) {
-        MetaDetailsRepository.peek(type, id, preferredMetaProviderKey)
+    val displayedMeta = if (preferredMetaProviderKey != null || catalogMetaProviderKey != null) {
+        MetaDetailsRepository.peek(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
     } else {
         uiState.meta?.takeIf { it.type == type && it.id == id }
             ?: MetaDetailsRepository.peek(type, id)
@@ -309,8 +310,8 @@ fun MetaDetailsScreen(
         PlayerSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     val networkStatusUiState by NetworkStatusRepository.uiState.collectAsStateWithLifecycle()
-    var autoLoadAttempted by remember(type, id, preferredMetaProviderKey) { mutableStateOf(false) }
-    var observedOfflineState by remember(type, id, preferredMetaProviderKey) { mutableStateOf(false) }
+    var autoLoadAttempted by remember(type, id, preferredMetaProviderKey, catalogMetaProviderKey) { mutableStateOf(false) }
+    var observedOfflineState by remember(type, id, preferredMetaProviderKey, catalogMetaProviderKey) { mutableStateOf(false) }
     var selectedEpisodeForActions by remember(type, id) { mutableStateOf<MetaVideo?>(null) }
     var selectedEpisodeZoomAnchor by remember(type, id) { mutableStateOf<PosterZoomAnchor?>(null) }
     val episodeOverlayBackdrop = rememberNuvioBackdrop()
@@ -433,10 +434,10 @@ fun MetaDetailsScreen(
         isCommentsLoading = false
     }
 
-    LaunchedEffect(type, id, preferredMetaProviderKey, displayedMeta, uiState.isLoading, autoLoadAttempted) {
+    LaunchedEffect(type, id, preferredMetaProviderKey, catalogMetaProviderKey, displayedMeta, uiState.isLoading, autoLoadAttempted) {
         if (!autoLoadAttempted && displayedMeta == null && !uiState.isLoading) {
             autoLoadAttempted = true
-            MetaDetailsRepository.load(type, id, preferredMetaProviderKey)
+            MetaDetailsRepository.load(type, id, preferredMetaProviderKey, catalogMetaProviderKey)
         }
     }
 
@@ -444,6 +445,7 @@ fun MetaDetailsScreen(
         type,
         id,
         preferredMetaProviderKey,
+        catalogMetaProviderKey,
         displayedMeta?.id,
         uiState.isLoading,
         trackingSettingsUiState.moreLikeThisSource,
@@ -459,7 +461,7 @@ fun MetaDetailsScreen(
         }
     }
 
-    LaunchedEffect(networkStatusUiState.condition, displayedMeta, uiState.isLoading, type, id, preferredMetaProviderKey) {
+    LaunchedEffect(networkStatusUiState.condition, displayedMeta, uiState.isLoading, type, id, preferredMetaProviderKey, catalogMetaProviderKey) {
         when (networkStatusUiState.condition) {
             NetworkCondition.NoInternet,
             NetworkCondition.ServersUnreachable,
