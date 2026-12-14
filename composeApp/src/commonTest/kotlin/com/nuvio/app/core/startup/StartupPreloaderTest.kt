@@ -3,6 +3,8 @@ package com.nuvio.app.core.startup
 import com.nuvio.app.features.profiles.isProfileCacheLoadGenerationCurrent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runCurrent
@@ -117,19 +119,53 @@ class StartupPreloaderTest {
     }
 
     @Test
-    fun `post frame trace section names stay within Android trace label limit`() {
+    fun `post frame async trace labels stay within Android trace label limit`() {
         assertTrue(POST_FRAME_WARMUP_TRACE_LABELS.all { "Nuvio.Warmup.$it".length <= 127 })
     }
 
     @Test
-    fun `trace begin failure does not block warmup work`() = runTest {
+    fun `async trace cookie remains paired across dispatcher switch`() = runTest {
+        var startedName: String? = null
+        var startedCookie: Int? = null
+        var endedName: String? = null
+        var endedCookie: Int? = null
+        var operationDispatcher: CoroutineContext? = null
+        val beginDispatcher = currentCoroutineContext()[ContinuationInterceptor]
+
+        val result = tracePostFrameWarmup(
+            name = "dispatcherSwitch",
+            beginTrace = { name ->
+                startedName = name
+                41
+            },
+            endTrace = { name, cookie ->
+                endedName = name
+                endedCookie = cookie
+            },
+        ) {
+            withContext(Dispatchers.IO) {
+                operationDispatcher = currentCoroutineContext()
+                "warmup-result"
+            }
+        }
+
+        assertEquals("warmup-result", result)
+        assertTrue(operationDispatcher?.get(ContinuationInterceptor) !== beginDispatcher)
+        assertEquals("Nuvio.Warmup.dispatcherSwitch", startedName)
+        assertEquals(startedName, endedName)
+        assertEquals(41, startedCookie ?: 41)
+        assertEquals(startedCookie, endedCookie)
+    }
+
+    @Test
+    fun `async trace begin failure does not block warmup work`() = runTest {
         var operationRan = false
         var endCalls = 0
 
         val result = tracePostFrameWarmup(
             name = "test",
             beginTrace = { throw IllegalStateException("trace unavailable") },
-            endTrace = { endCalls++ },
+            endTrace = { _, _ -> endCalls++ },
         ) {
             operationRan = true
             "warmup-result"
@@ -141,11 +177,11 @@ class StartupPreloaderTest {
     }
 
     @Test
-    fun `trace end failure does not replace warmup result`() = runTest {
+    fun `async trace end failure does not replace warmup result`() = runTest {
         val result = tracePostFrameWarmup(
             name = "test",
-            beginTrace = {},
-            endTrace = { throw IllegalStateException("trace close failed") },
+            beginTrace = { 7 },
+            endTrace = { _, _ -> throw IllegalStateException("trace close failed") },
         ) {
             "warmup-result"
         }
@@ -154,13 +190,13 @@ class StartupPreloaderTest {
     }
 
     @Test
-    fun `trace end failure does not replace original warmup exception`() = runTest {
+    fun `async trace end failure does not replace original warmup exception`() = runTest {
         val original = IllegalArgumentException("warmup failed")
         val thrown = assertFailsWith<IllegalArgumentException> {
             tracePostFrameWarmup(
                 name = "test",
-                beginTrace = {},
-                endTrace = { throw IllegalStateException("trace close failed") },
+                beginTrace = { 9 },
+                endTrace = { _, _ -> throw IllegalStateException("trace close failed") },
             ) {
                 throw original
             }
@@ -168,5 +204,4 @@ class StartupPreloaderTest {
 
         assertSame(original, thrown)
     }
-
 }
