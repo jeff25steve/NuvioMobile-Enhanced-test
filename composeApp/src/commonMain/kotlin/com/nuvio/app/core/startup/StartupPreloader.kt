@@ -59,8 +59,11 @@ internal suspend inline fun <T> tracePostFrameWarmup(
     try {
         return operation()
     } finally {
-        android.os.Trace.endSection()
-        InAppLogger.info(LogTag, "warmup $name completed in ${started.elapsedNow().inWholeMilliseconds}ms")
+        try {
+            android.os.Trace.endSection()
+        } finally {
+            InAppLogger.info(LogTag, "warmup $name finished in ${started.elapsedNow().inWholeMilliseconds}ms")
+        }
     }
 }
 
@@ -172,10 +175,14 @@ object StartupPreloader {
                 runDownloadsWarmup(
                     dispatcher = Dispatchers.IO,
                     preloadTransferStore = {
-                        tracePostFrameWarmup("downloadsTransferStore") { step("downloadsTransferStore") { DownloadsPlatformDownloader.preloadTransferStore() } }
+                        tracePostFrameWarmup("downloadsTransferStore") {
+                            step("downloadsTransferStore") { DownloadsPlatformDownloader.preloadTransferStore() }
+                        }
                     },
                     ensureRepositoryLoaded = {
-                        tracePostFrameWarmup("downloadsRepository") { step("downloadsRepository") { DownloadsRepository.ensureLoaded() } }
+                        tracePostFrameWarmup("downloadsRepository") {
+                            step("downloadsRepository") { DownloadsRepository.ensureLoaded() }
+                        }
                     },
                 )
             }
