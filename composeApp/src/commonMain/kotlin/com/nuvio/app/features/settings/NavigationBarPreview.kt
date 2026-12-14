@@ -148,6 +148,7 @@ internal fun NavigationBarPreview(
                     glassStyle = glassStyle,
                     scrollBounceTrigger = scrollBounceTrigger,
                     scrollBounceDirection = scrollBounceDirection,
+                    previewGlass = true,
                 )
             }
         }

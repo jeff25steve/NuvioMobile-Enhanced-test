@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isSelected
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -28,6 +29,7 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.LiquidGlassSurfacesSettings
+import com.nuvio.app.features.library.shouldAffectLibrarySourceSwitchTabIcons
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -40,6 +42,12 @@ import kotlin.test.assertEquals
 class LiquidGlassLibraryPreviewHostTest {
     @get:Rule
     val compose = createComposeRule()
+
+    @Test
+    fun sourceSwitchTabRefractionIsEnabledOnlyForTheEditorPreview() {
+        assertEquals(false, shouldAffectLibrarySourceSwitchTabIcons(isPreview = false))
+        assertEquals(true, shouldAffectLibrarySourceSwitchTabIcons(isPreview = true))
+    }
 
     @Test
     fun completedCloudPreviewRefreshDoesNotReplayAfterStateRestoration() {
@@ -148,7 +156,7 @@ class LiquidGlassLibraryPreviewHostTest {
     }
 
     @Test
-    fun libraryStudioCanVisitAllFourDestinationsAndReturnToSaved() {
+    fun libraryStudioUsesHorizontalBlankPosterShelvesAndThreeDestinations() {
         compose.setContent {
             NuvioTheme {
                 LiquidGlassLibraryPreview(
@@ -159,17 +167,67 @@ class LiquidGlassLibraryPreviewHostTest {
             }
         }
 
+        val savedShelves = compose.onNodeWithTag("library_studio_saved_shelves")
+        savedShelves.performScrollToNode(hasTestTag("library_studio_saved_movies_row"))
+        compose.onNodeWithTag("library_studio_saved_movies_row").assertIsDisplayed()
+        compose.onNodeWithTag("library_studio_saved_movies_row")
+            .performScrollToNode(hasTestTag("library_studio_blank_poster_studio-saved-john-wick"))
+        compose.onNodeWithTag("library_studio_blank_poster_studio-saved-john-wick").assertIsDisplayed()
+        savedShelves.performScrollToNode(hasTestTag("library_studio_saved_series_row"))
+        compose.onNodeWithTag("library_studio_saved_series_row").assertIsDisplayed()
+        compose.onNodeWithTag("library_studio_saved_series_row")
+            .performScrollToNode(hasTestTag("library_studio_blank_poster_studio-saved-the-boys"))
+        compose.onNodeWithTag("library_studio_blank_poster_studio-saved-the-boys").assertIsDisplayed()
+        compose.onAllNodesWithTag("library_source_tab_servers").assertCountEquals(0)
+
         compose.onNodeWithTag("library_source_tab_downloaded").performClick()
         compose.onAllNodesWithText("Dune: Part Two").onFirst().assertIsDisplayed()
 
         compose.onNodeWithTag("library_source_tab_cloud").performClick()
         compose.onNodeWithText("Torrentio").assertIsDisplayed()
 
-        compose.onNodeWithTag("library_source_tab_servers").performClick()
-        compose.onNodeWithText("Living Room · Movies").assertIsDisplayed()
-
         compose.onNodeWithTag("library_source_tab_saved").performClick()
-        compose.onNodeWithText("Arrival").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("library_studio_saved_shelves")
+            .performScrollToNode(hasTestTag("library_studio_saved_movies_row"))
+        compose.onNodeWithTag("library_studio_saved_movies_row").assertIsDisplayed()
+    }
+
+    @Test
+    fun tappingSavedSortGlassSelectsItsLibrarySurface() {
+        var selectedSurface: LiquidGlassSurface? = null
+        compose.setContent {
+            NuvioTheme {
+                LiquidGlassLibraryPreview(
+                    settings = LiquidGlassSurfacesSettings(),
+                    selectedSurface = LiquidGlassSurface.LIBRARY,
+                    onSelectSurface = { selectedSurface = it },
+                )
+            }
+        }
+
+        compose.onNodeWithTag("library_saved_sort_filter_chip").assertHasClickAction().performClick()
+        compose.runOnIdle {
+            assertEquals(LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER, selectedSurface)
+        }
+    }
+
+    @Test
+    fun tappingSavedSourcePillSelectsTheMainLibraryGlassSurface() {
+        var selectedSurface: LiquidGlassSurface? = null
+        compose.setContent {
+            NuvioTheme {
+                LiquidGlassLibraryPreview(
+                    settings = LiquidGlassSurfacesSettings(),
+                    selectedSurface = LiquidGlassSurface.LIBRARY_SAVED_SORT_FILTER,
+                    onSelectSurface = { selectedSurface = it },
+                )
+            }
+        }
+
+        compose.onNodeWithTag("library_source_tab_saved").assertHasClickAction().performClick()
+        compose.runOnIdle {
+            assertEquals(LiquidGlassSurface.LIBRARY, selectedSurface)
+        }
     }
 
     @Test

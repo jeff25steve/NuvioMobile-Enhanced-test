@@ -50,6 +50,8 @@ import com.nuvio.app.core.ui.shimmer
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
 
+internal fun shouldAffectLibrarySourceSwitchTabIcons(isPreview: Boolean): Boolean = isPreview
+
 @Composable
 internal fun LibrarySourceSwitch(
     selectedMode: LibraryViewMode,
@@ -112,7 +114,8 @@ internal fun LibrarySourceSwitch(
         chromaticAberration = libraryGlassOverrides.chromaticAberration ?: false,
         depthEffect = libraryGlassOverrides.depthEffect ?: LiquidGlassEffectDefaults.selectionLens.depthEffect,
         tintOpacity = 0f,
-        affectTabIcons = false,
+        // Icon refraction is an editor-preview affordance; production Library keeps its prior behaviour.
+        affectTabIcons = shouldAffectLibrarySourceSwitchTabIcons(isPreview),
         affectFloatingBar = true,
     )
 
@@ -163,6 +166,7 @@ internal fun LibrarySourceSwitch(
             contentPadding = PaddingValues(0.dp),
             compactSize = true,
             labelsOnly = true,
+            previewGlass = isPreview,
         )
     }
 }

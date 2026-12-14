@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.text.style.TextOverflow
 import com.nuvio.app.core.ui.glass.LiquidGlassStyle
 import com.nuvio.app.core.ui.glass.SolidGlassBar
+import com.nuvio.app.core.ui.glass.isLiquidGlassAvailable
 import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
 import com.nuvio.app.core.ui.glass.isLiquidRefractionSupported
 import com.nuvio.app.core.ui.glass.LiquidGlassEffectDefaults
@@ -145,6 +146,7 @@ internal fun FloatingNavigationBar(
     onVoiceSearchCancel: (() -> Unit)? = null,
     voiceSearchAccessibilityDescription: String = "Voice search active. Say a movie or TV show title.",
     labelsOnly: Boolean = false,
+    previewGlass: Boolean = false,
 ) {
     if (items.isEmpty()) return
     val showGlow = !floatingNavigationGlowSupported || glowEnabled
@@ -185,7 +187,7 @@ internal fun FloatingNavigationBar(
         style = glassStyle,
         hasBackdrop = backdrop != null,
         hasSelection = selectedIndex >= 0,
-        glassSupported = isLiquidGlassSupported(),
+        glassSupported = if (previewGlass) isLiquidGlassAvailable() else isLiquidGlassSupported(),
         refractionSupported = isLiquidRefractionSupported(),
     )
     val floatingBarEffects = liquidGlassBarEffects.sanitized(

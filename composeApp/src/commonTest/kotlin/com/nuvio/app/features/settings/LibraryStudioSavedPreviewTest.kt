@@ -21,7 +21,18 @@ class LibraryStudioSavedPreviewTest {
         )
 
         assertEquals("favorites", projection.selectedSectionKey)
-        assertEquals(listOf("studio-saved-blade-runner", "studio-saved-foundation", "studio-saved-silo"), projection.entries.map { it.item.id })
+        assertEquals(
+            setOf(
+                "studio-saved-avatar-fire-and-ash",
+                "studio-saved-thunderbolts",
+                "studio-saved-superman-and-lois",
+                "studio-saved-defenders",
+                "studio-saved-the-boys",
+                "studio-saved-silo",
+                "studio-saved-foundation",
+            ),
+            projection.entries.map { it.item.id }.toSet(),
+        )
     }
 
     @Test
@@ -37,11 +48,12 @@ class LibraryStudioSavedPreviewTest {
             watchedIds = emptySet(),
         )
 
-        assertEquals(listOf("studio-saved-dune"), projection.entries.map { it.item.id })
+        assertEquals(listOf("studio-saved-dune-part-two"), projection.entries.map { it.item.id })
     }
 
     @Test
     fun savedPreviewWatchedFilterUsesOnlyLocalFixtureState() {
+        val watchedIds = setOf("studio-saved-john-wick", "studio-saved-severance")
         val watched = buildLibraryStudioSavedProjection(
             items = fixtureItems(),
             selectedSectionKey = "watchlist",
@@ -50,7 +62,7 @@ class LibraryStudioSavedPreviewTest {
             selectedGenre = null,
             selectedYear = null,
             watchedFilter = LibraryWatchedFilter.WATCHED,
-            watchedIds = setOf("studio-saved-arrival", "studio-saved-severance"),
+            watchedIds = watchedIds,
         )
         val unwatched = buildLibraryStudioSavedProjection(
             items = fixtureItems(),
@@ -60,13 +72,15 @@ class LibraryStudioSavedPreviewTest {
             selectedGenre = null,
             selectedYear = null,
             watchedFilter = LibraryWatchedFilter.UNWATCHED,
-            watchedIds = setOf("studio-saved-arrival", "studio-saved-severance"),
+            watchedIds = watchedIds,
         )
 
-        assertEquals(listOf("studio-saved-arrival", "studio-saved-severance"), watched.entries.map { it.item.id })
-        assertEquals(listOf("studio-saved-dune"), unwatched.entries.map { it.item.id })
+        assertEquals(
+            setOf("studio-saved-john-wick", "studio-saved-severance"),
+            watched.entries.map { it.item.id }.toSet(),
+        )
+        assertEquals(listOf("studio-saved-dune-part-two"), unwatched.entries.map { it.item.id })
     }
-
 
     @Test
     fun savedPreviewSearchFiltersOnlyItsLocalFixtureProjection() {
@@ -82,14 +96,20 @@ class LibraryStudioSavedPreviewTest {
             searchQuery = "dUne",
         )
 
-        assertEquals(listOf("studio-saved-dune"), projection.entries.map { it.item.id })
+        assertEquals(listOf("studio-saved-dune-part-two"), projection.entries.map { it.item.id })
     }
 
+    // Keep the projection fixture identical to the visible Library Studio shelves so
+    // filter, watch-state and search tests cannot silently drift onto retired poster IDs.
     private fun fixtureItems() = listOf(
-        MetaPreview("studio-saved-arrival", "movie", "Arrival", releaseInfo = "2016", genres = listOf("Drama", "Science Fiction")),
-        MetaPreview("studio-saved-dune", "movie", "Dune", releaseInfo = "2024", genres = listOf("Science Fiction", "Adventure")),
-        MetaPreview("studio-saved-blade-runner", "movie", "Blade Runner 2049", releaseInfo = "2017", genres = listOf("Science Fiction", "Drama")),
-        MetaPreview("studio-saved-severance", "series", "Severance", releaseInfo = "2022", genres = listOf("Drama", "Science Fiction")),
+        MetaPreview("studio-saved-john-wick", "movie", "John Wick: Chapter 4", releaseInfo = "2023", genres = listOf("Action", "Thriller")),
+        MetaPreview("studio-saved-avatar-fire-and-ash", "movie", "Avatar: Fire and Ash", releaseInfo = "2025", genres = listOf("Science Fiction", "Adventure")),
+        MetaPreview("studio-saved-thunderbolts", "movie", "Thunderbolts*", releaseInfo = "2025", genres = listOf("Action", "Adventure")),
+        MetaPreview("studio-saved-dune-part-two", "movie", "Dune: Part Two", releaseInfo = "2024", genres = listOf("Science Fiction", "Adventure")),
+        MetaPreview("studio-saved-superman-and-lois", "series", "Superman & Lois", releaseInfo = "2021–2024", genres = listOf("Action", "Drama")),
+        MetaPreview("studio-saved-defenders", "series", "Marvel's The Defenders", releaseInfo = "2017", genres = listOf("Action", "Drama")),
+        MetaPreview("studio-saved-the-boys", "series", "The Boys", releaseInfo = "2019–2026", genres = listOf("Action", "Drama")),
+        MetaPreview("studio-saved-severance", "series", "Severance", releaseInfo = "2022–2025", genres = listOf("Drama", "Science Fiction")),
         MetaPreview("studio-saved-silo", "series", "Silo", releaseInfo = "2023", genres = listOf("Drama", "Science Fiction")),
         MetaPreview("studio-saved-foundation", "series", "Foundation", releaseInfo = "2021", genres = listOf("Drama", "Science Fiction")),
     )
