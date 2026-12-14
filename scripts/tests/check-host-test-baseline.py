@@ -345,13 +345,14 @@ def self_test() -> None:
 
         # A host-test failure cannot hide an unrelated Gradle task failure.
         mixed_log = (
-            f"> Task {HOST_TASK} FAILED\n> Task :composeApp:compileKotlinMetadata FAILED\n"
-            "There were failing tests.\nBUILD FAILED\n"
+            f"> Task {HOST_TASK} FAILED\\n> Task :composeApp:compileKotlinMetadata FAILED\\n"
+            f"{OUTCOME_MARKER}FAILED\\n"
+            "There were failing tests.\\nBUILD FAILED\\n"
         )
         try:
             validate_gradle_log(mixed_log)
         except RuntimeError as error:
-            if "outside one terminal host-test assertion outcome" not in str(error):
+            if "outside one isolated test-assertion outcome" not in str(error):
                 raise
         else:
             raise RuntimeError("Self-test allowed a mixed host-test and compilation failure.")
@@ -359,7 +360,7 @@ def self_test() -> None:
         try:
             validate_gradle_log("There were failing tests.\nBUILD FAILED\n")
         except RuntimeError as error:
-            if "does not contain an outcome record" not in str(error):
+            if "exactly one genuine terminal host-task outcome marker" not in str(error):
                 raise
         else:
             raise RuntimeError("Self-test accepted a failure marker without host-task outcome evidence.")
