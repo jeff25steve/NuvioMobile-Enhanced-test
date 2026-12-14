@@ -128,6 +128,8 @@ import com.nuvio.app.features.details.components.CinematicHeaderBackdrop
 import com.nuvio.app.features.details.components.DetailFloatingHeader
 import com.nuvio.app.features.details.components.DetailHero
 import com.nuvio.app.features.details.components.DetailMetaInfo
+import com.nuvio.app.withCatalogDetailsProviderKey
+import com.nuvio.app.withPreferredDetailsProvider
 import com.nuvio.app.features.details.components.DetailPosterRailSection
 import com.nuvio.app.features.details.components.DetailProductionSection
 import com.nuvio.app.features.details.components.DetailSeriesContent
@@ -222,6 +224,17 @@ fun MetaDetailsScreen(
     initialTitle: String? = null,
     catalogMetaProviderKey: String? = null,
 ) {
+    val openRelatedMeta = remember(onOpenMeta, preferredMetaProviderKey, catalogMetaProviderKey) {
+        onOpenMeta?.let { open ->
+            { preview: MetaPreview ->
+                open(
+                    preview
+                        .withPreferredDetailsProvider(preferredMetaProviderKey)
+                        .withCatalogDetailsProviderKey(catalogMetaProviderKey),
+                )
+            }
+        }
+    }
     val playbackAvailability = rememberPlaybackAvailability()
     val initialArtworkCandidates = remember(type, id, initialArtworkUrl, initialArtworkFallbackUrls) {
         (listOfNotNull(initialArtworkUrl) + initialArtworkFallbackUrls)
@@ -628,7 +641,12 @@ fun MetaDetailsScreen(
 
             displayedMeta != null -> {
                 val meta = displayedMeta
-                val metaPreview = remember(meta) { meta.toMetaPreview() }
+                val metaPreview = remember(meta, preferredMetaProviderKey, catalogMetaProviderKey) {
+                    meta.toMetaPreview().copy(
+                        preferredMetaProviderKey = preferredMetaProviderKey,
+                        catalogMetaProviderKey = catalogMetaProviderKey,
+                    )
+                }
                 val todayIsoDate = CurrentDateProvider.todayIsoDate()
                 val isSaved = remember(
                     libraryUiState.items,
@@ -646,9 +664,13 @@ fun MetaDetailsScreen(
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
                     )
                 }
-                val openLibraryListPicker = remember(meta) {
+                val openLibraryListPicker = remember(meta, preferredMetaProviderKey, catalogMetaProviderKey) {
                     {
-                        val libraryItem = meta.toLibraryItem(savedAtEpochMs = 0L, catalogMetaProviderKey = catalogMetaProviderKey)
+                        val libraryItem = meta.toLibraryItem(
+                            savedAtEpochMs = 0L,
+                            preferredMetaProviderKey = preferredMetaProviderKey,
+                            catalogMetaProviderKey = catalogMetaProviderKey,
+                        )
                         pickerTabs = LibraryRepository.libraryListTabs(libraryItem)
                         pickerMembership = pickerTabs.associate { it.key to false }
                         pickerPending = true
@@ -670,9 +692,13 @@ fun MetaDetailsScreen(
                         Unit
                     }
                 }
-                val toggleSaved = remember(meta, trackingListsUpdateFailedMessage) {
+                val toggleSaved = remember(meta, preferredMetaProviderKey, catalogMetaProviderKey, trackingListsUpdateFailedMessage) {
                     {
-                        val item = meta.toLibraryItem(savedAtEpochMs = 0L, catalogMetaProviderKey = catalogMetaProviderKey)
+                        val item = meta.toLibraryItem(
+                            savedAtEpochMs = 0L,
+                            preferredMetaProviderKey = preferredMetaProviderKey,
+                            catalogMetaProviderKey = catalogMetaProviderKey,
+                        )
                         detailsScope.launch {
                             val toggleMembership: suspend (Set<TrackingProviderId>) ->
                                 TrackingMembershipApplyResult = { confirmedProviders ->
@@ -1577,7 +1603,7 @@ fun MetaDetailsScreen(
                                             selectedEpisodeForActions = video
                                         },
                                         onSeasonLongPress = { season -> selectedSeasonForActions = season },
-                                        onOpenMeta = onOpenMeta,
+                                        onOpenMeta = openRelatedMeta,
                                         onOpenMoreLikeThis = onOpenMoreLikeThis,
                                         onCastClick = onCastClick,
                                         onCompanyClick = onCompanyClick,
@@ -1920,7 +1946,11 @@ fun MetaDetailsScreen(
                                 detailsScope.launch {
                                     pickerPending = true
                                     pickerError = null
-                                    val item = meta.toLibraryItem(savedAtEpochMs = 0L, catalogMetaProviderKey = catalogMetaProviderKey)
+                                    val item = meta.toLibraryItem(
+                            savedAtEpochMs = 0L,
+                            preferredMetaProviderKey = preferredMetaProviderKey,
+                            catalogMetaProviderKey = catalogMetaProviderKey,
+                        )
                                     val desiredMembership = pickerMembership.toMap()
                                     val applyMembership: suspend (Set<TrackingProviderId>) ->
                                         TrackingMembershipApplyResult = { confirmedProviders ->

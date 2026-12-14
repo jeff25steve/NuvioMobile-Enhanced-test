@@ -159,7 +159,7 @@ private fun HomeCatalogRowSectionContent(
                 fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
             ),
             onClick = onPosterClick?.let { click -> { click(detailsPreview(item)) } },
-            onLongClick = onPosterLongClick?.let { { it(item) } },
+            onLongClick = onPosterLongClick?.let { { it(detailsPreview(item)) } },
         )
     }
 }

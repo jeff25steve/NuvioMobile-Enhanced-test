@@ -1,5 +1,6 @@
 package com.nuvio.app.features.library
 
+import com.nuvio.app.toDetailRoute
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.home.MetaPreview
 import kotlin.test.Test
@@ -8,26 +9,34 @@ import kotlinx.serialization.json.Json
 
 class LibraryItemProvenanceTest {
     @Test
-    fun catalogProviderSurvivesPreviewLibraryPreviewRoundTrip() {
-        val catalogProviderKey = "catalog-provider-key"
+    fun preferredAndCatalogProvidersSurvivePreviewLibraryPreviewRoundTrip() {
+        val preferredKey = "voice-search-provider"
+        val catalogKey = "catalog-provider-key"
         val preview = MetaPreview(
             id = "tmdb:12345",
             type = "series",
             name = "Example Show",
-            catalogMetaProviderKey = catalogProviderKey,
+            preferredMetaProviderKey = preferredKey,
+            catalogMetaProviderKey = catalogKey,
         )
 
         val stored = preview.toLibraryItem(savedAtEpochMs = 42L)
         val reopened = stored.toMetaPreview()
+        val route = reopened.toDetailRoute()
 
-        assertEquals(catalogProviderKey, stored.catalogMetaProviderKey)
-        assertEquals(catalogProviderKey, reopened.catalogMetaProviderKey)
+        assertEquals(preferredKey, stored.preferredMetaProviderKey)
+        assertEquals(catalogKey, stored.catalogMetaProviderKey)
+        assertEquals(preferredKey, reopened.preferredMetaProviderKey)
+        assertEquals(catalogKey, reopened.catalogMetaProviderKey)
+        assertEquals(preferredKey, route.preferredMetaProviderKey)
+        assertEquals(catalogKey, route.catalogMetaProviderKey)
         assertEquals("tmdb:12345", reopened.id)
     }
 
     @Test
-    fun detailSaveCarriesTheCatalogProviderIntoLibraryItem() {
-        val catalogProviderKey = "catalog-provider-key"
+    fun detailSaveCarriesBothProviderKeysIntoLibraryItem() {
+        val preferredKey = "voice-search-provider"
+        val catalogKey = "catalog-provider-key"
         val details = MetaDetails(
             id = "tmdb:12345",
             type = "series",
@@ -36,15 +45,19 @@ class LibraryItemProvenanceTest {
 
         val stored = details.toLibraryItem(
             savedAtEpochMs = 42L,
-            catalogMetaProviderKey = catalogProviderKey,
+            preferredMetaProviderKey = preferredKey,
+            catalogMetaProviderKey = catalogKey,
         )
+        val reopened = stored.toMetaPreview()
 
-        assertEquals(catalogProviderKey, stored.catalogMetaProviderKey)
-        assertEquals(catalogProviderKey, stored.toMetaPreview().catalogMetaProviderKey)
+        assertEquals(preferredKey, stored.preferredMetaProviderKey)
+        assertEquals(catalogKey, stored.catalogMetaProviderKey)
+        assertEquals(preferredKey, reopened.preferredMetaProviderKey)
+        assertEquals(catalogKey, reopened.catalogMetaProviderKey)
     }
 
     @Test
-    fun legacyLibraryPayloadWithoutCatalogProviderStillDecodes() {
+    fun legacyLibraryPayloadWithoutProviderKeysStillDecodes() {
         val legacyJson = """
             {
                 "id": "tt123",
@@ -56,6 +69,7 @@ class LibraryItemProvenanceTest {
 
         val item = Json.decodeFromString<LibraryItem>(legacyJson)
 
+        assertEquals(null, item.preferredMetaProviderKey)
         assertEquals(null, item.catalogMetaProviderKey)
     }
 }

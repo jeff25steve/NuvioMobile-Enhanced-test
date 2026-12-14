@@ -32,6 +32,8 @@ data class LibraryItem(
     val rawPosterUrl: String? = null,
     val landscapePoster: String? = null,
     /** Originating catalogue add-on retained for a later details-page metadata fallback. */
+    /** Explicit voice-search preference retained when a saved poster is reopened. */
+    val preferredMetaProviderKey: String? = null,
     val catalogMetaProviderKey: String? = null,
     override val trackingProviderId: String? = null,
     override val trackingProviderItemId: String? = null,
@@ -73,6 +75,7 @@ data class LibraryUiState(
 
 fun MetaDetails.toLibraryItem(
     savedAtEpochMs: Long,
+    preferredMetaProviderKey: String? = null,
     catalogMetaProviderKey: String? = null,
 ): LibraryItem =
     LibraryItem(
@@ -88,6 +91,7 @@ fun MetaDetails.toLibraryItem(
         genres = genres,
         posterShape = PosterShape.Poster,
         imdbId = id.takeIf { it.startsWith("tt") },
+        preferredMetaProviderKey = preferredMetaProviderKey,
         catalogMetaProviderKey = catalogMetaProviderKey,
         savedAtEpochMs = savedAtEpochMs,
     )
@@ -108,6 +112,7 @@ fun MetaPreview.toLibraryItem(
         genres = genres,
         posterShape = posterShape,
         imdbId = id.takeIf { it.startsWith("tt") },
+        preferredMetaProviderKey = preferredMetaProviderKey,
         catalogMetaProviderKey = catalogMetaProviderKey,
         savedAtEpochMs = savedAtEpochMs,
     )
@@ -127,5 +132,6 @@ fun LibraryItem.toMetaPreview(): MetaPreview =
         genres = genres,
         rawPosterUrl = rawPosterUrl,
         landscapePoster = landscapePoster,
+        preferredMetaProviderKey = preferredMetaProviderKey,
         catalogMetaProviderKey = catalogMetaProviderKey,
     )

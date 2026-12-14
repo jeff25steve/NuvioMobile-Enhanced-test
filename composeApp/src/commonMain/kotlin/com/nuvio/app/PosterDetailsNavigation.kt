@@ -42,15 +42,22 @@ internal fun MetaPreview.withDisplayedArtworkForDetails(
     }
 }
 
+internal fun MetaPreview.withCatalogDetailsProviderKey(
+    providerKey: String?,
+    overwriteExisting: Boolean = false,
+): MetaPreview {
+    val resolvedKey = providerKey?.trim()?.takeIf(String::isNotEmpty) ?: return this
+    if (!overwriteExisting && !catalogMetaProviderKey.isNullOrBlank()) return this
+    return if (catalogMetaProviderKey == resolvedKey) this else copy(catalogMetaProviderKey = resolvedKey)
+}
+
 internal fun MetaPreview.withCatalogDetailsProvider(target: CatalogTarget?): MetaPreview {
     val providerKey = (target as? CatalogTarget.Addon)
         ?.manifestUrl
         ?.takeIf(String::isNotBlank)
         ?.let(::voiceSearchProviderKey)
-    val resolvedKey = providerKey?.trim()?.takeIf(String::isNotEmpty) ?: return this
-    return if (catalogMetaProviderKey == resolvedKey) this else copy(catalogMetaProviderKey = resolvedKey)
+    return withCatalogDetailsProviderKey(providerKey, overwriteExisting = true)
 }
-
 /** The same detail destination and artwork handoff are shared by voice and poster opens. */
 internal fun MetaPreview.toDetailRoute(): DetailRoute {
     // The card-selected URL and its fallback chain take priority over generic metadata art.

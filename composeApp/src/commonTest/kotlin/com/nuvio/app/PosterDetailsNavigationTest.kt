@@ -19,7 +19,7 @@ class PosterDetailsNavigationTest {
             preferredMetaProviderKey = "voice-search-provider",
         )
 
-        val route = preview.withCatalogDetailsProvider(catalogKey).toDetailRoute()
+        val route = preview.withCatalogDetailsProviderKey(catalogKey).toDetailRoute()
 
         assertEquals("voice-search-provider", route.preferredMetaProviderKey)
         assertEquals(catalogKey, route.catalogMetaProviderKey)
@@ -27,10 +27,29 @@ class PosterDetailsNavigationTest {
     }
 
     @Test
+    fun inheritedCatalogProviderDoesNotReplaceAnExistingItemSourceUnlessExplicitlyOverridden() {
+        val preview = MetaPreview(
+            id = "tt123",
+            type = "movie",
+            name = "Example Movie",
+            catalogMetaProviderKey = "original-source",
+        )
+
+        val inherited = preview.withCatalogDetailsProviderKey("inherited-source")
+        val overridden = preview.withCatalogDetailsProviderKey(
+            "clicked-catalog",
+            overwriteExisting = true,
+        )
+
+        assertEquals("original-source", inherited.catalogMetaProviderKey)
+        assertEquals("clicked-catalog", overridden.catalogMetaProviderKey)
+    }
+
+    @Test
     fun blankCatalogProviderSourceDoesNotCreateFallbackIdentity() {
         val preview = MetaPreview(id = "tt123", type = "movie", name = "Example Movie")
 
-        val route = preview.withCatalogDetailsProvider("  ").toDetailRoute()
+        val route = preview.withCatalogDetailsProviderKey("  ").toDetailRoute()
 
         assertEquals(null, route.catalogMetaProviderKey)
         assertEquals(null, route.preferredMetaProviderKey)
