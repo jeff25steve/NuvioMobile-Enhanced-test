@@ -6,6 +6,8 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class HomeCatalogFetchSchedulerTest {
@@ -57,5 +59,19 @@ class HomeCatalogFetchSchedulerTest {
         assertTrue(results[0].second.isFailure)
         assertEquals("healthy", results[1].first)
         assertEquals("loaded", results[1].second.getOrNull())
+    }
+
+    @Test
+    fun fatalFetchErrorsEscapeTheWorkerPoolInsteadOfBecomingCatalogFailures() = runTest {
+        val expected = AssertionError("fatal fetch failure")
+
+        val actual = assertFailsWith<AssertionError> {
+            homeCatalogFetchResults(
+                requests = listOf(1),
+                maxConcurrent = 1,
+            ) { throw expected }.collect { }
+        }
+
+        assertSame(expected, actual)
     }
 }
