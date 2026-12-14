@@ -92,7 +92,9 @@ fun MetaDetails.toLibraryItem(
         savedAtEpochMs = savedAtEpochMs,
     )
 
-fun MetaPreview.toLibraryItem(savedAtEpochMs: Long): LibraryItem =
+fun MetaPreview.toLibraryItem(
+    savedAtEpochMs: Long,
+): LibraryItem =
     LibraryItem(
         id = id,
         type = type,
@@ -106,6 +108,7 @@ fun MetaPreview.toLibraryItem(savedAtEpochMs: Long): LibraryItem =
         genres = genres,
         posterShape = posterShape,
         imdbId = id.takeIf { it.startsWith("tt") },
+        catalogMetaProviderKey = catalogMetaProviderKey,
         savedAtEpochMs = savedAtEpochMs,
     )
 
