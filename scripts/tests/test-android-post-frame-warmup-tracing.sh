@@ -24,13 +24,17 @@ printf '%s\n' "$trace_helper" | grep -Fq 'runCatching { beginTrace(sectionName) 
 
 # Android system tracing must stay in androidMain; shared and non-Android source sets
 # must not reference android.os.Trace directly.
-grep -Fq 'Trace.beginSection(name)' "$ANDROID_TRACE"
-grep -Fq 'Trace.endSection()' "$ANDROID_TRACE"
+grep -Fq 'Trace.beginAsyncSection(name, cookie)' "$ANDROID_TRACE"
+grep -Fq 'Trace.endAsyncSection(name, cookie)' "$ANDROID_TRACE"
+grep -Fq 'AtomicInteger' "$ANDROID_TRACE"
+grep -Fq 'Build.VERSION.SDK_INT < Build.VERSION_CODES.Q' "$ANDROID_TRACE"
+! grep -Fq 'Trace.beginSection(name)' "$ANDROID_TRACE"
+! grep -Fq 'Trace.endSection()' "$ANDROID_TRACE"
 ! grep -Fq 'android.os.Trace' "$SOURCE"
-grep -Fq 'actual fun beginPlatformTraceSection(name: String) = Unit' "$IOS_TRACE"
-grep -Fq 'actual fun endPlatformTraceSection() = Unit' "$IOS_TRACE"
-grep -Fq 'actual fun beginPlatformTraceSection(name: String) = Unit' "$DESKTOP_TRACE"
-grep -Fq 'actual fun endPlatformTraceSection() = Unit' "$DESKTOP_TRACE"
+grep -Fq 'actual fun beginPlatformAsyncTraceSection(name: String): Int? = null' "$IOS_TRACE"
+grep -Fq 'actual fun endPlatformAsyncTraceSection(name: String, cookie: Int) = Unit' "$IOS_TRACE"
+grep -Fq 'actual fun beginPlatformAsyncTraceSection(name: String): Int? = null' "$DESKTOP_TRACE"
+grep -Fq 'actual fun endPlatformAsyncTraceSection(name: String, cookie: Int) = Unit' "$DESKTOP_TRACE"
 
 expected='downloadsTransferStore downloadsRepository liveTv playerSettings p2pSettings servers metaScreen library'
 actual="$(sed -n '/internal val POST_FRAME_WARMUP_TRACE_LABELS = listOf(/,/^)/p' "$SOURCE" |
@@ -59,11 +63,11 @@ grep -Fq 'postFramePhase = ::preloadPostFramePhase' "$SOURCE"
 grep -Fq 'downloadsWarmup.await()' "$SOURCE"
 grep -Fq 'runStartupPreloadWork(' "$SOURCE"
 
-grep -Fq 'POST_FRAME_WARMUP_TRACE_LABELS' "$COMMON_TEST" || {
+grep -Fq 'POST_FRAME_WARMUP_TRACE_LABELS' "$COMMON_TEST" && grep -Fq 'async trace cookie remains paired across dispatcher switch' "$COMMON_TEST" || {
   echo "FAIL: common regression test must lock the trace label inventory." >&2
   exit 1
 }
-grep -Fq 'post frame trace section names stay within Android trace label limit' "$COMMON_TEST" || {
+grep -Fq 'post frame async trace labels stay within Android trace label limit' "$COMMON_TEST" || {
   echo "FAIL: common regression test must enforce Android trace label length." >&2
   exit 1
 }
