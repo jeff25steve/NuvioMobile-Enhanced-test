@@ -11,7 +11,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [36], manifest = Config.NONE)
+@Config(sdk = [35], manifest = Config.NONE)
 class ServerStoragePreservationTest {
     @get:Rule
     val storageRule = ServerStorageTestRule()
