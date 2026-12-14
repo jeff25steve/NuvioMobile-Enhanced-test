@@ -82,6 +82,16 @@ class PosterDetailsNavigationTest {
                 ),
             ).preferredMetaProviderKey,
         )
+        assertEquals(
+            null,
+            preview.withCatalogDetailsProvider(
+                CatalogTarget.Server(
+                    connectionId = "server-1",
+                    libraryId = null,
+                    contentType = "movie",
+                ),
+            ).catalogMetaProviderKey,
+        )
     }
 
     @Test
