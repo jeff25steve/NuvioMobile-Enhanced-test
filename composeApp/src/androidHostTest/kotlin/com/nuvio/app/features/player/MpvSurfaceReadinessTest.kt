@@ -6,6 +6,7 @@ import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class MpvSurfaceReadinessTest {
@@ -19,10 +20,10 @@ class MpvSurfaceReadinessTest {
         registry.addLog(logObserver)
         registry.beginRelease()
 
-        assertTrue(registry.addEvent("late-event").not())
-        assertTrue(registry.addLog("late-log").not())
-        assertTrue(registry.removeEvent(eventObserver).not())
-        assertTrue(registry.removeLog(logObserver).not())
+        assertFalse(registry.addEvent("late-event"))
+        assertFalse(registry.addLog("late-log"))
+        assertFalse(registry.removeEvent(eventObserver))
+        assertFalse(registry.removeLog(logObserver))
         assertEquals(listOf(eventObserver), registry.drainEventObservers())
         assertEquals(listOf(logObserver), registry.drainLogObservers())
         assertTrue(registry.drainEventObservers().isEmpty())
@@ -36,9 +37,9 @@ class MpvSurfaceReadinessTest {
         val logObserver = "log"
 
         assertTrue(registry.addEvent(eventObserver))
-        assertTrue(registry.addEvent(eventObserver))
+        assertFalse(registry.addEvent(eventObserver))
         assertTrue(registry.addLog(logObserver))
-        assertTrue(registry.addLog(logObserver))
+        assertFalse(registry.addLog(logObserver))
 
         registry.beginRelease()
 
