@@ -123,6 +123,7 @@ internal class HlsParameterSetInitDataSource(
             while (head.size() < HlsParameterSetInit.SEGMENT_HEAD_BYTES) {
                 val read = source.read(step, 0, minOf(step.size, HlsParameterSetInit.SEGMENT_HEAD_BYTES - head.size()))
                 if (read == C.RESULT_END_OF_INPUT) break
+                if (read == 0) throw InterruptedIOException("HLS segment inspection made no read progress")
                 head.write(step, 0, read)
                 if (HlsParameterSetInit.isSegmentHeadConclusive(head.toByteArray())) break
             }
@@ -166,6 +167,7 @@ internal class HlsParameterSetInitDataSource(
             while (out.size() < limitWithSentinel) {
                 val read = source.read(chunk, 0, minOf(chunk.size, limitWithSentinel - out.size()))
                 if (read == C.RESULT_END_OF_INPUT) break
+                if (read == 0) throw InterruptedIOException("HLS playlist read made no progress")
                 out.write(chunk, 0, read)
             }
             return out.toByteArray()

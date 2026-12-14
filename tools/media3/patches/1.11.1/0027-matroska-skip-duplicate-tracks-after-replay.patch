@@ -1,0 +1,29 @@
+diff --git a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
+--- a/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
++++ b/libraries/extractor/src/main/java/androidx/media3/extractor/mkv/MatroskaExtractor.java
+@@ -510,4 +510,5 @@
+   private boolean seekForTracks;
+   private long seekPositionAfterReadingTracks = C.INDEX_UNSET;
+   private boolean readTracks;
++  private boolean skipDuplicateTracks;
+   private long clusterTimecodeUs = C.TIME_UNSET;
+@@ -682,2 +683,5 @@
+   protected @EbmlProcessor.ElementType int getElementType(int id) {
++    if (skipDuplicateTracks && !isLevel1Element(id)) {
++      return EbmlProcessor.ELEMENT_TYPE_UNKNOWN;
++    }
+     switch (id) {
+@@ -823,4 +826,7 @@
+   protected void startMasterElement(int id, long contentPosition, long contentSize)
+       throws ParserException {
+     assertInitialized();
++    if (id == ID_TRACKS && readTracks) {
++      skipDuplicateTracks = true;
++    }
+     switch (id) {
+@@ -1067,2 +1073,5 @@
+       case ID_TRACKS:
++        if (skipDuplicateTracks) {
++          skipDuplicateTracks = false;
++        }
+         if (tracks.size() == 0) {

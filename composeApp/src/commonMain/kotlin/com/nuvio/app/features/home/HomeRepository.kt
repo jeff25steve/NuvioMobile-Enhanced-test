@@ -24,15 +24,12 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.atomicfu.locks.SynchronizedObject
@@ -218,25 +215,15 @@ object HomeRepository {
             var firstErrorMessage: String? = null
             var publishedOnce = false
             var lastPublishMark = TimeSource.Monotonic.markNow()
-            val fetchPermits = Semaphore(HOME_CATALOG_MAX_CONCURRENT_FETCHES)
-            val completions = Channel<Pair<HomeCatalogDefinition, Result<HomeCatalogSection>>>(Channel.UNLIMITED)
-
-            prioritizedRequests.forEach { request ->
-                launch {
-                    val result = fetchPermits.withPermit {
-                        runCatching {
-                            withTimeoutOrNull(HOME_CATALOG_FETCH_TIMEOUT_MS) {
-                                request.toSection(forceRefresh = force)
-                            } ?: throw IllegalStateException("Catalog request timed out: ${request.defaultTitle}")
-                        }
-                    }
-                    completions.trySend(request to result)
-                }
-            }
-
-            repeat(prioritizedRequests.size) {
-                val (request, result) = completions.receive()
-                if (activeRequestKey != requestKey) return@launch
+            homeCatalogFetchResults(
+                requests = prioritizedRequests,
+                maxConcurrent = HOME_CATALOG_MAX_CONCURRENT_FETCHES,
+            ) { request ->
+                withTimeoutOrNull(HOME_CATALOG_FETCH_TIMEOUT_MS) {
+                    request.toSection(forceRefresh = force)
+                } ?: throw IllegalStateException("Catalog request timed out: ${request.defaultTitle}")
+            }.collect { (request, result) ->
+                if (activeRequestKey != requestKey) return@collect
 
                 result.getOrNull()?.let { section -> loadedSections[request.cacheKey] = section }
                 if (firstErrorMessage == null) {

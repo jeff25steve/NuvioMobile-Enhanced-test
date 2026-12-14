@@ -18,11 +18,12 @@ import java.net.UnknownHostException
 import java.util.LinkedHashMap
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
-import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 private const val MAX_DNS_CACHE_TTL_SECONDS = 3_600L
 internal const val MAX_DOH_RESPONSE_BYTES = 65_535
+internal const val DOH_IPV6_RESOLUTION_DELAY_MS = 50L
 
 /**
  * RFC 8484 limits an application/dns-message payload to 65,535 bytes.
@@ -84,6 +85,28 @@ internal object NuvioDns : Dns {
         ProviderSnapshot(provider, cache.generation())
     }
 
+    private fun cacheResolvedAddresses(
+        key: String,
+        current: DnsProvider,
+        expectedGeneration: Long,
+        addresses: List<InetAddress>,
+        expiresAtMs: Long?,
+    ) {
+        val expiry = expiresAtMs ?: return
+        if (addresses.isEmpty()) return
+        synchronized(providerLock) {
+            if (provider == current && cache.generation() == expectedGeneration) {
+                cache.put(
+                    key = key,
+                    addresses = addresses,
+                    expiresAtMs = expiry,
+                    nowMs = SystemClock.elapsedRealtime(),
+                    expectedGeneration = expectedGeneration,
+                )
+            }
+        }
+    }
+
     override fun lookup(hostname: String): List<InetAddress> {
         var snapshot = providerSnapshot()
 
@@ -113,7 +136,15 @@ internal object NuvioDns : Dns {
             }
 
             val answer = try {
-                DohClient.resolve(endpoint, hostname)
+                DohClient.resolve(endpoint, hostname) { ipv6 ->
+                    cacheResolvedAddresses(
+                        key,
+                        current,
+                        snapshot.cacheGeneration,
+                        ipv6.addresses,
+                        ipv6.cacheExpiresAtMs,
+                    )
+                }
             } catch (error: IOException) {
                 log.w {
                     "DoH lookup via ${current.displayName} failed for $hostname, using system DNS: ${error.message}"
@@ -126,19 +157,13 @@ internal object NuvioDns : Dns {
                 )
             }
 
-            answer.cacheExpiresAtMs?.let { expiresAtMs ->
-                synchronized(providerLock) {
-                    if (provider == current && cache.generation() == snapshot.cacheGeneration) {
-                        cache.put(
-                            key = key,
-                            addresses = answer.addresses,
-                            expiresAtMs = expiresAtMs,
-                            nowMs = SystemClock.elapsedRealtime(),
-                            expectedGeneration = snapshot.cacheGeneration,
-                        )
-                    }
-                }
-            }
+            cacheResolvedAddresses(
+                key,
+                current,
+                snapshot.cacheGeneration,
+                answer.addresses,
+                answer.cacheExpiresAtMs,
+            )
             return answer.addresses
         }
     }
@@ -255,29 +280,71 @@ internal data class DohResolution(
     val cacheExpiresAtMs: Long?,
 )
 
+private sealed interface Ipv6CompletionState {
+    data object Pending : Ipv6CompletionState
+    data object Returned : Ipv6CompletionState
+    data object LateCompleted : Ipv6CompletionState
+    data class Completed(val result: Result<DohAnswer>) : Ipv6CompletionState
+}
+
 /**
  * Starts the independent IPv6 query before running the blocking IPv4 query.
- * IPv4 remains required; IPv6 is optional, matching the previous resolver contract.
+ * Returns after a short preference window if IPv6 is still pending; late
+ * positive IPv6 answers are retained for subsequent lookups.
  */
 internal fun resolveDohAnswers(
     queryIpv4: () -> DohAnswer,
     startIpv6: (complete: (Result<DohAnswer>) -> Unit) -> (() -> Unit),
+    onLateIpv6: (DohAnswer) -> Unit = {},
+    resolutionDelayMs: Long = DOH_IPV6_RESOLUTION_DELAY_MS,
 ): DohResolution {
+    require(resolutionDelayMs >= 0L) { "resolutionDelayMs must not be negative" }
     val ipv6Finished = CountDownLatch(1)
-    val ipv6Answer = AtomicReference<DohAnswer?>()
-    val completionClaimed = AtomicBoolean(false)
+    val state = AtomicReference<Ipv6CompletionState>(Ipv6CompletionState.Pending)
+    val resolutionStartedAtNanos = AtomicLong(Long.MIN_VALUE)
+    val resolutionDelayNanos = TimeUnit.MILLISECONDS.toNanos(resolutionDelayMs)
+
+    fun cacheLateIpv6(result: Result<DohAnswer>) {
+        result.getOrNull()?.takeIf { it.addresses.isNotEmpty() }?.let(onLateIpv6)
+    }
+
     val completeIpv6: (Result<DohAnswer>) -> Unit = { result ->
-        if (completionClaimed.compareAndSet(false, true)) {
-            ipv6Answer.set(result.getOrNull())
-            ipv6Finished.countDown()
+        while (true) {
+            when (val current = state.get()) {
+                Ipv6CompletionState.Pending -> {
+                    val startedAtNanos = resolutionStartedAtNanos.get()
+                    val completedWithinWindow = startedAtNanos == Long.MIN_VALUE ||
+                        System.nanoTime() - startedAtNanos <= resolutionDelayNanos
+                    val nextState = if (completedWithinWindow) {
+                        Ipv6CompletionState.Completed(result)
+                    } else {
+                        Ipv6CompletionState.LateCompleted
+                    }
+                    if (state.compareAndSet(current, nextState)) {
+                        if (!completedWithinWindow) cacheLateIpv6(result)
+                        ipv6Finished.countDown()
+                        break
+                    }
+                }
+                Ipv6CompletionState.Returned -> {
+                    if (state.compareAndSet(current, Ipv6CompletionState.LateCompleted)) {
+                        cacheLateIpv6(result)
+                        ipv6Finished.countDown()
+                        break
+                    }
+                }
+                Ipv6CompletionState.LateCompleted,
+                is Ipv6CompletionState.Completed -> break
+            }
         }
     }
 
-    val cancelIpv6 = try {
+    val cancelIpv6: () -> Unit = try {
         startIpv6(completeIpv6)
     } catch (error: Exception) {
-        completeIpv6(Result.failure(error));
-        {}
+        completeIpv6(Result.failure(error))
+        val noOpCancellation: () -> Unit = {}
+        noOpCancellation
     }
 
     val ipv4 = try {
@@ -287,8 +354,15 @@ internal fun resolveDohAnswers(
         throw failure
     }
 
+    val startedAtNanos = System.nanoTime()
+    resolutionStartedAtNanos.set(startedAtNanos)
+    val elapsedNanos = System.nanoTime() - startedAtNanos
+    val remainingNanos = (resolutionDelayNanos - elapsedNanos).coerceAtLeast(0L)
+
     try {
-        ipv6Finished.await()
+        if (remainingNanos > 0L) {
+            ipv6Finished.await(remainingNanos, TimeUnit.NANOSECONDS)
+        }
     } catch (interrupted: InterruptedException) {
         cancelIpv6()
         Thread.currentThread().interrupt()
@@ -297,7 +371,19 @@ internal fun resolveDohAnswers(
         }
     }
 
-    return combineDohAnswers(ipv4, ipv6Answer.get())
+    while (true) {
+        when (val current = state.get()) {
+            Ipv6CompletionState.Pending -> if (state.compareAndSet(current, Ipv6CompletionState.Returned)) {
+                return combineDohAnswers(ipv4, null)
+            }
+            Ipv6CompletionState.Returned,
+            Ipv6CompletionState.LateCompleted -> return combineDohAnswers(ipv4, null)
+            is Ipv6CompletionState.Completed -> {
+                val ipv6 = current.result.getOrNull()?.takeIf { it.addresses.isNotEmpty() }
+                return combineDohAnswers(ipv4, ipv6)
+            }
+        }
+    }
 }
 
 internal fun combineDohAnswers(v4: DohAnswer, v6: DohAnswer?): DohResolution {
@@ -352,10 +438,15 @@ internal object DohClient {
             .build()
     }
 
-    fun resolve(endpoint: DohEndpoint, hostname: String): DohResolution =
+    fun resolve(
+        endpoint: DohEndpoint,
+        hostname: String,
+        cacheLateIpv6: (DohAnswer) -> Unit,
+    ): DohResolution =
         resolveDohAnswers(
             queryIpv4 = { query(endpoint, hostname, TYPE_A) },
             startIpv6 = { complete -> queryAsync(endpoint, hostname, TYPE_AAAA, complete) },
+            onLateIpv6 = cacheLateIpv6,
         )
 
     private fun query(endpoint: DohEndpoint, hostname: String, type: Int): DohAnswer {

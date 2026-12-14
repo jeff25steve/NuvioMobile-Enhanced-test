@@ -261,6 +261,24 @@ internal fun LazyListScope.layoutSettingsContent(
                     onCheckedChange = VoiceSearchSettingsRepository::setTvShowsEnabled,
                 )
                 SettingsSwitchRow(
+                    title = stringResource(Res.string.settings_voice_search_connected_sources),
+                    description = stringResource(Res.string.settings_voice_search_connected_sources_description),
+                    checked = voiceSearchSettings.connectedSourcesEnabled,
+                    enabled = voiceSearchSettings.enabled,
+                    isTablet = isTablet,
+                    searchAnchorKey = "voice-search-connected-sources",
+                    highlightedSearchAnchorKey = highlightedSearchAnchorKey,
+                    onCheckedChange = { enabled ->
+                        if (!enabled) {
+                            VoiceSearchSettingsRepository.setConnectedSourcesEnabled(false)
+                        } else if (voiceSearchSettings.connectedSourcesDisclosureAcknowledged) {
+                            VoiceSearchSettingsRepository.setConnectedSourcesEnabled(true)
+                        } else {
+                            showConnectedSearchDisclosure = true
+                        }
+                    },
+                )
+                SettingsSwitchRow(
                     title = stringResource(Res.string.settings_voice_search_artwork_and_title),
                     description = stringResource(Res.string.settings_voice_search_artwork_and_title_description),
                     checked = voiceSearchSettings.artworkAndTitleEnabled,

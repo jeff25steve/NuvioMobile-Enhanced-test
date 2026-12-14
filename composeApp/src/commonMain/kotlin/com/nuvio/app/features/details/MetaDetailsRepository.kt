@@ -164,10 +164,14 @@ object MetaDetailsRepository {
                 launchActiveLoad(requestKey) { requestJob ->
                     val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
                     if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
-                    val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
-                        .prioritizeMetaManifestsForVoiceSearchProvider(pinnedProviderKey)
+                    val manifests = findReadyMetaManifestCandidates(
+                        type = type,
+                        originalId = id,
+                        resolvedId = metaLookupId,
+                        preferredProviderKey = pinnedProviderKey,
+                    )
                     if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
-                    val availableProviderKeys = manifests.map(AddonManifest::voiceSearchProviderKey).toSet()
+                    val availableProviderKeys = manifests.map { it.manifest.voiceSearchProviderKey() }.toSet()
                     if (
                         !shouldRevalidatePreferredMetaProvider(
                             preferredProviderKey = pinnedProviderKey,
@@ -183,9 +187,9 @@ object MetaDetailsRepository {
                         return@launchActiveLoad
                     }
 
-                    val preferredManifest = manifests.firstOrNull {
-                        it.voiceSearchProviderKey() == pinnedProviderKey
-                    } ?: return@launchActiveLoad
+                    if (manifests.none { it.manifest.voiceSearchProviderKey() == pinnedProviderKey }) {
+                        return@launchActiveLoad
+                    }
 
                     _uiState.value = MetaDetailsUiState(
                         isLoading = true,
@@ -347,13 +351,17 @@ object MetaDetailsRepository {
         launchActiveLoad(requestKey) { requestJob ->
             val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
-            val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
-                .prioritizeMetaManifestsForVoiceSearchProvider(preferredMetaProviderKey)
+            val manifests = findReadyMetaManifestCandidates(
+                type = type,
+                originalId = id,
+                resolvedId = metaLookupId,
+                preferredProviderKey = preferredMetaProviderKey,
+            )
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             InAppLogger.info("Metadata/MetaDetailsRepository", "Resolved meta lookup id=$metaLookupId manifests=${manifests.size} originalId=$id")
             val attemptedPreferredProviderKey = preferredMetaProviderKey
                 ?.trim()
-                ?.takeIf { preferredKey -> manifests.any { it.voiceSearchProviderKey() == preferredKey } }
+                ?.takeIf { preferredKey -> manifests.any { it.manifest.voiceSearchProviderKey() == preferredKey } }
 
             if (manifests.isEmpty()) {
                 val tmdbMeta = tryFetchTmdbFallbackMeta(type = type, id = id)
@@ -553,18 +561,29 @@ object MetaDetailsRepository {
         }
 
         val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
-        val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
+        val manifests = findReadyMetaManifestCandidates(
+            type = type,
+            originalId = id,
+            resolvedId = metaLookupId,
+            preferredProviderKey = null,
+        )
 
-        val resolved = resolveMetaFromManifests(type, manifests) { manifest ->
+        val resolved = resolveMetaFromManifests(type, manifests) { candidate ->
             withTimeoutOrNull(FETCH_TIMEOUT_MS) {
-                tryFetchMeta(manifest, type, metaLookupId, includeMdbList = false)
+                tryFetchMeta(
+                    candidate.manifest,
+                    type,
+                    candidate.requestedId,
+                    includeMdbList = false,
+                    enrichmentId = metaLookupId,
+                )
             }
         }
         if (resolved != null) {
             if (cacheResult) {
                 cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
                     baseMeta = resolved.meta,
-                    source = MetaDetailsSource.Addon(resolved.manifest.voiceSearchProviderKey()),
+                    source = MetaDetailsSource.Addon(resolved.manifest.manifest.voiceSearchProviderKey()),
                 )
             }
             return resolved.meta
@@ -584,7 +603,12 @@ object MetaDetailsRepository {
 
     internal suspend fun fetchLightweight(type: String, id: String): MetaLookupOutcome {
         val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
-        val manifests = findReadyMetaManifests(type = type, id = metaLookupId)
+        val manifests = findReadyMetaManifestCandidates(
+            type = type,
+            originalId = id,
+            resolvedId = metaLookupId,
+            preferredProviderKey = null,
+        )
         if (manifests.isEmpty()) {
             return tryFetchTmdbFallbackMeta(type = type, id = id)
                 ?.let { meta -> MetaLookupOutcome.Loaded(meta) }
@@ -592,7 +616,9 @@ object MetaDetailsRepository {
         }
 
         var throttledUntil: Long? = null
-        for (manifest in manifests) {
+        for (candidate in manifests) {
+            val manifest = candidate.manifest
+            val requestId = candidate.requestedId
             val host = manifest.transportUrl.addonHost()
             val now = WatchedClock.nowEpochMs()
             val blockedUntil = backgroundBackoffUntilByHost[host]
@@ -604,7 +630,7 @@ object MetaDetailsRepository {
                 manifestUrl = manifest.transportUrl,
                 resource = "meta",
                 type = type,
-                id = metaLookupId,
+                id = requestId,
             )
             val response = try {
                 withTimeoutOrNull(FETCH_TIMEOUT_MS) {
@@ -645,17 +671,17 @@ object MetaDetailsRepository {
                 null
             }
             if (meta != null) {
-                if (isMetaForRequestedItem(meta, type, metaLookupId)) {
+                if (isMetaForRequestedItem(meta, type, requestId)) {
                     return MetaLookupOutcome.Loaded(meta)
                 }
                 log.w {
                     "Ignoring mismatched lightweight meta from ${manifest.name}: " +
-                        "requested $type/$metaLookupId, received ${meta.type}/${meta.id}"
+                        "requested $type/$requestId, received ${meta.type}/${meta.id}"
                 }
                 InAppLogger.warn(
                     "Metadata/AddonFetch",
                     "Rejected mismatched lightweight meta source=${manifest.name} " +
-                        "requested=$type/$metaLookupId received=${meta.type}/${meta.id}",
+                        "requested=$type/$requestId received=${meta.type}/${meta.id}",
                 )
             }
         }
@@ -748,7 +774,7 @@ object MetaDetailsRepository {
     private const val PREFERRED_PROVIDER_RETRY_BACKOFF_MS = 5 * 60_000L
 
     private suspend fun fetchFirstAvailableMeta(
-        manifests: List<AddonManifest>,
+        manifests: List<MetaDetailsManifestCandidate>,
         type: String,
         id: String,
     ): FetchedMetaDetails? = coroutineScope {
@@ -762,10 +788,10 @@ object MetaDetailsRepository {
                 )
             }.onFailure { if (it is CancellationException) throw it }
         }
-        val attempts = manifests.map { manifest ->
+        val attempts = manifests.map { candidate ->
             async {
                 withTimeoutOrNull(ADDON_META_TIMEOUT_MS) {
-                    fetchAddonMeta(manifest, type, id)
+                    fetchAddonMeta(candidate.manifest, type, candidate.requestedId)
                 }
             }
         }
@@ -780,7 +806,7 @@ object MetaDetailsRepository {
             tmdbWarmup.cancel()
             return@coroutineScope null
         }
-        val manifest = manifests[selected.manifest]
+        val manifest = manifests[selected.manifest].manifest
         val enriched = enrichFetchedMeta(
             manifest,
             selected.meta,
@@ -800,9 +826,10 @@ object MetaDetailsRepository {
         type: String,
         id: String,
         includeMdbList: Boolean,
+        enrichmentId: String = id,
     ): MetaDetails? {
         val meta = fetchAddonMeta(manifest, type, id) ?: return null
-        return enrichFetchedMeta(manifest, meta, id, includeMdbList)
+        return enrichFetchedMeta(manifest, meta, enrichmentId, includeMdbList)
     }
 
     private suspend fun fetchAddonMeta(
@@ -890,30 +917,50 @@ object MetaDetailsRepository {
         return enriched
     }
 
-    private suspend fun findReadyMetaManifests(type: String, id: String): List<AddonManifest> {
+    private suspend fun findReadyMetaManifestCandidates(
+        type: String,
+        originalId: String,
+        resolvedId: String,
+        preferredProviderKey: String?,
+    ): List<MetaDetailsManifestCandidate> {
         AddonRepository.initialize()
 
-        findMetaManifests(AddonRepository.uiState.value, type, id).takeIf { it.isNotEmpty() }?.let { return it }
+        fun find(state: com.nuvio.app.features.addons.AddonsUiState) =
+            buildMetaDetailsManifestCandidates(
+                manifests = state.addons.enabledAddons().mapNotNull { it.manifest },
+                type = type,
+                originalId = originalId,
+                resolvedId = resolvedId,
+                preferredProviderKey = preferredProviderKey,
+            )
+
+        val preferredKey = preferredProviderKey?.trim()?.takeIf(String::isNotEmpty)
+        val currentCandidates = find(AddonRepository.uiState.value)
+        val currentHasPreferredProvider = preferredKey != null &&
+            currentCandidates.any { it.manifest.voiceSearchProviderKey() == preferredKey }
+        if (currentHasPreferredProvider) return currentCandidates
 
         if (!AddonRepository.uiState.value.hasPendingEnabledAddonManifests()) {
-            return emptyList()
+            return currentCandidates
+        }
+        if (preferredKey == null && currentCandidates.isNotEmpty()) {
+            return currentCandidates
         }
 
         val readyState = withTimeoutOrNull(METADATA_PROVIDER_READY_TIMEOUT_MS) {
             AddonRepository.uiState.first { state ->
-                findMetaManifests(state, type, id).isNotEmpty() ||
-                    !state.hasPendingEnabledAddonManifests()
+                val candidates = find(state)
+                val preferredProviderReady = if (preferredKey == null) {
+                    candidates.isNotEmpty()
+                } else {
+                    candidates.any { it.manifest.voiceSearchProviderKey() == preferredKey }
+                }
+                preferredProviderReady || !state.hasPendingEnabledAddonManifests()
             }
         } ?: AddonRepository.uiState.value
 
-        return findMetaManifests(readyState, type, id)
+        return find(readyState)
     }
-
-    private fun findMetaManifests(state: com.nuvio.app.features.addons.AddonsUiState, type: String, id: String): List<AddonManifest> =
-        state.addons
-            .enabledAddons()
-            .mapNotNull { it.manifest }
-            .filter { manifest -> manifest.supportsResource("meta", type, id) }
 
     private fun com.nuvio.app.features.addons.AddonsUiState.hasPendingEnabledAddonManifests(): Boolean =
         addons.enabledAddons().any { addon -> addon.manifest == null && addon.isRefreshing }

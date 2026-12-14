@@ -11,18 +11,22 @@ APK_VERIFIER="$REPO_DIR/tools/media3/verify-apk-16k.sh"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
 SOURCE_TEST_WORKFLOW="$REPO_DIR/.github/workflows/test-media3-source-patches.yml"
+MAVEN_MIRROR_INIT="$REPO_DIR/.github/gradle/maven-central-mirror.init.gradle"
 PATCH_APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
 PROVENANCE_TEST="$REPO_DIR/scripts/tests/test-media3-aar-provenance.sh"
 OUTPUT_BUFFER_HEADER="$REPO_DIR/tools/media3/patches/1.11.1/ffmpeg_output_buffer.h"
 OUTPUT_BUFFER_TEST="$REPO_DIR/tools/media3/tests/ffmpeg_output_buffer_test.cc"
 OUTPUT_BUFFER_RUNNER="$REPO_DIR/tools/media3/tests/test-downmix-math.sh"
+PATCH_DIR="$REPO_DIR/tools/media3/patches/1.11.1"
+MP4_SCOPE_FIX_PATCH="$PATCH_DIR/0024-mp4-video-reference-track-scope-fix.patch"
+MATROSKA_COLOR_FIX_PATCH="$PATCH_DIR/0025-matroska-container-color-transfer-scope-fix.patch"
 
 fail() {
     printf 'FAIL: %s\n' "$1" >&2
     exit 1
 }
 
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER"; do
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -33,19 +37,20 @@ sh -n "$FFMPEG_BUILDER" || fail "FFmpeg native build script has invalid POSIX sh
 sh -n "$BUILDER" || fail "AAR family build script has invalid POSIX shell syntax."
 sh -n "$APK_VERIFIER" || fail "Final APK 16 KiB verification script has invalid POSIX shell syntax."
 
-python3 - "$MANIFEST" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" <<'PY'
+python3 - "$MANIFEST" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" <<'PY'
 import json
 import pathlib
 import re
 import sys
 
-manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path, patch_applier_path, provenance_test_path, apk_verifier_path, output_buffer_header_path, output_buffer_test_path, output_buffer_runner_path = map(pathlib.Path, sys.argv[1:])
+manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path, maven_mirror_init_path, patch_applier_path, provenance_test_path, apk_verifier_path, output_buffer_header_path, output_buffer_test_path, output_buffer_runner_path = map(pathlib.Path, sys.argv[1:])
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 prepare = prepare_path.read_text(encoding="utf-8")
 ffmpeg_builder = ffmpeg_builder_path.read_text(encoding="utf-8")
 builder = builder_path.read_text(encoding="utf-8")
 workflow = workflow_path.read_text(encoding="utf-8")
 source_test_workflow = source_test_workflow_path.read_text(encoding="utf-8")
+maven_mirror_init = maven_mirror_init_path.read_text(encoding="utf-8")
 patch_applier = patch_applier_path.read_text(encoding="utf-8")
 provenance_test = provenance_test_path.read_text(encoding="utf-8")
 apk_verifier = apk_verifier_path.read_text(encoding="utf-8")
@@ -120,20 +125,20 @@ if len(backports.get("items", [])) != 9:
     raise SystemExit("FAIL: expected nine included source-only Media3 1.11.1 backports.")
 
 # Every patch in the fail-closed manifest must be preflighted and applied.
-if len(manifest["source_patch_files"]) != 23:
-    raise SystemExit("FAIL: expected twenty-three reviewed source/build patch files.")
+if len(manifest["source_patch_files"]) != 26:
+    raise SystemExit("FAIL: expected twenty-six reviewed source/build patch files.")
 for patch_file in manifest["source_patch_files"]:
     if patch_file not in patch_applier:
         raise SystemExit(f"FAIL: patch applier omits manifest patch {patch_file}.")
 
 expected_patch_refs = (
     '"$MP4_PATCH"', '"$EBML_PATCH"', '"$ZLIB_PATCH"', '"$TAIL_PATCH"',
-    '"$NESTED_PATCH"', '"$DV_PATCH"', '"$HEVC_PATCH"', '"$TRACKS_AFTER_CLUSTERS_PATCH"',
-    '"$DTS_PATCH"', '"$HDMV_PATCH"', '"$BDAV_PATCH"', '"$FFMPEG_PATCH"',
+    '"$NESTED_PATCH"', '"$DV_PATCH"', '"$HEVC_PATCH"', '"$DTS_PATCH"', '"$DTS_EOF_PATCH"', '"$DUPLICATE_TRACKS_PATCH"', '"$HDMV_PATCH"', '"$BDAV_PATCH"', '"$FFMPEG_PATCH"',
     '"$AV1_PATCH"', '"$BUFFER_SEGMENT_PATCH"', '"$TRUEHD_CODEC_PATCH"',
     '"$ID3_SNIFF_PATCH"', '"$AAC_GAPLESS_PATCH"', '"$EMPTY_TRUN_PATCH"',
     '"$ADTS_MIDFRAME_PATCH"', '"$MATROSKA_LEGACY_PATCH"',
     '"$WRAPPER_CHECKSUM_PATCH"', '"$ENDED_LOADING_PATCH"', '"$AD_SEEK_ACK_PATCH"',
+    '"$MP4_VIDEO_SCOPE_FIX_PATCH"', '"$MATROSKA_COLOR_SCOPE_FIX_PATCH"',
 )
 patch_loop_start = patch_applier.find("for patch_file in ")
 patch_loop_end = patch_applier.find("; do", patch_loop_start)
@@ -178,8 +183,11 @@ if 'trap cleanup EXIT' not in patch_applier or "trap 'exit 1' HUP INT TERM" not 
 
 for marker in (
     'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"',
-    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v26-applied"',
-    'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"',
+    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v29-applied"',
+    'OLDER_V28_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v28-applied"',
+    'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v26-applied"',
+    'OLDER_V25_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v25-applied"',
+    'OLDER_V24_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"',
     'OLDER_V23_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v23-applied"',
     'OLDER_V22_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v22-applied"',
     'OLDER_V21_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v21-applied"',
@@ -196,7 +204,16 @@ for marker in (
     'WRAPPER_CHECKSUM_PATCH="$PATCH_DIR/0021-gradle-wrapper-checksum.patch"',
     'ENDED_LOADING_PATCH="$PATCH_DIR/0022-exoplayer-ended-loading-and-ad-seek-fixes.patch"',
     'AD_SEEK_ACK_PATCH="$PATCH_DIR/0023-exoplayer-ad-seek-ack-fix.patch"',
-    'currentChapters.isEmpty()',
+    'MP4_VIDEO_SCOPE_FIX_PATCH="$PATCH_DIR/0024-mp4-video-reference-track-scope-fix.patch"',
+    'MATROSKA_COLOR_SCOPE_FIX_PATCH="$PATCH_DIR/0025-matroska-container-color-transfer-scope-fix.patch"',
+    'DUPLICATE_TRACKS_PATCH="$PATCH_DIR/0027-matroska-skip-duplicate-tracks-after-replay.patch"',
+    'currentChapter == null',
+    'MAXIMUM_DECOMPRESSED_SAMPLE_SIZE = 4 * 1024 * 1024',
+    'containerColorTransfer != Format.NO_VALUE, containerColorTransfer',
+    'skipDuplicateTracks = true;',
+    'if (skipDuplicateTracks && !isLevel1Element(id))',
+    'return EbmlProcessor.ELEMENT_TYPE_UNKNOWN;',
+    'tracks[trackIndex].track.type == C.TRACK_TYPE_VIDEO',
     'read_withStray0x80InInfo_skipsElement',
     'replaceMuxingAppWithLegacyElementId',
     'FIXED_HEADER_MASK = 0xFFFEFDC0',
@@ -205,6 +222,12 @@ for marker in (
     'synchronize(input);',
     'id3Peeker.peekId3Data(input, Id3Decoder.NO_FRAMES_PREDICATE',
     'copy_or_compare "$PATCH_DIR/AdtsExtractorNonParameterizedTest.java" "$ADTS_SYNC_TEST_TARGET"',
+    'copy_or_compare_pinned_source()',
+    'expected_blob="$(git -C "$SOURCE_ROOT" rev-parse "$EXPECTED_COMMIT:$relative_path" 2>/dev/null)"',
+    'actual_blob="$(git -C "$SOURCE_ROOT" hash-object --no-filters "$target_file")"',
+    'copy_or_compare_pinned_source "$PATCH_DIR/FfmpegAudioDecoder.java" "$FFMPEG_DECODER_TARGET"',
+    'copy_or_compare_pinned_source "$PATCH_DIR/FfmpegAudioRenderer.java" "$FFMPEG_RENDERER_TARGET"',
+    'copy_or_compare_pinned_source "$PATCH_DIR/ffmpeg_jni.cc" "$FFMPEG_JNI_TARGET"',
     'readTrunSampleCount(trun.data) > 0',
     'private static int readTrunSampleCount(ParsableByteArray trun)',
     'read_withFragmentContainingEmptyTrun_outputsSamplesOfOtherFragments',
@@ -323,13 +346,22 @@ if re.search(r"^\s*(pull_request|schedule):", workflow, re.MULTILINE):
 if not re.search(r"^\s*push:\s*\n\s*branches:\s*\n\s*- main-build-testing\s*$", workflow, re.MULTILINE):
     raise SystemExit("FAIL: custom AAR workflow push trigger must be restricted to main-build-testing.")
 for required_path in (
-    "tools/media3/**",
-    "scripts/media3/**",
-    "scripts/tests/test-media3-*",
+    "tools/media3/apply-patches.sh",
+    "tools/media3/build-aar-family.sh",
+    "tools/media3/build-ffmpeg-6.1.sh",
+    "tools/media3/prepare-native-dependencies.sh",
+    "tools/media3/verify-apk-16k.sh",
+    "tools/media3/manifest/**",
+    "tools/media3/patches/**",
+    "!tools/media3/patches/**/*.md",
 ):
     if required_path not in workflow:
         raise SystemExit(f"FAIL: custom AAR workflow push trigger is missing its path filter: {required_path}")
-if "!tools/media3/generated-aars/**" not in workflow:
+for excluded_path in ("scripts/media3/**", "scripts/tests/test-media3-*", "tools/media3/tests/**"):
+    if excluded_path in workflow:
+        raise SystemExit(f"FAIL: validation-only input must not trigger the expensive native AAR rebuild: {excluded_path}")
+trigger_paths = workflow.split("paths:", 1)[1].split("permissions:", 1)[0]
+if "tools/media3/generated-aars/" in trigger_paths:
     raise SystemExit("FAIL: generated AAR staging commits must not retrigger the custom source build.")
 if "tools/media3/generated-aars/" not in workflow or "composeApp/libs/" in workflow:
     raise SystemExit("FAIL: verified AARs must be staged outside the app until the dependency/API integration is ready.")
@@ -338,16 +370,95 @@ if 'case "$NINJA_VERSION" in' not in builder or 'PIP_NINJA_VERSION=' not in buil
 if "actions/upload-artifact" not in workflow:
     raise SystemExit("FAIL: manual workflow must publish the staged AAR family as an artifact.")
 
-if "workflow_dispatch:" not in source_test_workflow or re.search(r"^\s*(push|pull_request|schedule):", source_test_workflow, re.MULTILINE):
-    raise SystemExit("FAIL: source-patch test workflow must be manual-only.")
+if "workflow_dispatch:" not in source_test_workflow or "pull_request:" not in source_test_workflow:
+    raise SystemExit("FAIL: source-patch qualification must support both PR validation and manual dispatch.")
+
+# Robolectric SDK 36 requires Java 21; keep the source-test workflow toolchain aligned.
+if "java-version: '21'" not in source_test_workflow or "Set up Java 21" not in source_test_workflow:
+    raise SystemExit("FAIL: Media3 SDK 36 host tests must run on Java 21.")
+if "java-version: '17'" in source_test_workflow:
+    raise SystemExit("FAIL: Media3 SDK 36 host tests cannot run on Java 17.")
+if not re.search(r"^\s*branches:\s*\[main-build-testing\]", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch PR qualification must target main-build-testing.")
+if re.search(r"^\s*(push|schedule):", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch qualification must not run as a push/scheduled AAR publisher.")
+if not re.search(r"^permissions:\s*\n\s*contents:\s*read\s*$", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch PR qualification must remain read-only.")
+
+# Maven Central can rate-limit shared GitHub-hosted runner egress. Route
+# central artifacts through the Google-hosted Central mirror first, preserve
+# Maven Central as a last-resort freshness fallback, and keep Plugin Portal
+# marker resolution intact. Never paper over repository failures with retries.
+for marker in (
+    "https://maven-central.storage-download.googleapis.com/maven2/",
+    "https://repo.maven.apache.org/maven2/",
+    "beforeSettings {",
+    "settingsEvaluated {",
+    "pluginManagement.repositories",
+    "dependencyResolutionManagement.repositories",
+    "gradlePluginPortal()",
+    "project.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach",
+    "robolectric.dependency.repo.url",
+    "robolectric.dependency.repo.id",
+    "mavenCentralGoogleMirror",
+):
+    if marker not in maven_mirror_init:
+        raise SystemExit(f"FAIL: Maven Central mirror init script is missing required behavior: {marker}")
+if "clear()" in maven_mirror_init or "sleep(" in maven_mirror_init or "retry" in maven_mirror_init.lower():
+    raise SystemExit("FAIL: Maven Central mirror must preserve repositories and must not retry rate-limited requests.")
+mirror_install = source_test_workflow.find("Install Maven Central mirror init script")
+gradle_setup = source_test_workflow.find("Set up Gradle with read-only cache")
+host_tests = source_test_workflow.find("Run common and extractor host tests")
+if min(mirror_install, gradle_setup, host_tests) < 0 or not (gradle_setup < mirror_install < host_tests):
+    raise SystemExit("FAIL: Maven Central mirror init script must be installed after Gradle setup and before host tests.")
+if "GRADLE_USER_HOME" not in source_test_workflow or "init.d" not in source_test_workflow or ".github/gradle/maven-central-mirror.init.gradle" not in source_test_workflow:
+    raise SystemExit("FAIL: source-test workflow must install the reviewed Maven mirror init script into Gradle user home.")
+aar_mirror_install = workflow.find("Install Maven Central mirror init script")
+aar_build = workflow.find("Build and verify the seven-AAR family")
+if min(aar_mirror_install, aar_build) < 0 or aar_mirror_install > aar_build:
+    raise SystemExit("FAIL: trusted AAR workflow must install the Maven mirror before running Gradle.")
+if "GRADLE_USER_HOME" not in workflow or "init.d" not in workflow or ".github/gradle/maven-central-mirror.init.gradle" not in workflow:
+    raise SystemExit("FAIL: trusted AAR workflow must install the same reviewed Maven mirror init script.")
 if chr(92) + chr(36) + "{" in workflow or chr(92) + chr(36) + "{" in source_test_workflow:
     raise SystemExit("FAIL: workflow shell expressions must not be escaped literally.")
 if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
     raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor host tests.")
+
+# Gradle's pinned Media3 checkout redirects module outputs to buildout/ and
+# Android library unit tests use the DebugUnitTest report variant. Keep both
+# machine-readable XML and human-readable HTML for every requested module.
+for report_path in (
+    "media3-source/libraries/*/buildout/reports/tests/testDebugUnitTest/",
+    "media3-source/libraries/*/buildout/test-results/testDebugUnitTest/",
+):
+    if report_path not in source_test_workflow:
+        raise SystemExit(f"FAIL: source-test workflow does not archive actual Gradle report output: {report_path}")
+if "if: always() && needs.plan.result == 'success'" not in source_test_workflow:
+    raise SystemExit("FAIL: source-test report collection must run after test failures.")
+if "if-no-files-found: warn" not in source_test_workflow:
+    raise SystemExit("FAIL: report upload must not mask an earlier source/Gradle failure when no reports exist.")
+report_verify = source_test_workflow.find("Verify host test reports after successful Gradle run")
+report_upload = source_test_workflow.find("Upload host test reports")
+if report_verify < 0 or report_upload < 0 or report_verify > report_upload:
+    raise SystemExit("FAIL: successful Gradle host tests must verify reports before artifact upload.")
+if "id: host_tests" not in source_test_workflow or "steps.host_tests.outcome == 'success'" not in source_test_workflow:
+    raise SystemExit("FAIL: report existence must be required only after the Gradle test command succeeds.")
+if "find media3-source/libraries -path" not in source_test_workflow:
+    raise SystemExit("FAIL: successful host tests must verify that XML JUnit reports were actually generated.")
+if "summarize-media3-junit.py --self-test" not in source_test_workflow:
+    raise SystemExit("FAIL: source-test workflow must self-test its JUnit diagnostics parser.")
+if "summarize-media3-junit.py" not in source_test_workflow.split("Upload host test reports", 1)[1]:
+    raise SystemExit("FAIL: source-test workflow must summarize retained JUnit reports after artifact upload.")
+if "summarize-media3-junit.py --allow-empty" not in source_test_workflow:
+    raise SystemExit("FAIL: JUnit summary must tolerate missing reports when earlier validation prevented Gradle tests from running.")
 if "cmake;" in source_test_workflow or "ndk;" in source_test_workflow:
     raise SystemExit("FAIL: source-only workflow must not install native build toolchains.")
-if "build-aar-family.sh" in source_test_workflow or "build-ffmpeg-6.1.sh" in source_test_workflow:
-    raise SystemExit("FAIL: source-patch test workflow must not run native builds or package AARs.")
+if re.search(
+    r"^\s*(?:bash|sh)\s+(?!-n\b)tools/media3/(?:build-aar-family|build-ffmpeg-6\.1)\.sh(?:\s|$)",
+    source_test_workflow,
+    re.MULTILINE,
+):
+    raise SystemExit("FAIL: source-patch test workflow must not execute native AAR builder scripts.")
 
 
 # The upstream Media3 dav1d helper deletes nativelib before compiling. Keep an

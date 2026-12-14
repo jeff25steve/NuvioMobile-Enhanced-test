@@ -18,6 +18,7 @@ import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
+import com.nuvio.app.features.servers.ServerStorage
 import java.io.File
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -80,13 +81,17 @@ internal object AndroidDownloadSchedulerLifecycleLock {
     fun <T> withLock(block: () -> T): T = synchronized(monitor, block)
 }
 
-internal class AndroidDownloadScheduler(val context: Context) {
+internal class AndroidDownloadScheduler(
+    val context: Context,
+    private val scheduledJobExists: ((Int) -> Boolean)? = null,
+) {
     val store = AndroidDownloadStore(File(context.filesDir, "download-transfers"))
     val directory = File(context.filesDir, "downloads")
     private val locks = KeyedMutex<String>()
     private val cleanupScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     init {
+        ServerStorage.initialize(context)
         AndroidDownloadExport.initialize(context)
     }
 
@@ -98,11 +103,18 @@ internal class AndroidDownloadScheduler(val context: Context) {
         var stalePartialUri: String? = null
         val result = AndroidDownloadSchedulerLifecycleLock.withLock {
             val previous = store.get(item.fileName)
-            val transfer = store.begin(item, exportTreeUri)
+            var transfer = store.begin(item, exportTreeUri)
             stalePartialUri = previous?.takeIf { it.item.id == item.id }?.partialDocumentUri
                 ?.takeIf { it != transfer.partialDocumentUri }
             val existing = previous?.generation == transfer.generation
-            if (existing && Build.VERSION.SDK_INT >= 34) return@withLock transfer
+            if (existing && Build.VERSION.SDK_INT >= 34) {
+                // A persisted store row is not proof that JobScheduler still owns the job.
+                // Recreate the generation when the system job disappeared; this also makes
+                // any late callback from the old job harmless.
+                if (hasScheduledJob(transfer.jobId)) return@withLock transfer
+                store.pauseIfDownloading(item.fileName, transfer.generation)
+                transfer = store.begin(item, exportTreeUri)
+            }
             try {
                 if (Build.VERSION.SDK_INT >= 34) {
                     check(jobScheduler().schedule(buildJob(transfer)) == JobScheduler.RESULT_SUCCESS) {
@@ -146,6 +158,10 @@ internal class AndroidDownloadScheduler(val context: Context) {
     }
 
     @RequiresApi(34)
+    private fun hasScheduledJob(jobId: Int): Boolean =
+        scheduledJobExists?.invoke(jobId) ?: jobScheduler().allPendingJobs.any { it.id == jobId }
+
+    @RequiresApi(34)
     internal fun buildJob(transfer: AndroidDownloadTransfer): JobInfo =
         JobInfo.Builder(transfer.jobId, ComponentName(context, DownloadsTransferJobService::class.java))
             .setUserInitiated(true)
@@ -174,7 +190,7 @@ internal class AndroidDownloadScheduler(val context: Context) {
                 item.copy(status = DownloadStatus.Paused, errorMessage = null)
             } else item
         if (transfer.item.status == DownloadStatus.Downloading && Build.VERSION.SDK_INT >= 34 &&
-            jobScheduler().getPendingJob(transfer.jobId) == null) {
+            !hasScheduledJob(transfer.jobId)) {
             // A restored store row does not prove that Android still owns its user-initiated job.
             // Pause and require an explicit resume instead of silently scheduling a new job.
             transfer = pause(item.fileName, transfer.generation) ?: store.get(item.fileName) ?: transfer

@@ -66,7 +66,7 @@ public final class Mp4MuxLayoutTest {
 
     assertThat(play.indexSeeks).isEqualTo(0);
     assertThat(play.prefetchedTextSamples).isEqualTo(0);
-    assertThat(play.playbackReloads).isGreaterThan(0);
+    assertThat(play.playbackReloads).isEqualTo(0);
     assertThat(play.videoSamples).isEqualTo(4);
     assertThat(play.audioSamples).isEqualTo(4);
     assertThat(play.textSamples).isEqualTo(4);
@@ -349,7 +349,7 @@ public final class Mp4MuxLayoutTest {
     for (int i = 0; i < 4; i++) {
       mux.place(video, VIDEO_SAMPLE, 1000);
     }
-    mux.gap(2L * 1024 * 1024 + 4096);
+    mux.gap(2 * 1024 * 1024 + 4096);
     for (int i = 0; i < 4097; i++) {
       mux.place(text, tx3gCue("cue-" + i), 1000);
     }
@@ -385,7 +385,8 @@ public final class Mp4MuxLayoutTest {
     assertThat(play.prefetchedTextSamples).isEqualTo(0);
     assertThat(play.prefetchSeeks).isEqualTo(0);
     assertThat(play.indexSeeks).isLessThan(8);
-    assertThat(play.playbackReloads).isEqualTo(0);
+    // Forty sparse cue-clear samples exceed the 32-run prefetch budget and are read in normal order.
+    assertThat(play.playbackReloads).isEqualTo(40);
     assertThat(play.videoSamples).isEqualTo(4);
     assertThat(play.audioSamples).isEqualTo(4);
     assertThat(play.textSamples).isEqualTo(44);

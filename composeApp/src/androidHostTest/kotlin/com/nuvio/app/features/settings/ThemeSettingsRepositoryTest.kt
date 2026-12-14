@@ -11,6 +11,9 @@ import com.nuvio.app.core.ui.glass.LiquidGlassSurfaceOverrides
 import com.nuvio.app.core.ui.glass.decodeLiquidGlassEffectSettings
 import com.nuvio.app.features.membership.MemberAccessRepository
 import com.nuvio.app.features.membership.MemberAssetStorage
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
@@ -32,6 +35,7 @@ class ThemeSettingsRepositoryTest {
         context.getSharedPreferences("nuvio_theme_settings", Context.MODE_PRIVATE).edit().clear().commit()
         ThemeSettingsStorage.initialize(context)
         ThemeSettingsStorage.clearCustomSettingsBackgroundImage()
+        ThemeSettingsStorage.clearCustomLibraryCloudBackgroundImage()
         MemberAssetStorage.initialize(context)
         MemberAccessRepository.clearLocalState()
         ThemeSettingsRepository.clearLocalState()
@@ -41,6 +45,7 @@ class ThemeSettingsRepositoryTest {
     fun clearState() {
         ThemeSettingsRepository.clearLocalState()
         ThemeSettingsStorage.clearCustomSettingsBackgroundImage()
+        ThemeSettingsStorage.clearCustomLibraryCloudBackgroundImage()
     }
 
     @Test
@@ -321,8 +326,16 @@ class ThemeSettingsRepositoryTest {
 
 
     @Test
-    fun customSettingsBackgroundImagePersistsAsLocalFileAndCanBeCleared() {
+    fun customSettingsBackgroundImagePersistsAsLocalFileAndCanBeCleared() = runBlocking {
+        val revisionBeforeLoad = ThemeSettingsRepository.customSettingsBackgroundImageRevision.value
         ThemeSettingsRepository.ensureLoaded()
+        // The profile reload publishes an immediate cleared state, then a second
+        // revision when the asynchronous local-file metadata lookup completes.
+        withTimeout(5_000) {
+            ThemeSettingsRepository.customSettingsBackgroundImageRevision.first {
+                it >= revisionBeforeLoad + 2L
+            }
+        }
         val imageBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
         val initialRevision = ThemeSettingsRepository.customSettingsBackgroundImageRevision.value
 
@@ -338,6 +351,42 @@ class ThemeSettingsRepositoryTest {
         assertNull(ThemeSettingsRepository.customSettingsBackgroundImageUri.value)
         assertNull(ThemeSettingsStorage.loadCustomSettingsBackgroundImageUri())
     }
+
+    @Test
+    fun profileReloadHydratesBackgroundImagesAfterAsynchronousFileLookup() = runBlocking {
+        val profileIndex = com.nuvio.app.features.profiles.ProfileRepository.activeProfileId
+        val imageBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x11, 0x22, 0xFF.toByte(), 0xD9.toByte())
+
+        ThemeSettingsRepository.ensureLoaded()
+        val expectedSettingsUri = ThemeSettingsStorage.saveCustomSettingsBackgroundImage(imageBytes, profileIndex)
+        val expectedCloudUri = ThemeSettingsStorage.saveCustomLibraryCloudBackgroundImage(imageBytes, profileIndex)
+
+        try {
+            assertTrue(expectedSettingsUri?.startsWith("file:") == true)
+            assertTrue(expectedCloudUri?.startsWith("file:") == true)
+
+            ThemeSettingsRepository.onProfileChanged()
+
+            val settingsUri = withTimeout(5_000) {
+                ThemeSettingsRepository.customSettingsBackgroundImageUri.first {
+                    it?.startsWith("file:") == true
+                }
+            }
+            val cloudUri = withTimeout(5_000) {
+                ThemeSettingsRepository.customLibraryCloudBackgroundImageUri.first {
+                    it?.startsWith("file:") == true
+                }
+            }
+
+            assertEquals(expectedSettingsUri, settingsUri)
+            assertEquals(expectedCloudUri, cloudUri)
+        } finally {
+            ThemeSettingsRepository.clearLocalState()
+            ThemeSettingsStorage.clearCustomSettingsBackgroundImage(profileIndex)
+            ThemeSettingsStorage.clearCustomLibraryCloudBackgroundImage(profileIndex)
+        }
+    }
+
 
     @Test
     fun savingBackgroundImagesForAnotherProfileDoesNotChangeActivePreviewState() {

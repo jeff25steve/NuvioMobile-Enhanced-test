@@ -49,6 +49,38 @@ class HlsPlaylistBoundTest {
         }
     }
 
+    @Test
+    fun unknownLengthPlaylistFailsFastWhenUpstreamMakesNoReadProgress() {
+        val upstream = RecordingDataSourceFactory(ByteArray(0), resolveLength = false, zeroRead = true)
+        val inspection = RecordingDataSourceFactory(ByteArray(0), resolveLength = true)
+        val source = HlsParameterSetInitDataSource.Factory(upstream, inspection).createDataSource()
+
+        try {
+            kotlin.test.assertFailsWith<java.io.InterruptedIOException> {
+                source.open(playlistSpec())
+            }
+        } finally {
+            source.close()
+        }
+    }
+
+
+    @Test
+    fun stalledSegmentInspectionFailsOpenAndServesOriginalPlaylist() {
+        val playlist = "#EXTM3U\n#EXTINF:4,\nfirst.ts\n#EXTINF:4,\nsecond.ts\n#EXT-X-ENDLIST\n"
+        val upstream = RecordingDataSourceFactory(playlist.encodeToByteArray(), resolveLength = true)
+        val inspection = RecordingDataSourceFactory(ByteArray(0), resolveLength = true, zeroRead = true)
+        val source = HlsParameterSetInitDataSource.Factory(upstream, inspection).createDataSource()
+
+        try {
+            assertEquals(playlist.encodeToByteArray().size.toLong(), source.open(playlistSpec()))
+            assertContentEquals(playlist.encodeToByteArray(), source.readAll())
+            assertEquals(1, inspection.createCount, "The second segment should be inspected once before fail-open")
+        } finally {
+            source.close()
+        }
+    }
+
     private fun playlistSpec() = DataSpec.Builder()
         .setUri(Uri.parse("https://host/live/index.m3u8"))
         .build()
@@ -67,6 +99,7 @@ class HlsPlaylistBoundTest {
     private class RecordingDataSourceFactory(
         private val bytes: ByteArray,
         private val resolveLength: Boolean,
+        private val zeroRead: Boolean = false,
     ) : DataSource.Factory {
         var createCount = 0
             private set
@@ -88,7 +121,7 @@ class HlsPlaylistBoundTest {
                 }
 
                 override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-                    if (length == 0) return 0
+                    if (length == 0 || zeroRead) return 0
                     if (position >= bytes.size) return C.RESULT_END_OF_INPUT
                     val count = minOf(length, bytes.size - position)
                     bytes.copyInto(buffer, offset, position, position + count)

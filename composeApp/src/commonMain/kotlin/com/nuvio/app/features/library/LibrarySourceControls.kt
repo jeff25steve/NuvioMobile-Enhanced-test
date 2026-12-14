@@ -6,6 +6,11 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkBorder
+import androidx.compose.material.icons.rounded.Cloud
+import androidx.compose.material.icons.rounded.Dns
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -136,6 +141,12 @@ internal fun LibrarySourceSwitch(
             onClick = {
                 onModeSelected(mode)
                 onPreviewModeSelected?.invoke(mode)
+            },
+            icon = when (mode) {
+                LibraryViewMode.Saved -> Icons.Rounded.BookmarkBorder
+                LibraryViewMode.Downloaded -> Icons.Rounded.Download
+                LibraryViewMode.Cloud -> Icons.Rounded.Cloud
+                LibraryViewMode.Servers -> Icons.Rounded.Dns
             },
             testTag = "library_source_tab_${mode.name.lowercase()}",
         )

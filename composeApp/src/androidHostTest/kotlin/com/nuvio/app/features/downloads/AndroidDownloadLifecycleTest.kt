@@ -1,6 +1,7 @@
 package com.nuvio.app.features.downloads
 
 import android.app.job.JobInfo
+import com.nuvio.app.features.servers.ServerStorage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancelAndJoin
@@ -30,6 +31,7 @@ import kotlin.test.assertTrue
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class AndroidDownloadLifecycleTest {
+    @get:Rule val serverStorageRule = ServerStorageTestRule()
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
@@ -71,6 +73,7 @@ class AndroidDownloadLifecycleTest {
 
     @Test
     fun transferStateAndCredentialsSurviveProcessRecreation() {
+        ServerStorage.initialize(RuntimeEnvironment.getApplication())
         val directory = temporary.newFolder()
         val store = AndroidDownloadStore(directory)
         val transfer = store.begin(downloadItem())
@@ -82,7 +85,9 @@ class AndroidDownloadLifecycleTest {
 
         assertEquals(DownloadStatus.Downloading, restored.item.status)
         assertEquals(12L, restored.item.downloadedBytes)
+        assertEquals(transfer.item.sourceUrl, restored.item.sourceUrl)
         assertEquals(transfer.item.sourceHeaders, restored.item.sourceHeaders)
+        assertEquals(transfer.item.sourceResponseHeaders, restored.item.sourceResponseHeaders)
         assertEquals("\"v1\"", restored.validator)
         assertEquals(transfer.generation, restored.generation)
         assertEquals(transfer.jobId, restored.jobId)

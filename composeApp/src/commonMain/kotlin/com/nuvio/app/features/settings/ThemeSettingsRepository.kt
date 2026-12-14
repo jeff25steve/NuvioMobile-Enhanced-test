@@ -27,6 +27,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.withContext
@@ -34,6 +35,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 
 internal const val DEFAULT_NAV_BAR_ICON_COLOR = 0x969CA3
 
@@ -124,6 +127,11 @@ object ThemeSettingsRepository {
 
     private var hasLoaded = false
     private var observesMembership = false
+    private val backgroundImageLoadLock = SynchronizedObject()
+    private val settingsBackgroundImageLoadGeneration = ThemeBackgroundImageLoadGeneration()
+    private var settingsBackgroundImageLoadJob: Job? = null
+    private val libraryCloudBackgroundImageLoadGeneration = ThemeBackgroundImageLoadGeneration()
+    private var libraryCloudBackgroundImageLoadJob: Job? = null
 
     fun ensureLoaded() {
         observeMembership()
@@ -136,6 +144,7 @@ object ThemeSettingsRepository {
     }
 
     fun clearLocalState() {
+        invalidateBackgroundImageLoads()
         hasLoaded = false
         _selectedThemePreference.value = null
         _selectedTheme.value = AppTheme.WHITE
@@ -172,6 +181,11 @@ object ThemeSettingsRepository {
     }
 
     private fun loadFromDisk() {
+        invalidateBackgroundImageLoads()
+        val profileIndex = ProfileRepository.activeProfileId
+        // Preserve the previous synchronous security cleanup: legacy remote URLs are discarded
+        // before any async local-file metadata lookup can complete.
+        ThemeSettingsStorage.clearLegacyCustomSettingsBackgroundUrl(profileIndex)
         hasLoaded = true
         val stored = ThemeSettingsStorage.loadSelectedTheme()
         val theme = if (stored != null) {
@@ -197,9 +211,11 @@ object ThemeSettingsRepository {
             ThemeSettingsStorage.loadDynamicArtworkBackgroundEnabled() ?: false
         _showCatalogAccentEnabled.value =
             ThemeSettingsStorage.loadShowCatalogAccentEnabled() ?: false
-        _customSettingsBackgroundImageUri.value = ThemeSettingsStorage.loadCustomSettingsBackgroundImageUri()
+        // Clear immediately so an image from the previous profile is never shown while the
+        // new profile's local file metadata is being read off the caller's thread.
+        _customSettingsBackgroundImageUri.value = null
         _customSettingsBackgroundImageRevision.value += 1L
-        _customLibraryCloudBackgroundImageUri.value = ThemeSettingsStorage.loadCustomLibraryCloudBackgroundImageUri()
+        _customLibraryCloudBackgroundImageUri.value = null
         _customLibraryCloudBackgroundImageRevision.value += 1L
         val appLanguage = AppLanguage.fromCode(ThemeSettingsStorage.loadSelectedAppLanguage())
         ThemeSettingsStorage.applySelectedAppLanguage(appLanguage.code)
@@ -230,6 +246,70 @@ object ThemeSettingsRepository {
         LiquidGlassSettings.surfaceOverrides = surfaceSettings
 
         applyLiquidGlassEffectsEnabled(ThemeSettingsStorage.loadLiquidGlassEffectsEnabled() ?: true)
+
+        scheduleSettingsBackgroundImageLoad(profileIndex)
+        scheduleLibraryCloudBackgroundImageLoad(profileIndex)
+    }
+
+    private fun invalidateBackgroundImageLoads() = synchronized(backgroundImageLoadLock) {
+        invalidateSettingsBackgroundImageLoad()
+        invalidateLibraryCloudBackgroundImageLoad()
+    }
+
+    private fun invalidateSettingsBackgroundImageLoad() {
+        settingsBackgroundImageLoadGeneration.invalidate()
+        settingsBackgroundImageLoadJob?.cancel()
+        settingsBackgroundImageLoadJob = null
+    }
+
+    private fun invalidateLibraryCloudBackgroundImageLoad() {
+        libraryCloudBackgroundImageLoadGeneration.invalidate()
+        libraryCloudBackgroundImageLoadJob?.cancel()
+        libraryCloudBackgroundImageLoadJob = null
+    }
+
+    private fun scheduleSettingsBackgroundImageLoad(profileIndex: Int) {
+        synchronized(backgroundImageLoadLock) {
+            settingsBackgroundImageLoadJob?.cancel()
+            val generation = settingsBackgroundImageLoadGeneration.begin()
+            settingsBackgroundImageLoadJob = scope.launch {
+                val imageUri = withContext(Dispatchers.IO) {
+                    ThemeSettingsStorage.loadCustomSettingsBackgroundImageUri(profileIndex)
+                }?.takeIf(::isLocalBackgroundImageUri)
+
+                synchronized(backgroundImageLoadLock) publish@{
+                    if (
+                        !settingsBackgroundImageLoadGeneration.isCurrent(generation) ||
+                        ProfileRepository.activeProfileId != profileIndex
+                    ) return@publish
+
+                    _customSettingsBackgroundImageUri.value = imageUri
+                    _customSettingsBackgroundImageRevision.value += 1L
+                }
+            }
+        }
+    }
+
+    private fun scheduleLibraryCloudBackgroundImageLoad(profileIndex: Int) {
+        synchronized(backgroundImageLoadLock) {
+            libraryCloudBackgroundImageLoadJob?.cancel()
+            val generation = libraryCloudBackgroundImageLoadGeneration.begin()
+            libraryCloudBackgroundImageLoadJob = scope.launch {
+                val imageUri = withContext(Dispatchers.IO) {
+                    ThemeSettingsStorage.loadCustomLibraryCloudBackgroundImageUri(profileIndex)
+                }?.takeIf(::isLocalBackgroundImageUri)
+
+                synchronized(backgroundImageLoadLock) publish@{
+                    if (
+                        !libraryCloudBackgroundImageLoadGeneration.isCurrent(generation) ||
+                        ProfileRepository.activeProfileId != profileIndex
+                    ) return@publish
+
+                    _customLibraryCloudBackgroundImageUri.value = imageUri
+                    _customLibraryCloudBackgroundImageRevision.value += 1L
+                }
+            }
+        }
     }
 
     fun setCustomTheme(colors: CustomThemeColors) {
@@ -312,10 +392,13 @@ object ThemeSettingsRepository {
         ThemeSettingsStorage.clearCustomSettingsBackgroundImage(profileId)
 
     internal fun publishCustomSettingsBackgroundImageForProfile(profileId: Int, imageUri: String?) {
-        if (ProfileRepository.activeProfileId != profileId) return
         if (imageUri != null && !isLocalBackgroundImageUri(imageUri)) return
-        _customSettingsBackgroundImageUri.value = imageUri
-        _customSettingsBackgroundImageRevision.value += 1L
+        synchronized(backgroundImageLoadLock) {
+            if (ProfileRepository.activeProfileId != profileId) return@synchronized
+            invalidateSettingsBackgroundImageLoad()
+            _customSettingsBackgroundImageUri.value = imageUri
+            _customSettingsBackgroundImageRevision.value += 1L
+        }
     }
 
     /**
@@ -435,10 +518,13 @@ object ThemeSettingsRepository {
         ThemeSettingsStorage.clearCustomLibraryCloudBackgroundImage(profileId)
 
     internal fun publishCustomLibraryCloudBackgroundImageForProfile(profileId: Int, imageUri: String?) {
-        if (ProfileRepository.activeProfileId != profileId) return
         if (imageUri != null && !isLocalBackgroundImageUri(imageUri)) return
-        _customLibraryCloudBackgroundImageUri.value = imageUri
-        _customLibraryCloudBackgroundImageRevision.value += 1L
+        synchronized(backgroundImageLoadLock) {
+            if (ProfileRepository.activeProfileId != profileId) return@synchronized
+            invalidateLibraryCloudBackgroundImageLoad()
+            _customLibraryCloudBackgroundImageUri.value = imageUri
+            _customLibraryCloudBackgroundImageRevision.value += 1L
+        }
     }
 
     fun setCustomLibraryCloudBackgroundImage(

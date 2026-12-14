@@ -1,6 +1,7 @@
 package com.nuvio.app.core.ui.jelly
 
 import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -87,58 +88,81 @@ internal fun JellyTabRow(
                 },
                 contentAlignment = Alignment.Center,
             ) {
-                if (labelsOnly) {
-                    Box(
-                        Modifier.height(labelHeight * labelFraction).fillMaxWidth().clipToBounds().alpha(labelFraction),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Text(
-                            text = item.label,
-                            color = color,
-                            style = TextStyle(
-                                fontSize = 14.sp,
-                                lineHeight = 16.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                textAlign = TextAlign.Center,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        )
-                    }
-                } else if (inlineLabels) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Box(Modifier.size(iconSize)) {
+                when {
+                    labelsOnly -> {
+                        Row(
+                            modifier = Modifier
+                                .height(20.dp)
+                                .fillMaxWidth()
+                                .clipToBounds()
+                                .alpha(labelFraction),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             when {
-                                item.icon != null -> Icon(item.icon, null, iconModifier, tint = iconTint)
-                                item.drawable != null -> Icon(painterResource(item.drawable), null, iconModifier, tint = iconTint)
+                                item.icon != null -> Icon(
+                                    imageVector = item.icon,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = color,
+                                )
+                                item.drawable != null -> Icon(
+                                    painter = painterResource(item.drawable),
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                    tint = color,
+                                )
+                            }
+                            Text(
+                                text = item.label,
+                                color = color,
+                                style = TextStyle(
+                                    fontSize = 12.sp,
+                                    lineHeight = 14.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    textAlign = TextAlign.Center,
+                                ),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    inlineLabels -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.size(iconSize)) {
+                                when {
+                                    item.icon != null -> Icon(item.icon, null, iconModifier, tint = iconTint)
+                                    item.drawable != null -> Icon(painterResource(item.drawable), null, iconModifier, tint = iconTint)
+                                }
+                            }
+                            InlineJellyLabel(item.label, labelFraction, color, active)
+                        }
+                    }
+                    else -> {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Box(Modifier.size(iconSize).graphicsLayer { translationY = 2.dp.toPx() * labelFraction }) {
+                                when {
+                                    item.icon != null -> Icon(item.icon, null, iconModifier, tint = iconTint)
+                                    item.drawable != null -> Icon(painterResource(item.drawable), null, iconModifier, tint = iconTint)
+                                }
+                            }
+                            Box(Modifier.height(labelHeight * labelFraction).fillMaxWidth().clipToBounds().alpha(labelFraction)) {
+                                Text(
+                                    text = item.label,
+                                    color = color,
+                                    style = TextStyle(
+                                        fontSize = if (compactSize) 12.sp else 13.sp,
+                                        lineHeight = if (compactSize) 14.sp else 16.sp,
+                                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                        textAlign = TextAlign.Center,
+                                    ),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
+                                )
                             }
                         }
-                        InlineJellyLabel(item.label, labelFraction, color, active)
-                    }
-                    return@Box
-                }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(Modifier.size(iconSize).graphicsLayer { translationY = 2.dp.toPx() * labelFraction }) {
-                        when {
-                            item.icon != null -> Icon(item.icon, null, iconModifier, tint = iconTint)
-                            item.drawable != null -> Icon(painterResource(item.drawable), null, iconModifier, tint = iconTint)
-                        }
-                    }
-                    Box(Modifier.height(labelHeight * labelFraction).fillMaxWidth().clipToBounds().alpha(labelFraction)) {
-                        Text(
-                            text = item.label,
-                            color = color,
-                            style = TextStyle(
-                                fontSize = if (compactSize) 12.sp else 13.sp,
-                                lineHeight = if (compactSize) 14.sp else 16.sp,
-                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                                textAlign = TextAlign.Center,
-                            ),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-                        )
                     }
                 }
             }

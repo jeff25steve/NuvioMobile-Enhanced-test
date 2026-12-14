@@ -38,6 +38,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.style.TextAlign
@@ -376,7 +378,7 @@ private fun NuvioShelfSectionHeader(
         ) {
             Text(
                 text = title,
-                modifier = Modifier.weight(1f, fill = false),
+                modifier = Modifier.weight(1f),
                 style = titleTextStyle ?: MaterialTheme.typography.titleLarge,
                 color = titleColor ?: tokens.colors.textPrimary,
                 maxLines = 1,
@@ -391,7 +393,6 @@ private fun NuvioShelfSectionHeader(
                     softWrap = false,
                 )
             }
-            Spacer(Modifier.weight(1f))
             if (viewAllTextLabel != null) {
                 if (onViewAllClick != null) {
                     Row(
@@ -461,12 +462,13 @@ private fun NuvioViewAllPill(
                 color = tokens.colors.surface,
                 shape = RoundedCornerShape(NuvioTokens.Radius.xl),
             )
+            .semantics { contentDescription = viewAllText }
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-            contentDescription = viewAllText,
+            contentDescription = null,
             tint = tokens.colors.textMuted,
             modifier = Modifier.size(iconSize),
         )

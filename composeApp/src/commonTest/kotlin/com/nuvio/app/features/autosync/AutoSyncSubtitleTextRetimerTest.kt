@@ -234,6 +234,21 @@ class AutoSyncSubtitleTextRetimerTest {
     }
 
     @Test
+    fun malformedAssWithAliasedStartAndDefaultEndIsNotRetimedWhenTimelineHasMatches() {
+        val malformed = """
+            [Events]
+            Format: Layer, Name, Start, Text
+            Dialogue: 0,Actor,0:00:01.00,Hello
+        """.trimIndent()
+        val matchedTimeline = timeline(
+            cues = listOf(AutoSyncRetimedCue(1_000L, 2_000L, 2_000L, 3_000L)),
+            interceptMs = 1_000.0,
+        )
+
+        assertNull(AutoSyncSubtitleTextRetimer.retime(malformed, matchedTimeline))
+    }
+
+    @Test
     fun legacyMatroskaAssCodecIdsAreTreatedAsAss() {
         listOf("S_TEXT/ASS", "S_TEXT/SSA", "S_ASS", "S_SSA", "s_ass").forEach { codecId ->
             assertTrue(EmbeddedSubtitleTimelineLoader.isMatroskaAssCodec(codecId), codecId)

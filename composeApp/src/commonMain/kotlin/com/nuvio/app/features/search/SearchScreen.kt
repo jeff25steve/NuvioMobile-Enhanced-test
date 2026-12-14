@@ -19,7 +19,10 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Search
+import com.nuvio.app.features.voice.VoiceSearchCoordinator
+import com.nuvio.app.features.settings.VoiceSearchSettingsRepository
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -120,6 +123,7 @@ import nuvio.composeapp.generated.resources.compose_search_empty_no_search_catal
 import nuvio.composeapp.generated.resources.compose_search_placeholder
 import nuvio.composeapp.generated.resources.compose_search_recent_searches
 import nuvio.composeapp.generated.resources.compose_search_remove_recent_search
+import nuvio.composeapp.generated.resources.voice_search_launch
 import org.jetbrains.compose.resources.stringResource
 
 private const val SEARCH_SKELETON_CONTENT_TYPE = "search_skeleton"
@@ -487,20 +491,36 @@ fun SearchScreen(
                         modifier = Modifier.fillMaxWidth(),
                         contentHorizontalPadding = 16.dp,
                         actions = {
-                            NuvioIconActionButton(
-                                icon = if (searchShown) Icons.Rounded.Close else Icons.Rounded.Search,
-                                contentDescription = stringResource(Res.string.compose_nav_search),
-                                onClick = {
-                                    if (searchShown) {
-                                        query = ""
-                                        isSearchFocused = false
-                                        isSearchVisible = false
-                                    } else {
-                                        isSearchVisible = true
-                                        searchFocusRequest++
-                                    }
-                                },
-                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                NuvioIconActionButton(
+                                    icon = Icons.Rounded.Mic,
+                                    contentDescription = stringResource(Res.string.voice_search_launch),
+                                    onClick = {
+                                        // Tapping the dedicated mic is an explicit user request
+                                        // to enable this profile's on-device voice-search feature.
+                                        // Connected-source search remains a separate opt-in.
+                                        VoiceSearchSettingsRepository.setEnabled(true)
+                                        VoiceSearchCoordinator.start()
+                                    },
+                                )
+                                NuvioIconActionButton(
+                                    icon = if (searchShown) Icons.Rounded.Close else Icons.Rounded.Search,
+                                    contentDescription = stringResource(Res.string.compose_nav_search),
+                                    onClick = {
+                                        if (searchShown) {
+                                            query = ""
+                                            isSearchFocused = false
+                                            isSearchVisible = false
+                                        } else {
+                                            isSearchVisible = true
+                                            searchFocusRequest++
+                                        }
+                                    },
+                                )
+                            }
                         },
                     )
                     Spacer(modifier = Modifier.height(6.dp))

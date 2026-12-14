@@ -162,6 +162,25 @@ class ThemeSettingsStorageTest {
 
 
     @Test
+    fun explicitBackgroundImageLookupsReadTheRequestedProfile() {
+        val profileIndex = 98_765
+        val settingsBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x21, 0x22, 0xFF.toByte(), 0xD9.toByte())
+        val cloudBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0x31, 0x32, 0xFF.toByte(), 0xD9.toByte())
+        val settingsUri = ThemeSettingsStorage.saveCustomSettingsBackgroundImage(settingsBytes, profileIndex)
+        val cloudUri = ThemeSettingsStorage.saveCustomLibraryCloudBackgroundImage(cloudBytes, profileIndex)
+
+        try {
+            assertTrue(settingsUri?.startsWith("file:") == true)
+            assertTrue(cloudUri?.startsWith("file:") == true)
+            assertEquals(settingsUri, ThemeSettingsStorage.loadCustomSettingsBackgroundImageUri(profileIndex))
+            assertEquals(cloudUri, ThemeSettingsStorage.loadCustomLibraryCloudBackgroundImageUri(profileIndex))
+        } finally {
+            ThemeSettingsStorage.clearCustomSettingsBackgroundImage(profileIndex)
+            ThemeSettingsStorage.clearCustomLibraryCloudBackgroundImage(profileIndex)
+        }
+    }
+
+    @Test
     fun cloudLibraryBackgroundImageIsSeparateProfileLocalAndExcludedFromSync() {
         val context = RuntimeEnvironment.getApplication()
         val otherProfileFile = java.io.File(
