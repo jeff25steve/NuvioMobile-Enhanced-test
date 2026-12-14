@@ -97,4 +97,17 @@ class StartupPreloaderTest {
         preload.await()
     }
 
+    @Test
+    fun `post frame warmup trace labels identify every independent operation`() {
+        assertEquals(
+            listOf("liveTv", "playerSettings", "p2pSettings", "servers", "metaScreen", "library"),
+            POST_FRAME_WARMUP_TRACE_LABELS,
+        )
+    }
+
+    @Test
+    fun `post frame trace section names stay within Android trace label limit`() {
+        assertTrue(POST_FRAME_WARMUP_TRACE_LABELS.all { "Nuvio.Warmup.$it".length <= 127 })
+    }
+
 }
