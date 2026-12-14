@@ -1,3 +1,4 @@
+# test-count: 4946
 # Baseline captured from main-build-testing commit 3db074564f7a1572ed69b939208dbbafe5fb6bb7.
 # 2026-12-12: 4,946 host tests, 17 failures. PR #299 produced the exact same 17 failures.
 # Any failure not listed here is a new regression and must fail the host suite gate.
