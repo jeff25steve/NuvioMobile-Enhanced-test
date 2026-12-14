@@ -2,6 +2,7 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.awaitContent
 import io.ktor.utils.io.readAvailable
 import kotlinx.io.IOException
 
@@ -19,11 +20,11 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // readAvailable suspends only while no bytes are available; it can return a
-    // partial chunk. Keep reading until EOF or the overflow sentinel is filled.
+    // readAvailable may return a partial chunk immediately. Await content on
+    // every iteration so a producer pause is not mistaken for end-of-response.
     val buffer = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
-    while (totalBytesRead < buffer.size) {
+    while (totalBytesRead < buffer.size && channel.awaitContent()) {
         val bytesRead = channel.readAvailable(
             buffer,
             totalBytesRead,
