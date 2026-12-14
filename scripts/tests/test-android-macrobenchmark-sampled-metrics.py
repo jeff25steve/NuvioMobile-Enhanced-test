@@ -62,6 +62,16 @@ trace_valid["benchmarks"][0]["profilerOutputs"] = [
 ]
 accepted("safe relative profiler trace reference", trace_valid)
 
+for unsupported_type in ("", "perfetto", "UnknownTrace", "SourceStamp"):
+    unsupported_trace_type = copy.deepcopy(trace_valid)
+    unsupported_trace_type["benchmarks"][0]["profilerOutputs"][0]["type"] = unsupported_type
+    rejected(f"unsupported AndroidX profiler output type {unsupported_type!r}", unsupported_trace_type)
+
+for supported_type in ("MethodTrace", "PerfettoTrace", "StackSamplingTrace"):
+    supported_trace_type = copy.deepcopy(trace_valid)
+    supported_trace_type["benchmarks"][0]["profilerOutputs"][0]["type"] = supported_type
+    accepted(f"AndroidX profiler output type {supported_type}", supported_trace_type)
+
 duplicate_trace_label = copy.deepcopy(trace_valid)
 duplicate_trace_label["benchmarks"][0]["profilerOutputs"].append(
     {"type": "MethodTrace", "label": "startup trace", "filename": "traces/other.trace"}
@@ -75,6 +85,19 @@ rejected("profiler trace path traversal", unsafe_trace_path)
 windows_trace_path = copy.deepcopy(trace_valid)
 windows_trace_path["benchmarks"][0]["profilerOutputs"][0]["filename"] = r"traces\..\outside.trace"
 rejected("Windows-style profiler trace path traversal on a POSIX runner", windows_trace_path)
+
+for unsafe_filename in (
+    "C:outside.trace",
+    r"C:\\outside.trace",
+    r"\\\\server\\share\\outside.trace",
+    ".",
+    "traces/",
+    r"traces\\",
+    " traces/startup.perfetto-trace",
+):
+    unsafe_path = copy.deepcopy(trace_valid)
+    unsafe_path["benchmarks"][0]["profilerOutputs"][0]["filename"] = unsafe_filename
+    rejected(f"non-portable profiler filename {unsafe_filename!r}", unsafe_path)
 
 bad_order = copy.deepcopy(valid)
 bad_order["benchmarks"][0]["sampledMetrics"]["frameDurationCpuMs"]["P95"] = 8.5
