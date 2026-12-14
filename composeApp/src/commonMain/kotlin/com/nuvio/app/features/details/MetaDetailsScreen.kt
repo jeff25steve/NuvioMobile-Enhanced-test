@@ -648,7 +648,7 @@ fun MetaDetailsScreen(
                 }
                 val openLibraryListPicker = remember(meta) {
                     {
-                        val libraryItem = meta.toLibraryItem(savedAtEpochMs = 0L)
+                        val libraryItem = meta.toLibraryItem(savedAtEpochMs = 0L, catalogMetaProviderKey = catalogMetaProviderKey)
                         pickerTabs = LibraryRepository.libraryListTabs(libraryItem)
                         pickerMembership = pickerTabs.associate { it.key to false }
                         pickerPending = true
@@ -672,7 +672,7 @@ fun MetaDetailsScreen(
                 }
                 val toggleSaved = remember(meta, trackingListsUpdateFailedMessage) {
                     {
-                        val item = meta.toLibraryItem(savedAtEpochMs = 0L)
+                        val item = meta.toLibraryItem(savedAtEpochMs = 0L, catalogMetaProviderKey = catalogMetaProviderKey)
                         detailsScope.launch {
                             val toggleMembership: suspend (Set<TrackingProviderId>) ->
                                 TrackingMembershipApplyResult = { confirmedProviders ->
@@ -1920,7 +1920,7 @@ fun MetaDetailsScreen(
                                 detailsScope.launch {
                                     pickerPending = true
                                     pickerError = null
-                                    val item = meta.toLibraryItem(savedAtEpochMs = 0L)
+                                    val item = meta.toLibraryItem(savedAtEpochMs = 0L, catalogMetaProviderKey = catalogMetaProviderKey)
                                     val desiredMembership = pickerMembership.toMap()
                                     val applyMembership: suspend (Set<TrackingProviderId>) ->
                                         TrackingMembershipApplyResult = { confirmedProviders ->
