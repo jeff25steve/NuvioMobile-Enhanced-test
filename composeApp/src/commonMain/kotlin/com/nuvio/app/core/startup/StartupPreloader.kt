@@ -55,12 +55,12 @@ internal suspend inline fun <T> tracePostFrameWarmup(
 ): T {
     val sectionName = "Nuvio.Warmup.$name"
     val started = TimeSource.Monotonic.markNow()
-    android.os.Trace.beginSection(sectionName)
+    beginPlatformTraceSection(sectionName)
     try {
         return operation()
     } finally {
         try {
-            android.os.Trace.endSection()
+            endPlatformTraceSection()
         } finally {
             // Diagnostics must never replace a warmup result or its original failure.
             runCatching {
