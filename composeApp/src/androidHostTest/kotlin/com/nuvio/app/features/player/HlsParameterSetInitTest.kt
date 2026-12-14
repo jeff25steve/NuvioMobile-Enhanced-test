@@ -205,6 +205,31 @@ class HlsParameterSetInitTest {
     }
 
     @Test
+    fun insertingInitMapRaisesPlaylistVersionToAtLeastSix() {
+        val versionless = """
+            #EXTM3U
+            #EXTINF:6.0,
+            seg_000.ts
+            #EXTINF:6.0,
+            seg_001.ts
+            #EXT-X-ENDLIST
+        """.trimIndent()
+
+        val rewritten = assertNotNull(HlsParameterSetInit.insertInitSegment(versionless, "data:video/mp2t;base64,AA=="))
+        assertTrue(rewritten.contains("#EXT-X-VERSION:6"))
+        assertTrue(rewritten.indexOf("#EXT-X-VERSION:6") < rewritten.indexOf("#EXT-X-MAP"))
+        assertTrue(rewritten.indexOf("#EXT-X-MAP") < rewritten.indexOf("#EXTINF"))
+    }
+
+    @Test
+    fun insertingInitMapPreservesHigherPlaylistVersion() {
+        val playlist = "#EXTM3U\\n#EXT-X-VERSION:9\\n#EXTINF:6.0,\\nseg.ts\\n"
+        val rewritten = assertNotNull(HlsParameterSetInit.insertInitSegment(playlist, "data:video/mp2t;base64,AA=="))
+        assertTrue(rewritten.contains("#EXT-X-VERSION:9"))
+        assertFalse(rewritten.contains("#EXT-X-VERSION:6"))
+    }
+
+    @Test
     fun timeoutCallbackReportsTheActualTimeoutRatherThanElapsedTimeApproximation() {
         var timedOut = false
         assertNull(resultWithin(100, onTimeout = { timedOut = true }) {
