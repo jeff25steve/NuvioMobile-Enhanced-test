@@ -223,7 +223,7 @@ class HlsParameterSetInitTest {
 
     @Test
     fun insertingInitMapPreservesHigherPlaylistVersion() {
-        val playlist = "#EXTM3U\\n#EXT-X-VERSION:9\\n#EXTINF:6.0,\\nseg.ts\\n"
+        val playlist = "#EXTM3U\n#EXT-X-VERSION:9\n#EXTINF:6.0,\nseg.ts\n"
         val rewritten = assertNotNull(HlsParameterSetInit.insertInitSegment(playlist, "data:video/mp2t;base64,AA=="))
         assertTrue(rewritten.contains("#EXT-X-VERSION:9"))
         assertFalse(rewritten.contains("#EXT-X-VERSION:6"))

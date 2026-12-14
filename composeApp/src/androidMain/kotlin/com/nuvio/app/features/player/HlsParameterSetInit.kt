@@ -110,7 +110,7 @@ internal object HlsParameterSetInit {
         val versionedPlaylist = ensureMapProtocolVersion(playlist) ?: return null
         val firstSegment = Regex("(?m)^#EXTINF").find(versionedPlaylist)?.range?.first ?: return null
         return versionedPlaylist.substring(0, firstSegment) +
-            "#EXT-X-MAP:URI=\"$initUri\"\\n" +
+            "#EXT-X-MAP:URI=\"$initUri\"\n" +
             versionedPlaylist.substring(firstSegment)
     }
 
@@ -130,7 +130,7 @@ internal object HlsParameterSetInit {
         val header = Regex("(?m)^#EXTM3U[ \\t]*$")
         val match = header.find(playlist) ?: return null
         val insertion = match.range.last + 1
-        val newline = if (playlist.contains("\\r\\n")) "\\r\\n" else "\\n"
+        val newline = if (playlist.contains("\r\n")) "\r\n" else "\n"
         return playlist.substring(0, insertion) + newline +
             "#EXT-X-VERSION:6" + playlist.substring(insertion)
     }
