@@ -100,7 +100,16 @@ class StartupPreloaderTest {
     @Test
     fun `post frame warmup trace labels identify every independent operation`() {
         assertEquals(
-            listOf("liveTv", "playerSettings", "p2pSettings", "servers", "metaScreen", "library"),
+            listOf(
+                "downloadsTransferStore",
+                "downloadsRepository",
+                "liveTv",
+                "playerSettings",
+                "p2pSettings",
+                "servers",
+                "metaScreen",
+                "library",
+            ),
             POST_FRAME_WARMUP_TRACE_LABELS,
         )
     }
