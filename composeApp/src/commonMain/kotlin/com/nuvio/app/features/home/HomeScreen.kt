@@ -44,7 +44,7 @@ import com.nuvio.app.core.ui.collectMappedAsState
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.features.catalog.CatalogTarget
-import com.nuvio.app.withPreferredDetailsProvider
+import com.nuvio.app.withCatalogDetailsProviderKey
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.enabledAddons
 import com.nuvio.app.features.servers.ServerRepository
@@ -1019,7 +1019,7 @@ fun HomeScreen(
     }
     val onHeroPosterClick = onPosterClick?.let { click ->
         { preview: MetaPreview ->
-            click(preview.withPreferredDetailsProvider(heroDetailsProviderKeys[preview.stableKey()]))
+            click(preview.withCatalogDetailsProviderKey(heroDetailsProviderKeys[preview.stableKey()], overwriteExisting = true))
         }
     }
     val enabledHomeItems = remember(homeSettingsUiState.items) {

@@ -8,8 +8,54 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class PosterDetailsNavigationTest {
+
     @Test
-    fun addonCatalogPosterUsesTheSameProviderPinAsVoiceSearch() {
+    fun catalogProviderSourceIsRetainedAsFallbackWithoutReplacingVoicePreference() {
+        val catalogKey = voiceSearchProviderKey("https://catalog.example/manifest.json")
+        val preview = MetaPreview(
+            id = "tmdb:12345",
+            type = "series",
+            name = "Example Show",
+            preferredMetaProviderKey = "voice-search-provider",
+        )
+
+        val route = preview.withCatalogDetailsProviderKey(catalogKey).toDetailRoute()
+
+        assertEquals("voice-search-provider", route.preferredMetaProviderKey)
+        assertEquals(catalogKey, route.catalogMetaProviderKey)
+        assertEquals("tmdb:12345", route.id)
+    }
+
+    @Test
+    fun inheritedCatalogProviderDoesNotReplaceAnExistingItemSourceUnlessExplicitlyOverridden() {
+        val preview = MetaPreview(
+            id = "tt123",
+            type = "movie",
+            name = "Example Movie",
+            catalogMetaProviderKey = "original-source",
+        )
+
+        val inherited = preview.withCatalogDetailsProviderKey("inherited-source")
+        val overridden = preview.withCatalogDetailsProviderKey(
+            "clicked-catalog",
+            overwriteExisting = true,
+        )
+
+        assertEquals("original-source", inherited.catalogMetaProviderKey)
+        assertEquals("clicked-catalog", overridden.catalogMetaProviderKey)
+    }
+
+    @Test
+    fun blankCatalogProviderSourceDoesNotCreateFallbackIdentity() {
+        val preview = MetaPreview(id = "tt123", type = "movie", name = "Example Movie")
+
+        val route = preview.withCatalogDetailsProviderKey("  ").toDetailRoute()
+
+        assertEquals(null, route.catalogMetaProviderKey)
+        assertEquals(null, route.preferredMetaProviderKey)
+    }
+    @Test
+    fun addonCatalogPosterCarriesCatalogFallbackWithoutSettingVoicePreference() {
         val manifestUrl = "https://catalog.example/manifest.json"
         val preview = MetaPreview(
             id = "tt123",
@@ -27,7 +73,8 @@ class PosterDetailsNavigationTest {
             ),
         ).toDetailRoute()
 
-        assertEquals(voiceSearchProviderKey(manifestUrl), route.preferredMetaProviderKey)
+        assertEquals(null, route.preferredMetaProviderKey)
+        assertEquals(voiceSearchProviderKey(manifestUrl), route.catalogMetaProviderKey)
         assertEquals("https://images.example/poster.jpg", route.initialArtworkUrl)
         assertEquals("tt123", route.id)
     }
@@ -50,6 +97,7 @@ class PosterDetailsNavigationTest {
         )
 
         assertEquals("voice-provider", routed.preferredMetaProviderKey)
+        assertEquals(voiceSearchProviderKey("https://other.example/manifest.json"), routed.catalogMetaProviderKey)
     }
 
     @Test
@@ -57,11 +105,18 @@ class PosterDetailsNavigationTest {
         val preview = MetaPreview(id = "tt123", type = "movie", name = "Example Movie")
 
         assertEquals(null, preview.withCatalogDetailsProvider(null).preferredMetaProviderKey)
+        assertEquals(null, preview.withCatalogDetailsProvider(null).catalogMetaProviderKey)
         assertEquals(
             null,
             preview.withCatalogDetailsProvider(
                 CatalogTarget.Library(contentType = "movie", sectionType = "saved"),
             ).preferredMetaProviderKey,
+        )
+        assertEquals(
+            null,
+            preview.withCatalogDetailsProvider(
+                CatalogTarget.Library(contentType = "movie", sectionType = "saved"),
+            ).catalogMetaProviderKey,
         )
         assertEquals(
             null,
@@ -72,6 +127,16 @@ class PosterDetailsNavigationTest {
                     contentType = "movie",
                 ),
             ).preferredMetaProviderKey,
+        )
+        assertEquals(
+            null,
+            preview.withCatalogDetailsProvider(
+                CatalogTarget.Server(
+                    connectionId = "server-1",
+                    libraryId = null,
+                    contentType = "movie",
+                ),
+            ).catalogMetaProviderKey,
         )
     }
 
@@ -182,13 +247,14 @@ class PosterDetailsNavigationTest {
             id = "tmdb:12345",
             type = "series",
             name = "Provider-specific show",
-            preferredMetaProviderKey = "catalog-provider",
+            catalogMetaProviderKey = "catalog-provider",
         )
 
         val route = preview.toDetailRoute()
 
         assertEquals("tmdb:12345", route.id)
-        assertEquals("catalog-provider", route.preferredMetaProviderKey)
+        assertEquals("catalog-provider", route.catalogMetaProviderKey)
+        assertEquals(null, route.preferredMetaProviderKey)
     }
     @Test
     fun homeCatalogSectionPassesItsAddonIdentityIntoPosterDetails() {
@@ -213,7 +279,8 @@ class PosterDetailsNavigationTest {
 
         val route = preview.withCatalogDetailsProvider(section.target).toDetailRoute()
 
-        assertEquals(voiceSearchProviderKey(manifestUrl), route.preferredMetaProviderKey)
+        assertEquals(null, route.preferredMetaProviderKey)
+        assertEquals(voiceSearchProviderKey(manifestUrl), route.catalogMetaProviderKey)
         assertEquals("tmdb:12345", route.id)
     }
 
