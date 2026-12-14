@@ -33,12 +33,14 @@ data class LibraryItem(
     val landscapePoster: String? = null,
     /** Originating catalogue add-on retained for a later details-page metadata fallback. */
     /** Explicit voice-search preference retained when a saved poster is reopened. */
-    val preferredMetaProviderKey: String? = null,
-    val catalogMetaProviderKey: String? = null,
     override val trackingProviderId: String? = null,
     override val trackingProviderItemId: String? = null,
     override val trackingSourceUrl: String? = null,
     val savedAtEpochMs: Long,
+    /** Explicit voice-search preference retained when a saved poster is reopened. */
+    val preferredMetaProviderKey: String? = null,
+    /** Originating catalogue fallback used when a saved poster is reopened. */
+    val catalogMetaProviderKey: String? = null,
 ) : TrackingAttributedItem {
     override val trackingContentId: String
         get() = id
@@ -75,8 +77,8 @@ data class LibraryUiState(
 
 fun MetaDetails.toLibraryItem(
     savedAtEpochMs: Long,
-    preferredMetaProviderKey: String? = null,
     catalogMetaProviderKey: String? = null,
+    preferredMetaProviderKey: String? = null,
 ): LibraryItem =
     LibraryItem(
         id = id,
