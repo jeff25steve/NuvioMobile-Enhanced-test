@@ -4,19 +4,32 @@ set -eu
 ROOT_DIR="${1:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)}"
 SOURCE="$ROOT_DIR/composeApp/src/commonMain/kotlin/com/nuvio/app/core/startup/StartupPreloader.kt"
 COMMON_TEST="$ROOT_DIR/composeApp/src/commonTest/kotlin/com/nuvio/app/core/startup/StartupPreloaderTest.kt"
+ANDROID_TRACE="$ROOT_DIR/composeApp/src/androidMain/kotlin/com/nuvio/app/core/startup/PlatformTrace.android.kt"
+IOS_TRACE="$ROOT_DIR/composeApp/src/iosMain/kotlin/com/nuvio/app/core/startup/PlatformTrace.ios.kt"
+DESKTOP_TRACE="$ROOT_DIR/composeApp/src/desktopMain/kotlin/com/nuvio/app/core/startup/PlatformTrace.desktop.kt"
 
-for file in "$SOURCE" "$COMMON_TEST"; do
+for file in "$SOURCE" "$COMMON_TEST" "$ANDROID_TRACE" "$IOS_TRACE" "$DESKTOP_TRACE"; do
   [ -s "$file" ] || { echo "FAIL: missing post-frame tracing source: $file" >&2; exit 1; }
 done
 
 trace_helper="$(sed -n '/^internal suspend inline fun <T> tracePostFrameWarmup(/,/^}/p' "$SOURCE")"
-printf '%s\n' "$trace_helper" | grep -Fq 'android.os.Trace.beginSection(sectionName)' &&
+printf '%s\n' "$trace_helper" | grep -Fq 'beginPlatformTraceSection(sectionName)' &&
   printf '%s\n' "$trace_helper" | grep -Fq 'finally {' &&
-  printf '%s\n' "$trace_helper" | grep -Fq 'android.os.Trace.endSection()' &&
+  printf '%s\n' "$trace_helper" | grep -Fq 'endPlatformTraceSection()' &&
   printf '%s\n' "$trace_helper" | grep -Fq 'started.elapsedNow().inWholeMilliseconds' || {
     echo "FAIL: warmup tracing must be balanced and duration-measured in finally." >&2
     exit 1
   }
+
+# Android system tracing must stay in androidMain; shared and non-Android source sets
+# must not reference android.os.Trace directly.
+grep -Fq 'Trace.beginSection(name)' "$ANDROID_TRACE"
+grep -Fq 'Trace.endSection()' "$ANDROID_TRACE"
+! grep -Fq 'android.os.Trace' "$SOURCE"
+grep -Fq 'actual fun beginPlatformTraceSection(name: String) = Unit' "$IOS_TRACE"
+grep -Fq 'actual fun endPlatformTraceSection() = Unit' "$IOS_TRACE"
+grep -Fq 'actual fun beginPlatformTraceSection(name: String) = Unit' "$DESKTOP_TRACE"
+grep -Fq 'actual fun endPlatformTraceSection() = Unit' "$DESKTOP_TRACE"
 
 expected='downloadsTransferStore downloadsRepository liveTv playerSettings p2pSettings servers metaScreen library'
 actual="$(sed -n '/internal val POST_FRAME_WARMUP_TRACE_LABELS = listOf(/,/^)/p' "$SOURCE" |
