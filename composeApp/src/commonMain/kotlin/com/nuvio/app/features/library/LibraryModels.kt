@@ -31,6 +31,8 @@ data class LibraryItem(
     val mediaCategory: String? = null,
     val rawPosterUrl: String? = null,
     val landscapePoster: String? = null,
+    /** Originating catalogue add-on retained for a later details-page metadata fallback. */
+    val catalogMetaProviderKey: String? = null,
     override val trackingProviderId: String? = null,
     override val trackingProviderItemId: String? = null,
     override val trackingSourceUrl: String? = null,
@@ -69,7 +71,10 @@ data class LibraryUiState(
     val storedDataCorrupted: Boolean = false,
 )
 
-fun MetaDetails.toLibraryItem(savedAtEpochMs: Long): LibraryItem =
+fun MetaDetails.toLibraryItem(
+    savedAtEpochMs: Long,
+    catalogMetaProviderKey: String? = null,
+): LibraryItem =
     LibraryItem(
         id = id,
         type = type,
@@ -83,6 +88,7 @@ fun MetaDetails.toLibraryItem(savedAtEpochMs: Long): LibraryItem =
         genres = genres,
         posterShape = PosterShape.Poster,
         imdbId = id.takeIf { it.startsWith("tt") },
+        catalogMetaProviderKey = catalogMetaProviderKey,
         savedAtEpochMs = savedAtEpochMs,
     )
 
@@ -118,4 +124,5 @@ fun LibraryItem.toMetaPreview(): MetaPreview =
         genres = genres,
         rawPosterUrl = rawPosterUrl,
         landscapePoster = landscapePoster,
+        catalogMetaProviderKey = catalogMetaProviderKey,
     )
