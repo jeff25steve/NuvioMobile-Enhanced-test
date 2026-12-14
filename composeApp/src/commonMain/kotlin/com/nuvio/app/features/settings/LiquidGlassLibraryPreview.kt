@@ -1479,14 +1479,14 @@ internal fun LiquidGlassLibraryPreview(
                     label = stringResource(Res.string.compose_nav_search),
                     selected = selectedLibraryNavigationTab == 1,
                     onClick = { selectedLibraryNavigationTab = 1 },
-                    drawable = Res.drawable.sidebar_search,
+                    icon = Icons.Rounded.Search,
                     testTag = "library_preview_navigation_search",
                 ),
                 FloatingNavigationItem(
                     label = stringResource(Res.string.compose_nav_library),
                     selected = selectedLibraryNavigationTab == 2,
                     onClick = { selectedLibraryNavigationTab = 2 },
-                    drawable = Res.drawable.sidebar_library,
+                    icon = Icons.Rounded.VideoLibrary,
                     testTag = "library_preview_navigation_library",
                 ),
                 FloatingNavigationItem(
