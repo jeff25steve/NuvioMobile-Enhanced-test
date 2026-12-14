@@ -3,6 +3,8 @@ package com.nuvio.app.core.startup
 import com.nuvio.app.features.profiles.isProfileCacheLoadGenerationCurrent
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.currentCoroutineContext
@@ -136,7 +138,7 @@ class StartupPreloaderTest {
             name = "dispatcherSwitch",
             beginTrace = { name ->
                 startedName = name
-                41
+                41.also { startedCookie = it }
             },
             endTrace = { name, cookie ->
                 endedName = name
@@ -153,7 +155,7 @@ class StartupPreloaderTest {
         assertTrue(operationDispatcher?.get(ContinuationInterceptor) !== beginDispatcher)
         assertEquals("Nuvio.Warmup.dispatcherSwitch", startedName)
         assertEquals(startedName, endedName)
-        assertEquals(41, startedCookie ?: 41)
+        assertEquals(41, startedCookie)
         assertEquals(startedCookie, endedCookie)
     }
 
@@ -187,6 +189,26 @@ class StartupPreloaderTest {
         }
 
         assertEquals("warmup-result", result)
+    }
+
+    @Test
+    fun `async trace is ended with its original cookie when warmup is cancelled`() = runTest {
+        var startedCookie: Int? = null
+        var endedCookie: Int? = null
+        val warmup = async {
+            tracePostFrameWarmup(
+                name = "cancelled",
+                beginTrace = { 73.also { startedCookie = it } },
+                endTrace = { _, cookie -> endedCookie = cookie },
+            ) {
+                awaitCancellation()
+            }
+        }
+
+        warmup.cancelAndJoin()
+
+        assertEquals(73, startedCookie)
+        assertEquals(startedCookie, endedCookie)
     }
 
     @Test
