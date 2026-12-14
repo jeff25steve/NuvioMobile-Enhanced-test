@@ -28,6 +28,7 @@ import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.NuvioTheme
 import com.nuvio.app.core.ui.glass.LiquidGlassSurface
 import com.nuvio.app.core.ui.glass.LiquidGlassSurfacesSettings
+import com.nuvio.app.features.library.shouldAffectLibrarySourceSwitchTabIcons
 import org.junit.Rule
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
