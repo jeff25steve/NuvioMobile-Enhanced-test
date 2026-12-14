@@ -2,9 +2,8 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readBuffer
+import io.ktor.utils.io.readAvailable
 import kotlinx.io.IOException
-import kotlinx.io.readByteArray
 
 internal expect fun createApiHttpClient(): HttpClient
 
@@ -20,16 +19,28 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // Ktor's bounded readBuffer drains each available buffer and suspends again
-    // when the producer pauses. It returns only at EOF or after maxBytes + 1.
-    val response = channel.readBuffer(maxBytes.toLong() + 1L)
-    if (response.size > maxBytes.toLong()) {
+    // readAvailable suspends only while no bytes are available; it can return a
+    // partial chunk. Keep reading until EOF or the overflow sentinel is filled.
+    val buffer = ByteArray(maxBytes + 1)
+    var totalBytesRead = 0
+    while (totalBytesRead < buffer.size) {
+        val bytesRead = channel.readAvailable(
+            buffer,
+            totalBytesRead,
+            buffer.size - totalBytesRead,
+        )
+        if (bytesRead == -1) break
+        if (bytesRead == 0) continue
+        totalBytesRead += bytesRead
+    }
+
+    if (totalBytesRead > maxBytes) {
         channel.cancel(IOException("Response exceeds size limit"))
         return null
     }
 
     channel.closedCause?.let { throw it }
-    return response.readByteArray()
+    return buffer.copyOf(totalBytesRead)
 }
 
 internal suspend fun readBoundedResponseBody(
