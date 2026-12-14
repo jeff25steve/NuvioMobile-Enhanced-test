@@ -33,6 +33,37 @@ import kotlin.time.TimeSource
 private const val LogTag = "App/StartupPreload"
 private const val SlowPreloadWarningMs = 6_000L
 
+/** Stable operation labels for Perfetto attribution of post-ready background work. */
+internal val POST_FRAME_WARMUP_TRACE_LABELS = listOf(
+    "downloadsTransferStore",
+    "downloadsRepository",
+    "liveTv",
+    "playerSettings",
+    "p2pSettings",
+    "servers",
+    "metaScreen",
+    "library",
+)
+
+/**
+ * Adds an attributable system trace span and a low-cardinality duration log without changing
+ * the operation's dispatcher, scheduling, result, cancellation or failure semantics.
+ */
+internal suspend inline fun <T> tracePostFrameWarmup(
+    name: String,
+    crossinline operation: suspend () -> T,
+): T {
+    val sectionName = "Nuvio.Warmup.$name"
+    val started = TimeSource.Monotonic.markNow()
+    android.os.Trace.beginSection(sectionName)
+    try {
+        return operation()
+    } finally {
+        android.os.Trace.endSection()
+        InAppLogger.info(LogTag, "warmup $name completed in ${started.elapsedNow().inWholeMilliseconds}ms")
+    }
+}
+
 /**
  * Overlaps independent local reads with an ordered sequence of startup reads.
  * All work stays on the supplied dispatcher and shares one cancellation scope.
@@ -141,10 +172,10 @@ object StartupPreloader {
                 runDownloadsWarmup(
                     dispatcher = Dispatchers.IO,
                     preloadTransferStore = {
-                        step("downloadsTransferStore") { DownloadsPlatformDownloader.preloadTransferStore() }
+                        tracePostFrameWarmup("downloadsTransferStore") { step("downloadsTransferStore") { DownloadsPlatformDownloader.preloadTransferStore() } }
                     },
                     ensureRepositoryLoaded = {
-                        step("downloadsRepository") { DownloadsRepository.ensureLoaded() }
+                        tracePostFrameWarmup("downloadsRepository") { step("downloadsRepository") { DownloadsRepository.ensureLoaded() } }
                     },
                 )
             }
@@ -152,12 +183,12 @@ object StartupPreloader {
                 dispatcher = Dispatchers.IO,
                 sequential = {},
                 independent = listOf(
-                    { step("liveTv") { LiveTvRepository.ensureLoaded() } },
-                    { step("playerSettings") { PlayerSettingsRepository.ensureLoaded() } },
-                    { step("p2pSettings") { P2pSettingsRepository.ensureLoaded() } },
-                    { step("servers") { ServerRepository.ensureLoaded() } },
-                    { step("metaScreen") { MetaScreenSettingsRepository.ensureLoaded() } },
-                    { step("library") { LibraryRepository.ensureLoaded() } },
+                    { tracePostFrameWarmup("liveTv") { step("liveTv") { LiveTvRepository.ensureLoaded() } } },
+                    { tracePostFrameWarmup("playerSettings") { step("playerSettings") { PlayerSettingsRepository.ensureLoaded() } } },
+                    { tracePostFrameWarmup("p2pSettings") { step("p2pSettings") { P2pSettingsRepository.ensureLoaded() } } },
+                    { tracePostFrameWarmup("servers") { step("servers") { ServerRepository.ensureLoaded() } } },
+                    { tracePostFrameWarmup("metaScreen") { step("metaScreen") { MetaScreenSettingsRepository.ensureLoaded() } } },
+                    { tracePostFrameWarmup("library") { step("library") { LibraryRepository.ensureLoaded() } } },
                 ),
             )
             downloadsWarmup.await()
