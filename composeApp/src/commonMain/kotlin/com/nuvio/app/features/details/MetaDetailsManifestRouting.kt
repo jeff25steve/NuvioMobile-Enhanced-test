@@ -10,9 +10,10 @@ internal data class MetaDetailsManifestCandidate(
 )
 
 /**
- * Uses the resolved identity for normal metadata providers. Only the addon that supplied the
- * catalog item may receive its original catalog ID, and it remains the final fallback unless
- * it is also the explicitly preferred provider.
+ * Uses the resolved identity for normal metadata providers. The originating catalog addon may
+ * retain its original ID, while an explicitly preferred provider may use that ID only when it
+ * cannot handle the resolved identity. The catalog addon remains the final fallback unless it
+ * is itself explicitly preferred.
  */
 internal fun buildMetaDetailsManifestCandidates(
     manifests: List<AddonManifest>,
@@ -27,10 +28,12 @@ internal fun buildMetaDetailsManifestCandidates(
     val candidates = manifests.mapNotNull { manifest ->
         val providerKey = manifest.voiceSearchProviderKey()
         val isCatalogProvider = catalogKey != null && providerKey == catalogKey
+        val isPreferredProvider = preferredKey != null && providerKey == preferredKey
         val requestedId = when {
             isCatalogProvider && manifest.supportsResource("meta", type, originalId) -> originalId
             manifest.supportsResource("meta", type, resolvedId) -> resolvedId
-            resolvedId == originalId && manifest.supportsResource("meta", type, originalId) -> originalId
+            (isCatalogProvider || isPreferredProvider || resolvedId == originalId) &&
+                manifest.supportsResource("meta", type, originalId) -> originalId
             else -> null
         } ?: return@mapNotNull null
         MetaDetailsManifestCandidate(manifest, requestedId)
