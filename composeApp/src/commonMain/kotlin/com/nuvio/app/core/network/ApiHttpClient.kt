@@ -28,13 +28,11 @@ internal suspend fun readBoundedResponseBytes(
     while (totalBytesRead < buffer.size) {
         val source = channel.readBuffer
         if (!source.exhausted()) {
-            val count = minOf(
-                source.remaining,
-                (buffer.size - totalBytesRead).toLong(),
-            ).toInt()
-            source.readTo(buffer, totalBytesRead, totalBytesRead + count)
-            totalBytesRead += count
-            continue
+            val count = source.readAtMostTo(buffer, totalBytesRead, buffer.size)
+            if (count > 0) {
+                totalBytesRead += count
+                continue
+            }
         }
 
         if (channel.isClosedForRead) break
