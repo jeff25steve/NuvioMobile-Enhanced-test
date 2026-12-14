@@ -372,9 +372,9 @@ def self_test() -> None:
                 raise RuntimeError("Self-test accepted a failure marker without host-task outcome evidence.")
 
             compile_failure_log = (
-                "> Task :composeApp:compileAndroidMain FAILED\\n"
-                "e: file:///workspace/PosterDetailsNavigation.kt:50:32 Unresolved reference 'catalogMetaProviderKey'.\\n"
-                "BUILD FAILED\\n"
+                "> Task :composeApp:compileAndroidMain FAILED\n"
+                "e: file:///workspace/PosterDetailsNavigation.kt:50:32 Unresolved reference 'catalogMetaProviderKey'.\n"
+                "BUILD FAILED\n"
             )
             try:
                 validate_gradle_log(compile_failure_log)
