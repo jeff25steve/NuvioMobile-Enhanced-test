@@ -112,7 +112,8 @@ internal fun LibrarySourceSwitch(
         chromaticAberration = libraryGlassOverrides.chromaticAberration ?: false,
         depthEffect = libraryGlassOverrides.depthEffect ?: LiquidGlassEffectDefaults.selectionLens.depthEffect,
         tintOpacity = 0f,
-        affectTabIcons = true,
+        // Icon refraction is an editor-preview affordance; production Library keeps its prior behaviour.
+        affectTabIcons = isPreview,
         affectFloatingBar = true,
     )
 
