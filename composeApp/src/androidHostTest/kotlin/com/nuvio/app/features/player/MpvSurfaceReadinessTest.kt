@@ -30,6 +30,23 @@ class MpvSurfaceReadinessTest {
     }
 
     @Test
+    fun duplicateObserverRegistrationRemainsTrackedUntilRelease() {
+        val registry = MpvObserverRegistry<String, String>()
+        val eventObserver = "event"
+        val logObserver = "log"
+
+        assertTrue(registry.addEvent(eventObserver))
+        assertTrue(registry.addEvent(eventObserver))
+        assertTrue(registry.addLog(logObserver))
+        assertTrue(registry.addLog(logObserver))
+
+        registry.beginRelease()
+
+        assertEquals(listOf(eventObserver), registry.drainEventObservers())
+        assertEquals(listOf(logObserver), registry.drainLogObservers())
+    }
+
+    @Test
     fun observerRegistryDoesNotRetainObserversRemovedBeforeRelease() {
         val registry = MpvObserverRegistry<String, String>()
         val eventObserver = "event"
