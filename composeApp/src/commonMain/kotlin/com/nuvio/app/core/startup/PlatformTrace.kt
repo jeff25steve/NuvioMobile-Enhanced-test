@@ -1,6 +1,6 @@
 package com.nuvio.app.core.startup
 
-/** Platform trace hooks used by shared startup coordination. */
-internal expect fun beginPlatformTraceSection(name: String)
+/** Platform async trace hooks used by shared startup coordination. */
+internal expect fun beginPlatformAsyncTraceSection(name: String): Int?
 
-internal expect fun endPlatformTraceSection()
+internal expect fun endPlatformAsyncTraceSection(name: String, cookie: Int)
