@@ -24,6 +24,23 @@ class MetaDetailsManifestRoutingTest {
         transportUrl = "https://$name.example/manifest.json",
     )
 
+    private fun dualIdManifest(name: String = "dual"): AddonManifest = AddonManifest(
+        id = name,
+        name = name,
+        description = "",
+        version = "1.0.0",
+        resources = listOf(
+            AddonResource(
+                name = "meta",
+                types = listOf("series"),
+                idPrefixes = listOf("tmdb:", "tt"),
+            ),
+        ),
+        types = listOf("series"),
+        idPrefixes = listOf("tmdb:", "tt"),
+        transportUrl = "https://$name.example/manifest.json",
+    )
+
     @Test
     fun originatingAddonReceivesTheExactCatalogIdWhileOtherAddonsUseResolvedId() {
         val catalogProvider = manifest("catalog", "tmdb:")
@@ -68,23 +85,8 @@ class MetaDetailsManifestRoutingTest {
     }
 
     @Test
-    fun originalCatalogIdWinsWhenAProviderAcceptsBothOriginalAndResolvedIds() {
-        val provider = AddonManifest(
-            id = "dual",
-            name = "Dual ID provider",
-            description = "",
-            version = "1.0.0",
-            resources = listOf(
-                AddonResource(
-                    name = "meta",
-                    types = listOf("series"),
-                    idPrefixes = listOf("tmdb:", "tt"),
-                ),
-            ),
-            types = listOf("series"),
-            idPrefixes = listOf("tmdb:", "tt"),
-            transportUrl = "https://dual.example/manifest.json",
-        )
+    fun dualIdProviderUsesResolvedIdWhenItIsNotTheOriginatingCatalogProvider() {
+        val provider = dualIdManifest()
 
         val candidates = buildMetaDetailsManifestCandidates(
             manifests = listOf(provider),
@@ -94,6 +96,52 @@ class MetaDetailsManifestRoutingTest {
             preferredProviderKey = null,
         )
 
+        assertEquals(listOf("tt9876543"), candidates.map { it.requestedId })
+    }
+
+    @Test
+    fun dualIdOriginatingCatalogProviderKeepsOriginalIdAsLastFallback() {
+        val provider = dualIdManifest()
+
+        val candidates = buildMetaDetailsManifestCandidates(
+            manifests = listOf(provider),
+            type = "series",
+            originalId = "tmdb:12345",
+            resolvedId = "tt9876543",
+            preferredProviderKey = null,
+            catalogProviderKey = voiceSearchProviderKey(provider.transportUrl),
+        )
+
         assertEquals(listOf("tmdb:12345"), candidates.map { it.requestedId })
+    }
+
+    @Test
+    fun originalIdRemainsUsableWhenTmdbResolutionDoesNotProduceAnotherId() {
+        val provider = manifest("catalog", "tmdb:")
+
+        val candidates = buildMetaDetailsManifestCandidates(
+            manifests = listOf(provider),
+            type = "series",
+            originalId = "tmdb:12345",
+            resolvedId = "tmdb:12345",
+            preferredProviderKey = null,
+        )
+
+        assertEquals(listOf("tmdb:12345"), candidates.map { it.requestedId })
+    }
+
+    @Test
+    fun unrelatedTmdbOnlyAddonIsNotAddedWhenAResolvedIdExists() {
+        val provider = manifest("tmdb-only", "tmdb:")
+
+        val candidates = buildMetaDetailsManifestCandidates(
+            manifests = listOf(provider),
+            type = "series",
+            originalId = "tmdb:12345",
+            resolvedId = "tt9876543",
+            preferredProviderKey = null,
+        )
+
+        assertEquals(emptyList(), candidates)
     }
 }
