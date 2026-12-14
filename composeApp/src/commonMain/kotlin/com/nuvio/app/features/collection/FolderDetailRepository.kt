@@ -2,7 +2,7 @@ package com.nuvio.app.features.collection
 
 import co.touchlab.kermit.Logger
 import com.nuvio.app.features.addons.AddonRepository
-import com.nuvio.app.voiceSearchProviderKey
+import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.withCatalogDetailsProviderKey
 import com.nuvio.app.features.catalog.CATALOG_PAGE_SIZE
 import com.nuvio.app.features.catalog.CatalogPage

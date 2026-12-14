@@ -31,8 +31,6 @@ data class LibraryItem(
     val mediaCategory: String? = null,
     val rawPosterUrl: String? = null,
     val landscapePoster: String? = null,
-    /** Originating catalogue add-on retained for a later details-page metadata fallback. */
-    /** Explicit voice-search preference retained when a saved poster is reopened. */
     override val trackingProviderId: String? = null,
     override val trackingProviderItemId: String? = null,
     override val trackingSourceUrl: String? = null,
