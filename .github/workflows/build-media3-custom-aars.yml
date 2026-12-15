@@ -42,11 +42,6 @@ on:
       - 'tools/media3/verify-apk-16k.sh'
       - 'tools/media3/manifest/**'
       - 'tools/media3/patches/**'
-      - 'scripts/media3/**'
-      - 'scripts/tests/test-media3-aar-provenance.sh'
-      - 'scripts/tests/test-media3-build-pipeline-contract.sh'
-      - 'scripts/tests/test-media3-ffmpeg-9.1-build-helper.sh'
-      - 'scripts/tests/test-media3-1.11.1-source-upgrade.sh'
       - '!tools/media3/patches/**/*.md'
 
 permissions:
