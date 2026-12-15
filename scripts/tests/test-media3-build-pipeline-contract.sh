@@ -12,6 +12,7 @@ FFMPEG_TRUEHD_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0001-truehd-tail-
 FFMPEG_CHANNEL_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0002-delayed-frame-channel-count.patch"
 FFMPEG_OPUS_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0003-opus-silk-narrowband-resampler.patch"
 FFMPEG_UPGRADE_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-source-upgrade.sh"
+FFMPEG_HELPER_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-build-helper.sh"
 APK_VERIFIER="$REPO_DIR/tools/media3/verify-apk-16k.sh"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
@@ -37,7 +38,7 @@ fail() {
 [ -s "$APP_PROGUARD" ] || fail "App ProGuard rules are missing."
 grep -Fqx -- '-keep class androidx.media3.** { *; }' "$APP_PROGUARD" \
     || fail "R8 must preserve Media3 APIs used by reflection, including FFmpeg output telemetry."
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST"; do
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST" "$FFMPEG_HELPER_TEST"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -47,6 +48,8 @@ sh -n "$PREPARE" || fail "Native dependency preparation script has invalid POSIX
 sh -n "$FFMPEG_BUILDER" || fail "FFmpeg native build script has invalid POSIX shell syntax."
 sh -n "$FFMPEG_PATCH_APPLIER" || fail "FFmpeg 9.1 patch applier has invalid POSIX shell syntax."
 sh -n "$FFMPEG_UPGRADE_TEST" || fail "FFmpeg 9.1 source-upgrade test has invalid POSIX shell syntax."
+sh -n "$FFMPEG_HELPER_TEST" || fail "FFmpeg 9.1 build-helper regression test has invalid POSIX shell syntax."
+sh "$FFMPEG_HELPER_TEST"
 python3 - "$FFMPEG_PATCH_APPLIER" <<'PY'
 import pathlib
 import sys
