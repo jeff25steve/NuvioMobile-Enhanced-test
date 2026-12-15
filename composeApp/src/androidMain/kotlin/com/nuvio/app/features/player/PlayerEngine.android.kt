@@ -4928,13 +4928,13 @@ private fun FfmpegAudioRenderer?.playbackInfoOutputSnapshot(): ExoFfmpegAudioOut
             decoderName = null,
             channelCount = 0,
             sampleRate = 0,
-            pcmEncoding = C.NO_VALUE,
+            pcmEncoding = C.ENCODING_INVALID,
         )
     }
 
-    // The local AARs are upgraded atomically by the separate Media3 AAR pipeline.
-    // Keep the app compatible with the currently checked-in AAR while exposing the
-    // richer decoder telemetry as soon as the rebuilt FFmpeg renderer is packaged.
+    // The local decoder AARs are upgraded atomically by the separate Media3 AAR
+    // pipeline. Reflection keeps this app source compatible with the currently
+    // checked-in AAR and exposes the richer values once the rebuilt AAR is present.
     val rendererClass = renderer.javaClass
     fun invokeInt(name: String): Int =
         runCatching { rendererClass.getMethod(name).invoke(renderer) as? Int ?: 0 }
@@ -4948,10 +4948,9 @@ private fun FfmpegAudioRenderer?.playbackInfoOutputSnapshot(): ExoFfmpegAudioOut
         decoderName = invokeString("getActiveDecoderName"),
         channelCount = invokeInt("getActiveOutputChannelCount"),
         sampleRate = invokeInt("getActiveOutputSampleRate"),
-        pcmEncoding = invokeInt("getActiveOutputEncoding").takeIf { it != 0 } ?: C.NO_VALUE,
+        pcmEncoding = invokeInt("getActiveOutputEncoding").takeIf { it != 0 } ?: C.ENCODING_INVALID,
     )
 }
-
 private class ExoMediaInfoCache {
     private var tracks: androidx.media3.common.Tracks? = null
     private var mediaItem: MediaItem? = null
