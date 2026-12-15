@@ -45,6 +45,7 @@ cat > "$FIXTURE/included-build/composeApp/build.gradle" <<'GRADLE'
 tasks.register('testAndroidHostTest') {
     def marker = layout.buildDirectory.file('execution-count.txt')
     outputs.file(marker)
+    outputs.upToDateWhen { false }
     doLast {
         def file = marker.get().asFile
         file.parentFile.mkdirs()
