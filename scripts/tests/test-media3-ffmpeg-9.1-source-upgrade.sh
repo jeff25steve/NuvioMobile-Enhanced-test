@@ -1,0 +1,68 @@
+#!/bin/sh
+set -eu
+
+SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
+REPO_ROOT="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
+MANIFEST="$REPO_ROOT/tools/media3/manifest/1.11.1.json"
+VALIDATOR="$REPO_ROOT/scripts/media3/validate-aar-provenance.py"
+BUILDER="$REPO_ROOT/tools/media3/build-ffmpeg-9.1.sh"
+PATCH_APPLIER="$REPO_ROOT/tools/media3/apply-ffmpeg-9.1-patches.sh"
+PATCH_DIR="$REPO_ROOT/tools/media3/ffmpeg-patches/9.1"
+JNI_SOURCE="$REPO_ROOT/tools/media3/patches/1.11.1/ffmpeg_jni.cc"
+
+fail() {
+    printf 'FAIL: %s\n' "$1" >&2
+    exit 1
+}
+
+for file in "$MANIFEST" "$VALIDATOR" "$BUILDER" "$PATCH_APPLIER" \
+    "$PATCH_DIR/0001-truehd-tail-padding.patch" \
+    "$PATCH_DIR/0002-delayed-frame-channel-count.patch" "$JNI_SOURCE"; do
+    [ -s "$file" ] || fail "Required FFmpeg 9.1 source-upgrade file is missing: $file"
+done
+
+python3 "$VALIDATOR" "$MANIFEST" >/dev/null
+sh -n "$BUILDER" || fail "FFmpeg 9.1 native build script has invalid POSIX shell syntax."
+sh -n "$PATCH_APPLIER" || fail "FFmpeg 9.1 patch applier has invalid POSIX shell syntax."
+
+for patch in "$PATCH_DIR"/*.patch; do
+    git apply --numstat "$patch" >/dev/null || fail "Malformed FFmpeg 9.1 source patch: $(basename -- "$patch")"
+done
+
+grep -Fq 'decoderContext->input_sample_format != inputSampleFormat' "$JNI_SOURCE" \
+    || fail "JNI must compare the current decoded AVFrame format with the configured frame format."
+grep -Fq 'decoderContext->input_sample_rate != inputSampleRate' "$JNI_SOURCE" \
+    || fail "JNI must compare the current decoded AVFrame sample rate with the configured frame rate."
+grep -Fq 'frame->format' "$JNI_SOURCE" || fail "JNI no longer uses the decoded AVFrame sample format."
+grep -Fq 'frame->sample_rate > 0 ? frame->sample_rate : codecContext->sample_rate' "$JNI_SOURCE" \
+    || fail "JNI no longer prefers the current AVFrame sample rate."
+grep -Fq 'copyChannelLayout(&frame->ch_layout, inputLayout)' "$JNI_SOURCE" \
+    || fail "JNI must retain the actual decoded frame channel layout."
+
+python3 - "$MANIFEST" "$JNI_SOURCE" <<'PY'
+import json
+import pathlib
+import sys
+
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+jni = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+native = manifest["native_dependencies"]["ffmpeg"]
+build = manifest["ffmpeg"]["native_build"]
+assert manifest["media3_version"] == "1.11.1"
+assert native["ref"] == "release/9.1"
+assert native["version"] == "9.1"
+assert native["commit"] == "6a99270c64693cc15df80e2fc8ce6b1628a954b5"
+assert build["library_majors"] == {"avcodec": 63, "avutil": 61, "swresample": 7}
+assert build["status"] == "authored_not_executed"
+assert len(build["source_patches"]) == 2
+assert build["source_patches"][0]["commit"] == "1183e23bb98cf8e89a4bad8804e8179a3edf3221"
+assert build["source_patches"][1]["commit"] == "ee30cfa7f73c03cfa822107f678e65182948093f"
+assert manifest["ffmpeg"]["decoder_review"]["dts_x_height_channels"]["status"] == "deferred_experimental"
+assert manifest["ffmpeg"]["decoder_review"]["mlp_truehd_rewrite"]["status"] == "excluded"
+assert "decoderContext->input_sample_format != inputSampleFormat" in jni
+assert "decoderContext->input_sample_rate != inputSampleRate" in jni
+assert "decoderContext->output_sample_format,\n                                   inputSampleRate, &inputLayout,\n                                   inputSampleFormat, inputSampleRate" in jni
+PY
+
+printf 'PASS: FFmpeg 9.1 source pins, upstream backports, JNI frame-metadata contracts and Media3 AAR manifest are internally consistent.\n'
+printf 'NOTE: Static checks do not replace FFmpeg patch application, FATE, NDK compilation, AAR builds or device playback tests.\n'
