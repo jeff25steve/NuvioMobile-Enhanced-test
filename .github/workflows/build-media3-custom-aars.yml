@@ -2,8 +2,8 @@ name: Build Media3 1.11.1 Custom AAR Family
 
 # Native FFmpeg/Media3 changes are qualified here before merge. Pull requests
 # build all seven AARs and both Android APKs against the freshly generated
-# decoder AARs. A successful push to the integration branch then publishes
-# those same verified artifacts into the app's local dependency directory.
+# decoder AARs. Results are retained as workflow artifacts; this workflow never
+# writes generated binaries back to the integration branch.
 on:
   workflow_dispatch:
   pull_request:
@@ -24,11 +24,6 @@ on:
       - 'tools/media3/verify-apk-16k.sh'
       - 'tools/media3/manifest/**'
       - 'tools/media3/patches/**'
-      - 'scripts/media3/**'
-      - 'scripts/tests/test-media3-aar-provenance.sh'
-      - 'scripts/tests/test-media3-build-pipeline-contract.sh'
-      - 'scripts/tests/test-media3-ffmpeg-9.1-build-helper.sh'
-      - 'scripts/tests/test-media3-1.11.1-source-upgrade.sh'
       - '!tools/media3/patches/**/*.md'
   push:
     branches:
@@ -363,92 +358,3 @@ jobs:
       contents: read
     secrets: inherit
 
-  publish-verified-aar-family:
-    name: Publish the already-qualified AAR family to main-build-testing
-    needs:
-      - build-custom-media3-aars
-      - android-host-regression
-    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    permissions:
-      contents: write
-
-    steps:
-      - name: Checkout the exact source commit that produced the AARs
-        uses: actions/checkout@v7
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 0
-
-      - name: Download the exact AAR family built and APK-qualified above
-        uses: actions/download-artifact@v7
-        with:
-          name: media3-1.11.1-custom-aar-family
-          path: build/media3-1.11.1-aars
-
-      - name: Refuse publication if main-build-testing moved during the build
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch --no-tags origin "refs/heads/$GITHUB_REF_NAME:refs/remotes/origin/$GITHUB_REF_NAME"
-          current_branch_sha="$(git rev-parse "refs/remotes/origin/$GITHUB_REF_NAME")"
-          if [ "$current_branch_sha" != "$GITHUB_SHA" ]; then
-            echo "The integration branch advanced while native AARs were building; refusing stale binary publication." >&2
-            exit 1
-          fi
-
-      - name: Publish verified AARs and the three app decoder dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          aar_root="$GITHUB_WORKSPACE/build/media3-1.11.1-aars"
-          (
-            cd "$aar_root"
-            sha256sum --check SHA256SUMS
-          )
-          python3 scripts/media3/validate-aar-provenance.py "$aar_root/build-result.json" >/dev/null
-
-          generated="tools/media3/generated-aars"
-          mkdir -p "$generated"
-          cp "$aar_root"/lib-*-release.aar "$generated/"
-          install -m 0644 "$aar_root/build-result.json" "$generated/media3-1.11.1-build-result.json"
-          install -m 0644 "$aar_root/build-spec.json" "$generated/build-spec.json"
-          install -m 0644 "$aar_root/manifest.tsv" "$generated/manifest.tsv"
-          install -m 0644 "$aar_root/SHA256SUMS" "$generated/SHA256SUMS"
-          mkdir -p "$generated/native-build"
-          for report in \
-            media3-native-dependencies.txt \
-            media3-ffmpeg-native-build.txt \
-            source-patch-provenance.txt; do
-            install -m 0644 "$aar_root/native-build/$report" "$generated/native-build/$report"
-            test -s "$generated/native-build/$report"
-          done
-          test "$(find "$generated" -maxdepth 1 -type f -name 'lib-*-release.aar' | wc -l)" -eq 7
-          test -s "$generated/media3-1.11.1-build-result.json"
-          test -s "$generated/build-spec.json"
-          test -s "$generated/manifest.tsv"
-          test -s "$generated/SHA256SUMS"
-
-          for name in \
-            lib-decoder-av1-release.aar \
-            lib-decoder-ffmpeg-release.aar \
-            lib-decoder-mpegh-release.aar; do
-            cp "$aar_root/$name" "composeApp/libs/$name"
-            cmp -s "$aar_root/$name" "composeApp/libs/$name"
-          done
-          test "$(find composeApp/libs -maxdepth 1 -type f -name 'lib-decoder-*-release.aar' | wc -l)" -eq 3
-
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add tools/media3/generated-aars/
-          git add \
-            composeApp/libs/lib-decoder-av1-release.aar \
-            composeApp/libs/lib-decoder-ffmpeg-release.aar \
-            composeApp/libs/lib-decoder-mpegh-release.aar
-          if git diff --cached --quiet; then
-            echo "The verified Media3 AAR family and app decoder dependencies are already identical."
-            exit 0
-          fi
-          git commit -m "build(media3): integrate verified FFmpeg 9.1 decoder AARs"
-          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
