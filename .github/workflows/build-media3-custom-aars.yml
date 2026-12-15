@@ -10,7 +10,9 @@ on:
     paths:
       - 'tools/media3/apply-patches.sh'
       - 'tools/media3/build-aar-family.sh'
-      - 'tools/media3/build-ffmpeg-6.1.sh'
+      - 'tools/media3/build-ffmpeg-9.1.sh'
+      - 'tools/media3/apply-ffmpeg-9.1-patches.sh'
+      - 'tools/media3/ffmpeg-patches/9.1/**'
       - 'tools/media3/prepare-native-dependencies.sh'
       - 'tools/media3/verify-apk-16k.sh'
       - 'tools/media3/manifest/**'
