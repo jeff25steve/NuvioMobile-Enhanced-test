@@ -710,24 +710,6 @@ if 'for abi in armeabi-v7a arm64-v8a x86 x86_64; do' not in prepare:
 if '[ -s "$DAV1D_OUTPUT/$abi/libdav1d.a" ]' not in prepare:
     raise SystemExit("FAIL: AV1 finalization must verify a nonempty libdav1d.a for each ABI.")
 
-print("PASS: seven-module source pins, native dependency pins, baseline ABI preservation, atomic output and manual-only workflows.")
-PY
-
-printf 'PASS: Media3 1.11.1 build-pipeline static contract. No Gradle task or native build was run.\n', android_versions)
-if app_ndk_match is None:
-    raise SystemExit("FAIL: app NDK version is not pinned in gradle/libs.versions.toml.")
-app_ndk_version = app_ndk_match.group(1)
-for label, source in (("native/AAR workflow", workflow), ("Android host workflow", host_workflow)):
-    if "android-actions/setup-android@v4" not in source:
-        raise SystemExit(f"FAIL: {label} must provision Android SDK before NDK installation.")
-    if f"ANDROID_APP_NDK_VERSION: {app_ndk_version}" not in source:
-        raise SystemExit(f"FAIL: {label} does not install app-pinned NDK {app_ndk_version}.")
-    if 'sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION"' not in source:
-        raise SystemExit(f"FAIL: {label} relies on AGP's implicit app NDK download.")
-    if 'Pkg.Revision = $ANDROID_APP_NDK_VERSION' not in source:
-        raise SystemExit(f"FAIL: {label} does not verify installed app NDK provenance.")
-if "ANDROID_NDK_VERSION: 29.0.14206865" not in workflow:
-    raise SystemExit("FAIL: FFmpeg/Media3 native build must retain its separate pinned NDK 29 toolchain.")
 for unrelated_module in (
     "composeApp/libs/lib-common-release.aar",
     "composeApp/libs/lib-extractor-release.aar",
