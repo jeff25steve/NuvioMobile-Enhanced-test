@@ -191,15 +191,38 @@ python3 "$VALIDATOR" "$MANIFEST" >/dev/null
 python3 - "$MANIFEST" "$FFMPEG_BUILDER" <<'PY'
 import json
 import pathlib
-import re
+import sys
+
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+builder = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+ffmpeg = manifest["native_dependencies"]["ffmpeg"]
+native_build = manifest["ffmpeg"]["native_build"]
+for assignment, expected in (("FFMPEG_COMMIT", ffmpeg["commit"]), ("FFMPEG_VERSION", ffmpeg["version"])):
+    if f'{assignment}="{expected}"' not in builder:
+        raise SystemExit(f"FAIL: {assignment} in FFmpeg builder does not match the manifest.")
+if native_build["source_commit"] != ffmpeg["commit"]:
+    raise SystemExit("FAIL: FFmpeg native-build manifest pin differs from native_dependencies.ffmpeg.commit.")
+if native_build["build_script"] != "tools/media3/build-ffmpeg-9.1.sh":
+    raise SystemExit("FAIL: FFmpeg native-build manifest does not name the 9.1 builder.")
+if "ACTUAL_VERSION=" not in builder or "FFMPEG_DIR/RELEASE" not in builder:
+    raise SystemExit("FAIL: FFmpeg builder does not verify the pinned source RELEASE file.")
+if chr(92) + chr(36) + "{" in builder:
+    raise SystemExit("FAIL: FFmpeg builder contains escaped shell parameter expansions.")
+print("PASS: FFmpeg 9.1 builder commit/version pins, manifest source identity and RELEASE verification.")
+PY
+
+python3 - "$MANIFEST" "$FFMPEG_BUILDER" <<'PY'
+import json
+import pathlib
 import sys
 
 manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 script = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
 ffmpeg = manifest["native_dependencies"]["ffmpeg"]
-native_build = manifest["ffmpeg"]["native_build"]
-for assignment, expected in (("FFMPEG_COMMIT", ffmpeg["commit"]), ("FFMPEG_VERSION", ffmpeg["version"])):
-    match = re.search(rf'^{assignment}="([^"]+)"/RELEASE" not in script:
+for assignment, value in (("FFMPEG_COMMIT", ffmpeg["commit"]), ("FFMPEG_VERSION", ffmpeg["version"])):
+    if f'{assignment}="{value}"' not in script:
+        raise SystemExit(f"FAIL: {assignment} in FFmpeg builder does not match the manifest.")
+if "ACTUAL_VERSION=" not in script or "FFMPEG_DIR/RELEASE" not in script:
     raise SystemExit("FAIL: FFmpeg builder does not verify the pinned source RELEASE file.")
 print("PASS: FFmpeg builder commit/version pins match the manifest and verify the source RELEASE file.")
 PY
@@ -292,3 +315,24 @@ expect_rejected(
 )
 print("PASS: provenance validator rejects ambiguous refs, unpinned native sources, incomplete AAR sets, missing FFmpeg APIs/patches, malformed hashes and inconsistent native build inputs.")
 PY
+
+python3 - "$MANIFEST" "$REPO_DIR/tools/media3/build-ffmpeg-9.1.sh" <<'PY'
+import json
+import pathlib
+import sys
+
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+script = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+ffmpeg = manifest["native_dependencies"]["ffmpeg"]
+if f'FFMPEG_COMMIT="{ffmpeg["commit"]}"' not in script:
+    raise SystemExit("FAIL: FFmpeg build script commit differs from the provenance manifest.")
+if f'FFMPEG_VERSION="{ffmpeg["version"]}"' not in script:
+    raise SystemExit("FAIL: FFmpeg build script version differs from the provenance manifest.")
+if chr(92) + chr(36) + "{" in script:
+    raise SystemExit("FAIL: FFmpeg build script contains escaped shell parameter expansions.")
+if "ACTUAL_VERSION=" not in script or "FFMPEG_DIR/RELEASE" not in script:
+    raise SystemExit("FAIL: FFmpeg builder does not verify its pinned RELEASE file.")
+print("PASS: FFmpeg build script pins match the manifest and shell variables remain expandable.")
+PY
+
+printf 'PASS: Media3 1.11.1 custom-AAR provenance and FFmpeg build-script contracts.\n'
