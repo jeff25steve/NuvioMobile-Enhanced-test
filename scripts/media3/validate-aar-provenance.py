@@ -232,13 +232,25 @@ def validate(path: Path) -> None:
             "path": "tools/media3/ffmpeg-patches/9.1/0002-delayed-frame-channel-count.patch",
             "commit": "ee30cfa7f73c03cfa822107f678e65182948093f",
         },
+        {
+            "path": "tools/media3/ffmpeg-patches/9.1/0003-audio-gapless-flush-maintenance.patch",
+            "upstream_commits": [
+                "5cb7e42bf726a0ce64ae4bfe93de117008797bb7",
+                "d5327166cf26da2dc46bf06cd3718cf7af654709",
+                "c02ac4a9e071d5cfbea82318fa8d9f6cb55b353e",
+                "0cdc6d42235e0c0599b04646d21d71a816b9b1a0",
+                "111393a78b3af7b66c717288bed0ac047bec07bb",
+            ],
+        },
     ]
     actual_ffmpeg_patches = [
-        {"path": item.get("path"), "commit": item.get("commit")}
+        ({"path": item.get("path"), "commit": item.get("commit")}
+         if "commit" in item else
+         {"path": item.get("path"), "upstream_commits": item.get("upstream_commits")})
         for item in ffmpeg_native_build.get("source_patches", [])
     ]
     require(actual_ffmpeg_patches == expected_ffmpeg_patches,
-            "FFmpeg 9.1 must carry exactly the two reviewed decoder-correctness backports")
+            "FFmpeg 9.1 must carry the reviewed decoder and audio-maintenance backports")
     require_sha(ffmpeg_native_build.get("patch_applier_sha256"), SHA256,
                 "ffmpeg.native_build.patch_applier_sha256")
     require(all(isinstance(item.get("sha256"), str) and re.fullmatch(SHA256, item["sha256"])
