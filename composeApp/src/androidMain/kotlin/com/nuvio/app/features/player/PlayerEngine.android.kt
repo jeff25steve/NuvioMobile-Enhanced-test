@@ -2137,6 +2137,7 @@ private fun ExoPlayerSurface(
             }
             override fun onAudioDisabled(
                 eventTime: AnalyticsListener.EventTime,
+                decoderCounters: DecoderCounters,
             ) {
                 initializedAudioDecoderName = null
                 dispatchExoPlayerSnapshot()
