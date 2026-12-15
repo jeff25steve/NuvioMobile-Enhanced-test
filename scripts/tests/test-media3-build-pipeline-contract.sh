@@ -496,6 +496,8 @@ if "ffmpeg_source_patch_sha256." not in builder:
     raise SystemExit("FAIL: AAR provenance does not fingerprint the FFmpeg 9.1 patch applier and native source backports.")
 if "libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_format.h" not in builder:
     raise SystemExit("FAIL: AAR provenance omits the fixed PCM output-format helper overlay.")
+if "libraries/decoder_ffmpeg/src/test/java/androidx/media3/decoder/ffmpeg/FfmpegAudioRendererPolicyTest.java" not in builder:
+    raise SystemExit("FAIL: AAR provenance omits the unknown-format FFmpeg renderer policy regression test.")
 for marker in ("ffmpeg_build_wrapper_sha256", "media3_upstream_ffmpeg_build_script_sha256", "media3_effective_ffmpeg_build_script_sha256", "media3_ffmpeg_build_helper_adapter_sha256", "ffmpeg_obsolete_postproc_option_removed=true", "ffmpeg_configure_script_sha256", "ndk_clang_version", "opus_silk_narrowband_patch_sha256"):
     if marker not in ffmpeg_builder:
         raise SystemExit(f"FAIL: FFmpeg build provenance is missing: {marker}")
