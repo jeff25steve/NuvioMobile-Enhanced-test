@@ -9,6 +9,7 @@ BUILDER="$REPO_ROOT/tools/media3/build-ffmpeg-9.1.sh"
 PATCH_APPLIER="$REPO_ROOT/tools/media3/apply-ffmpeg-9.1-patches.sh"
 PATCH_DIR="$REPO_ROOT/tools/media3/ffmpeg-patches/9.1"
 JNI_SOURCE="$REPO_ROOT/tools/media3/patches/1.11.1/ffmpeg_jni.cc"
+RENDERER_SOURCE="$REPO_ROOT/tools/media3/patches/1.11.1/FfmpegAudioRenderer.java"
 
 fail() {
     printf 'FAIL: %s\n' "$1" >&2
@@ -17,7 +18,7 @@ fail() {
 
 for file in "$MANIFEST" "$VALIDATOR" "$BUILDER" "$PATCH_APPLIER" \
     "$PATCH_DIR/0001-truehd-tail-padding.patch" \
-    "$PATCH_DIR/0002-delayed-frame-channel-count.patch" "$JNI_SOURCE"; do
+    "$PATCH_DIR/0002-delayed-frame-channel-count.patch" "$JNI_SOURCE" "$RENDERER_SOURCE"; do
     [ -s "$file" ] || fail "Required FFmpeg 9.1 source-upgrade file is missing: $file"
 done
 
@@ -38,6 +39,19 @@ grep -Fq 'frame->sample_rate > 0 ? frame->sample_rate : codecContext->sample_rat
     || fail "JNI no longer prefers the current AVFrame sample rate."
 grep -Fq 'copyChannelLayout(&frame->ch_layout, inputLayout)' "$JNI_SOURCE" \
     || fail "JNI must retain the actual decoded frame channel layout."
+
+grep -Fq 'case SINK_FORMAT_SUPPORTED_DIRECTLY:' "$RENDERER_SOURCE" \
+    || fail "Renderer must prefer PCM float only when the AudioSink supports it directly."
+grep -Fq 'return !MimeTypes.AUDIO_AC3.equals(inputFormat.sampleMimeType);' "$RENDERER_SOURCE" \
+    || fail "Renderer float-selection policy changed without review."
+grep -Fq 'return sinkSupportsFormat(inputFormat, C.ENCODING_PCM_16BIT, outputChannelCount)' "$RENDERER_SOURCE" \
+    || fail "Renderer must retain its sink-checked PCM16 fallback."
+grep -Fq 'downmixNormalizationEnabled && outputEncoding == C.ENCODING_PCM_FLOAT' "$RENDERER_SOURCE" \
+    || fail "Optional downmix normalization must remain float/downmix-specific."
+grep -Fq 'return copyChannelLayout(inputLayout, outputLayout);' "$JNI_SOURCE" \
+    || fail "JNI must preserve the decoded channel layout unless an actual downmix is requested."
+grep -Fq 'inputLayout->nb_channels >' "$JNI_SOURCE" \
+    || fail "JNI downmix must be gated on the source having more channels than the requested output."
 
 python3 - "$MANIFEST" "$JNI_SOURCE" <<'PY'
 import json
