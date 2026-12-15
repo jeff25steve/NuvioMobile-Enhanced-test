@@ -283,7 +283,7 @@ for marker in (
     'if (env->ExceptionCheck())',
     'char buffer[ERROR_STRING_BUFFER_LENGTH]',
     'if (!copyChannelLayout(&inputLayout, &cachedInputLayout))',
-    'if (!copyChannelLayout(&outputLayout, &cachedOutputLayout))',
+    'if (cacheOutputFormat && !copyChannelLayout(&outputLayout, &cachedOutputLayout))',
     'playbackInfo.playbackState != Player.STATE_IDLE',
     'playbackEndsWhileMediaPeriodIsLoading_isLoadingBecomesFalse',
 ):
