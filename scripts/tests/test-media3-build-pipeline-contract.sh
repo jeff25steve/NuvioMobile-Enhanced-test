@@ -135,9 +135,13 @@ required_premerge_workflow_markers = (
     "pull_request:",
     "branches:",
     "Copy rebuilt decoder AARs into the app's local dependency directory",
-    "composeApp/libs/lib-decoder-av1-release.aar",
-    "composeApp/libs/lib-decoder-ffmpeg-release.aar",
-    "composeApp/libs/lib-decoder-mpegh-release.aar",
+    'app_libs="$GITHUB_WORKSPACE/composeApp/libs"',
+    "lib-decoder-av1-release.aar",
+    "lib-decoder-ffmpeg-release.aar",
+    "lib-decoder-mpegh-release.aar",
+    'cp "$source_aar" "$app_libs/$name"',
+    'artifacts[name]["target_sha256"]',
+    "hashlib.sha256((app_libs / name).read_bytes()).hexdigest()",
     ":androidApp:assembleFullDebug",
     ":androidApp:assemblePlaystoreDebug",
     "media3-1.11.1-upgrade-apk-validation",
@@ -539,8 +543,8 @@ for report in ("media3-native-dependencies.txt", "media3-ffmpeg-native-build.txt
 if 'validate-aar-provenance.py" "$STAGING_ROOT/build-result.json"' not in builder:
     raise SystemExit("FAIL: generated build-result manifest must be revalidated before publication.")
 
-if "workflow_dispatch:" not in workflow:
-    raise SystemExit("FAIL: custom AAR workflow must be manually dispatchable.")
+if "workflow_dispatch:" in workflow:
+    raise SystemExit("FAIL: custom AAR qualification must not expose a manual dispatch trigger.")
 if "android-actions/setup-android@v4" not in workflow:
     raise SystemExit("FAIL: workflow must use the current Android SDK setup action.")
 if "SDK_ROOT=" not in workflow or "ANDROID_SDK_ROOT" not in workflow or "ANDROID_HOME" not in workflow:
@@ -559,28 +563,15 @@ if not re.search(r"(?m)^  push:\s*\n    branches:\s*\n      - main-build-testing
     raise SystemExit("FAIL: custom AAR workflow push trigger must be restricted to main-build-testing.")
 if not re.search(r"(?m)^permissions:\s*\n  contents: read\s*$", workflow):
     raise SystemExit("FAIL: custom AAR workflow must default to read-only repository permissions.")
-build_job = workflow.split("  build-custom-media3-aars:", 1)[1].split("  publish-verified-aar-family:", 1)[0]
-publish_job = workflow.split("  publish-verified-aar-family:", 1)[1]
+build_job = workflow.split("  build-custom-media3-aars:", 1)[1]
 if re.search(r"(?m)^concurrency:$", workflow):
     raise SystemExit("FAIL: workflow-wide concurrency must not hold the native build slot while host tests run.")
 if "group: media3-1.11.1-custom-aar-build-${{ github.event.pull_request.number || github.ref }}" not in build_job or "cancel-in-progress: true" not in build_job:
     raise SystemExit("FAIL: native AAR concurrency must be scoped to the build job and superseded by newer PR heads.")
-if "contents: write" in build_job or "contents: write" in workflow.split("jobs:", 1)[1].split("  build-custom-media3-aars:", 1)[0]:
-    raise SystemExit("FAIL: only the post-build publication job may receive repository write permission.")
-if "contents: write" not in publish_job or "github.event_name == 'push'" not in publish_job or "refs/heads/main-build-testing" not in publish_job:
-    raise SystemExit("FAIL: verified AAR publication must be restricted to pushes to main-build-testing.")
-if "android-host-regression" not in publish_job.split("steps:", 1)[0]:
-    raise SystemExit("FAIL: AAR publication must wait for the Android host regression workflow to pass.")
-for provenance_item in (
-    "build-spec.json",
-    "manifest.tsv",
-    "native-build",
-    "media3-native-dependencies.txt",
-    "media3-ffmpeg-native-build.txt",
-    "source-patch-provenance.txt",
-):
-    if provenance_item not in publish_job:
-        raise SystemExit(f"FAIL: published AAR bundle omits auditable build provenance: {provenance_item}")
+if "publish-verified-aar-family:" in workflow or "contents: write" in workflow or "git push" in workflow:
+    raise SystemExit("FAIL: native AAR qualification must remain read-only and must never publish generated binaries.")
+if "actions/upload-artifact" not in workflow or "media3-1.11.1-custom-aar-family" not in workflow:
+    raise SystemExit("FAIL: verified AAR family and provenance must be retained as a workflow artifact.")
 if "media3-1.11.1-upgrade-apk-validation" not in workflow:
     raise SystemExit("FAIL: the rebuilt AAR family must be consumed by the Full and Play Store APK validation step.")
 for required_path in (
@@ -599,7 +590,7 @@ for required_path in (
 ):
     if required_path not in workflow:
         raise SystemExit(f"FAIL: custom AAR workflow push trigger is missing its path filter: {required_path}")
-for excluded_path in ("scripts/tests/test-media3-*", "tools/media3/tests/**"):
+for excluded_path in ("scripts/media3/**", "scripts/tests/test-media3-*", "tools/media3/tests/**"):
     if excluded_path in workflow:
         raise SystemExit(f"FAIL: validation-only input must not trigger the expensive native AAR rebuild: {excluded_path}")
 trigger_paths = workflow.split("paths:", 1)[1].split("permissions:", 1)[0]
@@ -614,10 +605,10 @@ if 'case "$NINJA_VERSION" in' not in builder or 'PIP_NINJA_VERSION=' not in buil
 if 'case "$NINJA_VERSION" in' not in prepare or 'PIP_NINJA_VERSION=' not in prepare:
     raise SystemExit("FAIL: native dependency preparation must allow the pinned Kitware Ninja suffix and verify the exact pip package version.")
 if "actions/upload-artifact" not in workflow:
-    raise SystemExit("FAIL: manual workflow must publish the staged AAR family as an artifact.")
+    raise SystemExit("FAIL: native qualification must retain the staged AAR family as an artifact.")
 
-if "workflow_dispatch:" not in source_test_workflow or "pull_request:" not in source_test_workflow:
-    raise SystemExit("FAIL: source-patch qualification must support both PR validation and manual dispatch.")
+if "pull_request:" not in source_test_workflow or "workflow_dispatch:" in source_test_workflow:
+    raise SystemExit("FAIL: source-patch qualification must run from scoped PR validation, without manual dispatch.")
 
 # Robolectric SDK 36 requires Java 21; keep the source-test workflow toolchain aligned.
 if "java-version: '21'" not in source_test_workflow or "Set up Java 21" not in source_test_workflow:
@@ -1071,8 +1062,8 @@ for report in ("media3-native-dependencies.txt", "media3-ffmpeg-native-build.txt
 if 'validate-aar-provenance.py" "$STAGING_ROOT/build-result.json"' not in builder:
     raise SystemExit("FAIL: generated build-result manifest must be revalidated before publication.")
 
-if "workflow_dispatch:" not in workflow:
-    raise SystemExit("FAIL: custom AAR workflow must be manually dispatchable.")
+if "workflow_dispatch:" in workflow:
+    raise SystemExit("FAIL: custom AAR qualification must not expose a manual dispatch trigger.")
 if "android-actions/setup-android@v4" not in workflow:
     raise SystemExit("FAIL: workflow must use the current Android SDK setup action.")
 if "SDK_ROOT=" not in workflow or "ANDROID_SDK_ROOT" not in workflow or "ANDROID_HOME" not in workflow:
@@ -1091,28 +1082,15 @@ if not re.search(r"(?m)^  push:\s*\n    branches:\s*\n      - main-build-testing
     raise SystemExit("FAIL: custom AAR workflow push trigger must be restricted to main-build-testing.")
 if not re.search(r"(?m)^permissions:\s*\n  contents: read\s*$", workflow):
     raise SystemExit("FAIL: custom AAR workflow must default to read-only repository permissions.")
-build_job = workflow.split("  build-custom-media3-aars:", 1)[1].split("  publish-verified-aar-family:", 1)[0]
-publish_job = workflow.split("  publish-verified-aar-family:", 1)[1]
+build_job = workflow.split("  build-custom-media3-aars:", 1)[1]
 if re.search(r"(?m)^concurrency:$", workflow):
     raise SystemExit("FAIL: workflow-wide concurrency must not hold the native build slot while host tests run.")
 if "group: media3-1.11.1-custom-aar-build-${{ github.event.pull_request.number || github.ref }}" not in build_job or "cancel-in-progress: true" not in build_job:
     raise SystemExit("FAIL: native AAR concurrency must be scoped to the build job and superseded by newer PR heads.")
-if "contents: write" in build_job or "contents: write" in workflow.split("jobs:", 1)[1].split("  build-custom-media3-aars:", 1)[0]:
-    raise SystemExit("FAIL: only the post-build publication job may receive repository write permission.")
-if "contents: write" not in publish_job or "github.event_name == 'push'" not in publish_job or "refs/heads/main-build-testing" not in publish_job:
-    raise SystemExit("FAIL: verified AAR publication must be restricted to pushes to main-build-testing.")
-if "android-host-regression" not in publish_job.split("steps:", 1)[0]:
-    raise SystemExit("FAIL: AAR publication must wait for the Android host regression workflow to pass.")
-for provenance_item in (
-    "build-spec.json",
-    "manifest.tsv",
-    "native-build",
-    "media3-native-dependencies.txt",
-    "media3-ffmpeg-native-build.txt",
-    "source-patch-provenance.txt",
-):
-    if provenance_item not in publish_job:
-        raise SystemExit(f"FAIL: published AAR bundle omits auditable build provenance: {provenance_item}")
+if "publish-verified-aar-family:" in workflow or "contents: write" in workflow or "git push" in workflow:
+    raise SystemExit("FAIL: native AAR qualification must remain read-only and must never publish generated binaries.")
+if "actions/upload-artifact" not in workflow or "media3-1.11.1-custom-aar-family" not in workflow:
+    raise SystemExit("FAIL: verified AAR family and provenance must be retained as a workflow artifact.")
 if "media3-1.11.1-upgrade-apk-validation" not in workflow:
     raise SystemExit("FAIL: the rebuilt AAR family must be consumed by the Full and Play Store APK validation step.")
 for required_path in (
@@ -1131,7 +1109,7 @@ for required_path in (
 ):
     if required_path not in workflow:
         raise SystemExit(f"FAIL: custom AAR workflow push trigger is missing its path filter: {required_path}")
-for excluded_path in ("scripts/tests/test-media3-*", "tools/media3/tests/**"):
+for excluded_path in ("scripts/media3/**", "scripts/tests/test-media3-*", "tools/media3/tests/**"):
     if excluded_path in workflow:
         raise SystemExit(f"FAIL: validation-only input must not trigger the expensive native AAR rebuild: {excluded_path}")
 trigger_paths = workflow.split("paths:", 1)[1].split("permissions:", 1)[0]
@@ -1146,10 +1124,10 @@ if 'case "$NINJA_VERSION" in' not in builder or 'PIP_NINJA_VERSION=' not in buil
 if 'case "$NINJA_VERSION" in' not in prepare or 'PIP_NINJA_VERSION=' not in prepare:
     raise SystemExit("FAIL: native dependency preparation must allow the pinned Kitware Ninja suffix and verify the exact pip package version.")
 if "actions/upload-artifact" not in workflow:
-    raise SystemExit("FAIL: manual workflow must publish the staged AAR family as an artifact.")
+    raise SystemExit("FAIL: native qualification must retain the staged AAR family as an artifact.")
 
-if "workflow_dispatch:" not in source_test_workflow or "pull_request:" not in source_test_workflow:
-    raise SystemExit("FAIL: source-patch qualification must support both PR validation and manual dispatch.")
+if "pull_request:" not in source_test_workflow or "workflow_dispatch:" in source_test_workflow:
+    raise SystemExit("FAIL: source-patch qualification must run from scoped PR validation, without manual dispatch.")
 
 # Robolectric SDK 36 requires Java 21; keep the source-test workflow toolchain aligned.
 if "java-version: '21'" not in source_test_workflow or "Set up Java 21" not in source_test_workflow:
@@ -1262,7 +1240,7 @@ if 'for abi in armeabi-v7a arm64-v8a x86 x86_64; do' not in prepare:
 if '[ -s "$DAV1D_OUTPUT/$abi/libdav1d.a" ]' not in prepare:
     raise SystemExit("FAIL: AV1 finalization must verify a nonempty libdav1d.a for each ABI.")
 
-print("PASS: seven-module source pins, native dependency pins, baseline ABI preservation, atomic output and manual-only workflows.")
+print("PASS: seven-module source pins, native dependency pins, baseline ABI preservation, atomic output and read-only artifact-only workflows.")
 PY
 
 printf 'PASS: Media3 1.11.1 build-pipeline static contract. No Gradle task or native build was run.\n'
