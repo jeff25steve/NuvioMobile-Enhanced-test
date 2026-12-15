@@ -636,6 +636,28 @@ jobs:
 
           cp scripts/nuvio-phone-benchmark.sh phone-benchmark/
           cp scripts/run-android-startup-profile-benchmark.sh phone-benchmark/
+          [[ -n "${GITHUB_SHA:-}" && -n "${GITHUB_RUN_ID:-}" && -n "${GITHUB_RUN_ATTEMPT:-}" ]] || {
+            echo "GitHub source/run identity is incomplete; refusing to publish an untraceable phone bundle." >&2
+            exit 1
+          }
+          cat > phone-benchmark/BUILD-PROVENANCE.txt <<EOF
+          source_commit=$GITHUB_SHA
+          workflow_run_id=$GITHUB_RUN_ID
+          workflow_run_attempt=$GITHUB_RUN_ATTEMPT
+          workflow=$GITHUB_WORKFLOW
+          workflow_ref=$GITHUB_WORKFLOW_REF
+          ref=$GITHUB_REF
+          event=$GITHUB_EVENT_NAME
+          run_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID
+          generated_at_utc=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+          debug_signing_certificate_sha256=$EXPECTED_CERT_SHA256
+          target_abi=arm64-v8a
+          full_profile_variant=nonMinifiedRelease
+          playstore_profile_variant=nonMinifiedRelease
+          full_benchmark_variant=benchmarkRelease
+          playstore_benchmark_variant=benchmarkRelease
+          EOF
+          test -s phone-benchmark/BUILD-PROVENANCE.txt || { echo "Missing build provenance manifest." >&2; exit 1; }
           test "$(find phone-benchmark -maxdepth 1 -type f -name '*.apk' | wc -l)" -eq 8 || {
             echo "Phone bundle must contain exactly eight APKs (four app/test pairs)." >&2
             exit 1
@@ -697,6 +719,9 @@ jobs:
           com.nuvio.media (the production app).
 
           RESULTS
+          BUILD-PROVENANCE.txt records the exact source commit, workflow run, variants,
+          ABI and shared signing-certificate digest. The runner copies it into every
+          result directory and includes it with the installed APK SHA-256 values.
           My Files > Internal storage > Download > NuvioStartupBenchmark contains
           copied instrumentation logs, generated source profile text and Macrobenchmark
           JSON/traces. Upload that folder here for review.
@@ -725,8 +750,8 @@ jobs:
             find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
             sha256sum --check SHA256SUMS.txt
           )
-          test "$(find phone-benchmark -maxdepth 1 -type f | wc -l)" -eq 12 || {
-            echo "Phone bundle must contain eight APKs, two scripts, START-HERE.txt and SHA256SUMS.txt." >&2
+          test "$(find phone-benchmark -maxdepth 1 -type f | wc -l)" -eq 13 || {
+            echo "Phone bundle must contain eight APKs, two scripts, START-HERE.txt, BUILD-PROVENANCE.txt and SHA256SUMS.txt." >&2
             exit 1
           }
           find phone-benchmark -maxdepth 1 -type f -printf '%f (%s bytes)\n' | sort
