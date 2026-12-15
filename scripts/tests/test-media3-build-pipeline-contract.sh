@@ -16,6 +16,7 @@ APK_VERIFIER="$REPO_DIR/tools/media3/verify-apk-16k.sh"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
 APP_GRADLE="$REPO_DIR/composeApp/build.gradle.kts"
+APP_PROGUARD="$REPO_DIR/composeApp/proguard-rules.pro"
 SOURCE_TEST_WORKFLOW="$REPO_DIR/.github/workflows/test-media3-source-patches.yml"
 MAVEN_MIRROR_INIT="$REPO_DIR/.github/gradle/maven-central-mirror.init.gradle"
 PATCH_APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
@@ -33,6 +34,9 @@ fail() {
     exit 1
 }
 
+[ -s "$APP_PROGUARD" ] || fail "App ProGuard rules are missing."
+grep -Fqx -- '-keep class androidx.media3.** { *; }' "$APP_PROGUARD" \
+    || fail "R8 must preserve Media3 APIs used by reflection, including FFmpeg output telemetry."
 for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
