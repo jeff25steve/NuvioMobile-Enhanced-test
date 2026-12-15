@@ -1938,6 +1938,9 @@ if ! FAKE_API=33 FAKE_SHELL_ROOT=1 sh "$BUNDLE/nuvio-phone-benchmark.sh" measure
 fi
 api33_result_dir="$(find "$TMP/output/full" -mindepth 1 -maxdepth 1 -type d -name 'measure-*' -print | sort | tail -n 1)"
 [ -n "$api33_result_dir" ] || { echo 'FAIL: API 33 report fixture did not produce a measure-* result.' >&2; exit 1; }
+[ -s "$api33_result_dir/BUILD-PROVENANCE.txt" ] || { echo 'FAIL: measurement result did not preserve BUILD-PROVENANCE.txt.' >&2; exit 1; }
+grep -Fq 'source_commit=fixture-commit' "$api33_result_dir/BUILD-PROVENANCE.txt" || { echo 'FAIL: copied build provenance lost the source commit.' >&2; exit 1; }
+grep -Fq 'source_commit=fixture-commit' "$api33_result_dir/provenance.txt" || { echo 'FAIL: per-run provenance summary omitted the source commit.' >&2; exit 1; }
 for expected in \
   'Android API: 33' \
   'API 33 uses the pre-34 reset path' \
