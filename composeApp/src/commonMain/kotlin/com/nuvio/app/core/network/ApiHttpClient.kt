@@ -36,8 +36,8 @@ internal suspend fun readBoundedResponseBytes(
             totalBytesRead,
             output.size - totalBytesRead,
         )
-        if (count == -1L) break
-        if (count == 0L) continue
+        if (count == -1) break
+        if (count == 0) continue
         totalBytesRead += count
     }
 
