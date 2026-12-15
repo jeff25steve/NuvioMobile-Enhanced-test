@@ -64,6 +64,12 @@ grep -Fq 'resolvePcmOutputFormat' "$OUTPUT_FORMAT_SOURCE" \
     || fail "Fixed PCM output-format resolver is missing."
 grep -Fq 'resolvePcmOutputFormat' "$JNI_SOURCE" \
     || fail "JNI does not use the fixed PCM output-format resolver."
+grep -Fq 'return decoderContext->has_output_layout' "$JNI_SOURCE" \
+    || fail "JNI must not report decoded PCM channels before the first output frame."
+grep -Fq 'return decoderContext->has_output_sample_rate' "$JNI_SOURCE" \
+    || fail "JNI must not report decoded PCM sample rate before the first output frame."
+grep -Fq ': 0;' "$JNI_SOURCE" \
+    || fail "JNI unknown decoded-output telemetry must remain unset before first-frame configuration."
 grep -Fq 'outputSampleRate, &inputLayout' "$JNI_SOURCE" \
     || fail "JNI does not resample input frames to the pinned PCM output rate."
 grep -Fq 'clearResampler(decoderContext, /* clearOutputFormat= */ false)' "$JNI_SOURCE" \
