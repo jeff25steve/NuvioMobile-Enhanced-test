@@ -160,6 +160,18 @@ for name in manifest["source_patch_files"]:
         raise SystemExit(f"FAIL: missing source patch for provenance: {name}")
     lines.append(f"patch_sha256.{name}={hashlib.sha256(path.read_bytes()).hexdigest()}")
 
+ffmpeg_native = manifest["ffmpeg"]["native_build"]
+ffmpeg_patch_applier = repo_root / ffmpeg_native["patch_applier"]
+if not ffmpeg_patch_applier.is_file():
+    raise SystemExit("FAIL: missing FFmpeg patch applier for provenance.")
+lines.append(f"ffmpeg_patch_applier_sha256={hashlib.sha256(ffmpeg_patch_applier.read_bytes()).hexdigest()}")
+for item in ffmpeg_native["source_patches"]:
+    name = item["path"]
+    path = repo_root / name
+    if not path.is_file():
+        raise SystemExit(f"FAIL: missing FFmpeg native source patch for provenance: {name}")
+    lines.append(f"ffmpeg_source_patch_sha256.{name}={hashlib.sha256(path.read_bytes()).hexdigest()}")
+
 diff = subprocess.run(
     ["git", "-C", str(source_root), "diff", "--binary", "HEAD"],
     check=True,
@@ -187,7 +199,7 @@ PY
 # Prepare pinned dav1d/cpu_features/MPEG-H inputs and build AV1 for all ABIs.
 sh "$REPO_ROOT/tools/media3/prepare-native-dependencies.sh" "$SOURCE_ROOT"
 
-sh "$REPO_ROOT/tools/media3/build-ffmpeg-6.1.sh" "$SOURCE_ROOT"
+sh "$REPO_ROOT/tools/media3/build-ffmpeg-9.1.sh" "$SOURCE_ROOT"
 
 # Gradle's externalNativeBuild compiles the pinned MPEG-H source and JNI wrapper.
 [ -f "$SOURCE_ROOT/libraries/decoder_mpegh/src/main/jni/libmpegh/CMakeLists.txt" ] \
