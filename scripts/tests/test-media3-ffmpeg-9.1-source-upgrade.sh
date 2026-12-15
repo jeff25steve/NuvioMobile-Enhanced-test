@@ -30,6 +30,17 @@ done
 python3 "$VALIDATOR" "$MANIFEST" >/dev/null
 sh -n "$BUILDER" || fail "FFmpeg 9.1 native build script has invalid POSIX shell syntax."
 sh -n "$PATCH_APPLIER" || fail "FFmpeg 9.1 patch applier has invalid POSIX shell syntax."
+grep -Fq "sed '/^$/d; s/^...//'" "$PATCH_APPLIER" \
+    || fail "FFmpeg patch applier must strip both Git status columns and the filename separator."
+if grep -Fq "sed '/^$/d; s/^..//'" "$PATCH_APPLIER"; then
+    fail "FFmpeg patch applier leaves Git porcelain's separator space in changed paths."
+fi
+porcelain_fixture="$(printf ' M libavcodec/decode.c\\n?? tests/ref/fate/truehd-matroska-tail')"
+normalized_paths="$(printf '%s\\n' "$porcelain_fixture" | sed '/^$/d; s/^...//')"
+printf '%s\\n' "$normalized_paths" | grep -Fxq 'libavcodec/decode.c' \
+    || fail "Git porcelain modified-file path normalization is incorrect."
+printf '%s\\n' "$normalized_paths" | grep -Fxq 'tests/ref/fate/truehd-matroska-tail' \
+    || fail "Git porcelain untracked-file path normalization is incorrect."
 python3 - "$PATCH_APPLIER" "$BUILDER" "$MEDIA3_BUILD_CONTRACT" <<'PY'
 import pathlib
 import sys
