@@ -34,14 +34,15 @@ import sys
 applier, builder, contract = map(lambda value: pathlib.Path(value).read_text(encoding="utf-8"), sys.argv[1:])
 assert applier.count("verify_patched_tree() {") == 1
 assert applier.count('git -C "$FFMPEG_DIR" apply "$TRUEHD_PATCH"') == 1
-assert "PASS: FFmpeg 9.1 decoder and audio-maintenance patches are applied and provenance-checked." in applier
+assert "PASS: FFmpeg 9.1 decoder patches are applied and provenance-checked." in applier
 assert "LIBAVCODEC_VERSION_MAJOR[[:space:]]+63$" in applier
 assert "LIBAVUTIL_VERSION_MAJOR[[:space:]]+61$" in applier
 assert "LIBSWRESAMPLE_VERSION_MAJOR[[:space:]]+7$" in applier
 assert "OUTPUT_IN_PROGRESS" in builder and 'rm -f "$OUTPUT_IN_PROGRESS"' in builder
 assert "ffmpeg_native_library_majors=avcodec:63,avutil:61,swresample:7" in builder
-assert "source_patch_provenance.txt" in contract
-assert "ffmpeg_source_patch_sha256." in contract or 'ffmpeg_source_patch_sha256.' in contract
+assert "ffmpeg_patch_applier_sha256." in builder
+assert "truehd_tail_patch_sha256." in builder
+assert "delayed_frame_channel_count_patch_sha256." in builder
 PY
 
 for patch in "$PATCH_DIR"/*.patch; do
