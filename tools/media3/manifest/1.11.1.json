@@ -158,14 +158,14 @@
           "commit": "1183e23bb98cf8e89a4bad8804e8179a3edf3221",
           "description": "Avoid double-trimming the TrueHD final samples when stream-end shortening overlaps packet discard padding.",
           "upstream_fate_target": "fate-truehd-matroska-tail",
-          "sha256": "fe87f5bc0ce0684d7d394a3632060ffd27563d26"
+          "sha256": "8fe9301b3e0453a67e18a73f7324f3bd66d9cc66199140395adbb881e7e30af8"
         },
         {
           "path": "tools/media3/ffmpeg-patches/9.1/0002-delayed-frame-channel-count.patch",
           "commit": "ee30cfa7f73c03cfa822107f678e65182948093f",
           "description": "Trim delayed decoded samples using the channel count attached to the returned AVFrame.",
           "regression_test": "No dedicated FATE test was included by the upstream commit; changing-layout stream coverage remains required.",
-          "sha256": "ec4dd98f7a113d15822f2623bd3394430c994064"
+          "sha256": "0ea6885f24d9c5b3b65a4d48000bad85dfb2973bd731c0c0f07fb3091644e2ba"
         }
       ],
       "patch_applier_sha256": "017da9129c969bc5d3f0a41996520606b35cae8d52ada3ef1e770792afe45d35",
