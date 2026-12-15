@@ -245,7 +245,7 @@ def validate(path: Path) -> None:
     patch_applier_path = Path(__file__).resolve().parents[2] / "tools/media3/apply-ffmpeg-9.1-patches.sh"
     patch_applier_sha256 = hashlib.sha256(patch_applier_path.read_bytes()).hexdigest()
     require(ffmpeg_native_build.get("patch_applier_sha256") == patch_applier_sha256,
-            "ffmpeg.native_build.patch_applier_sha256 does not match the exact patch-applier file")
+            f"ffmpeg.native_build.patch_applier_sha256 does not match the exact patch-applier file; expected SHA-256: {patch_applier_sha256}")
     require(all(isinstance(item.get("sha256"), str) and re.fullmatch(SHA256, item["sha256"])
                 for item in ffmpeg_native_build.get("source_patches", [])),
             "FFmpeg native source patches must be pinned by SHA-256")
