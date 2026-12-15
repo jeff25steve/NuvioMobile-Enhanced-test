@@ -5,7 +5,25 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 VALIDATOR="$REPO_DIR/scripts/media3/validate-aar-provenance.py"
 MANIFEST="$REPO_DIR/tools/media3/manifest/1.11.1.json"
-FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-6.1.sh"
+# Resolve the native builder from the same manifest that validates its source pin.
+# This keeps provenance checks aligned when the FFmpeg source line changes.
+FFMPEG_BUILDER="$(python3 - "$MANIFEST" "$REPO_DIR" <<'PY'
+import json
+import pathlib
+import sys
+
+manifest_path = pathlib.Path(sys.argv[1])
+repo_root = pathlib.Path(sys.argv[2]).resolve()
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+relative = pathlib.PurePosixPath(manifest["ffmpeg"]["native_build"]["build_script"])
+if relative.is_absolute() or ".." in relative.parts:
+    raise SystemExit("FAIL: FFmpeg build_script must be a repository-relative path without traversal.")
+builder = (repo_root / pathlib.Path(*relative.parts)).resolve()
+if not builder.is_relative_to(repo_root):
+    raise SystemExit("FAIL: FFmpeg build_script resolves outside the repository.")
+print(builder)
+PY
+)"
 AAR_BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 BUILD_TOOLCHAIN_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0021-gradle-wrapper-checksum.patch"
 PATCH_APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
