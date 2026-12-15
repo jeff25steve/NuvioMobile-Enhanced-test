@@ -134,7 +134,7 @@ else
     grep -Fq "silk_resample_filter_size" "$FFMPEG_DIR/libavcodec/opus/dec.c" || fail "Opus SILK resampler lookahead correction is missing."
     grep -Fq "av_rescale(skip_samples, frame->sample_rate, avctx->sample_rate)" "$FFMPEG_DIR/libavcodec/decode.c" || fail "Frame-rate-aware skip-sample correction is missing."
     grep -Fq "sbr_ctx_reset(ac, che)" "$FFMPEG_DIR/libavcodec/aac/aacdec.c" || fail "AAC SBR flush reset is missing."
-    grep -Fq "fate-opus-silk-lbrr-mono:         CMP_TARGET = 37" "$FFMPEG_DIR/tests/fate/opus.mak" || fail "Updated Opus SILK regression target is missing."
+    grep -Fq "fate-opus-silk-lbrr-mono:    CMP_TARGET = 37" "$FFMPEG_DIR/tests/fate/opus.mak" || fail "Updated Opus SILK regression target is missing."
     [ -s "$REFERENCE_FILE" ] || fail "TrueHD FATE reference was not created."
     grep -Fq '#sample_rate 0: 48000' "$REFERENCE_FILE" || fail "TrueHD FATE reference lost its sample-rate assertion."
     grep -Fq '0,        800,        800,       33,       66, 0xf52f1ddc' "$REFERENCE_FILE" || fail "TrueHD FATE reference is incorrect."
