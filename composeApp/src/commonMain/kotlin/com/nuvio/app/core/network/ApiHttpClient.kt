@@ -2,6 +2,7 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.availableForRead
 import io.ktor.utils.io.readAvailable
 import kotlinx.io.IOException
 
@@ -19,21 +20,31 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // readAvailable(ByteArray, ...) is the public ByteReadChannel API. It
-    // suspends while the channel is open and empty, drains buffered bytes
-    // before reporting EOF, and never exposes Ktor's internal kotlinx-io
-    // read buffer.
+    // The byte-array readAvailable overload returns -1 as soon as the channel
+    // is closed, even when its read buffer still contains the producer's final
+    // flushed bytes. The buffer callback overload instead gates on available
+    // bytes, so it can drain that tail after close. awaitContent is used only
+    // when the callback reports an empty buffer.
     val output = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
 
     try {
         while (totalBytesRead < output.size) {
-            val count = channel.readAvailable(
-                output,
-                totalBytesRead,
-                output.size - totalBytesRead,
-            )
-            if (count < 0) break
+            val count = channel.readAvailable(min = 1) { buffer ->
+                buffer.readAtMostTo(
+                    output,
+                    startIndex = totalBytesRead,
+                    endIndex = output.size,
+                )
+            }
+
+            if (count < 0) {
+                // A closed channel may still have readable bytes buffered.
+                // Recheck the public availableForRead count before declaring
+                // EOF; awaitContent suspends while an open channel is empty.
+                if (!channel.awaitContent() && channel.availableForRead == 0) break
+                continue
+            }
             if (count == 0) {
                 throw IOException("Readable channel made no progress")
             }
