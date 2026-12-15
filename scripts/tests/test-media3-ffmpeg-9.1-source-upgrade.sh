@@ -7,6 +7,7 @@ MANIFEST="$REPO_ROOT/tools/media3/manifest/1.11.1.json"
 VALIDATOR="$REPO_ROOT/scripts/media3/validate-aar-provenance.py"
 BUILDER="$REPO_ROOT/tools/media3/build-ffmpeg-9.1.sh"
 PATCH_APPLIER="$REPO_ROOT/tools/media3/apply-ffmpeg-9.1-patches.sh"
+MEDIA3_BUILD_CONTRACT="$REPO_ROOT/scripts/tests/test-media3-build-pipeline-contract.sh"
 PATCH_DIR="$REPO_ROOT/tools/media3/ffmpeg-patches/9.1"
 JNI_SOURCE="$REPO_ROOT/tools/media3/patches/1.11.1/ffmpeg_jni.cc"
 RENDERER_SOURCE="$REPO_ROOT/tools/media3/patches/1.11.1/FfmpegAudioRenderer.java"
@@ -16,7 +17,7 @@ fail() {
     exit 1
 }
 
-for file in "$MANIFEST" "$VALIDATOR" "$BUILDER" "$PATCH_APPLIER" \
+for file in "$MANIFEST" "$VALIDATOR" "$BUILDER" "$PATCH_APPLIER" "$MEDIA3_BUILD_CONTRACT" \
     "$PATCH_DIR/0001-truehd-tail-padding.patch" \
     "$PATCH_DIR/0002-delayed-frame-channel-count.patch" "$JNI_SOURCE" "$RENDERER_SOURCE"; do
     [ -s "$file" ] || fail "Required FFmpeg 9.1 source-upgrade file is missing: $file"
@@ -25,6 +26,22 @@ done
 python3 "$VALIDATOR" "$MANIFEST" >/dev/null
 sh -n "$BUILDER" || fail "FFmpeg 9.1 native build script has invalid POSIX shell syntax."
 sh -n "$PATCH_APPLIER" || fail "FFmpeg 9.1 patch applier has invalid POSIX shell syntax."
+python3 - "$PATCH_APPLIER" "$BUILDER" "$MEDIA3_BUILD_CONTRACT" <<'PY'
+import pathlib
+import sys
+
+applier, builder, contract = map(lambda value: pathlib.Path(value).read_text(encoding="utf-8"), sys.argv[1:])
+assert applier.count("verify_patched_tree() {") == 1
+assert applier.count('git -C "$FFMPEG_DIR" apply "$TRUEHD_PATCH"') == 1
+assert applier.count("PASS: FFmpeg 9.1 decoder patches are applied and provenance-checked.") == 1
+assert "LIBAVCODEC_VERSION_MAJOR[[:space:]]+63$" in applier
+assert "LIBAVUTIL_VERSION_MAJOR[[:space:]]+61$" in applier
+assert "LIBSWRESAMPLE_VERSION_MAJOR[[:space:]]+7$" in applier
+assert "OUTPUT_IN_PROGRESS" in builder and 'rm -f "$OUTPUT_IN_PROGRESS"' in builder
+assert "ffmpeg_native_library_majors=avcodec:63,avutil:61,swresample:7" in builder
+assert "source_patch_provenance.txt" in contract
+assert "ffmpeg_source_patch_sha256." in contract or 'ffmpeg_source_patch_sha256.' in contract
+PY
 
 for patch in "$PATCH_DIR"/*.patch; do
     git apply --numstat "$patch" >/dev/null || fail "Malformed FFmpeg 9.1 source patch: $(basename -- "$patch")"
