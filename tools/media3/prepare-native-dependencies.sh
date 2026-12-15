@@ -218,5 +218,5 @@ REPORT="$REPORT_DIR/media3-native-dependencies.txt"
 } > "$REPORT"
 
 printf 'PASS: AV1 and MPEG-H source inputs are pinned and AV1 native libraries exist for four ABIs.\n'
-printf 'FFmpeg native build is a separate step: sh tools/media3/build-ffmpeg-6.1.sh %s\n' "$SOURCE_ROOT"
+printf 'FFmpeg native build is a separate step: sh tools/media3/build-ffmpeg-9.1.sh %s\n' "$SOURCE_ROOT"
 printf 'Report: %s\n' "$REPORT"
