@@ -30,6 +30,16 @@ sha256() {
     fi
 }
 
+sha256_stream() {
+    if command -v sha256sum >/dev/null 2>&1; then
+        sha256sum | awk '{ print $1 }'
+    elif command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 | awk '{ print $1 }'
+    else
+        fail "sha256sum or shasum is required to fingerprint FFmpeg source diffs."
+    fi
+}
+
 NDK_PATH="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
 [ -n "$NDK_PATH" ] || fail "Set ANDROID_NDK_HOME to the pinned Android NDK installation."
 [ -f "$NDK_PATH/source.properties" ] || fail "Android NDK source.properties not found: $NDK_PATH/source.properties"
@@ -140,6 +150,9 @@ REPORT="$REPORT_DIR/media3-ffmpeg-native-build.txt"
 {
     printf 'ffmpeg_source_commit=%s\n' "$ACTUAL_COMMIT"
     printf 'ffmpeg_version=%s\n' "$FFMPEG_VERSION"
+    printf 'libavcodec_version_major=63\n'
+    printf 'libavutil_version_major=61\n'
+    printf 'libswresample_version_major=7\n'
     printf 'ffmpeg_source_origin=%s\n' "$FFMPEG_URL"
     printf 'ndk_version=%s\n' "$NDK_VERSION"
     printf 'ndk_host=%s\n' "$HOST_PLATFORM"
@@ -154,7 +167,7 @@ REPORT="$REPORT_DIR/media3-ffmpeg-native-build.txt"
     printf 'ffmpeg_patch_applier_sha256=%s\n' "$(sha256 "$PATCH_APPLIER")"
     printf 'truehd_tail_patch_sha256=%s\n' "$(sha256 "$PATCH_DIR/0001-truehd-tail-padding.patch")"
     printf 'delayed_frame_channel_count_patch_sha256=%s\n' "$(sha256 "$PATCH_DIR/0002-delayed-frame-channel-count.patch")"
-    printf 'patched_source_diff_sha256=%s\n' "$(git -C "$FFMPEG_DIR" diff --binary HEAD -- libavcodec/decode.c libavcodec/mlpdec.c tests/fate/truehd.mak | sha256sum | awk '{ print $1 }')"
+    printf 'patched_source_diff_sha256=%s\n' "$(git -C "$FFMPEG_DIR" diff --binary HEAD -- libavcodec/decode.c libavcodec/mlpdec.c tests/fate/truehd.mak | sha256_stream)"
     printf 'truehd_fate_reference_sha256=%s\n' "$(sha256 "$FFMPEG_DIR/tests/ref/fate/truehd-matroska-tail")"
     for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
         for LIB in avutil swresample avcodec; do
