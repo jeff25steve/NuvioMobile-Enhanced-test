@@ -100,8 +100,6 @@ class PlayerMediaInfoTest {
         assertEquals(null, mpvPlaybackEstimatedFps(Double.NaN))
         assertEquals(null, mpvPlaybackEstimatedFps(Double.POSITIVE_INFINITY))
     }
-}
-
 
     @Test
     fun playbackInfoUsesDecodedOutputFormatWhenFfmpegDecoderIsActive() {
@@ -163,3 +161,4 @@ class PlayerMediaInfoTest {
         assertEquals(null, format.displayChannels)
         assertEquals(null, format.displaySampleRate)
     }
+}
