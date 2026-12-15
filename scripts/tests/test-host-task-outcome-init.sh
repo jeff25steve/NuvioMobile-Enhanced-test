@@ -17,7 +17,8 @@ cat > "$FIXTURE/build.gradle" <<'GRADLE'
 GRADLE
 cat > "$FIXTURE/composeApp/build.gradle" <<'GRADLE'
 def failThisRun = providers.gradleProperty('failHostTask').map { it == 'true' }.getOrElse(false)
-def included = gradle.includedBuild('included-host-fixture')
+// IncludedBuild.name is derived from the included directory, not rootProject.name.
+def included = gradle.includedBuild('included-build')
 
 tasks.register('testAndroidHostTest') {
     dependsOn included.task(':composeApp:testAndroidHostTest')
