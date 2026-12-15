@@ -38,6 +38,42 @@ jobs:
       - name: Self-test the known host regression baseline checker
         run: python3 scripts/tests/check-host-test-baseline.py --self-test
 
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install the pinned application NDK
+        env:
+          ANDROID_APP_NDK_VERSION: '28.2.13676358'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK_ROOT"
+          NDK_ROOT="$SDK_ROOT/ndk/$ANDROID_APP_NDK_VERSION"
+          installed=false
+          for attempt in 1 2 3; do
+            if [[ -s "$NDK_ROOT/source.properties" ]]; then
+              installed=true
+              break
+            fi
+            if sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION" && [[ -s "$NDK_ROOT/source.properties" ]]; then
+              installed=true
+              break
+            fi
+            # Only discard the specific incomplete package created by this
+            # ephemeral CI SDK; a complete NDK is never removed.
+            if [[ ! -s "$NDK_ROOT/source.properties" && -d "$NDK_ROOT" ]]; then
+              rm -rf "$NDK_ROOT"
+            fi
+            [[ "$attempt" -eq 3 ]] || sleep 10
+          done
+          [[ "$installed" == true ]] || {
+            echo "Could not install application NDK $ANDROID_APP_NDK_VERSION." >&2
+            exit 1
+          }
+          grep -Fqx "Pkg.Revision = $ANDROID_APP_NDK_VERSION" "$NDK_ROOT/source.properties"
+          echo "Verified application NDK $ANDROID_APP_NDK_VERSION."
+
       - name: Set up Java
         uses: actions/setup-java@v6
         with:
