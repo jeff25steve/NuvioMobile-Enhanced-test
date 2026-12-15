@@ -30,6 +30,7 @@ OUTPUT_FORMAT_HEADER="$REPO_DIR/tools/media3/patches/1.11.1/ffmpeg_output_format
 OUTPUT_BUFFER_TEST="$REPO_DIR/tools/media3/tests/ffmpeg_output_buffer_test.cc"
 OUTPUT_BUFFER_RUNNER="$REPO_DIR/tools/media3/tests/test-downmix-math.sh"
 PATCH_DIR="$REPO_DIR/tools/media3/patches/1.11.1"
+FFMPEG_RENDERER_POLICY_TEST="$PATCH_DIR/FfmpegAudioRendererPolicyTest.java"
 MP4_SCOPE_FIX_PATCH="$PATCH_DIR/0024-mp4-video-reference-track-scope-fix.patch"
 MATROSKA_COLOR_FIX_PATCH="$PATCH_DIR/0025-matroska-container-color-transfer-scope-fix.patch"
 
@@ -41,7 +42,7 @@ fail() {
 [ -s "$APP_PROGUARD" ] || fail "App ProGuard rules are missing."
 grep -Fqx -- '-keep class androidx.media3.** { *; }' "$APP_PROGUARD" \
     || fail "R8 must preserve Media3 APIs used by reflection, including FFmpeg output telemetry."
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$FFMPEG_HELPER_ADAPTER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST" "$FFMPEG_HELPER_TEST" "$HOST_WORKFLOW" "$ANDROID_VERSIONS"; do
+for file in "$FFMPEG_RENDERER_POLICY_TEST" "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$FFMPEG_HELPER_ADAPTER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST" "$FFMPEG_HELPER_TEST" "$HOST_WORKFLOW" "$ANDROID_VERSIONS"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -53,6 +54,10 @@ sh -n "$FFMPEG_PATCH_APPLIER" || fail "FFmpeg 9.1 patch applier has invalid POSI
 sh -n "$FFMPEG_UPGRADE_TEST" || fail "FFmpeg 9.1 source-upgrade test has invalid POSIX shell syntax."
 sh -n "$FFMPEG_HELPER_ADAPTER" || fail "FFmpeg 9.1 Media3 helper adapter has invalid POSIX shell syntax."
 sh -n "$FFMPEG_HELPER_TEST" || fail "FFmpeg 9.1 helper regression test has invalid POSIX shell syntax."
+grep -Fq "unknownInputChannelsPreserveConfiguredOutputTarget" "$FFMPEG_RENDERER_POLICY_TEST" \
+    || fail "Unknown-format FFmpeg downmix target regression test is missing."
+grep -Fq '"$FFMPEG_RENDERER_POLICY_TEST_TARGET"' "$PATCH_APPLIER" \
+    || fail "Patch applier does not map the FFmpeg renderer policy regression test."
 sh "$FFMPEG_HELPER_TEST"
 python3 - "$FFMPEG_PATCH_APPLIER" <<'PY'
 import pathlib
@@ -372,6 +377,8 @@ for marker in (
     'copy_or_compare_pinned_source "$PATCH_DIR/FfmpegAudioRenderer.java" "$FFMPEG_RENDERER_TARGET"',
     'copy_or_compare_pinned_source "$PATCH_DIR/ffmpeg_jni.cc" "$FFMPEG_JNI_TARGET"',
     'FFMPEG_OUTPUT_FORMAT_HEADER_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_format.h"',
+    'FFMPEG_RENDERER_POLICY_TEST_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/test/java/androidx/media3/decoder/ffmpeg/FfmpegAudioRendererPolicyTest.java"',
+    'copy_or_compare "$PATCH_DIR/FfmpegAudioRendererPolicyTest.java" "$FFMPEG_RENDERER_POLICY_TEST_TARGET"',
     'copy_or_compare "$PATCH_DIR/ffmpeg_output_format.h" "$FFMPEG_OUTPUT_FORMAT_HEADER_TARGET"',
     'readTrunSampleCount(trun.data) > 0',
     'private static int readTrunSampleCount(ParsableByteArray trun)',
@@ -406,6 +413,8 @@ for task in required_tasks:
         raise SystemExit(f"FAIL: AAR builder omits required Gradle task {task}.")
 if ":lib-decoder-ffmpeg:compileDebugAndroidTestJavaWithJavac" not in builder:
     raise SystemExit("FAIL: FFmpeg Android API contract test source must compile before AAR publication.")
+if ":lib-decoder-ffmpeg:test" not in builder:
+    raise SystemExit("FAIL: FFmpeg decoder JVM regression suite must pass before AAR publication.")
 
 # FFmpeg license assets must not silently overwrite divergent files in the pinned source tree.
 license_guard = [
@@ -657,8 +666,8 @@ if "GRADLE_USER_HOME" not in workflow or "init.d" not in workflow or ".github/gr
     raise SystemExit("FAIL: trusted AAR workflow must install the same reviewed Maven mirror init script.")
 if chr(92) + chr(36) + "{" in workflow or chr(92) + chr(36) + "{" in source_test_workflow:
     raise SystemExit("FAIL: workflow shell expressions must not be escaped literally.")
-if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
-    raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor host tests.")
+if ":lib-extractor:test" not in source_test_workflow or ":lib-decoder-ffmpeg:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
+    raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor plus FFmpeg renderer policy host tests.")
 
 # Gradle's pinned Media3 checkout redirects module outputs to buildout/ and
 # Android library unit tests use the DebugUnitTest report variant. Keep both
