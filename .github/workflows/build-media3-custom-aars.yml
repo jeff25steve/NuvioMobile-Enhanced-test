@@ -5,7 +5,6 @@ name: Build Media3 1.11.1 Custom AAR Family
 # decoder AARs. Results are retained as workflow artifacts; this workflow never
 # writes generated binaries back to the integration branch.
 on:
-  workflow_dispatch:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
     branches:
