@@ -122,6 +122,7 @@ FFMPEG_DOWNMIX_HEADER_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/jni
 FFMPEG_OUTPUT_BUFFER_HEADER_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_buffer.h"
 FFMPEG_OUTPUT_FORMAT_HEADER_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_format.h"
 FFMPEG_API_TEST_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/androidTest/java/androidx/media3/decoder/ffmpeg/FfmpegDownmixApiContractTest.java"
+FFMPEG_RENDERER_POLICY_TEST_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/test/java/androidx/media3/decoder/ffmpeg/FfmpegAudioRendererPolicyTest.java"
 FFMPEG_NOTICE_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/NOTICE.md"
 FFMPEG_NOTICE_ASSET_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/assets/NOTICE.md"
 FFMPEG_LICENSE_ASSET_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/assets/LICENSE-GPL-3.0.txt"
@@ -387,6 +388,8 @@ verify_patched_tree() {
         || fail "FFmpeg fixed-output-format policy header is missing or divergent."
     cmp -s "$PATCH_DIR/FfmpegDownmixApiContractTest.java" "$FFMPEG_API_TEST_TARGET" \
         || fail "FFmpeg downmix API contract test is missing or divergent."
+    cmp -s "$PATCH_DIR/FfmpegAudioRendererPolicyTest.java" "$FFMPEG_RENDERER_POLICY_TEST_TARGET" \
+        || fail "FFmpeg unknown-format renderer policy regression test is missing or divergent."
     cmp -s "$PATCH_DIR/NOTICE.md" "$FFMPEG_NOTICE_TARGET" \
         || fail "FFmpeg downmix NOTICE is missing or divergent."
     cmp -s "$PATCH_DIR/NOTICE.md" "$FFMPEG_NOTICE_ASSET_TARGET" \
@@ -554,6 +557,7 @@ copy_or_compare "$PATCH_DIR/downmix_math.h" "$FFMPEG_DOWNMIX_HEADER_TARGET"
 copy_or_compare "$PATCH_DIR/ffmpeg_output_buffer.h" "$FFMPEG_OUTPUT_BUFFER_HEADER_TARGET"
 copy_or_compare "$PATCH_DIR/ffmpeg_output_format.h" "$FFMPEG_OUTPUT_FORMAT_HEADER_TARGET"
 copy_or_compare "$PATCH_DIR/FfmpegDownmixApiContractTest.java" "$FFMPEG_API_TEST_TARGET"
+copy_or_compare "$PATCH_DIR/FfmpegAudioRendererPolicyTest.java" "$FFMPEG_RENDERER_POLICY_TEST_TARGET"
 copy_or_compare "$PATCH_DIR/NOTICE.md" "$FFMPEG_NOTICE_TARGET"
 copy_or_compare "$PATCH_DIR/NOTICE.md" "$FFMPEG_NOTICE_ASSET_TARGET"
 copy_or_compare "$PATCH_DIR/LICENSE-GPL-3.0.txt" "$FFMPEG_LICENSE_ASSET_TARGET"
