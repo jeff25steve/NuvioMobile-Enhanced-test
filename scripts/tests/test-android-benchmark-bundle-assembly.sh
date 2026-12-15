@@ -392,6 +392,7 @@ for required in \
   'must produce exactly one test APK' \
   'baseline.prof' \
   'arm64-v8a' \
+  'BUILD-PROVENANCE.txt' \
   'SHA256SUMS.txt'; do
   grep -Fq -- "$required" "$WORKFLOW" || {
     echo "FAIL: phone bundle audit is missing '$required'." >&2
@@ -404,15 +405,19 @@ if grep -Fq 'using the first' "$WORKFLOW"; then
 fi
 
 # The phone instructions and checksums must be created and verified before upload.
+provenance_create="$(line_of "cat > phone-benchmark/BUILD-PROVENANCE.txt <<EOF")"
+provenance_check="$(line_of 'test -s phone-benchmark/BUILD-PROVENANCE.txt')"
 instructions_create="$(line_of "cat > phone-benchmark/START-HERE.txt <<'EOF'")"
 instructions_check="$(line_of 'test -s phone-benchmark/START-HERE.txt')"
 checksum_create="$(line_of 'xargs -0 sha256sum > SHA256SUMS.txt')"
 checksum_verify="$(line_of 'sha256sum --check SHA256SUMS.txt')"
-bundle_count_check="$(line_of 'Phone bundle must contain eight APKs, two scripts, START-HERE.txt and SHA256SUMS.txt.')"
+bundle_count_check="$(line_of 'Phone bundle must contain eight APKs, two scripts, START-HERE.txt, BUILD-PROVENANCE.txt and SHA256SUMS.txt.')"
 upload_step="$(line_of '- name: Upload phone-ready benchmark APK bundle')"
-for value in "$instructions_create" "$instructions_check" "$checksum_create" "$checksum_verify" "$bundle_count_check" "$upload_step"; do
-  [ -n "$value" ] || { echo "FAIL: phone bundle assembly/checksum/upload operation is missing." >&2; exit 1; }
+for value in "$provenance_create" "$provenance_check" "$instructions_create" "$instructions_check" "$checksum_create" "$checksum_verify" "$bundle_count_check" "$upload_step"; do
+  [ -n "$value" ] || { echo "FAIL: phone bundle assembly/checksum/provenance/upload operation is missing." >&2; exit 1; }
 done
+[ "$provenance_create" -lt "$provenance_check" ] &&
+[ "$provenance_check" -lt "$instructions_create" ] &&
 [ "$instructions_create" -lt "$instructions_check" ] &&
 [ "$instructions_check" -lt "$checksum_create" ] &&
 [ "$checksum_create" -lt "$checksum_verify" ] &&
