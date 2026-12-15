@@ -159,7 +159,26 @@ if "\n".join(("permissions:", "  contents: read")) not in workflow:
 if 'implementation(fileTree("libs")' not in app_gradle or 'include("lib-decoder-*.aar", "lib-nuvio-engine-android-*.aar")' not in app_gradle:
     raise SystemExit("FAIL: app Gradle dependency configuration no longer consumes the local decoder AAR family.")
 
-app_ndk_match = re.search(r'(?m)^android-ndk\\s*=\\s*"([^"]+)"for unrelated_module in (
+app_ndk_match = re.search(r'(?m)^android-ndk\s*=\s*"([^"]+)"$', android_versions)
+if app_ndk_match is None:
+    raise SystemExit("FAIL: app NDK version is not pinned in gradle/libs.versions.toml.")
+app_ndk_version = app_ndk_match.group(1)
+for label, source in (("native/AAR workflow", workflow), ("Android host workflow", host_workflow)):
+    ndk_declaration = re.compile(
+        rf"(?m)^\s+ANDROID_APP_NDK_VERSION:\s*['\"]?{re.escape(app_ndk_version)}['\"]?\s*$"
+    )
+    if "android-actions/setup-android@v4" not in source:
+        raise SystemExit(f"FAIL: {label} must provision Android SDK before NDK installation.")
+    if ndk_declaration.search(source) is None:
+        raise SystemExit(f"FAIL: {label} does not install app-pinned NDK {app_ndk_version}.")
+    if 'sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION"' not in source:
+        raise SystemExit(f"FAIL: {label} relies on AGP's implicit app NDK download.")
+    if 'Pkg.Revision = $ANDROID_APP_NDK_VERSION' not in source:
+        raise SystemExit(f"FAIL: {label} does not verify installed app NDK provenance.")
+if "ANDROID_NDK_VERSION: 29.0.14206865" not in workflow:
+    raise SystemExit("FAIL: FFmpeg/Media3 native build must retain its separate pinned NDK 29 toolchain.")
+
+for unrelated_module in (
     "composeApp/libs/lib-common-release.aar",
     "composeApp/libs/lib-extractor-release.aar",
     "composeApp/libs/lib-exoplayer-release.aar",
