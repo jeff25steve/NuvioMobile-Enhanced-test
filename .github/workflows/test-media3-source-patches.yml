@@ -200,7 +200,7 @@ jobs:
           grep -Fq 'av_rescale(skip_samples, frame->sample_rate, avctx->sample_rate)' ffmpeg-source/libavcodec/decode.c
           grep -Fq 'sbr_ctx_reset(ac, che)' ffmpeg-source/libavcodec/aac/aacdec.c
           changed="$(git -C ffmpeg-source status --porcelain --untracked-files=all | wc -l | tr -d ' ')"
-          test "$changed" -eq 11
+          test "$changed" -eq 4
 
       - name: Checkout pinned custom Media3 source
         if: needs.plan.result == 'success'
