@@ -80,7 +80,7 @@ expected_paths() {
 
 verify_patched_tree() {
     status="$(git -C "$FFMPEG_DIR" status --porcelain --untracked-files=all -- . ':(exclude)android-libs' ':(exclude)android-libs/**')"
-    status_paths="$(printf '%s\n' "$status" | sed '/^$/d; s/^..//')"
+    status_paths="$(printf '%s\n' "$status" | sed '/^$/d; s/^...//')"
     line_count="$(printf '%s\n' "$status_paths" | sed '/^$/d' | wc -l | tr -d ' ')"
     [ "$line_count" -eq 6 ] || fail "Patched FFmpeg tree contains unexpected changes."
     expected_paths | while IFS= read -r path; do
@@ -119,7 +119,7 @@ else
     git -C "$FFMPEG_DIR" apply "$OPUS_SILK_PATCH"
 
     status="$(git -C "$FFMPEG_DIR" status --porcelain --untracked-files=all -- . ':(exclude)android-libs' ':(exclude)android-libs/**')"
-    status_paths="$(printf '%s\n' "$status" | sed '/^$/d; s/^..//')"
+    status_paths="$(printf '%s\n' "$status" | sed '/^$/d; s/^...//')"
     line_count="$(printf '%s\n' "$status_paths" | sed '/^$/d' | wc -l | tr -d ' ')"
     [ "$line_count" -eq 6 ] || fail "Patch application did not produce the six expected source/test paths."
     expected_paths | while IFS= read -r path; do
