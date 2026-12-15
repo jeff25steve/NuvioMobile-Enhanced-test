@@ -314,8 +314,8 @@ PY
 # Keep this contract version-agnostic: the manifest-resolved builder above is
 # the sole source of truth. A literal versioned builder path here would silently
 # reintroduce a stale FFmpeg-version dependency during decoder upgrades.
-if grep -Eq 'build-ffmpeg-[0-9]+\\.[0-9]+\\.sh' "$0"; then
+if grep -Eq 'build-ffmpeg-[0-9]+\.[0-9]+\.sh' "$0"; then
     fail "Provenance test must not hard-code a version-specific FFmpeg builder path."
 fi
 
-printf 'PASS: Media3 1.11.1 custom-AAR provenance and manifest-selected FFmpeg builder contracts.\\n'
+printf 'PASS: Media3 1.11.1 custom-AAR provenance and manifest-selected FFmpeg builder contracts.\n'
