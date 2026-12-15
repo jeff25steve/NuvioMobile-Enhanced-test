@@ -274,7 +274,8 @@ jobs:
           ./gradlew --no-daemon --stacktrace --max-workers=2 \
             :lib-common:test \
             :lib-extractor:test \
-            :lib-exoplayer:test
+            :lib-exoplayer:test \
+            :lib-decoder-ffmpeg:test
 
       - name: Verify host test reports after successful Gradle run
         if: steps.host_tests.outcome == 'success'
