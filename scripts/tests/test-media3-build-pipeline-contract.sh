@@ -449,10 +449,22 @@ if "meson==1.6.1" not in workflow or "ninja==1.11.1" not in workflow:
     raise SystemExit("FAIL: workflow must install the pinned Meson and Ninja versions.")
 if "python -m pip install" not in workflow or "--user" not in workflow:
     raise SystemExit("FAIL: workflow must install Meson and Ninja into the user Python environment.")
-if re.search(r"^\s*(pull_request|schedule):", workflow, re.MULTILINE):
-    raise SystemExit("FAIL: custom AAR workflow must not run for pull requests or schedules.")
-if not re.search(r"^\s*push:\s*\n\s*branches:\s*\n\s*- main-build-testing\s*$", workflow, re.MULTILINE):
+if not re.search(r"(?m)^  pull_request:$", workflow):
+    raise SystemExit("FAIL: custom AAR workflow must qualify native builds on pull requests.")
+if re.search(r"(?m)^  schedule:", workflow):
+    raise SystemExit("FAIL: expensive native AAR workflow must not run on a schedule.")
+if not re.search(r"(?m)^  push:\s*\n    branches:\s*\n      - main-build-testing\s*$", workflow):
     raise SystemExit("FAIL: custom AAR workflow push trigger must be restricted to main-build-testing.")
+if not re.search(r"(?m)^permissions:\s*\n  contents: read\s*$", workflow):
+    raise SystemExit("FAIL: custom AAR workflow must default to read-only repository permissions.")
+build_job = workflow.split("  build-custom-media3-aars:", 1)[1].split("  publish-verified-aar-family:", 1)[0]
+publish_job = workflow.split("  publish-verified-aar-family:", 1)[1]
+if "contents: write" in build_job or "contents: write" in workflow.split("jobs:", 1)[1].split("  build-custom-media3-aars:", 1)[0]:
+    raise SystemExit("FAIL: only the post-build publication job may receive repository write permission.")
+if "contents: write" not in publish_job or "github.event_name == 'push'" not in publish_job or "refs/heads/main-build-testing" not in publish_job:
+    raise SystemExit("FAIL: verified AAR publication must be restricted to pushes to main-build-testing.")
+if "media3-1.11.1-upgrade-apk-validation" not in workflow:
+    raise SystemExit("FAIL: the rebuilt AAR family must be consumed by the Full and Play Store APK validation step.")
 for required_path in (
     "tools/media3/apply-patches.sh",
     "tools/media3/build-aar-family.sh",
@@ -472,8 +484,10 @@ for excluded_path in ("scripts/media3/**", "scripts/tests/test-media3-*", "tools
 trigger_paths = workflow.split("paths:", 1)[1].split("permissions:", 1)[0]
 if "tools/media3/generated-aars/" in trigger_paths:
     raise SystemExit("FAIL: generated AAR staging commits must not retrigger the custom source build.")
-if "tools/media3/generated-aars/" not in workflow or "composeApp/libs/" in workflow:
-    raise SystemExit("FAIL: verified AARs must be staged outside the app until the dependency/API integration is ready.")
+if "tools/media3/generated-aars/" not in workflow or "composeApp/libs/" not in workflow:
+    raise SystemExit("FAIL: verified AARs must be published with provenance and the three decoder AARs must be integrated into app dependencies.")
+if "composeApp/libs/" in trigger_paths:
+    raise SystemExit("FAIL: generated decoder AAR commits must not retrigger native AAR builds.")
 if 'case "$NINJA_VERSION" in' not in builder or 'PIP_NINJA_VERSION=' not in builder:
     raise SystemExit("FAIL: AAR builder must validate the pinned Ninja package version while allowing Kitware binary suffixes.")
 if "actions/upload-artifact" not in workflow:
