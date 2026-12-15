@@ -64,7 +64,6 @@ grep -Eq '^#define LIBSWRESAMPLE_VERSION_MAJOR[[:space:]]+7$' "$FFMPEG_DIR/libsw
 
 TRUEHD_PATCH_SHA="$(sha256_file "$TRUEHD_PATCH")"
 CHANNEL_COUNT_PATCH_SHA="$(sha256_file "$CHANNEL_COUNT_PATCH")"
-AUDIO_MAINTENANCE_PATCH_SHA="$(sha256_file "$AUDIO_MAINTENANCE_PATCH")"
 REFERENCE_FILE="$FFMPEG_DIR/tests/ref/fate/truehd-matroska-tail"
 
 expected_paths() {
@@ -79,7 +78,7 @@ verify_patched_tree() {
     status="$(git -C "$FFMPEG_DIR" status --porcelain --untracked-files=all -- . ':(exclude)android-libs' ':(exclude)android-libs/**')"
     status_paths="$(printf '%s\n' "$status" | sed '/^$/d; s/^..//')"
     line_count="$(printf '%s\n' "$status_paths" | sed '/^$/d' | wc -l | tr -d ' ')"
-    [ "$line_count" -eq 11 ] || fail "Patched FFmpeg tree contains unexpected changes."
+    [ "$line_count" -eq 4 ] || fail "Patched FFmpeg tree contains unexpected changes."
     expected_paths | while IFS= read -r path; do
         printf '%s\n' "$status_paths" | grep -Fxq "$path" || fail "Missing or unexpected patch path: $path"
     done
@@ -114,7 +113,7 @@ else
     status="$(git -C "$FFMPEG_DIR" status --porcelain --untracked-files=all -- . ':(exclude)android-libs' ':(exclude)android-libs/**')"
     status_paths="$(printf '%s\n' "$status" | sed '/^$/d; s/^..//')"
     line_count="$(printf '%s\n' "$status_paths" | sed '/^$/d' | wc -l | tr -d ' ')"
-    [ "$line_count" -eq 11 ] || fail "Patch application did not produce the eleven expected source/test paths."
+    [ "$line_count" -eq 4 ] || fail "Patch application did not produce the four expected source/test paths."
     expected_paths | while IFS= read -r path; do
         printf '%s\n' "$status_paths" | grep -Fxq "$path" || fail "Patch application did not produce: $path"
     done
@@ -135,4 +134,4 @@ else
     mv "$temp_state" "$STATE_FILE"
 fi
 
-printf 'PASS: FFmpeg 9.1 decoder and audio-maintenance patches are applied and provenance-checked.\n'
+printf 'PASS: FFmpeg 9.1 decoder patches are applied and provenance-checked.\n'
