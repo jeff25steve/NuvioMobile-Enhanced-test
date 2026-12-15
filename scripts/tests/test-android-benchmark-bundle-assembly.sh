@@ -40,8 +40,9 @@ require_build_type_setting nonMinifiedRelease 'initWith(getByName("release"))'
 require_build_type_setting nonMinifiedRelease 'applicationIdSuffix = ".benchmark"'
 require_build_type_setting nonMinifiedRelease 'signingConfig = signingConfigs.getByName("debug")'
 
-# The parallel APK pipeline runs on relevant main-build-testing pushes and remains
-# manually dispatchable. The old sequential runner must not also run on that branch.
+# The parallel APK pipeline runs only on relevant main-build-testing pushes.
+# Manual dispatch is intentionally unavailable; the old sequential runner must
+# not also run on that branch.
 awk '
   /^on:[[:space:]]*$/ { in_on=1; seen_on=1; next }
   in_on && /^[^[:space:]#][^:]*:/ { in_on=0 }
@@ -50,8 +51,8 @@ awk '
   in_on && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { unexpected=1; in_push=0 }
   in_push && /^      - main-build-testing[[:space:]]*$/ { main_branch=1 }
   END {
-    if (!seen_on || !manual || !push || !main_branch || unexpected) {
-      print "FAIL: parallel benchmark workflow must use push(main-build-testing) and workflow_dispatch only." > "/dev/stderr"
+    if (!seen_on || !push || !main_branch || manual || unexpected) {
+      print "FAIL: parallel benchmark workflow must use only the scoped push(main-build-testing) trigger, without manual dispatch." > "/dev/stderr"
       exit 1
     }
   }
