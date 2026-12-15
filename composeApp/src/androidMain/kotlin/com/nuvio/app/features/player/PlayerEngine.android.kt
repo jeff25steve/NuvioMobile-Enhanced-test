@@ -4917,6 +4917,7 @@ private data class ExoFfmpegAudioOutputSnapshot(
     val channelCount: Int,
     val sampleRate: Int,
     val pcmEncoding: Int,
+    val outputTelemetryAvailable: Boolean,
 )
 
 private fun FfmpegAudioRenderer?.playbackInfoOutputSnapshot(): ExoFfmpegAudioOutputSnapshot {
@@ -4929,6 +4930,7 @@ private fun FfmpegAudioRenderer?.playbackInfoOutputSnapshot(): ExoFfmpegAudioOut
             channelCount = 0,
             sampleRate = 0,
             pcmEncoding = C.ENCODING_INVALID,
+            outputTelemetryAvailable = false,
         )
     }
 
@@ -4942,6 +4944,12 @@ private fun FfmpegAudioRenderer?.playbackInfoOutputSnapshot(): ExoFfmpegAudioOut
     fun invokeString(name: String): String? =
         runCatching { rendererClass.getMethod(name).invoke(renderer) as? String }
             .getOrNull()
+    fun hasMethod(name: String): Boolean =
+        runCatching { rendererClass.getMethod(name) }.isSuccess
+
+    val outputTelemetryAvailable =
+        hasMethod("getActiveOutputChannelCount") &&
+            hasMethod("getActiveOutputSampleRate")
 
     return ExoFfmpegAudioOutputSnapshot(
         active = true,
@@ -4949,6 +4957,7 @@ private fun FfmpegAudioRenderer?.playbackInfoOutputSnapshot(): ExoFfmpegAudioOut
         channelCount = invokeInt("getActiveOutputChannelCount"),
         sampleRate = invokeInt("getActiveOutputSampleRate"),
         pcmEncoding = invokeInt("getActiveOutputEncoding").takeIf { it != 0 } ?: C.ENCODING_INVALID,
+        outputTelemetryAvailable = outputTelemetryAvailable,
     )
 }
 private class ExoMediaInfoCache {
@@ -5229,6 +5238,7 @@ private fun ExoPlayer.buildExoPlayerMediaInfoJson(
                     ffmpegDecoderActive = ffmpegOutput.active,
                     decodedChannels = ffmpegOutput.channelCount,
                     decodedSampleRate = ffmpegOutput.sampleRate,
+                    decodedOutputTelemetryAvailable = ffmpegOutput.outputTelemetryAvailable,
                 )
                 appendJsonString("audioCodec", audioCodec)
                 append(',')
