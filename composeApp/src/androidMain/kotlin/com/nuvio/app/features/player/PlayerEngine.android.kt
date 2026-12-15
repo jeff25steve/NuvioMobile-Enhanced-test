@@ -1126,6 +1126,7 @@ private fun ExoPlayerSurface(
             playerChapters,
             exoMediaInfoCache,
             playbackDiagnostics.droppedVideoFrameCount,
+            ffmpegAudioRenderer.get(),
         ).copy(animeEnhancement = animeEnhancementStatus)
             .let { base ->
                 val session = bluraySession
@@ -4902,6 +4903,26 @@ private const val MPV_SUBTITLE_FONT_SIZE_MIN = 36
 private const val MPV_SUBTITLE_FONT_SIZE_MAX = 183
 private const val MPV_SUBTITLE_OUTLINE_SIZE_SCALE = 1.5
 
+private data class ExoFfmpegAudioOutputSnapshot(
+    val active: Boolean,
+    val decoderName: String?,
+    val channelCount: Int,
+    val sampleRate: Int,
+    val pcmEncoding: Int,
+)
+
+private fun FfmpegAudioRenderer?.playbackInfoOutputSnapshot(): ExoFfmpegAudioOutputSnapshot {
+    val renderer = this
+    val active = renderer?.isAudioPathActive() == true
+    return ExoFfmpegAudioOutputSnapshot(
+        active = active,
+        decoderName = if (active) renderer?.activeDecoderName else null,
+        channelCount = if (active) renderer?.activeOutputChannelCount ?: 0 else 0,
+        sampleRate = if (active) renderer?.activeOutputSampleRate ?: 0 else 0,
+        pcmEncoding = if (active) renderer?.activeOutputEncoding ?: C.NO_VALUE else C.NO_VALUE,
+    )
+}
+
 private class ExoMediaInfoCache {
     private var tracks: androidx.media3.common.Tracks? = null
     private var mediaItem: MediaItem? = null
@@ -4910,6 +4931,7 @@ private class ExoMediaInfoCache {
     private var videoDecoder: String? = null
     private var audioDecoder: String? = null
     private var droppedVideoFrameCount: Long = -1L
+    private var ffmpegOutputSnapshot: ExoFfmpegAudioOutputSnapshot? = null
     private var json: String? = null
 
     fun get(
@@ -4917,7 +4939,9 @@ private class ExoMediaInfoCache {
         videoDecoder: String?,
         audioDecoder: String?,
         droppedVideoFrameCount: Long,
+        ffmpegAudioRenderer: FfmpegAudioRenderer?,
     ): String {
+        val currentFfmpegOutput = ffmpegAudioRenderer.playbackInfoOutputSnapshot()
         val currentTracks = player.currentTracks
         val currentMediaItem = player.currentMediaItem
         val currentVideoFormat = player.videoFormat
@@ -4931,11 +4955,17 @@ private class ExoMediaInfoCache {
             currentAudioFormat === audioFormat &&
             videoDecoder == this.videoDecoder &&
             audioDecoder == this.audioDecoder &&
-            droppedVideoFrameCount == this.droppedVideoFrameCount
+            droppedVideoFrameCount == this.droppedVideoFrameCount &&
+            currentFfmpegOutput == ffmpegOutputSnapshot
         ) {
             return cached
         }
-        val built = player.buildExoPlayerMediaInfoJson(videoDecoder, audioDecoder, droppedVideoFrameCount)
+        val built = player.buildExoPlayerMediaInfoJson(
+            videoDecoder,
+            audioDecoder,
+            droppedVideoFrameCount,
+            currentFfmpegOutput,
+        )
         tracks = currentTracks
         mediaItem = currentMediaItem
         videoFormat = currentVideoFormat
@@ -4943,6 +4973,7 @@ private class ExoMediaInfoCache {
         this.videoDecoder = videoDecoder
         this.audioDecoder = audioDecoder
         this.droppedVideoFrameCount = droppedVideoFrameCount
+        ffmpegOutputSnapshot = currentFfmpegOutput
         json = built
         return built
     }
@@ -5036,6 +5067,7 @@ private fun ExoPlayer.snapshot(
     chapters: List<PlayerChapter> = emptyList(),
     mediaInfoCache: ExoMediaInfoCache? = null,
     droppedVideoFrameCount: Long = 0L,
+    ffmpegAudioRenderer: FfmpegAudioRenderer? = null,
 ): PlayerPlaybackSnapshot {
     val (videoWidth, videoHeight) = videoDimensions()
     val isLoading = playbackState == Player.STATE_IDLE || playbackState == Player.STATE_BUFFERING
@@ -5051,8 +5083,18 @@ private fun ExoPlayer.snapshot(
         playbackSpeed = playbackParameters.speed,
         videoWidth = videoWidth,
         videoHeight = videoHeight,
-        mediaInfoJson = mediaInfoCache?.get(this, videoDecoder, audioDecoder, droppedVideoFrameCount)
-            ?: buildExoPlayerMediaInfoJson(videoDecoder, audioDecoder, droppedVideoFrameCount),
+        mediaInfoJson = mediaInfoCache?.get(
+            this,
+            videoDecoder,
+            audioDecoder,
+            droppedVideoFrameCount,
+            ffmpegAudioRenderer,
+        ) ?: buildExoPlayerMediaInfoJson(
+            videoDecoder,
+            audioDecoder,
+            droppedVideoFrameCount,
+            ffmpegAudioRenderer.playbackInfoOutputSnapshot(),
+        ),
         chapters = chapters,
     )
 }
@@ -5073,6 +5115,7 @@ private fun ExoPlayer.buildExoPlayerMediaInfoJson(
     videoDecoder: String?,
     audioDecoder: String?,
     droppedVideoFrameCount: Long,
+    ffmpegOutput: ExoFfmpegAudioOutputSnapshot,
 ): String {
     return try {
         val videoFormat = selectedPlaybackInfoFormat(C.TRACK_TYPE_VIDEO)
