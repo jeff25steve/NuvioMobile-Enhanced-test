@@ -50,7 +50,7 @@ assert "ffmpeg_patch_applier_sha256." in builder
 assert "truehd_tail_patch_sha256." in builder
 assert "delayed_frame_channel_count_patch_sha256." in builder
 assert "opus_silk_narrowband_patch_sha256." in builder
-assert "opus_silk_narrowband_patch_sha256=$OPUS_SILK_PATCH_SHA" in applier
+assert 'printf \'opus_silk_narrowband_patch_sha256=%s\\n\' "$OPUS_SILK_PATCH_SHA"' in applier
 PY
 
 for patch in "$PATCH_DIR"/*.patch; do
