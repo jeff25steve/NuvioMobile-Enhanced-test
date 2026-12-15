@@ -112,7 +112,7 @@ diff --git a/tests/fate/opus.mak b/tests/fate/opus.mak
  fate-opus-testvector03:      CMP_TARGET = 139
  fate-opus-testvector04:      CMP_TARGET = 119
  fate-opus-testvector05:      CMP_TARGET = 108
-@@ -34,7 +34,7 @@ fate-opus-testvector10:      CMP_TARGET = 38
+@@ -34,6 +34,6 @@ fate-opus-testvector10:      CMP_TARGET = 38
  fate-opus-testvector11:      CMP_TARGET = 0
  fate-opus-testvector12:      CMP_TARGET = 160
  fate-opus-silk-lbrr:         CMP_TARGET = 0
@@ -159,7 +159,7 @@ diff --git a/libavcodec/decode.c b/libavcodec/decode.c
 diff --git a/libavcodec/aac/aacdec.h b/libavcodec/aac/aacdec.h
 --- a/libavcodec/aac/aacdec.h
 +++ b/libavcodec/aac/aacdec.h
-@@ -458,6 +458,7 @@ typedef struct AACDecProc {
+@@ -458,4 +458,5 @@ typedef struct AACDecProc {
      void (*sbr_apply)(AACDecContext *ac, ChannelElement *che, int id_aac, int fl960,
                        void /* INTFLOAT */ *L, void /* INTFLOAT */ *R);
      void (*sbr_ctx_close)(ChannelElement *che);
@@ -204,7 +204,7 @@ diff --git a/libavcodec/aacsbr.h b/libavcodec/aacsbr.h
 diff --git a/libavcodec/aacsbr_template.c b/libavcodec/aacsbr_template.c
 --- a/libavcodec/aacsbr_template.c
 +++ b/libavcodec/aacsbr_template.c
-@@ -123,6 +123,24 @@ av_cold void AAC_RENAME(ff_aac_sbr_ctx_close)(ChannelElement *che)
+@@ -123,7 +123,25 @@ av_cold void AAC_RENAME(ff_aac_sbr_ctx_close)(ChannelElement *che)
      av_tx_uninit(&sbr->mdct_ana);
  }
 
