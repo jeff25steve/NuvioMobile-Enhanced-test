@@ -30,7 +30,8 @@ internal fun buildMetaDetailsManifestCandidates(
         val isCatalogProvider = catalogKey != null && providerKey == catalogKey
         val isPreferredProvider = preferredKey != null && providerKey == preferredKey
         val requestedId = when {
-            isCatalogProvider && manifest.supportsResource("meta", type, originalId) -> originalId
+            isCatalogProvider && !isPreferredProvider &&
+                manifest.supportsResource("meta", type, originalId) -> originalId
             manifest.supportsResource("meta", type, resolvedId) -> resolvedId
             (isCatalogProvider || isPreferredProvider || resolvedId == originalId) &&
                 manifest.supportsResource("meta", type, originalId) -> originalId
