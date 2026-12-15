@@ -15,6 +15,8 @@ EXPECTED_NASM_VERSION="2.16.03"
 EXPECTED_JAVA_MAJOR="17"
 OUTPUT_ROOT="${MEDIA3_AAR_OUTPUT_DIR:-$REPO_ROOT/build/media3-1.11.1-aars}"
 INVENTORY_SCRIPT="$REPO_ROOT/scripts/media3/inventory-custom-aars.sh"
+FFMPEG_BUILD_WRAPPER="$REPO_ROOT/tools/media3/build-ffmpeg-9.1.sh"
+FFMPEG_BUILD_HELPER_ADAPTER="$REPO_ROOT/tools/media3/prepare-ffmpeg-9.1-media3-build-script.sh"
 BASELINE_INVENTORY="$REPO_ROOT/build/reports/media3-aar-inventory/manifest.tsv"
 TEMP_DIR="$(mktemp -d)"
 STAGING_ROOT=""
@@ -413,12 +415,14 @@ cp "$STAGING_ROOT/source-patch-provenance.txt" "$NATIVE_REPORT_DIR/source-patch-
 
 # Refuse to mark a native upgrade as built unless the actual FFmpeg archives
 # and decoder patches match the exact manifest pins used for this AAR family.
-python3 - "$REPO_ROOT/tools/media3/manifest/1.11.1.json" "$NATIVE_REPORT_DIR/media3-ffmpeg-native-build.txt" "$NATIVE_REPORT_DIR/source-patch-provenance.txt" <<'PY'
+python3 - "$REPO_ROOT/tools/media3/manifest/1.11.1.json" "$NATIVE_REPORT_DIR/media3-ffmpeg-native-build.txt" "$NATIVE_REPORT_DIR/source-patch-provenance.txt" "$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/jni/build_ffmpeg.sh" "$FFMPEG_BUILD_WRAPPER" "$FFMPEG_BUILD_HELPER_ADAPTER" <<'PY'
+import hashlib
 import json
 import pathlib
+import re
 import sys
 
-manifest_path, ffmpeg_report_path, source_report_path = map(pathlib.Path, sys.argv[1:])
+manifest_path, ffmpeg_report_path, source_report_path, media3_helper_path, wrapper_path, adapter_path = map(pathlib.Path, sys.argv[1:])
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 native = manifest["native_dependencies"]["ffmpeg"]
 build = manifest["ffmpeg"]["native_build"]
@@ -436,6 +440,29 @@ require_line(ffmpeg_report, f"libavutil_version_major={build['library_majors']['
 require_line(ffmpeg_report, f"libswresample_version_major={build['library_majors']['swresample']}", "FFmpeg native report")
 require_line(ffmpeg_report, "decoder_symbol_verification=passed_for_all_four_abis", "FFmpeg native report")
 require_line(ffmpeg_report, "abis=armeabi-v7a,arm64-v8a,x86,x86_64", "FFmpeg native report")
+
+require_line(
+    ffmpeg_report,
+    f"media3_upstream_ffmpeg_build_script_sha256={hashlib.sha256(media3_helper_path.read_bytes()).hexdigest()}",
+    "Pinned Media3 build helper provenance",
+)
+require_line(
+    ffmpeg_report,
+    f"ffmpeg_build_wrapper_sha256={hashlib.sha256(wrapper_path.read_bytes()).hexdigest()}",
+    "Nuvio FFmpeg build wrapper provenance",
+)
+require_line(
+    ffmpeg_report,
+    f"media3_ffmpeg_build_helper_adapter_sha256={hashlib.sha256(adapter_path.read_bytes()).hexdigest()}",
+    "FFmpeg 9.1 Media3 helper adapter provenance",
+)
+require_line(ffmpeg_report, "ffmpeg_obsolete_postproc_option_removed=true", "FFmpeg 9.1 helper compatibility")
+effective_helper_lines = [
+    line for line in ffmpeg_report
+    if line.startswith("media3_effective_ffmpeg_build_script_sha256=")
+]
+if len(effective_helper_lines) != 1 or re.fullmatch(r"[0-9a-f]{64}", effective_helper_lines[0].split("=", 1)[1]) is None:
+    raise SystemExit("FAIL: FFmpeg report is missing the effective adapted Media3 helper SHA-256.")
 for abi in ("armeabi-v7a", "arm64-v8a", "x86", "x86_64"):
     for library in ("avcodec", "avutil", "swresample"):
         prefix = f"{abi}\t{library}\t"
