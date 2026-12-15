@@ -188,12 +188,12 @@ bash "$COLLECTOR" "$SOURCE" "$DEST/playstore" "$MARKER" playstore
 MISSING_TRACE_SOURCE="$TMP/missing-trace-source"
 MISSING_TRACE_DEST="$TMP/missing-trace-destination"
 mkdir -p "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device"
-cp "$FULL/full-benchmarkData.json" "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/full-benchmarkData.json"
-cp "$FULL"/*_iter*.perfetto-trace "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/"
-rm "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/startupPartialWithoutBaselineProfile_iter002.perfetto-trace"
 MISSING_TRACE_MARKER="$TMP/missing-trace-started"
 touch "$MISSING_TRACE_MARKER"
 sleep 1
+cp "$FULL/full-benchmarkData.json" "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/full-benchmarkData.json"
+cp "$FULL"/*_iter*.perfetto-trace "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/"
+rm "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/startupPartialWithoutBaselineProfile_iter002.perfetto-trace"
 if bash "$COLLECTOR" "$MISSING_TRACE_SOURCE" "$MISSING_TRACE_DEST" "$MISSING_TRACE_MARKER" full >/dev/null 2>&1; then
   echo "FAIL: a report referencing a missing per-iteration trace was accepted." >&2
   exit 1
