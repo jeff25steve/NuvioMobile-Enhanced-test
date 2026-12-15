@@ -80,6 +80,22 @@ int main() {
     return 1;
   }
 
+  // A metadata-only/initially unknown stream format must remain unresolved.
+  // Once the first decoded AVFrame supplies its real layout and rate, the
+  // same per-decoder policy must select a valid PCM sink format.
+  nuvio_media3::PcmOutputFormat discoveredTrueHdFormat = {0, 0};
+  if (!expect(!nuvio_media3::resolvePcmOutputFormat(
+                  0, 0, 0, false, emptyFormat, &discoveredTrueHdFormat),
+              "initially unknown TrueHD format must not configure the sink") ||
+      !expect(nuvio_media3::resolvePcmOutputFormat(
+                  8, 48000, 0, false, emptyFormat, &discoveredTrueHdFormat),
+              "first decoded TrueHD frame must establish its PCM output format") ||
+      !expect(discoveredTrueHdFormat.channel_count == 8 &&
+                  discoveredTrueHdFormat.sample_rate == 48000,
+              "first decoded TrueHD frame did not establish its actual layout and rate")) {
+    return 1;
+  }
+
   if (!expect(!nuvio_media3::resolvePcmOutputFormat(
                   0, 48000, 0, false, emptyFormat, &freshDecoderFormat),
               "unknown channel count was accepted as an output format") ||
