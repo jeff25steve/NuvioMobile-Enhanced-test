@@ -2,6 +2,9 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.availableForRead
+import io.ktor.utils.io.exhausted
+import io.ktor.utils.io.readPacket
 import kotlinx.io.*
 
 internal expect fun createApiHttpClient(): HttpClient
@@ -18,19 +21,34 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // Ktor's readTo drains the channel's actual read buffer, suspends for later
-    // chunks, and checks the closed cause after buffered bytes have been consumed.
-    // Read one extra byte so unknown or inaccurate Content-Length cannot bypass
-    // the configured limit.
-    val buffer = Buffer()
-    channel.readTo(buffer, maxBytes.toLong() + 1L)
+    // exhausted() checks the channel's buffered source before awaiting more
+    // content. This is important when a producer closes while bytes are still
+    // buffered: readAvailable/read() can report EOF before draining that data.
+    // readPacket consumes exactly the currently buffered byte count (capped by
+    // the remaining allowance), and its implementation drains the buffer before
+    // observing closure. One extra byte is the overflow sentinel.
+    val output = ByteArray(maxBytes + 1)
+    var totalBytesRead = 0
 
-    if (buffer.size > maxBytes.toLong()) {
+    while (totalBytesRead < output.size) {
+        if (channel.exhausted()) break
+
+        val count = minOf(channel.availableForRead, output.size - totalBytesRead)
+        if (count <= 0) continue
+
+        val chunk = channel.readPacket(count).readByteArray()
+        if (chunk.isEmpty()) continue
+        chunk.copyInto(output, destinationOffset = totalBytesRead)
+        totalBytesRead += chunk.size
+    }
+
+    if (totalBytesRead > maxBytes) {
         channel.cancel(IOException("Response exceeds size limit"))
         return null
     }
 
-    return buffer.readByteArray()
+    channel.closedCause?.let { throw it }
+    return output.copyOf(totalBytesRead)
 }
 
 internal suspend fun readBoundedResponseBody(
