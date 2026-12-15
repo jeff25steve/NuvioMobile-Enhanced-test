@@ -156,8 +156,11 @@ if "\n".join(("permissions:", "  contents: read")) not in workflow:
     raise SystemExit("FAIL: native/AAR build workflow must default to read-only repository permissions.")
 if "publish-verified-aar-family:" in workflow or "contents: write" in workflow or "git push" in workflow:
     raise SystemExit("FAIL: native/AAR qualification must never publish or write generated binaries to the repository.")
+pull_request_paths = pull_request_section.split("    paths:\n", 1)[1] if "    paths:\n" in pull_request_section else ""
+push_section = workflow.split("\n  push:\n", 1)[1].split("\npermissions:", 1)[0]
+push_paths = push_section.split("    paths:\n", 1)[1] if "    paths:\n" in push_section else ""
 for validator_path in ("scripts/media3/**", "scripts/tests/test-media3-"):
-    if validator_path in workflow:
+    if validator_path in pull_request_paths or validator_path in push_paths:
         raise SystemExit(f"FAIL: validation-only input must not trigger the expensive native AAR rebuild: {validator_path}")
 if "scripts/media3/**" not in source_test_workflow:
     raise SystemExit("FAIL: validator-only scripts/media3 inputs must remain covered by source-patch qualification.")
