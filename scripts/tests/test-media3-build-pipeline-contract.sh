@@ -10,6 +10,7 @@ FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-9.1.sh"
 FFMPEG_PATCH_APPLIER="$REPO_DIR/tools/media3/apply-ffmpeg-9.1-patches.sh"
 FFMPEG_TRUEHD_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0001-truehd-tail-padding.patch"
 FFMPEG_CHANNEL_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0002-delayed-frame-channel-count.patch"
+FFMPEG_OPUS_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0003-opus-silk-narrowband-resampler.patch"
 FFMPEG_UPGRADE_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-source-upgrade.sh"
 APK_VERIFIER="$REPO_DIR/tools/media3/verify-apk-16k.sh"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
@@ -31,7 +32,7 @@ fail() {
     exit 1
 }
 
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_UPGRADE_TEST"; do
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
