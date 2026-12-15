@@ -189,8 +189,10 @@ diff --git a/libavcodec/aac/aacdec.c b/libavcodec/aac/aacdec.c
 diff --git a/libavcodec/aacsbr.h b/libavcodec/aacsbr.h
 --- a/libavcodec/aacsbr.h
 +++ b/libavcodec/aacsbr.h
-@@ -82,6 +82,11 @@ void ff_aac_sbr_ctx_close_fixed(ChannelElement *che);
-
+@@ -82,6 +82,11 @@
+ void ff_aac_sbr_ctx_close(ChannelElement *che);
+ void ff_aac_sbr_ctx_close_fixed(ChannelElement *che);
+ 
 +/** Reset the SBR context contained in a ChannelElement, discarding all
 + *  inter-frame state while keeping the allocated transform contexts. */
 +void ff_aac_sbr_ctx_reset(AACDecContext *ac, ChannelElement *che);
