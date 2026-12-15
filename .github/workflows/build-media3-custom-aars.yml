@@ -17,6 +17,7 @@ on:
       - 'tools/media3/apply-patches.sh'
       - 'tools/media3/build-aar-family.sh'
       - 'tools/media3/build-ffmpeg-9.1.sh'
+      - 'tools/media3/prepare-ffmpeg-9.1-media3-build-script.sh'
       - 'tools/media3/apply-ffmpeg-9.1-patches.sh'
       - 'tools/media3/ffmpeg-patches/9.1/**'
       - 'tools/media3/prepare-native-dependencies.sh'
@@ -26,6 +27,7 @@ on:
       - 'scripts/media3/**'
       - 'scripts/tests/test-media3-aar-provenance.sh'
       - 'scripts/tests/test-media3-build-pipeline-contract.sh'
+      - 'scripts/tests/test-media3-ffmpeg-9.1-build-helper.sh'
       - 'scripts/tests/test-media3-1.11.1-source-upgrade.sh'
       - '!tools/media3/patches/**/*.md'
   push:
@@ -38,6 +40,7 @@ on:
       - 'tools/media3/apply-patches.sh'
       - 'tools/media3/build-aar-family.sh'
       - 'tools/media3/build-ffmpeg-9.1.sh'
+      - 'tools/media3/prepare-ffmpeg-9.1-media3-build-script.sh'
       - 'tools/media3/apply-ffmpeg-9.1-patches.sh'
       - 'tools/media3/ffmpeg-patches/9.1/**'
       - 'tools/media3/prepare-native-dependencies.sh'
@@ -47,6 +50,7 @@ on:
       - 'scripts/media3/**'
       - 'scripts/tests/test-media3-aar-provenance.sh'
       - 'scripts/tests/test-media3-build-pipeline-contract.sh'
+      - 'scripts/tests/test-media3-ffmpeg-9.1-build-helper.sh'
       - 'scripts/tests/test-media3-1.11.1-source-upgrade.sh'
       - '!tools/media3/patches/**/*.md'
 
