@@ -157,14 +157,33 @@
           "path": "tools/media3/ffmpeg-patches/9.1/0001-truehd-tail-padding.patch",
           "commit": "1183e23bb98cf8e89a4bad8804e8179a3edf3221",
           "description": "Avoid double-trimming the TrueHD final samples when stream-end shortening overlaps packet discard padding.",
-          "upstream_fate_target": "fate-truehd-matroska-tail"
+          "upstream_fate_target": "fate-truehd-matroska-tail",
+          "sha256": "fe87f5bc0ce0684d7d394a3632060ffd27563d26"
         },
         {
           "path": "tools/media3/ffmpeg-patches/9.1/0002-delayed-frame-channel-count.patch",
           "commit": "ee30cfa7f73c03cfa822107f678e65182948093f",
           "description": "Trim delayed decoded samples using the channel count attached to the returned AVFrame.",
-          "regression_test": "No dedicated FATE test was included by the upstream commit; changing-layout stream coverage remains required."
+          "regression_test": "No dedicated FATE test was included by the upstream commit; changing-layout stream coverage remains required.",
+          "sha256": "ec4dd98f7a113d15822f2623bd3394430c994064"
         }
+      ],
+      "patch_applier_sha256": "e573bffcd25c5ac51386e6ba2b86d85b210d1c90",
+      "runtime_output_format_policy": {
+        "status": "single_format_per_decoder_instance",
+        "output_format": "pcm_float_or_pcm16",
+        "output_channel_count": "resolved_from_first_decoded_frame",
+        "sample_rate": "resolved_from_first_decoded_frame",
+        "risk": "If an elementary stream changes decoded channel count or sample rate after the first output frame, Media3's SimpleDecoder output Format is not dynamically reconfigured for that decoder instance. Must test TrueHD initial unknown layout, subsequent layout discovery, and any midstream layout change."
+      },
+      "release_validation": [
+        "Run patched FFmpeg FATE target fate-truehd-matroska-tail.",
+        "Run the existing TrueHD/MLP and DCA/DTS-HD FATE suites.",
+        "Add a delayed-frame/changing-channel-layout regression fixture before claiming that fix is fully covered.",
+        "Build and inspect static avcodec/avutil/swresample archives for all four configured Android ABIs.",
+        "Compile FFmpeg JNI against 9.1 headers and link with 16 KiB maximum page-size alignment.",
+        "Rebuild all seven Media3 1.11.1 AARs and verify their manifest, ABI inventory, JNI symbols, license assets and hashes.",
+        "Test TrueHD, DTS core, DTS-HD MA/XLL, E-AC-3 and FLAC source-rate/channel/sample-format behavior on physical Android hardware, including Galaxy S25+."
       ]
     },
     "source_files": [
