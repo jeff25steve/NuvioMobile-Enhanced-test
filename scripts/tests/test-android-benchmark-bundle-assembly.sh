@@ -399,6 +399,21 @@ for required in \
     exit 1
   }
 done
+
+for provenance_field in \
+  'source_commit=$GITHUB_SHA' \
+  'workflow_run_id=$GITHUB_RUN_ID' \
+  'workflow_run_attempt=$GITHUB_RUN_ATTEMPT' \
+  'workflow_ref=$GITHUB_WORKFLOW_REF' \
+  'run_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID' \
+  'debug_signing_certificate_sha256=$EXPECTED_CERT_SHA256' \
+  'target_abi=arm64-v8a'; do
+  grep -Fq "$provenance_field" "$WORKFLOW" || {
+    echo "FAIL: phone bundle build provenance is missing '$provenance_field'." >&2
+    exit 1
+  }
+done
+
 if grep -Fq 'using the first' "$WORKFLOW"; then
   echo "FAIL: ambiguous APK matches must never be silently accepted." >&2
   exit 1
