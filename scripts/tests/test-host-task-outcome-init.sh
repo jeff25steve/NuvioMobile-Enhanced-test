@@ -6,18 +6,21 @@ INIT_SCRIPT="$ROOT_DIR/scripts/gradle/host-test-outcome.init.gradle"
 FIXTURE="$(mktemp -d)"
 trap 'rm -rf "$FIXTURE"' EXIT
 
-mkdir -p "$FIXTURE/composeApp"
+mkdir -p "$FIXTURE/composeApp" "$FIXTURE/included-build/composeApp"
 cat > "$FIXTURE/settings.gradle" <<'GRADLE'
 rootProject.name = 'host-outcome-fixture'
 include ':composeApp'
+includeBuild 'included-build'
 GRADLE
 cat > "$FIXTURE/build.gradle" <<'GRADLE'
-// Minimal root project for the init-script TestKit-style fixture.
+// Minimal root project for the init-script fixture.
 GRADLE
 cat > "$FIXTURE/composeApp/build.gradle" <<'GRADLE'
 def failThisRun = providers.gradleProperty('failHostTask').map { it == 'true' }.getOrElse(false)
+def included = gradle.includedBuild('included-host-fixture')
 
 tasks.register('testAndroidHostTest') {
+    dependsOn included.task(':composeApp:testAndroidHostTest')
     def marker = layout.buildDirectory.file('execution-count.txt')
     outputs.file(marker)
     doLast {
@@ -28,6 +31,25 @@ tasks.register('testAndroidHostTest') {
         if (failThisRun) {
             throw new GradleException('Intentional host outcome fixture failure')
         }
+    }
+}
+GRADLE
+cat > "$FIXTURE/included-build/settings.gradle" <<'GRADLE'
+rootProject.name = 'included-host-fixture'
+include ':composeApp'
+GRADLE
+cat > "$FIXTURE/included-build/build.gradle" <<'GRADLE'
+// Included build deliberately has the same project/task path as the root build.
+GRADLE
+cat > "$FIXTURE/included-build/composeApp/build.gradle" <<'GRADLE'
+tasks.register('testAndroidHostTest') {
+    def marker = layout.buildDirectory.file('execution-count.txt')
+    outputs.file(marker)
+    doLast {
+        def file = marker.get().asFile
+        file.parentFile.mkdirs()
+        int count = file.exists() ? file.text.trim().toInteger() : 0
+        file.text = "${count + 1}\n"
     }
 }
 GRADLE
@@ -86,7 +108,11 @@ grep -Fq 'Reusing configuration cache' "$SECOND_LOG" || {
     exit 1
 }
 [[ "$(cat "$FIXTURE/composeApp/build/execution-count.txt")" == 2 ]] || {
-    echo "FAIL: host evidence task did not execute freshly on the cache hit." >&2
+    echo "FAIL: root host evidence task did not execute freshly on the cache hit." >&2
+    exit 1
+}
+[[ "$(cat "$FIXTURE/included-build/composeApp/build/execution-count.txt")" == 2 ]] || {
+    echo "FAIL: included-build same-path task did not execute on both invocations." >&2
     exit 1
 }
 
@@ -103,4 +129,4 @@ grep -Fq 'BUILD FAILED' "$FAILED_LOG" || {
     exit 1
 }
 
-printf 'PASS: host task outcome instrumentation reports one terminal result on configuration-cache miss, cache hit and task failure; the evidence task executes freshly on cache hits.\n'
+printf 'PASS: root-build outcome is unique across a same-path included build, on configuration-cache miss/hit and task failure.\n'
