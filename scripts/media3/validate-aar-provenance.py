@@ -239,6 +239,14 @@ def validate(path: Path) -> None:
     ]
     require(actual_ffmpeg_patches == expected_ffmpeg_patches,
             "FFmpeg 9.1 must carry exactly the two reviewed decoder-correctness backports")
+    require_sha(ffmpeg_native_build.get("patch_applier_sha256"), SHA256,
+                "ffmpeg.native_build.patch_applier_sha256")
+    require(all(isinstance(item.get("sha256"), str) and re.fullmatch(SHA256, item["sha256"])
+                for item in ffmpeg_native_build.get("source_patches", [])),
+            "FFmpeg native source patches must be pinned by SHA-256")
+    require(ffmpeg_native_build.get("runtime_output_format_policy", {}).get("status")
+            == "single_format_per_decoder_instance",
+            "FFmpeg decoder output-format limitation must remain an explicit release risk")
     require_sha(ffmpeg.get("source_commit"), SHA1, "ffmpeg.source_commit")
     require(ffmpeg.get("source_commit") == "2da07543d93e8f2f27c72c5c980bd1613d41b6ca",
             "FFmpeg downmix source commit changed without review")
