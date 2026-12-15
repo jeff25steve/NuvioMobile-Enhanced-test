@@ -93,6 +93,7 @@ jobs:
 
     env:
       MEDIA3_SOURCE_COMMIT: 7286492527b8db7116f56abe836cba62002e3029
+      FFMPEG_SOURCE_COMMIT: 6a99270c64693cc15df80e2fc8ce6b1628a954b5
 
     steps:
       - name: Reject an invalid validation plan
@@ -168,10 +169,34 @@ jobs:
           set -euo pipefail
           sh -n tools/media3/apply-patches.sh
           sh -n tools/media3/build-aar-family.sh
-          sh -n tools/media3/build-ffmpeg-6.1.sh
+          sh -n tools/media3/build-ffmpeg-9.1.sh
+          sh -n tools/media3/apply-ffmpeg-9.1-patches.sh
+          sh -n scripts/tests/test-media3-ffmpeg-9.1-source-upgrade.sh
           sh -n tools/media3/prepare-native-dependencies.sh
           sh -n tools/media3/verify-apk-16k.sh
           sh tools/media3/tests/test-downmix-math.sh
+
+      - name: Checkout pinned FFmpeg 9.1 decoder source
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/FFmpeg/FFmpeg.git ffmpeg-source
+          git -C ffmpeg-source fetch --depth 1 origin "$FFMPEG_SOURCE_COMMIT"
+          git -C ffmpeg-source checkout --detach "$FFMPEG_SOURCE_COMMIT"
+          test "$(git -C ffmpeg-source rev-parse HEAD)" = "$FFMPEG_SOURCE_COMMIT"
+          test "$(tr -d '\r\n' < ffmpeg-source/RELEASE)" = "9.1"
+
+      - name: Apply and inspect pinned FFmpeg decoder backports
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh tools/media3/apply-ffmpeg-9.1-patches.sh "$GITHUB_WORKSPACE/ffmpeg-source"
+          git -C ffmpeg-source diff --check
+          test -s ffmpeg-source/tests/ref/fate/truehd-matroska-tail
+          grep -Fq 'frame->ch_layout.nb_channels' ffmpeg-source/libavcodec/decode.c
+          grep -Fq 'fate-truehd-matroska-tail' ffmpeg-source/tests/fate/truehd.mak
+          changed="$(git -C ffmpeg-source status --porcelain --untracked-files=all | wc -l | tr -d ' ')"
+          test "$changed" -eq 4
 
       - name: Checkout pinned custom Media3 source
         if: needs.plan.result == 'success'
