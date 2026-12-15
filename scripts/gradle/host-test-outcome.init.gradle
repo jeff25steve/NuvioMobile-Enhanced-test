@@ -41,29 +41,32 @@ abstract class HostTaskOutcomeService implements BuildService<BuildServiceParame
             // Unknown Gradle event result types must fail the downstream evidence gate.
             outcome = 'UNKNOWN'
         }
-        // Emit at the single task-finish event. A BuildService close callback can
-        // run across service lifecycle boundaries and must not be a second marker
-        // source. Missing events emit no marker; duplicate events remain visible
-        // as duplicate markers and are rejected by the downstream parser.
+        // Emit at the single task-finish event. Missing/duplicate events remain
+        // visible to the strict downstream parser rather than being deduplicated.
         println("NUVIO_HOST_TASK_OUTCOME=${outcome}")
     }
 }
 
-def outcomeService = gradle.sharedServices.registerIfAbsent(
-    'nuvioHostTaskOutcome',
-    HostTaskOutcomeService
-) {}
-def listenerRegistry = gradle.services.get(BuildEventsListenerRegistry)
-listenerRegistry.onTaskCompletion(outcomeService)
+// Init scripts also run for included/composite builds. Task paths are only unique
+// within one build, so observing every build can report the same path more than once.
+// Only the top-level invocation owns the Android host-test evidence contract.
+if (gradle.parent == null) {
+    def outcomeService = gradle.sharedServices.registerIfAbsent(
+        'nuvioHostTaskOutcome',
+        HostTaskOutcomeService
+    ) {}
+    def listenerRegistry = gradle.services.get(BuildEventsListenerRegistry)
+    listenerRegistry.onTaskCompletion(outcomeService)
 
-// Keep the evidence-producing task out of up-to-date and build-cache shortcuts,
-// while allowing all of its compilation/dependency tasks to reuse normal caches.
-gradle.rootProject { root ->
-    root.allprojects {
-        tasks.configureEach { task ->
-            if (task.path == HostTaskOutcomeService.HOST_TASK_PATH) {
-                outputs.upToDateWhen { false }
-                outputs.cacheIf('Host regression evidence requires a fresh execution') { false }
+    // Keep the evidence-producing task out of up-to-date and build-cache shortcuts,
+    // while allowing all of its compilation/dependency tasks to reuse normal caches.
+    gradle.rootProject { root ->
+        root.allprojects {
+            tasks.configureEach { task ->
+                if (task.path == HostTaskOutcomeService.HOST_TASK_PATH) {
+                    outputs.upToDateWhen { false }
+                    outputs.cacheIf('Host regression evidence requires a fresh execution') { false }
+                }
             }
         }
     }
