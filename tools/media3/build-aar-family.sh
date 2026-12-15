@@ -185,6 +185,7 @@ overlay_files = (
     "libraries/decoder_ffmpeg/src/main/jni/ffmpeg_jni.cc",
     "libraries/decoder_ffmpeg/src/main/jni/downmix_math.h",
     "libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_buffer.h",
+    "libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_format.h",
     "libraries/decoder_ffmpeg/src/androidTest/java/androidx/media3/decoder/ffmpeg/FfmpegDownmixApiContractTest.java",
 )
 for name in overlay_files:
