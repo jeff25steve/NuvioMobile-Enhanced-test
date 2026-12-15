@@ -177,6 +177,7 @@ jobs:
           sh tools/media3/tests/test-downmix-math.sh
 
       - name: Checkout pinned FFmpeg 9.1 decoder source
+        if: needs.plan.result == 'success'
         shell: bash
         run: |
           set -euo pipefail
@@ -187,6 +188,7 @@ jobs:
           test "$(tr -d '\r\n' < ffmpeg-source/RELEASE)" = "9.1"
 
       - name: Apply and inspect pinned FFmpeg decoder backports
+        if: needs.plan.result == 'success'
         shell: bash
         run: |
           set -euo pipefail
