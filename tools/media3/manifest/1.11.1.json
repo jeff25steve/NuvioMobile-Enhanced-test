@@ -65,12 +65,12 @@
     },
     "ffmpeg": {
       "repository": "https://github.com/FFmpeg/FFmpeg.git",
-      "ref": "n6.1.7",
-      "commit": "64f08760e20e4b48b5278f1cc1f8829f3c198f5c",
-      "version": "6.1.7",
-      "status": "explicit_candidate_pin",
-      "resolved_as_of": "2026-12-04",
-      "note": "Pinned to the signed FFmpeg n6.1.7 release tag (2026-12-02), replacing the 6.0.2 candidate. libavcodec major remains 60, libavutil major remains 58, and libswresample remains on major 4 versus the prior 6.0.2 pin; this is a same-ABI-major maintenance-line update, not a FFmpeg 7/8/9 jump. The exact original Nuvio FFmpeg AAR source commit is unrecorded, so this is a reproducible candidate pin, pending native compile and playback verification."
+      "ref": "release/9.1",
+      "commit": "6a99270c64693cc15df80e2fc8ce6b1628a954b5",
+      "version": "9.1",
+      "status": "pinned_release_branch_snapshot",
+      "resolved_as_of": "2026-12-15",
+      "note": "Pinned to immutable FFmpeg release/9.1 snapshot 6a99270c64693cc15df80e2fc8ce6b1628a954b5 (RELEASE file: 9.1). This is a new reproducible candidate, not recovered provenance from the previously shipped FFmpeg AAR. FFmpeg 9.1 changes libavcodec/libavutil/libswresample ABI majors to 63/61/7 respectively from the prior 6.1.7 line, so every native ABI and the custom Media3 JNI/AAR integration must be rebuilt and verified before replacement."
     }
   },
   "ffmpeg": {
@@ -106,10 +106,10 @@
       "avutil",
       "swresample"
     ],
-    "license_notice": "Preserve AndroidX Media3 Apache-2.0 notices, Kodi GPL-2.0-or-later downmix attribution, project GPL-3.0-only notice, and FFmpeg 6.1.7 LGPL-2.1-or-later license text in the resulting AAR assets.",
+    "license_notice": "Preserve AndroidX Media3 Apache-2.0 notices, Kodi GPL-2.0-or-later downmix attribution, project GPL-3.0-only notice, and FFmpeg 9.1 LGPL-2.1-or-later license text in the resulting AAR assets.",
     "native_build": {
-      "source_commit": "64f08760e20e4b48b5278f1cc1f8829f3c198f5c",
-      "source_release_file": "6.1.7",
+      "source_commit": "6a99270c64693cc15df80e2fc8ce6b1628a954b5",
+      "source_release_file": "9.1",
       "ndk_version": "29.0.14206865",
       "cmake_version": "3.31.6",
       "min_sdk": 24,
@@ -142,9 +142,30 @@
         "truehd"
       ],
       "jni_elf_max_page_size": 16384,
-      "build_script": "tools/media3/build-ffmpeg-6.1.sh",
+      "build_script": "tools/media3/build-ffmpeg-9.1.sh",
       "output_manifest": "build/reports/media3-ffmpeg-native-build.txt",
-      "status": "authored_not_executed"
+      "status": "authored_not_executed",
+      "source_branch": "release/9.1",
+      "library_majors": {
+        "avcodec": 63,
+        "avutil": 61,
+        "swresample": 7
+      },
+      "patch_applier": "tools/media3/apply-ffmpeg-9.1-patches.sh",
+      "source_patches": [
+        {
+          "path": "tools/media3/ffmpeg-patches/9.1/0001-truehd-tail-padding.patch",
+          "commit": "1183e23bb98cf8e89a4bad8804e8179a3edf3221",
+          "description": "Avoid double-trimming the TrueHD final samples when stream-end shortening overlaps packet discard padding.",
+          "upstream_fate_target": "fate-truehd-matroska-tail"
+        },
+        {
+          "path": "tools/media3/ffmpeg-patches/9.1/0002-delayed-frame-channel-count.patch",
+          "commit": "ee30cfa7f73c03cfa822107f678e65182948093f",
+          "description": "Trim delayed decoded samples using the channel count attached to the returned AVFrame.",
+          "regression_test": "No dedicated FATE test was included by the upstream commit; changing-layout stream coverage remains required."
+        }
+      ]
     },
     "source_files": [
       "FfmpegAudioDecoder.java",
@@ -172,7 +193,31 @@
       "stable output-buffer base plus cumulative write offset after ByteBuffer growth",
       "checked packed-PCM byte arithmetic and cumulative capacity",
       "temporary output channel-layout cleanup on failed resolution"
-    ]
+    ],
+    "decoder_review": {
+      "truehd_tail_trimming": {
+        "status": "backported",
+        "upstream_commit": "1183e23bb98cf8e89a4bad8804e8179a3edf3221",
+        "regression_test": "fate-truehd-matroska-tail"
+      },
+      "delayed_frame_channel_count": {
+        "status": "backported",
+        "upstream_commit": "ee30cfa7f73c03cfa822107f678e65182948093f",
+        "regression_test": "No dedicated upstream FATE test; a real delayed changing-layout sample remains a release validation requirement."
+      },
+      "dts_hd_dca_xll": {
+        "status": "existing_9.1_correctness_guard_retained",
+        "note": "The pinned 9.1 source already rejects truncated Rice-coded residual arrays in libavcodec/dca_xll.c; no duplicate patch was added."
+      },
+      "dts_x_height_channels": {
+        "status": "deferred_experimental",
+        "note": "The unmerged experimental DTS:X height-channel path adds 7.1.4 output and requires an output-layout redesign and redistributable regression sample."
+      },
+      "mlp_truehd_rewrite": {
+        "status": "excluded",
+        "note": "The separate experimental MLP/TrueHD rewrite is not part of this bounded stable-release maintenance update."
+      }
+    }
   },
   "nuvio_common_extractor": {
     "source_repository": "https://github.com/halibiram/media.git",
