@@ -40,7 +40,13 @@ public final class FfmpegAudioRendererPolicyTest {
   public void requestedLayoutSurvivesUnknownInputMetadata() {
     assertEquals(
         "stereo",
-        FfmpegAudioRenderer.resolveRequestedOutputLayoutName("stereo", 2));
-    assertNull(FfmpegAudioRenderer.resolveRequestedOutputLayoutName("stereo", 0));
+        FfmpegAudioRenderer.resolveRequestedOutputLayoutName("stereo", Format.NO_VALUE, 2));
+    assertEquals(
+        "stereo",
+        FfmpegAudioRenderer.resolveRequestedOutputLayoutName("stereo", 8, 2));
+    assertNull(
+        FfmpegAudioRenderer.resolveRequestedOutputLayoutName("stereo", 2, 2));
+    assertNull(
+        FfmpegAudioRenderer.resolveRequestedOutputLayoutName("stereo", Format.NO_VALUE, 0));
   }
 }
