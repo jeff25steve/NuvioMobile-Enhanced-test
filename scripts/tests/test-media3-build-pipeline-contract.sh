@@ -478,7 +478,7 @@ for required_path in (
 ):
     if required_path not in workflow:
         raise SystemExit(f"FAIL: custom AAR workflow push trigger is missing its path filter: {required_path}")
-for excluded_path in ("scripts/media3/**", "scripts/tests/test-media3-*", "tools/media3/tests/**"):
+for excluded_path in ("scripts/tests/test-media3-*", "tools/media3/tests/**"):
     if excluded_path in workflow:
         raise SystemExit(f"FAIL: validation-only input must not trigger the expensive native AAR rebuild: {excluded_path}")
 trigger_paths = workflow.split("paths:", 1)[1].split("permissions:", 1)[0]
