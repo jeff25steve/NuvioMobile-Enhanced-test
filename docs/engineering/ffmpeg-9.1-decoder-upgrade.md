@@ -37,3 +37,36 @@ No FATE, native Android compilation, JNI compile, Gradle task, seven-AAR build, 
 The FFmpeg 9.1 `tests/fate/dca.mak` suite already exercises the DCA/DTS-HD decoder with lossless 16-bit and 24-bit XLL streams, 5.1 and 7.1 layouts, 96 kHz variants, XCH/XXCH samples, coded channel order, and stereo/5.1 downmix cases. Keep this existing suite in the release gate rather than adding a duplicate test that covers the same paths. The current XLL decoder's `get_rice_array()` checks remaining bitstream bits before every read and returns `AVERROR_INVALIDDATA` for incomplete arrays.
 
 A review of the FFmpeg 9.1 release window's `dca_xll.c`, `dca_core.c`, `dca_lbr.c` and `dca.c` histories found no post-release DCA decoder commits to cherry-pick from those files. The experimental DTS:X height-channel proposal remains the only identified route to 7.1.4 output, and it would require a separate PCM/output-layout redesign; it is deliberately not mixed into this maintenance patch set.
+
+
+## Second-pass completeness audit (2026-12-15 02:08 UTC)
+
+### Defects found and corrected
+
+- The first FFmpeg 9.1 patch-applier file had duplicated/truncated blocks after its initial implementation. It has been replaced with a single implementation. The source contract now checks exactly one verification function, one patch-application block, one success report and all three FFmpeg ABI-major guards.
+- The native builder's output marker previously recorded the source pin before native compilation and did not distinguish an interrupted build from a completed set of four ABI archives. An in-progress marker is now created before the upstream build and removed only after archive presence/symbol checks and the native report are written.
+- The AAR builder previously trusted the existence of the native report before setting the generated build result to `built`. It now checks the pinned FFmpeg commit/version, library majors, four ABI names, per-ABI static archive hashes, decoder-symbol result, patch applier hash and both backport hashes before completing the seven-AAR result manifest.
+- The manifest now pins SHA-256 values for the patch applier and both native FFmpeg patches.
+
+### Confirmed upstream build contract
+
+The exact custom Media3 source branch `moneytoo/media` ref `1.11.1` resolves to commit `7286492527b8db7116f56abe836cba62002e3029`. Its upstream `build_ffmpeg.sh` takes argument 4 as the Android API level, then builds armeabi-v7a, arm64-v8a, x86 and x86_64 in sequence. The Nuvio wrapper passes API 24 correctly. The upstream script is maintained as part of the pinned Media3 source checkout; it must not be replaced with a speculative custom ABI loop.
+
+### Remaining coverage limitations
+
+- The FFmpeg native patcher validates the exact source pin and ABI majors at runtime. Patch syntax checks alone do not prove that the patch hunks apply; the PR source workflow applies them to the exact clean FFmpeg checkout.
+- The PR source workflow does not execute FATE and does not compile the FFmpeg native decoder/JNI. Those are explicit release gates, not silently counted as passed.
+- The upstream delayed-frame channel-count correction has no dedicated FATE test. A real sample whose decoder changes channel count while an earlier frame is delayed is still needed.
+- Media3 `FfmpegAudioDecoder` records channel count/sample rate from its first non-empty output and exposes a single decoder output `Format`; it does not publish a new output format for later frame layout changes. Test initial-unknown TrueHD layout discovery and any midstream channel/rate change on the AudioSink path before release.
+- The decoder currently selects only PCM float or PCM16. Android defines packed PCM24 and PCM32, but the current JNI/output-buffer/Java format contract does not implement them. PCM float is the correct current high-precision output choice when the sink supports it directly; do not claim bit-exact 24/32-bit integer output from this branch.
+- The NDK builder still needs an actual build to prove that FFmpeg 9.1's configure options, upstream Media3 build script, all four ABI compilers, JNI include/link compatibility and 16 KiB ELF alignment work together.
+
+### Release checklist
+
+1. Source: apply both backports to the immutable FFmpeg 9.1 commit and verify the exact four changed source/test paths and source hashes.
+2. FATE: run `fate-truehd-matroska-tail`, the existing TrueHD/MLP tests, and the full DCA/DTS-HD tests. Add a dedicated delayed-layout regression fixture.
+3. Native: run the Android NDK build for all four configured ABIs; inspect each archive's decoder symbols and ABI identity.
+4. JNI/Media3: compile the 9.1 headers/static archives with Nuvio's JNI and the pinned Media3 fork; run Media3 tests and the Android API contract test.
+5. Packaging: generate all seven AARs together, compare against the existing AAR ABI inventory, verify JNI ELF LOAD alignment, license/NOTICE assets and all source/archive hashes.
+6. Device: on the Galaxy S25+ verify TrueHD, DTS core, DTS-HD MA/XLL, E-AC-3 and FLAC using real media; record the source rate, decoded frame channel layout, selected PCM encoding, AudioSink support and playback continuity.
+7. Only then change the AAR integration on `main-build-testing`. Keep the old AAR family untouched if any gate fails.
