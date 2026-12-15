@@ -40,7 +40,7 @@ diff --git a/libavcodec/opus/dec.c b/libavcodec/opus/dec.c
 @@ -733,6 +742,5 @@ static av_cold int opus_decode_init(AVCodecContext *avctx)
          av_opt_set_chlayout(s->swr, "out_chlayout",  &layout,            0);
          av_opt_set_int(s->swr, "out_sample_rate",    avctx->sample_rate, 0);
--        av_opt_set_int(s->swr, "filter_size",         16,                 0);
+-        av_opt_set_int(s->swr, "filter_size",        16,                 0);
  
          ret = ff_silk_init(avctx, &s->silk, s->output_channels);
          if (ret < 0)
