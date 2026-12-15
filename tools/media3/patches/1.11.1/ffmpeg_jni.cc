@@ -94,6 +94,10 @@ struct DecoderContext {
   AVFrame* frame;
   SwrContext* resample_context;
   AVSampleFormat output_sample_format;
+  // Cache properties of the configured AVFrame input. Decoder-context fields
+  // may already describe a later packet while FFmpeg returns a delayed frame.
+  AVSampleFormat input_sample_format;
+  int input_sample_rate;
   AVChannelLayout input_layout;
   AVChannelLayout output_layout;
   jint requested_output_channel_count;
@@ -101,6 +105,7 @@ struct DecoderContext {
   double center_mix_level;
   bool downmix_normalization_enabled;
   bool has_input_layout;
+  bool has_input_format;
   bool has_output_layout;
   bool has_center_mix_level;
 };
@@ -631,8 +636,9 @@ int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
       !decoderContext->has_output_layout ||
       !channelLayoutsEqual(&decoderContext->input_layout, &inputLayout) ||
       !channelLayoutsEqual(&decoderContext->output_layout, &outputLayout) ||
-      codecContext->sample_fmt != inputSampleFormat ||
-      codecContext->sample_rate != inputSampleRate ||
+      !decoderContext->has_input_format ||
+      decoderContext->input_sample_format != inputSampleFormat ||
+      decoderContext->input_sample_rate != inputSampleRate ||
       decoderContext->downmix_normalization_enabled != applyNormalization ||
       (!decoderContext->has_center_mix_level && isDownmixActive) ||
       (decoderContext->has_center_mix_level != isDownmixActive) ||
@@ -729,6 +735,9 @@ int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
   cachedOutputLayout = {};
   decoderContext->has_input_layout = true;
   decoderContext->has_output_layout = true;
+  decoderContext->input_sample_format = inputSampleFormat;
+  decoderContext->input_sample_rate = inputSampleRate;
+  decoderContext->has_input_format = true;
   decoderContext->center_mix_level = centerMixLevel;
   decoderContext->downmix_normalization_enabled = applyNormalization;
   decoderContext->has_center_mix_level = isDownmixActive;
@@ -771,6 +780,7 @@ void clearResampler(DecoderContext* decoderContext) {
   }
   decoderContext->downmix_normalization_enabled = false;
   decoderContext->has_center_mix_level = false;
+  decoderContext->has_input_format = false;
 }
 
 void releaseContext(DecoderContext* decoderContext) {
