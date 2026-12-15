@@ -149,6 +149,11 @@ public final class FfmpegAudioDecoder
       if (nativeContext == 0) {
         return new FfmpegDecoderException("Error resetting (see logcat).");
       }
+      // A seek/flush may cause the decoder to discover a different output format.
+      // Do not keep reporting the previous stream's decoded PCM format.
+      hasOutputFormat = false;
+      channelCount = 0;
+      sampleRate = 0;
     }
     ByteBuffer inputData = Util.castNonNull(inputBuffer.data);
     int inputSize = inputData.limit();
