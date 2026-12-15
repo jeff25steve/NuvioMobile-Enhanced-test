@@ -10,6 +10,8 @@ PATCH_APPLIER="$REPO_ROOT/tools/media3/apply-ffmpeg-9.1-patches.sh"
 MEDIA3_BUILD_CONTRACT="$REPO_ROOT/scripts/tests/test-media3-build-pipeline-contract.sh"
 PATCH_DIR="$REPO_ROOT/tools/media3/ffmpeg-patches/9.1"
 JNI_SOURCE="$REPO_ROOT/tools/media3/patches/1.11.1/ffmpeg_jni.cc"
+OUTPUT_FORMAT_SOURCE="$REPO_ROOT/tools/media3/patches/1.11.1/ffmpeg_output_format.h"
+DECODER_SOURCE="$REPO_ROOT/tools/media3/patches/1.11.1/FfmpegAudioDecoder.java"
 RENDERER_SOURCE="$REPO_ROOT/tools/media3/patches/1.11.1/FfmpegAudioRenderer.java"
 
 fail() {
@@ -20,7 +22,7 @@ fail() {
 for file in "$MANIFEST" "$VALIDATOR" "$BUILDER" "$PATCH_APPLIER" "$MEDIA3_BUILD_CONTRACT" \
     "$PATCH_DIR/0001-truehd-tail-padding.patch" \
     "$PATCH_DIR/0002-delayed-frame-channel-count.patch" \
-    "$JNI_SOURCE" "$RENDERER_SOURCE"; do
+    "$JNI_SOURCE" "$RENDERER_SOURCE" "$OUTPUT_FORMAT_SOURCE" "$DECODER_SOURCE" "$REPO_ROOT/tools/media3/tests/ffmpeg_output_buffer_test.cc"; do
     [ -s "$file" ] || fail "Required FFmpeg 9.1 source-upgrade file is missing: $file"
 done
 
@@ -58,6 +60,18 @@ grep -Fq 'frame->sample_rate > 0 ? frame->sample_rate : codecContext->sample_rat
     || fail "JNI no longer prefers the current AVFrame sample rate."
 grep -Fq 'copyChannelLayout(&frame->ch_layout, inputLayout)' "$JNI_SOURCE" \
     || fail "JNI must retain the actual decoded frame channel layout."
+grep -Fq 'resolvePcmOutputFormat' "$OUTPUT_FORMAT_SOURCE" \
+    || fail "Fixed PCM output-format resolver is missing."
+grep -Fq 'resolvePcmOutputFormat' "$JNI_SOURCE" \
+    || fail "JNI does not use the fixed PCM output-format resolver."
+grep -Fq 'outputSampleRate, &inputLayout' "$JNI_SOURCE" \
+    || fail "JNI does not resample input frames to the pinned PCM output rate."
+grep -Fq 'clearResampler(decoderContext, /* clearOutputFormat= */ false)' "$JNI_SOURCE" \
+    || fail "JNI must preserve the output format across resampler reconfiguration and seek."
+grep -Fq 'AudioSink configuration across a seek' "$JNI_SOURCE" \
+    || fail "TrueHD context recreation must preserve the PCM format selected by the AudioSink."
+grep -Fq 'DecoderAudioRenderer keeps its AudioSink configured across a decoder flush.' "$DECODER_SOURCE" \
+    || fail "Java decoder must retain the configured output format across flush."
 
 grep -Fq 'case SINK_FORMAT_SUPPORTED_DIRECTLY:' "$RENDERER_SOURCE" \
     || fail "Renderer must prefer PCM float only when the AudioSink supports it directly."
@@ -95,10 +109,13 @@ assert manifest["ffmpeg"]["decoder_review"]["mlp_truehd_rewrite"]["status"] == "
 assert "decoderContext->input_sample_format != inputSampleFormat" in jni
 assert "decoderContext->input_sample_rate != inputSampleRate" in jni
 policy = manifest["ffmpeg"]["native_build"]["runtime_output_format_policy"]
-assert policy["status"] == "single_format_per_decoder_instance"
-assert "not dynamically reconfigured" in policy["risk"]
-assert len(manifest["ffmpeg"]["native_build"]["release_validation"]) >= 6
-assert "decoderContext->output_sample_format,\n                                   inputSampleRate, &inputLayout,\n                                   inputSampleFormat, inputSampleRate" in jni
+assert policy["status"] == "fixed_output_format_per_decoder_instance"
+assert policy["input_change_policy"] == "reconfigure_libswresample_input_to_the_pinned_output_channel_layout_and_sample_rate"
+assert policy["reset_policy"] == "preserve_the_pinned_output_format_across_seek_and_flush_because_Media3_keeps_the_AudioSink_configuration"
+assert "does not renegotiate arbitrary per-frame format changes" in policy["risk"]
+assert len(manifest["ffmpeg"]["native_build"]["release_validation"]) >= 8
+assert "outputSampleRate, &inputLayout" in jni
+assert "decoderContext->output_sample_rate" in jni
 PY
 
 printf 'PASS: FFmpeg 9.1 source pins, upstream backports, JNI frame-metadata contracts and Media3 AAR manifest are internally consistent.\n'
