@@ -45,6 +45,10 @@ public final class FfmpegDownmixApiContractTest {
         FfmpegAudioRenderer.class.getMethod("setDownmixNormalizationEnabled", boolean.class));
     assertNotNull(FfmpegAudioRenderer.class.getMethod("isCenterMixActive"));
     assertNotNull(FfmpegAudioRenderer.class.getMethod("isAudioPathActive"));
+    assertNotNull(FfmpegAudioRenderer.class.getMethod("getActiveDecoderName"));
+    assertNotNull(FfmpegAudioRenderer.class.getMethod("getActiveOutputChannelCount"));
+    assertNotNull(FfmpegAudioRenderer.class.getMethod("getActiveOutputSampleRate"));
+    assertNotNull(FfmpegAudioRenderer.class.getMethod("getActiveOutputEncoding"));
   }
 
   @Test
