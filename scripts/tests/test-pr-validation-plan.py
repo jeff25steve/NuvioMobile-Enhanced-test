@@ -117,6 +117,22 @@ class ValidationPlanTests(unittest.TestCase):
         self.assertFalse(plan["run_playstore_debug"])
         self.assertFalse(plan["run_host_regression"])
 
+    def test_ffmpeg_9_1_native_builder_and_patch_inputs_use_media3_lane(self):
+        plan = planner.classify_paths([
+            "tools/media3/build-ffmpeg-9.1.sh",
+            "tools/media3/apply-ffmpeg-9.1-patches.sh",
+            "tools/media3/ffmpeg-patches/9.1/0001-example.patch",
+        ])
+        self.assertTrue(plan["run_media3_source_tests"])
+        for lane in (
+            "run_full_debug",
+            "run_playstore_debug",
+            "run_host_regression",
+            "run_benchmark_contracts",
+            "run_profile_variants",
+        ):
+            self.assertFalse(plan[lane], lane)
+
     def test_unknown_implementation_path_runs_every_lane(self):
         plan = planner.classify_paths(["tools/unclassified/new-build-tool.py"])
         for lane in planner.LANE_KEYS:
