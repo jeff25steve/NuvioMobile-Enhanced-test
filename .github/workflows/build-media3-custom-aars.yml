@@ -375,9 +375,21 @@ jobs:
           mkdir -p "$generated"
           cp "$aar_root"/lib-*-release.aar "$generated/"
           install -m 0644 "$aar_root/build-result.json" "$generated/media3-1.11.1-build-result.json"
+          install -m 0644 "$aar_root/build-spec.json" "$generated/build-spec.json"
+          install -m 0644 "$aar_root/manifest.tsv" "$generated/manifest.tsv"
           install -m 0644 "$aar_root/SHA256SUMS" "$generated/SHA256SUMS"
+          mkdir -p "$generated/native-build"
+          for report in \
+            media3-native-dependencies.txt \
+            media3-ffmpeg-native-build.txt \
+            source-patch-provenance.txt; do
+            install -m 0644 "$aar_root/native-build/$report" "$generated/native-build/$report"
+            test -s "$generated/native-build/$report"
+          done
           test "$(find "$generated" -maxdepth 1 -type f -name 'lib-*-release.aar' | wc -l)" -eq 7
           test -s "$generated/media3-1.11.1-build-result.json"
+          test -s "$generated/build-spec.json"
+          test -s "$generated/manifest.tsv"
           test -s "$generated/SHA256SUMS"
 
           for name in \
