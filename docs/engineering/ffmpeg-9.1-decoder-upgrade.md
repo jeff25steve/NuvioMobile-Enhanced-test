@@ -21,11 +21,11 @@ Media3 stays on the existing custom source commit `7286492527b8db7116f56abe836cb
 
 ## JNI and PCM review
 
-The existing JNI path already resolves the actual frame channel layout and uses `frame->format` and `frame->sample_rate` when configuring the resampler. Its configured resampling rate is identical on input and output, so this path does not intentionally upsample.
+The JNI resolves the actual input channel layout, sample format and sample rate from each returned `AVFrame`. It reconfigures the resampler input when those frame properties change, rather than relying on `AVCodecContext` fields that may already describe a later packet.
 
-One additional JNI correctness change caches the sample format and sample rate of the frame used to configure the current resampler. The reconfiguration decision now compares the next returned AVFrame against that cached per-frame state rather than `AVCodecContext` fields that may already describe a later packet. The cache is reset when the resampler is cleared. This avoids unnecessary or mistimed reconfiguration on delayed frames while leaving output encoding choice, downmix policy and optional mix/normalisation controls unchanged.
+The output side is now deliberately fixed for the lifetime of a decoder instance. Media3's `DecoderAudioRenderer` configures its `AudioSink` from the first dequeued decoder output `Format`; it does not renegotiate arbitrary per-frame channel-count or sample-rate changes. The first configured decoded frame therefore selects the PCM output channel layout and rate. Later AVFrame changes are resampled/rematrixed into that already-selected output format. Stable-format streams keep their original sample rate and channel layout (apart from an explicitly requested downmix); conversion to the pinned rate/layout occurs only if the decoded input actually changes format midstream.
 
-The Java decoder currently sets the decoder output channel count/sample rate once on its first non-empty output. Therefore a stream that genuinely changes channel count still needs explicit renderer/AudioSink validation; this source inspection does not prove seamless dynamic output-format changes.
+The fixed target survives seek/flush because the AudioSink remains configured. Normal decoder flush clears only the resampler/input cache; the TrueHD path, which recreates its native codec context, explicitly carries the chosen output layout and rate into the new context. Java retains the same output metadata across flush. The new `ffmpeg_output_format.h` helper and host regression cases cover downmix selection, source-format passthrough, later channel/rate changes, a new decoder instance and invalid input metadata. These host cases are authored and await CI execution; real TrueHD/DTS/Opus/AAC playback remains a release gate.
 
 ## Build and verification state
 
@@ -57,16 +57,17 @@ The exact custom Media3 source branch `moneytoo/media` ref `1.11.1` resolves to 
 - The FFmpeg native patcher validates the exact source pin and ABI majors at runtime. Patch syntax checks alone do not prove that the patch hunks apply; the PR source workflow applies them to the exact clean FFmpeg checkout.
 - The PR source workflow does not execute FATE and does not compile the FFmpeg native decoder/JNI. Those are explicit release gates, not silently counted as passed.
 - The upstream delayed-frame channel-count correction has no dedicated FATE test. A real sample whose decoder changes channel count while an earlier frame is delayed is still needed.
-- Media3 `FfmpegAudioDecoder` records channel count/sample rate from its first non-empty output and exposes a single decoder output `Format`; it does not publish a new output format for later frame layout changes. Test initial-unknown TrueHD layout discovery and any midstream channel/rate change on the AudioSink path before release.
+- Media3 `FfmpegAudioDecoder` exposes one output `Format` per decoder instance. The JNI now pins that PCM layout/rate and reconfigures only the resampler input when later AVFrames change, including across seek/flush. The new host regression tests cover format selection, but they must pass in CI and be supplemented by TrueHD initial-unknown layout discovery, delayed-frame and midstream layout/rate-change playback on the Galaxy S25+ before release.
 - The decoder currently selects only PCM float or PCM16. Android defines packed PCM24 and PCM32, but the current JNI/output-buffer/Java format contract does not implement them. PCM float is the correct current high-precision output choice when the sink supports it directly; do not claim bit-exact 24/32-bit integer output from this branch.
 - The NDK builder still needs an actual build to prove that FFmpeg 9.1's configure options, upstream Media3 build script, all four ABI compilers, JNI include/link compatibility and 16 KiB ELF alignment work together.
 
 ### Release checklist
 
 1. Source: apply both backports to the immutable FFmpeg 9.1 commit and verify the exact four changed source/test paths and source hashes.
-2. FATE: run `fate-truehd-matroska-tail`, the existing TrueHD/MLP tests, and the full DCA/DTS-HD tests. Add a dedicated delayed-layout regression fixture.
-3. Native: run the Android NDK build for all four configured ABIs; inspect each archive's decoder symbols and ABI identity.
-4. JNI/Media3: compile the 9.1 headers/static archives with Nuvio's JNI and the pinned Media3 fork; run Media3 tests and the Android API contract test.
-5. Packaging: generate all seven AARs together, compare against the existing AAR ABI inventory, verify JNI ELF LOAD alignment, license/NOTICE assets and all source/archive hashes.
-6. Device: on the Galaxy S25+ verify TrueHD, DTS core, DTS-HD MA/XLL, E-AC-3 and FLAC using real media; record the source rate, decoded frame channel layout, selected PCM encoding, AudioSink support and playback continuity.
-7. Only then change the AAR integration on `main-build-testing`. Keep the old AAR family untouched if any gate fails.
+2. Host: run `tools/media3/tests/test-downmix-math.sh`, including the fixed-output-format cases; require the source-patch and full Android debug workflows to pass.
+3. FATE: run `fate-truehd-matroska-tail`, the existing TrueHD/MLP tests, and the full DCA/DTS-HD tests. Add a dedicated delayed-layout regression fixture.
+4. Native: run the Android NDK build for all four configured ABIs; inspect each archive's decoder symbols and ABI identity.
+5. JNI/Media3: compile the 9.1 headers/static archives with Nuvio's JNI and the pinned Media3 fork; run Media3 tests and the Android API contract test.
+6. Packaging: generate all seven AARs together, compare against the existing AAR ABI inventory, verify JNI ELF LOAD alignment, license/NOTICE assets and all source/archive hashes.
+7. Device: on the Galaxy S25+ verify TrueHD, DTS core, DTS-HD MA/XLL, E-AC-3, AAC, Opus and FLAC using real media; include seek/flush and midstream layout/rate changes. Record source rate/layout, pinned PCM output rate/layout, PCM encoding, AudioSink support and playback continuity.
+8. Only then change the AAR integration on `main-build-testing`. Keep the old AAR family untouched if any gate fails.
