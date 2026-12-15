@@ -580,7 +580,6 @@ for required_path in (
     "tools/media3/build-aar-family.sh",
     "tools/media3/build-ffmpeg-9.1.sh",
     "tools/media3/prepare-ffmpeg-9.1-media3-build-script.sh",
-    "scripts/tests/test-media3-ffmpeg-9.1-build-helper.sh",
     "tools/media3/apply-ffmpeg-9.1-patches.sh",
     "tools/media3/prepare-native-dependencies.sh",
     "tools/media3/verify-apk-16k.sh",
@@ -596,8 +595,8 @@ for excluded_path in ("scripts/media3/**", "scripts/tests/test-media3-*", "tools
 trigger_paths = workflow.split("paths:", 1)[1].split("permissions:", 1)[0]
 if "tools/media3/generated-aars/" in trigger_paths:
     raise SystemExit("FAIL: generated AAR staging commits must not retrigger the custom source build.")
-if "tools/media3/generated-aars/" not in workflow or "composeApp/libs/" not in workflow:
-    raise SystemExit("FAIL: verified AARs must be published with provenance and the three decoder AARs must be integrated into app dependencies.")
+if "tools/media3/generated-aars/" in workflow or 'app_libs="$GITHUB_WORKSPACE/composeApp/libs"' not in workflow:
+    raise SystemExit("FAIL: verified decoder AARs must be copied only into the isolated app dependency directory after build verification.")
 if "composeApp/libs/" in trigger_paths:
     raise SystemExit("FAIL: generated decoder AAR commits must not retrigger native AAR builds.")
 if 'case "$NINJA_VERSION" in' not in builder or 'PIP_NINJA_VERSION=' not in builder:
@@ -1099,7 +1098,6 @@ for required_path in (
     "tools/media3/build-aar-family.sh",
     "tools/media3/build-ffmpeg-9.1.sh",
     "tools/media3/prepare-ffmpeg-9.1-media3-build-script.sh",
-    "scripts/tests/test-media3-ffmpeg-9.1-build-helper.sh",
     "tools/media3/apply-ffmpeg-9.1-patches.sh",
     "tools/media3/prepare-native-dependencies.sh",
     "tools/media3/verify-apk-16k.sh",
@@ -1115,8 +1113,8 @@ for excluded_path in ("scripts/media3/**", "scripts/tests/test-media3-*", "tools
 trigger_paths = workflow.split("paths:", 1)[1].split("permissions:", 1)[0]
 if "tools/media3/generated-aars/" in trigger_paths:
     raise SystemExit("FAIL: generated AAR staging commits must not retrigger the custom source build.")
-if "tools/media3/generated-aars/" not in workflow or "composeApp/libs/" not in workflow:
-    raise SystemExit("FAIL: verified AARs must be published with provenance and the three decoder AARs must be integrated into app dependencies.")
+if "tools/media3/generated-aars/" in workflow or 'app_libs="$GITHUB_WORKSPACE/composeApp/libs"' not in workflow:
+    raise SystemExit("FAIL: verified decoder AARs must be copied only into the isolated app dependency directory after build verification.")
 if "composeApp/libs/" in trigger_paths:
     raise SystemExit("FAIL: generated decoder AAR commits must not retrigger native AAR builds.")
 if 'case "$NINJA_VERSION" in' not in builder or 'PIP_NINJA_VERSION=' not in builder:
