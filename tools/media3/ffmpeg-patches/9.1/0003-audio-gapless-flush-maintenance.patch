@@ -1,64 +1,6 @@
 diff --git a/libavcodec/opus/dec.c b/libavcodec/opus/dec.c
 --- a/libavcodec/opus/dec.c
 +++ b/libavcodec/opus/dec.c
-@@ -507,6 +507,7 @@ static int opus_decode_packet(AVCodecContext *avctx, AVFrame *frame,
-         c->streams[0].silk_samplerate = get_silk_samplerate(pkt->config);
-     }
-
-+    frame->sample_rate = 48000;
-     frame->nb_samples = coded_samples + delayed_samples;
-
-     /* no input or buffered data => nothing to do */
-@@ -685,7 +686,8 @@ static av_cold int opus_decode_init(AVCodecContext *avctx)
-     int ret;
-
-     avctx->sample_fmt  = AV_SAMPLE_FMT_FLTP;
--    avctx->sample_rate = 48000;
-+    if (!avctx->sample_rate)
-+        avctx->sample_rate = 48000;
-
-     c->fdsp = avpriv_float_dsp_alloc(0);
-     if (!c->fdsp)
-@@ -731,7 +733,7 @@ static av_cold int opus_decode_init(AVCodecContext *avctx)
-         av_opt_set_int(s->swr, "out_sample_fmt",     avctx->sample_fmt,  0);
-         av_opt_set_chlayout(s->swr, "in_chlayout",   &layout,            0);
-         av_opt_set_chlayout(s->swr, "out_chlayout",  &layout,            0);
--        av_opt_set_int(s->swr, "out_sample_rate",    avctx->sample_rate, 0);
-+        av_opt_set_int(s->swr, "out_sample_rate",    48000,              0);
-         av_opt_set_int(s->swr, "filter_size",        16,                 0);
-
-         ret = ff_silk_init(avctx, &s->silk, s->output_channels);
-@@ -72,6 +72,13 @@ static const int silk_resample_delay[] = {
-     4, 8, 11, 11, 11
- };
-
-+/* filter size of the resampler for each bandwidth, chosen so that the
-+ * resampler needs no more input samples of lookahead than the silence
-+ * above provides, so it does not hold back output samples */
-+static const int silk_resample_filter_size[] = {
-+    8, 16, 16, 16, 16
-+};
-+
- typedef struct OpusStreamContext {
-     AVCodecContext *avctx;
-     int output_channels;
-@@ -197,6 +204,8 @@ static int opus_init_resample(OpusStreamContext *s)
-     int ret;
-
-     av_opt_set_int(s->swr, "in_sample_rate", s->silk_samplerate, 0);
-+    av_opt_set_int(s->swr, "filter_size",
-+                   silk_resample_filter_size[s->packet.bandwidth], 0);
-     ret = swr_init(s->swr);
-     if (ret < 0) {
-         av_log(s->avctx, AV_LOG_ERROR, "Error opening the resampler.\n");
-@@ -578,7 +587,6 @@ static av_cold int opus_init_streams(AVCodecContext *avctx,
-         av_opt_set_chlayout(s->swr, "in_chlayout",   &layout,            0);
-         av_opt_set_chlayout(s->swr, "out_chlayout",  &layout,            0);
-         av_opt_set_int(s->swr, "out_sample_rate",    48000,              0);
--        av_opt_set_int(s->swr, "filter_size",        16,                 0);
-
-         ret = ff_silk_init(avctx, &s->silk, s->output_channels);
-         if (ret < 0)
 @@ -41,6 +41,7 @@
  #include "libavutil/ffmath.h"
  #include "libavutil/float_dsp.h"
@@ -67,10 +9,55 @@ diff --git a/libavcodec/opus/dec.c b/libavcodec/opus/dec.c
  #include "libavutil/mem.h"
  #include "libavutil/mem_internal.h"
  #include "libavutil/opt.h"
-@@ -507,6 +508,23 @@ static int opus_drain_subpacket(OpusStreamContext *s, int decoded_samples)
-     return ret < 0 ? ret : decoded_samples + ret;
+@@ -69,6 +70,13 @@
+ /* number of samples of silence to feed to the resampler
+  * at the beginning */
+ static const int silk_resample_delay[] = {
+     4, 8, 11, 11, 11
+ };
+ 
++/* filter size of the resampler for each bandwidth, chosen so that the
++ * resampler needs no more input samples of lookahead than the silence
++ * above provides, so it does not hold back output samples */
++static const int silk_resample_filter_size[] = {
++    8, 16, 16, 16, 16
++};
++
+ typedef struct OpusStreamContext {
+@@ -199,3 +206,5 @@ static int opus_init_resample(OpusStreamContext *s)
+ 
+     av_opt_set_int(s->swr, "in_sample_rate", s->silk_samplerate, 0);
++    av_opt_set_int(s->swr, "filter_size",
++                   silk_resample_filter_size[s->packet.bandwidth], 0);
+     ret = swr_init(s->swr);
+@@ -474,4 +483,39 @@
+     return output_samples;
  }
-
+ 
++/*
++ * Append the samples the resampler holds back to the output of the
++ * sub-packet that just decoded, leaving the stream's output state as it was.
++ */
++static int opus_drain_subpacket(OpusStreamContext *s, int decoded_samples)
++{
++    float *out[2] = { s->out[0], s->out[1] };
++    int out_size  = s->out_size;
++    int ret;
++
++    for (int i = 0; i < 2; i++)
++        if (s->out[i])
++            s->out[i] += decoded_samples;
++    s->out_size -= decoded_samples * sizeof(float);
++
++    ret = opus_decode_subpacket(s, NULL);
++
++    s->out[0]   = out[0];
++    s->out[1]   = out[1];
++    s->out_size = out_size;
++
++    return ret < 0 ? ret : decoded_samples + ret;
++}
++
 +/*
 + * Whether a packet ends the sequence it belongs to: it is flagged so, or
 + * samples are to be discarded from the end of its output. Nothing can
@@ -88,18 +75,30 @@ diff --git a/libavcodec/opus/dec.c b/libavcodec/opus/dec.c
 +    return sd && sd_size >= 8 && AV_RL32(sd + 4);
 +}
 +
- static av_cold void opus_free_streams(OpusContext *c)
- {
-     for (int i = 0; i < c->p.nb_streams; i++) {
-@@ -749,7 +767,7 @@ static int opus_decode_packet(AVCodecContext *avctx, AVFrame *frame,
-         }
-
+ static int opus_decode_packet(AVCodecContext *avctx, AVFrame *frame,
+                               int *got_frame_ptr, AVPacket *avpkt)
+@@ -507,4 +551,5 @@ static int opus_decode_packet(AVCodecContext *avctx, AVFrame *frame,
+         c->streams[0].silk_samplerate = get_silk_samplerate(pkt->config);
+     }
+ 
++    frame->sample_rate = 48000;
+     frame->nb_samples = coded_samples + delayed_samples;
+@@ -578,5 +623,7 @@ static int opus_decode_packet(AVCodecContext *avctx, AVFrame *frame,
+ 
          ret = opus_decode_subpacket(&c->streams[i], buf);
--        if (ret >= 0 && buf && (avpkt->flags & AV_PKT_FLAG_EOS))
 +        if (ret >= 0 && buf && opus_packet_ends_sequence(avpkt))
-             ret = opus_drain_subpacket(s, ret);
++            ret = opus_drain_subpacket(s, ret);
          if (ret < 0)
              return ret;
+@@ -687,2 +734,3 @@ static av_cold int opus_decode_init(AVCodecContext *avctx)
+     avctx->sample_fmt  = AV_SAMPLE_FMT_FLTP;
+-    avctx->sample_rate = 48000;
++    if (!avctx->sample_rate)
++        avctx->sample_rate = 48000;
+@@ -734,3 +782,2 @@
+-        av_opt_set_int(s->swr, "out_sample_rate",    avctx->sample_rate, 0);
+-        av_opt_set_int(s->swr, "filter_size",        16,                 0);
++        av_opt_set_int(s->swr, "out_sample_rate",    48000,              0);
 diff --git a/tests/fate/opus.mak b/tests/fate/opus.mak
 --- a/tests/fate/opus.mak
 +++ b/tests/fate/opus.mak
