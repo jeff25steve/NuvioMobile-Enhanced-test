@@ -2135,6 +2135,13 @@ private fun ExoPlayerSurface(
                 )
                 dispatchExoPlayerSnapshot()
             }
+            override fun onAudioDisabled(
+                eventTime: AnalyticsListener.EventTime,
+                decoderCounters: androidx.media3.decoder.DecoderCounters,
+            ) {
+                initializedAudioDecoderName = null
+                dispatchExoPlayerSnapshot()
+            }
 
             override fun onLoadError(
                 eventTime: AnalyticsListener.EventTime,
