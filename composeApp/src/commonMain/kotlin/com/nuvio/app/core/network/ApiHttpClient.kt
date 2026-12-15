@@ -2,7 +2,6 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.InternalAPI
 import kotlinx.io.*
 
 internal expect fun createApiHttpClient(): HttpClient
@@ -13,39 +12,25 @@ internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
  * Read through EOF or until the single overflow sentinel byte is available.
  * Null means the body exceeded the configured limit.
  */
-@OptIn(InternalAPI::class)
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
     maxBytes: Int,
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // Ktor's readAvailable() returns -1 as soon as the channel is closed, even
-    // when its internal read buffer still contains bytes. Drain that buffer
-    // before consulting the closed state so a close cannot truncate the body.
-    val buffer = ByteArray(maxBytes + 1)
-    var totalBytesRead = 0
-    while (totalBytesRead < buffer.size) {
-        val source = channel.readBuffer
-        if (!source.exhausted()) {
-            val count = source.readAtMostTo(buffer, totalBytesRead, buffer.size)
-            if (count > 0) {
-                totalBytesRead += count
-                continue
-            }
-        }
+    // Ktor's readTo drains the channel's actual read buffer, suspends for later
+    // chunks, and checks the closed cause after buffered bytes have been consumed.
+    // Read one extra byte so unknown or inaccurate Content-Length cannot bypass
+    // the configured limit.
+    val buffer = Buffer()
+    channel.readTo(buffer, maxBytes.toLong() + 1L)
 
-        if (channel.isClosedForRead) break
-        channel.awaitContent()
-    }
-
-    if (totalBytesRead > maxBytes) {
+    if (buffer.size > maxBytes.toLong()) {
         channel.cancel(IOException("Response exceeds size limit"))
         return null
     }
 
-    channel.closedCause?.let { throw it }
-    return buffer.copyOf(totalBytesRead)
+    return buffer.readByteArray()
 }
 
 internal suspend fun readBoundedResponseBody(
