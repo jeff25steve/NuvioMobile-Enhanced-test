@@ -15,15 +15,27 @@ expect_contains() {
 for expected in \
   'name: Summarize Android host test failures' \
   'if: always()' \
-  'continue-on-error: true' \
   '--reports-dir benchmark-diagnostics/host-tests' \
   '--output benchmark-diagnostics/host-tests/junit-summary.md' \
   '>> "$GITHUB_STEP_SUMMARY"' \
   'name: Create Android host diagnostic checksums' \
   'find benchmark-diagnostics -type f ! -name SHA256SUMS -print0' \
-  'sha256sum --check benchmark-diagnostics/SHA256SUMS'; do
+  'sha256sum --check --strict benchmark-diagnostics/SHA256SUMS'; do
   expect_contains "$expected" "$WORKFLOW"
 done
+
+# Summary generation is diagnostic, but a broken summarizer must remain visible.
+if grep -A5 -F 'name: Summarize Android host test failures' "$WORKFLOW" | grep -Fq 'continue-on-error: true'; then
+  echo "FAIL: host JUnit summary errors must not be silently suppressed." >&2
+  exit 1
+fi
+
+# Reject the legacy non-strict invocation in the checksum step itself.
+if grep -A5 -F 'name: Create Android host diagnostic checksums' "$WORKFLOW" |
+  grep -Eq 'sha256sum[[:space:]]+--check[[:space:]]+benchmark-diagnostics/SHA256SUMS'; then
+  echo "FAIL: diagnostic checksum verification must use --strict." >&2
+  exit 1
+fi
 TMP="$(mktemp -d)"
 trap 'rm -rf "$TMP"' EXIT
 REPORTS="$TMP/reports"
@@ -106,10 +118,10 @@ printf '%s\n' 'Gradle failure evidence' > "$ARTIFACTS/nested/host test.log"
 (
   cd "$ARTIFACTS"
   find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 -r sha256sum > SHA256SUMS
-  sha256sum --check SHA256SUMS
+  sha256sum --check --strict SHA256SUMS
 )
 printf '%s\n' tampered >> "$ARTIFACTS/nested/host test.log"
-if (cd "$ARTIFACTS" && sha256sum --check SHA256SUMS >/dev/null 2>&1); then
+if (cd "$ARTIFACTS" && sha256sum --check --strict SHA256SUMS >/dev/null 2>&1); then
   echo "FAIL: modified diagnostic evidence passed checksum verification." >&2
   exit 1
 fi

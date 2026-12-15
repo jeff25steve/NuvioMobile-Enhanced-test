@@ -51,6 +51,9 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      - name: Verify host outcome instrumentation on configuration-cache miss and hit
+        run: bash scripts/tests/test-host-task-outcome-init.sh
+
       - name: Verify Java and Gradle toolchains
         run: |
           set -euo pipefail
@@ -132,7 +135,7 @@ jobs:
           set +e
           # The baseline gate requires a real test execution, not restored test outputs.
           ./gradlew :composeApp:testAndroidHostTest \
-            --no-configuration-cache \
+            --configuration-cache \
             --init-script scripts/gradle/host-test-outcome.init.gradle \
             -Dorg.gradle.jvmargs='-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
             -Dorg.gradle.vfs.watch=false \
@@ -177,7 +180,6 @@ jobs:
 
       - name: Summarize Android host test failures
         if: always()
-        continue-on-error: true
         run: |
           set -euo pipefail
           python3 scripts/summarize-android-host-test-results.py \
@@ -196,12 +198,11 @@ jobs:
 
       - name: Create Android host diagnostic checksums
         if: always()
-        continue-on-error: true
         run: |
           set -euo pipefail
           find benchmark-diagnostics -type f ! -name SHA256SUMS -print0 | sort -z | \
             xargs -0 -r sha256sum > benchmark-diagnostics/SHA256SUMS
-          sha256sum --check benchmark-diagnostics/SHA256SUMS
+          sha256sum --check --strict benchmark-diagnostics/SHA256SUMS
 
       - name: Upload Android host regression diagnostics
         if: always()
