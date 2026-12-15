@@ -182,12 +182,12 @@ def validate(path: Path) -> None:
     native_ffmpeg = native.get("ffmpeg")
     require(isinstance(native_ffmpeg, dict), "native dependency ffmpeg is missing")
     require_sha(native_ffmpeg.get("commit"), SHA1, "native_dependencies.ffmpeg.commit")
-    require(native_ffmpeg.get("ref") == "n6.1.7",
-            "native_dependencies.ffmpeg.ref must be n6.1.7")
-    require(native_ffmpeg.get("commit") == "64f08760e20e4b48b5278f1cc1f8829f3c198f5c",
-            "FFmpeg must be pinned to the signed n6.1.7 release commit")
-    require(native_ffmpeg.get("status") == "explicit_candidate_pin",
-            "FFmpeg pin must be marked as a new candidate, not recovered provenance")
+    require(native_ffmpeg.get("ref") == "release/9.1",
+            "native_dependencies.ffmpeg.ref must be release/9.1")
+    require(native_ffmpeg.get("commit") == "6a99270c64693cc15df80e2fc8ce6b1628a954b5",
+            "FFmpeg must be pinned to the reviewed immutable release/9.1 snapshot")
+    require(native_ffmpeg.get("status") == "pinned_release_branch_snapshot",
+            "FFmpeg pin must identify the immutable 9.1 release-branch snapshot")
 
     ffmpeg_native_build = ffmpeg.get("native_build")
     require(isinstance(ffmpeg_native_build, dict), "ffmpeg.native_build section is missing")
@@ -196,9 +196,8 @@ def validate(path: Path) -> None:
     require(native_ffmpeg["commit"] == ffmpeg_native_build["source_commit"],
             "FFmpeg dependency pin and native build source commit must match")
     ffmpeg_version = native_ffmpeg.get("version")
-    require(isinstance(ffmpeg_version, str)
-            and re.fullmatch(r"6\.1(?:\.\d+)?", ffmpeg_version) is not None,
-            "FFmpeg candidate must be a pinned 6.1.x release")
+    require(ffmpeg_version == "9.1",
+            "FFmpeg candidate must be the pinned stable 9.1 release")
     require(ffmpeg_native_build.get("source_release_file") == ffmpeg_version,
             "FFmpeg release file and dependency version must match")
     require(ffmpeg_native_build.get("ndk_version") == toolchain["android_ndk"],
@@ -217,8 +216,29 @@ def validate(path: Path) -> None:
             "FFmpeg native build decoder set must match the reviewed decoder contract")
     require(ffmpeg_native_build.get("jni_elf_max_page_size") == 16384,
             "FFmpeg JNI must be linked with 16 KiB maximum page-size alignment")
-    require(ffmpeg_native_build.get("build_script") == "tools/media3/build-ffmpeg-6.1.sh",
-            "FFmpeg native build script path changed without review")
+    require(ffmpeg_native_build.get("build_script") == "tools/media3/build-ffmpeg-9.1.sh",
+            "FFmpeg native build script path must identify the pinned 9.1 builder")
+    require(ffmpeg_native_build.get("patch_applier") == "tools/media3/apply-ffmpeg-9.1-patches.sh",
+            "FFmpeg 9.1 patch applier path changed without review")
+    require(ffmpeg_native_build.get("library_majors") == {
+                "avcodec": 63, "avutil": 61, "swresample": 7},
+            "FFmpeg 9.1 library ABI majors must be pinned explicitly")
+    expected_ffmpeg_patches = [
+        {
+            "path": "tools/media3/ffmpeg-patches/9.1/0001-truehd-tail-padding.patch",
+            "commit": "1183e23bb98cf8e89a4bad8804e8179a3edf3221",
+        },
+        {
+            "path": "tools/media3/ffmpeg-patches/9.1/0002-delayed-frame-channel-count.patch",
+            "commit": "ee30cfa7f73c03cfa822107f678e65182948093f",
+        },
+    ]
+    actual_ffmpeg_patches = [
+        {"path": item.get("path"), "commit": item.get("commit")}
+        for item in ffmpeg_native_build.get("source_patches", [])
+    ]
+    require(actual_ffmpeg_patches == expected_ffmpeg_patches,
+            "FFmpeg 9.1 must carry exactly the two reviewed decoder-correctness backports")
     require_sha(ffmpeg.get("source_commit"), SHA1, "ffmpeg.source_commit")
     require(ffmpeg.get("source_commit") == "2da07543d93e8f2f27c72c5c980bd1613d41b6ca",
             "FFmpeg downmix source commit changed without review")
