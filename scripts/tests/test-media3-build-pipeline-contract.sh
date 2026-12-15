@@ -441,6 +441,17 @@ if "libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_format.h" not in builder
 for marker in ("ffmpeg_build_wrapper_sha256", "media3_upstream_ffmpeg_build_script_sha256", "media3_effective_ffmpeg_build_script_sha256", "media3_ffmpeg_build_helper_adapter_sha256", "ffmpeg_obsolete_postproc_option_removed=true", "ffmpeg_configure_script_sha256", "ndk_clang_version", "opus_silk_narrowband_patch_sha256"):
     if marker not in ffmpeg_builder:
         raise SystemExit(f"FAIL: FFmpeg build provenance is missing: {marker}")
+for marker in (
+    'FFMPEG_BUILD_WRAPPER="$REPO_ROOT/tools/media3/build-ffmpeg-9.1.sh"',
+    'FFMPEG_BUILD_HELPER_ADAPTER="$REPO_ROOT/tools/media3/prepare-ffmpeg-9.1-media3-build-script.sh"',
+    "hashlib.sha256(media3_helper_path.read_bytes()).hexdigest()",
+    "hashlib.sha256(wrapper_path.read_bytes()).hexdigest()",
+    "hashlib.sha256(adapter_path.read_bytes()).hexdigest()",
+    "media3_effective_ffmpeg_build_script_sha256=",
+    "ffmpeg_obsolete_postproc_option_removed=true",
+):
+    if marker not in builder:
+        raise SystemExit(f"FAIL: AAR builder does not independently verify FFmpeg helper provenance: {marker}")
 
 if "composeApp/libs" in builder:
     raise SystemExit("FAIL: AAR builder must not replace the app's committed AARs.")
