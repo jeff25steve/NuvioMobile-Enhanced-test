@@ -37,29 +37,31 @@
 
 ## Tasks
 
+**Current state:** implementation changes are on PR #353. Host/source CI is running; no native build, FATE pass or physical-device result is claimed yet.
+
 ### 1. Lock the source baseline and test contracts
-- [ ] Verify branch head, target branch head, native manifest, exact FFmpeg source pin and seven AAR inventory.
-- [ ] Add tests for source metadata versus decoded output metadata: source 7.1/48 kHz must remain distinct from decoded stereo/48 kHz when downmix is active; absent output telemetry must remain absent, not fall back to source fields.
+- [x] Verify branch head, target branch head, native manifest, exact FFmpeg source pin and seven AAR inventory.
+- [x] Add tests for source metadata versus decoded output metadata: source 7.1/48 kHz remains distinct from decoded stereo/48 kHz when downmix is active; absent output telemetry remains absent, not fall back to source fields.
 - [ ] Add tests that decoder identity is blank when no decoder is active and updates after renderer initialization/disable.
-- [ ] Verify the existing modal source remains byte-for-byte unchanged.
+- [x] Verify the existing modal source remains byte-for-byte unchanged.
 
 ### 2. Add decoder-output telemetry at the FFmpeg renderer boundary
-- [ ] Add a small immutable renderer snapshot containing decoder name, actual decoded output channel count, sample rate and PCM encoding.
-- [ ] Ensure snapshot reads are thread-safe and return no active values after renderer disable/release.
-- [ ] Add unit/contract tests for active, reset, downmix, unknown-format and disabled states.
+- [x] Add active renderer accessors for decoder name, decoded output channel count, sample rate and PCM encoding.
+- [x] Use the renderer's volatile active-decoder/enabled state and decoder's volatile output fields; return no active values after renderer disable/release.
+- [ ] Add full renderer lifecycle tests for active, reset, downmix, unknown-format and disabled states. (API contract and source/output selection tests are added; lifecycle/device coverage remains.)
 - [ ] Do not change PCM format selection, resampling, downmix or output buffers.
 
 ### 3. Connect the existing Playback Info data pipeline
 - [ ] Capture the existing FFmpeg renderer reference already supplied by the custom RenderersFactory.
 - [ ] Include actual decoder output channel count/sample rate/PCM encoding as distinct JSON keys while retaining current source-track keys.
-- [ ] Preserve the current `audioDecoder` value from actual Media3 decoder initialization and ensure it is invalidated when the decoder is disabled or replaced.
-- [ ] Keep all existing video/HDR/rendering telemetry unchanged.
-- [ ] Keep `PlaybackInfoModal.kt` untouched; existing source rows remain as they are. Only add model keys if required and do not display new rows in this task.
+- [x] Prefer the active FFmpeg decoder's actual name/version and clear stale AnalyticsListener decoder identity when the audio renderer disables.
+- [x] Keep all existing video/HDR/rendering telemetry unchanged.
+- [x] Keep `PlaybackInfoModal.kt` untouched; existing rows remain visually unchanged and no new rows are added.
 
 ### 4. Review and add targeted FFmpeg 9.1 backports
-- [ ] Inspect exact upstream diffs for Opus EOS draining, SILK resampler lookahead, Opus sample-rate semantics, frame-rate-aware skip/discard and AAC SBR reset.
+- [x] Inspect exact upstream diffs for Opus EOS draining, SILK resampler lookahead, Opus sample-rate semantics, frame-rate-aware skip/discard and AAC SBR reset.
 - [ ] Check overlap with the existing TrueHD tail-trimming and delayed-frame channel-count patches.
-- [ ] Add only compatible changes with dedicated FATE tests/fixtures or document why a candidate is excluded.
+- [ ] Backports are authored and wired into the fail-closed applier; CI patch-application validation and the relevant FFmpeg FATE runs remain pending.
 - [ ] Update the manifest with exact commit IDs, patch SHA-256 values and test targets.
 - [ ] Preserve all current FFmpeg configure flags and enabled decoder list unless a separate justified compatibility decision is documented.
 
