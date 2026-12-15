@@ -71,6 +71,7 @@ jobs:
     env:
       MEDIA3_SOURCE_COMMIT: 7286492527b8db7116f56abe836cba62002e3029
       ANDROID_NDK_VERSION: 29.0.14206865
+      ANDROID_APP_NDK_VERSION: 28.2.13676358
       ANDROID_CMAKE_VERSION: 3.31.6
 
     steps:
@@ -116,6 +117,29 @@ jobs:
             "build-tools;36.0.0" \
             "ndk;$ANDROID_NDK_VERSION" \
             "cmake;$ANDROID_CMAKE_VERSION"
+
+          APP_NDK_ROOT="$SDK_ROOT/ndk/$ANDROID_APP_NDK_VERSION"
+          app_ndk_installed=false
+          for attempt in 1 2 3; do
+            if [[ -s "$APP_NDK_ROOT/source.properties" ]]; then
+              app_ndk_installed=true
+              break
+            fi
+            if sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION" && [[ -s "$APP_NDK_ROOT/source.properties" ]]; then
+              app_ndk_installed=true
+              break
+            fi
+            if [[ ! -s "$APP_NDK_ROOT/source.properties" && -d "$APP_NDK_ROOT" ]]; then
+              rm -rf "$APP_NDK_ROOT"
+            fi
+            [[ "$attempt" -eq 3 ]] || sleep 10
+          done
+          [[ "$app_ndk_installed" == true ]] || {
+            echo "Could not install application NDK $ANDROID_APP_NDK_VERSION." >&2
+            exit 1
+          }
+          grep -Fqx "Pkg.Revision = $ANDROID_APP_NDK_VERSION" "$APP_NDK_ROOT/source.properties"
+          echo "Verified application NDK $ANDROID_APP_NDK_VERSION."
 
       - name: Install pinned Meson and Ninja
         shell: bash
