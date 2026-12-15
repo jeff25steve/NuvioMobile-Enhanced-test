@@ -132,6 +132,10 @@ required_premerge_workflow_markers = (
 for marker in required_premerge_workflow_markers:
     if marker not in workflow:
         raise SystemExit(f"FAIL: native/AAR pre-merge gate is missing workflow contract: {marker}")
+if re.search(r"pull_request:\\s+branches:\\s+- main-build-testing", workflow) is None:
+    raise SystemExit("FAIL: native/AAR build workflow does not gate PRs targeting main-build-testing.")
+if re.search(r"(?m)^permissions:\\s*\\n  contents: read$", workflow) is None:
+    raise SystemExit("FAIL: native/AAR build workflow must default to read-only repository permissions.")
 
 for unrelated_module in (
     "composeApp/libs/lib-common-release.aar",
