@@ -8,7 +8,7 @@ narrowband priming. This holds back 24 samples per frame. Use an 8-tap
 filter only for narrowband; keep medium and wideband unchanged.
 
 ---
- libavcodec/opus/dec.c | 9 ++++++++-
+ libavcodec/opus/dec.c | 10 +++++++++-
  tests/fate/opus.mak   | 4 ++--
  2 files changed, 11 insertions(+), 3 deletions(-)
 
