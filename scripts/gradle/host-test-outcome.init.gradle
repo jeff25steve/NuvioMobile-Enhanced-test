@@ -1,6 +1,5 @@
 // Gradle init script for trustworthy Android host-test execution evidence.
 // Task execution is observed through a configuration-cache-compatible BuildService.
-import java.util.Collections
 import org.gradle.api.services.BuildService
 import org.gradle.api.services.BuildServiceParameters
 import org.gradle.build.event.BuildEventsListenerRegistry
@@ -11,9 +10,8 @@ import org.gradle.tooling.events.task.TaskFinishEvent
 import org.gradle.tooling.events.task.TaskSkippedResult
 import org.gradle.tooling.events.task.TaskSuccessResult
 
-abstract class HostTaskOutcomeService implements BuildService<BuildServiceParameters.None>, OperationCompletionListener, AutoCloseable {
+abstract class HostTaskOutcomeService implements BuildService<BuildServiceParameters.None>, OperationCompletionListener {
     static final String HOST_TASK_PATH = ':composeApp:testAndroidHostTest'
-    private final List<String> outcomes = Collections.synchronizedList(new ArrayList<String>())
 
     @Override
     void onFinish(FinishEvent event) {
@@ -43,20 +41,11 @@ abstract class HostTaskOutcomeService implements BuildService<BuildServiceParame
             // Unknown Gradle event result types must fail the downstream evidence gate.
             outcome = 'UNKNOWN'
         }
-        outcomes.add(outcome)
-    }
-
-    @Override
-    void close() {
-        List<String> snapshot
-        synchronized (outcomes) {
-            snapshot = new ArrayList<String>(outcomes)
-        }
-        if (snapshot.size() != 1) {
-            println("NUVIO_HOST_TASK_OUTCOME=${snapshot.isEmpty() ? 'MISSING' : 'DUPLICATE'}")
-        } else {
-            println("NUVIO_HOST_TASK_OUTCOME=${snapshot[0]}")
-        }
+        // Emit at the single task-finish event. A BuildService close callback can
+        // run across service lifecycle boundaries and must not be a second marker
+        // source. Missing events emit no marker; duplicate events remain visible
+        // as duplicate markers and are rejected by the downstream parser.
+        println("NUVIO_HOST_TASK_OUTCOME=${outcome}")
     }
 }
 
