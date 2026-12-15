@@ -29,7 +29,15 @@ internal suspend fun readBoundedResponseBytes(
     var totalBytesRead = 0
 
     while (totalBytesRead < output.size) {
-        if (channel.readBuffer.exhausted() && !channel.awaitContent()) break
+        if (channel.readBuffer.exhausted()) {
+            // awaitContent() may return false after the producer closes even
+            // though its final bytes are now buffered. Recheck the buffer
+            // before treating closure as EOF so those bytes (and overflow
+            // sentinel bytes) are never discarded.
+            val contentAvailable = channel.awaitContent()
+            if (!contentAvailable && channel.readBuffer.exhausted()) break
+            if (channel.readBuffer.exhausted()) continue
+        }
 
         val count = channel.readBuffer.readAtMostTo(
             output,
