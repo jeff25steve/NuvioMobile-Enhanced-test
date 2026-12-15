@@ -199,7 +199,8 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("tools/media3/patches/**", workflow)
         self.assertIn("!tools/media3/patches/**/*.md", workflow)
         self.assertIn("tools/media3/manifest/**", workflow)
-        self.assertNotIn(".github/workflows/build-media3-custom-aars.yml", workflow)
+        # Changes to this qualification workflow itself must rerun its contract and build gates.
+        self.assertIn(".github/workflows/build-media3-custom-aars.yml", workflow)
         self.assertNotIn("scripts/media3/**", workflow)
         self.assertNotIn("scripts/tests/test-media3-*", workflow)
         self.assertIn("permissions:\n  contents: read", workflow)
