@@ -619,6 +619,12 @@ if "actions/upload-artifact" not in workflow:
 
 if "pull_request:" not in source_test_workflow or "workflow_dispatch:" in source_test_workflow:
     raise SystemExit("FAIL: source-patch qualification must run from scoped PR validation, without manual dispatch.")
+if "github.event.pull_request.head.sha" not in source_test_workflow:
+    raise SystemExit("FAIL: source-test concurrency must be scoped to each PR head so stale long-running tests cannot block new revisions.")
+ffmpeg_policy_test = source_test_workflow.find("Run FFmpeg renderer JVM policy regression")
+common_host_test = source_test_workflow.find("Run common and extractor host tests")
+if ffmpeg_policy_test < 0 or common_host_test < 0 or ffmpeg_policy_test > common_host_test:
+    raise SystemExit("FAIL: FFmpeg renderer JVM policy regression must run before the broad common/extractor host suite.")
 
 # Robolectric SDK 36 requires Java 21; keep the source-test workflow toolchain aligned.
 if "java-version: '21'" not in source_test_workflow or "Set up Java 21" not in source_test_workflow:
