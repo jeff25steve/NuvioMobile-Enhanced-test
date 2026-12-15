@@ -209,7 +209,7 @@
     "host_output_buffer_test": {
       "source": "tools/media3/tests/ffmpeg_output_buffer_test.cc",
       "runner": "tools/media3/tests/test-downmix-math.sh",
-      "cases": 14,
+      "cases": 15,
       "status": "authored_not_executed"
     },
     "native_risk_controls": [
