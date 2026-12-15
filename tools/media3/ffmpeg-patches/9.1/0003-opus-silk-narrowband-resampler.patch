@@ -1,7 +1,7 @@
 From d5327166cf26da2dc46bf06cd3718cf7af654709 Mon Sep 17 00:00:00 2001
 Subject: [PATCH 1/1] avcodec/opus: avoid narrowband SILK resampler holdback
 
-Upstream commit: d5327166cf26da2dc46bf06cd3718cf7af654709
+Upstream commit: d5327166cf26da2dc46bf06cd3718cf7af654709 (FFmpeg master, 2026-11-14)
 
 The SILK resampler uses a 16-tap filter whose lookahead exceeds the
 narrowband priming. This holds back 24 samples per frame. Use an 8-tap
