@@ -158,7 +158,7 @@
           "commit": "1183e23bb98cf8e89a4bad8804e8179a3edf3221",
           "description": "Avoid double-trimming the TrueHD final samples when stream-end shortening overlaps packet discard padding.",
           "upstream_fate_target": "fate-truehd-matroska-tail",
-          "sha256": "8fe9301b3e0453a67e18a73f7324f3bd66d9cc66199140395adbb881e7e30af8"
+          "sha256": "9a3986cc5e08f59d1f7a6708fff0cba922f788afe7a137ebe5b6ca7e8578e629"
         },
         {
           "path": "tools/media3/ffmpeg-patches/9.1/0002-delayed-frame-channel-count.patch",
