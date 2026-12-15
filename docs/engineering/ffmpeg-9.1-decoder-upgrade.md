@@ -16,6 +16,10 @@ Media3 stays on the existing custom source commit `7286492527b8db7116f56abe836cb
 
 - TrueHD end trim: upstream commit `1183e23bb98cf8e89a4bad8804e8179a3edf3221` prevents the stream-end shortening value and packet discard padding from removing the same samples twice. The upstream change includes a Matroska/FATE regression target and reference.
 - Delayed frame channel count: upstream commit `ee30cfa7f73c03cfa822107f678e65182948093f` uses `frame->ch_layout.nb_channels` when trimming samples from a delayed output frame, rather than a decoder context that may describe a later layout. There is no dedicated test in that upstream commit; a changing-layout delayed-frame sample is still required.
+- Opus narrowband SILK resampling: upstream FFmpeg master commit `d5327166cf26da2dc46bf06cd3718cf7af654709` uses an 8-tap resampler filter only for narrowband SILK. The 16-tap filter can hold back 24 samples per frame at 8 kHz because its lookahead exceeds the decoder's priming; medium and wideband keep 16 taps. The patch adjusts the existing `fate-opus-testvector02` and `fate-opus-silk-lbrr-mono` tolerances. It is an explicit backport onto the pinned 9.1 snapshot, not a change already present in 9.1.
+- Deferred Opus end-padding drain: upstream commit `c02ac4a9e071d5cfbea82318fa8d9f6cb55b353e` addresses held-back samples appearing after Matroska discard-padding trim. The newer fix expects an `opus_drain_subpacket()` decode structure that is absent from the pinned 9.1 decoder; it is not copied verbatim or represented as included here. A safe 9.1 adaptation needs a focused Matroska end-padding fixture and timestamp/frame-length validation.
+- Deferred HE-AAC SBR flush reset: upstream commit `111393a78b3af7b66c717288bed0ac047bec07bb` resets retained SBR synthesis state on decoder flush, which is relevant to seeking HE-AAC. It is not included in this PR because that upstream change lacks a targeted regression test in its commit; a repeatable flush/seek HE-AAC fixture must be added before claiming the behavior is protected.
+- Deferred AAC SBR delay compensation: upstream commit `d0a1b6abb51d3cad81ffff21fc0ec11f5c2ddacb` is a much larger packet-buffering/timestamp/EOF-drain change across approximately 30 files. It is not included in this bounded migration; it needs the complete dependency series and its full AAC FATE coverage.
 - DCA/XLL: the pinned 9.1 source already checks Rice-coded residual bounds and rejects truncated input. No duplicate fix was added.
 - Excluded: the experimental MLP/TrueHD rewrite and DTS:X height-channel/7.1.4 work. The latter requires an output channel-layout redesign not included in Nuvio's current PCM contract.
 
@@ -45,8 +49,8 @@ A review of the FFmpeg 9.1 release window's `dca_xll.c`, `dca_core.c`, `dca_lbr.
 
 - The first FFmpeg 9.1 patch-applier file had duplicated/truncated blocks after its initial implementation. It has been replaced with a single implementation. The source contract now checks exactly one verification function, one patch-application block, one success report and all three FFmpeg ABI-major guards.
 - The native builder's output marker previously recorded the source pin before native compilation and did not distinguish an interrupted build from a completed set of four ABI archives. An in-progress marker is now created before the upstream build and removed only after archive presence/symbol checks and the native report are written.
-- The AAR builder previously trusted the existence of the native report before setting the generated build result to `built`. It now checks the pinned FFmpeg commit/version, library majors, four ABI names, per-ABI static archive hashes, decoder-symbol result, patch applier hash and both backport hashes before completing the seven-AAR result manifest.
-- The manifest now pins SHA-256 values for the patch applier and both native FFmpeg patches.
+- The AAR builder previously trusted the existence of the native report before setting the generated build result to `built`. It now checks the pinned FFmpeg commit/version, library majors, four ABI names, per-ABI static archive hashes, decoder-symbol result, patch applier hash and all three backport hashes before completing the seven-AAR result manifest.
+- The manifest now pins SHA-256 values for the patch applier and all three native FFmpeg patches.
 
 ### Confirmed upstream build contract
 
