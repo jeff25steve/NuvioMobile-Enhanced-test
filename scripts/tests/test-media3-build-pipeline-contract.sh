@@ -463,6 +463,16 @@ if "contents: write" in build_job or "contents: write" in workflow.split("jobs:"
     raise SystemExit("FAIL: only the post-build publication job may receive repository write permission.")
 if "contents: write" not in publish_job or "github.event_name == 'push'" not in publish_job or "refs/heads/main-build-testing" not in publish_job:
     raise SystemExit("FAIL: verified AAR publication must be restricted to pushes to main-build-testing.")
+for provenance_item in (
+    "build-spec.json",
+    "manifest.tsv",
+    "native-build",
+    "media3-native-dependencies.txt",
+    "media3-ffmpeg-native-build.txt",
+    "source-patch-provenance.txt",
+):
+    if provenance_item not in publish_job:
+        raise SystemExit(f"FAIL: published AAR bundle omits auditable build provenance: {provenance_item}")
 if "media3-1.11.1-upgrade-apk-validation" not in workflow:
     raise SystemExit("FAIL: the rebuilt AAR family must be consumed by the Full and Play Store APK validation step.")
 for required_path in (
