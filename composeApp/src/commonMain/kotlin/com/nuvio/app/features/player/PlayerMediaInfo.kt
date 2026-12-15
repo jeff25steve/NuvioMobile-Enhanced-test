@@ -166,3 +166,39 @@ private fun mpvCodecLabel(codec: String): String? =
             else -> codec.trim().uppercase()
         }
     }
+
+
+/**
+ * Separates selected source-track metadata from the actual PCM format produced by
+ * Nuvio's FFmpeg decoder. The Playback Info rows use decoded output while the
+ * source values remain available for diagnostics.
+ */
+internal data class PlaybackInfoAudioFormat(
+    val sourceChannels: Int?,
+    val sourceSampleRate: Int?,
+    val decodedOutputChannels: Int?,
+    val decodedOutputSampleRate: Int?,
+    val displayChannels: Int?,
+    val displaySampleRate: Int?,
+)
+
+internal fun playbackInfoAudioFormat(
+    sourceChannels: Int?,
+    sourceSampleRate: Int?,
+    ffmpegDecoderActive: Boolean,
+    decodedChannels: Int?,
+    decodedSampleRate: Int?,
+): PlaybackInfoAudioFormat {
+    val validSourceChannels = sourceChannels?.takeIf { it > 0 }
+    val validSourceSampleRate = sourceSampleRate?.takeIf { it > 0 }
+    val validDecodedChannels = decodedChannels?.takeIf { it > 0 }
+    val validDecodedSampleRate = decodedSampleRate?.takeIf { it > 0 }
+    return PlaybackInfoAudioFormat(
+        sourceChannels = validSourceChannels,
+        sourceSampleRate = validSourceSampleRate,
+        decodedOutputChannels = validDecodedChannels,
+        decodedOutputSampleRate = validDecodedSampleRate,
+        displayChannels = if (ffmpegDecoderActive) validDecodedChannels else validSourceChannels,
+        displaySampleRate = if (ffmpegDecoderActive) validDecodedSampleRate else validSourceSampleRate,
+    )
+}
