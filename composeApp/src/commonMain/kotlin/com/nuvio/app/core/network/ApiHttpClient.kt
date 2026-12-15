@@ -2,7 +2,7 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.InternalAPI
+import io.ktor.utils.io.readAvailable
 import kotlinx.io.*
 
 internal expect fun createApiHttpClient(): HttpClient
@@ -13,38 +13,39 @@ internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
  * Read through EOF or until the single overflow sentinel byte is available.
  * Null means the body exceeded the configured limit.
  */
-@OptIn(InternalAPI::class)
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
     maxBytes: Int,
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // Do not use readAvailable()/exhausted() as the EOF decision here:
-    // a closed producer may still leave its final bytes in readBuffer.
-    // Await only while the buffer is empty, then re-check the buffer even
-    // when awaitContent() reports closure. Drain those bytes before reading
-    // closedCause so chunk boundaries and the final write are preserved.
     val output = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
 
+    // Use Ktor's buffer-aware readAvailable(min, block), not the raw
+    // readBuffer Source. The channel API checks availableForRead rather
+    // than isClosedForRead, so buffered bytes remain readable after close.
+    // Recheck once after awaitContent() reports EOF: Ktor may have moved
+    // the producer's final flush buffer into the readable buffer as it
+    // completes the close transition.
     while (totalBytesRead < output.size) {
-        if (channel.readBuffer.exhausted()) {
-            val contentAvailable = channel.awaitContent()
-            if (!contentAvailable && channel.readBuffer.exhausted()) break
+        val count = channel.readAvailable(1) { buffer ->
+            buffer.readAtMostTo(output, totalBytesRead, output.size)
         }
 
-        if (channel.readBuffer.exhausted()) continue
-
-        val count = channel.readBuffer.readAtMostTo(
-            output,
-            totalBytesRead,
-            output.size,
-        )
-        check(count > 0) {
-            "Ktor reported readable content without bytes in the channel buffer"
+        if (count > 0) {
+            totalBytesRead += count
+            continue
         }
-        totalBytesRead += count
+
+        val contentAvailable = channel.awaitContent()
+        if (!contentAvailable) {
+            val finalCount = channel.readAvailable(1) { buffer ->
+                buffer.readAtMostTo(output, totalBytesRead, output.size)
+            }
+            if (finalCount <= 0) break
+            totalBytesRead += finalCount
+        }
     }
 
     if (totalBytesRead > maxBytes) {
