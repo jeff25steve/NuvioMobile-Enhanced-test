@@ -59,8 +59,8 @@ for expected in \
   'BuildEventsListenerRegistry' \
   'onTaskCompletion(outcomeService)' \
   'NUVIO_HOST_TASK_OUTCOME=' \
-  'hostTask.outputs.upToDateWhen { false }' \
-  'hostTask.outputs.cacheIf'; do
+  'outputs.upToDateWhen { false }' \
+  'outputs.cacheIf'; do
   grep -Fq "$expected" "$INIT_SCRIPT" || {
     echo "FAIL: host-task lifecycle init script must contain '$expected'." >&2
     exit 1
