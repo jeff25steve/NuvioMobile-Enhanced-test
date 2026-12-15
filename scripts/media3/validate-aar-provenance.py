@@ -112,7 +112,7 @@ def validate(path: Path) -> None:
     toolchain = manifest.get("toolchain")
     require(isinstance(toolchain, dict), "toolchain section is missing")
     expected_toolchain = {
-        "java": "17",
+        "java": "21",
         "gradle": "9.6.1",
         "android_gradle_plugin": "9.1.1",
         "kotlin": "2.5.0",
