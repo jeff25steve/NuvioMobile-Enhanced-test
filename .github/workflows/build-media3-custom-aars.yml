@@ -93,7 +93,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="\${ANDROID_SDK_ROOT:-\${ANDROID_HOME:-$HOME/.android/sdk}}"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"
           export ANDROID_SDK_ROOT="$SDK_ROOT"
           export ANDROID_HOME="$SDK_ROOT"
           {
@@ -176,7 +176,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle_user_home="\${GRADLE_USER_HOME:-$HOME/.gradle}"
+          gradle_user_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
           init_dir="$gradle_user_home/init.d"
           mkdir -p "$init_dir"
           install -m 0644 \
