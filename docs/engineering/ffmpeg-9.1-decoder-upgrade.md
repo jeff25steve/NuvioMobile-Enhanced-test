@@ -32,3 +32,8 @@ The Java decoder currently sets the decoder output channel count/sample rate onc
 The working branch updates the FFmpeg 9.1 pin, source backports, patch applier, native builder, Media3 provenance and static contracts, AAR workflow inputs and PR validation classification. The builder retains the existing four ABIs, decoder list, static libraries, pinned NDK and seven-AAR orchestration.
 
 No FATE, native Android compilation, JNI compile, Gradle task, seven-AAR build, CI workflow or real-device playback test has been run for this migration. FFmpeg 9.1 compatibility is not proven until those checks pass. The current AAR family must remain untouched until all gates pass.
+## DTS-HD / DCA regression coverage review
+
+The FFmpeg 9.1 `tests/fate/dca.mak` suite already exercises the DCA/DTS-HD decoder with lossless 16-bit and 24-bit XLL streams, 5.1 and 7.1 layouts, 96 kHz variants, XCH/XXCH samples, coded channel order, and stereo/5.1 downmix cases. Keep this existing suite in the release gate rather than adding a duplicate test that covers the same paths. The current XLL decoder's `get_rice_array()` checks remaining bitstream bits before every read and returns `AVERROR_INVALIDDATA` for incomplete arrays.
+
+A review of the FFmpeg 9.1 release window's `dca_xll.c`, `dca_core.c`, `dca_lbr.c` and `dca.c` histories found no post-release DCA decoder commits to cherry-pick from those files. The experimental DTS:X height-channel proposal remains the only identified route to 7.1.4 output, and it would require a separate PCM/output-layout redesign; it is deliberately not mixed into this maintenance patch set.
