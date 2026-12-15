@@ -137,7 +137,13 @@ case "$NINJA_VERSION" in
         ;;
 esac
 PIP_NINJA_VERSION="$(python3 -m pip show ninja | sed -n 's/^Version: //p')"
-version_equals "$PIP_NINJA_VERSION" "$EXPECTED_NINJA_VERSION" "Pinned pip Ninja package version"
+case "$PIP_NINJA_VERSION" in
+    "$EXPECTED_NINJA_VERSION"|"${EXPECTED_NINJA_VERSION}".*)
+        ;;
+    *)
+        fail "Pinned pip Ninja package version must be $EXPECTED_NINJA_VERSION (Kitware build suffixes are allowed); found $PIP_NINJA_VERSION."
+        ;;
+esac
 version_equals "$(nasm -v | awk '{ print $3 }')" "$EXPECTED_NASM_VERSION" "NASM version"
 version_equals "$(python3 --version | awk '{ print $2 }')" "3.12.8" "Python version"
 
