@@ -141,6 +141,7 @@ class PlayerMediaInfoTest {
             ffmpegDecoderActive = true,
             decodedChannels = null,
             decodedSampleRate = null,
+            decodedOutputTelemetryAvailable = false,
         )
 
         assertEquals(8, format.displayChannels)
