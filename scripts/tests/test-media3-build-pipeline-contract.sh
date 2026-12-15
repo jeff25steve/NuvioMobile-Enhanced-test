@@ -315,7 +315,20 @@ if any(position < 0 for position in positions) or positions != sorted(positions)
 
 for name, dependency in manifest["native_dependencies"].items():
     source_text = ffmpeg_builder if name == "ffmpeg" else prepare
-    match = re.search(r'^FFMPEG_COMMIT="([^"]+)"
+    assignment = "FFMPEG_COMMIT" if name == "ffmpeg" else {
+        "dav1d": "DAV1D_COMMIT",
+        "cpu_features": "CPU_FEATURES_COMMIT",
+        "mpegh": "MPEGH_COMMIT",
+    }.get(name)
+    if assignment is None:
+        raise SystemExit(f"FAIL: no builder pin mapping exists for native dependency {name}.")
+    match = re.search(rf'^{assignment}="([^"]+)"$', source_text, re.MULTILINE)
+    pinned_commit = match.group(1) if match else None
+    if pinned_commit != dependency["commit"]:
+        raise SystemExit(
+            f"FAIL: native dependency {name} builder pin {pinned_commit!r} "
+            f"does not match manifest {dependency['commit']!r}."
+        )
 
 for required in ("build_dav1d.sh", "build-ffmpeg-9.1.sh", "libmpegh", "checkout --detach"):
     if required not in prepare and required not in builder and required not in ffmpeg_builder:
