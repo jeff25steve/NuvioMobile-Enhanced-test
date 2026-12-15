@@ -459,12 +459,26 @@ require_line(
     "FFmpeg 9.1 Media3 helper adapter provenance",
 )
 require_line(ffmpeg_report, "ffmpeg_obsolete_postproc_option_removed=true", "FFmpeg 9.1 helper compatibility")
-effective_helper_lines = [
-    line for line in ffmpeg_report
-    if line.startswith("media3_effective_ffmpeg_build_script_sha256=")
-]
-if len(effective_helper_lines) != 1 or re.fullmatch(r"[0-9a-f]{64}", effective_helper_lines[0].split("=", 1)[1]) is None:
-    raise SystemExit("FAIL: FFmpeg report is missing the effective adapted Media3 helper SHA-256.")
+media3_helper_source = media3_helper_path.read_bytes()
+postproc_option_pattern = rb"(?m)^[\\t ]*--disable-postproc[\\t ]*\\r?$"
+disable_everything_pattern = rb"(?m)^[\\t ]*--disable-everything[\\t ]*\\r?$"
+if len(re.findall(postproc_option_pattern, media3_helper_source)) != 1:
+    raise SystemExit("FAIL: pinned Media3 helper does not contain exactly one obsolete postproc option.")
+if len(re.findall(disable_everything_pattern, media3_helper_source)) != 1:
+    raise SystemExit("FAIL: pinned Media3 helper does not retain exactly one --disable-everything guard.")
+effective_helper = re.sub(
+    rb"(?m)^[\\t ]*--disable-postproc[\\t ]*\\r?\\n",
+    b"",
+    media3_helper_source,
+    count=1,
+)
+if b"--disable-postproc" in effective_helper or b"--disable-everything" not in effective_helper:
+    raise SystemExit("FAIL: expected FFmpeg 9.1 helper adaptation is not limited to the obsolete postproc option.")
+require_line(
+    ffmpeg_report,
+    f"media3_effective_ffmpeg_build_script_sha256={hashlib.sha256(effective_helper).hexdigest()}",
+    "Adapted Media3 build helper provenance",
+)
 for abi in ("armeabi-v7a", "arm64-v8a", "x86", "x86_64"):
     for library in ("avcodec", "avutil", "swresample"):
         prefix = f"{abi}\t{library}\t"
