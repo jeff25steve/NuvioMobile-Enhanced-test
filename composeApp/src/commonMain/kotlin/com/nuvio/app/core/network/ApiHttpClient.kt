@@ -19,42 +19,22 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    val output = ByteArray(maxBytes + 1)
-    var totalBytesRead = 0
+    // Ktor's bounded readBuffer(Long) awaits content and then consumes the
+    // readable buffer in the same iteration, even when that await observes
+    // producer closure. This preserves a final flush that is already buffered
+    // during the close transition. Read one sentinel byte beyond the limit so
+    // both known- and unknown-length bodies are checked from actual bytes.
+    val response = channel.readBuffer(maxBytes.toLong() + 1L)
 
-    // Use Ktor's buffer-aware readAvailable(min, block), not the raw
-    // readBuffer Source. The channel API checks availableForRead rather
-    // than isClosedForRead, so buffered bytes remain readable after close.
-    // Recheck once after awaitContent() reports EOF: Ktor may have moved
-    // the producer's final flush buffer into the readable buffer as it
-    // completes the close transition.
-    while (totalBytesRead < output.size) {
-        val count = channel.readAvailable(1) { buffer ->
-            buffer.readAtMostTo(output, totalBytesRead, output.size)
-        }
-
-        if (count > 0) {
-            totalBytesRead += count
-            continue
-        }
-
-        val contentAvailable = channel.awaitContent()
-        if (!contentAvailable) {
-            val finalCount = channel.readAvailable(1) { buffer ->
-                buffer.readAtMostTo(output, totalBytesRead, output.size)
-            }
-            if (finalCount <= 0) break
-            totalBytesRead += finalCount
-        }
-    }
-
-    if (totalBytesRead > maxBytes) {
+    if (response.size > maxBytes.toLong()) {
         channel.cancel(IOException("Response exceeds size limit"))
         return null
     }
 
+    // readBuffer(max) intentionally does not rethrow closeCause; do so only
+    // after its buffered bytes have been drained.
     channel.closedCause?.let { throw it }
-    return output.copyOf(totalBytesRead)
+    return response.readByteArray()
 }
 
 internal suspend fun readBoundedResponseBody(
