@@ -323,13 +323,11 @@ AUDIO_DECODER_FUNC(jint, ffmpegGetChannelCount, jlong context) {
     return -1;
   }
   DecoderContext* decoderContext = (DecoderContext*)context;
-  if (decoderContext->has_output_layout) {
-    return decoderContext->output_layout.nb_channels;
-  }
-  if (decoderContext->requested_output_channel_count > 0) {
-    return decoderContext->requested_output_channel_count;
-  }
-  return decoderContext->codec_context->ch_layout.nb_channels;
+  // Do not report source/guessed channels as decoded PCM output before the
+  // first decoded frame has selected the fixed AudioSink output format.
+  return decoderContext->has_output_layout
+             ? decoderContext->output_layout.nb_channels
+             : 0;
 }
 
 AUDIO_DECODER_FUNC(jint, ffmpegGetSampleRate, jlong context) {
@@ -338,9 +336,11 @@ AUDIO_DECODER_FUNC(jint, ffmpegGetSampleRate, jlong context) {
     return -1;
   }
   DecoderContext* decoderContext = (DecoderContext*)context;
+  // Source sample rate is not decoded PCM output until the first frame has
+  // configured the resampler and fixed the output format.
   return decoderContext->has_output_sample_rate
              ? decoderContext->output_sample_rate
-             : decoderContext->codec_context->sample_rate;
+             : 0;
 }
 
 AUDIO_DECODER_FUNC(jlong, ffmpegReset, jlong jContext, jbyteArray extraData) {
