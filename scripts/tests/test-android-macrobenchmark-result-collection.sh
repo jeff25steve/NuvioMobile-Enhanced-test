@@ -42,8 +42,9 @@ data = {
                 }
             },
             "profilerOutputs": [
-                {"type": "PerfettoTrace", "label": "startup trace",
-                 "filename": "iter001.perfetto-trace"}
+                {"type": "PerfettoTrace", "label": f"{name} iteration {iteration}",
+                 "filename": f"{name}_iter{iteration:03d}.perfetto-trace"}
+                for iteration in range(1, 4)
             ],
         }
         for name in names
@@ -57,14 +58,17 @@ MARKER="$TMP/started"
 touch "$MARKER"
 sleep 1
 write_valid_report "$FULL/full-benchmarkData.json"
-printf "full-trace\n" > "$FULL/iter001.perfetto-trace"
-printf "full-trace-two\n" > "$FULL/iter002.perfetto-trace"
+for benchmark_name in startupNoCompilation startupPartialWithoutBaselineProfile startupWithBaselineProfile; do
+  for iteration in 1 2 3; do
+    printf "full-%s-trace-%s\n" "$benchmark_name" "$iteration" > "$FULL/${benchmark_name}_iter$(printf '%03d' "$iteration").perfetto-trace"
+  done
+done
 
 bash "$COLLECTOR" "$SOURCE" "$DEST/full" "$MARKER" full
 [[ -s "$DEST/full/fullBenchmarkReleaseAndroidTest/connected/device/full-benchmarkData.json" ]]
-[[ -s "$DEST/full/fullBenchmarkReleaseAndroidTest/connected/device/iter001.perfetto-trace" ]]
+[[ -s "$DEST/full/fullBenchmarkReleaseAndroidTest/connected/device/startupNoCompilation_iter001.perfetto-trace" ]]
 [[ ! -e "$DEST/full/fullBenchmarkReleaseAndroidTest/connected/device/stale-benchmarkData.json" ]]
-[[ "$(wc -l < "$DEST/full/copied-results.txt" | tr -d " ")" -eq 3 ]]
+[[ "$(wc -l < "$DEST/full/copied-results.txt" | tr -d " ")" -eq 10 ]]
 python3 - "$DEST/full" <<'PY'
 import hashlib
 import pathlib
@@ -169,11 +173,33 @@ fi
 # Once the correct variant output exists, Play Store collection succeeds and
 # contains only Play Store paths.
 write_valid_report "$PLAYSTORE/playstore-benchmarkData.json"
-printf "playstore-trace\n" > "$PLAYSTORE/iter001.perfetto-trace"
+for benchmark_name in startupNoCompilation startupPartialWithoutBaselineProfile startupWithBaselineProfile; do
+  for iteration in 1 2 3; do
+    printf "playstore-%s-trace-%s\n" "$benchmark_name" "$iteration" > "$PLAYSTORE/${benchmark_name}_iter$(printf '%03d' "$iteration").perfetto-trace"
+  done
+done
 bash "$COLLECTOR" "$SOURCE" "$DEST/playstore" "$MARKER" playstore
 [[ -s "$DEST/playstore/playstoreBenchmarkReleaseAndroidTest/connected/device/playstore-benchmarkData.json" ]]
 [[ ! -e "$DEST/playstore/fullBenchmarkReleaseAndroidTest/connected/device/full-benchmarkData.json" ]]
 ! grep -q '^fullBenchmarkReleaseAndroidTest/' "$DEST/playstore/copied-results.txt"
+
+# A valid-looking JSON report must be rejected when even one referenced
+# per-iteration trace is absent from the fresh device output.
+MISSING_TRACE_SOURCE="$TMP/missing-trace-source"
+MISSING_TRACE_DEST="$TMP/missing-trace-destination"
+mkdir -p "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device"
+MISSING_TRACE_MARKER="$TMP/missing-trace-started"
+touch "$MISSING_TRACE_MARKER"
+sleep 1
+cp "$FULL/full-benchmarkData.json" "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/full-benchmarkData.json"
+cp "$FULL"/*_iter*.perfetto-trace "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/"
+rm "$MISSING_TRACE_SOURCE/fullBenchmarkReleaseAndroidTest/connected/device/startupPartialWithoutBaselineProfile_iter002.perfetto-trace"
+if bash "$COLLECTOR" "$MISSING_TRACE_SOURCE" "$MISSING_TRACE_DEST" "$MISSING_TRACE_MARKER" full >/dev/null 2>&1; then
+  echo "FAIL: a report referencing a missing per-iteration trace was accepted." >&2
+  exit 1
+fi
+[[ ! -e "$MISSING_TRACE_DEST" ]] || { echo "FAIL: missing-trace rejection published a partial result set." >&2; exit 1; }
+
 
 
 # A non-empty but malformed report must never be accepted as benchmark evidence.
