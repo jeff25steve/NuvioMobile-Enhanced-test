@@ -15,6 +15,7 @@ FFMPEG_UPGRADE_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-source-upgra
 APK_VERIFIER="$REPO_DIR/tools/media3/verify-apk-16k.sh"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
+APP_GRADLE="$REPO_DIR/composeApp/build.gradle.kts"
 SOURCE_TEST_WORKFLOW="$REPO_DIR/.github/workflows/test-media3-source-patches.yml"
 MAVEN_MIRROR_INIT="$REPO_DIR/.github/gradle/maven-central-mirror.init.gradle"
 PATCH_APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
@@ -32,7 +33,7 @@ fail() {
     exit 1
 }
 
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST"; do
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -69,12 +70,13 @@ import pathlib
 import re
 import sys
 
-manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path, maven_mirror_init_path, patch_applier_path, provenance_test_path, apk_verifier_path, output_buffer_header_path, output_format_header_path, output_buffer_test_path, output_buffer_runner_path = map(pathlib.Path, sys.argv[1:])
+manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, app_gradle_path, source_test_workflow_path, maven_mirror_init_path, patch_applier_path, provenance_test_path, apk_verifier_path, output_buffer_header_path, output_format_header_path, output_buffer_test_path, output_buffer_runner_path = map(pathlib.Path, sys.argv[1:])
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 prepare = prepare_path.read_text(encoding="utf-8")
 ffmpeg_builder = ffmpeg_builder_path.read_text(encoding="utf-8")
 builder = builder_path.read_text(encoding="utf-8")
 workflow = workflow_path.read_text(encoding="utf-8")
+app_gradle = app_gradle_path.read_text(encoding="utf-8")
 source_test_workflow = source_test_workflow_path.read_text(encoding="utf-8")
 maven_mirror_init = maven_mirror_init_path.read_text(encoding="utf-8")
 patch_applier = patch_applier_path.read_text(encoding="utf-8")
@@ -117,7 +119,7 @@ for method in (
 
 required_premerge_workflow_markers = (
     "pull_request:",
-    "branches:\\n      - main-build-testing",
+    "branches:",
     "Copy rebuilt decoder AARs into the app's local dependency directory",
     "composeApp/libs/lib-decoder-av1-release.aar",
     "composeApp/libs/lib-decoder-ffmpeg-release.aar",
@@ -126,17 +128,20 @@ required_premerge_workflow_markers = (
     ":androidApp:assemblePlaystoreDebug",
     "media3-1.11.1-upgrade-apk-validation",
     "publish-verified-aar-family:",
-    "permissions:\\n  contents: read",
+    "permissions:",
+    "contents: read",
     "contents: write",
 )
 for marker in required_premerge_workflow_markers:
     if marker not in workflow:
         raise SystemExit(f"FAIL: native/AAR pre-merge gate is missing workflow contract: {marker}")
-if re.search(r"pull_request:\\s+branches:\\s+- main-build-testing", workflow) is None:
+pr_branch_contract = "\n".join(("  pull_request:", "    branches:", "      - main-build-testing"))
+if pr_branch_contract not in workflow:
     raise SystemExit("FAIL: native/AAR build workflow does not gate PRs targeting main-build-testing.")
-if re.search(r"(?m)^permissions:\\s*\\n  contents: read$", workflow) is None:
+if "\n".join(("permissions:", "  contents: read")) not in workflow:
     raise SystemExit("FAIL: native/AAR build workflow must default to read-only repository permissions.")
-
+if 'implementation(fileTree("libs")' not in app_gradle or 'include("lib-decoder-*.aar", "lib-nuvio-engine-android-*.aar")' not in app_gradle:
+    raise SystemExit("FAIL: app Gradle dependency configuration no longer consumes the local decoder AAR family.")
 for unrelated_module in (
     "composeApp/libs/lib-common-release.aar",
     "composeApp/libs/lib-extractor-release.aar",
