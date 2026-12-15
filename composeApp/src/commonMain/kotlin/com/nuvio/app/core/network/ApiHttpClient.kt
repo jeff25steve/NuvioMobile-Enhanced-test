@@ -20,29 +20,26 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // Drain the channel's buffer before observing closure. Ktor's
-    // ByteReadChannel.readAvailable() checks isClosedForRead before consuming
-    // buffered bytes, so it can report EOF while the final producer chunk is
-    // still waiting in the buffer. awaitContent() is used only after the
-    // buffer is empty; then readAtMostTo() consumes the bytes already buffered.
+    // Drain the channel's buffer before observing closure. Ktor can report
+    // awaitContent() == false after producer close while final bytes remain
+    // buffered, so EOF is valid only after rechecking the buffer.
     val output = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
 
     while (totalBytesRead < output.size) {
         if (channel.readBuffer.exhausted()) {
-            // awaitContent() may return false after the producer closes even
-            // though its final bytes are now buffered. Recheck the buffer
-            // before treating closure as EOF so those bytes (and overflow
-            // sentinel bytes) are never discarded.
             val contentAvailable = channel.awaitContent()
             if (!contentAvailable && channel.readBuffer.exhausted()) break
             if (channel.readBuffer.exhausted()) continue
         }
 
+        // Source.readAtMostTo uses an absolute endIndex, not a byte count.
+        // Passing the remaining length here truncates every later chunk once
+        // totalBytesRead becomes non-zero and can produce startIndex > endIndex.
         val count = channel.readBuffer.readAtMostTo(
             output,
             totalBytesRead,
-            output.size - totalBytesRead,
+            output.size,
         )
         if (count == -1) break
         if (count == 0) continue
