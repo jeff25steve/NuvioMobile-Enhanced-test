@@ -15,7 +15,6 @@ expect_contains() {
 for expected in \
   'name: Summarize Android host test failures' \
   'if: always()' \
-  'continue-on-error: true' \
   '--reports-dir benchmark-diagnostics/host-tests' \
   '--output benchmark-diagnostics/host-tests/junit-summary.md' \
   '>> "$GITHUB_STEP_SUMMARY"' \
@@ -24,6 +23,12 @@ for expected in \
   'sha256sum --check --strict benchmark-diagnostics/SHA256SUMS'; do
   expect_contains "$expected" "$WORKFLOW"
 done
+
+# Summary generation is diagnostic, but a broken summarizer must remain visible.
+if grep -A5 -F 'name: Summarize Android host test failures' "$WORKFLOW" | grep -Fq 'continue-on-error: true'; then
+  echo "FAIL: host JUnit summary errors must not be silently suppressed." >&2
+  exit 1
+fi
 
 # Reject the legacy non-strict invocation in the checksum step itself.
 if grep -A5 -F 'name: Create Android host diagnostic checksums' "$WORKFLOW" |
