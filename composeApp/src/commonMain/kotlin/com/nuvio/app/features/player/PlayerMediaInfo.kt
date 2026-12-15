@@ -188,6 +188,7 @@ internal fun playbackInfoAudioFormat(
     ffmpegDecoderActive: Boolean,
     decodedChannels: Int?,
     decodedSampleRate: Int?,
+    decodedOutputTelemetryAvailable: Boolean = true,
 ): PlaybackInfoAudioFormat {
     val validSourceChannels = sourceChannels?.takeIf { it > 0 }
     val validSourceSampleRate = sourceSampleRate?.takeIf { it > 0 }
@@ -198,7 +199,19 @@ internal fun playbackInfoAudioFormat(
         sourceSampleRate = validSourceSampleRate,
         decodedOutputChannels = validDecodedChannels,
         decodedOutputSampleRate = validDecodedSampleRate,
-        displayChannels = if (ffmpegDecoderActive) validDecodedChannels else validSourceChannels,
-        displaySampleRate = if (ffmpegDecoderActive) validDecodedSampleRate else validSourceSampleRate,
+        // A legacy FFmpeg AAR can have an active decoder without exposing output
+        // telemetry. In that case retain the selected source format rather than
+        // hiding valid channel/rate information. When telemetry is supported but
+        // the first decoded frame has not arrived, keep the output unknown.
+        displayChannels = if (ffmpegDecoderActive && decodedOutputTelemetryAvailable) {
+            validDecodedChannels
+        } else {
+            validSourceChannels
+        },
+        displaySampleRate = if (ffmpegDecoderActive && decodedOutputTelemetryAvailable) {
+            validDecodedSampleRate
+        } else {
+            validSourceSampleRate
+        },
     )
 }
