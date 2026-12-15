@@ -319,7 +319,7 @@ for name, dependency in manifest["native_dependencies"].items():
     assignment = "FFMPEG_COMMIT" if name == "ffmpeg" else {
         "dav1d": "DAV1D_COMMIT",
         "cpu_features": "CPU_FEATURES_COMMIT",
-        "mpegh": "MPEGH_COMMIT",
+        "mpeghdec": "MPEGH_COMMIT",
     }.get(name)
     if assignment is None:
         raise SystemExit(f"FAIL: no builder pin mapping exists for native dependency {name}.")
