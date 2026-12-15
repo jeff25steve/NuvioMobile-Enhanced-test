@@ -166,24 +166,6 @@
           "description": "Trim delayed decoded samples using the channel count attached to the returned AVFrame.",
           "regression_test": "No dedicated FATE test was included by the upstream commit; changing-layout stream coverage remains required.",
           "sha256": "ec4dd98f7a113d15822f2623bd3394430c994064"
-        },
-        {
-          "path": "tools/media3/ffmpeg-patches/9.1/0003-audio-gapless-flush-maintenance.patch",
-          "upstream_commits": [
-            "5cb7e42bf726a0ce64ae4bfe93de117008797bb7",
-            "d5327166cf26da2dc46bf06cd3718cf7af654709",
-            "c02ac4a9e071d5cfbea82318fa8d9f6cb55b353e",
-            "0cdc6d42235e0c0599b04646d21d71a816b9b1a0",
-            "111393a78b3af7b66c717288bed0ac047bec07bb"
-          ],
-          "description": "Coordinated Opus 48 kHz frame semantics, SILK resampler lookahead and EOS draining; frame-sample-rate-aware skip/discard timing; AAC SBR state reset on decoder flush. This is a targeted post-pin maintenance backport set, not a version-line replacement.",
-          "fate_targets": [
-            "fate-opus",
-            "fate-aac",
-            "fate-truehd"
-          ],
-          "status": "authored_not_applied_or_tested",
-          "sha256": "69547c6087067de597a7c614d6155e0938830b1c9429ed1da4de58003284915f"
         }
       ],
       "patch_applier_sha256": "e573bffcd25c5ac51386e6ba2b86d85b210d1c90",
@@ -195,15 +177,13 @@
         "risk": "If an elementary stream changes decoded channel count or sample rate after the first output frame, Media3's SimpleDecoder output Format is not dynamically reconfigured for that decoder instance. Must test TrueHD initial unknown layout, subsequent layout discovery, and any midstream layout change."
       },
       "release_validation": [
-        "Run patched FFmpeg FATE target fate-truehd-matroska-tail.",
-        "Run the existing TrueHD/MLP and DCA/DTS-HD FATE suites.",
-        "Add a delayed-frame/changing-channel-layout regression fixture before claiming that fix is fully covered.",
+        "Apply both reviewed FFmpeg 9.1 decoder patches to the exact pinned clean source and inspect the resulting diff.",
+        "Run fate-truehd-matroska-tail and the existing TrueHD/MLP and DCA/DTS-HD FATE suites.",
+        "Add a delayed-frame/changing-channel-layout sample test before claiming the delayed-frame fix is fully covered.",
         "Build and inspect static avcodec/avutil/swresample archives for all four configured Android ABIs.",
-        "Compile FFmpeg JNI against 9.1 headers and link with 16 KiB maximum page-size alignment.",
-        "Rebuild all seven Media3 1.11.1 AARs and verify their manifest, ABI inventory, JNI symbols, license assets and hashes.",
-        "Test TrueHD, DTS core, DTS-HD MA/XLL, E-AC-3 and FLAC source-rate/channel/sample-format behavior on physical Android hardware, including Galaxy S25+.",
-        "Run the Opus and AAC FATE suites after applying the coordinated 0003 audio-maintenance backport.",
-        "Verify Opus EOS/discard-padding and SILK mono fixtures, AAC HE-AAC seek/flush, and frame-rate-aware skip/discard behavior."
+        "Compile FFmpeg JNI against 9.1 headers, link with 16 KiB maximum page-size alignment, and rebuild all seven Media3 1.11.1 AARs together.",
+        "Verify JNI symbols, ABI inventories, license assets and archive hashes before any artifact replacement.",
+        "Test TrueHD, DTS core, DTS-HD MA/XLL, E-AC-3 and FLAC source-rate/channel/sample-format behavior on physical Android hardware, including Galaxy S25+."
       ]
     },
     "source_files": [
