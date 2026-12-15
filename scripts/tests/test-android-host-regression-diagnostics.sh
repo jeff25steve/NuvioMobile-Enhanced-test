@@ -36,12 +36,24 @@ for expected in \
   'status=${PIPESTATUS[0]}' \
   'exit "$status"' \
   'sha256sum > benchmark-diagnostics/SHA256SUMS' \
+  'sha256sum --check --strict benchmark-diagnostics/SHA256SUMS' \
   'find benchmark-diagnostics -type f ! -name SHA256SUMS -print0'; do
   grep -Fq -- "$expected" "$WORKFLOW" || {
     echo "FAIL: Android host CI must retain buildSrc test diagnostics ('$expected')." >&2
     exit 1
   }
 done
+
+# Checksum generation is evidence integrity enforcement, not best-effort reporting.
+if awk '
+  /- name: Create Android host diagnostic checksums/ { in_checksums=1; next }
+  /- name: Upload Android host regression diagnostics/ { in_checksums=0 }
+  in_checksums && /continue-on-error:[[:space:]]*true/ { found=1 }
+  END { exit found ? 0 : 1 }
+' "$WORKFLOW"; then
+  echo "FAIL: host diagnostic checksum verification must not ignore errors." >&2
+  exit 1
+fi
 
 [ -s "$INIT_SCRIPT" ] || {
   echo "FAIL: authoritative host-task outcome init script is missing." >&2
