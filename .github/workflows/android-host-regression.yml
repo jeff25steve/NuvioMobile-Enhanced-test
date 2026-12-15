@@ -196,12 +196,11 @@ jobs:
 
       - name: Create Android host diagnostic checksums
         if: always()
-        continue-on-error: true
         run: |
           set -euo pipefail
           find benchmark-diagnostics -type f ! -name SHA256SUMS -print0 | sort -z | \
             xargs -0 -r sha256sum > benchmark-diagnostics/SHA256SUMS
-          sha256sum --check benchmark-diagnostics/SHA256SUMS
+          sha256sum --check --strict benchmark-diagnostics/SHA256SUMS
 
       - name: Upload Android host regression diagnostics
         if: always()
