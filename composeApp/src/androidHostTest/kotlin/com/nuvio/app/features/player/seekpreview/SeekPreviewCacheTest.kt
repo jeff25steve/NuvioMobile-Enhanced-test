@@ -96,6 +96,46 @@ class SeekPreviewCacheTest {
     }
 
     @Test
+    fun nearestCachedFrameIgnoresDistantFramesAndSelectsTheClosestValidFrame() {
+        assertEquals(
+            10_400L,
+            nearestSeekPreviewCachePosition(
+                cachePositions = listOf(1_000L, 9_500L, 10_400L, 20_000L),
+                requestedPositionMs = 10_000L,
+                maxDistanceMs = 1_000L,
+            ),
+        )
+        assertEquals(
+            null,
+            nearestSeekPreviewCachePosition(
+                cachePositions = listOf(1_000L, 20_000L),
+                requestedPositionMs = 10_000L,
+                maxDistanceMs = 1_000L,
+            ),
+        )
+    }
+
+    @Test
+    fun nearestCachedFrameHandlesMaximumTimelinePositionWithoutOverflow() {
+        assertEquals(
+            Long.MAX_VALUE - 1L,
+            nearestSeekPreviewCachePosition(
+                cachePositions = listOf(0L, Long.MAX_VALUE - 1L),
+                requestedPositionMs = Long.MAX_VALUE,
+                maxDistanceMs = 1L,
+            ),
+        )
+    }
+
+    @Test
+    fun lateThumbnailIsPublishedOnlyWhenItStillMatchesTheCurrentTarget() {
+        assertTrue(shouldPublishSeekPreviewFrame(9_500L, 10_000L, null, 1_000L))
+        assertFalse(shouldPublishSeekPreviewFrame(2_000L, 10_000L, null, 1_000L))
+        assertTrue(shouldPublishSeekPreviewFrame(9_500L, null, 10_000L, 1_000L))
+        assertFalse(shouldPublishSeekPreviewFrame(9_500L, null, null, 1_000L))
+    }
+
+    @Test
     fun prefetchTargetsTerminateWithoutOverflowForMaximumDuration() {
         val durationMs = Long.MAX_VALUE
         val anchorMs = durationMs / 2
