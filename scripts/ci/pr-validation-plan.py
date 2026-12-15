@@ -80,6 +80,7 @@ BUILD_CONFIG_PREFIXES = (
 )
 MEDIA3_SOURCE_PREFIXES = (
     "tools/media3/patches/",
+    "tools/media3/ffmpeg-patches/",
     "tools/media3/manifest/",
     "tools/media3/tests/",
     "scripts/media3/",
@@ -88,6 +89,8 @@ MEDIA3_SOURCE_FILES = {
     "tools/media3/apply-patches.sh",
     "tools/media3/build-aar-family.sh",
     "tools/media3/build-ffmpeg-6.1.sh",
+    "tools/media3/build-ffmpeg-9.1.sh",
+    "tools/media3/apply-ffmpeg-9.1-patches.sh",
     "tools/media3/prepare-native-dependencies.sh",
     "tools/media3/verify-apk-16k.sh",
     ".github/workflows/build-media3-custom-aars.yml",
