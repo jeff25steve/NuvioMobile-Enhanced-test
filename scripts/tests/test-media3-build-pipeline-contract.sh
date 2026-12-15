@@ -575,6 +575,13 @@ if not re.search(r"(?m)^  push:\s*\n    branches:\s*\n      - main-build-testing
 if not re.search(r"(?m)^permissions:\s*\n  contents: read\s*$", workflow):
     raise SystemExit("FAIL: custom AAR workflow must default to read-only repository permissions.")
 build_job = workflow.split("  build-custom-media3-aars:", 1)[1]
+# The native AAR job also runs Media3 API-36 Robolectric tests and must use Java 21.
+if "java-version: '21'" not in build_job or "Set up Java 21" not in build_job:
+    raise SystemExit("FAIL: native Media3 AAR tests must run on Java 21 for Robolectric SDK 36.")
+if "java-version: '17'" in build_job:
+    raise SystemExit("FAIL: native Media3 AAR workflow must not run Robolectric SDK 36 tests on Java 17.")
+if 'EXPECTED_JAVA_MAJOR="21"' not in builder or manifest.get("toolchain", {}).get("java") != "21":
+    raise SystemExit("FAIL: Media3 native builder and provenance manifest must both pin Java 21.")
 if re.search(r"(?m)^concurrency:$", workflow):
     raise SystemExit("FAIL: workflow-wide concurrency must not hold the native build slot while host tests run.")
 if "group: media3-1.11.1-custom-aar-build-${{ github.event.pull_request.number || github.ref }}" not in build_job or "cancel-in-progress: true" not in build_job:
@@ -1099,6 +1106,13 @@ if not re.search(r"(?m)^  push:\s*\n    branches:\s*\n      - main-build-testing
 if not re.search(r"(?m)^permissions:\s*\n  contents: read\s*$", workflow):
     raise SystemExit("FAIL: custom AAR workflow must default to read-only repository permissions.")
 build_job = workflow.split("  build-custom-media3-aars:", 1)[1]
+# The native AAR job also runs Media3 API-36 Robolectric tests and must use Java 21.
+if "java-version: '21'" not in build_job or "Set up Java 21" not in build_job:
+    raise SystemExit("FAIL: native Media3 AAR tests must run on Java 21 for Robolectric SDK 36.")
+if "java-version: '17'" in build_job:
+    raise SystemExit("FAIL: native Media3 AAR workflow must not run Robolectric SDK 36 tests on Java 17.")
+if 'EXPECTED_JAVA_MAJOR="21"' not in builder or manifest.get("toolchain", {}).get("java") != "21":
+    raise SystemExit("FAIL: Media3 native builder and provenance manifest must both pin Java 21.")
 if re.search(r"(?m)^concurrency:$", workflow):
     raise SystemExit("FAIL: workflow-wide concurrency must not hold the native build slot while host tests run.")
 if "group: media3-1.11.1-custom-aar-build-${{ github.event.pull_request.number || github.ref }}" not in build_job or "cancel-in-progress: true" not in build_job:
