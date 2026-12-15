@@ -129,7 +129,7 @@ else
     grep -Fq '#sample_rate 0: 48000' "$REFERENCE_FILE" || fail "TrueHD FATE reference lost its sample-rate assertion."
     grep -Fq '0,        800,        800,       33,       66, 0xf52f1ddc' "$REFERENCE_FILE" || fail "TrueHD FATE reference is incorrect."
 
-    tracked_diff_sha="$(git -C "$FFMPEG_DIR" diff --binary HEAD -- libavcodec/decode.c libavcodec/mlpdec.c tests/fate/truehd.mak | sha256_stream)"
+    tracked_diff_sha="$(git -C "$FFMPEG_DIR" diff --binary HEAD -- libavcodec/decode.c libavcodec/mlpdec.c libavcodec/opus/dec.c tests/fate/truehd.mak tests/fate/opus.mak | sha256_stream)"
     reference_sha="$(sha256_file "$REFERENCE_FILE")"
     temp_state="$(mktemp "$GIT_DIR/nuvio-ffmpeg-9.1-patch-state.XXXXXX")"
     {
