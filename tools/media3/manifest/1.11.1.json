@@ -170,20 +170,23 @@
       ],
       "patch_applier_sha256": "017da9129c969bc5d3f0a41996520606b35cae8d52ada3ef1e770792afe45d35",
       "runtime_output_format_policy": {
-        "status": "single_format_per_decoder_instance",
+        "status": "fixed_output_format_per_decoder_instance",
         "output_format": "pcm_float_or_pcm16",
-        "output_channel_count": "resolved_from_first_decoded_frame",
-        "sample_rate": "resolved_from_first_decoded_frame",
-        "risk": "If an elementary stream changes decoded channel count or sample rate after the first output frame, Media3's SimpleDecoder output Format is not dynamically reconfigured for that decoder instance. Must test TrueHD initial unknown layout, subsequent layout discovery, and any midstream layout change."
+        "output_channel_count": "selected_from_first_configured_decoded_frame_and_pinned_until_decoder_release",
+        "sample_rate": "selected_from_first_configured_decoded_frame_and_pinned_until_decoder_release",
+        "input_change_policy": "reconfigure_libswresample_input_to_the_pinned_output_channel_layout_and_sample_rate",
+        "reset_policy": "preserve_the_pinned_output_format_across_seek_and_flush_because_Media3_keeps_the_AudioSink_configuration",
+        "risk": "Media3 DecoderAudioRenderer configures its AudioSink from the first dequeued decoder output Format and does not renegotiate arbitrary per-frame format changes. Nuvio pins output PCM layout/rate for the decoder lifetime while reconfiguring only the resampler input when an AVFrame changes. Stable-format streams preserve their original rate and layout; only a genuine midstream input-format change is converted to the already-selected PCM output format. Validate initial-unknown TrueHD layout discovery, delayed frames, midstream channel/rate changes, and seek/flush preservation on real streams."
       },
       "release_validation": [
         "Apply both reviewed FFmpeg 9.1 decoder patches to the exact pinned clean source and inspect the resulting diff.",
         "Run fate-truehd-matroska-tail and the existing TrueHD/MLP and DCA/DTS-HD FATE suites.",
         "Add a delayed-frame/changing-channel-layout sample test before claiming the delayed-frame fix is fully covered.",
+        "Run host tests for stable PCM output-format selection when later AVFrames change channel count or sample rate.",
         "Build and inspect static avcodec/avutil/swresample archives for all four configured Android ABIs.",
         "Compile FFmpeg JNI against 9.1 headers, link with 16 KiB maximum page-size alignment, and rebuild all seven Media3 1.11.1 AARs together.",
         "Verify JNI symbols, ABI inventories, license assets and archive hashes before any artifact replacement.",
-        "Test TrueHD, DTS core, DTS-HD MA/XLL, E-AC-3 and FLAC source-rate/channel/sample-format behavior on physical Android hardware, including Galaxy S25+."
+        "Test TrueHD, DTS core, DTS-HD MA/XLL, E-AC-3 and FLAC source-rate/channel/sample-format behavior across seek and midstream layout changes on physical Android hardware, including Galaxy S25+."
       ]
     },
     "source_files": [
@@ -193,7 +196,8 @@
       "downmix_math.h",
       "FfmpegDownmixApiContractTest.java",
       "ffmpeg_output_buffer.h",
-      "tools/media3/tests/ffmpeg_output_buffer_test.cc"
+      "tools/media3/tests/ffmpeg_output_buffer_test.cc",
+      "ffmpeg_output_format.h"
     ],
     "source_patch_file": "0012-ffmpeg-16k-page-alignment.patch",
     "host_math_test": {
@@ -205,13 +209,14 @@
     "host_output_buffer_test": {
       "source": "tools/media3/tests/ffmpeg_output_buffer_test.cc",
       "runner": "tools/media3/tests/test-downmix-math.sh",
-      "cases": 9,
+      "cases": 14,
       "status": "authored_not_executed"
     },
     "native_risk_controls": [
       "stable output-buffer base plus cumulative write offset after ByteBuffer growth",
       "checked packed-PCM byte arithmetic and cumulative capacity",
-      "temporary output channel-layout cleanup on failed resolution"
+      "temporary output channel-layout cleanup on failed resolution",
+      "fixed PCM channel layout and sample rate per decoder instance; resampler input adapts on midstream AVFrame changes"
     ],
     "decoder_review": {
       "truehd_tail_trimming": {
