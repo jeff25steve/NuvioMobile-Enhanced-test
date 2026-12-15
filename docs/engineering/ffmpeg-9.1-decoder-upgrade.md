@@ -33,9 +33,21 @@ The fixed target survives seek/flush because the AudioSink remains configured. N
 
 ## Build and verification state
 
-The working branch updates the FFmpeg 9.1 pin, source backports, patch applier, native builder, Media3 provenance and static contracts, AAR workflow inputs and PR validation classification. The builder retains the existing four ABIs, decoder list, static libraries, pinned NDK and seven-AAR orchestration.
+The candidate pins FFmpeg 9.1 and three narrowly scoped decoder backports, keeps the custom stable Media3 1.11.1 source, and preserves the existing JNI/downmix behavior. The native builder uses the pinned NDK and the upstream Media3 build script to compile the configured decoder set for all four Android ABIs. The seven-AAR builder validates ABI coverage, decoder symbols, required JNI APIs, licenses/notices, source and archive provenance, and 16 KiB ELF load alignment before it marks a build result as complete.
 
-PR source-patch CI has been authored to apply the three patches to a clean checkout of the exact 9.1 commit; the latest run is pending and no passing result is claimed here. FATE, native Android compilation, JNI compile, the seven-AAR build and real-device playback have not been completed. FFmpeg 9.1 compatibility is not proven until those checks pass. The current AAR family must remain untouched until all gates pass.
+### Pre-merge CI qualification
+
+The custom AAR workflow is now intended to be a required pre-merge gate for relevant pull requests targeting `main-build-testing`. It runs the pinned native build, rebuilds/verifies all seven AARs together, then copies only the three decoder AARs (`lib-decoder-av1`, `lib-decoder-ffmpeg`, `lib-decoder-mpegh`) into `composeApp/libs` in the disposable CI workspace. This is deliberate: the app consumes the decoder AARs from that directory while its common/extractor/exoplayer/UI Media3 artifacts remain Maven dependencies. The Full Debug and Play Store Debug APKs are compiled against those freshly generated decoder binaries, then inspected for 16 KiB ZIP/ELF alignment. The complete seven-AAR family, build-result manifest, hashes and both APKs are retained as workflow artifacts.
+
+The PR build job has read-only repository permission. A separate push-only job is the only stage with `contents: write`; after the same native/AAR/APK workflow succeeds on a push to `main-build-testing`, it verifies and commits the exact built seven-AAR family under `tools/media3/generated-aars` and integrates the three decoder AARs into `composeApp/libs`. It refuses publication if the integration branch has advanced during the build. PR validation itself never modifies the shared branch or checked-in AARs.
+
+This workflow change is authored but its first exact-head execution is still required. Until the resulting run proves the four-ABI FFmpeg build, JNI compile/link, all seven AAR validations and both app APK builds, no native compatibility or merge readiness is claimed. Existing green app builds that used the previously checked-in AARs are not substitutes for this gate.
+
+### Device qualification remains a release gate
+
+CI compilation is not proof of actual decoder playback. Before distributing the rebuilt AAR family, test on the Galaxy S25+ with real TrueHD, DTS core, DTS-HD MA/XLL, E-AC-3, AAC, Opus and FLAC media. Include seek/flush, initial-unknown TrueHD format discovery, delayed-frame channel-layout changes and midstream rate/layout changes. Record the active decoder identity, source format, actual PCM output format/encoding, sink support and playback continuity. Do not describe CI APK compilation as a physical-device result.
+
+The FFmpeg 9.1 move and included backports are decoder correctness/compatibility maintenance, not a claim of higher-fidelity output or a new lossless PCM24/PCM32 path. The current JNI contract remains PCM float or PCM16 and preserves the existing downmix, normalization, sink-selection and native Android decoder preference.
 ## DTS-HD / DCA regression coverage review
 
 The FFmpeg 9.1 `tests/fate/dca.mak` suite already exercises the DCA/DTS-HD decoder with lossless 16-bit and 24-bit XLL streams, 5.1 and 7.1 layouts, 96 kHz variants, XCH/XXCH samples, coded channel order, and stereo/5.1 downmix cases. Keep this existing suite in the release gate rather than adding a duplicate test that covers the same paths. The current XLL decoder's `get_rice_array()` checks remaining bitstream bits before every read and returns `AVERROR_INVALIDDATA` for incomplete arrays.
