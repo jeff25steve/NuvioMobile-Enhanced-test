@@ -178,7 +178,7 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
     if (format.channelCount <= 0 || format.sampleRate <= 0) {
       return C.FORMAT_HANDLED;
     }
-    int outputChannelCount = resolveOutputChannelCount(format.channelCount);
+    int outputChannelCount = resolveOutputChannelCount(format.channelCount, requestedOutputChannelCount);
     boolean requestDownmix = shouldRequestDownmix(format.channelCount, outputChannelCount);
     return resolveOutputEncoding(format, outputChannelCount, requestDownmix) == Format.NO_VALUE
         ? C.FORMAT_UNSUPPORTED_SUBTYPE
@@ -197,7 +197,7 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
     try {
       int initialInputBufferSize =
           format.maxInputSize != Format.NO_VALUE ? format.maxInputSize : DEFAULT_INPUT_BUFFER_SIZE;
-      int outputChannelCount = resolveOutputChannelCount(format.channelCount);
+      int outputChannelCount = resolveOutputChannelCount(format.channelCount, requestedOutputChannelCount);
       boolean requestDownmix = shouldRequestDownmix(format.channelCount, outputChannelCount);
       int resolvedOutputEncoding =
           resolveOutputEncoding(format, outputChannelCount, requestDownmix);
@@ -212,7 +212,8 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
               NUM_BUFFERS,
               initialInputBufferSize,
               outputChannelCount,
-              requestDownmix ? requestedOutputLayoutName : null,
+              resolveRequestedOutputLayoutName(
+                  requestedOutputLayoutName, format.channelCount, outputChannelCount),
               outputEncoding);
       decoder.setCenterMixLevelDb(centerMixLevelDb);
       decoder.setDownmixNormalizationEnabled(
@@ -253,13 +254,29 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
         Util.getPcmFormat(pcmEncoding, outputChannelCount, inputFormat.sampleRate));
   }
 
-  private int resolveOutputChannelCount(int inputChannelCount) {
-    if (inputChannelCount <= 0
-        || requestedOutputChannelCount <= 0
-        || requestedOutputChannelCount >= inputChannelCount) {
-      return inputChannelCount;
+  static int resolveOutputChannelCount(int inputChannelCount, int requestedOutputChannelCount) {
+    int knownInputChannelCount = Math.max(0, inputChannelCount);
+    int requestedChannelCount = Math.max(0, requestedOutputChannelCount);
+    if (requestedChannelCount == 0) {
+      return knownInputChannelCount;
     }
-    return requestedOutputChannelCount;
+    // Preserve the requested PCM target until the first decoded frame reveals
+    // the real source layout (notably for TrueHD streams with incomplete
+    // container metadata). The native resampler only applies it when needed.
+    return knownInputChannelCount == 0
+        ? requestedChannelCount
+        : Math.min(knownInputChannelCount, requestedChannelCount);
+  }
+
+  @Nullable
+  static String resolveRequestedOutputLayoutName(
+      @Nullable String requestedLayoutName, int inputChannelCount, int outputChannelCount) {
+    if (requestedLayoutName == null
+        || outputChannelCount <= 0
+        || (inputChannelCount > 0 && outputChannelCount >= inputChannelCount)) {
+      return null;
+    }
+    return requestedLayoutName;
   }
 
   private static boolean shouldRequestDownmix(int inputChannelCount, int outputChannelCount) {
