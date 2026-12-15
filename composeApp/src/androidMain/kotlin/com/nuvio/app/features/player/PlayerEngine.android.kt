@@ -5228,14 +5228,12 @@ private fun ExoPlayer.buildExoPlayerMediaInfoJson(
                 append(',')
                 appendJsonString("audioOutputSampleRate", audioOutputFormat.decodedOutputSampleRate?.toString().orEmpty())
                 append(',')
-                appendJsonString(
-                    "audioPcmEncoding",
-                    when (ffmpegOutput.pcmEncoding) {
-                        C.ENCODING_PCM_FLOAT -> "float"
-                        C.ENCODING_PCM_16BIT -> "pcm16"
-                        else -> "",
-                    },
-                )
+                val pcmEncodingLabel = when (ffmpegOutput.pcmEncoding) {
+                    C.ENCODING_PCM_FLOAT -> "float"
+                    C.ENCODING_PCM_16BIT -> "pcm16"
+                    else -> ""
+                }
+                appendJsonString("audioPcmEncoding", pcmEncodingLabel)
                 append(',')
                 appendJsonString("audioLang", audioFormat.language.orEmpty())
                 append(',')
