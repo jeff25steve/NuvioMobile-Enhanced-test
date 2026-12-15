@@ -180,7 +180,7 @@
           "sha256": "feaeed7721890834c0a1c5a83e26787f08ef943a1db17ea2bea72f7e182ed060"
         }
       ],
-      "patch_applier_sha256": "a02295649afd501bf2e4d6a8488a0c693e89fee4eeff7303bbdcfd374c459fab",
+      "patch_applier_sha256": "5fd3819ec9b38aea71a261fd33e26bb0d182895f97f62a24f510ba0b7713fcc3",
       "runtime_output_format_policy": {
         "status": "fixed_output_format_per_decoder_instance",
         "output_format": "pcm_float_or_pcm16",
