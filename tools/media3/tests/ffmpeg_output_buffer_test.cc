@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "../patches/1.11.1/ffmpeg_output_buffer.h"
+#include "../patches/1.11.1/ffmpeg_output_format.h"
 
 namespace {
 
