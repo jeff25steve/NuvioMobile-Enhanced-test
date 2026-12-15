@@ -62,8 +62,16 @@ PYTHON_VERSION="$(python3 --version | awk '{ print $2 }')"
     || fail "Expected CMake $EXPECTED_CMAKE_VERSION; found $CMAKE_VERSION."
 [ "$MESON_VERSION" = "$EXPECTED_MESON_VERSION" ] \
     || fail "Expected Meson $EXPECTED_MESON_VERSION; found $MESON_VERSION."
-[ "$NINJA_VERSION" = "$EXPECTED_NINJA_VERSION" ] \
-    || fail "Expected Ninja $EXPECTED_NINJA_VERSION; found $NINJA_VERSION."
+case "$NINJA_VERSION" in
+    "$EXPECTED_NINJA_VERSION"|"$EXPECTED_NINJA_VERSION".*)
+        ;;
+    *)
+        fail "Ninja version must be $EXPECTED_NINJA_VERSION (Kitware build suffixes are allowed); found $NINJA_VERSION."
+        ;;
+esac
+PIP_NINJA_VERSION="$(python3 -m pip show ninja | sed -n 's/^Version: //p')"
+[ "$PIP_NINJA_VERSION" = "$EXPECTED_NINJA_VERSION" ] \
+    || fail "Pinned pip Ninja package must be $EXPECTED_NINJA_VERSION; found $PIP_NINJA_VERSION."
 [ "$NASM_VERSION" = "$EXPECTED_NASM_VERSION" ] \
     || fail "Expected NASM $EXPECTED_NASM_VERSION; found ${NASM_VERSION:-unknown}."
 [ "$PYTHON_VERSION" = "$EXPECTED_PYTHON_VERSION" ] \
