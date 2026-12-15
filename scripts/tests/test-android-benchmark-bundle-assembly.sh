@@ -40,8 +40,9 @@ require_build_type_setting nonMinifiedRelease 'initWith(getByName("release"))'
 require_build_type_setting nonMinifiedRelease 'applicationIdSuffix = ".benchmark"'
 require_build_type_setting nonMinifiedRelease 'signingConfig = signingConfigs.getByName("debug")'
 
-# The parallel APK pipeline runs on relevant main-build-testing pushes and remains
-# manually dispatchable. The old sequential runner must not also run on that branch.
+# The parallel APK pipeline runs only on relevant main-build-testing pushes.
+# Manual dispatch is intentionally unavailable; the old sequential runner must
+# not also run on that branch.
 awk '
   /^on:[[:space:]]*$/ { in_on=1; seen_on=1; next }
   in_on && /^[^[:space:]#][^:]*:/ { in_on=0 }
@@ -50,8 +51,8 @@ awk '
   in_on && /^  [A-Za-z0-9_-]+:[[:space:]]*$/ { unexpected=1; in_push=0 }
   in_push && /^      - main-build-testing[[:space:]]*$/ { main_branch=1 }
   END {
-    if (!seen_on || !manual || !push || !main_branch || unexpected) {
-      print "FAIL: parallel benchmark workflow must use push(main-build-testing) and workflow_dispatch only." > "/dev/stderr"
+    if (!seen_on || !push || !main_branch || manual || unexpected) {
+      print "FAIL: parallel benchmark workflow must use only the scoped push(main-build-testing) trigger, without manual dispatch." > "/dev/stderr"
       exit 1
     }
   }
@@ -392,27 +393,47 @@ for required in \
   'must produce exactly one test APK' \
   'baseline.prof' \
   'arm64-v8a' \
+  'BUILD-PROVENANCE.txt' \
   'SHA256SUMS.txt'; do
   grep -Fq -- "$required" "$WORKFLOW" || {
     echo "FAIL: phone bundle audit is missing '$required'." >&2
     exit 1
   }
 done
+
+for provenance_field in \
+  'source_commit=$GITHUB_SHA' \
+  'workflow_run_id=$GITHUB_RUN_ID' \
+  'workflow_run_attempt=$GITHUB_RUN_ATTEMPT' \
+  'workflow_ref=$GITHUB_WORKFLOW_REF' \
+  'run_url=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID' \
+  'debug_signing_certificate_sha256=$EXPECTED_CERT_SHA256' \
+  'target_abi=arm64-v8a'; do
+  grep -Fq "$provenance_field" "$WORKFLOW" || {
+    echo "FAIL: phone bundle build provenance is missing '$provenance_field'." >&2
+    exit 1
+  }
+done
+
 if grep -Fq 'using the first' "$WORKFLOW"; then
   echo "FAIL: ambiguous APK matches must never be silently accepted." >&2
   exit 1
 fi
 
 # The phone instructions and checksums must be created and verified before upload.
+provenance_create="$(line_of "cat > phone-benchmark/BUILD-PROVENANCE.txt <<EOF")"
+provenance_check="$(line_of 'test -s phone-benchmark/BUILD-PROVENANCE.txt')"
 instructions_create="$(line_of "cat > phone-benchmark/START-HERE.txt <<'EOF'")"
 instructions_check="$(line_of 'test -s phone-benchmark/START-HERE.txt')"
 checksum_create="$(line_of 'xargs -0 sha256sum > SHA256SUMS.txt')"
 checksum_verify="$(line_of 'sha256sum --check SHA256SUMS.txt')"
-bundle_count_check="$(line_of 'Phone bundle must contain eight APKs, two scripts, START-HERE.txt and SHA256SUMS.txt.')"
+bundle_count_check="$(line_of 'Phone bundle must contain eight APKs, two scripts, START-HERE.txt, BUILD-PROVENANCE.txt and SHA256SUMS.txt.')"
 upload_step="$(line_of '- name: Upload phone-ready benchmark APK bundle')"
-for value in "$instructions_create" "$instructions_check" "$checksum_create" "$checksum_verify" "$bundle_count_check" "$upload_step"; do
-  [ -n "$value" ] || { echo "FAIL: phone bundle assembly/checksum/upload operation is missing." >&2; exit 1; }
+for value in "$provenance_create" "$provenance_check" "$instructions_create" "$instructions_check" "$checksum_create" "$checksum_verify" "$bundle_count_check" "$upload_step"; do
+  [ -n "$value" ] || { echo "FAIL: phone bundle assembly/checksum/provenance/upload operation is missing." >&2; exit 1; }
 done
+[ "$provenance_create" -lt "$provenance_check" ] &&
+[ "$provenance_check" -lt "$instructions_create" ] &&
 [ "$instructions_create" -lt "$instructions_check" ] &&
 [ "$instructions_check" -lt "$checksum_create" ] &&
 [ "$checksum_create" -lt "$checksum_verify" ] &&

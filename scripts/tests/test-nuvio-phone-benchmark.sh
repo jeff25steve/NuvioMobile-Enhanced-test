@@ -5,6 +5,13 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)"
 RUNNER_SOURCE="$SCRIPT_DIR/nuvio-phone-benchmark.sh"
 DESKTOP_RUNNER="$SCRIPT_DIR/run-android-startup-profile-benchmark.sh"
 ROOT_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
+HELP_TEST_DIR="$(mktemp -d)"
+if ! NUVIO_PHONE_STAGE_DIR="$HELP_TEST_DIR/stage" sh "$RUNNER_SOURCE" help >/dev/null; then
+  rm -rf "$HELP_TEST_DIR"
+  echo "FAIL: phone runner help must work without a downloaded provenance manifest." >&2
+  exit 1
+fi
+rm -rf "$HELP_TEST_DIR"
 sh "$SCRIPT_DIR/tests/test-media3-custom-aar-compatibility.sh" "$ROOT_DIR"
 GENERATOR_SOURCE="$ROOT_DIR/baselineProfile/src/main/java/com/nuvio/android/baselineprofile/BaselineProfileGenerator.java"
 BENCHMARK_SOURCE="$ROOT_DIR/baselineProfile/src/main/java/com/nuvio/android/baselineprofile/StartupBenchmark.java"
@@ -26,6 +33,12 @@ sh "$SCRIPT_DIR/tests/test-live-tv-channel-grid-allocation.sh" "$ROOT_DIR"
 sh "$SCRIPT_DIR/tests/test-stream-search-index-cache.sh" "$ROOT_DIR"
 for expected in \
   'The three cold-start comparison arms are:' \
+  'BUILD-PROVENANCE.txt' \
+  'case "${1:-}" in' \
+  'help)' \
+  'stage_file_if_changed "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$STAGING_DIR/BUILD-PROVENANCE.txt"' \
+  'cat "$SCRIPT_DIR/BUILD-PROVENANCE.txt"' \
+  'cp -p "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$RUN_DIR/BUILD-PROVENANCE.txt"' \
   'partial compilation without a Baseline Profile (3 warmups)' \
   'partial compilation requiring the packaged Baseline Profile' \
   'Compare TTID and TTFD medians and per-iteration traces.' \
@@ -260,6 +273,23 @@ trap 'rm -rf "$TMP"' EXIT
 BUNDLE="$TMP/bundle"
 mkdir -p "$BUNDLE" "$TMP/media" "$TMP/bin"
 cp "$RUNNER_SOURCE" "$BUNDLE/nuvio-phone-benchmark.sh"
+cat > "$BUNDLE/BUILD-PROVENANCE.txt" <<'PROVENANCE'
+source_commit=fixture-commit
+workflow_run_id=fixture-run
+workflow_run_attempt=1
+workflow=fixture-workflow
+workflow_ref=fixture-workflow@fixture-ref
+ref=fixture-ref
+event=push
+run_url=https://example.invalid/actions/runs/fixture-run
+generated_at_utc=2026-12-15T00:00:00Z
+debug_signing_certificate_sha256=fixture-certificate-sha256
+target_abi=arm64-v8a
+full_profile_variant=nonMinifiedRelease
+playstore_profile_variant=nonMinifiedRelease
+full_benchmark_variant=benchmarkRelease
+playstore_benchmark_variant=benchmarkRelease
+PROVENANCE
 for flavor in full playstore; do
   printf 'fixture-apk\\n' > "$BUNDLE/Nuvio-$flavor-BenchmarkRelease.apk"
   printf 'fixture-apk\\n' > "$BUNDLE/Nuvio-$flavor-BenchmarkRelease-Tests.apk"
@@ -1912,6 +1942,9 @@ if ! FAKE_API=33 FAKE_SHELL_ROOT=1 sh "$BUNDLE/nuvio-phone-benchmark.sh" measure
 fi
 api33_result_dir="$(find "$TMP/output/full" -mindepth 1 -maxdepth 1 -type d -name 'measure-*' -print | sort | tail -n 1)"
 [ -n "$api33_result_dir" ] || { echo 'FAIL: API 33 report fixture did not produce a measure-* result.' >&2; exit 1; }
+[ -s "$api33_result_dir/BUILD-PROVENANCE.txt" ] || { echo 'FAIL: measurement result did not preserve BUILD-PROVENANCE.txt.' >&2; exit 1; }
+grep -Fq 'source_commit=fixture-commit' "$api33_result_dir/BUILD-PROVENANCE.txt" || { echo 'FAIL: copied build provenance lost the source commit.' >&2; exit 1; }
+grep -Fq 'source_commit=fixture-commit' "$api33_result_dir/provenance.txt" || { echo 'FAIL: per-run provenance summary omitted the source commit.' >&2; exit 1; }
 for expected in \
   'Android API: 33' \
   'API 33 uses the pre-34 reset path' \
