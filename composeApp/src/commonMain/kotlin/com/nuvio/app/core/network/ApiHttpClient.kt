@@ -2,8 +2,6 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readAvailable
-import io.ktor.utils.io.readBuffer
 import kotlinx.io.*
 
 internal expect fun createApiHttpClient(): HttpClient
@@ -11,8 +9,8 @@ internal expect fun createApiHttpClient(): HttpClient
 internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
 
 /**
- * Read through EOF or until the single overflow sentinel byte is available.
- * Null means the body exceeded the configured limit.
+ * Read a streamed body through EOF while retaining at most [maxBytes] plus one
+ * overflow sentinel byte. Null means the body exceeded the configured limit.
  */
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
@@ -20,22 +18,43 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // Ktor's bounded readBuffer(Long) awaits content and then consumes the
-    // readable buffer in the same iteration, even when that await observes
-    // producer closure. This preserves a final flush that is already buffered
-    // during the close transition. Read one sentinel byte beyond the limit so
-    // both known- and unknown-length bodies are checked from actual bytes.
-    val response = channel.readBuffer(maxBytes.toLong() + 1L)
+    val output = ByteArray(maxBytes + 1)
+    var totalBytesRead = 0
 
-    if (response.size > maxBytes.toLong()) {
-        channel.cancel(IOException("Response exceeds size limit"))
-        return null
+    try {
+        while (true) {
+            // Drain already-buffered bytes before consulting channel closure.
+            // Ktor can report a closed channel while its read buffer still
+            // contains the producer's final flushed bytes.
+            if (channel.readBuffer.exhausted()) {
+                val hasMoreContent = channel.awaitContent()
+                if (!hasMoreContent && channel.readBuffer.exhausted()) break
+            }
+
+            val count = channel.readBuffer.readAtMostTo(
+                output,
+                totalBytesRead,
+                output.size,
+            )
+            if (count <= 0) {
+                // A non-empty buffer must make forward progress. If it did
+                // not, fail rather than silently returning a truncated body.
+                throw IOException("Readable channel buffer made no progress")
+            }
+
+            totalBytesRead += count
+            if (totalBytesRead > maxBytes) {
+                channel.cancel(IOException("Response exceeds size limit"))
+                return null
+            }
+        }
+
+        channel.closedCause?.let { throw it }
+        return output.copyOf(totalBytesRead)
+    } catch (cause: Throwable) {
+        channel.cancel(cause)
+        throw cause
     }
-
-    // readBuffer(max) intentionally does not rethrow closeCause; do so only
-    // after its buffered bytes have been drained.
-    channel.closedCause?.let { throw it }
-    return response.readByteArray()
 }
 
 internal suspend fun readBoundedResponseBody(
