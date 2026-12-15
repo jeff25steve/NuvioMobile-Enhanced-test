@@ -122,14 +122,13 @@ else
     grep -Fq '#sample_rate 0: 48000' "$REFERENCE_FILE" || fail "TrueHD FATE reference lost its sample-rate assertion."
     grep -Fq '0,        800,        800,       33,       66, 0xf52f1ddc' "$REFERENCE_FILE" || fail "TrueHD FATE reference is incorrect."
 
-    tracked_diff_sha="$(git -C "$FFMPEG_DIR" diff --binary HEAD -- libavcodec/decode.c libavcodec/mlpdec.c libavcodec/opus/dec.c libavcodec/aac/aacdec.c libavcodec/aac/aacdec.h libavcodec/aac/aacdec_proc_template.c libavcodec/aacsbr.h libavcodec/aacsbr_template.c tests/fate/truehd.mak tests/fate/opus.mak | sha256_stream)"
+    tracked_diff_sha="$(git -C "$FFMPEG_DIR" diff --binary HEAD -- libavcodec/decode.c libavcodec/mlpdec.c tests/fate/truehd.mak | sha256_stream)"
     reference_sha="$(sha256_file "$REFERENCE_FILE")"
     temp_state="$(mktemp "$GIT_DIR/nuvio-ffmpeg-9.1-patch-state.XXXXXX")"
     {
         printf 'source_commit=%s\n' "$EXPECTED_COMMIT"
         printf 'truehd_patch_sha256=%s\n' "$TRUEHD_PATCH_SHA"
         printf 'channel_count_patch_sha256=%s\n' "$CHANNEL_COUNT_PATCH_SHA"
-        printf 'audio_maintenance_patch_sha256=%s\n' "$AUDIO_MAINTENANCE_PATCH_SHA"
         printf 'tracked_diff_sha256=%s\n' "$tracked_diff_sha"
         printf 'truehd_fate_reference_sha256=%s\n' "$reference_sha"
     } > "$temp_state"
