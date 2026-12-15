@@ -450,6 +450,10 @@ for marker in (
     "hashlib.sha256(adapter_path.read_bytes()).hexdigest()",
     "media3_effective_ffmpeg_build_script_sha256=",
     "ffmpeg_obsolete_postproc_option_removed=true",
+    "media3_helper_source = media3_helper_path.read_bytes()",
+    "postproc_option_pattern",
+    "hashlib.sha256(effective_helper).hexdigest()",
+    "exactly one --disable-everything guard",
 ):
     if marker not in builder:
         raise SystemExit(f"FAIL: AAR builder does not independently verify FFmpeg helper provenance: {marker}")
