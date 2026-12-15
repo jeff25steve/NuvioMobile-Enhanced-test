@@ -10,6 +10,7 @@ FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-9.1.sh"
 FFMPEG_PATCH_APPLIER="$REPO_DIR/tools/media3/apply-ffmpeg-9.1-patches.sh"
 FFMPEG_TRUEHD_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0001-truehd-tail-padding.patch"
 FFMPEG_CHANNEL_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0002-delayed-frame-channel-count.patch"
+FFMPEG_AUDIO_MAINTENANCE_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0003-audio-gapless-flush-maintenance.patch"
 FFMPEG_UPGRADE_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-source-upgrade.sh"
 APK_VERIFIER="$REPO_DIR/tools/media3/verify-apk-16k.sh"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
@@ -30,7 +31,7 @@ fail() {
     exit 1
 }
 
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_UPGRADE_TEST"; do
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_AUDIO_MAINTENANCE_PATCH" "$FFMPEG_UPGRADE_TEST"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -48,7 +49,9 @@ source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
 checks = {
     "single patch verification function": source.count("verify_patched_tree() {") == 1,
     "single patch application block": source.count('git -C "$FFMPEG_DIR" apply "$TRUEHD_PATCH"') == 1,
-    "single success report": source.count("PASS: FFmpeg 9.1 decoder patches are applied and provenance-checked.") == 1,
+    "single audio patch application": source.count('git -C "$FFMPEG_DIR" apply "$AUDIO_MAINTENANCE_PATCH"') == 1,
+    "audio maintenance patch pin": 'AUDIO_MAINTENANCE_PATCH="$PATCH_DIR/0003-audio-gapless-flush-maintenance.patch"' in source,
+    "single success report": source.count("PASS: FFmpeg 9.1 decoder and audio-maintenance patches are applied and provenance-checked.") == 1,
     "FFmpeg 9.1 libavcodec ABI major guard": "LIBAVCODEC_VERSION_MAJOR[[:space:]]+63$" in source,
     "FFmpeg 9.1 libavutil ABI major guard": "LIBAVUTIL_VERSION_MAJOR[[:space:]]+61$" in source,
     "FFmpeg 9.1 libswresample ABI major guard": "LIBSWRESAMPLE_VERSION_MAJOR[[:space:]]+7$" in source,
