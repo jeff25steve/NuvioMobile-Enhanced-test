@@ -5195,13 +5195,39 @@ private fun ExoPlayer.buildExoPlayerMediaInfoJson(
 
             if (audioFormat != null) {
                 val audioCodec = audioFormat.codecs ?: audioFormat.sampleMimeType.orEmpty()
+                val audioOutputFormat = playbackInfoAudioFormat(
+                    sourceChannels = audioFormat.channelCount.takeIf { it > 0 },
+                    sourceSampleRate = audioFormat.sampleRate.takeIf { it > 0 },
+                    ffmpegDecoderActive = ffmpegOutput.active,
+                    decodedChannels = ffmpegOutput.channelCount,
+                    decodedSampleRate = ffmpegOutput.sampleRate,
+                )
                 appendJsonString("audioCodec", audioCodec)
                 append(',')
-                appendJsonString("audioDecoder", audioDecoder.orEmpty())
+                appendJsonString("audioDecoder", ffmpegOutput.decoderName ?: audioDecoder.orEmpty())
                 append(',')
-                appendJsonString("audioChannels", audioFormat.channelCount.takeIf { it > 0 }?.toString().orEmpty())
+                // Existing Playback Info rows report the active decoded output format when
+                // FFmpeg is active. Source metadata remains separately available for diagnostics.
+                appendJsonString("audioChannels", audioOutputFormat.displayChannels?.toString().orEmpty())
                 append(',')
-                appendJsonString("audioSampleRate", audioFormat.sampleRate.takeIf { it > 0 }?.toString().orEmpty())
+                appendJsonString("audioSampleRate", audioOutputFormat.displaySampleRate?.toString().orEmpty())
+                append(',')
+                appendJsonString("audioSourceChannels", audioOutputFormat.sourceChannels?.toString().orEmpty())
+                append(',')
+                appendJsonString("audioSourceSampleRate", audioOutputFormat.sourceSampleRate?.toString().orEmpty())
+                append(',')
+                appendJsonString("audioOutputChannels", audioOutputFormat.decodedOutputChannels?.toString().orEmpty())
+                append(',')
+                appendJsonString("audioOutputSampleRate", audioOutputFormat.decodedOutputSampleRate?.toString().orEmpty())
+                append(',')
+                appendJsonString(
+                    "audioPcmEncoding",
+                    when (ffmpegOutput.pcmEncoding) {
+                        C.ENCODING_PCM_FLOAT -> "float"
+                        C.ENCODING_PCM_16BIT -> "pcm16"
+                        else -> "",
+                    },
+                )
                 append(',')
                 appendJsonString("audioLang", audioFormat.language.orEmpty())
                 append(',')
@@ -5214,6 +5240,16 @@ private fun ExoPlayer.buildExoPlayerMediaInfoJson(
                 appendJsonString("audioChannels", "")
                 append(',')
                 appendJsonString("audioSampleRate", "")
+                append(',')
+                appendJsonString("audioSourceChannels", "")
+                append(',')
+                appendJsonString("audioSourceSampleRate", "")
+                append(',')
+                appendJsonString("audioOutputChannels", "")
+                append(',')
+                appendJsonString("audioOutputSampleRate", "")
+                append(',')
+                appendJsonString("audioPcmEncoding", "")
                 append(',')
                 appendJsonString("audioLang", "")
                 append(',')
