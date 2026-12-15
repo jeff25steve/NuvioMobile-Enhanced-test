@@ -10,12 +10,12 @@ filter only for narrowband; keep medium and wideband unchanged.
 ---
  libavcodec/opus/dec.c | 9 ++++++++-
  tests/fate/opus.mak   | 4 ++--
- 2 files changed, 10 insertions(+), 3 deletions(-)
+ 2 files changed, 11 insertions(+), 3 deletions(-)
 
 diff --git a/libavcodec/opus/dec.c b/libavcodec/opus/dec.c
 --- a/libavcodec/opus/dec.c
 +++ b/libavcodec/opus/dec.c
-@@ -72,6 +72,13 @@
+@@ -71,6 +71,13 @@
  static const int silk_resample_delay[] = {
      4, 8, 11, 11, 11
  };
@@ -37,9 +37,9 @@ diff --git a/libavcodec/opus/dec.c b/libavcodec/opus/dec.c
      ret = swr_init(s->swr);
      if (ret < 0) {
          av_log(s->avctx, AV_LOG_ERROR, "Error opening the resampler.\n");
-@@ -578,7 +587,6 @@ static av_cold int opus_decode_init(AVCodecContext *avctx)
-         av_opt_set_chlayout(s->swr, "out_chlayout",   &layout,            0);
-         av_opt_set_int(s->swr, "out_sample_rate",     48000,              0);
+@@ -730,7 +737,6 @@ static av_cold int opus_decode_init(AVCodecContext *avctx)
+         av_opt_set_chlayout(s->swr, "out_chlayout",  &layout,            0);
+         av_opt_set_int(s->swr, "out_sample_rate",    avctx->sample_rate, 0);
 -        av_opt_set_int(s->swr, "filter_size",         16,                 0);
  
          ret = ff_silk_init(avctx, &s->silk, s->output_channels);
