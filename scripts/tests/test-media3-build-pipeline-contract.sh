@@ -262,6 +262,8 @@ for marker in (
     'copy_or_compare_pinned_source "$PATCH_DIR/FfmpegAudioDecoder.java" "$FFMPEG_DECODER_TARGET"',
     'copy_or_compare_pinned_source "$PATCH_DIR/FfmpegAudioRenderer.java" "$FFMPEG_RENDERER_TARGET"',
     'copy_or_compare_pinned_source "$PATCH_DIR/ffmpeg_jni.cc" "$FFMPEG_JNI_TARGET"',
+    'FFMPEG_OUTPUT_FORMAT_HEADER_TARGET="$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_format.h"',
+    'copy_or_compare "$PATCH_DIR/ffmpeg_output_format.h" "$FFMPEG_OUTPUT_FORMAT_HEADER_TARGET"',
     'readTrunSampleCount(trun.data) > 0',
     'private static int readTrunSampleCount(ParsableByteArray trun)',
     'read_withFragmentContainingEmptyTrun_outputsSamplesOfOtherFragments',
@@ -331,6 +333,8 @@ if "source-patch-provenance.txt" not in builder:
     raise SystemExit("FAIL: AAR builder does not archive source-patch provenance.")
 if "ffmpeg_source_patch_sha256." not in builder:
     raise SystemExit("FAIL: AAR provenance does not fingerprint the FFmpeg 9.1 patch applier and native source backports.")
+if "libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_format.h" not in builder:
+    raise SystemExit("FAIL: AAR provenance omits the fixed PCM output-format helper overlay.")
 for marker in ("ffmpeg_build_wrapper_sha256", "media3_upstream_ffmpeg_build_script_sha256", "ffmpeg_configure_script_sha256", "ndk_clang_version"):
     if marker not in ffmpeg_builder:
         raise SystemExit(f"FAIL: FFmpeg build provenance is missing: {marker}")
