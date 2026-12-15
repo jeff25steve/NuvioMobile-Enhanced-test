@@ -460,14 +460,14 @@ require_line(
 )
 require_line(ffmpeg_report, "ffmpeg_obsolete_postproc_option_removed=true", "FFmpeg 9.1 helper compatibility")
 media3_helper_source = media3_helper_path.read_bytes()
-postproc_option_pattern = rb"(?m)^[\\t ]*--disable-postproc[\\t ]*\\r?$"
-disable_everything_pattern = rb"(?m)^[\\t ]*--disable-everything[\\t ]*\\r?$"
+postproc_option_pattern = rb"(?m)^[\t ]*--disable-postproc[\t ]*\r?$"
+disable_everything_pattern = rb"(?m)^[\t ]*--disable-everything[\t ]*\r?$"
 if len(re.findall(postproc_option_pattern, media3_helper_source)) != 1:
     raise SystemExit("FAIL: pinned Media3 helper does not contain exactly one obsolete postproc option.")
 if len(re.findall(disable_everything_pattern, media3_helper_source)) != 1:
     raise SystemExit("FAIL: pinned Media3 helper does not retain exactly one --disable-everything guard.")
 effective_helper = re.sub(
-    rb"(?m)^[\\t ]*--disable-postproc[\\t ]*\\r?\\n",
+    rb"(?m)^[\t ]*--disable-postproc[\t ]*\r?\n",
     b"",
     media3_helper_source,
     count=1,
