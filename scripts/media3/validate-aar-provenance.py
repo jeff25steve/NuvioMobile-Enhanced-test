@@ -250,8 +250,8 @@ def validate(path: Path) -> None:
                 for item in ffmpeg_native_build.get("source_patches", [])),
             "FFmpeg native source patches must be pinned by SHA-256")
     require(ffmpeg_native_build.get("runtime_output_format_policy", {}).get("status")
-            == "single_format_per_decoder_instance",
-            "FFmpeg decoder output-format limitation must remain an explicit release risk")
+            == "fixed_output_format_per_decoder_instance",
+            "FFmpeg decoder must pin a stable PCM output format for each decoder instance")
     require_sha(ffmpeg.get("source_commit"), SHA1, "ffmpeg.source_commit")
     require(ffmpeg.get("source_commit") == "2da07543d93e8f2f27c72c5c980bd1613d41b6ca",
             "FFmpeg downmix source commit changed without review")
