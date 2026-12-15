@@ -133,7 +133,13 @@ class LibraryReleaseCalendarUiHostTest {
     @Config(qualifiers = "w320dp-h800dp")
     fun compactPhoneCalendarKeepsDateCellsReadableAndSelectable() {
         val month = initialLibraryCalendarMonth()
-        val date = LibraryCalendarDate(month.year, month.month, 15)
+        val preferredDate = LibraryCalendarDate(month.year, month.month, 15)
+        // Keep this accessibility assertion on a non-today cell when CI runs on the 15th.
+        val date = if (preferredDate.iso == CurrentDateProvider.todayIsoDate()) {
+            LibraryCalendarDate(month.year, month.month, 16)
+        } else {
+            preferredDate
+        }
         val dayDescription = libraryCalendarDayAccessibilityDescription(
             dateLabel = displayLibraryCalendarEventDate(date),
             todayLabel = null,
