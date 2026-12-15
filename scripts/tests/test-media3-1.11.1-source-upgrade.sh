@@ -17,6 +17,7 @@ done
 printf 'PASS: all Media3 1.11.1 patch files parse as valid unified diffs.\n'
 
 sh "$SCRIPT_DIR/test-media3-aar-provenance.sh"
+sh "$SCRIPT_DIR/test-media3-ffmpeg-9.1-source-upgrade.sh"
 sh "$SCRIPT_DIR/test-media3-mp4-prefetch-patch.sh"
 sh "$SCRIPT_DIR/test-media3-build-pipeline-contract.sh"
 
