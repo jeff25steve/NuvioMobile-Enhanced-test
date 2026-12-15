@@ -4924,10 +4924,10 @@ private fun FfmpegAudioRenderer?.playbackInfoOutputSnapshot(): ExoFfmpegAudioOut
     val active = renderer?.isAudioPathActive() == true
     return ExoFfmpegAudioOutputSnapshot(
         active = active,
-        decoderName = if (active) renderer?.activeDecoderName else null,
-        channelCount = if (active) renderer?.activeOutputChannelCount ?: 0 else 0,
-        sampleRate = if (active) renderer?.activeOutputSampleRate ?: 0 else 0,
-        pcmEncoding = if (active) renderer?.activeOutputEncoding ?: C.NO_VALUE else C.NO_VALUE,
+        decoderName = if (active) renderer?.getActiveDecoderName() else null,
+        channelCount = if (active) renderer?.getActiveOutputChannelCount() ?: 0 else 0,
+        sampleRate = if (active) renderer?.getActiveOutputSampleRate() ?: 0 else 0,
+        pcmEncoding = if (active) renderer?.getActiveOutputEncoding() ?: C.NO_VALUE else C.NO_VALUE,
     )
 }
 
