@@ -177,6 +177,8 @@ internal object ServerPlayback {
             private set
         var lastPositionMs = 0L
         private var paused = false
+        // End/error callbacks and player teardown can race; only the first stop may enqueue STOP.
+        private var stopped = false
         private var lastReportPositionMs = 0L
         private var lastReportAtMs = 0L
         private var sequence = 0L
@@ -240,6 +242,8 @@ internal object ServerPlayback {
         }
 
         fun stop() = synchronized(lock) {
+            if (stopped) return@synchronized
+            stopped = true
             send(ServerPlaybackEventType.STOP, lastPositionMs, isPaused = true)
             controlEvents.close()
             while (progressEvents.tryReceive().isSuccess) {
