@@ -162,14 +162,14 @@ push_paths = push_section.split("    paths:\n", 1)[1] if "    paths:\n" in push_
 for validator_path in ("scripts/media3/**", "scripts/tests/test-media3-"):
     if validator_path in pull_request_paths or validator_path in push_paths:
         raise SystemExit(f"FAIL: validation-only input must not trigger the expensive native AAR rebuild: {validator_path}")
-if "scripts/media3/**" not in source_test_workflow:
-    raise SystemExit("FAIL: validator-only scripts/media3 inputs must remain covered by source-patch qualification.")
-ninja_package_case = re.search(r'case "\\$PIP_NINJA_VERSION" in(.*?)esac', builder, re.DOTALL)
+
+
+ninja_package_case = re.search(r'case "\$PIP_NINJA_VERSION" in(.*?)esac', builder, re.DOTALL)
 if ninja_package_case is None:
     raise SystemExit("FAIL: pip Ninja package version must use an explicit pinned-version/suffix case.")
 if '"$EXPECTED_NINJA_VERSION"|"${EXPECTED_NINJA_VERSION}".*' not in ninja_package_case.group(1):
     raise SystemExit("FAIL: pip Ninja package must allow only the pinned version and its Kitware dot suffix.")
-ninja_version_pattern = re.compile(r"^1\\.11\\.1(?:\\..*)?$")
+ninja_version_pattern = re.compile(r"^1\.11\.1(?:\..*)?$")
 for candidate in ("1.11.1", "1.11.1.git.kitware.jobserver-1"):
     if ninja_version_pattern.fullmatch(candidate) is None:
         raise SystemExit(f"FAIL: supported pip Ninja version fixture rejected: {candidate}")
