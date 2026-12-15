@@ -40,8 +40,8 @@ new file mode 100644
 --- /dev/null
 +++ b/tests/ref/fate/truehd-matroska-tail
 @@ -0,0 +1,28 @@
-+8b49357392d8b209806525d1ab1c3533 *tests/data/fate/truehd-matroska-tail.matroska
-+1329 tests/data/fate/truehd-matroska-tail.matroska
++c60d863c1ac05b8cca5be15ac08a03d4 *tests/data/fate/truehd-matroska-tail.matroska
++1327 tests/data/fate/truehd-matroska-tail.matroska
 +#tb 0: 1/48000
 +#media_type 0: audio
 +#codec_id 0: pcm_s16le
