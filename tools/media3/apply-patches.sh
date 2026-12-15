@@ -434,7 +434,7 @@ verify_patched_tree() {
         || fail "FFmpeg error logging must not allocate while handling allocation failures."
     grep -Fq 'if (!copyChannelLayout(&inputLayout, &cachedInputLayout))' "$FFMPEG_JNI_TARGET" \
         || fail "FFmpeg input channel-layout cache allocation must be checked."
-    grep -Fq 'if (!copyChannelLayout(&outputLayout, &cachedOutputLayout))' "$FFMPEG_JNI_TARGET" \
+    grep -Fq 'if (cacheOutputFormat && !copyChannelLayout(&outputLayout, &cachedOutputLayout))' "$FFMPEG_JNI_TARGET" \
         || fail "FFmpeg output channel-layout cache allocation must be checked."
     grep -Fq 'outputBufferBase = growBuffer(static_cast<int>(requiredOutputSize))' "$FFMPEG_JNI_TARGET" \
         || fail "FFmpeg output growth must update the allocation base."
