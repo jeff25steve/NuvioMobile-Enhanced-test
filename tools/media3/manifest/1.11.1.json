@@ -177,7 +177,7 @@
             "fate-opus-testvector02",
             "fate-opus-silk-lbrr-mono"
           ],
-          "sha256": "43fb4410fc2b1e871c0683c682586043ef3118e849376034d8100a5b07ba596d"
+          "sha256": "9e4beaee21af62ffb3eaac94c4157ac6046204c63a1a1554cee81e2e1a88fe05"
         }
       ],
       "patch_applier_sha256": "7acc16938786a89202d22ce34adac18d5ba9524178843120bdf90e484ea14e7e",
