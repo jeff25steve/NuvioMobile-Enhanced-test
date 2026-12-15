@@ -6,7 +6,11 @@ REPO_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 MANIFEST="$REPO_DIR/tools/media3/manifest/1.11.1.json"
 VALIDATOR="$REPO_DIR/scripts/media3/validate-aar-provenance.py"
 PREPARE="$REPO_DIR/tools/media3/prepare-native-dependencies.sh"
-FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-6.1.sh"
+FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-9.1.sh"
+FFMPEG_PATCH_APPLIER="$REPO_DIR/tools/media3/apply-ffmpeg-9.1-patches.sh"
+FFMPEG_TRUEHD_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0001-truehd-tail-padding.patch"
+FFMPEG_CHANNEL_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0002-delayed-frame-channel-count.patch"
+FFMPEG_UPGRADE_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-source-upgrade.sh"
 APK_VERIFIER="$REPO_DIR/tools/media3/verify-apk-16k.sh"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
@@ -26,7 +30,7 @@ fail() {
     exit 1
 }
 
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH"; do
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_UPGRADE_TEST"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -34,6 +38,8 @@ command -v python3 >/dev/null 2>&1 || fail "python3 is required."
 python3 "$VALIDATOR" "$MANIFEST" >/dev/null
 sh -n "$PREPARE" || fail "Native dependency preparation script has invalid POSIX shell syntax."
 sh -n "$FFMPEG_BUILDER" || fail "FFmpeg native build script has invalid POSIX shell syntax."
+sh -n "$FFMPEG_PATCH_APPLIER" || fail "FFmpeg 9.1 patch applier has invalid POSIX shell syntax."
+sh -n "$FFMPEG_UPGRADE_TEST" || fail "FFmpeg 9.1 source-upgrade test has invalid POSIX shell syntax."
 sh -n "$BUILDER" || fail "AAR family build script has invalid POSIX shell syntax."
 sh -n "$APK_VERIFIER" || fail "Final APK 16 KiB verification script has invalid POSIX shell syntax."
 
@@ -282,7 +288,7 @@ for name, dependency in manifest["native_dependencies"].items():
     if dependency["commit"] not in source_text:
         raise SystemExit(f"FAIL: native dependency {name} is not pinned in its build script.")
 
-for required in ("build_dav1d.sh", "build-ffmpeg-6.1.sh", "libmpegh", "checkout --detach"):
+for required in ("build_dav1d.sh", "build-ffmpeg-9.1.sh", "libmpegh", "checkout --detach"):
     if required not in prepare and required not in builder and required not in ffmpeg_builder:
         raise SystemExit(f"FAIL: native build pipeline is missing required step: {required}")
 
@@ -319,7 +325,7 @@ for marker in (
 ):
     if marker not in builder:
         raise SystemExit(f"FAIL: AAR native ABI verification is missing: {marker}")
-if "prepare-native-dependencies.sh" not in builder or "build-ffmpeg-6.1.sh" not in builder:
+if "prepare-native-dependencies.sh" not in builder or "build-ffmpeg-9.1.sh" not in builder:
     raise SystemExit("FAIL: AAR builder must invoke the pinned AV1/MPEG-H and FFmpeg native preparation steps.")
 if 'mv "$STAGING_ROOT" "$OUTPUT_ROOT"' not in builder:
     raise SystemExit("FAIL: AAR builder must publish its output directory atomically after verification.")
@@ -348,7 +354,8 @@ if not re.search(r"^\s*push:\s*\n\s*branches:\s*\n\s*- main-build-testing\s*$", 
 for required_path in (
     "tools/media3/apply-patches.sh",
     "tools/media3/build-aar-family.sh",
-    "tools/media3/build-ffmpeg-6.1.sh",
+    "tools/media3/build-ffmpeg-9.1.sh",
+    "tools/media3/apply-ffmpeg-9.1-patches.sh",
     "tools/media3/prepare-native-dependencies.sh",
     "tools/media3/verify-apk-16k.sh",
     "tools/media3/manifest/**",
@@ -488,3 +495,12 @@ print("PASS: seven-module source pins, native dependency pins, baseline ABI pres
 PY
 
 printf 'PASS: Media3 1.11.1 build-pipeline static contract. No Gradle task or native build was run.\n'
+grep -Fq 'tools/media3/apply-ffmpeg-9.1-patches.sh' "$FFMPEG_BUILDER" \
+    || fail "FFmpeg 9.1 native builder must apply the pinned decoder patch series."
+grep -Fq 'ffmpeg_source_patch_sha256.' "$BUILDER" \
+    || fail "Seven-AAR provenance must fingerprint the FFmpeg native source patches."
+grep -Fq 'decoderContext->input_sample_format != inputSampleFormat' "$REPO_DIR/tools/media3/patches/1.11.1/ffmpeg_jni.cc" \
+    || fail "FFmpeg JNI must compare frame metadata against the configured resampler input."
+grep -Fq 'tools/media3/ffmpeg-patches/9.1/**' "$WORKFLOW" \
+    || fail "Native FFmpeg source patch changes must be included in the custom-AAR workflow path filter."
+
