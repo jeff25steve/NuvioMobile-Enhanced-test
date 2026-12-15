@@ -40,6 +40,24 @@ sh -n "$PREPARE" || fail "Native dependency preparation script has invalid POSIX
 sh -n "$FFMPEG_BUILDER" || fail "FFmpeg native build script has invalid POSIX shell syntax."
 sh -n "$FFMPEG_PATCH_APPLIER" || fail "FFmpeg 9.1 patch applier has invalid POSIX shell syntax."
 sh -n "$FFMPEG_UPGRADE_TEST" || fail "FFmpeg 9.1 source-upgrade test has invalid POSIX shell syntax."
+python3 - "$FFMPEG_PATCH_APPLIER" <<'PY'
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+checks = {
+    "single patch verification function": source.count("verify_patched_tree() {") == 1,
+    "single patch application block": source.count('git -C "$FFMPEG_DIR" apply "$TRUEHD_PATCH"') == 1,
+    "single success report": source.count("PASS: FFmpeg 9.1 decoder patches are applied and provenance-checked.") == 1,
+    "FFmpeg 9.1 libavcodec ABI major guard": "LIBAVCODEC_VERSION_MAJOR[[:space:]]+63$" in source,
+    "FFmpeg 9.1 libavutil ABI major guard": "LIBAVUTIL_VERSION_MAJOR[[:space:]]+61$" in source,
+    "FFmpeg 9.1 libswresample ABI major guard": "LIBSWRESAMPLE_VERSION_MAJOR[[:space:]]+7$" in source,
+}
+for label, passed in checks.items():
+    if not passed:
+        raise SystemExit(f"FAIL: FFmpeg patch applier contract missing or duplicated: {label}")
+PY
+sh -n "$FFMPEG_UPGRADE_TEST" || fail "FFmpeg 9.1 source-upgrade test has invalid POSIX shell syntax."
 sh -n "$BUILDER" || fail "AAR family build script has invalid POSIX shell syntax."
 sh -n "$APK_VERIFIER" || fail "Final APK 16 KiB verification script has invalid POSIX shell syntax."
 
@@ -292,8 +310,17 @@ for required in ("build_dav1d.sh", "build-ffmpeg-9.1.sh", "libmpegh", "checkout 
     if required not in prepare and required not in builder and required not in ffmpeg_builder:
         raise SystemExit(f"FAIL: native build pipeline is missing required step: {required}")
 
+
+if "OUTPUT_IN_PROGRESS" not in ffmpeg_builder or 'rm -f "$OUTPUT_IN_PROGRESS"' not in ffmpeg_builder:
+    raise SystemExit("FAIL: FFmpeg native builder must distinguish an interrupted build from a completed four-ABI build.")
+for marker in ("libavcodec_version_major=63", "libavutil_version_major=61", "libswresample_version_major=7"):
+    if marker not in ffmpeg_builder:
+        raise SystemExit(f"FAIL: FFmpeg native build provenance omits ABI version: {marker}")
+
 if "source-patch-provenance.txt" not in builder:
     raise SystemExit("FAIL: AAR builder does not archive source-patch provenance.")
+if "ffmpeg_source_patch_sha256." not in builder:
+    raise SystemExit("FAIL: AAR provenance does not fingerprint the FFmpeg 9.1 patch applier and native source backports.")
 for marker in ("ffmpeg_build_wrapper_sha256", "media3_upstream_ffmpeg_build_script_sha256", "ffmpeg_configure_script_sha256", "ndk_clang_version"):
     if marker not in ffmpeg_builder:
         raise SystemExit(f"FAIL: FFmpeg build provenance is missing: {marker}")
