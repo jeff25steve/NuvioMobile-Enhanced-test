@@ -77,8 +77,15 @@ if [ "$SCRIPT_DIR" != "$STAGING_DIR" ]; then
     [ -f "$SCRIPT_DIR/$apk" ] || fail "Bundle is incomplete: missing $apk beside nuvio-phone-benchmark.sh."
     stage_file_if_changed "$SCRIPT_DIR/$apk" "$STAGING_DIR/$apk" "$apk"
   done
-  [ -s "$SCRIPT_DIR/BUILD-PROVENANCE.txt" ] || fail "Phone bundle is missing BUILD-PROVENANCE.txt; download a provenance-complete bundle."
-  stage_file_if_changed "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$STAGING_DIR/BUILD-PROVENANCE.txt" "the build provenance manifest"
+  case "${1:-}" in
+    help)
+      # Help is intentionally available without a downloaded build bundle.
+      ;;
+    *)
+      [ -s "$SCRIPT_DIR/BUILD-PROVENANCE.txt" ] || fail "Phone bundle is missing BUILD-PROVENANCE.txt; download a provenance-complete bundle."
+      stage_file_if_changed "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$STAGING_DIR/BUILD-PROVENANCE.txt" "the build provenance manifest"
+      ;;
+  esac
   stage_file_if_changed "$SCRIPT_DIR/nuvio-phone-benchmark.sh" "$STAGING_DIR/nuvio-phone-benchmark.sh" "the benchmark runner"
   exec sh "$STAGING_DIR/nuvio-phone-benchmark.sh" "$@"
 fi
