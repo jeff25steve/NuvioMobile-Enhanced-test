@@ -10,7 +10,7 @@ permissions:
   contents: read
 
 concurrency:
-  group: media3-1.11.1-source-tests-${{ github.event.pull_request.number || github.ref }}
+  group: media3-1.11.1-source-tests-${{ github.event.pull_request.head.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -264,6 +264,14 @@ jobs:
         if: needs.plan.result == 'success'
         run: python3 scripts/ci/summarize-media3-junit.py --self-test
 
+      - name: Run FFmpeg renderer JVM policy regression
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd media3-source
+          ./gradlew --no-daemon --stacktrace --max-workers=2 :lib-decoder-ffmpeg:test
+
       - name: Run common and extractor host tests
         id: host_tests
         if: needs.plan.result == 'success'
@@ -274,8 +282,7 @@ jobs:
           ./gradlew --no-daemon --stacktrace --max-workers=2 \
             :lib-common:test \
             :lib-extractor:test \
-            :lib-exoplayer:test \
-            :lib-decoder-ffmpeg:test
+            :lib-exoplayer:test
 
       - name: Verify host test reports after successful Gradle run
         if: steps.host_tests.outcome == 'success'
