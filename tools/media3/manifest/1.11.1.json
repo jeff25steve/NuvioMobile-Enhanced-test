@@ -183,7 +183,7 @@
             "fate-truehd"
           ],
           "status": "authored_not_applied_or_tested",
-          "sha256": "b3c894dc0c8297dae744cb035670c7bea94f396e26d36c5efd77e3d3dee896c4"
+          "sha256": "69547c6087067de597a7c614d6155e0938830b1c9429ed1da4de58003284915f"
         }
       ],
       "patch_applier_sha256": "e573bffcd25c5ac51386e6ba2b86d85b210d1c90",
