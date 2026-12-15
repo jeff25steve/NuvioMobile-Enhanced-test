@@ -134,6 +134,22 @@ class PlayerMediaInfoTest {
     }
 
     @Test
+    fun playbackInfoFallsBackToSourceFormatWhenLegacyFfmpegAarLacksOutputTelemetry() {
+        val format = playbackInfoAudioFormat(
+            sourceChannels = 8,
+            sourceSampleRate = 48_000,
+            ffmpegDecoderActive = true,
+            decodedChannels = null,
+            decodedSampleRate = null,
+        )
+
+        assertEquals(8, format.displayChannels)
+        assertEquals(48_000, format.displaySampleRate)
+        assertEquals(8, format.sourceChannels)
+        assertEquals(48_000, format.sourceSampleRate)
+    }
+
+    @Test
     fun playbackInfoUsesSelectedTrackFormatWhenFfmpegIsNotActive() {
         val format = playbackInfoAudioFormat(
             sourceChannels = 6,
