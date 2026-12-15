@@ -2,7 +2,8 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import kotlinx.io.*
+import io.ktor.utils.io.readAvailable
+import kotlinx.io.IOException
 
 internal expect fun createApiHttpClient(): HttpClient
 
@@ -18,28 +19,23 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
+    // readAvailable(ByteArray, ...) is the public ByteReadChannel API. It
+    // suspends while the channel is open and empty, drains buffered bytes
+    // before reporting EOF, and never exposes Ktor's internal kotlinx-io
+    // read buffer.
     val output = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
 
     try {
-        while (true) {
-            // Drain already-buffered bytes before consulting channel closure.
-            // Ktor can report a closed channel while its read buffer still
-            // contains the producer's final flushed bytes.
-            if (channel.readBuffer.exhausted()) {
-                val hasMoreContent = channel.awaitContent()
-                if (!hasMoreContent && channel.readBuffer.exhausted()) break
-            }
-
-            val count = channel.readBuffer.readAtMostTo(
+        while (totalBytesRead < output.size) {
+            val count = channel.readAvailable(
                 output,
                 totalBytesRead,
-                output.size,
+                output.size - totalBytesRead,
             )
-            if (count <= 0) {
-                // A non-empty buffer must make forward progress. If it did
-                // not, fail rather than silently returning a truncated body.
-                throw IOException("Readable channel buffer made no progress")
+            if (count < 0) break
+            if (count == 0) {
+                throw IOException("Readable channel made no progress")
             }
 
             totalBytesRead += count
