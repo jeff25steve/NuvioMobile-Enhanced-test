@@ -484,6 +484,7 @@ for provenance_item in (
 if "media3-1.11.1-upgrade-apk-validation" not in workflow:
     raise SystemExit("FAIL: the rebuilt AAR family must be consumed by the Full and Play Store APK validation step.")
 for required_path in (
+    ".github/workflows/android-host-regression.yml",
     "tools/media3/apply-patches.sh",
     "tools/media3/build-aar-family.sh",
     "tools/media3/build-ffmpeg-9.1.sh",
