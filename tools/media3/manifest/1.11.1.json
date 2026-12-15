@@ -166,9 +166,21 @@
           "description": "Trim delayed decoded samples using the channel count attached to the returned AVFrame.",
           "regression_test": "No dedicated FATE test was included by the upstream commit; changing-layout stream coverage remains required.",
           "sha256": "0ea6885f24d9c5b3b65a4d48000bad85dfb2973bd731c0c0f07fb3091644e2ba"
+        },
+        {
+          "path": "tools/media3/ffmpeg-patches/9.1/0003-opus-silk-narrowband-resampler.patch",
+          "upstream_commits": [
+            "d5327166cf26da2dc46bf06cd3718cf7af654709"
+          ],
+          "description": "Use an 8-tap libswresample filter only for narrowband SILK so 8 kHz Opus frames do not hold back 24 samples; medium and wideband keep 16 taps.",
+          "regression_tests": [
+            "fate-opus-testvector02",
+            "fate-opus-silk-lbrr-mono"
+          ],
+          "sha256": "9279d3e06cfa2aa1ebb8b76b5bc874364ca2efd99c3a878750d99cc05656e184"
         }
       ],
-      "patch_applier_sha256": "017da9129c969bc5d3f0a41996520606b35cae8d52ada3ef1e770792afe45d35",
+      "patch_applier_sha256": "7acc16938786a89202d22ce34adac18d5ba9524178843120bdf90e484ea14e7e",
       "runtime_output_format_policy": {
         "status": "fixed_output_format_per_decoder_instance",
         "output_format": "pcm_float_or_pcm16",
@@ -180,13 +192,14 @@
       },
       "release_validation": [
         "Apply both reviewed FFmpeg 9.1 decoder patches to the exact pinned clean source and inspect the resulting diff.",
-        "Run fate-truehd-matroska-tail and the existing TrueHD/MLP and DCA/DTS-HD FATE suites.",
+        "Run fate-truehd-matroska-tail, the existing TrueHD/MLP and DCA/DTS-HD FATE suites, plus fate-opus-testvector02 and fate-opus-silk-lbrr-mono for the narrowband SILK resampler backport.",
         "Add a delayed-frame/changing-channel-layout sample test before claiming the delayed-frame fix is fully covered.",
         "Run host tests for stable PCM output-format selection when later AVFrames change channel count or sample rate.",
         "Build and inspect static avcodec/avutil/swresample archives for all four configured Android ABIs.",
         "Compile FFmpeg JNI against 9.1 headers, link with 16 KiB maximum page-size alignment, and rebuild all seven Media3 1.11.1 AARs together.",
         "Verify JNI symbols, ABI inventories, license assets and archive hashes before any artifact replacement.",
-        "Test TrueHD, DTS core, DTS-HD MA/XLL, E-AC-3 and FLAC source-rate/channel/sample-format behavior across seek and midstream layout changes on physical Android hardware, including Galaxy S25+."
+        "Test TrueHD, DTS core, DTS-HD MA/XLL, E-AC-3 and FLAC source-rate/channel/sample-format behavior across seek and midstream layout changes on physical Android hardware, including Galaxy S25+.",
+        "Run Opus narrowband SILK FATE targets and verify 8 kHz Matroska/Ogg equivalence and exact frame lengths before release."
       ]
     },
     "source_files": [
@@ -240,6 +253,16 @@
       "mlp_truehd_rewrite": {
         "status": "excluded",
         "note": "The separate experimental MLP/TrueHD rewrite is not part of this bounded stable-release maintenance update."
+      },
+      "opus_narrowband_silk": {
+        "status": "backported",
+        "upstream_commit": "d5327166cf26da2dc46bf06cd3718cf7af654709",
+        "rationale": "FFmpeg master identified a 24-sample holdback per narrowband SILK frame because the 16-tap resampler lookahead exceeds the four-sample narrowband priming. The upstream fix selects an 8-tap filter only for narrowband; medium and wideband remain unchanged.",
+        "regression_tests": [
+          "fate-opus-testvector02",
+          "fate-opus-silk-lbrr-mono"
+        ],
+        "test_status": "authored_not_executed"
       }
     }
   },
