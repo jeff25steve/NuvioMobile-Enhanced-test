@@ -509,6 +509,8 @@ if "composeApp/libs/" in trigger_paths:
     raise SystemExit("FAIL: generated decoder AAR commits must not retrigger native AAR builds.")
 if 'case "$NINJA_VERSION" in' not in builder or 'PIP_NINJA_VERSION=' not in builder:
     raise SystemExit("FAIL: AAR builder must validate the pinned Ninja package version while allowing Kitware binary suffixes.")
+if 'case "$NINJA_VERSION" in' not in prepare or 'PIP_NINJA_VERSION=' not in prepare:
+    raise SystemExit("FAIL: native dependency preparation must allow the pinned Kitware Ninja suffix and verify the exact pip package version.")
 if "actions/upload-artifact" not in workflow:
     raise SystemExit("FAIL: manual workflow must publish the staged AAR family as an artifact.")
 
