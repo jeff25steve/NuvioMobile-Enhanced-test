@@ -103,7 +103,7 @@ trap cleanup_temp EXIT
 trap 'exit 1' HUP INT TERM
 PATCHED_BUILD_SCRIPT="$TEMP_BUILD_DIR/build_ffmpeg.sh"
 sh "$BUILD_HELPER_ADAPTER" "$UPSTREAM_BUILD_SCRIPT" "$PATCHED_BUILD_SCRIPT"
-sh -n "$PATCHED_BUILD_SCRIPT" || fail "Adapted Media3 FFmpeg build helper has invalid shell syntax."
+bash -n "$PATCHED_BUILD_SCRIPT" || fail "Adapted Media3 FFmpeg build helper has invalid Bash syntax."
 
 # Never delete an unowned or user-provided native output directory. An
 # in-progress marker distinguishes interrupted builds from verified output.
