@@ -3,7 +3,6 @@ package com.nuvio.app.core.network
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.InternalAPI
-import io.ktor.utils.io.exhausted
 import kotlinx.io.*
 
 internal expect fun createApiHttpClient(): HttpClient
@@ -21,13 +20,22 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // Ktor's exhausted() waits when the buffer is empty, then rechecks the
-    // buffer after the wait. This is important when close races with the
-    // final write: EOF is true only when no buffered bytes remain.
+    // Do not use readAvailable()/exhausted() as the EOF decision here:
+    // a closed producer may still leave its final bytes in readBuffer.
+    // Await only while the buffer is empty, then re-check the buffer even
+    // when awaitContent() reports closure. Drain those bytes before reading
+    // closedCause so chunk boundaries and the final write are preserved.
     val output = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
 
-    while (totalBytesRead < output.size && !channel.exhausted()) {
+    while (totalBytesRead < output.size) {
+        if (channel.readBuffer.exhausted()) {
+            val contentAvailable = channel.awaitContent()
+            if (!contentAvailable && channel.readBuffer.exhausted()) break
+        }
+
+        if (channel.readBuffer.exhausted()) continue
+
         val count = channel.readBuffer.readAtMostTo(
             output,
             totalBytesRead,
