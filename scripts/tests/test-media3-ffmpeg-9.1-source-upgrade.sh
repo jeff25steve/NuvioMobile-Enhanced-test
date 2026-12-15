@@ -46,10 +46,10 @@ assert "LIBAVUTIL_VERSION_MAJOR[[:space:]]+61$" in applier
 assert "LIBSWRESAMPLE_VERSION_MAJOR[[:space:]]+7$" in applier
 assert "OUTPUT_IN_PROGRESS" in builder and 'rm -f "$OUTPUT_IN_PROGRESS"' in builder
 assert "ffmpeg_native_library_majors=avcodec:63,avutil:61,swresample:7" in builder
-assert "ffmpeg_patch_applier_sha256." in builder
-assert "truehd_tail_patch_sha256." in builder
-assert "delayed_frame_channel_count_patch_sha256." in builder
-assert "opus_silk_narrowband_patch_sha256." in builder
+assert 'printf \'ffmpeg_patch_applier_sha256=%s\\n\' "$(sha256 "$PATCH_APPLIER")"' in builder
+assert 'printf \'truehd_tail_patch_sha256=%s\\n\' "$(sha256 "$PATCH_DIR/0001-truehd-tail-padding.patch")"' in builder
+assert 'printf \'delayed_frame_channel_count_patch_sha256=%s\\n\' "$(sha256 "$PATCH_DIR/0002-delayed-frame-channel-count.patch")"' in builder
+assert 'printf \'opus_silk_narrowband_patch_sha256=%s\\n\' "$(sha256 "$PATCH_DIR/0003-opus-silk-narrowband-resampler.patch")"' in builder
 assert 'printf \'opus_silk_narrowband_patch_sha256=%s\\n\' "$OPUS_SILK_PATCH_SHA"' in applier
 PY
 
