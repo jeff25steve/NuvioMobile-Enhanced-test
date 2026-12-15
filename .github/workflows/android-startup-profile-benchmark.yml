@@ -1,7 +1,7 @@
 name: Android Startup Profile Benchmark Builds
 
 # Pushes with Android/build inputs on main-build-testing automatically run this
-# four-way APK pipeline. Manual dispatch remains available for deliberate reruns.
+# four-way APK pipeline. It is intentionally not manually dispatchable.
 on:
   push:
     branches:
@@ -23,8 +23,6 @@ on:
       - 'settings.gradle.kts'
       - 'build.gradle.kts'
       - 'scripts/**'
-  workflow_dispatch:
-
 permissions:
   contents: read
 
