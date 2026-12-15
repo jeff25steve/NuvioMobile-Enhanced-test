@@ -35,7 +35,7 @@ The fixed target survives seek/flush because the AudioSink remains configured. N
 
 The working branch updates the FFmpeg 9.1 pin, source backports, patch applier, native builder, Media3 provenance and static contracts, AAR workflow inputs and PR validation classification. The builder retains the existing four ABIs, decoder list, static libraries, pinned NDK and seven-AAR orchestration.
 
-No FATE, native Android compilation, JNI compile, Gradle task, seven-AAR build, CI workflow or real-device playback test has been run for this migration. FFmpeg 9.1 compatibility is not proven until those checks pass. The current AAR family must remain untouched until all gates pass.
+PR source-patch CI has been authored to apply the three patches to a clean checkout of the exact 9.1 commit; the latest run is pending and no passing result is claimed here. FATE, native Android compilation, JNI compile, the seven-AAR build and real-device playback have not been completed. FFmpeg 9.1 compatibility is not proven until those checks pass. The current AAR family must remain untouched until all gates pass.
 ## DTS-HD / DCA regression coverage review
 
 The FFmpeg 9.1 `tests/fate/dca.mak` suite already exercises the DCA/DTS-HD decoder with lossless 16-bit and 24-bit XLL streams, 5.1 and 7.1 layouts, 96 kHz variants, XCH/XXCH samples, coded channel order, and stereo/5.1 downmix cases. Keep this existing suite in the release gate rather than adding a duplicate test that covers the same paths. The current XLL decoder's `get_rice_array()` checks remaining bitstream bits before every read and returns `AVERROR_INVALIDDATA` for incomplete arrays.
@@ -67,9 +67,9 @@ The exact custom Media3 source branch `moneytoo/media` ref `1.11.1` resolves to 
 
 ### Release checklist
 
-1. Source: apply both backports to the immutable FFmpeg 9.1 commit and verify the exact four changed source/test paths and source hashes.
+1. Source: apply all three backports to the immutable FFmpeg 9.1 commit and verify the exact six changed source/test paths and source hashes.
 2. Host: run `tools/media3/tests/test-downmix-math.sh`, including the fixed-output-format cases; require the source-patch and full Android debug workflows to pass.
-3. FATE: run `fate-truehd-matroska-tail`, the existing TrueHD/MLP tests, and the full DCA/DTS-HD tests. Add a dedicated delayed-layout regression fixture.
+3. FATE: run `fate-truehd-matroska-tail`, `fate-opus-testvector02`, `fate-opus-silk-lbrr-mono`, the existing TrueHD/MLP tests, and the full DCA/DTS-HD tests. Add a dedicated delayed-layout regression fixture.
 4. Native: run the Android NDK build for all four configured ABIs; inspect each archive's decoder symbols and ABI identity.
 5. JNI/Media3: compile the 9.1 headers/static archives with Nuvio's JNI and the pinned Media3 fork; run Media3 tests and the Android API contract test.
 6. Packaging: generate all seven AARs together, compare against the existing AAR ABI inventory, verify JNI ELF LOAD alignment, license/NOTICE assets and all source/archive hashes.
