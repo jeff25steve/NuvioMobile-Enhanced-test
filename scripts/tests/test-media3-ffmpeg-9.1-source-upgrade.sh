@@ -22,6 +22,7 @@ fail() {
 for file in "$MANIFEST" "$VALIDATOR" "$BUILDER" "$PATCH_APPLIER" "$MEDIA3_BUILD_CONTRACT" \
     "$PATCH_DIR/0001-truehd-tail-padding.patch" \
     "$PATCH_DIR/0002-delayed-frame-channel-count.patch" \
+    "$PATCH_DIR/0003-opus-silk-narrowband-resampler.patch" \
     "$JNI_SOURCE" "$RENDERER_SOURCE" "$OUTPUT_FORMAT_SOURCE" "$DECODER_SOURCE" "$REPO_ROOT/tools/media3/tests/ffmpeg_output_buffer_test.cc"; do
     [ -s "$file" ] || fail "Required FFmpeg 9.1 source-upgrade file is missing: $file"
 done
@@ -36,6 +37,7 @@ import sys
 applier, builder, contract = map(lambda value: pathlib.Path(value).read_text(encoding="utf-8"), sys.argv[1:])
 assert applier.count("verify_patched_tree() {") == 1
 assert applier.count('git -C "$FFMPEG_DIR" apply "$TRUEHD_PATCH"') == 1
+assert applier.count('git -C "$FFMPEG_DIR" apply "$OPUS_SILK_PATCH"') == 1
 assert "PASS: FFmpeg 9.1 decoder patches are applied and provenance-checked." in applier
 assert "LIBAVCODEC_VERSION_MAJOR[[:space:]]+63$" in applier
 assert "LIBAVUTIL_VERSION_MAJOR[[:space:]]+61$" in applier
@@ -45,6 +47,7 @@ assert "ffmpeg_native_library_majors=avcodec:63,avutil:61,swresample:7" in build
 assert "ffmpeg_patch_applier_sha256." in builder
 assert "truehd_tail_patch_sha256." in builder
 assert "delayed_frame_channel_count_patch_sha256." in builder
+assert "opus_silk_narrowband_patch_sha256." in builder
 PY
 
 for patch in "$PATCH_DIR"/*.patch; do
@@ -107,9 +110,10 @@ assert native["version"] == "9.1"
 assert native["commit"] == "6a99270c64693cc15df80e2fc8ce6b1628a954b5"
 assert build["library_majors"] == {"avcodec": 63, "avutil": 61, "swresample": 7}
 assert build["status"] == "authored_not_executed"
-assert len(build["source_patches"]) == 2
+assert len(build["source_patches"]) == 3
 assert build["source_patches"][0]["commit"] == "1183e23bb98cf8e89a4bad8804e8179a3edf3221"
 assert build["source_patches"][1]["commit"] == "ee30cfa7f73c03cfa822107f678e65182948093f"
+assert build["source_patches"][2]["upstream_commits"] == ["d5327166cf26da2dc46bf06cd3718cf7af654709"]
 assert manifest["ffmpeg"]["decoder_review"]["dts_x_height_channels"]["status"] == "deferred_experimental"
 assert manifest["ffmpeg"]["decoder_review"]["mlp_truehd_rewrite"]["status"] == "excluded"
 assert "decoderContext->input_sample_format != inputSampleFormat" in jni
