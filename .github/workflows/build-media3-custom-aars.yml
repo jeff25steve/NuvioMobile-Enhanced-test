@@ -12,6 +12,7 @@ on:
       - main-build-testing
     paths:
       - '.github/workflows/build-media3-custom-aars.yml'
+      - '.github/workflows/android-host-regression.yml'
       - '.github/gradle/maven-central-mirror.init.gradle'
       - 'tools/media3/apply-patches.sh'
       - 'tools/media3/build-aar-family.sh'
@@ -32,6 +33,7 @@ on:
       - main-build-testing
     paths:
       - '.github/workflows/build-media3-custom-aars.yml'
+      - '.github/workflows/android-host-regression.yml'
       - '.github/gradle/maven-central-mirror.init.gradle'
       - 'tools/media3/apply-patches.sh'
       - 'tools/media3/build-aar-family.sh'
@@ -327,9 +329,18 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+  android-host-regression:
+    name: Run Android host regression suite on the FFmpeg candidate
+    uses: ./.github/workflows/android-host-regression.yml
+    permissions:
+      contents: read
+    secrets: inherit
+
   publish-verified-aar-family:
     name: Publish the already-qualified AAR family to main-build-testing
-    needs: build-custom-media3-aars
+    needs:
+      - build-custom-media3-aars
+      - android-host-regression
     if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 15
