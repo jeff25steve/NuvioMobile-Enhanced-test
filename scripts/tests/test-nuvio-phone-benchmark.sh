@@ -6,8 +6,12 @@ RUNNER_SOURCE="$SCRIPT_DIR/nuvio-phone-benchmark.sh"
 DESKTOP_RUNNER="$SCRIPT_DIR/run-android-startup-profile-benchmark.sh"
 ROOT_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)"
 HELP_TEST_DIR="$(mktemp -d)"
-trap 'rm -rf "$HELP_TEST_DIR"' EXIT
-NUVIO_PHONE_STAGE_DIR="$HELP_TEST_DIR/stage" sh "$RUNNER_SOURCE" help >/dev/null
+if ! NUVIO_PHONE_STAGE_DIR="$HELP_TEST_DIR/stage" sh "$RUNNER_SOURCE" help >/dev/null; then
+  rm -rf "$HELP_TEST_DIR"
+  echo "FAIL: phone runner help must work without a downloaded provenance manifest." >&2
+  exit 1
+fi
+rm -rf "$HELP_TEST_DIR"
 sh "$SCRIPT_DIR/tests/test-media3-custom-aar-compatibility.sh" "$ROOT_DIR"
 GENERATOR_SOURCE="$ROOT_DIR/baselineProfile/src/main/java/com/nuvio/android/baselineprofile/BaselineProfileGenerator.java"
 BENCHMARK_SOURCE="$ROOT_DIR/baselineProfile/src/main/java/com/nuvio/android/baselineprofile/StartupBenchmark.java"
