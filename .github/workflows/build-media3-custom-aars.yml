@@ -53,10 +53,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: media3-1.11.1-custom-aar-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   build-custom-media3-aars:
     name: Build native FFmpeg 9.1, verify seven AARs and compile Android apps
@@ -64,6 +60,9 @@ jobs:
     timeout-minutes: 360
     permissions:
       contents: read
+    concurrency:
+      group: media3-1.11.1-custom-aar-build-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
 
     env:
       MEDIA3_SOURCE_COMMIT: 7286492527b8db7116f56abe836cba62002e3029
