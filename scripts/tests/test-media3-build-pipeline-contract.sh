@@ -14,7 +14,6 @@ FFMPEG_OPUS_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0003-opus-silk-narr
 FFMPEG_UPGRADE_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-source-upgrade.sh"
 FFMPEG_HELPER_ADAPTER="$REPO_DIR/tools/media3/prepare-ffmpeg-9.1-media3-build-script.sh"
 FFMPEG_HELPER_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-build-helper.sh"
-FFMPEG_HELPER_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-build-helper.sh"
 APK_VERIFIER="$REPO_DIR/tools/media3/verify-apk-16k.sh"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
