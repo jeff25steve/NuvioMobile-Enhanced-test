@@ -77,6 +77,8 @@ if [ "$SCRIPT_DIR" != "$STAGING_DIR" ]; then
     [ -f "$SCRIPT_DIR/$apk" ] || fail "Bundle is incomplete: missing $apk beside nuvio-phone-benchmark.sh."
     stage_file_if_changed "$SCRIPT_DIR/$apk" "$STAGING_DIR/$apk" "$apk"
   done
+  [ -s "$SCRIPT_DIR/BUILD-PROVENANCE.txt" ] || fail "Phone bundle is missing BUILD-PROVENANCE.txt; download a provenance-complete bundle."
+  stage_file_if_changed "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$STAGING_DIR/BUILD-PROVENANCE.txt" "the build provenance manifest"
   stage_file_if_changed "$SCRIPT_DIR/nuvio-phone-benchmark.sh" "$STAGING_DIR/nuvio-phone-benchmark.sh" "the benchmark runner"
   exec sh "$STAGING_DIR/nuvio-phone-benchmark.sh" "$@"
 fi
@@ -95,6 +97,7 @@ Keep all eight arm64-v8a APKs and this script together:
   Nuvio-playstore-NonMinifiedRelease.apk
   Nuvio-playstore-NonMinifiedRelease-Tests.apk
   nuvio-phone-benchmark.sh
+  BUILD-PROVENANCE.txt
 
 Run from LADB (no computer required):
   sh /sdcard/Download/NuvioBenchmark/nuvio-phone-benchmark.sh install-profile full
@@ -290,7 +293,10 @@ write_run_provenance() {
     printf 'App installed APK path: %s\nApp installed APK SHA-256: %s\nApp installed APK verification: %s\n' "$app_installed_path" "$app_installed_hash" "$app_installed_verdict"
     printf 'Test installed APK path: %s\nTest installed APK SHA-256: %s\nTest installed APK verification: %s\n' "$test_installed_path" "$test_installed_hash" "$test_installed_verdict"
     printf 'Instrumentation component: %s\n' "$INSTRUMENTATION"
+    printf 'Build provenance manifest: %s\n' "$SCRIPT_DIR/BUILD-PROVENANCE.txt"
+    cat "$SCRIPT_DIR/BUILD-PROVENANCE.txt"
   } > "$RUN_DIR/provenance.txt"
+  cp -p "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$RUN_DIR/BUILD-PROVENANCE.txt" || fail "Could not preserve build provenance in $RUN_DIR."
 }
 
 
