@@ -103,6 +103,45 @@ source_commit = manifest["source"]["commit"]
 if source_commit not in builder:
     raise SystemExit("FAIL: AAR builder does not pin the reviewed Media3 source commit.")
 
+# The merge gate must build the pinned AAR family on PRs and compile the real
+# app variants against the freshly generated decoder AARs, not the checked-in
+# legacy binaries. The app's fileTree consumes only the three decoder AARs.
+for method in (
+    "getActiveDecoderName",
+    "getActiveOutputChannelCount",
+    "getActiveOutputSampleRate",
+    "getActiveOutputEncoding",
+):
+    if method not in builder:
+        raise SystemExit(f"FAIL: FFmpeg AAR builder does not verify Playback Info API: {method}")
+
+required_premerge_workflow_markers = (
+    "pull_request:",
+    "branches:\\n      - main-build-testing",
+    "Copy rebuilt decoder AARs into the app's local dependency directory",
+    "composeApp/libs/lib-decoder-av1-release.aar",
+    "composeApp/libs/lib-decoder-ffmpeg-release.aar",
+    "composeApp/libs/lib-decoder-mpegh-release.aar",
+    ":androidApp:assembleFullDebug",
+    ":androidApp:assemblePlaystoreDebug",
+    "media3-1.11.1-upgrade-apk-validation",
+    "publish-verified-aar-family:",
+    "permissions:\\n  contents: read",
+    "contents: write",
+)
+for marker in required_premerge_workflow_markers:
+    if marker not in workflow:
+        raise SystemExit(f"FAIL: native/AAR pre-merge gate is missing workflow contract: {marker}")
+
+for unrelated_module in (
+    "composeApp/libs/lib-common-release.aar",
+    "composeApp/libs/lib-extractor-release.aar",
+    "composeApp/libs/lib-exoplayer-release.aar",
+    "composeApp/libs/lib-ui-release.aar",
+):
+    if unrelated_module in workflow:
+        raise SystemExit(f"FAIL: app integration must not add duplicate Media3 module AAR: {unrelated_module}")
+
 # The build wrapper and plugin pins must stay aligned with the manifest and
 # the wrapper checksum patch; otherwise a clean build fails before
 # any Media3 source is compiled.
