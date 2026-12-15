@@ -26,6 +26,10 @@ sh "$SCRIPT_DIR/tests/test-live-tv-channel-grid-allocation.sh" "$ROOT_DIR"
 sh "$SCRIPT_DIR/tests/test-stream-search-index-cache.sh" "$ROOT_DIR"
 for expected in \
   'The three cold-start comparison arms are:' \
+  'BUILD-PROVENANCE.txt' \
+  'stage_file_if_changed "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$STAGING_DIR/BUILD-PROVENANCE.txt"' \
+  'cat "$SCRIPT_DIR/BUILD-PROVENANCE.txt"' \
+  'cp -p "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$RUN_DIR/BUILD-PROVENANCE.txt"' \
   'partial compilation without a Baseline Profile (3 warmups)' \
   'partial compilation requiring the packaged Baseline Profile' \
   'Compare TTID and TTFD medians and per-iteration traces.' \
