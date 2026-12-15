@@ -7,6 +7,7 @@ MODULE_PATH="$MEDIA3_ROOT/libraries/decoder_ffmpeg/src/main"
 FFMPEG_DIR="$MODULE_PATH/jni/ffmpeg"
 UPSTREAM_BUILD_SCRIPT="$MODULE_PATH/jni/build_ffmpeg.sh"
 PATCH_APPLIER="$SCRIPT_DIR/apply-ffmpeg-9.1-patches.sh"
+BUILD_HELPER_ADAPTER="$SCRIPT_DIR/prepare-ffmpeg-9.1-media3-build-script.sh"
 PATCH_DIR="$SCRIPT_DIR/ffmpeg-patches/9.1"
 FFMPEG_URL="https://github.com/FFmpeg/FFmpeg.git"
 FFMPEG_COMMIT="6a99270c64693cc15df80e2fc8ce6b1628a954b5"
@@ -88,7 +89,21 @@ ACTUAL_VERSION="$(tr -d '\r\n' < "$FFMPEG_DIR/RELEASE")"
     || fail "Expected FFmpeg release $FFMPEG_VERSION, found $ACTUAL_VERSION."
 
 [ -f "$PATCH_APPLIER" ] || fail "Pinned FFmpeg decoder patch applier is missing."
+[ -f "$BUILD_HELPER_ADAPTER" ] || fail "FFmpeg 9.1 Media3 build-helper adapter is missing."
 sh "$PATCH_APPLIER" "$FFMPEG_DIR"
+
+# Keep the immutable Media3 source checkout untouched. FFmpeg 9.1 removed
+# libpostproc, so adapt only the obsolete configure option in a temporary copy
+# of the pinned Media3 helper. The adapter fails closed if upstream changes.
+TEMP_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/nuvio-media3-ffmpeg-9.1.XXXXXX")"
+cleanup_temp() {
+    rm -rf "$TEMP_BUILD_DIR"
+}
+trap cleanup_temp EXIT
+trap 'exit 1' HUP INT TERM
+PATCHED_BUILD_SCRIPT="$TEMP_BUILD_DIR/build_ffmpeg.sh"
+sh "$BUILD_HELPER_ADAPTER" "$UPSTREAM_BUILD_SCRIPT" "$PATCHED_BUILD_SCRIPT"
+sh -n "$PATCHED_BUILD_SCRIPT" || fail "Adapted Media3 FFmpeg build helper has invalid shell syntax."
 
 # Never delete an unowned or user-provided native output directory. An
 # in-progress marker distinguishes interrupted builds from verified output.
@@ -119,7 +134,7 @@ printf '%s\n' "$FFMPEG_COMMIT" > "$OUTPUT_IN_PROGRESS"
 # The pinned Media3 helper builds all four Android ABIs in sequence.
 # Its fourth positional argument is the Android API level, not an ABI selector.
 # shellcheck disable=SC2086
-bash "$UPSTREAM_BUILD_SCRIPT" "$MODULE_PATH" "$NDK_PATH" "$HOST_PLATFORM" "$MIN_SDK" $DECODERS
+bash "$PATCHED_BUILD_SCRIPT" "$MODULE_PATH" "$NDK_PATH" "$HOST_PLATFORM" "$MIN_SDK" $DECODERS
 
 LLVM_NM="$NDK_PATH/toolchains/llvm/prebuilt/$HOST_PLATFORM/bin/llvm-nm"
 [ -x "$LLVM_NM" ] || fail "Pinned NDK llvm-nm is missing: $LLVM_NM"
@@ -171,6 +186,9 @@ REPORT="$REPORT_DIR/media3-ffmpeg-native-build.txt"
     printf 'requested_decoders=%s\n' "$DECODERS"
     printf 'ffmpeg_build_wrapper_sha256=%s\n' "$(sha256 "$SCRIPT_DIR/build-ffmpeg-9.1.sh")"
     printf 'media3_upstream_ffmpeg_build_script_sha256=%s\n' "$(sha256 "$UPSTREAM_BUILD_SCRIPT")"
+    printf 'media3_effective_ffmpeg_build_script_sha256=%s\\n' "$(sha256 "$PATCHED_BUILD_SCRIPT")"
+    printf 'media3_ffmpeg_build_helper_adapter_sha256=%s\\n' "$(sha256 "$BUILD_HELPER_ADAPTER")"
+    printf 'ffmpeg_obsolete_postproc_option_removed=true\\n'
     printf 'ffmpeg_configure_script_sha256=%s\n' "$(sha256 "$FFMPEG_DIR/configure")"
     printf 'ndk_clang_version=%s\n' "$("$NDK_PATH/toolchains/llvm/prebuilt/$HOST_PLATFORM/bin/clang" --version | sed -n '1p')"
     printf 'decoder_symbol_verification=passed_for_all_four_abis\n'
