@@ -11,6 +11,7 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 PATCH_DIR="$SCRIPT_DIR/ffmpeg-patches/9.1"
 TRUEHD_PATCH="$PATCH_DIR/0001-truehd-tail-padding.patch"
 CHANNEL_COUNT_PATCH="$PATCH_DIR/0002-delayed-frame-channel-count.patch"
+AUDIO_MAINTENANCE_PATCH="$PATCH_DIR/0003-audio-gapless-flush-maintenance.patch"
 EXPECTED_COMMIT="6a99270c64693cc15df80e2fc8ce6b1628a954b5"
 EXPECTED_VERSION="9.1"
 GIT_DIR="$(git -C "$FFMPEG_DIR" rev-parse --absolute-git-dir 2>/dev/null)" || {
@@ -44,7 +45,7 @@ sha256_stream() {
     fi
 }
 
-for file in "$TRUEHD_PATCH" "$CHANNEL_COUNT_PATCH"; do
+for file in "$TRUEHD_PATCH" "$CHANNEL_COUNT_PATCH" "$AUDIO_MAINTENANCE_PATCH"; do
     [ -s "$file" ] || fail "Required FFmpeg 9.1 source patch is missing: $file"
     git apply --numstat "$file" >/dev/null || fail "Malformed FFmpeg patch: $file"
 done
@@ -64,13 +65,21 @@ grep -Eq '^#define LIBSWRESAMPLE_VERSION_MAJOR[[:space:]]+7$' "$FFMPEG_DIR/libsw
 
 TRUEHD_PATCH_SHA="$(sha256_file "$TRUEHD_PATCH")"
 CHANNEL_COUNT_PATCH_SHA="$(sha256_file "$CHANNEL_COUNT_PATCH")"
+AUDIO_MAINTENANCE_PATCH_SHA="$(sha256_file "$AUDIO_MAINTENANCE_PATCH")"
 REFERENCE_FILE="$FFMPEG_DIR/tests/ref/fate/truehd-matroska-tail"
 
 expected_paths() {
     printf '%s\n' \
         "libavcodec/decode.c" \
         "libavcodec/mlpdec.c" \
+        "libavcodec/opus/dec.c" \
+        "libavcodec/aac/aacdec.c" \
+        "libavcodec/aac/aacdec.h" \
+        "libavcodec/aac/aacdec_proc_template.c" \
+        "libavcodec/aacsbr.h" \
+        "libavcodec/aacsbr_template.c" \
         "tests/fate/truehd.mak" \
+        "tests/fate/opus.mak" \
         "tests/ref/fate/truehd-matroska-tail"
 }
 
@@ -78,22 +87,24 @@ verify_patched_tree() {
     status="$(git -C "$FFMPEG_DIR" status --porcelain --untracked-files=all -- . ':(exclude)android-libs' ':(exclude)android-libs/**')"
     status_paths="$(printf '%s\n' "$status" | sed '/^$/d; s/^..//')"
     line_count="$(printf '%s\n' "$status_paths" | sed '/^$/d' | wc -l | tr -d ' ')"
-    [ "$line_count" -eq 4 ] || fail "Patched FFmpeg tree contains unexpected changes."
+    [ "$line_count" -eq 11 ] || fail "Patched FFmpeg tree contains unexpected changes."
     expected_paths | while IFS= read -r path; do
         printf '%s\n' "$status_paths" | grep -Fxq "$path" || fail "Missing or unexpected patch path: $path"
     done
     git -C "$FFMPEG_DIR" apply --reverse --check "$TRUEHD_PATCH" || fail "TrueHD patch is not applied cleanly."
     git -C "$FFMPEG_DIR" apply --reverse --check "$CHANNEL_COUNT_PATCH" || fail "Channel-count patch is not applied cleanly."
+    git -C "$FFMPEG_DIR" apply --reverse --check "$AUDIO_MAINTENANCE_PATCH" || fail "Audio maintenance patch is not applied cleanly."
     [ -s "$REFERENCE_FILE" ] || fail "TrueHD FATE reference is missing."
     grep -Fq '#sample_rate 0: 48000' "$REFERENCE_FILE" || fail "TrueHD FATE reference lost its sample-rate assertion."
     grep -Fq '0,        800,        800,       33,       66, 0xf52f1ddc' "$REFERENCE_FILE" || fail "TrueHD FATE reference is not exact."
 
-    tracked_diff_sha="$(git -C "$FFMPEG_DIR" diff --binary HEAD -- libavcodec/decode.c libavcodec/mlpdec.c tests/fate/truehd.mak | sha256_stream)"
+    tracked_diff_sha="$(git -C "$FFMPEG_DIR" diff --binary HEAD -- libavcodec/decode.c libavcodec/mlpdec.c libavcodec/opus/dec.c libavcodec/aac/aacdec.c libavcodec/aac/aacdec.h libavcodec/aac/aacdec_proc_template.c libavcodec/aacsbr.h libavcodec/aacsbr_template.c tests/fate/truehd.mak tests/fate/opus.mak | sha256_stream)"
     reference_sha="$(sha256_file "$REFERENCE_FILE")"
     [ -f "$STATE_FILE" ] || fail "FFmpeg patch-state file is missing."
     grep -Fxq "source_commit=$EXPECTED_COMMIT" "$STATE_FILE" || fail "Patch state belongs to another source commit."
     grep -Fxq "truehd_patch_sha256=$TRUEHD_PATCH_SHA" "$STATE_FILE" || fail "TrueHD patch file changed after application."
     grep -Fxq "channel_count_patch_sha256=$CHANNEL_COUNT_PATCH_SHA" "$STATE_FILE" || fail "Channel-count patch file changed after application."
+    grep -Fxq "audio_maintenance_patch_sha256=$AUDIO_MAINTENANCE_PATCH_SHA" "$STATE_FILE" || fail "Audio maintenance patch file changed after application."
     grep -Fxq "tracked_diff_sha256=$tracked_diff_sha" "$STATE_FILE" || fail "Patched source differs from recorded output."
     grep -Fxq "truehd_fate_reference_sha256=$reference_sha" "$STATE_FILE" || fail "TrueHD FATE reference differs from recorded output."
 }
@@ -106,17 +117,24 @@ else
     [ -z "$status" ] || fail "Refusing to apply FFmpeg patches over existing source changes."
     git -C "$FFMPEG_DIR" apply --check "$TRUEHD_PATCH" || fail "TrueHD patch does not apply to pinned FFmpeg 9.1."
     git -C "$FFMPEG_DIR" apply --check "$CHANNEL_COUNT_PATCH" || fail "Channel-count patch does not apply to pinned FFmpeg 9.1."
+    git -C "$FFMPEG_DIR" apply --check "$AUDIO_MAINTENANCE_PATCH" || fail "Audio maintenance patch does not apply to pinned FFmpeg 9.1."
 
     git -C "$FFMPEG_DIR" apply "$TRUEHD_PATCH"
     git -C "$FFMPEG_DIR" apply "$CHANNEL_COUNT_PATCH"
+    git -C "$FFMPEG_DIR" apply "$AUDIO_MAINTENANCE_PATCH"
 
     status="$(git -C "$FFMPEG_DIR" status --porcelain --untracked-files=all -- . ':(exclude)android-libs' ':(exclude)android-libs/**')"
     status_paths="$(printf '%s\n' "$status" | sed '/^$/d; s/^..//')"
     line_count="$(printf '%s\n' "$status_paths" | sed '/^$/d' | wc -l | tr -d ' ')"
-    [ "$line_count" -eq 4 ] || fail "Patch application did not produce the four expected source/test paths."
+    [ "$line_count" -eq 11 ] || fail "Patch application did not produce the eleven expected source/test paths."
     expected_paths | while IFS= read -r path; do
         printf '%s\n' "$status_paths" | grep -Fxq "$path" || fail "Patch application did not produce: $path"
     done
+    grep -Fq "opus_packet_ends_sequence" "$FFMPEG_DIR/libavcodec/opus/dec.c" || fail "Opus EOS draining correction is missing."
+    grep -Fq "silk_resample_filter_size" "$FFMPEG_DIR/libavcodec/opus/dec.c" || fail "Opus SILK resampler lookahead correction is missing."
+    grep -Fq "av_rescale(skip_samples, frame->sample_rate, avctx->sample_rate)" "$FFMPEG_DIR/libavcodec/decode.c" || fail "Frame-rate-aware skip-sample correction is missing."
+    grep -Fq "sbr_ctx_reset(ac, che)" "$FFMPEG_DIR/libavcodec/aac/aacdec.c" || fail "AAC SBR flush reset is missing."
+    grep -Fq "fate-opus-silk-lbrr-mono:         CMP_TARGET = 37" "$FFMPEG_DIR/tests/fate/opus.mak" || fail "Updated Opus SILK regression target is missing."
     [ -s "$REFERENCE_FILE" ] || fail "TrueHD FATE reference was not created."
     grep -Fq '#sample_rate 0: 48000' "$REFERENCE_FILE" || fail "TrueHD FATE reference lost its sample-rate assertion."
     grep -Fq '0,        800,        800,       33,       66, 0xf52f1ddc' "$REFERENCE_FILE" || fail "TrueHD FATE reference is incorrect."
@@ -134,4 +152,4 @@ else
     mv "$temp_state" "$STATE_FILE"
 fi
 
-printf 'PASS: FFmpeg 9.1 decoder patches are applied and provenance-checked.\n'
+printf 'PASS: FFmpeg 9.1 decoder and audio-maintenance patches are applied and provenance-checked.\n'
