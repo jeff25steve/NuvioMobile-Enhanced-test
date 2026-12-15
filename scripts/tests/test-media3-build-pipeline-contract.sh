@@ -12,6 +12,8 @@ FFMPEG_TRUEHD_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0001-truehd-tail-
 FFMPEG_CHANNEL_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0002-delayed-frame-channel-count.patch"
 FFMPEG_OPUS_PATCH="$REPO_DIR/tools/media3/ffmpeg-patches/9.1/0003-opus-silk-narrowband-resampler.patch"
 FFMPEG_UPGRADE_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-source-upgrade.sh"
+FFMPEG_HELPER_ADAPTER="$REPO_DIR/tools/media3/prepare-ffmpeg-9.1-media3-build-script.sh"
+FFMPEG_HELPER_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-build-helper.sh"
 FFMPEG_HELPER_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-build-helper.sh"
 APK_VERIFIER="$REPO_DIR/tools/media3/verify-apk-16k.sh"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
@@ -48,6 +50,9 @@ sh -n "$PREPARE" || fail "Native dependency preparation script has invalid POSIX
 sh -n "$FFMPEG_BUILDER" || fail "FFmpeg native build script has invalid POSIX shell syntax."
 sh -n "$FFMPEG_PATCH_APPLIER" || fail "FFmpeg 9.1 patch applier has invalid POSIX shell syntax."
 sh -n "$FFMPEG_UPGRADE_TEST" || fail "FFmpeg 9.1 source-upgrade test has invalid POSIX shell syntax."
+sh -n "$FFMPEG_HELPER_ADAPTER" || fail "FFmpeg 9.1 Media3 helper adapter has invalid POSIX shell syntax."
+sh -n "$FFMPEG_HELPER_TEST" || fail "FFmpeg 9.1 helper regression test has invalid POSIX shell syntax."
+sh "$FFMPEG_HELPER_TEST"
 sh -n "$FFMPEG_HELPER_TEST" || fail "FFmpeg 9.1 build-helper regression test has invalid POSIX shell syntax."
 sh "$FFMPEG_HELPER_TEST"
 python3 - "$FFMPEG_PATCH_APPLIER" <<'PY'
@@ -71,16 +76,17 @@ sh -n "$FFMPEG_UPGRADE_TEST" || fail "FFmpeg 9.1 source-upgrade test has invalid
 sh -n "$BUILDER" || fail "AAR family build script has invalid POSIX shell syntax."
 sh -n "$APK_VERIFIER" || fail "Final APK 16 KiB verification script has invalid POSIX shell syntax."
 
-python3 - "$MANIFEST" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" <<'PY'
+python3 - "$MANIFEST" "$PREPARE" "$FFMPEG_BUILDER" "$FFMPEG_HELPER_ADAPTER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" <<'PY'
 import json
 import pathlib
 import re
 import sys
 
-manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, app_gradle_path, source_test_workflow_path, maven_mirror_init_path, patch_applier_path, provenance_test_path, apk_verifier_path, output_buffer_header_path, output_format_header_path, output_buffer_test_path, output_buffer_runner_path = map(pathlib.Path, sys.argv[1:])
+manifest_path, prepare_path, ffmpeg_builder_path, ffmpeg_helper_adapter_path, builder_path, workflow_path, app_gradle_path, source_test_workflow_path, maven_mirror_init_path, patch_applier_path, provenance_test_path, apk_verifier_path, output_buffer_header_path, output_format_header_path, output_buffer_test_path, output_buffer_runner_path = map(pathlib.Path, sys.argv[1:])
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 prepare = prepare_path.read_text(encoding="utf-8")
 ffmpeg_builder = ffmpeg_builder_path.read_text(encoding="utf-8")
+ffmpeg_helper_adapter = ffmpeg_helper_adapter_path.read_text(encoding="utf-8")
 builder = builder_path.read_text(encoding="utf-8")
 workflow = workflow_path.read_text(encoding="utf-8")
 app_gradle = app_gradle_path.read_text(encoding="utf-8")
@@ -395,6 +401,27 @@ for required in ("build_dav1d.sh", "build-ffmpeg-9.1.sh", "libmpegh", "checkout 
 
 if "OUTPUT_IN_PROGRESS" not in ffmpeg_builder or 'rm -f "$OUTPUT_IN_PROGRESS"' not in ffmpeg_builder:
     raise SystemExit("FAIL: FFmpeg native builder must distinguish an interrupted build from a completed four-ABI build.")
+for marker in (
+    'BUILD_HELPER_ADAPTER="$SCRIPT_DIR/prepare-ffmpeg-9.1-media3-build-script.sh"',
+    'sh "$BUILD_HELPER_ADAPTER" "$UPSTREAM_BUILD_SCRIPT" "$PATCHED_BUILD_SCRIPT"',
+    'bash "$PATCHED_BUILD_SCRIPT" "$MODULE_PATH" "$NDK_PATH" "$HOST_PLATFORM" "$MIN_SDK" $DECODERS',
+    'media3_effective_ffmpeg_build_script_sha256',
+    'media3_ffmpeg_build_helper_adapter_sha256',
+    'ffmpeg_obsolete_postproc_option_removed=true',
+):
+    if marker not in ffmpeg_builder:
+        raise SystemExit(f"FAIL: FFmpeg 9.1 helper adaptation/provenance is missing: {marker}")
+if 'bash "$UPSTREAM_BUILD_SCRIPT"' in ffmpeg_builder:
+    raise SystemExit("FAIL: FFmpeg native builder must never run the unadapted Media3 helper.")
+for marker in (
+    "POSTPROC_OPTION_COUNT=",
+    "DISABLE_EVERYTHING_COUNT=",
+    "sed '/^[[:space:]]*--disable-postproc[[:space:]]*$/d'",
+    "Refusing to overwrite an existing FFmpeg helper output",
+    "Adapted FFmpeg 9.1 helper lost the fail-closed --disable-everything option",
+):
+    if marker not in ffmpeg_helper_adapter:
+        raise SystemExit(f"FAIL: FFmpeg 9.1 helper adapter is missing fail-closed safeguard: {marker}")
 for marker in ("libavcodec_version_major=63", "libavutil_version_major=61", "libswresample_version_major=7"):
     if marker not in ffmpeg_builder:
         raise SystemExit(f"FAIL: FFmpeg native build provenance omits ABI version: {marker}")
@@ -405,7 +432,7 @@ if "ffmpeg_source_patch_sha256." not in builder:
     raise SystemExit("FAIL: AAR provenance does not fingerprint the FFmpeg 9.1 patch applier and native source backports.")
 if "libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_format.h" not in builder:
     raise SystemExit("FAIL: AAR provenance omits the fixed PCM output-format helper overlay.")
-for marker in ("ffmpeg_build_wrapper_sha256", "media3_upstream_ffmpeg_build_script_sha256", "ffmpeg_configure_script_sha256", "ndk_clang_version", "opus_silk_narrowband_patch_sha256"):
+for marker in ("ffmpeg_build_wrapper_sha256", "media3_upstream_ffmpeg_build_script_sha256", "media3_effective_ffmpeg_build_script_sha256", "media3_ffmpeg_build_helper_adapter_sha256", "ffmpeg_obsolete_postproc_option_removed=true", "ffmpeg_configure_script_sha256", "ndk_clang_version", "opus_silk_narrowband_patch_sha256"):
     if marker not in ffmpeg_builder:
         raise SystemExit(f"FAIL: FFmpeg build provenance is missing: {marker}")
 
