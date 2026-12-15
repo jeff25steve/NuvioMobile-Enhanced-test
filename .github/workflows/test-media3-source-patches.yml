@@ -197,8 +197,11 @@ jobs:
           test -s ffmpeg-source/tests/ref/fate/truehd-matroska-tail
           grep -Fq 'frame->ch_layout.nb_channels' ffmpeg-source/libavcodec/decode.c
           grep -Fq 'fate-truehd-matroska-tail' ffmpeg-source/tests/fate/truehd.mak
+          grep -Fq 'silk_resample_filter_size[s->packet.bandwidth]' ffmpeg-source/libavcodec/opus/dec.c
+          grep -Fq 'fate-opus-testvector02:      CMP_TARGET = 190' ffmpeg-source/tests/fate/opus.mak
+          grep -Fq 'fate-opus-silk-lbrr-mono:    CMP_TARGET = 37' ffmpeg-source/tests/fate/opus.mak
           changed="$(git -C ffmpeg-source status --porcelain --untracked-files=all | wc -l | tr -d ' ')"
-          test "$changed" -eq 4
+          test "$changed" -eq 6
 
       - name: Checkout pinned custom Media3 source
         if: needs.plan.result == 'success'
