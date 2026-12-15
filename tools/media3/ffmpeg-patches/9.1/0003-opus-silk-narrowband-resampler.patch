@@ -56,7 +56,7 @@ diff --git a/tests/fate/opus.mak b/tests/fate/opus.mak
  fate-opus-testvector03:      CMP_TARGET = 139
  fate-opus-testvector04:      CMP_TARGET = 119
  fate-opus-testvector05:      CMP_TARGET = 108
-@@ -34,7 +34,7 @@ fate-opus-testvector10:      CMP_TARGET = 38
+@@ -34,6 +34,6 @@ fate-opus-testvector10:      CMP_TARGET = 38
  fate-opus-testvector11:      CMP_TARGET = 0
  fate-opus-testvector12:      CMP_TARGET = 160
  fate-opus-silk-lbrr:         CMP_TARGET = 0
