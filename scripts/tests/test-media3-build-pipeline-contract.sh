@@ -135,8 +135,8 @@ required_premerge_workflow_markers = (
 for marker in required_premerge_workflow_markers:
     if marker not in workflow:
         raise SystemExit(f"FAIL: native/AAR pre-merge gate is missing workflow contract: {marker}")
-pr_branch_contract = "\n".join(("  pull_request:", "    branches:", "      - main-build-testing"))
-if pr_branch_contract not in workflow:
+pull_request_section = workflow.split("\n  pull_request:\n", 1)[1].split("\n  push:\n", 1)[0] if "\n  pull_request:\n" in workflow and "\n  push:\n" in workflow else ""
+if "    branches:\n      - main-build-testing" not in pull_request_section:
     raise SystemExit("FAIL: native/AAR build workflow does not gate PRs targeting main-build-testing.")
 if "\n".join(("permissions:", "  contents: read")) not in workflow:
     raise SystemExit("FAIL: native/AAR build workflow must default to read-only repository permissions.")
