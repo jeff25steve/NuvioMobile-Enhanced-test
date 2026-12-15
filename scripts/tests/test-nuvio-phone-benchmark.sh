@@ -269,6 +269,23 @@ trap 'rm -rf "$TMP"' EXIT
 BUNDLE="$TMP/bundle"
 mkdir -p "$BUNDLE" "$TMP/media" "$TMP/bin"
 cp "$RUNNER_SOURCE" "$BUNDLE/nuvio-phone-benchmark.sh"
+cat > "$BUNDLE/BUILD-PROVENANCE.txt" <<'PROVENANCE'
+source_commit=fixture-commit
+workflow_run_id=fixture-run
+workflow_run_attempt=1
+workflow=fixture-workflow
+workflow_ref=fixture-workflow@fixture-ref
+ref=fixture-ref
+event=push
+run_url=https://example.invalid/actions/runs/fixture-run
+generated_at_utc=2026-12-15T00:00:00Z
+debug_signing_certificate_sha256=fixture-certificate-sha256
+target_abi=arm64-v8a
+full_profile_variant=nonMinifiedRelease
+playstore_profile_variant=nonMinifiedRelease
+full_benchmark_variant=benchmarkRelease
+playstore_benchmark_variant=benchmarkRelease
+PROVENANCE
 for flavor in full playstore; do
   printf 'fixture-apk\\n' > "$BUNDLE/Nuvio-$flavor-BenchmarkRelease.apk"
   printf 'fixture-apk\\n' > "$BUNDLE/Nuvio-$flavor-BenchmarkRelease-Tests.apk"
