@@ -2,6 +2,7 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.InternalAPI
 import io.ktor.utils.io.readAvailable
 import kotlinx.io.*
 
@@ -13,27 +14,31 @@ internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
  * Read through EOF or until the single overflow sentinel byte is available.
  * Null means the body exceeded the configured limit.
  */
+@OptIn(InternalAPI::class)
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
     maxBytes: Int,
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // The suspending ByteReadChannel.readAvailable overload waits when the
-    // channel has no buffered bytes and returns -1 only after the channel is
-    // closed and its buffered content has been consumed. Keep reading until
-    // that EOF signal or until the extra overflow-sentinel byte is received.
+    // Drain the channel's buffer before observing closure. Ktor's
+    // ByteReadChannel.readAvailable() checks isClosedForRead before consuming
+    // buffered bytes, so it can report EOF while the final producer chunk is
+    // still waiting in the buffer. awaitContent() is used only after the
+    // buffer is empty; then readAtMostTo() consumes the bytes already buffered.
     val output = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
 
     while (totalBytesRead < output.size) {
-        val count = channel.readAvailable(
+        if (channel.readBuffer.exhausted() && !channel.awaitContent()) break
+
+        val count = channel.readBuffer.readAtMostTo(
             output,
             totalBytesRead,
             output.size - totalBytesRead,
         )
-        if (count == -1) break
-        if (count == 0) continue
+        if (count == -1L) break
+        if (count == 0L) continue
         totalBytesRead += count
     }
 
