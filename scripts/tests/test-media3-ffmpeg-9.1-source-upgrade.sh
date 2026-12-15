@@ -92,6 +92,10 @@ assert manifest["ffmpeg"]["decoder_review"]["dts_x_height_channels"]["status"] =
 assert manifest["ffmpeg"]["decoder_review"]["mlp_truehd_rewrite"]["status"] == "excluded"
 assert "decoderContext->input_sample_format != inputSampleFormat" in jni
 assert "decoderContext->input_sample_rate != inputSampleRate" in jni
+policy = manifest["ffmpeg"]["native_build"]["runtime_output_format_policy"]
+assert policy["status"] == "single_format_per_decoder_instance"
+assert "not dynamically reconfigured" in policy["risk"]
+assert len(manifest["ffmpeg"]["native_build"]["release_validation"]) >= 6
 assert "decoderContext->output_sample_format,\n                                   inputSampleRate, &inputLayout,\n                                   inputSampleFormat, inputSampleRate" in jni
 PY
 
