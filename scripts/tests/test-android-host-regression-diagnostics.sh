@@ -23,7 +23,7 @@ for expected in \
   'if-no-files-found: warn' \
   'if: always()' \
   'tee benchmark-diagnostics/host-tests/gradle.log' \
-  '--no-configuration-cache' \
+  '--configuration-cache' \
   '--init-script scripts/gradle/host-test-outcome.init.gradle' \
   'status=${PIPESTATUS[0]}' \
   'exit "$status"' \
@@ -54,7 +54,10 @@ fi
   exit 1
 }
 for expected in \
-  'gradle.taskGraph.afterTask' \
+  'BuildService<BuildServiceParameters.None>' \
+  'OperationCompletionListener' \
+  'BuildEventsListenerRegistry' \
+  'onTaskCompletion(outcomeService)' \
   'NUVIO_HOST_TASK_OUTCOME=' \
   'hostTask.outputs.upToDateWhen { false }' \
   'hostTask.outputs.cacheIf'; do
@@ -63,6 +66,16 @@ for expected in \
     exit 1
   }
 done
+
+if grep -Eq 'gradle\.taskGraph\.(afterTask|whenReady)' "$INIT_SCRIPT"; then
+  echo "FAIL: host outcome instrumentation must not register configuration-cache-incompatible task-graph listeners." >&2
+  exit 1
+fi
+
+[ -s "$ROOT_DIR/scripts/tests/test-host-task-outcome-init.sh" ] || {
+  echo "FAIL: configuration-cache hit/miss regression fixture is missing." >&2
+  exit 1
+}
 
 if grep -Fq -- '--no-build-cache' "$WORKFLOW"; then
   echo "FAIL: host regression must preserve dependency build-cache reuse." >&2
