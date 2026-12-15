@@ -526,6 +526,8 @@ grep -Fq 'tools/media3/apply-ffmpeg-9.1-patches.sh' "$FFMPEG_BUILDER" \
     || fail "FFmpeg 9.1 native builder must apply the pinned decoder patch series."
 grep -Fq 'ffmpeg_source_patch_sha256.' "$BUILDER" \
     || fail "Seven-AAR provenance must fingerprint the FFmpeg native source patches."
+grep -Fq 'runtime_output_format_policy' "$REPO_DIR/tools/media3/manifest/1.11.1.json" \
+    || fail "Manifest must record Media3's single-output-format-per-decoder limitation."
 grep -Fq 'decoderContext->input_sample_format != inputSampleFormat' "$REPO_DIR/tools/media3/patches/1.11.1/ffmpeg_jni.cc" \
     || fail "FFmpeg JNI must compare frame metadata against the configured resampler input."
 grep -Fq 'tools/media3/ffmpeg-patches/9.1/**' "$WORKFLOW" \
