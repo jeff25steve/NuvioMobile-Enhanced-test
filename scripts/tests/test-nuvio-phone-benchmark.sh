@@ -27,6 +27,8 @@ sh "$SCRIPT_DIR/tests/test-stream-search-index-cache.sh" "$ROOT_DIR"
 for expected in \
   'The three cold-start comparison arms are:' \
   'BUILD-PROVENANCE.txt' \
+  'case "${1:-}" in' \
+  'help)' \
   'stage_file_if_changed "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$STAGING_DIR/BUILD-PROVENANCE.txt"' \
   'cat "$SCRIPT_DIR/BUILD-PROVENANCE.txt"' \
   'cp -p "$SCRIPT_DIR/BUILD-PROVENANCE.txt" "$RUN_DIR/BUILD-PROVENANCE.txt"' \
