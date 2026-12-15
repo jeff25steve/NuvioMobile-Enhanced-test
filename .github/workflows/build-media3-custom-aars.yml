@@ -1,13 +1,18 @@
 name: Build Media3 1.11.1 Custom AAR Family
 
-# Keep manual dispatch and run the expensive rebuild only for Media3 source/toolchain/test inputs
-# that land on main-build-testing. Documentation-only edits do not rebuild native artifacts.
+# Native FFmpeg/Media3 changes are qualified here before merge. Pull requests
+# build all seven AARs and both Android APKs against the freshly generated
+# decoder AARs. A successful push to the integration branch then publishes
+# those same verified artifacts into the app's local dependency directory.
 on:
   workflow_dispatch:
-  push:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches:
       - main-build-testing
     paths:
+      - '.github/workflows/build-media3-custom-aars.yml'
+      - '.github/gradle/maven-central-mirror.init.gradle'
       - 'tools/media3/apply-patches.sh'
       - 'tools/media3/build-aar-family.sh'
       - 'tools/media3/build-ffmpeg-9.1.sh'
@@ -17,10 +22,34 @@ on:
       - 'tools/media3/verify-apk-16k.sh'
       - 'tools/media3/manifest/**'
       - 'tools/media3/patches/**'
+      - 'scripts/media3/**'
+      - 'scripts/tests/test-media3-aar-provenance.sh'
+      - 'scripts/tests/test-media3-build-pipeline-contract.sh'
+      - 'scripts/tests/test-media3-1.11.1-source-upgrade.sh'
+      - '!tools/media3/patches/**/*.md'
+  push:
+    branches:
+      - main-build-testing
+    paths:
+      - '.github/workflows/build-media3-custom-aars.yml'
+      - '.github/gradle/maven-central-mirror.init.gradle'
+      - 'tools/media3/apply-patches.sh'
+      - 'tools/media3/build-aar-family.sh'
+      - 'tools/media3/build-ffmpeg-9.1.sh'
+      - 'tools/media3/apply-ffmpeg-9.1-patches.sh'
+      - 'tools/media3/ffmpeg-patches/9.1/**'
+      - 'tools/media3/prepare-native-dependencies.sh'
+      - 'tools/media3/verify-apk-16k.sh'
+      - 'tools/media3/manifest/**'
+      - 'tools/media3/patches/**'
+      - 'scripts/media3/**'
+      - 'scripts/tests/test-media3-aar-provenance.sh'
+      - 'scripts/tests/test-media3-build-pipeline-contract.sh'
+      - 'scripts/tests/test-media3-1.11.1-source-upgrade.sh'
       - '!tools/media3/patches/**/*.md'
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: media3-1.11.1-custom-aar-${{ github.ref }}
@@ -28,9 +57,11 @@ concurrency:
 
 jobs:
   build-custom-media3-aars:
-    name: Rebuild all seven Nuvio Media3 AARs
+    name: Build native FFmpeg 9.1, verify seven AARs and compile Android apps
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 360
+    permissions:
+      contents: read
 
     env:
       MEDIA3_SOURCE_COMMIT: 7286492527b8db7116f56abe836cba62002e3029
@@ -38,8 +69,11 @@ jobs:
       ANDROID_CMAKE_VERSION: 3.31.6
 
     steps:
-      - name: Checkout Nuvio migration branch
+      - name: Checkout the exact PR merge/push commit
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
       - name: Set up Java 17
         uses: actions/setup-java@v6
@@ -59,25 +93,24 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-$HOME/.android/sdk}}"
+          SDK_ROOT="\${ANDROID_SDK_ROOT:-\${ANDROID_HOME:-$HOME/.android/sdk}}"
           export ANDROID_SDK_ROOT="$SDK_ROOT"
           export ANDROID_HOME="$SDK_ROOT"
           {
             echo "ANDROID_SDK_ROOT=$SDK_ROOT"
             echo "ANDROID_HOME=$SDK_ROOT"
+            echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/$ANDROID_NDK_VERSION"
+            echo "ANDROID_NDK_ROOT=$SDK_ROOT/ndk/$ANDROID_NDK_VERSION"
+            echo "ANDROID_NDK_HOST=linux-x86_64"
           } >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmake/$ANDROID_CMAKE_VERSION/bin" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0" \
-            "ndk;${ANDROID_NDK_VERSION}" \
-            "cmake;${ANDROID_CMAKE_VERSION}"
-          {
-            echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
-            echo "ANDROID_NDK_ROOT=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
-            echo "ANDROID_NDK_HOST=linux-x86_64"
-          } >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/cmake/${ANDROID_CMAKE_VERSION}/bin" >> "$GITHUB_PATH"
+            "ndk;$ANDROID_NDK_VERSION" \
+            "cmake;$ANDROID_CMAKE_VERSION"
 
       - name: Install pinned Meson and Ninja
         shell: bash
@@ -101,6 +134,13 @@ jobs:
           make -j2
           make install
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Set up Gradle with PR-safe cache policy
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Verify the isolated Media3 build toolchain
         shell: bash
@@ -136,13 +176,13 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          gradle_user_home="${GRADLE_USER_HOME:-$HOME/.gradle}"
+          gradle_user_home="\${GRADLE_USER_HOME:-$HOME/.gradle}"
           init_dir="$gradle_user_home/init.d"
           mkdir -p "$init_dir"
           install -m 0644 \
             "$GITHUB_WORKSPACE/.github/gradle/maven-central-mirror.init.gradle" \
             "$init_dir/00-maven-central-mirror.init.gradle"
-          echo "Installed Maven Central mirror routing before the trusted Media3 AAR build."
+          echo "Installed Maven Central mirror routing before the trusted Media3 AAR and app builds."
 
       - name: Checkout pinned custom Media3 source
         shell: bash
@@ -160,8 +200,12 @@ jobs:
         run: |
           set -euo pipefail
           sh tools/media3/build-aar-family.sh "$GITHUB_WORKSPACE/media3-source"
+          (
+            cd build/media3-1.11.1-aars
+            sha256sum --check SHA256SUMS
+          )
 
-      - name: Upload verified custom AAR family
+      - name: Upload the complete verified custom AAR family and provenance
         uses: actions/upload-artifact@v7
         with:
           name: media3-1.11.1-custom-aar-family
@@ -169,35 +213,192 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Stage the verified AAR family for atomic app integration
-        if: github.ref == 'refs/heads/main-build-testing'
+      - name: Copy rebuilt decoder AARs into the app's local dependency directory
         shell: bash
         run: |
           set -euo pipefail
-          staging="tools/media3/generated-aars"
-          mkdir -p "$staging"
-          cp build/media3-1.11.1-aars/lib-*-release.aar "$staging/"
-          install -m 0644 build/media3-1.11.1-aars/build-result.json "$staging/media3-1.11.1-build-result.json"
-          install -m 0644 build/media3-1.11.1-aars/SHA256SUMS "$staging/SHA256SUMS"
-          test "$(find "$staging" -maxdepth 1 -type f -name 'lib-*-release.aar' | wc -l)" -eq 7
+          app_libs="$GITHUB_WORKSPACE/composeApp/libs"
+          aar_root="$GITHUB_WORKSPACE/build/media3-1.11.1-aars"
+          mkdir -p "$app_libs"
           for name in \
-            lib-common-release.aar \
-            lib-extractor-release.aar \
-            lib-exoplayer-release.aar \
-            lib-ui-release.aar \
             lib-decoder-av1-release.aar \
             lib-decoder-ffmpeg-release.aar \
             lib-decoder-mpegh-release.aar; do
-            test -s "$staging/$name"
+            source_aar="$aar_root/$name"
+            test -s "$source_aar"
+            cp "$source_aar" "$app_libs/$name"
+            cmp -s "$source_aar" "$app_libs/$name"
+            test -s "$app_libs/$name"
+            printf 'Using freshly rebuilt app decoder: %s (%s bytes)\n' \
+              "$name" "$(stat -c '%s' "$app_libs/$name")"
           done
-          test -s "$staging/media3-1.11.1-build-result.json"
-          test -s "$staging/SHA256SUMS"
+          test "$(find "$app_libs" -maxdepth 1 -type f -name 'lib-decoder-*-release.aar' | wc -l)" -eq 3
+          python3 - "$aar_root/build-result.json" "$app_libs" <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import sys
+
+          result = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          app_libs = pathlib.Path(sys.argv[2])
+          expected_files = (
+              "lib-decoder-av1-release.aar",
+              "lib-decoder-ffmpeg-release.aar",
+              "lib-decoder-mpegh-release.aar",
+          )
+          artifacts = {item["file"]: item for item in result["artifacts"]}
+          for name in expected_files:
+              expected = artifacts[name]["target_sha256"]
+              actual = hashlib.sha256((app_libs / name).read_bytes()).hexdigest()
+              if actual != expected:
+                  raise SystemExit(f"FAIL: app dependency {name} differs from its verified AAR build result.")
+          print("PASS: Full/Play Store app dependency directory contains the exact three verified decoder AARs.")
+          PY
+
+      - name: Prepare app runtime properties
+        env:
+          LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "$LOCAL_PROPERTIES_BASE64" ]; then
+            printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
+          else
+            touch local.properties
+          fi
+          sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE|NUVIO_SUPABASE_URL|NUVIO_SUPABASE_ANON_KEY|NUVIO_SUPABASE_FALLBACK_URL)[[:space:]]*=/d' local.properties
+          discovery_json="$(curl --fail --silent --show-error --location \
+            --retry 3 --connect-timeout 10 --max-time 30 \
+            https://api.nuvio.tv/.well-known/nuvio)"
+          nuvio_backend_url="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["backend_url"])')"
+          nuvio_publishable_key="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["publishable_key"])')"
+          [[ "$nuvio_backend_url" == https://* ]]
+          test -n "$nuvio_publishable_key"
+          cat >> local.properties <<EOF
+          NUVIO_SUPABASE_URL=$nuvio_backend_url
+          NUVIO_SUPABASE_ANON_KEY=$nuvio_publishable_key
+          NUVIO_SUPABASE_FALLBACK_URL=
+          EOF
+          grep -Eq '^NUVIO_SUPABASE_URL=https://.+' local.properties
+          grep -Eq '^NUVIO_SUPABASE_ANON_KEY=.+' local.properties
+
+      - name: Set up Rust for the app's native dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Build Full Debug APK against the FFmpeg 9.1 decoder AAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assembleFullDebug \
+            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Build Play Store Debug APK against the FFmpeg 9.1 decoder AAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assemblePlaystoreDebug \
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Verify both APKs package 16 KiB aligned native libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh tools/media3/verify-apk-16k.sh \
+            androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk \
+            androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
+
+      - name: Upload Full and Play Store app builds using the rebuilt decoder AARs
+        uses: actions/upload-artifact@v7
+        with:
+          name: media3-1.11.1-upgrade-apk-validation
+          path: |
+            androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk
+            androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-verified-aar-family:
+    name: Publish the already-qualified AAR family to main-build-testing
+    needs: build-custom-media3-aars
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main-build-testing' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+
+    steps:
+      - name: Checkout the exact source commit that produced the AARs
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Download the exact AAR family built and APK-qualified above
+        uses: actions/download-artifact@v7
+        with:
+          name: media3-1.11.1-custom-aar-family
+          path: build/media3-1.11.1-aars
+
+      - name: Refuse publication if main-build-testing moved during the build
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/heads/$GITHUB_REF_NAME:refs/remotes/origin/$GITHUB_REF_NAME"
+          current_branch_sha="$(git rev-parse "refs/remotes/origin/$GITHUB_REF_NAME")"
+          if [ "$current_branch_sha" != "$GITHUB_SHA" ]; then
+            echo "The integration branch advanced while native AARs were building; refusing stale binary publication." >&2
+            exit 1
+          fi
+
+      - name: Publish verified AARs and the three app decoder dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          aar_root="$GITHUB_WORKSPACE/build/media3-1.11.1-aars"
+          (
+            cd "$aar_root"
+            sha256sum --check SHA256SUMS
+          )
+          python3 scripts/media3/validate-aar-provenance.py "$aar_root/build-result.json" >/dev/null
+
+          generated="tools/media3/generated-aars"
+          mkdir -p "$generated"
+          cp "$aar_root"/lib-*-release.aar "$generated/"
+          install -m 0644 "$aar_root/build-result.json" "$generated/media3-1.11.1-build-result.json"
+          install -m 0644 "$aar_root/SHA256SUMS" "$generated/SHA256SUMS"
+          test "$(find "$generated" -maxdepth 1 -type f -name 'lib-*-release.aar' | wc -l)" -eq 7
+          test -s "$generated/media3-1.11.1-build-result.json"
+          test -s "$generated/SHA256SUMS"
+
+          for name in \
+            lib-decoder-av1-release.aar \
+            lib-decoder-ffmpeg-release.aar \
+            lib-decoder-mpegh-release.aar; do
+            cp "$aar_root/$name" "composeApp/libs/$name"
+            cmp -s "$aar_root/$name" "composeApp/libs/$name"
+          done
+          test "$(find composeApp/libs -maxdepth 1 -type f -name 'lib-decoder-*-release.aar' | wc -l)" -eq 3
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add tools/media3/generated-aars/
+          git add \
+            composeApp/libs/lib-decoder-av1-release.aar \
+            composeApp/libs/lib-decoder-ffmpeg-release.aar \
+            composeApp/libs/lib-decoder-mpegh-release.aar
           if git diff --cached --quiet; then
-            echo "The staged Media3 1.11.1 AAR family is already identical."
+            echo "The verified Media3 AAR family and app decoder dependencies are already identical."
             exit 0
           fi
-          git commit -m "build(media3): stage verified 1.11.1 AAR family"
-          git push origin "HEAD:$GITHUB_REF_NAME"
+          git commit -m "build(media3): integrate verified FFmpeg 9.1 decoder AARs"
+          git push origin "HEAD:refs/heads/$GITHUB_REF_NAME"
