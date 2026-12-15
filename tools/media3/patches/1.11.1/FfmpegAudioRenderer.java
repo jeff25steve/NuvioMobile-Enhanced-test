@@ -322,6 +322,31 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
     return rendererEnabled && activeDecoder != null;
   }
 
+  /** Returns the active decoder's exact FFmpeg version and codec name, or null when inactive. */
+  @Nullable
+  public String getActiveDecoderName() {
+    FfmpegAudioDecoder decoder = activeDecoder;
+    return rendererEnabled && decoder != null ? decoder.getName() : null;
+  }
+
+  /** Returns decoded PCM channels after the first output frame, or zero if not yet known. */
+  public int getActiveOutputChannelCount() {
+    FfmpegAudioDecoder decoder = activeDecoder;
+    return rendererEnabled && decoder != null ? decoder.getChannelCount() : 0;
+  }
+
+  /** Returns decoded PCM sample rate after the first output frame, or zero if not yet known. */
+  public int getActiveOutputSampleRate() {
+    FfmpegAudioDecoder decoder = activeDecoder;
+    return rendererEnabled && decoder != null ? decoder.getSampleRate() : 0;
+  }
+
+  /** Returns the decoded PCM encoding, or {@link C#NO_VALUE} when the decoder is inactive. */
+  public int getActiveOutputEncoding() {
+    FfmpegAudioDecoder decoder = activeDecoder;
+    return rendererEnabled && decoder != null ? decoder.getEncoding() : C.NO_VALUE;
+  }
+
   private boolean shouldOutputFloat(Format inputFormat) {
     if (!sinkSupportsFormat(inputFormat, C.ENCODING_PCM_16BIT)) {
       // We have no choice because the sink doesn't support 16-bit integer PCM.
