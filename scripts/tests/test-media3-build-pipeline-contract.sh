@@ -465,6 +465,10 @@ if not re.search(r"(?m)^permissions:\s*\n  contents: read\s*$", workflow):
     raise SystemExit("FAIL: custom AAR workflow must default to read-only repository permissions.")
 build_job = workflow.split("  build-custom-media3-aars:", 1)[1].split("  publish-verified-aar-family:", 1)[0]
 publish_job = workflow.split("  publish-verified-aar-family:", 1)[1]
+if re.search(r"(?m)^concurrency:$", workflow):
+    raise SystemExit("FAIL: workflow-wide concurrency must not hold the native build slot while host tests run.")
+if "group: media3-1.11.1-custom-aar-build-${{ github.event.pull_request.number || github.ref }}" not in build_job or "cancel-in-progress: true" not in build_job:
+    raise SystemExit("FAIL: native AAR concurrency must be scoped to the build job and superseded by newer PR heads.")
 if "contents: write" in build_job or "contents: write" in workflow.split("jobs:", 1)[1].split("  build-custom-media3-aars:", 1)[0]:
     raise SystemExit("FAIL: only the post-build publication job may receive repository write permission.")
 if "contents: write" not in publish_job or "github.event_name == 'push'" not in publish_job or "refs/heads/main-build-testing" not in publish_job:
