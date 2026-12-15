@@ -51,6 +51,9 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      - name: Verify host outcome instrumentation on configuration-cache miss and hit
+        run: bash scripts/tests/test-host-task-outcome-init.sh
+
       - name: Verify Java and Gradle toolchains
         run: |
           set -euo pipefail
@@ -132,7 +135,7 @@ jobs:
           set +e
           # The baseline gate requires a real test execution, not restored test outputs.
           ./gradlew :composeApp:testAndroidHostTest \
-            --no-configuration-cache \
+            --configuration-cache \
             --init-script scripts/gradle/host-test-outcome.init.gradle \
             -Dorg.gradle.jvmargs='-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC' \
             -Dorg.gradle.vfs.watch=false \
