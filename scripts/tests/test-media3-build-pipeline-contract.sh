@@ -19,6 +19,7 @@ MAVEN_MIRROR_INIT="$REPO_DIR/.github/gradle/maven-central-mirror.init.gradle"
 PATCH_APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
 PROVENANCE_TEST="$REPO_DIR/scripts/tests/test-media3-aar-provenance.sh"
 OUTPUT_BUFFER_HEADER="$REPO_DIR/tools/media3/patches/1.11.1/ffmpeg_output_buffer.h"
+OUTPUT_FORMAT_HEADER="$REPO_DIR/tools/media3/patches/1.11.1/ffmpeg_output_format.h"
 OUTPUT_BUFFER_TEST="$REPO_DIR/tools/media3/tests/ffmpeg_output_buffer_test.cc"
 OUTPUT_BUFFER_RUNNER="$REPO_DIR/tools/media3/tests/test-downmix-math.sh"
 PATCH_DIR="$REPO_DIR/tools/media3/patches/1.11.1"
@@ -30,7 +31,7 @@ fail() {
     exit 1
 }
 
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_UPGRADE_TEST"; do
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_UPGRADE_TEST"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -61,13 +62,13 @@ sh -n "$FFMPEG_UPGRADE_TEST" || fail "FFmpeg 9.1 source-upgrade test has invalid
 sh -n "$BUILDER" || fail "AAR family build script has invalid POSIX shell syntax."
 sh -n "$APK_VERIFIER" || fail "Final APK 16 KiB verification script has invalid POSIX shell syntax."
 
-python3 - "$MANIFEST" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" <<'PY'
+python3 - "$MANIFEST" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" <<'PY'
 import json
 import pathlib
 import re
 import sys
 
-manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path, maven_mirror_init_path, patch_applier_path, provenance_test_path, apk_verifier_path, output_buffer_header_path, output_buffer_test_path, output_buffer_runner_path = map(pathlib.Path, sys.argv[1:])
+manifest_path, prepare_path, ffmpeg_builder_path, builder_path, workflow_path, source_test_workflow_path, maven_mirror_init_path, patch_applier_path, provenance_test_path, apk_verifier_path, output_buffer_header_path, output_format_header_path, output_buffer_test_path, output_buffer_runner_path = map(pathlib.Path, sys.argv[1:])
 manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
 prepare = prepare_path.read_text(encoding="utf-8")
 ffmpeg_builder = ffmpeg_builder_path.read_text(encoding="utf-8")
@@ -79,6 +80,7 @@ patch_applier = patch_applier_path.read_text(encoding="utf-8")
 provenance_test = provenance_test_path.read_text(encoding="utf-8")
 apk_verifier = apk_verifier_path.read_text(encoding="utf-8")
 output_buffer_header = output_buffer_header_path.read_text(encoding="utf-8")
+output_format_header = output_format_header_path.read_text(encoding="utf-8")
 output_buffer_test = output_buffer_test_path.read_text(encoding="utf-8")
 output_buffer_runner = output_buffer_runner_path.read_text(encoding="utf-8")
 
@@ -136,6 +138,11 @@ for marker in ("checkedPcmBufferBytes", "checkedOutputCapacity", "outputWritePoi
         raise SystemExit(f"FAIL: FFmpeg output-buffer regression coverage is missing: {marker}")
 if "ffmpeg_output_buffer_test.cc" not in output_buffer_runner:
     raise SystemExit("FAIL: host regression runner does not compile the FFmpeg output-buffer test.")
+for marker in ("PcmOutputFormat", "resolvePcmOutputFormat", "hasFixedOutputFormat"):
+    if marker not in output_format_header or marker not in output_buffer_test:
+        raise SystemExit(f"FAIL: fixed PCM output-format regression coverage is missing: {marker}")
+if "ffmpeg_output_format.h" not in manifest["ffmpeg"]["source_files"]:
+    raise SystemExit("FAIL: manifest omits the fixed PCM output-format helper.")
 
 if "trap cleanup EXIT" not in provenance_test or "trap 'exit 1' HUP INT TERM" not in provenance_test:
     raise SystemExit("FAIL: provenance test cleanup must run on EXIT and terminate on HUP/INT/TERM.")
