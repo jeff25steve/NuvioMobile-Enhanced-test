@@ -4922,12 +4922,33 @@ private data class ExoFfmpegAudioOutputSnapshot(
 private fun FfmpegAudioRenderer?.playbackInfoOutputSnapshot(): ExoFfmpegAudioOutputSnapshot {
     val renderer = this
     val active = renderer?.isAudioPathActive() == true
+    if (!active || renderer == null) {
+        return ExoFfmpegAudioOutputSnapshot(
+            active = false,
+            decoderName = null,
+            channelCount = 0,
+            sampleRate = 0,
+            pcmEncoding = C.NO_VALUE,
+        )
+    }
+
+    // The local AARs are upgraded atomically by the separate Media3 AAR pipeline.
+    // Keep the app compatible with the currently checked-in AAR while exposing the
+    // richer decoder telemetry as soon as the rebuilt FFmpeg renderer is packaged.
+    val rendererClass = renderer.javaClass
+    fun invokeInt(name: String): Int =
+        runCatching { rendererClass.getMethod(name).invoke(renderer) as? Int ?: 0 }
+            .getOrDefault(0)
+    fun invokeString(name: String): String? =
+        runCatching { rendererClass.getMethod(name).invoke(renderer) as? String }
+            .getOrNull()
+
     return ExoFfmpegAudioOutputSnapshot(
-        active = active,
-        decoderName = if (active) renderer?.getActiveDecoderName() else null,
-        channelCount = if (active) renderer?.getActiveOutputChannelCount() ?: 0 else 0,
-        sampleRate = if (active) renderer?.getActiveOutputSampleRate() ?: 0 else 0,
-        pcmEncoding = if (active) renderer?.getActiveOutputEncoding() ?: C.NO_VALUE else C.NO_VALUE,
+        active = true,
+        decoderName = invokeString("getActiveDecoderName"),
+        channelCount = invokeInt("getActiveOutputChannelCount"),
+        sampleRate = invokeInt("getActiveOutputSampleRate"),
+        pcmEncoding = invokeInt("getActiveOutputEncoding").takeIf { it != 0 } ?: C.NO_VALUE,
     )
 }
 
