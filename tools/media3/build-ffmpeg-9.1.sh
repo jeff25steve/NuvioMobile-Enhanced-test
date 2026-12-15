@@ -179,6 +179,7 @@ REPORT="$REPORT_DIR/media3-ffmpeg-native-build.txt"
     printf 'ffmpeg_patch_applier_sha256=%s\n' "$(sha256 "$PATCH_APPLIER")"
     printf 'truehd_tail_patch_sha256=%s\n' "$(sha256 "$PATCH_DIR/0001-truehd-tail-padding.patch")"
     printf 'delayed_frame_channel_count_patch_sha256=%s\n' "$(sha256 "$PATCH_DIR/0002-delayed-frame-channel-count.patch")"
+    printf 'opus_silk_narrowband_patch_sha256=%s\n' "$(sha256 "$PATCH_DIR/0003-opus-silk-narrowband-resampler.patch")"
     printf 'patched_source_diff_sha256=%s\n' "$(git -C "$FFMPEG_DIR" diff --binary HEAD -- libavcodec/decode.c libavcodec/mlpdec.c libavcodec/opus/dec.c libavcodec/aac/aacdec.c libavcodec/aac/aacdec.h libavcodec/aac/aacdec_proc_template.c libavcodec/aacsbr.h libavcodec/aacsbr_template.c tests/fate/truehd.mak tests/fate/opus.mak | sha256_stream)"
     printf 'truehd_fate_reference_sha256=%s\n' "$(sha256 "$FFMPEG_DIR/tests/ref/fate/truehd-matroska-tail")"
     for ABI in armeabi-v7a arm64-v8a x86 x86_64; do
