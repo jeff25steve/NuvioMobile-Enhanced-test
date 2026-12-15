@@ -72,6 +72,16 @@ if grep -Eq 'gradle\.taskGraph\.(afterTask|whenReady)' "$INIT_SCRIPT"; then
   exit 1
 fi
 
+# The terminal marker has exactly one source: the matching task-finish event.
+grep -Fq 'println("NUVIO_HOST_TASK_OUTCOME=${outcome}")' "$INIT_SCRIPT" || {
+  echo "FAIL: host outcome marker must be emitted directly by the task-finish event." >&2
+  exit 1
+}
+if grep -Eq 'AutoCloseable|void close\\(' "$INIT_SCRIPT"; then
+  echo "FAIL: host outcome marker must not be emitted from BuildService close lifecycle callbacks." >&2
+  exit 1
+fi
+
 [ -s "$ROOT_DIR/scripts/tests/test-host-task-outcome-init.sh" ] || {
   echo "FAIL: configuration-cache hit/miss regression fixture is missing." >&2
   exit 1
