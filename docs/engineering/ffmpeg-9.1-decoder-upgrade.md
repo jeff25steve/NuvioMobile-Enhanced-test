@@ -1,0 +1,34 @@
+# FFmpeg 9.1 decoder upgrade — engineering review
+
+Date: 2026-12-15
+Target: Nuvio Android phones/tablets, including Samsung Galaxy S25+
+Media3: custom stable 1.11.1 source, unchanged
+
+## Version and ABI decision
+
+The existing Media3 AAR pipeline pinned FFmpeg 6.1.7 at `64f08760e20e4b48b5278f1cc1f8829f3c198f5c`. The proposed migration pins FFmpeg `release/9.1` at immutable commit `6a99270c64693cc15df80e2fc8ce6b1628a954b5`; the source `RELEASE` file identifies 9.1.
+
+FFmpeg 9.1 changes the library major versions to libavcodec 63, libavutil 61 and libswresample 7. Those are ABI-major changes from the previous 6.1 line, not a drop-in static-library replacement. All native archives and the custom JNI/AAR integration must be rebuilt together. The original source commit used to produce the old shipped FFmpeg AAR is not recorded, so the new pin is reproducible candidate provenance rather than a recovered binary source identity.
+
+Media3 stays on the existing custom source commit `7286492527b8db7116f56abe836cba62002e3029` and stable version 1.11.1. All seven existing custom AARs remain a single coordinated family.
+
+## Decoder fixes
+
+- TrueHD end trim: upstream commit `1183e23bb98cf8e89a4bad8804e8179a3edf3221` prevents the stream-end shortening value and packet discard padding from removing the same samples twice. The upstream change includes a Matroska/FATE regression target and reference.
+- Delayed frame channel count: upstream commit `ee30cfa7f73c03cfa822107f678e65182948093f` uses `frame->ch_layout.nb_channels` when trimming samples from a delayed output frame, rather than a decoder context that may describe a later layout. There is no dedicated test in that upstream commit; a changing-layout delayed-frame sample is still required.
+- DCA/XLL: the pinned 9.1 source already checks Rice-coded residual bounds and rejects truncated input. No duplicate fix was added.
+- Excluded: the experimental MLP/TrueHD rewrite and DTS:X height-channel/7.1.4 work. The latter requires an output channel-layout redesign not included in Nuvio's current PCM contract.
+
+## JNI and PCM review
+
+The existing JNI path already resolves the actual frame channel layout and uses `frame->format` and `frame->sample_rate` when configuring the resampler. Its configured resampling rate is identical on input and output, so this path does not intentionally upsample.
+
+One additional JNI correctness change caches the sample format and sample rate of the frame used to configure the current resampler. The reconfiguration decision now compares the next returned AVFrame against that cached per-frame state rather than `AVCodecContext` fields that may already describe a later packet. The cache is reset when the resampler is cleared. This avoids unnecessary or mistimed reconfiguration on delayed frames while leaving output encoding choice, downmix policy and optional mix/normalisation controls unchanged.
+
+The Java decoder currently sets the decoder output channel count/sample rate once on its first non-empty output. Therefore a stream that genuinely changes channel count still needs explicit renderer/AudioSink validation; this source inspection does not prove seamless dynamic output-format changes.
+
+## Build and verification state
+
+The working branch updates the FFmpeg 9.1 pin, source backports, patch applier, native builder, Media3 provenance and static contracts, AAR workflow inputs and PR validation classification. The builder retains the existing four ABIs, decoder list, static libraries, pinned NDK and seven-AAR orchestration.
+
+No FATE, native Android compilation, JNI compile, Gradle task, seven-AAR build, CI workflow or real-device playback test has been run for this migration. FFmpeg 9.1 compatibility is not proven until those checks pass. The current AAR family must remain untouched until all gates pass.
