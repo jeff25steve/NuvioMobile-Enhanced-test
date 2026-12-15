@@ -259,7 +259,7 @@ def validate(path: Path) -> None:
         require(patch_path.is_file(), f"FFmpeg source patch is missing: {item['path']}")
         actual_patch_sha256 = hashlib.sha256(patch_path.read_bytes()).hexdigest()
         require(actual_patch_sha256 == item["sha256"],
-                f"FFmpeg source patch SHA-256 mismatch for {item['path']}")
+                f"FFmpeg source patch SHA-256 mismatch for {item['path']}: manifest={item['sha256']} actual={actual_patch_sha256}")
         if "upstream_commits" in item:
             upstream_commits = item["upstream_commits"]
             require(isinstance(upstream_commits, list) and len(upstream_commits) > 0,
