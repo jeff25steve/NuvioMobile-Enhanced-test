@@ -356,7 +356,16 @@ PY
                 grep -Fxq "$license_asset" "$TEMP_DIR/archive-entries.txt" \
                     || fail "FFmpeg AAR is missing required license asset: $license_asset"
             done
-            for method in setAudioOutputChannels setDownmixNormalizationEnabled setCenterMixLevelDb isCenterMixActive isAudioPathActive; do
+            for method in \
+                setAudioOutputChannels \
+                setDownmixNormalizationEnabled \
+                setCenterMixLevelDb \
+                isCenterMixActive \
+                isAudioPathActive \
+                getActiveDecoderName \
+                getActiveOutputChannelCount \
+                getActiveOutputSampleRate \
+                getActiveOutputEncoding; do
                 verify_api "$destination" "androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer" "$method"
             done
             ;;
