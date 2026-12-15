@@ -39,7 +39,7 @@ fail() {
 [ -s "$APP_PROGUARD" ] || fail "App ProGuard rules are missing."
 grep -Fqx -- '-keep class androidx.media3.** { *; }' "$APP_PROGUARD" \
     || fail "R8 must preserve Media3 APIs used by reflection, including FFmpeg output telemetry."
-for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST" "$FFMPEG_HELPER_TEST"; do
+for file in "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$FFMPEG_HELPER_ADAPTER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST" "$FFMPEG_HELPER_TEST"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -51,8 +51,6 @@ sh -n "$FFMPEG_PATCH_APPLIER" || fail "FFmpeg 9.1 patch applier has invalid POSI
 sh -n "$FFMPEG_UPGRADE_TEST" || fail "FFmpeg 9.1 source-upgrade test has invalid POSIX shell syntax."
 sh -n "$FFMPEG_HELPER_ADAPTER" || fail "FFmpeg 9.1 Media3 helper adapter has invalid POSIX shell syntax."
 sh -n "$FFMPEG_HELPER_TEST" || fail "FFmpeg 9.1 helper regression test has invalid POSIX shell syntax."
-sh "$FFMPEG_HELPER_TEST"
-sh -n "$FFMPEG_HELPER_TEST" || fail "FFmpeg 9.1 build-helper regression test has invalid POSIX shell syntax."
 sh "$FFMPEG_HELPER_TEST"
 python3 - "$FFMPEG_PATCH_APPLIER" <<'PY'
 import pathlib
@@ -427,6 +425,15 @@ for marker in ("libavcodec_version_major=63", "libavutil_version_major=61", "lib
 
 if "source-patch-provenance.txt" not in builder:
     raise SystemExit("FAIL: AAR builder does not archive source-patch provenance.")
+for provenance_marker in (
+    "ffmpeg_build_wrapper_sha256",
+    "media3_upstream_ffmpeg_build_script_sha256",
+    "media3_effective_ffmpeg_build_script_sha256",
+    "media3_ffmpeg_build_helper_adapter_sha256",
+    "ffmpeg_obsolete_postproc_option_removed=true",
+):
+    if provenance_marker not in builder:
+        raise SystemExit(f"FAIL: AAR builder does not verify/report FFmpeg helper provenance: {provenance_marker}")
 if "ffmpeg_source_patch_sha256." not in builder:
     raise SystemExit("FAIL: AAR provenance does not fingerprint the FFmpeg 9.1 patch applier and native source backports.")
 if "libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_format.h" not in builder:
@@ -521,6 +528,8 @@ for required_path in (
     "tools/media3/apply-patches.sh",
     "tools/media3/build-aar-family.sh",
     "tools/media3/build-ffmpeg-9.1.sh",
+    "tools/media3/prepare-ffmpeg-9.1-media3-build-script.sh",
+    "scripts/tests/test-media3-ffmpeg-9.1-build-helper.sh",
     "tools/media3/apply-ffmpeg-9.1-patches.sh",
     "tools/media3/prepare-native-dependencies.sh",
     "tools/media3/verify-apk-16k.sh",
