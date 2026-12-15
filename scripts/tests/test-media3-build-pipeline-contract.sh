@@ -139,8 +139,11 @@ for marker in ("checkedPcmBufferBytes", "checkedOutputCapacity", "outputWritePoi
 if "ffmpeg_output_buffer_test.cc" not in output_buffer_runner:
     raise SystemExit("FAIL: host regression runner does not compile the FFmpeg output-buffer test.")
 for marker in ("PcmOutputFormat", "resolvePcmOutputFormat", "hasFixedOutputFormat"):
-    if marker not in output_format_header or marker not in output_buffer_test:
-        raise SystemExit(f"FAIL: fixed PCM output-format regression coverage is missing: {marker}")
+    if marker not in output_format_header:
+        raise SystemExit(f"FAIL: fixed PCM output-format helper is missing: {marker}")
+for marker in ("resolvePcmOutputFormat", "changed input format", "midstream layout change"):
+    if marker not in output_buffer_test:
+        raise SystemExit(f"FAIL: fixed PCM output-format regression case is missing: {marker}")
 if "ffmpeg_output_format.h" not in manifest["ffmpeg"]["source_files"]:
     raise SystemExit("FAIL: manifest omits the fixed PCM output-format helper.")
 
