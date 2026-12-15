@@ -131,6 +131,8 @@ required_premerge_workflow_markers = (
     ":androidApp:assembleFullDebug",
     ":androidApp:assemblePlaystoreDebug",
     "media3-1.11.1-upgrade-apk-validation",
+    "android-host-regression:",
+    "uses: ./.github/workflows/android-host-regression.yml",
     "publish-verified-aar-family:",
     "permissions:",
     "contents: read",
@@ -467,6 +469,8 @@ if "contents: write" in build_job or "contents: write" in workflow.split("jobs:"
     raise SystemExit("FAIL: only the post-build publication job may receive repository write permission.")
 if "contents: write" not in publish_job or "github.event_name == 'push'" not in publish_job or "refs/heads/main-build-testing" not in publish_job:
     raise SystemExit("FAIL: verified AAR publication must be restricted to pushes to main-build-testing.")
+if "android-host-regression" not in publish_job.split("steps:", 1)[0]:
+    raise SystemExit("FAIL: AAR publication must wait for the Android host regression workflow to pass.")
 for provenance_item in (
     "build-spec.json",
     "manifest.tsv",
