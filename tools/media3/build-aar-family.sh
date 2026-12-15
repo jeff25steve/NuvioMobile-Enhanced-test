@@ -401,6 +401,43 @@ for report in media3-native-dependencies.txt media3-ffmpeg-native-build.txt; do
 done
 cp "$STAGING_ROOT/source-patch-provenance.txt" "$NATIVE_REPORT_DIR/source-patch-provenance.txt"
 
+# Refuse to mark a native upgrade as built unless the actual FFmpeg archives
+# and decoder patches match the exact manifest pins used for this AAR family.
+python3 - "$REPO_ROOT/tools/media3/manifest/1.11.1.json" "$NATIVE_REPORT_DIR/media3-ffmpeg-native-build.txt" "$NATIVE_REPORT_DIR/source-patch-provenance.txt" <<'PY'
+import json
+import pathlib
+import sys
+
+manifest_path, ffmpeg_report_path, source_report_path = map(pathlib.Path, sys.argv[1:])
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+native = manifest["native_dependencies"]["ffmpeg"]
+build = manifest["ffmpeg"]["native_build"]
+ffmpeg_report = ffmpeg_report_path.read_text(encoding="utf-8").splitlines()
+source_report = source_report_path.read_text(encoding="utf-8").splitlines()
+
+def require_line(lines, expected, label):
+    if expected not in lines:
+        raise SystemExit(f"FAIL: {label} does not match the reviewed FFmpeg 9.1 provenance: {expected}")
+
+require_line(ffmpeg_report, f"ffmpeg_source_commit={native['commit']}", "FFmpeg native report")
+require_line(ffmpeg_report, f"ffmpeg_version={native['version']}", "FFmpeg native report")
+require_line(ffmpeg_report, f"libavcodec_version_major={build['library_majors']['avcodec']}", "FFmpeg native report")
+require_line(ffmpeg_report, f"libavutil_version_major={build['library_majors']['avutil']}", "FFmpeg native report")
+require_line(ffmpeg_report, f"libswresample_version_major={build['library_majors']['swresample']}", "FFmpeg native report")
+require_line(ffmpeg_report, "decoder_symbol_verification=passed_for_all_four_abis", "FFmpeg native report")
+require_line(ffmpeg_report, "abis=armeabi-v7a,arm64-v8a,x86,x86_64", "FFmpeg native report")
+for abi in ("armeabi-v7a", "arm64-v8a", "x86", "x86_64"):
+    for library in ("avcodec", "avutil", "swresample"):
+        prefix = f"{abi}\t{library}\t"
+        if not any(line.startswith(prefix) for line in ffmpeg_report):
+            raise SystemExit(f"FAIL: FFmpeg native report is missing {abi}/{library} archive hash.")
+
+require_line(source_report, f"ffmpeg_patch_applier_sha256={build['patch_applier_sha256']}", "Source patch provenance")
+for item in build["source_patches"]:
+    expected = f"ffmpeg_source_patch_sha256.{item['path']}={item['sha256']}"
+    require_line(source_report, expected, "Source patch provenance")
+PY
+
 python3 - "$STAGING_ROOT/build-spec.json" "$ARTIFACT_REPORT" "$STAGING_ROOT/build-result.json" <<'PY'
 import csv
 import json
