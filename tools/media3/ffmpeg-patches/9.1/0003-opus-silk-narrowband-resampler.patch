@@ -36,7 +36,7 @@ diff --git a/libavcodec/opus/dec.c b/libavcodec/opus/dec.c
 +                   silk_resample_filter_size[s->packet.bandwidth], 0);
      ret = swr_init(s->swr);
      if (ret < 0) {
-         av_log(s->avctx, AV_LOG_ERROR, "Error opening the resampler.\\n");
+         av_log(s->avctx, AV_LOG_ERROR, "Error opening the resampler.\n");
 @@ -578,7 +587,6 @@ static av_cold int opus_decode_init(AVCodecContext *avctx)
          av_opt_set_chlayout(s->swr, "out_chlayout",   &layout,            0);
          av_opt_set_int(s->swr, "out_sample_rate",     48000,              0);
