@@ -36,12 +36,18 @@ for expected in \
   'status=${PIPESTATUS[0]}' \
   'exit "$status"' \
   'sha256sum > benchmark-diagnostics/SHA256SUMS' \
+  'sha256sum --check --strict benchmark-diagnostics/SHA256SUMS' \
   'find benchmark-diagnostics -type f ! -name SHA256SUMS -print0'; do
   grep -Fq -- "$expected" "$WORKFLOW" || {
     echo "FAIL: Android host CI must retain buildSrc test diagnostics ('$expected')." >&2
     exit 1
   }
 done
+
+if grep -A4 -F 'name: Create Android host diagnostic checksums' "$WORKFLOW" | grep -Fq 'continue-on-error: true'; then
+  echo "FAIL: checksum generation and verification must fail the workflow when diagnostic evidence is invalid." >&2
+  exit 1
+fi
 
 [ -s "$INIT_SCRIPT" ] || {
   echo "FAIL: authoritative host-task outcome init script is missing." >&2
