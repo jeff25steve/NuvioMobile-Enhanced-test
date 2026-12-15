@@ -143,10 +143,8 @@ required_premerge_workflow_markers = (
     "media3-1.11.1-upgrade-apk-validation",
     "android-host-regression:",
     "uses: ./.github/workflows/android-host-regression.yml",
-    "publish-verified-aar-family:",
     "permissions:",
     "contents: read",
-    "contents: write",
 )
 for marker in required_premerge_workflow_markers:
     if marker not in workflow:
@@ -156,6 +154,25 @@ if "    branches:\n      - main-build-testing" not in pull_request_section:
     raise SystemExit("FAIL: native/AAR build workflow does not gate PRs targeting main-build-testing.")
 if "\n".join(("permissions:", "  contents: read")) not in workflow:
     raise SystemExit("FAIL: native/AAR build workflow must default to read-only repository permissions.")
+if "publish-verified-aar-family:" in workflow or "contents: write" in workflow or "git push" in workflow:
+    raise SystemExit("FAIL: native/AAR qualification must never publish or write generated binaries to the repository.")
+for validator_path in ("scripts/media3/**", "scripts/tests/test-media3-"):
+    if validator_path in workflow:
+        raise SystemExit(f"FAIL: validation-only input must not trigger the expensive native AAR rebuild: {validator_path}")
+if "scripts/media3/**" not in source_test_workflow:
+    raise SystemExit("FAIL: validator-only scripts/media3 inputs must remain covered by source-patch qualification.")
+ninja_package_case = re.search(r'case "\\$PIP_NINJA_VERSION" in(.*?)esac', builder, re.DOTALL)
+if ninja_package_case is None:
+    raise SystemExit("FAIL: pip Ninja package version must use an explicit pinned-version/suffix case.")
+if '"$EXPECTED_NINJA_VERSION"|"${EXPECTED_NINJA_VERSION}".*' not in ninja_package_case.group(1):
+    raise SystemExit("FAIL: pip Ninja package must allow only the pinned version and its Kitware dot suffix.")
+ninja_version_pattern = re.compile(r"^1\\.11\\.1(?:\\..*)?$")
+for candidate in ("1.11.1", "1.11.1.git.kitware.jobserver-1"):
+    if ninja_version_pattern.fullmatch(candidate) is None:
+        raise SystemExit(f"FAIL: supported pip Ninja version fixture rejected: {candidate}")
+for candidate in ("1.11.2", "1.12.0", "2.0.0", "1.11.10"):
+    if ninja_version_pattern.fullmatch(candidate) is not None:
+        raise SystemExit(f"FAIL: unsupported pip Ninja version fixture accepted: {candidate}")
 if 'implementation(fileTree("libs")' not in app_gradle or 'include("lib-decoder-*.aar", "lib-nuvio-engine-android-*.aar")' not in app_gradle:
     raise SystemExit("FAIL: app Gradle dependency configuration no longer consumes the local decoder AAR family.")
 
