@@ -315,7 +315,245 @@ if any(position < 0 for position in positions) or positions != sorted(positions)
 
 for name, dependency in manifest["native_dependencies"].items():
     source_text = ffmpeg_builder if name == "ffmpeg" else prepare
-    if dependency["commit"] not in source_text:
+    match = re.search(r'^FFMPEG_COMMIT="([^"]+)"
+
+for required in ("build_dav1d.sh", "build-ffmpeg-9.1.sh", "libmpegh", "checkout --detach"):
+    if required not in prepare and required not in builder and required not in ffmpeg_builder:
+        raise SystemExit(f"FAIL: native build pipeline is missing required step: {required}")
+
+
+if "OUTPUT_IN_PROGRESS" not in ffmpeg_builder or 'rm -f "$OUTPUT_IN_PROGRESS"' not in ffmpeg_builder:
+    raise SystemExit("FAIL: FFmpeg native builder must distinguish an interrupted build from a completed four-ABI build.")
+for marker in ("libavcodec_version_major=63", "libavutil_version_major=61", "libswresample_version_major=7"):
+    if marker not in ffmpeg_builder:
+        raise SystemExit(f"FAIL: FFmpeg native build provenance omits ABI version: {marker}")
+
+if "source-patch-provenance.txt" not in builder:
+    raise SystemExit("FAIL: AAR builder does not archive source-patch provenance.")
+if "ffmpeg_source_patch_sha256." not in builder:
+    raise SystemExit("FAIL: AAR provenance does not fingerprint the FFmpeg 9.1 patch applier and native source backports.")
+if "libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_format.h" not in builder:
+    raise SystemExit("FAIL: AAR provenance omits the fixed PCM output-format helper overlay.")
+for marker in ("ffmpeg_build_wrapper_sha256", "media3_upstream_ffmpeg_build_script_sha256", "ffmpeg_configure_script_sha256", "ndk_clang_version"):
+    if marker not in ffmpeg_builder:
+        raise SystemExit(f"FAIL: FFmpeg build provenance is missing: {marker}")
+
+if "composeApp/libs" in builder:
+    raise SystemExit("FAIL: AAR builder must not replace the app's committed AARs.")
+if "INVENTORY_SCRIPT" not in builder or "BASELINE_INVENTORY" not in builder:
+    raise SystemExit("FAIL: AAR builder must compare generated ABIs with the committed AAR baseline.")
+# FFmpeg's requested decoder list is not proof that the linked static archives
+# actually contain the decoder implementations for every ABI.
+for marker in (
+    'LLVM_NM="$NDK_PATH/toolchains/llvm/prebuilt/$HOST_PLATFORM/bin/llvm-nm"',
+    '"$LLVM_NM" --defined-only "$AV_CODEC_ARCHIVE"',
+    'ff_${decoder}_decoder',
+    'FFmpeg decoder symbol is missing for',
+):
+    if marker not in ffmpeg_builder:
+        raise SystemExit(f"FAIL: FFmpeg per-ABI decoder symbol audit is missing: {marker}")
+
+if "llvm-readelf" not in builder or '"$LLVM_READELF" -h -lW "$native_file"' not in builder:
+    raise SystemExit("FAIL: AAR builder must inspect the ELF machine type of every packaged native library.")
+for marker in (
+    '"$LLVM_READELF" -h -lW "$native_file"',
+    '"armeabi-v7a": {"ARM"}',
+    '"arm64-v8a": {"AArch64", "AArch64 (ILP32)"}',
+    '"x86": {"Intel 80386"}',
+    '"x86_64": {"Advanced Micro Devices X86-64"}',
+    'has no native library for ABI',
+):
+    if marker not in builder:
+        raise SystemExit(f"FAIL: AAR native ABI verification is missing: {marker}")
+if "prepare-native-dependencies.sh" not in builder or "build-ffmpeg-9.1.sh" not in builder:
+    raise SystemExit("FAIL: AAR builder must invoke the pinned AV1/MPEG-H and FFmpeg native preparation steps.")
+if 'mv "$STAGING_ROOT" "$OUTPUT_ROOT"' not in builder:
+    raise SystemExit("FAIL: AAR builder must publish its output directory atomically after verification.")
+for report in ("media3-native-dependencies.txt", "media3-ffmpeg-native-build.txt", "native-build/"):
+    if report not in builder:
+        raise SystemExit(f"FAIL: final AAR artifact bundle omits native build provenance: {report}")
+if 'validate-aar-provenance.py" "$STAGING_ROOT/build-result.json"' not in builder:
+    raise SystemExit("FAIL: generated build-result manifest must be revalidated before publication.")
+
+if "workflow_dispatch:" not in workflow:
+    raise SystemExit("FAIL: custom AAR workflow must be manually dispatchable.")
+if "android-actions/setup-android@v4" not in workflow:
+    raise SystemExit("FAIL: workflow must use the current Android SDK setup action.")
+if "SDK_ROOT=" not in workflow or "ANDROID_SDK_ROOT" not in workflow or "ANDROID_HOME" not in workflow:
+    raise SystemExit("FAIL: workflow must resolve the Android SDK root from the runner or setup action.")
+if "cmake;" not in workflow or "/cmake/" not in workflow or "/bin" not in workflow:
+    raise SystemExit("FAIL: installed Android CMake package must be added to PATH.")
+if "meson==1.6.1" not in workflow or "ninja==1.11.1" not in workflow:
+    raise SystemExit("FAIL: workflow must install the pinned Meson and Ninja versions.")
+if "python -m pip install" not in workflow or "--user" not in workflow:
+    raise SystemExit("FAIL: workflow must install Meson and Ninja into the user Python environment.")
+if re.search(r"^\s*(pull_request|schedule):", workflow, re.MULTILINE):
+    raise SystemExit("FAIL: custom AAR workflow must not run for pull requests or schedules.")
+if not re.search(r"^\s*push:\s*\n\s*branches:\s*\n\s*- main-build-testing\s*$", workflow, re.MULTILINE):
+    raise SystemExit("FAIL: custom AAR workflow push trigger must be restricted to main-build-testing.")
+for required_path in (
+    "tools/media3/apply-patches.sh",
+    "tools/media3/build-aar-family.sh",
+    "tools/media3/build-ffmpeg-9.1.sh",
+    "tools/media3/apply-ffmpeg-9.1-patches.sh",
+    "tools/media3/prepare-native-dependencies.sh",
+    "tools/media3/verify-apk-16k.sh",
+    "tools/media3/manifest/**",
+    "tools/media3/patches/**",
+    "!tools/media3/patches/**/*.md",
+):
+    if required_path not in workflow:
+        raise SystemExit(f"FAIL: custom AAR workflow push trigger is missing its path filter: {required_path}")
+for excluded_path in ("scripts/media3/**", "scripts/tests/test-media3-*", "tools/media3/tests/**"):
+    if excluded_path in workflow:
+        raise SystemExit(f"FAIL: validation-only input must not trigger the expensive native AAR rebuild: {excluded_path}")
+trigger_paths = workflow.split("paths:", 1)[1].split("permissions:", 1)[0]
+if "tools/media3/generated-aars/" in trigger_paths:
+    raise SystemExit("FAIL: generated AAR staging commits must not retrigger the custom source build.")
+if "tools/media3/generated-aars/" not in workflow or "composeApp/libs/" in workflow:
+    raise SystemExit("FAIL: verified AARs must be staged outside the app until the dependency/API integration is ready.")
+if 'case "$NINJA_VERSION" in' not in builder or 'PIP_NINJA_VERSION=' not in builder:
+    raise SystemExit("FAIL: AAR builder must validate the pinned Ninja package version while allowing Kitware binary suffixes.")
+if "actions/upload-artifact" not in workflow:
+    raise SystemExit("FAIL: manual workflow must publish the staged AAR family as an artifact.")
+
+if "workflow_dispatch:" not in source_test_workflow or "pull_request:" not in source_test_workflow:
+    raise SystemExit("FAIL: source-patch qualification must support both PR validation and manual dispatch.")
+
+# Robolectric SDK 36 requires Java 21; keep the source-test workflow toolchain aligned.
+if "java-version: '21'" not in source_test_workflow or "Set up Java 21" not in source_test_workflow:
+    raise SystemExit("FAIL: Media3 SDK 36 host tests must run on Java 21.")
+if "java-version: '17'" in source_test_workflow:
+    raise SystemExit("FAIL: Media3 SDK 36 host tests cannot run on Java 17.")
+if not re.search(r"^\s*branches:\s*\[main-build-testing\]", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch PR qualification must target main-build-testing.")
+if re.search(r"^\s*(push|schedule):", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch qualification must not run as a push/scheduled AAR publisher.")
+if not re.search(r"^permissions:\s*\n\s*contents:\s*read\s*$", source_test_workflow, re.MULTILINE):
+    raise SystemExit("FAIL: source-patch PR qualification must remain read-only.")
+
+# Maven Central can rate-limit shared GitHub-hosted runner egress. Route
+# central artifacts through the Google-hosted Central mirror first, preserve
+# Maven Central as a last-resort freshness fallback, and keep Plugin Portal
+# marker resolution intact. Never paper over repository failures with retries.
+for marker in (
+    "https://maven-central.storage-download.googleapis.com/maven2/",
+    "https://repo.maven.apache.org/maven2/",
+    "beforeSettings {",
+    "settingsEvaluated {",
+    "pluginManagement.repositories",
+    "dependencyResolutionManagement.repositories",
+    "gradlePluginPortal()",
+    "project.tasks.withType(org.gradle.api.tasks.testing.Test).configureEach",
+    "robolectric.dependency.repo.url",
+    "robolectric.dependency.repo.id",
+    "mavenCentralGoogleMirror",
+):
+    if marker not in maven_mirror_init:
+        raise SystemExit(f"FAIL: Maven Central mirror init script is missing required behavior: {marker}")
+if "clear()" in maven_mirror_init or "sleep(" in maven_mirror_init or "retry" in maven_mirror_init.lower():
+    raise SystemExit("FAIL: Maven Central mirror must preserve repositories and must not retry rate-limited requests.")
+mirror_install = source_test_workflow.find("Install Maven Central mirror init script")
+gradle_setup = source_test_workflow.find("Set up Gradle with read-only cache")
+host_tests = source_test_workflow.find("Run common and extractor host tests")
+if min(mirror_install, gradle_setup, host_tests) < 0 or not (gradle_setup < mirror_install < host_tests):
+    raise SystemExit("FAIL: Maven Central mirror init script must be installed after Gradle setup and before host tests.")
+if "GRADLE_USER_HOME" not in source_test_workflow or "init.d" not in source_test_workflow or ".github/gradle/maven-central-mirror.init.gradle" not in source_test_workflow:
+    raise SystemExit("FAIL: source-test workflow must install the reviewed Maven mirror init script into Gradle user home.")
+aar_mirror_install = workflow.find("Install Maven Central mirror init script")
+aar_build = workflow.find("Build and verify the seven-AAR family")
+if min(aar_mirror_install, aar_build) < 0 or aar_mirror_install > aar_build:
+    raise SystemExit("FAIL: trusted AAR workflow must install the Maven mirror before running Gradle.")
+if "GRADLE_USER_HOME" not in workflow or "init.d" not in workflow or ".github/gradle/maven-central-mirror.init.gradle" not in workflow:
+    raise SystemExit("FAIL: trusted AAR workflow must install the same reviewed Maven mirror init script.")
+if chr(92) + chr(36) + "{" in workflow or chr(92) + chr(36) + "{" in source_test_workflow:
+    raise SystemExit("FAIL: workflow shell expressions must not be escaped literally.")
+if ":lib-extractor:test" not in source_test_workflow or "apply-patches.sh" not in source_test_workflow:
+    raise SystemExit("FAIL: source-patch test workflow must apply patches and run extractor host tests.")
+
+# Gradle's pinned Media3 checkout redirects module outputs to buildout/ and
+# Android library unit tests use the DebugUnitTest report variant. Keep both
+# machine-readable XML and human-readable HTML for every requested module.
+for report_path in (
+    "media3-source/libraries/*/buildout/reports/tests/testDebugUnitTest/",
+    "media3-source/libraries/*/buildout/test-results/testDebugUnitTest/",
+):
+    if report_path not in source_test_workflow:
+        raise SystemExit(f"FAIL: source-test workflow does not archive actual Gradle report output: {report_path}")
+if "if: always() && needs.plan.result == 'success'" not in source_test_workflow:
+    raise SystemExit("FAIL: source-test report collection must run after test failures.")
+if "if-no-files-found: warn" not in source_test_workflow:
+    raise SystemExit("FAIL: report upload must not mask an earlier source/Gradle failure when no reports exist.")
+report_verify = source_test_workflow.find("Verify host test reports after successful Gradle run")
+report_upload = source_test_workflow.find("Upload host test reports")
+if report_verify < 0 or report_upload < 0 or report_verify > report_upload:
+    raise SystemExit("FAIL: successful Gradle host tests must verify reports before artifact upload.")
+if "id: host_tests" not in source_test_workflow or "steps.host_tests.outcome == 'success'" not in source_test_workflow:
+    raise SystemExit("FAIL: report existence must be required only after the Gradle test command succeeds.")
+if "find media3-source/libraries -path" not in source_test_workflow:
+    raise SystemExit("FAIL: successful host tests must verify that XML JUnit reports were actually generated.")
+if "summarize-media3-junit.py --self-test" not in source_test_workflow:
+    raise SystemExit("FAIL: source-test workflow must self-test its JUnit diagnostics parser.")
+if "summarize-media3-junit.py" not in source_test_workflow.split("Upload host test reports", 1)[1]:
+    raise SystemExit("FAIL: source-test workflow must summarize retained JUnit reports after artifact upload.")
+if "summarize-media3-junit.py --allow-empty" not in source_test_workflow:
+    raise SystemExit("FAIL: JUnit summary must tolerate missing reports when earlier validation prevented Gradle tests from running.")
+if "cmake;" in source_test_workflow or "ndk;" in source_test_workflow:
+    raise SystemExit("FAIL: source-only workflow must not install native build toolchains.")
+if re.search(
+    r"^\s*(?:bash|sh)\s+(?!-n\b)tools/media3/(?:build-aar-family|build-ffmpeg-6\.1)\.sh(?:\s|$)",
+    source_test_workflow,
+    re.MULTILINE,
+):
+    raise SystemExit("FAIL: source-patch test workflow must not execute native AAR builder scripts.")
+
+
+# The upstream Media3 dav1d helper deletes nativelib before compiling. Keep an
+# external ownership marker so a failed/interrupted partial build is recoverable.
+progress_markers = (
+    'DAV1D_IN_PROGRESS_MARKER="$AV1_JNI/.nuvio-media3-dav1d-build-in-progress"',
+    'if [ -L "$DAV1D_OUTPUT" ]; then',
+    'Refusing to overwrite unowned AV1 nativelib outputs.',
+    'printf \'%s\\n\' "$DAV1D_COMMIT" > "$DAV1D_IN_PROGRESS_MARKER"',
+    'bash "$AV1_JNI/build_dav1d.sh"',
+    'printf \'%s\\n\' "$DAV1D_COMMIT" > "$DAV1D_MARKER"',
+    'rm -f "$DAV1D_IN_PROGRESS_MARKER"',
+)
+progress_positions = [prepare.find(token) for token in progress_markers[:-1]] + [prepare.rfind(progress_markers[-1])]
+if any(position < 0 for position in progress_positions) or progress_positions != sorted(progress_positions):
+    raise SystemExit("FAIL: AV1 native build must safely own partial outputs and clear its recovery marker only after all ABI checks.")
+if 'if [ -L "$DAV1D_IN_PROGRESS_MARKER" ]; then' not in prepare or '[ -f "$DAV1D_IN_PROGRESS_MARKER" ]' not in prepare:
+    raise SystemExit("FAIL: AV1 in-progress marker must be a regular, non-symlink file.")
+if '[ "$(cat "$DAV1D_IN_PROGRESS_MARKER")" = "$DAV1D_COMMIT" ]' not in prepare:
+    raise SystemExit("FAIL: AV1 recovery marker must match the exact pinned dav1d commit.")
+if 'for abi in armeabi-v7a arm64-v8a x86 x86_64; do' not in prepare:
+    raise SystemExit("FAIL: AV1 finalization must cover every required ABI.")
+if '[ -s "$DAV1D_OUTPUT/$abi/libdav1d.a" ]' not in prepare:
+    raise SystemExit("FAIL: AV1 finalization must verify a nonempty libdav1d.a for each ABI.")
+
+print("PASS: seven-module source pins, native dependency pins, baseline ABI preservation, atomic output and manual-only workflows.")
+PY
+
+printf 'PASS: Media3 1.11.1 build-pipeline static contract. No Gradle task or native build was run.\n'
+grep -Fq 'tools/media3/apply-ffmpeg-9.1-patches.sh' "$FFMPEG_BUILDER" \
+    || fail "FFmpeg 9.1 native builder must apply the pinned decoder patch series."
+grep -Fq 'ffmpeg_source_patch_sha256.' "$BUILDER" \
+    || fail "Seven-AAR provenance must fingerprint the FFmpeg native source patches."
+grep -Fq 'runtime_output_format_policy' "$REPO_DIR/tools/media3/manifest/1.11.1.json" \
+    || fail "Manifest must record Media3's single-output-format-per-decoder limitation."
+grep -Fq 'decoderContext->input_sample_format != inputSampleFormat' "$REPO_DIR/tools/media3/patches/1.11.1/ffmpeg_jni.cc" \
+    || fail "FFmpeg JNI must compare frame metadata against the configured resampler input."
+grep -Fq 'tools/media3/ffmpeg-patches/9.1/**' "$WORKFLOW" \
+    || fail "Native FFmpeg source patch changes must be included in the custom-AAR workflow path filter."
+
+, source_text, re.MULTILINE) if name == "ffmpeg" else None
+    if name == "ffmpeg":
+        pinned_commit = match.group(1) if match else None
+        if pinned_commit != dependency["commit"]:
+            raise SystemExit(
+                f"FAIL: FFmpeg builder commit {pinned_commit!r} does not match manifest {dependency['commit']!r}."
+            )
+    elif dependency["commit"] not in source_text:
         raise SystemExit(f"FAIL: native dependency {name} is not pinned in its build script.")
 
 for required in ("build_dav1d.sh", "build-ffmpeg-9.1.sh", "libmpegh", "checkout --detach"):
