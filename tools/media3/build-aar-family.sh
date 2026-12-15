@@ -47,6 +47,8 @@ version_equals() {
 
 [ -n "$SOURCE_ROOT" ] || fail "Usage: $0 PATH_TO_CLEAN_PINNED_MEDIA3_CHECKOUT"
 [ -d "$SOURCE_ROOT/.git" ] || fail "Media3 source root is not a Git checkout: $SOURCE_ROOT"
+[ -s "$FFMPEG_BUILD_WRAPPER" ] || fail "FFmpeg 9.1 native build wrapper is missing: $FFMPEG_BUILD_WRAPPER"
+[ -s "$FFMPEG_BUILD_HELPER_ADAPTER" ] || fail "FFmpeg 9.1 Media3 helper adapter is missing: $FFMPEG_BUILD_HELPER_ADAPTER"
 SOURCE_ROOT="$(CDPATH= cd -- "$SOURCE_ROOT" && pwd)"
 [ ! -e "$OUTPUT_ROOT" ] && [ ! -L "$OUTPUT_ROOT" ] || fail "Staging output already exists; preserve/review it or choose a new MEDIA3_AAR_OUTPUT_DIR: $OUTPUT_ROOT"
 mkdir -p "$(dirname -- "$OUTPUT_ROOT")"
