@@ -402,6 +402,7 @@ for marker in (
     'BUILD_HELPER_ADAPTER="$SCRIPT_DIR/prepare-ffmpeg-9.1-media3-build-script.sh"',
     'sh "$BUILD_HELPER_ADAPTER" "$UPSTREAM_BUILD_SCRIPT" "$PATCHED_BUILD_SCRIPT"',
     'bash "$PATCHED_BUILD_SCRIPT" "$MODULE_PATH" "$NDK_PATH" "$HOST_PLATFORM" "$MIN_SDK" $DECODERS',
+    'bash -n "$PATCHED_BUILD_SCRIPT"',
     'media3_effective_ffmpeg_build_script_sha256',
     'media3_ffmpeg_build_helper_adapter_sha256',
     'ffmpeg_obsolete_postproc_option_removed=true',
