@@ -223,6 +223,24 @@ jobs:
             sha256sum --check SHA256SUMS
           )
 
+      - name: Retain Media3 JUnit XML and HTML reports on success or failure
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: media3-junit-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            media3-source/libraries/*/buildout/test-results/testDebugUnitTest/**/*.xml
+            media3-source/libraries/*/buildout/reports/tests/testDebugUnitTest/**
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Summarize Media3 JUnit failures
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/summarize-media3-junit.py --allow-empty
+
       - name: Upload the complete verified custom AAR family and provenance
         uses: actions/upload-artifact@v7
         with:
