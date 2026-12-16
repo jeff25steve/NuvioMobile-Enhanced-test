@@ -48,20 +48,20 @@ set -eu
 entry="$(cat "$3")"
 case "$entry" in
     lib/armeabi-v7a/*)
-        machine="\${FIXTURE_ARM32_MACHINE:-ARM}"
-        alignment="\${FIXTURE_ARM32_ALIGNMENT:-0x1000}"
+        machine="${FIXTURE_ARM32_MACHINE:-ARM}"
+        alignment="${FIXTURE_ARM32_ALIGNMENT:-0x1000}"
         ;;
     lib/arm64-v8a/*)
-        machine="\${FIXTURE_ARM64_MACHINE:-AArch64}"
-        alignment="\${FIXTURE_ARM64_ALIGNMENT:-0x4000}"
+        machine="${FIXTURE_ARM64_MACHINE:-AArch64}"
+        alignment="${FIXTURE_ARM64_ALIGNMENT:-0x4000}"
         ;;
     lib/x86/*)
-        machine="\${FIXTURE_X86_MACHINE:-Intel 80386}"
-        alignment="\${FIXTURE_X86_ALIGNMENT:-0x1000}"
+        machine="${FIXTURE_X86_MACHINE:-Intel 80386}"
+        alignment="${FIXTURE_X86_ALIGNMENT:-0x1000}"
         ;;
     lib/x86_64/*)
-        machine="\${FIXTURE_X86_64_MACHINE:-Advanced Micro Devices X86-64}"
-        alignment="\${FIXTURE_X86_64_ALIGNMENT:-0x4000}"
+        machine="${FIXTURE_X86_64_MACHINE:-Advanced Micro Devices X86-64}"
+        alignment="${FIXTURE_X86_64_ALIGNMENT:-0x4000}"
         ;;
     *)
         echo "Unexpected ELF fixture: $entry" >&2
@@ -79,7 +79,7 @@ lib/arm64-v8a/libaiostreams_ass.so
 lib/x86/libfixture.so
 lib/x86_64/libfixture.so
 ENTRIES
-: > "$TEMP_DIR/fixture.apk"
+printf 'apk-fixture\n' > "$TEMP_DIR/fixture.apk"
 
 export PATH="$BIN_DIR:$PATH"
 export ANDROID_NDK_HOME="$TEMP_DIR/ndk"
