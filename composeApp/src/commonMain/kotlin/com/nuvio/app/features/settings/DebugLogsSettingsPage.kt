@@ -266,13 +266,17 @@ private fun DebugLogTextPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .heightIn(min = if (isTablet) 320.dp else 260.dp, max = if (isTablet) 560.dp else 420.dp)
-                .horizontalScroll(horizontalScrollState)
+                .then(if (isTablet) Modifier.horizontalScroll(horizontalScrollState) else Modifier)
                 .verticalScroll(verticalScrollState)
                 .padding(horizontal = if (isTablet) 20.dp else 16.dp, vertical = 16.dp),
         ) {
             Text(
                 text = text,
-                modifier = Modifier.widthIn(min = if (isTablet) 920.dp else 760.dp),
+                modifier = if (isTablet) {
+                    Modifier.widthIn(min = 920.dp)
+                } else {
+                    Modifier.fillMaxWidth()
+                },
                 style = MaterialTheme.typography.bodySmall,
                 color = if (isEmpty) {
                     MaterialTheme.colorScheme.onSurfaceVariant
@@ -280,11 +284,11 @@ private fun DebugLogTextPanel(
                     MaterialTheme.colorScheme.onSurface
                 },
                 fontFamily = FontFamily.Monospace,
-                softWrap = false,
+                softWrap = !isTablet,
             )
         }
     }
-    Spacer(modifier = Modifier.height(2.dp))
+    Spacer(modifier = Modifier.height(if (isTablet) 2.dp else 8.dp))
     Text(
         text = stringResource(
             Res.string.settings_advanced_debugging_showing_logs,

@@ -8,10 +8,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.testTag
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.ui.NuvioTheme
 import org.junit.Rule
@@ -51,7 +53,8 @@ class DebugLogsSettingsLayoutTest {
                 Box(
                     modifier = Modifier
                         .width(360.dp)
-                        .fillMaxSize(),
+                        .fillMaxSize()
+                        .testTag("debug_logs_phone_root"),
                 ) {
                     LazyColumn {
                         debugLogsSettingsContent(isTablet = false)
@@ -60,16 +63,22 @@ class DebugLogsSettingsLayoutTest {
             }
         }
 
+        val logNode = compose.onNodeWithText(completeLogLine)
         val layoutResults = mutableListOf<TextLayoutResult>()
-        compose.onNodeWithText(completeLogLine)
-            .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
-                action(layoutResults)
-            }
+        logNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
+            action(layoutResults)
+        }
+        val logBounds = logNode.fetchSemanticsNode().boundsInRoot
+        val phoneBounds = compose.onNodeWithTag("debug_logs_phone_root").fetchSemanticsNode().boundsInRoot
 
         compose.runOnIdle {
             assertTrue(
                 layoutResults.single().lineCount > 1,
                 "Phone debug logs must wrap to the available width instead of remaining one horizontally scrollable line.",
+            )
+            assertTrue(
+                logBounds.left >= phoneBounds.left - 1f && logBounds.right <= phoneBounds.right + 1f,
+                "Phone debug log text must stay inside the available viewport instead of overflowing beyond the screen.",
             )
         }
     }
