@@ -2,8 +2,10 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readAvailable
+import io.ktor.utils.io.readTo
+import kotlinx.io.Buffer
 import kotlinx.io.IOException
+import kotlinx.io.readByteArray
 
 internal expect fun createApiHttpClient(): HttpClient
 
@@ -19,49 +21,17 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // Consume only the channel's currently readable buffer, then suspend
-    // when it is empty. The extra byte is an overflow sentinel, so retained
-    // memory never exceeds the configured limit plus one byte.
-    val output = ByteArray(maxBytes + 1)
-    var totalBytesRead = 0
-
+    // Ktor's public readTo operation drains the channel buffer before waiting
+    // for more content and propagates the channel's close cause. Limit the
+    // transfer to maxBytes + 1 so the extra byte is an overflow sentinel.
+    val output = Buffer()
     try {
-        while (totalBytesRead < output.size) {
-            // The ByteArray readAvailable overload can report EOF as soon as
-            // the channel is closed, even when its final bytes are still
-            // buffered. The callback overload consumes the channel's readable
-            // buffer directly, so it drains those bytes before EOF is decided.
-            val count = channel.readAvailable(min = 1) { buffer ->
-                buffer.readAtMostTo(output, totalBytesRead, output.size)
-            }
-            if (count > 0) {
-                totalBytesRead += count
-                if (totalBytesRead > maxBytes) {
-                    channel.cancel(IOException("Response exceeds size limit"))
-                    return null
-                }
-                continue
-            }
-
-            // No bytes are currently readable. Suspend for more data; after
-            // closure, make one final callback read to account for bytes that
-            // may have arrived in the close/read race.
-            if (channel.awaitContent()) continue
-
-            val finalCount = channel.readAvailable(min = 1) { buffer ->
-                buffer.readAtMostTo(output, totalBytesRead, output.size)
-            }
-            if (finalCount <= 0) break
-
-            totalBytesRead += finalCount
-            if (totalBytesRead > maxBytes) {
-                channel.cancel(IOException("Response exceeds size limit"))
-                return null
-            }
+        val bytesRead = channel.readTo(output, maxBytes.toLong() + 1L)
+        if (bytesRead > maxBytes.toLong()) {
+            channel.cancel(IOException("Response exceeds size limit"))
+            return null
         }
-
-        channel.closedCause?.let { throw it }
-        return output.copyOf(totalBytesRead)
+        return output.readByteArray()
     } catch (cause: Throwable) {
         channel.cancel(cause)
         throw cause
