@@ -67,7 +67,8 @@ class PrValidationWorkflowTests(unittest.TestCase):
         ):
             workflow = read(relative_path)
             self.assertIn("path: trusted", workflow, relative_path)
-            self.assertIn("pull_request.base.sha", workflow, relative_path)
+            self.assertIn("ref: main-build-testing", workflow, relative_path)
+            self.assertNotIn("ref: ${{ github.event.pull_request.base.sha || github.sha }}", workflow, relative_path)
             self.assertIn("refs/pull/", workflow, relative_path)
             self.assertIn("working-directory: trusted", workflow, relative_path)
             self.assertIn("if [[ ! -f scripts/ci/pr-validation-plan.py ]]", workflow, relative_path)
@@ -84,7 +85,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
     def test_enhanced_target_pr_uses_trusted_main_build_testing_classifier(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")
         self.assertIn(
-            "ref: ${{ github.event.pull_request.base.ref == 'main-build-testing' && github.event.pull_request.base.sha || 'main-build-testing' }}",
+            "ref: main-build-testing",
             workflow,
         )
         self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}", workflow)
