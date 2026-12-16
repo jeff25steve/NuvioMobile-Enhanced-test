@@ -1,0 +1,22 @@
+diff --git a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/preload/PreCacheHelperTest.java b/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/preload/PreCacheHelperTest.java
+--- a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/preload/PreCacheHelperTest.java
++++ b/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/preload/PreCacheHelperTest.java
+@@ -420,2 +420,10 @@
+     FakeDownloaderFactory fakeDownloaderFactory = new FakeDownloaderFactory();
++    AtomicBoolean preCacheTerminated = new AtomicBoolean();
++    doAnswer(
++            invocation -> {
++              preCacheTerminated.set(true);
++              return null;
++            })
++        .when(mockPreCacheHelperListener)
++        .onPreCacheCompleted(any());
+     PreCacheHelper preCacheHelper =
+@@ -436,5 +444,8 @@
+     downloader.finish();
+     shadowOf(preCacheLooper).idle();
+ 
++    runMainLooperUntil(() -> preCacheTerminated.get());
++    shadowOf(Looper.getMainLooper()).idle();
++
+     preCacheHelper.preCache(/* startPositionMs= */ 0, /* durationMs= */ 1000L);
