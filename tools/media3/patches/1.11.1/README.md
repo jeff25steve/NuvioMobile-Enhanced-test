@@ -34,10 +34,10 @@ tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 
 The script verifies the exact source commit and Media3 version, preflights all 27 ordered source/build patches, including the test-only PreCacheHelper completion synchronization patch, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
-After the source patches are installed, the separately authorized native dependency build is:
+After the source patches are installed, run the separately authorized seven-AAR qualification build against the same pinned checkout. The orchestrator uses the pinned FFmpeg 9.1 native builder, rebuilds all seven AARs together, verifies their provenance and retains the output outside the application source tree:
 
 ```sh
-sh tools/media3/build-ffmpeg-6.1.sh /path/to/patched/moneytoo-media-checkout
+sh tools/media3/build-aar-family.sh /path/to/patched/moneytoo-media-checkout
 ```
 
 That script pins FFmpeg 6.1.7 tag `n6.1.7` at commit `64f08760e20e4b48b5278f1cc1f8829f3c198f5c`, NDK `29.0.14206865`, minSdk 24, and the four Android ABIs. It builds only the FFmpeg static libraries; it does not assemble the Media3 AARs or run Gradle.
