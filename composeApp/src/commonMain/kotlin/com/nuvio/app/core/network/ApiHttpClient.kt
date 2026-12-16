@@ -2,6 +2,7 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
+import io.ktor.utils.io.availableForRead
 import io.ktor.utils.io.readAvailable
 import kotlinx.io.IOException
 
@@ -27,15 +28,21 @@ internal suspend fun readBoundedResponseBytes(
 
     try {
         while (totalBytesRead < output.size) {
-            if (!channel.awaitContent()) break
+            // awaitContent() may report EOF as soon as the producer closes,
+            // even while its final bytes are still buffered. Always inspect the
+            // public readable-byte count before treating that result as EOF.
+            if (channel.availableForRead == 0) {
+                val hasContent = channel.awaitContent()
+                if (!hasContent && channel.availableForRead == 0) break
+            }
 
             val count = channel.readAvailable(min = 1) { source ->
                 source.readAtMostTo(output, totalBytesRead, output.size)
             }
             if (count < 0) {
-                // awaitContent and readAvailable are single-reader operations;
-                // a negative result here means no readable byte remains.
-                break
+                // No byte was available at this instant; retry through the
+                // suspending await path instead of treating closure as EOF.
+                continue
             }
             if (count == 0) {
                 throw IOException("Readable channel made no progress")
