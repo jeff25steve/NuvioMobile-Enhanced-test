@@ -3,7 +3,7 @@ package com.nuvio.app.core.network
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.availableForRead
-import io.ktor.utils.io.readAvailable
+import io.ktor.utils.io.read
 import kotlinx.io.IOException
 
 internal expect fun createApiHttpClient(): HttpClient
@@ -20,31 +20,28 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // The byte-array readAvailable overload returns -1 as soon as the channel
-    // is closed, even when its read buffer still contains the producer's final
-    // flushed bytes. The buffer callback overload instead gates on available
-    // bytes, so it can drain that tail after close. awaitContent is used only
-    // when the callback reports an empty buffer.
+    // Keep only maxBytes plus one sentinel byte. ByteReadChannel.read is the
+    // public suspending reader: unlike readAvailable(min, block), it waits for
+    // the next chunk before returning, so a temporarily empty stream is not
+    // mistaken for EOF. The callback copies bytes before the channel advances.
     val output = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
 
     try {
         while (totalBytesRead < output.size) {
-            val count = channel.readAvailable(min = 1) { buffer ->
-                buffer.readAtMostTo(
-                    output,
-                    startIndex = totalBytesRead,
-                    endIndex = output.size,
+            val count = channel.read { source, startIndex, endIndex ->
+                val bytesToCopy = (endIndex - startIndex)
+                    .coerceAtMost(output.size - totalBytesRead)
+                source.copyInto(
+                    destination = output,
+                    destinationOffset = totalBytesRead,
+                    startIndex = startIndex,
+                    endIndex = startIndex + bytesToCopy,
                 )
+                bytesToCopy
             }
 
-            if (count < 0) {
-                // A closed channel may still have readable bytes buffered.
-                // Recheck the public availableForRead count before declaring
-                // EOF; awaitContent suspends while an open channel is empty.
-                if (!channel.awaitContent() && channel.availableForRead == 0) break
-                continue
-            }
+            if (count < 0) break
             if (count == 0) {
                 throw IOException("Readable channel made no progress")
             }
