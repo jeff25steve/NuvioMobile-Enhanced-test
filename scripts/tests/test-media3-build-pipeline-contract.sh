@@ -158,6 +158,28 @@ required_premerge_workflow_markers = (
 for marker in required_premerge_workflow_markers:
     if marker not in workflow:
         raise SystemExit(f"FAIL: native/AAR pre-merge gate is missing workflow contract: {marker}")
+# Native AAR qualification must preserve the actual Media3 Gradle failure reports,
+# including when the build task fails before AAR publication or APK validation.
+native_report_step = workflow.find("Retain Media3 JUnit XML and HTML reports on success or failure")
+native_summary_step = workflow.find("Summarize Media3 JUnit failures")
+aar_build_step = workflow.find("Build and verify the seven-AAR family")
+aar_upload_step = workflow.find("Upload the complete verified custom AAR family and provenance")
+if min(native_report_step, native_summary_step, aar_build_step, aar_upload_step) < 0:
+    raise SystemExit("FAIL: native AAR workflow must retain and summarize Media3 JUnit diagnostics.")
+if not (aar_build_step < native_report_step < native_summary_step < aar_upload_step):
+    raise SystemExit("FAIL: Media3 diagnostics must be collected after Gradle and before successful-AAR publication.")
+diagnostic_block = workflow[native_report_step:aar_upload_step]
+for marker in (
+    "if: always()",
+    "actions/upload-artifact@v7",
+    "buildout/test-results/testDebugUnitTest/**/*.xml",
+    "buildout/reports/tests/testDebugUnitTest/**",
+    "if-no-files-found: warn",
+    "summarize-media3-junit.py --allow-empty",
+):
+    if marker not in diagnostic_block:
+        raise SystemExit(f"FAIL: native Media3 failure diagnostics omit required behavior: {marker}")
+
 pull_request_section = workflow.split("\n  pull_request:\n", 1)[1].split("\n  push:\n", 1)[0] if "\n  pull_request:\n" in workflow and "\n  push:\n" in workflow else ""
 if "    branches:\n      - main-build-testing" not in pull_request_section:
     raise SystemExit("FAIL: native/AAR build workflow does not gate PRs targeting main-build-testing.")
