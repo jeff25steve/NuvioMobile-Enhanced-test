@@ -120,6 +120,15 @@ jobs:
         with:
           python-version: '3.12.8'
 
+      - name: Validate migration source contracts
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/tests/test-media3-aar-provenance.sh
+          sh scripts/tests/test-media3-build-pipeline-contract.sh
+          sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
+
       - name: Set up Android SDK
         if: needs.plan.result == 'success'
         uses: android-actions/setup-android@v4
@@ -143,14 +152,6 @@ jobs:
             "$init_dir/00-maven-central-mirror.init.gradle"
           echo "Installed Maven Central mirror routing before the Media3 source host-test build."
 
-      - name: Validate migration source contracts
-        if: needs.plan.result == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          sh scripts/tests/test-media3-aar-provenance.sh
-          sh scripts/tests/test-media3-build-pipeline-contract.sh
-          sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
 
       - name: Run existing Media3 inventory and compatibility contracts
         if: needs.plan.result == 'success'
