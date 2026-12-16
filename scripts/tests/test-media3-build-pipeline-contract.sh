@@ -1329,6 +1329,8 @@ for marker in (
     "nuvio-media3-1.11.1-patches-v30-applied",
     'OLDER_V29_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v29-applied"',
     "PRECACHE_COMPLETION_PATCH",
+    '"$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH" "$PRECACHE_COMPLETION_PATCH" "$HDMV_PATCH"',
+    "DUPLICATE_TRACKS_PATCH PRECACHE_COMPLETION_PATCH HDMV_PATCH",
     'BUILD_FFMPEG="$REPO_DIR/tools/media3/build-ffmpeg-9.1.sh"',
     "6a99270c64693cc15df80e2fc8ce6b1628a954b5",
 ):
@@ -1343,9 +1345,11 @@ for marker in (
         raise SystemExit(f"FAIL: source patch applier is missing its v30 inventory guard: {marker}")
 if "build-ffmpeg-6.1.sh" in prefetch_test:
     raise SystemExit("FAIL: Media3 1.11.1 source-patch tests must not validate the superseded FFmpeg 6.1 builder.")
+if "preflights all 27 ordered source/build patches" not in patch_readme:
+    raise SystemExit("FAIL: Media3 patch README must describe the current 27-patch series.")
 if "sh tools/media3/build-aar-family.sh /path/to/patched/moneytoo-media-checkout" not in patch_readme:
     raise SystemExit("FAIL: Media3 patch README must direct native qualification through the seven-AAR FFmpeg 9.1 orchestrator.")
-print("PASS: MP4 source-patch contract follows the manifest, includes PreCacheHelper completion synchronization, checks the v30/v29 transition and targets FFmpeg 9.1.")
+print("PASS: MP4 source-patch contract follows the manifest, explicit patch lists, PreCacheHelper completion synchronization, v30/v29 state transition and FFmpeg 9.1.")
 PY
 
 printf 'PASS: Media3 1.11.1 build-pipeline static contract. No Gradle task or native build was run.\n'
