@@ -1,5 +1,51 @@
 # Media3 custom AAR provenance and 1.11.1 source map
 
+## Latest verified FFmpeg 9.1 qualification — 2026-12-16
+
+The FFmpeg 9.1 candidate has now completed its CI qualification on PR head
+[`eb34e5da2b2203ca8328158b6a61c57188e0f47c`](https://github.com/jeff25steve/NuvioMobile-Enhanced-test/commit/eb34e5da2b2203ca8328158b6a61c57188e0f47c).
+Recovery merged the candidate PR on 2026-12-16 after the exact-head checks below passed.
+
+- **Source pins:** Media3 1.11.1 custom source commit
+  `7286492527b8db7116f56abe836cba62002e3029`; FFmpeg 9.1 commit
+  `6a99270c64693cc15df80e2fc8ce6b1628a954b5`.
+- **Native build:** all four Android ABIs completed; the builder found, staged and
+  verified all seven AARs, their API/ABI inventory, provenance and hashes.
+- **Media3 tests:** 18,613 JUnit cases recorded, zero failures/errors and 328
+  skipped in the retained native qualification reports.
+- **App integration:** Full Debug and Play Store Debug were both built against
+  the freshly generated decoder AARs. Both APKs passed ZIP alignment and the
+  64-bit ELF 16 KiB alignment checks; the verifier also checks ELF machine and
+  load-segment structure for all packaged ABIs.
+- **Native AAR artifact:** [workflow run 49702955720](https://github.com/jeff25steve/NuvioMobile-Enhanced- test/actions/runs/49702955720) (correct URL below) uploaded
+  `media3-1.11.1-custom-aar-family`, SHA-256
+  `5039c3684ce54502f63a522e2487e59fd6b697e48fba0499905b209de25fe9a8`.
+- **APK validation artifact:** the same run uploaded
+  `media3-1.11.1-upgrade-apk-validation`, SHA-256
+  `dfdd7c4f9c154de69e27d913f9175896243bb577068510a9d2a537bfb9e94220`.
+- **Host regression:** 5,067 tests executed; 5,048 passed, 11 pre-existing
+  baseline failures remained visible, and 8 were skipped. The baseline gate
+  passed with zero new regressions. The underlying Gradle test task still
+  reported its 11 known failures; they were not suppressed or removed.
+- **Benchmark contract:** [run 49702955917](https://github.com/jeff25steve/NuvioMobile-Enhanced-test/actions/runs/49702955917)
+  passed. This validates benchmark tooling/contracts, not a physical-device
+  performance measurement.
+- **Full Debug workflow:** [run 49702955671](https://github.com/jeff25steve/NuvioMobile-Enhanced-test/actions/runs/49702955671)
+  passed its exact-head build checks.
+
+**Qualification boundary:** this proves the pinned native build, seven-AAR
+artifact family, app integration and APK alignment in CI. It does not prove
+decoder audio quality, bit-perfect output, TrueHD/Opus/AAC playback behavior,
+or performance on a physical phone. Those still require playback and
+measurement on a real Android device.
+
+The dated sections below are historical research and implementation notes.
+Any earlier statements that the FFmpeg 9.1 build, seven-AAR generation or
+APK integration had not been executed are superseded by the verified
+qualification above. Earlier FFmpeg 6.1.7 references describe a superseded
+candidate, not the current build.
+
+
 **Updated:** 2026-12-04  
 **Target:** AndroidX Media3 1.11.1 stable  
 **Implementation branch:** `upgrade/media3-1.11.1-rebuild`
