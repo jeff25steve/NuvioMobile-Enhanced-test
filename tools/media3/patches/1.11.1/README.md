@@ -40,7 +40,7 @@ After the source patches are installed, run the separately authorized seven-AAR 
 sh tools/media3/build-aar-family.sh /path/to/patched/moneytoo-media-checkout
 ```
 
-That script pins FFmpeg 6.1.7 tag `n6.1.7` at commit `64f08760e20e4b48b5278f1cc1f8829f3c198f5c`, NDK `29.0.14206865`, minSdk 24, and the four Android ABIs. It builds only the FFmpeg static libraries; it does not assemble the Media3 AARs or run Gradle.
+The orchestrator pins FFmpeg 9.1 to immutable `release/9.1` commit `6a99270c64693cc15df80e2fc8ce6b1628a954b5`, NDK `29.0.14206865`, minSdk 24 and the four Android ABIs. It builds the native decoder and all seven Media3 AARs from the same reviewed source set, then verifies AAR provenance and ELF alignment before retaining the artifacts.
 
 ## 0002 — EBML unknown-element state reset
 
