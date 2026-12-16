@@ -595,6 +595,19 @@ if "meson==1.6.1" not in workflow or "ninja==1.11.1" not in workflow:
     raise SystemExit("FAIL: workflow must install the pinned Meson and Ninja versions.")
 if "python -m pip install" not in workflow or "--user" not in workflow:
     raise SystemExit("FAIL: workflow must install Meson and Ninja into the user Python environment.")
+
+nasm_step = build_job.split("Install pinned NASM 2.16.03", 1)[1].split("Set up Gradle with PR-safe cache policy", 1)[0]
+if "sudo apt-get update" in nasm_step or "sudo apt-get install" in nasm_step:
+    raise SystemExit("FAIL: NASM setup must not run a global APT update/install that can be blocked by unrelated third-party repositories.")
+for marker in (
+    "for tool in cc gcc g++ make perl curl xz tar sha256sum; do",
+    'command -v "$tool"',
+    "https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/nasm-2.16.03.tar.xz",
+    "1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148",
+    "sha256sum --check --status",
+):
+    if marker not in nasm_step:
+        raise SystemExit(f"FAIL: NASM setup is missing a pinned, runner-provided prerequisite or archive-integrity check: {marker}")
 if not re.search(r"(?m)^  pull_request:$", workflow):
     raise SystemExit("FAIL: custom AAR workflow must qualify native builds on pull requests.")
 if re.search(r"(?m)^  schedule:", workflow):
@@ -1166,6 +1179,19 @@ if "meson==1.6.1" not in workflow or "ninja==1.11.1" not in workflow:
     raise SystemExit("FAIL: workflow must install the pinned Meson and Ninja versions.")
 if "python -m pip install" not in workflow or "--user" not in workflow:
     raise SystemExit("FAIL: workflow must install Meson and Ninja into the user Python environment.")
+
+nasm_step = build_job.split("Install pinned NASM 2.16.03", 1)[1].split("Set up Gradle with PR-safe cache policy", 1)[0]
+if "sudo apt-get update" in nasm_step or "sudo apt-get install" in nasm_step:
+    raise SystemExit("FAIL: NASM setup must not run a global APT update/install that can be blocked by unrelated third-party repositories.")
+for marker in (
+    "for tool in cc gcc g++ make perl curl xz tar sha256sum; do",
+    'command -v "$tool"',
+    "https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/nasm-2.16.03.tar.xz",
+    "1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148",
+    "sha256sum --check --status",
+):
+    if marker not in nasm_step:
+        raise SystemExit(f"FAIL: NASM setup is missing a pinned, runner-provided prerequisite or archive-integrity check: {marker}")
 if not re.search(r"(?m)^  pull_request:$", workflow):
     raise SystemExit("FAIL: custom AAR workflow must qualify native builds on pull requests.")
 if re.search(r"(?m)^  schedule:", workflow):
