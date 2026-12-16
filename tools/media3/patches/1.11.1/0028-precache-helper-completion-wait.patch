@@ -31,11 +31,10 @@ diff --git a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/
 +        .when(mockPreCacheHelperListener)
 +        .onPreCacheCompleted(any());
      PreCacheHelper preCacheHelper =
-@@ -436,4 +444,7 @@
+@@ -436,4 +444,6 @@
      downloader.finish();
      shadowOf(preCacheLooper).idle();
 +    runMainLooperUntil(() -> preCacheTerminated.get());
 +    shadowOf(Looper.getMainLooper()).idle();
-+
  
      preCacheHelper.preCache(/* startPositionMs= */ 0, /* durationMs= */ 1000L);
