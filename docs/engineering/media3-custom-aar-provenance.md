@@ -17,7 +17,7 @@ Recovery merged the candidate PR on 2026-12-16 after the exact-head checks below
   the freshly generated decoder AARs. Both APKs passed ZIP alignment and the
   64-bit ELF 16 KiB alignment checks; the verifier also checks ELF machine and
   load-segment structure for all packaged ABIs.
-- **Native AAR artifact:** [workflow run 49702955720](https://github.com/jeff25steve/NuvioMobile-Enhanced- test/actions/runs/49702955720) (correct URL below) uploaded
+- **Native AAR artifact:** [workflow run 49702955720](https://github.com/jeff25steve/NuvioMobile-Enhanced-test/actions/runs/49702955720) uploaded
   `media3-1.11.1-custom-aar-family`, SHA-256
   `5039c3684ce54502f63a522e2487e59fd6b697e48fba0499905b209de25fe9a8`.
 - **APK validation artifact:** the same run uploaded
