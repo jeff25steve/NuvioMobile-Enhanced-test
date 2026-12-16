@@ -71,8 +71,16 @@ class PrValidationWorkflowTests(unittest.TestCase):
             self.assertNotIn("ref: ${{ github.event.pull_request.base.sha || github.sha }}", workflow, relative_path)
             self.assertIn("refs/pull/", workflow, relative_path)
             self.assertIn("working-directory: trusted", workflow, relative_path)
-            self.assertIn("if [[ ! -f scripts/ci/pr-validation-plan.py ]]", workflow, relative_path)
-            self.assertIn('git show "${HEAD_SHA}:scripts/ci/pr-validation-plan.py"', workflow, relative_path)
+            self.assertIn("name: Require trusted validation planner", workflow, relative_path)
+            self.assertIn("test -f scripts/ci/pr-validation-plan.py", workflow, relative_path)
+            self.assertIn("ref: main-build-testing", workflow, relative_path)
+            self.assertNotIn("git show", workflow, relative_path)
+            self.assertNotIn("Bootstrap only during the first rollout PR", workflow, relative_path)
+            self.assertLess(
+                workflow.index("Require trusted validation planner"),
+                workflow.index("Classify this PR's validation requirements"),
+                relative_path,
+            )
             self.assertIn("python3 scripts/ci/pr-validation-plan.py", workflow, relative_path)
 
     def test_full_workflow_runs_when_only_playstore_distribution_is_affected(self):
