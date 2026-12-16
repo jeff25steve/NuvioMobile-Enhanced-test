@@ -51,6 +51,7 @@ class DebugLogsSettingsLayoutTest {
         }
         InAppLogger.info("Metadata/TMDB", message)
         val completeLogLine = InAppLogger.entries.value.single().line
+        val plainWrapProbe = "plain-text-wrapping-control ".repeat(40)
 
         compose.setContent {
             NuvioTheme {
@@ -70,7 +71,7 @@ class DebugLogsSettingsLayoutTest {
                             .testTag("debug_logs_wrap_probe"),
                     ) {
                         Text(
-                            text = completeLogLine,
+                            text = plainWrapProbe,
                             modifier = Modifier.fillMaxSize().testTag("debug_logs_wrap_probe_text"),
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = FontFamily.Monospace,
