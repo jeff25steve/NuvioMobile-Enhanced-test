@@ -12,9 +12,12 @@ EXPECTED_CMAKE_VERSION="3.31.6"
 EXPECTED_MESON_VERSION="1.6.1"
 EXPECTED_NINJA_VERSION="1.11.1"
 EXPECTED_NASM_VERSION="2.16.03"
-EXPECTED_JAVA_MAJOR="17"
+EXPECTED_JAVA_MAJOR="21"
 OUTPUT_ROOT="${MEDIA3_AAR_OUTPUT_DIR:-$REPO_ROOT/build/media3-1.11.1-aars}"
 INVENTORY_SCRIPT="$REPO_ROOT/scripts/media3/inventory-custom-aars.sh"
+FFMPEG_BUILD_WRAPPER="$REPO_ROOT/tools/media3/build-ffmpeg-9.1.sh"
+FFMPEG_BUILD_HELPER_ADAPTER="$REPO_ROOT/tools/media3/prepare-ffmpeg-9.1-media3-build-script.sh"
+AAR_OUTPUT_DIR_RESOLVER="$REPO_ROOT/tools/media3/resolve-aar-output-dir.sh"
 BASELINE_INVENTORY="$REPO_ROOT/build/reports/media3-aar-inventory/manifest.tsv"
 TEMP_DIR="$(mktemp -d)"
 STAGING_ROOT=""
@@ -45,6 +48,9 @@ version_equals() {
 
 [ -n "$SOURCE_ROOT" ] || fail "Usage: $0 PATH_TO_CLEAN_PINNED_MEDIA3_CHECKOUT"
 [ -d "$SOURCE_ROOT/.git" ] || fail "Media3 source root is not a Git checkout: $SOURCE_ROOT"
+[ -s "$FFMPEG_BUILD_WRAPPER" ] || fail "FFmpeg 9.1 native build wrapper is missing: $FFMPEG_BUILD_WRAPPER"
+[ -s "$FFMPEG_BUILD_HELPER_ADAPTER" ] || fail "FFmpeg 9.1 Media3 helper adapter is missing: $FFMPEG_BUILD_HELPER_ADAPTER"
+[ -s "$AAR_OUTPUT_DIR_RESOLVER" ] || fail "Media3 AAR output directory resolver is missing: $AAR_OUTPUT_DIR_RESOLVER"
 SOURCE_ROOT="$(CDPATH= cd -- "$SOURCE_ROOT" && pwd)"
 [ ! -e "$OUTPUT_ROOT" ] && [ ! -L "$OUTPUT_ROOT" ] || fail "Staging output already exists; preserve/review it or choose a new MEDIA3_AAR_OUTPUT_DIR: $OUTPUT_ROOT"
 mkdir -p "$(dirname -- "$OUTPUT_ROOT")"
@@ -133,7 +139,13 @@ case "$NINJA_VERSION" in
         ;;
 esac
 PIP_NINJA_VERSION="$(python3 -m pip show ninja | sed -n 's/^Version: //p')"
-version_equals "$PIP_NINJA_VERSION" "$EXPECTED_NINJA_VERSION" "Pinned pip Ninja package version"
+case "$PIP_NINJA_VERSION" in
+    "$EXPECTED_NINJA_VERSION"|"${EXPECTED_NINJA_VERSION}".*)
+        ;;
+    *)
+        fail "Pinned pip Ninja package version must be $EXPECTED_NINJA_VERSION (Kitware build suffixes are allowed); found $PIP_NINJA_VERSION."
+        ;;
+esac
 version_equals "$(nasm -v | awk '{ print $3 }')" "$EXPECTED_NASM_VERSION" "NASM version"
 version_equals "$(python3 --version | awk '{ print $2 }')" "3.12.8" "Python version"
 
@@ -160,6 +172,18 @@ for name in manifest["source_patch_files"]:
         raise SystemExit(f"FAIL: missing source patch for provenance: {name}")
     lines.append(f"patch_sha256.{name}={hashlib.sha256(path.read_bytes()).hexdigest()}")
 
+ffmpeg_native = manifest["ffmpeg"]["native_build"]
+ffmpeg_patch_applier = repo_root / ffmpeg_native["patch_applier"]
+if not ffmpeg_patch_applier.is_file():
+    raise SystemExit("FAIL: missing FFmpeg patch applier for provenance.")
+lines.append(f"ffmpeg_patch_applier_sha256={hashlib.sha256(ffmpeg_patch_applier.read_bytes()).hexdigest()}")
+for item in ffmpeg_native["source_patches"]:
+    name = item["path"]
+    path = repo_root / name
+    if not path.is_file():
+        raise SystemExit(f"FAIL: missing FFmpeg native source patch for provenance: {name}")
+    lines.append(f"ffmpeg_source_patch_sha256.{name}={hashlib.sha256(path.read_bytes()).hexdigest()}")
+
 diff = subprocess.run(
     ["git", "-C", str(source_root), "diff", "--binary", "HEAD"],
     check=True,
@@ -173,7 +197,9 @@ overlay_files = (
     "libraries/decoder_ffmpeg/src/main/jni/ffmpeg_jni.cc",
     "libraries/decoder_ffmpeg/src/main/jni/downmix_math.h",
     "libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_buffer.h",
+    "libraries/decoder_ffmpeg/src/main/jni/ffmpeg_output_format.h",
     "libraries/decoder_ffmpeg/src/androidTest/java/androidx/media3/decoder/ffmpeg/FfmpegDownmixApiContractTest.java",
+    "libraries/decoder_ffmpeg/src/test/java/androidx/media3/decoder/ffmpeg/FfmpegAudioRendererPolicyTest.java",
 )
 for name in overlay_files:
     path = source_root / name
@@ -187,7 +213,7 @@ PY
 # Prepare pinned dav1d/cpu_features/MPEG-H inputs and build AV1 for all ABIs.
 sh "$REPO_ROOT/tools/media3/prepare-native-dependencies.sh" "$SOURCE_ROOT"
 
-sh "$REPO_ROOT/tools/media3/build-ffmpeg-6.1.sh" "$SOURCE_ROOT"
+sh "$REPO_ROOT/tools/media3/build-ffmpeg-9.1.sh" "$SOURCE_ROOT"
 
 # Gradle's externalNativeBuild compiles the pinned MPEG-H source and JNI wrapper.
 [ -f "$SOURCE_ROOT/libraries/decoder_mpegh/src/main/jni/libmpegh/CMakeLists.txt" ] \
@@ -243,8 +269,7 @@ verify_api() {
 verify_aar() {
     module="$1"
     artifact="$2"
-    aar_dir="$SOURCE_ROOT/libraries/$module/build/outputs/aar"
-    [ -d "$aar_dir" ] || fail "AAR output directory is missing for $module."
+    aar_dir="$(sh "$AAR_OUTPUT_DIR_RESOLVER" "$SOURCE_ROOT" "$module")"
     find "$aar_dir" -maxdepth 1 -type f -name '*-release.aar' -print > "$TEMP_DIR/aar-files.txt"
     count="$(awk 'END { print NR + 0 }' "$TEMP_DIR/aar-files.txt")"
     [ "$count" -eq 1 ] || fail "Expected exactly one release AAR for $module; found $count."
@@ -343,7 +368,16 @@ PY
                 grep -Fxq "$license_asset" "$TEMP_DIR/archive-entries.txt" \
                     || fail "FFmpeg AAR is missing required license asset: $license_asset"
             done
-            for method in setAudioOutputChannels setDownmixNormalizationEnabled setCenterMixLevelDb isCenterMixActive isAudioPathActive; do
+            for method in \
+                setAudioOutputChannels \
+                setDownmixNormalizationEnabled \
+                setCenterMixLevelDb \
+                isCenterMixActive \
+                isAudioPathActive \
+                getActiveDecoderName \
+                getActiveOutputChannelCount \
+                getActiveOutputSampleRate \
+                getActiveOutputEncoding; do
                 verify_api "$destination" "androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer" "$method"
             done
             ;;
@@ -388,6 +422,82 @@ for report in media3-native-dependencies.txt media3-ffmpeg-native-build.txt; do
     cp "$source_report" "$NATIVE_REPORT_DIR/$report"
 done
 cp "$STAGING_ROOT/source-patch-provenance.txt" "$NATIVE_REPORT_DIR/source-patch-provenance.txt"
+
+# Refuse to mark a native upgrade as built unless the actual FFmpeg archives
+# and decoder patches match the exact manifest pins used for this AAR family.
+python3 - "$REPO_ROOT/tools/media3/manifest/1.11.1.json" "$NATIVE_REPORT_DIR/media3-ffmpeg-native-build.txt" "$NATIVE_REPORT_DIR/source-patch-provenance.txt" "$SOURCE_ROOT/libraries/decoder_ffmpeg/src/main/jni/build_ffmpeg.sh" "$FFMPEG_BUILD_WRAPPER" "$FFMPEG_BUILD_HELPER_ADAPTER" <<'PY'
+import hashlib
+import json
+import pathlib
+import re
+import sys
+
+manifest_path, ffmpeg_report_path, source_report_path, media3_helper_path, wrapper_path, adapter_path = map(pathlib.Path, sys.argv[1:])
+manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+native = manifest["native_dependencies"]["ffmpeg"]
+build = manifest["ffmpeg"]["native_build"]
+ffmpeg_report = ffmpeg_report_path.read_text(encoding="utf-8").splitlines()
+source_report = source_report_path.read_text(encoding="utf-8").splitlines()
+
+def require_line(lines, expected, label):
+    if expected not in lines:
+        raise SystemExit(f"FAIL: {label} does not match the reviewed FFmpeg 9.1 provenance: {expected}")
+
+require_line(ffmpeg_report, f"ffmpeg_source_commit={native['commit']}", "FFmpeg native report")
+require_line(ffmpeg_report, f"ffmpeg_version={native['version']}", "FFmpeg native report")
+require_line(ffmpeg_report, f"libavcodec_version_major={build['library_majors']['avcodec']}", "FFmpeg native report")
+require_line(ffmpeg_report, f"libavutil_version_major={build['library_majors']['avutil']}", "FFmpeg native report")
+require_line(ffmpeg_report, f"libswresample_version_major={build['library_majors']['swresample']}", "FFmpeg native report")
+require_line(ffmpeg_report, "decoder_symbol_verification=passed_for_all_four_abis", "FFmpeg native report")
+require_line(ffmpeg_report, "abis=armeabi-v7a,arm64-v8a,x86,x86_64", "FFmpeg native report")
+
+require_line(
+    ffmpeg_report,
+    f"media3_upstream_ffmpeg_build_script_sha256={hashlib.sha256(media3_helper_path.read_bytes()).hexdigest()}",
+    "Pinned Media3 build helper provenance",
+)
+require_line(
+    ffmpeg_report,
+    f"ffmpeg_build_wrapper_sha256={hashlib.sha256(wrapper_path.read_bytes()).hexdigest()}",
+    "Nuvio FFmpeg build wrapper provenance",
+)
+require_line(
+    ffmpeg_report,
+    f"media3_ffmpeg_build_helper_adapter_sha256={hashlib.sha256(adapter_path.read_bytes()).hexdigest()}",
+    "FFmpeg 9.1 Media3 helper adapter provenance",
+)
+require_line(ffmpeg_report, "ffmpeg_obsolete_postproc_option_removed=true", "FFmpeg 9.1 helper compatibility")
+media3_helper_source = media3_helper_path.read_bytes()
+postproc_option_pattern = rb"(?m)^[\t ]*--disable-postproc[\t ]*\r?$"
+disable_everything_pattern = rb"(?m)^[\t ]*--disable-everything[\t ]*\r?$"
+if len(re.findall(postproc_option_pattern, media3_helper_source)) != 1:
+    raise SystemExit("FAIL: pinned Media3 helper does not contain exactly one obsolete postproc option.")
+if len(re.findall(disable_everything_pattern, media3_helper_source)) != 1:
+    raise SystemExit("FAIL: pinned Media3 helper does not retain exactly one --disable-everything guard.")
+effective_helper = re.sub(
+    rb"(?m)^[\t ]*--disable-postproc[\t ]*\r?\n",
+    b"",
+    media3_helper_source,
+    count=1,
+)
+if b"--disable-postproc" in effective_helper or b"--disable-everything" not in effective_helper:
+    raise SystemExit("FAIL: expected FFmpeg 9.1 helper adaptation is not limited to the obsolete postproc option.")
+require_line(
+    ffmpeg_report,
+    f"media3_effective_ffmpeg_build_script_sha256={hashlib.sha256(effective_helper).hexdigest()}",
+    "Adapted Media3 build helper provenance",
+)
+for abi in ("armeabi-v7a", "arm64-v8a", "x86", "x86_64"):
+    for library in ("avcodec", "avutil", "swresample"):
+        prefix = f"{abi}\t{library}\t"
+        if not any(line.startswith(prefix) for line in ffmpeg_report):
+            raise SystemExit(f"FAIL: FFmpeg native report is missing {abi}/{library} archive hash.")
+
+require_line(source_report, f"ffmpeg_patch_applier_sha256={build['patch_applier_sha256']}", "Source patch provenance")
+for item in build["source_patches"]:
+    expected = f"ffmpeg_source_patch_sha256.{item['path']}={item['sha256']}"
+    require_line(source_report, expected, "Source patch provenance")
+PY
 
 python3 - "$STAGING_ROOT/build-spec.json" "$ARTIFACT_REPORT" "$STAGING_ROOT/build-result.json" <<'PY'
 import csv

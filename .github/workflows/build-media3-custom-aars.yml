@@ -1,16 +1,42 @@
 name: Build Media3 1.11.1 Custom AAR Family
 
-# Keep manual dispatch and run the expensive rebuild only for Media3 source/toolchain/test inputs
-# that land on main-build-testing. Documentation-only edits do not rebuild native artifacts.
+# Native FFmpeg/Media3 changes are qualified here before merge. Pull requests
+# build all seven AARs and both Android APKs against the freshly generated
+# decoder AARs. Results are retained as workflow artifacts; this workflow never
+# writes generated binaries back to the integration branch.
 on:
-  workflow_dispatch:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+    branches:
+      - main-build-testing
+    paths:
+      - '.github/workflows/build-media3-custom-aars.yml'
+      - '.github/workflows/android-host-regression.yml'
+      - '.github/gradle/maven-central-mirror.init.gradle'
+      - 'tools/media3/apply-patches.sh'
+      - 'tools/media3/build-aar-family.sh'
+      - 'tools/media3/build-ffmpeg-9.1.sh'
+      - 'tools/media3/prepare-ffmpeg-9.1-media3-build-script.sh'
+      - 'tools/media3/apply-ffmpeg-9.1-patches.sh'
+      - 'tools/media3/ffmpeg-patches/9.1/**'
+      - 'tools/media3/prepare-native-dependencies.sh'
+      - 'tools/media3/verify-apk-16k.sh'
+      - 'tools/media3/manifest/**'
+      - 'tools/media3/patches/**'
+      - '!tools/media3/patches/**/*.md'
   push:
     branches:
       - main-build-testing
     paths:
+      - '.github/workflows/build-media3-custom-aars.yml'
+      - '.github/workflows/android-host-regression.yml'
+      - '.github/gradle/maven-central-mirror.init.gradle'
       - 'tools/media3/apply-patches.sh'
       - 'tools/media3/build-aar-family.sh'
-      - 'tools/media3/build-ffmpeg-6.1.sh'
+      - 'tools/media3/build-ffmpeg-9.1.sh'
+      - 'tools/media3/prepare-ffmpeg-9.1-media3-build-script.sh'
+      - 'tools/media3/apply-ffmpeg-9.1-patches.sh'
+      - 'tools/media3/ffmpeg-patches/9.1/**'
       - 'tools/media3/prepare-native-dependencies.sh'
       - 'tools/media3/verify-apk-16k.sh'
       - 'tools/media3/manifest/**'
@@ -18,37 +44,50 @@ on:
       - '!tools/media3/patches/**/*.md'
 
 permissions:
-  contents: write
-
-concurrency:
-  group: media3-1.11.1-custom-aar-${{ github.ref }}
-  cancel-in-progress: false
+  contents: read
 
 jobs:
   build-custom-media3-aars:
-    name: Rebuild all seven Nuvio Media3 AARs
+    name: Build native FFmpeg 9.1, verify seven AARs and compile Android apps
     runs-on: ubuntu-24.04
-    timeout-minutes: 240
+    timeout-minutes: 360
+    permissions:
+      contents: read
+    concurrency:
+      group: media3-1.11.1-custom-aar-build-${{ github.event.pull_request.number || github.ref }}
+      cancel-in-progress: true
 
     env:
       MEDIA3_SOURCE_COMMIT: 7286492527b8db7116f56abe836cba62002e3029
       ANDROID_NDK_VERSION: 29.0.14206865
+      ANDROID_APP_NDK_VERSION: 28.2.13676358
       ANDROID_CMAKE_VERSION: 3.31.6
 
     steps:
-      - name: Checkout Nuvio migration branch
+      - name: Checkout the exact PR merge/push commit
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
 
-      - name: Set up Java 17
+      - name: Set up Java 21
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Python 3.12.8
         uses: actions/setup-python@v6
         with:
           python-version: '3.12.8'
+
+      - name: Validate migration source and build contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/tests/test-media3-aar-provenance.sh
+          sh scripts/tests/test-media3-build-pipeline-contract.sh
+          sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
@@ -63,19 +102,41 @@ jobs:
           {
             echo "ANDROID_SDK_ROOT=$SDK_ROOT"
             echo "ANDROID_HOME=$SDK_ROOT"
+            echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/$ANDROID_NDK_VERSION"
+            echo "ANDROID_NDK_ROOT=$SDK_ROOT/ndk/$ANDROID_NDK_VERSION"
+            echo "ANDROID_NDK_HOST=linux-x86_64"
           } >> "$GITHUB_ENV"
+          echo "$SDK_ROOT/cmake/$ANDROID_CMAKE_VERSION/bin" >> "$GITHUB_PATH"
+          echo "$SDK_ROOT/build-tools/36.0.0" >> "$GITHUB_PATH"
           sdkmanager --install \
             "platform-tools" \
             "platforms;android-36" \
             "build-tools;36.0.0" \
-            "ndk;${ANDROID_NDK_VERSION}" \
-            "cmake;${ANDROID_CMAKE_VERSION}"
-          {
-            echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
-            echo "ANDROID_NDK_ROOT=${ANDROID_SDK_ROOT}/ndk/${ANDROID_NDK_VERSION}"
-            echo "ANDROID_NDK_HOST=linux-x86_64"
-          } >> "$GITHUB_ENV"
-          echo "$SDK_ROOT/cmake/${ANDROID_CMAKE_VERSION}/bin" >> "$GITHUB_PATH"
+            "ndk;$ANDROID_NDK_VERSION" \
+            "cmake;$ANDROID_CMAKE_VERSION"
+
+          APP_NDK_ROOT="$SDK_ROOT/ndk/$ANDROID_APP_NDK_VERSION"
+          app_ndk_installed=false
+          for attempt in 1 2 3; do
+            if [[ -s "$APP_NDK_ROOT/source.properties" ]]; then
+              app_ndk_installed=true
+              break
+            fi
+            if sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION" && [[ -s "$APP_NDK_ROOT/source.properties" ]]; then
+              app_ndk_installed=true
+              break
+            fi
+            if [[ ! -s "$APP_NDK_ROOT/source.properties" && -d "$APP_NDK_ROOT" ]]; then
+              rm -rf "$APP_NDK_ROOT"
+            fi
+            [[ "$attempt" -eq 3 ]] || sleep 10
+          done
+          [[ "$app_ndk_installed" == true ]] || {
+            echo "Could not install application NDK $ANDROID_APP_NDK_VERSION." >&2
+            exit 1
+          }
+          grep -Fqx "Pkg.Revision = $ANDROID_APP_NDK_VERSION" "$APP_NDK_ROOT/source.properties"
+          echo "Verified application NDK $ANDROID_APP_NDK_VERSION."
 
       - name: Install pinned Meson and Ninja
         shell: bash
@@ -88,17 +149,33 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends build-essential curl xz-utils
+          # The pinned Ubuntu 24.04 hosted image already includes the compiler,
+          # make, curl and xz tools. Do not refresh unrelated third-party package
+          # sources as part of this source-only NASM build prerequisite step.
+          for tool in cc gcc g++ make perl curl xz tar sha256sum; do
+            command -v "$tool" >/dev/null 2>&1 || {
+              echo "Ubuntu 24.04 hosted image is missing NASM build prerequisite: $tool" >&2
+              exit 1
+            }
+          done
           curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 2 \
             https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/nasm-2.16.03.tar.xz \
             --output "$RUNNER_TEMP/nasm-2.16.03.tar.xz"
+          echo "1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148  $RUNNER_TEMP/nasm-2.16.03.tar.xz" | sha256sum --check --status
           tar -xJf "$RUNNER_TEMP/nasm-2.16.03.tar.xz" -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/nasm-2.16.03"
           ./configure --prefix="$HOME/.local"
           make -j2
           make install
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+
+      - name: Set up Gradle with PR-safe cache policy
+        uses: gradle/actions/setup-gradle@v6
+        with:
+          validate-wrappers: true
+          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
       - name: Verify the isolated Media3 build toolchain
         shell: bash
@@ -122,13 +199,6 @@ jobs:
           test "$(python3 --version | awk '{ print $2 }')" = "3.12.8"
           grep -Fq 'Pkg.Revision = 29.0.14206865' "$ANDROID_NDK_HOME/source.properties"
 
-      - name: Validate migration source and build contracts
-        shell: bash
-        run: |
-          set -euo pipefail
-          sh scripts/tests/test-media3-aar-provenance.sh
-          sh scripts/tests/test-media3-build-pipeline-contract.sh
-          sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
 
       - name: Install Maven Central mirror init script
         shell: bash
@@ -140,7 +210,7 @@ jobs:
           install -m 0644 \
             "$GITHUB_WORKSPACE/.github/gradle/maven-central-mirror.init.gradle" \
             "$init_dir/00-maven-central-mirror.init.gradle"
-          echo "Installed Maven Central mirror routing before the trusted Media3 AAR build."
+          echo "Installed Maven Central mirror routing before the trusted Media3 AAR and app builds."
 
       - name: Checkout pinned custom Media3 source
         shell: bash
@@ -158,8 +228,30 @@ jobs:
         run: |
           set -euo pipefail
           sh tools/media3/build-aar-family.sh "$GITHUB_WORKSPACE/media3-source"
+          (
+            cd build/media3-1.11.1-aars
+            sha256sum --check SHA256SUMS
+          )
 
-      - name: Upload verified custom AAR family
+      - name: Retain Media3 JUnit XML and HTML reports on success or failure
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: media3-junit-diagnostics-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            media3-source/libraries/*/buildout/test-results/testDebugUnitTest/**/*.xml
+            media3-source/libraries/*/buildout/reports/tests/testDebugUnitTest/**
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Summarize Media3 JUnit failures
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/ci/summarize-media3-junit.py --allow-empty
+
+      - name: Upload the complete verified custom AAR family and provenance
         uses: actions/upload-artifact@v7
         with:
           name: media3-1.11.1-custom-aar-family
@@ -167,35 +259,124 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Stage the verified AAR family for atomic app integration
-        if: github.ref == 'refs/heads/main-build-testing'
+      - name: Copy rebuilt decoder AARs into the app's local dependency directory
         shell: bash
         run: |
           set -euo pipefail
-          staging="tools/media3/generated-aars"
-          mkdir -p "$staging"
-          cp build/media3-1.11.1-aars/lib-*-release.aar "$staging/"
-          install -m 0644 build/media3-1.11.1-aars/build-result.json "$staging/media3-1.11.1-build-result.json"
-          install -m 0644 build/media3-1.11.1-aars/SHA256SUMS "$staging/SHA256SUMS"
-          test "$(find "$staging" -maxdepth 1 -type f -name 'lib-*-release.aar' | wc -l)" -eq 7
+          app_libs="$GITHUB_WORKSPACE/composeApp/libs"
+          aar_root="$GITHUB_WORKSPACE/build/media3-1.11.1-aars"
+          mkdir -p "$app_libs"
           for name in \
-            lib-common-release.aar \
-            lib-extractor-release.aar \
-            lib-exoplayer-release.aar \
-            lib-ui-release.aar \
             lib-decoder-av1-release.aar \
             lib-decoder-ffmpeg-release.aar \
             lib-decoder-mpegh-release.aar; do
-            test -s "$staging/$name"
+            source_aar="$aar_root/$name"
+            test -s "$source_aar"
+            cp "$source_aar" "$app_libs/$name"
+            cmp -s "$source_aar" "$app_libs/$name"
+            test -s "$app_libs/$name"
+            printf 'Using freshly rebuilt app decoder: %s (%s bytes)\n' \
+              "$name" "$(stat -c '%s' "$app_libs/$name")"
           done
-          test -s "$staging/media3-1.11.1-build-result.json"
-          test -s "$staging/SHA256SUMS"
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add tools/media3/generated-aars/
-          if git diff --cached --quiet; then
-            echo "The staged Media3 1.11.1 AAR family is already identical."
-            exit 0
+          test "$(find "$app_libs" -maxdepth 1 -type f -name 'lib-decoder-*-release.aar' | wc -l)" -eq 3
+          python3 - "$aar_root/build-result.json" "$app_libs" <<'PY'
+          import hashlib
+          import json
+          import pathlib
+          import sys
+
+          result = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+          app_libs = pathlib.Path(sys.argv[2])
+          expected_files = (
+              "lib-decoder-av1-release.aar",
+              "lib-decoder-ffmpeg-release.aar",
+              "lib-decoder-mpegh-release.aar",
+          )
+          artifacts = {item["file"]: item for item in result["artifacts"]}
+          for name in expected_files:
+              expected = artifacts[name]["target_sha256"]
+              actual = hashlib.sha256((app_libs / name).read_bytes()).hexdigest()
+              if actual != expected:
+                  raise SystemExit(f"FAIL: app dependency {name} differs from its verified AAR build result.")
+          print("PASS: Full/Play Store app dependency directory contains the exact three verified decoder AARs.")
+          PY
+
+      - name: Prepare app runtime properties
+        env:
+          LOCAL_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "$LOCAL_PROPERTIES_BASE64" ]; then
+            printf '%s' "$LOCAL_PROPERTIES_BASE64" | base64 --decode > local.properties
+          else
+            touch local.properties
           fi
-          git commit -m "build(media3): stage verified 1.11.1 AAR family"
-          git push origin "HEAD:$GITHUB_REF_NAME"
+          sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE|NUVIO_SUPABASE_URL|NUVIO_SUPABASE_ANON_KEY|NUVIO_SUPABASE_FALLBACK_URL)[[:space:]]*=/d' local.properties
+          discovery_json="$(curl --fail --silent --show-error --location \
+            --retry 3 --connect-timeout 10 --max-time 30 \
+            https://api.nuvio.tv/.well-known/nuvio)"
+          nuvio_backend_url="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["backend_url"])')"
+          nuvio_publishable_key="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["publishable_key"])')"
+          [[ "$nuvio_backend_url" == https://* ]]
+          test -n "$nuvio_publishable_key"
+          cat >> local.properties <<EOF
+          NUVIO_SUPABASE_URL=$nuvio_backend_url
+          NUVIO_SUPABASE_ANON_KEY=$nuvio_publishable_key
+          NUVIO_SUPABASE_FALLBACK_URL=
+          EOF
+          grep -Eq '^NUVIO_SUPABASE_URL=https://.+' local.properties
+          grep -Eq '^NUVIO_SUPABASE_ANON_KEY=.+' local.properties
+
+      - name: Set up Rust for the app's native dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Build Full Debug APK against the FFmpeg 9.1 decoder AAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assembleFullDebug \
+            -Pnuvio.android.distribution=full -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Build Play Store Debug APK against the FFmpeg 9.1 decoder AAR
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assemblePlaystoreDebug \
+            -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Verify both APKs package 16 KiB aligned native libraries
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh tools/media3/verify-apk-16k.sh \
+            androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk \
+            androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
+
+      - name: Upload Full and Play Store app builds using the rebuilt decoder AARs
+        uses: actions/upload-artifact@v7
+        with:
+          name: media3-1.11.1-upgrade-apk-validation
+          path: |
+            androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk
+            androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
+          if-no-files-found: error
+          retention-days: 14
+
+  android-host-regression:
+    name: Run Android host regression suite on the FFmpeg candidate
+    uses: ./.github/workflows/android-host-regression.yml
+    permissions:
+      contents: read
+    secrets: inherit
+

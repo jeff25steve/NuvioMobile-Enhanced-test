@@ -24,6 +24,7 @@ package androidx.media3.decoder.ffmpeg;
 import static com.google.common.base.Preconditions.checkNotNull;
 
 import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
 import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.MimeTypes;
@@ -149,6 +150,9 @@ public final class FfmpegAudioDecoder
       if (nativeContext == 0) {
         return new FfmpegDecoderException("Error resetting (see logcat).");
       }
+      // DecoderAudioRenderer keeps its AudioSink configured across a decoder flush.
+      // The native decoder therefore preserves the first output PCM channel layout and
+      // sample rate for this decoder instance, including across seeks.
     }
     ByteBuffer inputData = Util.castNonNull(inputBuffer.data);
     int inputSize = inputData.limit();

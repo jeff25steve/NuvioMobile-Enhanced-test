@@ -32,15 +32,15 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 26 ordered source/build patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 27 ordered source/build patches, including the test-only PreCacheHelper completion synchronization patch, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
-After the source patches are installed, the separately authorized native dependency build is:
+After the source patches are installed, run the separately authorized seven-AAR qualification build against the same pinned checkout. The orchestrator uses the pinned FFmpeg 9.1 native builder, rebuilds all seven AARs together, verifies their provenance and retains the output outside the application source tree:
 
 ```sh
-sh tools/media3/build-ffmpeg-6.1.sh /path/to/patched/moneytoo-media-checkout
+sh tools/media3/build-aar-family.sh /path/to/patched/moneytoo-media-checkout
 ```
 
-That script pins FFmpeg 6.1.7 tag `n6.1.7` at commit `64f08760e20e4b48b5278f1cc1f8829f3c198f5c`, NDK `29.0.14206865`, minSdk 24, and the four Android ABIs. It builds only the FFmpeg static libraries; it does not assemble the Media3 AARs or run Gradle.
+The orchestrator pins FFmpeg 9.1 to immutable `release/9.1` commit `6a99270c64693cc15df80e2fc8ce6b1628a954b5`, NDK `29.0.14206865`, minSdk 24 and the four Android ABIs. It builds the native decoder and all seven Media3 AARs from the same reviewed source set, then verifies AAR provenance and ELF alignment before retaining the artifacts.
 
 ## 0002 — EBML unknown-element state reset
 
@@ -155,9 +155,9 @@ This port restores the existing app-facing FFmpeg renderer controls while retain
 
 The decoder passes the requested channel layout and live center-mix/normalization settings to JNI. TrueHD reset recreates the native decoder context while preserving the requested output layout. The native port retains FFmpeg's `AVDownmixInfo` metadata and uses its linear center-mix scale with the user's dB offset. The pure center-mix math is factored into `downmix_math.h` and covered by a host C++ test; native decoding also rejects invalid direct buffers, checks capacity, bounds output allocations to 64 MiB, checks resampler errors and bounds user offsets.
 
-The CMake patch aligns `ffmpegJNI` for 16 KiB ELF pages. The separate `build-ffmpeg-6.1.sh` script pins FFmpeg 6.1.7 tag `n6.1.7` at commit `64f08760e20e4b48b5278f1cc1f8829f3c198f5c`, NDK `29.0.14206865`, minSdk 24, and the decoder set `vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd` across `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`. It also packages the FFmpeg LGPL notice; the AAR source fixtures carry the GPL-3.0 downmix notice and license text.
+The CMake patch aligns `ffmpegJNI` for 16 KiB ELF pages. The active seven-AAR qualification pipeline builds FFmpeg 9.1 from the immutable `release/9.1` source commit `6a99270c64693cc15df80e2fc8ce6b1628a954b5` (the pinned `RELEASE` file must read `9.1`) with NDK `29.0.14206865`, minSdk 24, and the decoder set `vorbis opus flac alac pcm_mulaw pcm_alaw mp3 amrnb amrwb aac ac3 eac3 dca mlp truehd` across `armeabi-v7a`, `arm64-v8a`, `x86` and `x86_64`. The current orchestrator is `tools/media3/build-aar-family.sh`; it rebuilds and verifies all seven Media3 AARs together against the FFmpeg 9.1 JNI headers before app integration. The older `build-ffmpeg-6.1.sh` helper is not used by this pipeline. FFmpeg LGPL-2.1 text is packaged in its AAR; the Nuvio downmix fixtures retain the separate GPL-3.0 notice and license assets.
 
-Two Android API-contract tests guard the methods consumed by Nuvio. The separate host C++ test verifies the center-mix linear-scale/dB-offset math. Source files and tests are authored; no Android compile, native build or playback test has run.
+Two Android API-contract tests guard the methods consumed by Nuvio. The separate host C++ test verifies the center-mix linear-scale/dB-offset math. The source fixtures and tests are authored; their compilation, native FATE coverage, seven-AAR integration and physical-device playback are separate qualification gates. Static source checks alone do not establish playback qualification.
 
 
 ## 0013 — Align AV1 JNI for 16 KiB memory pages
@@ -247,9 +247,9 @@ An older Matroska muxer incorrectly encoded the `MuxingApp` element in Segment/I
 
 The backport keeps `ChapterDisplay` semantics inside chapter parsing and skips the stray legacy `0x80` element in other contexts. Its regression test uses the already-pinned `media/mkv/sample.mkv` fixture and rewrites the existing `MuxingApp` element in memory, preserving the file length. It does not import the newer binary fixture added upstream.
 
-## Deferred HLS candidate (not in the 26-patch build)
+## Deferred HLS candidate (not in the 27-patch build)
 
-AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 26-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
+AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 27-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
 
 ## Native decoder redistribution licenses
 
@@ -294,6 +294,6 @@ The patch marks only this already-consumed `Tracks` master for skipping: non-lev
 
 ## Further native and source-level hardening
 
-The copied custom FFmpeg JNI source now allocates codec extradata with av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE), checks JNI copy exceptions and channel-layout copy failures, cleans partially copied channel-layout allocations on failure, checks string-allocation failures, and uses a stack buffer for FFmpeg error formatting. Native pins are dav1d 1.5.5 (commit 6c7bee685677fd997a431302be4fea8ea4017606) and FFmpeg 6.1.7 (tag n6.1.7, commit 64f08760e20e4b48b5278f1cc1f8829f3c198f5c). Both remain candidate inputs until native compilation and playback validation are authorized.
+The current FFmpeg 9.1 JNI port retains the reviewed native hardening: it allocates codec extradata with `av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE)`, checks JNI copy exceptions and channel-layout copy failures, cleans partially copied channel-layout allocations on failure, checks string-allocation failures, and uses a stack buffer for FFmpeg error formatting. The active native pins are dav1d 1.5.5 (commit `6c7bee685677fd997a431302be4fea8ea4017606`) and FFmpeg 9.1 (commit `6a99270c64693cc15df80e2fc8ce6b1628a954b5`). They are built as part of the seven-AAR qualification pipeline; the rebuilt artifacts must still pass native, AAR, APK and physical-device playback validation before distribution.
 
 The 1.12.0-rc01 offload-position fix for [issue #3546](https://github.com/androidx/media/issues/3546) was reviewed but not ported: the exact pinned 1.11.1 PlaybackInfo.getEstimatedPositionUs() does not contain the 1.5-second extrapolation cap removed by that fix. The async MediaCodec-error wake-up change and encrypted supplemental-data / FLAG_OMIT_SAMPLE_DATA contract change also remain unported because they require broader codec/stream implementation review and regression tests. The HLS #3540 fix remains deferred because the shipped app consumes the Maven HLS module, not an HLS AAR from this family.

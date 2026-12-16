@@ -100,4 +100,82 @@ class PlayerMediaInfoTest {
         assertEquals(null, mpvPlaybackEstimatedFps(Double.NaN))
         assertEquals(null, mpvPlaybackEstimatedFps(Double.POSITIVE_INFINITY))
     }
+
+    @Test
+    fun playbackInfoUsesDecodedOutputFormatWhenFfmpegDecoderIsActive() {
+        val format = playbackInfoAudioFormat(
+            sourceChannels = 8,
+            sourceSampleRate = 48_000,
+            ffmpegDecoderActive = true,
+            decodedChannels = 2,
+            decodedSampleRate = 48_000,
+        )
+
+        assertEquals(2, format.displayChannels)
+        assertEquals(48_000, format.displaySampleRate)
+        assertEquals(8, format.sourceChannels)
+        assertEquals(2, format.decodedOutputChannels)
+    }
+
+    @Test
+    fun playbackInfoDoesNotGuessDecodedFormatBeforeFirstFfmpegOutputFrame() {
+        val format = playbackInfoAudioFormat(
+            sourceChannels = 8,
+            sourceSampleRate = 48_000,
+            ffmpegDecoderActive = true,
+            decodedChannels = null,
+            decodedSampleRate = null,
+        )
+
+        assertEquals(null, format.displayChannels)
+        assertEquals(null, format.displaySampleRate)
+        assertEquals(8, format.sourceChannels)
+        assertEquals(48_000, format.sourceSampleRate)
+    }
+
+    @Test
+    fun playbackInfoFallsBackToSourceFormatWhenLegacyFfmpegAarLacksOutputTelemetry() {
+        val format = playbackInfoAudioFormat(
+            sourceChannels = 8,
+            sourceSampleRate = 48_000,
+            ffmpegDecoderActive = true,
+            decodedChannels = null,
+            decodedSampleRate = null,
+            decodedOutputTelemetryAvailable = false,
+        )
+
+        assertEquals(8, format.displayChannels)
+        assertEquals(48_000, format.displaySampleRate)
+        assertEquals(8, format.sourceChannels)
+        assertEquals(48_000, format.sourceSampleRate)
+    }
+
+    @Test
+    fun playbackInfoUsesSelectedTrackFormatWhenFfmpegIsNotActive() {
+        val format = playbackInfoAudioFormat(
+            sourceChannels = 6,
+            sourceSampleRate = 96_000,
+            ffmpegDecoderActive = false,
+            decodedChannels = null,
+            decodedSampleRate = null,
+        )
+
+        assertEquals(6, format.displayChannels)
+        assertEquals(96_000, format.displaySampleRate)
+        assertEquals(null, format.decodedOutputChannels)
+    }
+
+    @Test
+    fun playbackInfoIgnoresInvalidDecodedOutputValues() {
+        val format = playbackInfoAudioFormat(
+            sourceChannels = 8,
+            sourceSampleRate = 48_000,
+            ffmpegDecoderActive = true,
+            decodedChannels = 0,
+            decodedSampleRate = -1,
+        )
+
+        assertEquals(null, format.displayChannels)
+        assertEquals(null, format.displaySampleRate)
+    }
 }

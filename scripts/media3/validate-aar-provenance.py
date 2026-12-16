@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import sys
@@ -41,6 +42,7 @@ EXPECTED_SOURCE_PATCH_FILES = {
     "0007-matroska-hevc-hlg-sei-detection.patch",
     "0026-matroska-dts-empty-stream-finalization.patch",
     "0027-matroska-skip-duplicate-tracks-after-replay.patch",
+    "0028-precache-helper-completion-wait.patch",
     "0009-dts-uhd-detection-bounded-header-peek.patch",
     "0010-hdmv-pgs-truehd-streams.patch",
     "0011-bdav-m2ts-192-byte-packet-stride.patch",
@@ -111,7 +113,7 @@ def validate(path: Path) -> None:
     toolchain = manifest.get("toolchain")
     require(isinstance(toolchain, dict), "toolchain section is missing")
     expected_toolchain = {
-        "java": "17",
+        "java": "21",
         "gradle": "9.6.1",
         "android_gradle_plugin": "9.1.1",
         "kotlin": "2.5.0",
@@ -182,12 +184,12 @@ def validate(path: Path) -> None:
     native_ffmpeg = native.get("ffmpeg")
     require(isinstance(native_ffmpeg, dict), "native dependency ffmpeg is missing")
     require_sha(native_ffmpeg.get("commit"), SHA1, "native_dependencies.ffmpeg.commit")
-    require(native_ffmpeg.get("ref") == "n6.1.7",
-            "native_dependencies.ffmpeg.ref must be n6.1.7")
-    require(native_ffmpeg.get("commit") == "64f08760e20e4b48b5278f1cc1f8829f3c198f5c",
-            "FFmpeg must be pinned to the signed n6.1.7 release commit")
-    require(native_ffmpeg.get("status") == "explicit_candidate_pin",
-            "FFmpeg pin must be marked as a new candidate, not recovered provenance")
+    require(native_ffmpeg.get("ref") == "release/9.1",
+            "native_dependencies.ffmpeg.ref must be release/9.1")
+    require(native_ffmpeg.get("commit") == "6a99270c64693cc15df80e2fc8ce6b1628a954b5",
+            "FFmpeg must be pinned to the reviewed immutable release/9.1 snapshot")
+    require(native_ffmpeg.get("status") == "pinned_release_branch_snapshot",
+            "FFmpeg pin must identify the immutable 9.1 release-branch snapshot")
 
     ffmpeg_native_build = ffmpeg.get("native_build")
     require(isinstance(ffmpeg_native_build, dict), "ffmpeg.native_build section is missing")
@@ -196,9 +198,8 @@ def validate(path: Path) -> None:
     require(native_ffmpeg["commit"] == ffmpeg_native_build["source_commit"],
             "FFmpeg dependency pin and native build source commit must match")
     ffmpeg_version = native_ffmpeg.get("version")
-    require(isinstance(ffmpeg_version, str)
-            and re.fullmatch(r"6\.1(?:\.\d+)?", ffmpeg_version) is not None,
-            "FFmpeg candidate must be a pinned 6.1.x release")
+    require(ffmpeg_version == "9.1",
+            "FFmpeg candidate must be the pinned stable 9.1 release")
     require(ffmpeg_native_build.get("source_release_file") == ffmpeg_version,
             "FFmpeg release file and dependency version must match")
     require(ffmpeg_native_build.get("ndk_version") == toolchain["android_ndk"],
@@ -217,8 +218,58 @@ def validate(path: Path) -> None:
             "FFmpeg native build decoder set must match the reviewed decoder contract")
     require(ffmpeg_native_build.get("jni_elf_max_page_size") == 16384,
             "FFmpeg JNI must be linked with 16 KiB maximum page-size alignment")
-    require(ffmpeg_native_build.get("build_script") == "tools/media3/build-ffmpeg-6.1.sh",
-            "FFmpeg native build script path changed without review")
+    require(ffmpeg_native_build.get("build_script") == "tools/media3/build-ffmpeg-9.1.sh",
+            "FFmpeg native build script path must identify the pinned 9.1 builder")
+    require(ffmpeg_native_build.get("patch_applier") == "tools/media3/apply-ffmpeg-9.1-patches.sh",
+            "FFmpeg 9.1 patch applier path changed without review")
+    require(ffmpeg_native_build.get("library_majors") == {
+                "avcodec": 63, "avutil": 61, "swresample": 7},
+            "FFmpeg 9.1 library ABI majors must be pinned explicitly")
+    expected_ffmpeg_patches = [
+        {
+            "path": "tools/media3/ffmpeg-patches/9.1/0001-truehd-tail-padding.patch",
+            "commit": "1183e23bb98cf8e89a4bad8804e8179a3edf3221",
+        },
+        {
+            "path": "tools/media3/ffmpeg-patches/9.1/0002-delayed-frame-channel-count.patch",
+            "commit": "ee30cfa7f73c03cfa822107f678e65182948093f",
+        },
+        {
+            "path": "tools/media3/ffmpeg-patches/9.1/0003-opus-silk-narrowband-resampler.patch",
+            "upstream_commits": ["d5327166cf26da2dc46bf06cd3718cf7af654709"],
+        },
+    ]
+    actual_ffmpeg_patches = [
+        ({"path": item.get("path"), "commit": item.get("commit")}
+         if "commit" in item else
+         {"path": item.get("path"), "upstream_commits": item.get("upstream_commits")})
+        for item in ffmpeg_native_build.get("source_patches", [])
+    ]
+    require(actual_ffmpeg_patches == expected_ffmpeg_patches,
+            "FFmpeg 9.1 must carry the three reviewed decoder backports")
+    patch_applier_path = Path(__file__).resolve().parents[2] / "tools/media3/apply-ffmpeg-9.1-patches.sh"
+    patch_applier_sha256 = hashlib.sha256(patch_applier_path.read_bytes()).hexdigest()
+    require(ffmpeg_native_build.get("patch_applier_sha256") == patch_applier_sha256,
+            f"ffmpeg.native_build.patch_applier_sha256 does not match the exact patch-applier file; expected SHA-256: {patch_applier_sha256}")
+    require(all(isinstance(item.get("sha256"), str) and re.fullmatch(SHA256, item["sha256"])
+                for item in ffmpeg_native_build.get("source_patches", [])),
+            "FFmpeg native source patches must be pinned by SHA-256")
+    repository_root = Path(__file__).resolve().parents[2]
+    for index, item in enumerate(ffmpeg_native_build.get("source_patches", [])):
+        patch_path = repository_root / item["path"]
+        require(patch_path.is_file(), f"FFmpeg source patch is missing: {item['path']}")
+        actual_patch_sha256 = hashlib.sha256(patch_path.read_bytes()).hexdigest()
+        require(actual_patch_sha256 == item["sha256"],
+                f"FFmpeg source patch SHA-256 mismatch for {item['path']}: manifest={item['sha256']} actual={actual_patch_sha256}")
+        if "upstream_commits" in item:
+            upstream_commits = item["upstream_commits"]
+            require(isinstance(upstream_commits, list) and len(upstream_commits) > 0,
+                    f"FFmpeg source patch {index} must identify its upstream commit(s)")
+            for commit_index, commit in enumerate(upstream_commits):
+                require_sha(commit, SHA1, f"ffmpeg.native_build.source_patches[{index}].upstream_commits[{commit_index}]")
+    require(ffmpeg_native_build.get("runtime_output_format_policy", {}).get("status")
+            == "fixed_output_format_per_decoder_instance",
+            "FFmpeg decoder must pin a stable PCM output format for each decoder instance")
     require_sha(ffmpeg.get("source_commit"), SHA1, "ffmpeg.source_commit")
     require(ffmpeg.get("source_commit") == "2da07543d93e8f2f27c72c5c980bd1613d41b6ca",
             "FFmpeg downmix source commit changed without review")
@@ -258,8 +309,8 @@ def validate(path: Path) -> None:
             "all packaged JNI libraries must use at least 16 KiB ELF LOAD alignment")
 
     source_patch_files = manifest.get("source_patch_files")
-    require(isinstance(source_patch_files, list) and len(source_patch_files) == 26,
-            "all twenty-six reviewed Media3 source/build patches must be listed")
+    require(isinstance(source_patch_files, list) and len(source_patch_files) == 27,
+            "all twenty-seven reviewed Media3 source/build patches must be listed")
     require(set(source_patch_files) == EXPECTED_SOURCE_PATCH_FILES,
             "Media3 source patch list is incomplete or contains an unreviewed patch")
 

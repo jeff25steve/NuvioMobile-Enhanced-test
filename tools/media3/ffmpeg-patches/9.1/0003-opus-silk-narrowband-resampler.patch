@@ -1,0 +1,66 @@
+From d5327166cf26da2dc46bf06cd3718cf7af654709 Mon Sep 17 00:00:00 2001
+Subject: [PATCH 1/1] avcodec/opus: avoid narrowband SILK resampler holdback
+
+Upstream commit: d5327166cf26da2dc46bf06cd3718cf7af654709 (FFmpeg master, 2026-11-14)
+
+The SILK resampler uses a 16-tap filter whose lookahead exceeds the
+narrowband priming. This holds back 24 samples per frame. Use an 8-tap
+filter only for narrowband; keep medium and wideband unchanged.
+
+---
+ libavcodec/opus/dec.c | 10 +++++++++-
+ tests/fate/opus.mak   | 4 ++--
+ 2 files changed, 11 insertions(+), 3 deletions(-)
+
+diff --git a/libavcodec/opus/dec.c b/libavcodec/opus/dec.c
+--- a/libavcodec/opus/dec.c
++++ b/libavcodec/opus/dec.c
+@@ -71,5 +71,12 @@
+ static const int silk_resample_delay[] = {
+     4, 8, 11, 11, 11
+ };
++
++/* filter size of the resampler for each bandwidth, chosen so that the
++ * resampler needs no more input samples of lookahead than the silence
++ * above provides, so it does not hold back output samples */
++static const int silk_resample_filter_size[] = {
++    8, 16, 16, 16, 16
++};
+ 
+ typedef struct OpusStreamContext {
+@@ -197,6 +204,8 @@ static int opus_init_resample(OpusStreamContext *s)
+     int ret;
+ 
+     av_opt_set_int(s->swr, "in_sample_rate", s->silk_samplerate, 0);
++    av_opt_set_int(s->swr, "filter_size",
++                   silk_resample_filter_size[s->packet.bandwidth], 0);
+     ret = swr_init(s->swr);
+     if (ret < 0) {
+         av_log(s->avctx, AV_LOG_ERROR, "Error opening the resampler.\n");
+@@ -733,6 +742,5 @@ static av_cold int opus_decode_init(AVCodecContext *avctx)
+         av_opt_set_chlayout(s->swr, "out_chlayout",  &layout,            0);
+         av_opt_set_int(s->swr, "out_sample_rate",    avctx->sample_rate, 0);
+-        av_opt_set_int(s->swr, "filter_size",        16,                 0);
+ 
+         ret = ff_silk_init(avctx, &s->silk, s->output_channels);
+         if (ret < 0)
+diff --git a/tests/fate/opus.mak b/tests/fate/opus.mak
+--- a/tests/fate/opus.mak
++++ b/tests/fate/opus.mak
+@@ -22,7 +22,7 @@ $(FATE_OPUS): CMP = stddev
+ $(FATE_OPUS): CMP_UNIT = s16
+ $(FATE_OPUS): FUZZ = 3
+ fate-opus-testvector01:      CMP_TARGET = 0
+-fate-opus-testvector02:      CMP_TARGET = 191
++fate-opus-testvector02:      CMP_TARGET = 190
+ fate-opus-testvector03:      CMP_TARGET = 139
+ fate-opus-testvector04:      CMP_TARGET = 119
+ fate-opus-testvector05:      CMP_TARGET = 108
+@@ -34,6 +34,6 @@ fate-opus-testvector10:      CMP_TARGET = 38
+ fate-opus-testvector11:      CMP_TARGET = 0
+ fate-opus-testvector12:      CMP_TARGET = 160
+ fate-opus-silk-lbrr:         CMP_TARGET = 0
+-fate-opus-silk-lbrr-mono:    CMP_TARGET = 0
++fate-opus-silk-lbrr-mono:    CMP_TARGET = 37
+ fate-opus-tron.6ch.tinypkts: CMP_SHIFT = 1440
+ fate-opus-tron.6ch.tinypkts: CMP_TARGET = 0

@@ -76,6 +76,7 @@ import androidx.media3.exoplayer.ForwardingRenderer
 import androidx.media3.exoplayer.Renderer
 import androidx.media3.exoplayer.RendererCapabilities
 import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.DecoderCounters
 import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.mediacodec.MediaCodecInfo
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
@@ -1126,6 +1127,7 @@ private fun ExoPlayerSurface(
             playerChapters,
             exoMediaInfoCache,
             playbackDiagnostics.droppedVideoFrameCount,
+            ffmpegAudioRenderer.get(),
         ).copy(animeEnhancement = animeEnhancementStatus)
             .let { base ->
                 val session = bluraySession
@@ -2132,6 +2134,13 @@ private fun ExoPlayerSurface(
                     "ExoPlayer/Android",
                     "audioDecoder=$decoderName acceleration=${decoderName.decoderAccelerationHint()} initMs=$initializationDurationMs",
                 )
+                dispatchExoPlayerSnapshot()
+            }
+            override fun onAudioDisabled(
+                eventTime: AnalyticsListener.EventTime,
+                decoderCounters: DecoderCounters,
+            ) {
+                initializedAudioDecoderName = null
                 dispatchExoPlayerSnapshot()
             }
 
@@ -4902,6 +4911,55 @@ private const val MPV_SUBTITLE_FONT_SIZE_MIN = 36
 private const val MPV_SUBTITLE_FONT_SIZE_MAX = 183
 private const val MPV_SUBTITLE_OUTLINE_SIZE_SCALE = 1.5
 
+private data class ExoFfmpegAudioOutputSnapshot(
+    val active: Boolean,
+    val decoderName: String?,
+    val channelCount: Int,
+    val sampleRate: Int,
+    val pcmEncoding: Int,
+    val outputTelemetryAvailable: Boolean,
+)
+
+private fun FfmpegAudioRenderer?.playbackInfoOutputSnapshot(): ExoFfmpegAudioOutputSnapshot {
+    val renderer = this
+    val active = renderer?.isAudioPathActive() == true
+    if (!active || renderer == null) {
+        return ExoFfmpegAudioOutputSnapshot(
+            active = false,
+            decoderName = null,
+            channelCount = 0,
+            sampleRate = 0,
+            pcmEncoding = C.ENCODING_INVALID,
+            outputTelemetryAvailable = false,
+        )
+    }
+
+    // The local decoder AARs are upgraded atomically by the separate Media3 AAR
+    // pipeline. Reflection keeps this app source compatible with the currently
+    // checked-in AAR and exposes the richer values once the rebuilt AAR is present.
+    val rendererClass = renderer.javaClass
+    fun invokeInt(name: String): Int =
+        runCatching { rendererClass.getMethod(name).invoke(renderer) as? Int ?: 0 }
+            .getOrDefault(0)
+    fun invokeString(name: String): String? =
+        runCatching { rendererClass.getMethod(name).invoke(renderer) as? String }
+            .getOrNull()
+    fun hasMethod(name: String): Boolean =
+        runCatching { rendererClass.getMethod(name) }.isSuccess
+
+    val outputTelemetryAvailable =
+        hasMethod("getActiveOutputChannelCount") &&
+            hasMethod("getActiveOutputSampleRate")
+
+    return ExoFfmpegAudioOutputSnapshot(
+        active = true,
+        decoderName = invokeString("getActiveDecoderName"),
+        channelCount = invokeInt("getActiveOutputChannelCount"),
+        sampleRate = invokeInt("getActiveOutputSampleRate"),
+        pcmEncoding = invokeInt("getActiveOutputEncoding").takeIf { it != 0 } ?: C.ENCODING_INVALID,
+        outputTelemetryAvailable = outputTelemetryAvailable,
+    )
+}
 private class ExoMediaInfoCache {
     private var tracks: androidx.media3.common.Tracks? = null
     private var mediaItem: MediaItem? = null
@@ -4910,6 +4968,7 @@ private class ExoMediaInfoCache {
     private var videoDecoder: String? = null
     private var audioDecoder: String? = null
     private var droppedVideoFrameCount: Long = -1L
+    private var ffmpegOutputSnapshot: ExoFfmpegAudioOutputSnapshot? = null
     private var json: String? = null
 
     fun get(
@@ -4917,7 +4976,9 @@ private class ExoMediaInfoCache {
         videoDecoder: String?,
         audioDecoder: String?,
         droppedVideoFrameCount: Long,
+        ffmpegAudioRenderer: FfmpegAudioRenderer?,
     ): String {
+        val currentFfmpegOutput = ffmpegAudioRenderer.playbackInfoOutputSnapshot()
         val currentTracks = player.currentTracks
         val currentMediaItem = player.currentMediaItem
         val currentVideoFormat = player.videoFormat
@@ -4931,11 +4992,17 @@ private class ExoMediaInfoCache {
             currentAudioFormat === audioFormat &&
             videoDecoder == this.videoDecoder &&
             audioDecoder == this.audioDecoder &&
-            droppedVideoFrameCount == this.droppedVideoFrameCount
+            droppedVideoFrameCount == this.droppedVideoFrameCount &&
+            currentFfmpegOutput == ffmpegOutputSnapshot
         ) {
             return cached
         }
-        val built = player.buildExoPlayerMediaInfoJson(videoDecoder, audioDecoder, droppedVideoFrameCount)
+        val built = player.buildExoPlayerMediaInfoJson(
+            videoDecoder,
+            audioDecoder,
+            droppedVideoFrameCount,
+            currentFfmpegOutput,
+        )
         tracks = currentTracks
         mediaItem = currentMediaItem
         videoFormat = currentVideoFormat
@@ -4943,6 +5010,7 @@ private class ExoMediaInfoCache {
         this.videoDecoder = videoDecoder
         this.audioDecoder = audioDecoder
         this.droppedVideoFrameCount = droppedVideoFrameCount
+        ffmpegOutputSnapshot = currentFfmpegOutput
         json = built
         return built
     }
@@ -5036,6 +5104,7 @@ private fun ExoPlayer.snapshot(
     chapters: List<PlayerChapter> = emptyList(),
     mediaInfoCache: ExoMediaInfoCache? = null,
     droppedVideoFrameCount: Long = 0L,
+    ffmpegAudioRenderer: FfmpegAudioRenderer? = null,
 ): PlayerPlaybackSnapshot {
     val (videoWidth, videoHeight) = videoDimensions()
     val isLoading = playbackState == Player.STATE_IDLE || playbackState == Player.STATE_BUFFERING
@@ -5051,8 +5120,18 @@ private fun ExoPlayer.snapshot(
         playbackSpeed = playbackParameters.speed,
         videoWidth = videoWidth,
         videoHeight = videoHeight,
-        mediaInfoJson = mediaInfoCache?.get(this, videoDecoder, audioDecoder, droppedVideoFrameCount)
-            ?: buildExoPlayerMediaInfoJson(videoDecoder, audioDecoder, droppedVideoFrameCount),
+        mediaInfoJson = mediaInfoCache?.get(
+            this,
+            videoDecoder,
+            audioDecoder,
+            droppedVideoFrameCount,
+            ffmpegAudioRenderer,
+        ) ?: buildExoPlayerMediaInfoJson(
+            videoDecoder,
+            audioDecoder,
+            droppedVideoFrameCount,
+            ffmpegAudioRenderer.playbackInfoOutputSnapshot(),
+        ),
         chapters = chapters,
     )
 }
@@ -5073,6 +5152,7 @@ private fun ExoPlayer.buildExoPlayerMediaInfoJson(
     videoDecoder: String?,
     audioDecoder: String?,
     droppedVideoFrameCount: Long,
+    ffmpegOutput: ExoFfmpegAudioOutputSnapshot,
 ): String {
     return try {
         val videoFormat = selectedPlaybackInfoFormat(C.TRACK_TYPE_VIDEO)
@@ -5152,13 +5232,38 @@ private fun ExoPlayer.buildExoPlayerMediaInfoJson(
 
             if (audioFormat != null) {
                 val audioCodec = audioFormat.codecs ?: audioFormat.sampleMimeType.orEmpty()
+                val audioOutputFormat = playbackInfoAudioFormat(
+                    sourceChannels = audioFormat.channelCount.takeIf { it > 0 },
+                    sourceSampleRate = audioFormat.sampleRate.takeIf { it > 0 },
+                    ffmpegDecoderActive = ffmpegOutput.active,
+                    decodedChannels = ffmpegOutput.channelCount,
+                    decodedSampleRate = ffmpegOutput.sampleRate,
+                    decodedOutputTelemetryAvailable = ffmpegOutput.outputTelemetryAvailable,
+                )
                 appendJsonString("audioCodec", audioCodec)
                 append(',')
-                appendJsonString("audioDecoder", audioDecoder.orEmpty())
+                appendJsonString("audioDecoder", ffmpegOutput.decoderName ?: audioDecoder.orEmpty())
                 append(',')
-                appendJsonString("audioChannels", audioFormat.channelCount.takeIf { it > 0 }?.toString().orEmpty())
+                // Existing Playback Info rows report the active decoded output format when
+                // FFmpeg is active. Source metadata remains separately available for diagnostics.
+                appendJsonString("audioChannels", audioOutputFormat.displayChannels?.toString().orEmpty())
                 append(',')
-                appendJsonString("audioSampleRate", audioFormat.sampleRate.takeIf { it > 0 }?.toString().orEmpty())
+                appendJsonString("audioSampleRate", audioOutputFormat.displaySampleRate?.toString().orEmpty())
+                append(',')
+                appendJsonString("audioSourceChannels", audioOutputFormat.sourceChannels?.toString().orEmpty())
+                append(',')
+                appendJsonString("audioSourceSampleRate", audioOutputFormat.sourceSampleRate?.toString().orEmpty())
+                append(',')
+                appendJsonString("audioOutputChannels", audioOutputFormat.decodedOutputChannels?.toString().orEmpty())
+                append(',')
+                appendJsonString("audioOutputSampleRate", audioOutputFormat.decodedOutputSampleRate?.toString().orEmpty())
+                append(',')
+                val pcmEncodingLabel = when (ffmpegOutput.pcmEncoding) {
+                    C.ENCODING_PCM_FLOAT -> "float"
+                    C.ENCODING_PCM_16BIT -> "pcm16"
+                    else -> ""
+                }
+                appendJsonString("audioPcmEncoding", pcmEncodingLabel)
                 append(',')
                 appendJsonString("audioLang", audioFormat.language.orEmpty())
                 append(',')
@@ -5171,6 +5276,16 @@ private fun ExoPlayer.buildExoPlayerMediaInfoJson(
                 appendJsonString("audioChannels", "")
                 append(',')
                 appendJsonString("audioSampleRate", "")
+                append(',')
+                appendJsonString("audioSourceChannels", "")
+                append(',')
+                appendJsonString("audioSourceSampleRate", "")
+                append(',')
+                appendJsonString("audioOutputChannels", "")
+                append(',')
+                appendJsonString("audioOutputSampleRate", "")
+                append(',')
+                appendJsonString("audioPcmEncoding", "")
                 append(',')
                 appendJsonString("audioLang", "")
                 append(',')

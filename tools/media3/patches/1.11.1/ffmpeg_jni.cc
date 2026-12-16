@@ -29,6 +29,7 @@
 #include <string.h>
 #include "downmix_math.h"
 #include "ffmpeg_output_buffer.h"
+#include "ffmpeg_output_format.h"
 
 extern "C" {
 #ifdef __cplusplus
@@ -94,6 +95,14 @@ struct DecoderContext {
   AVFrame* frame;
   SwrContext* resample_context;
   AVSampleFormat output_sample_format;
+  // Output PCM format is fixed after the first successfully configured frame.
+  // Media3 configures its AudioSink from that format and does not renegotiate it
+  // for arbitrary AVFrame format changes within the same decoder instance.
+  int output_sample_rate;
+  // Cache properties of the configured AVFrame input. Decoder-context fields
+  // may already describe a later packet while FFmpeg returns a delayed frame.
+  AVSampleFormat input_sample_format;
+  int input_sample_rate;
   AVChannelLayout input_layout;
   AVChannelLayout output_layout;
   jint requested_output_channel_count;
@@ -101,7 +110,9 @@ struct DecoderContext {
   double center_mix_level;
   bool downmix_normalization_enabled;
   bool has_input_layout;
+  bool has_input_format;
   bool has_output_layout;
+  bool has_output_sample_rate;
   bool has_center_mix_level;
 };
 
@@ -163,7 +174,7 @@ void logError(const char* functionName, int errorNumber);
  */
 void releaseContext(DecoderContext* decoderContext);
 
-void clearResampler(DecoderContext* decoderContext);
+void clearResampler(DecoderContext* decoderContext, bool clearOutputFormat);
 
 bool copyChannelLayout(const AVChannelLayout* source, AVChannelLayout* destination);
 
@@ -312,13 +323,11 @@ AUDIO_DECODER_FUNC(jint, ffmpegGetChannelCount, jlong context) {
     return -1;
   }
   DecoderContext* decoderContext = (DecoderContext*)context;
-  if (decoderContext->has_output_layout) {
-    return decoderContext->output_layout.nb_channels;
-  }
-  if (decoderContext->requested_output_channel_count > 0) {
-    return decoderContext->requested_output_channel_count;
-  }
-  return decoderContext->codec_context->ch_layout.nb_channels;
+  // Do not report source/guessed channels as decoded PCM output before the
+  // first decoded frame has selected the fixed AudioSink output format.
+  return decoderContext->has_output_layout
+             ? decoderContext->output_layout.nb_channels
+             : 0;
 }
 
 AUDIO_DECODER_FUNC(jint, ffmpegGetSampleRate, jlong context) {
@@ -326,7 +335,12 @@ AUDIO_DECODER_FUNC(jint, ffmpegGetSampleRate, jlong context) {
     LOGE("Context must be non-NULL.");
     return -1;
   }
-  return ((DecoderContext*)context)->codec_context->sample_rate;
+  DecoderContext* decoderContext = (DecoderContext*)context;
+  // Source sample rate is not decoded PCM output until the first frame has
+  // configured the resampler and fixed the output format.
+  return decoderContext->has_output_sample_rate
+             ? decoderContext->output_sample_rate
+             : 0;
 }
 
 AUDIO_DECODER_FUNC(jlong, ffmpegReset, jlong jContext, jbyteArray extraData) {
@@ -347,26 +361,69 @@ AUDIO_DECODER_FUNC(jlong, ffmpegReset, jlong jContext, jbyteArray extraData) {
       requestedOutputLayoutName =
           env->NewStringUTF(decoderContext->requested_output_layout_name);
     }
+
+    // TrueHD requires a fresh FFmpeg context on flush, but Media3 keeps the
+    // existing AudioSink configuration across a seek. Preserve the established
+    // PCM target so the recreated decoder cannot change the sink format.
+    const bool hasSavedOutputFormat =
+        decoderContext->has_output_layout && decoderContext->has_output_sample_rate;
+    AVChannelLayout savedOutputLayout = {};
+    int savedOutputSampleRate = 0;
+    if (decoderContext->has_output_layout != decoderContext->has_output_sample_rate) {
+      LOGE("Decoder output channel layout and sample rate state are inconsistent.");
+      if (requestedOutputLayoutName) {
+        env->DeleteLocalRef(requestedOutputLayoutName);
+      }
+      return 0L;
+    }
+    if (hasSavedOutputFormat) {
+      if (!copyChannelLayout(&decoderContext->output_layout, &savedOutputLayout)) {
+        LOGE("Failed to preserve the TrueHD PCM output layout across reset.");
+        if (requestedOutputLayoutName) {
+          env->DeleteLocalRef(requestedOutputLayoutName);
+        }
+        return 0L;
+      }
+      savedOutputSampleRate = decoderContext->output_sample_rate;
+    }
+
     releaseContext(decoderContext);
     const AVCodec* codec = avcodec_find_decoder(codecId);
     if (!codec) {
       LOGE("Unexpected error finding codec %d.", codecId);
+      av_channel_layout_uninit(&savedOutputLayout);
+      if (requestedOutputLayoutName) {
+        env->DeleteLocalRef(requestedOutputLayoutName);
+      }
       return 0L;
     }
-    jlong context = (jlong)createContext(env, codec, extraData,
-                                         /* rawSampleRate= */ -1,
-                                         /* rawChannelCount= */ -1,
-                                         outputChannelCount,
-                                         requestedOutputLayoutName,
-                                         outputFloat);
+    DecoderContext* resetContext =
+        createContext(env, codec, extraData,
+                      /* rawSampleRate= */ -1,
+                      /* rawChannelCount= */ -1,
+                      outputChannelCount,
+                      requestedOutputLayoutName,
+                      outputFloat);
     if (requestedOutputLayoutName) {
       env->DeleteLocalRef(requestedOutputLayoutName);
     }
-    return context;
+    if (!resetContext) {
+      av_channel_layout_uninit(&savedOutputLayout);
+      return 0L;
+    }
+    if (hasSavedOutputFormat) {
+      resetContext->output_layout = savedOutputLayout;
+      savedOutputLayout = {};
+      resetContext->has_output_layout = true;
+      resetContext->output_sample_rate = savedOutputSampleRate;
+      resetContext->has_output_sample_rate = true;
+    }
+    av_channel_layout_uninit(&savedOutputLayout);
+    return (jlong)resetContext;
   }
 
   avcodec_flush_buffers(codecContext);
-  clearResampler(decoderContext);
+  clearResampler(decoderContext, /* clearOutputFormat= */ false);
   return (jlong)decoderContext;
 }
 
@@ -620,6 +677,29 @@ int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
   int inputSampleRate =
       frame->sample_rate > 0 ? frame->sample_rate : codecContext->sample_rate;
   AVSampleFormat inputSampleFormat = (AVSampleFormat)frame->format;
+  const bool hasFixedOutputFormat =
+      decoderContext->has_output_layout && decoderContext->has_output_sample_rate;
+  if (decoderContext->has_output_layout != decoderContext->has_output_sample_rate) {
+    LOGE("Decoder output channel layout and sample rate state are inconsistent.");
+    av_channel_layout_uninit(&inputLayout);
+    av_channel_layout_uninit(&outputLayout);
+    return AUDIO_DECODER_ERROR_OTHER;
+  }
+  const nuvio_media3::PcmOutputFormat existingOutputFormat = {
+      decoderContext->has_output_layout ? decoderContext->output_layout.nb_channels : 0,
+      decoderContext->has_output_sample_rate ? decoderContext->output_sample_rate : 0};
+  nuvio_media3::PcmOutputFormat resolvedOutputFormat = {};
+  if (!nuvio_media3::resolvePcmOutputFormat(
+          inputLayout.nb_channels, inputSampleRate,
+          decoderContext->requested_output_channel_count,
+          hasFixedOutputFormat, existingOutputFormat, &resolvedOutputFormat) ||
+      outputLayout.nb_channels != resolvedOutputFormat.channel_count) {
+    LOGE("Unable to resolve a stable PCM output format.");
+    av_channel_layout_uninit(&inputLayout);
+    av_channel_layout_uninit(&outputLayout);
+    return AUDIO_DECODER_ERROR_OTHER;
+  }
+  const int outputSampleRate = resolvedOutputFormat.sample_rate;
   bool isDownmixActive = outputLayout.nb_channels < inputLayout.nb_channels;
   bool applyNormalization = isDownmixActive && downmixNormalizationEnabled;
   double centerMixLevel =
@@ -629,10 +709,12 @@ int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
       !decoderContext->resample_context ||
       !decoderContext->has_input_layout ||
       !decoderContext->has_output_layout ||
+      !decoderContext->has_output_sample_rate ||
       !channelLayoutsEqual(&decoderContext->input_layout, &inputLayout) ||
       !channelLayoutsEqual(&decoderContext->output_layout, &outputLayout) ||
-      codecContext->sample_fmt != inputSampleFormat ||
-      codecContext->sample_rate != inputSampleRate ||
+      !decoderContext->has_input_format ||
+      decoderContext->input_sample_format != inputSampleFormat ||
+      decoderContext->input_sample_rate != inputSampleRate ||
       decoderContext->downmix_normalization_enabled != applyNormalization ||
       (!decoderContext->has_center_mix_level && isDownmixActive) ||
       (decoderContext->has_center_mix_level != isDownmixActive) ||
@@ -645,12 +727,12 @@ int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
     return 0;
   }
 
-  clearResampler(decoderContext);
+  clearResampler(decoderContext, /* clearOutputFormat= */ false);
 
   SwrContext* resampleContext = NULL;
   int result = swr_alloc_set_opts2(&resampleContext, &outputLayout,
                                    decoderContext->output_sample_format,
-                                   inputSampleRate, &inputLayout,
+                                   outputSampleRate, &inputLayout,
                                    inputSampleFormat, inputSampleRate, 0, NULL);
   if (result < 0) {
     logError("swr_alloc_set_opts2", result);
@@ -698,6 +780,7 @@ int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
   // back before returning and keep the DecoderContext flags consistent.
   AVChannelLayout cachedInputLayout = {};
   AVChannelLayout cachedOutputLayout = {};
+  const bool cacheOutputFormat = !decoderContext->has_output_layout;
   if (!copyChannelLayout(&inputLayout, &cachedInputLayout)) {
     LOGE("Failed to copy the input channel layout.");
     av_channel_layout_uninit(&cachedInputLayout);
@@ -706,7 +789,7 @@ int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
     av_channel_layout_uninit(&outputLayout);
     return AVERROR(ENOMEM);
   }
-  if (!copyChannelLayout(&outputLayout, &cachedOutputLayout)) {
+  if (cacheOutputFormat && !copyChannelLayout(&outputLayout, &cachedOutputLayout)) {
     LOGE("Failed to copy the output channel layout.");
     av_channel_layout_uninit(&cachedInputLayout);
     av_channel_layout_uninit(&cachedOutputLayout);
@@ -720,15 +803,19 @@ int configureResampler(DecoderContext* decoderContext, AVFrame* frame,
   if (decoderContext->has_input_layout) {
     av_channel_layout_uninit(&decoderContext->input_layout);
   }
-  if (decoderContext->has_output_layout) {
-    av_channel_layout_uninit(&decoderContext->output_layout);
-  }
   decoderContext->input_layout = cachedInputLayout;
-  decoderContext->output_layout = cachedOutputLayout;
   cachedInputLayout = {};
-  cachedOutputLayout = {};
   decoderContext->has_input_layout = true;
-  decoderContext->has_output_layout = true;
+  if (cacheOutputFormat) {
+    decoderContext->output_layout = cachedOutputLayout;
+    cachedOutputLayout = {};
+    decoderContext->has_output_layout = true;
+    decoderContext->output_sample_rate = outputSampleRate;
+    decoderContext->has_output_sample_rate = true;
+  }
+  decoderContext->input_sample_format = inputSampleFormat;
+  decoderContext->input_sample_rate = inputSampleRate;
+  decoderContext->has_input_format = true;
   decoderContext->center_mix_level = centerMixLevel;
   decoderContext->downmix_normalization_enabled = applyNormalization;
   decoderContext->has_center_mix_level = isDownmixActive;
@@ -754,7 +841,7 @@ void logError(const char* functionName, int errorNumber) {
   LOGE("Error in %s: %s", functionName, buffer);
 }
 
-void clearResampler(DecoderContext* decoderContext) {
+void clearResampler(DecoderContext* decoderContext, bool clearOutputFormat) {
   if (!decoderContext) {
     return;
   }
@@ -765,19 +852,24 @@ void clearResampler(DecoderContext* decoderContext) {
     av_channel_layout_uninit(&decoderContext->input_layout);
     decoderContext->has_input_layout = false;
   }
-  if (decoderContext->has_output_layout) {
+  if (clearOutputFormat && decoderContext->has_output_layout) {
     av_channel_layout_uninit(&decoderContext->output_layout);
     decoderContext->has_output_layout = false;
   }
+  if (clearOutputFormat) {
+    decoderContext->output_sample_rate = 0;
+    decoderContext->has_output_sample_rate = false;
+  }
   decoderContext->downmix_normalization_enabled = false;
   decoderContext->has_center_mix_level = false;
+  decoderContext->has_input_format = false;
 }
 
 void releaseContext(DecoderContext* decoderContext) {
   if (!decoderContext) {
     return;
   }
-  clearResampler(decoderContext);
+  clearResampler(decoderContext, /* clearOutputFormat= */ true);
   if (decoderContext->requested_output_layout_name) {
     free(decoderContext->requested_output_layout_name);
     decoderContext->requested_output_layout_name = NULL;
@@ -824,6 +916,12 @@ bool getInputChannelLayout(AVCodecContext* codecContext, AVFrame* frame,
 bool getOutputChannelLayout(DecoderContext* decoderContext,
                             const AVChannelLayout* inputLayout,
                             AVChannelLayout* outputLayout) {
+  // Reuse the first output layout for the decoder lifetime. DecoderAudioRenderer
+  // configures its AudioSink once from the first output Format and cannot accept
+  // arbitrary per-frame channel-count changes from SimpleDecoder.
+  if (decoderContext->has_output_layout) {
+    return copyChannelLayout(&decoderContext->output_layout, outputLayout);
+  }
   if (decoderContext->requested_output_channel_count > 0 &&
       inputLayout->nb_channels >
           decoderContext->requested_output_channel_count) {

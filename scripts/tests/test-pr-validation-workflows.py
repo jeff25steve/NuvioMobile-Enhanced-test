@@ -189,16 +189,25 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("sh scripts/tests/test-media3-build-pipeline-contract.sh", workflow)
         self.assertIn("python3 scripts/ci/summarize-media3-junit.py --self-test", workflow)
 
-    def test_media3_aar_build_is_post_merge_and_does_not_run_for_docs(self):
+    def test_media3_aar_build_is_read_only_premerge_and_postmerge_and_does_not_run_for_docs(self):
         workflow = read(".github/workflows/build-media3-custom-aars.yml")
+        self.assertIn("pull_request:", workflow)
         self.assertIn("push:", workflow)
-        self.assertNotIn("pull_request:", workflow)
+        self.assertIn("branches:\n      - main-build-testing", workflow)
+        self.assertNotIn("workflow_dispatch:", workflow)
         self.assertNotIn("docs/engineering/media3-custom-aar-provenance.md", workflow)
         self.assertIn("tools/media3/patches/**", workflow)
         self.assertIn("!tools/media3/patches/**/*.md", workflow)
         self.assertIn("tools/media3/manifest/**", workflow)
-        self.assertNotIn(".github/workflows/build-media3-custom-aars.yml", workflow)
+        # Changes to this qualification workflow itself must rerun its contract and build gates.
+        self.assertIn(".github/workflows/build-media3-custom-aars.yml", workflow)
+        self.assertNotIn("scripts/media3/**", workflow)
         self.assertNotIn("scripts/tests/test-media3-*", workflow)
+        self.assertIn("permissions:\n  contents: read", workflow)
+        self.assertNotIn("contents: write", workflow)
+        self.assertNotIn("publish-verified-aar-family:", workflow)
+        self.assertNotIn("git push", workflow)
+        self.assertIn("Upload the complete verified custom AAR family and provenance", workflow)
 
 
 if __name__ == "__main__":

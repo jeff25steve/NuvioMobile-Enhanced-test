@@ -5,25 +5,7 @@ SCRIPT_DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 REPO_DIR="$(CDPATH= cd -- "$SCRIPT_DIR/../.." && pwd)"
 VALIDATOR="$REPO_DIR/scripts/media3/validate-aar-provenance.py"
 MANIFEST="$REPO_DIR/tools/media3/manifest/1.11.1.json"
-# Resolve the native builder from the same manifest that validates its source pin.
-# This keeps provenance checks aligned when the FFmpeg source line changes.
-FFMPEG_BUILDER="$(python3 - "$MANIFEST" "$REPO_DIR" <<'PY'
-import json
-import pathlib
-import sys
-
-manifest_path = pathlib.Path(sys.argv[1])
-repo_root = pathlib.Path(sys.argv[2]).resolve()
-manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
-relative = pathlib.PurePosixPath(manifest["ffmpeg"]["native_build"]["build_script"])
-if relative.is_absolute() or ".." in relative.parts:
-    raise SystemExit("FAIL: FFmpeg build_script must be a repository-relative path without traversal.")
-builder = (repo_root / pathlib.Path(*relative.parts)).resolve()
-if not builder.is_relative_to(repo_root):
-    raise SystemExit("FAIL: FFmpeg build_script resolves outside the repository.")
-print(builder)
-PY
-)"
+FFMPEG_BUILDER="$REPO_DIR/tools/media3/build-ffmpeg-9.1.sh"
 AAR_BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 BUILD_TOOLCHAIN_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0021-gradle-wrapper-checksum.patch"
 PATCH_APPLIER="$REPO_DIR/tools/media3/apply-patches.sh"
@@ -212,6 +194,29 @@ import pathlib
 import sys
 
 manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
+builder = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+ffmpeg = manifest["native_dependencies"]["ffmpeg"]
+native_build = manifest["ffmpeg"]["native_build"]
+for assignment, expected in (("FFMPEG_COMMIT", ffmpeg["commit"]), ("FFMPEG_VERSION", ffmpeg["version"])):
+    if f'{assignment}="{expected}"' not in builder:
+        raise SystemExit(f"FAIL: {assignment} in FFmpeg builder does not match the manifest.")
+if native_build["source_commit"] != ffmpeg["commit"]:
+    raise SystemExit("FAIL: FFmpeg native-build manifest pin differs from native_dependencies.ffmpeg.commit.")
+if native_build["build_script"] != "tools/media3/build-ffmpeg-9.1.sh":
+    raise SystemExit("FAIL: FFmpeg native-build manifest does not name the 9.1 builder.")
+if "ACTUAL_VERSION=" not in builder or "FFMPEG_DIR/RELEASE" not in builder:
+    raise SystemExit("FAIL: FFmpeg builder does not verify the pinned source RELEASE file.")
+if chr(92) + chr(36) + "{" in builder:
+    raise SystemExit("FAIL: FFmpeg builder contains escaped shell parameter expansions.")
+print("PASS: FFmpeg 9.1 builder commit/version pins, manifest source identity and RELEASE verification.")
+PY
+
+python3 - "$MANIFEST" "$FFMPEG_BUILDER" <<'PY'
+import json
+import pathlib
+import sys
+
+manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 script = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
 ffmpeg = manifest["native_dependencies"]["ffmpeg"]
 for assignment, value in (("FFMPEG_COMMIT", ffmpeg["commit"]), ("FFMPEG_VERSION", ffmpeg["version"])):
@@ -311,7 +316,7 @@ expect_rejected(
 print("PASS: provenance validator rejects ambiguous refs, unpinned native sources, incomplete AAR sets, missing FFmpeg APIs/patches, malformed hashes and inconsistent native build inputs.")
 PY
 
-python3 - "$MANIFEST" "$REPO_DIR/tools/media3/build-ffmpeg-6.1.sh" <<'PY'
+python3 - "$MANIFEST" "$REPO_DIR/tools/media3/build-ffmpeg-9.1.sh" <<'PY'
 import json
 import pathlib
 import sys

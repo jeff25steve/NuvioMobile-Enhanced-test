@@ -5,13 +5,12 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main-build-testing]
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  group: media3-1.11.1-source-tests-${{ github.event.pull_request.number || github.ref }}
+  group: media3-1.11.1-source-tests-${{ github.event.pull_request.head.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -93,6 +92,7 @@ jobs:
 
     env:
       MEDIA3_SOURCE_COMMIT: 7286492527b8db7116f56abe836cba62002e3029
+      FFMPEG_SOURCE_COMMIT: 6a99270c64693cc15df80e2fc8ce6b1628a954b5
 
     steps:
       - name: Reject an invalid validation plan
@@ -120,6 +120,15 @@ jobs:
         with:
           python-version: '3.12.8'
 
+      - name: Validate migration source contracts
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/tests/test-media3-aar-provenance.sh
+          sh scripts/tests/test-media3-build-pipeline-contract.sh
+          sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
+
       - name: Set up Android SDK
         if: needs.plan.result == 'success'
         uses: android-actions/setup-android@v4
@@ -143,14 +152,6 @@ jobs:
             "$init_dir/00-maven-central-mirror.init.gradle"
           echo "Installed Maven Central mirror routing before the Media3 source host-test build."
 
-      - name: Validate migration source contracts
-        if: needs.plan.result == 'success'
-        shell: bash
-        run: |
-          set -euo pipefail
-          sh scripts/tests/test-media3-aar-provenance.sh
-          sh scripts/tests/test-media3-build-pipeline-contract.sh
-          sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
 
       - name: Run existing Media3 inventory and compatibility contracts
         if: needs.plan.result == 'success'
@@ -168,10 +169,51 @@ jobs:
           set -euo pipefail
           sh -n tools/media3/apply-patches.sh
           sh -n tools/media3/build-aar-family.sh
-          sh -n tools/media3/build-ffmpeg-6.1.sh
+          sh -n tools/media3/build-ffmpeg-9.1.sh
+          sh -n tools/media3/apply-ffmpeg-9.1-patches.sh
+          sh -n scripts/tests/test-media3-ffmpeg-9.1-source-upgrade.sh
           sh -n tools/media3/prepare-native-dependencies.sh
           sh -n tools/media3/verify-apk-16k.sh
           sh tools/media3/tests/test-downmix-math.sh
+
+      - name: Checkout pinned FFmpeg 9.1 decoder source
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git clone --filter=blob:none --no-checkout https://github.com/FFmpeg/FFmpeg.git ffmpeg-source
+          git -C ffmpeg-source fetch --depth 1 origin "$FFMPEG_SOURCE_COMMIT"
+          git -C ffmpeg-source checkout --detach "$FFMPEG_SOURCE_COMMIT"
+          test "$(git -C ffmpeg-source rev-parse HEAD)" = "$FFMPEG_SOURCE_COMMIT"
+          test "$(tr -d '\r\n' < ffmpeg-source/RELEASE)" = "9.1"
+
+      - name: Apply and inspect pinned FFmpeg decoder backports
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh tools/media3/apply-ffmpeg-9.1-patches.sh "$GITHUB_WORKSPACE/ffmpeg-source"
+          git -C ffmpeg-source diff --check
+          test -s ffmpeg-source/tests/ref/fate/truehd-matroska-tail
+          grep -Fq 'frame->ch_layout.nb_channels' ffmpeg-source/libavcodec/decode.c
+          grep -Fq 'fate-truehd-matroska-tail' ffmpeg-source/tests/fate/truehd.mak
+          grep -Fq 'silk_resample_filter_size[s->packet.bandwidth]' ffmpeg-source/libavcodec/opus/dec.c
+          grep -Fq 'fate-opus-testvector02:      CMP_TARGET = 190' ffmpeg-source/tests/fate/opus.mak
+          grep -Fq 'fate-opus-silk-lbrr-mono:    CMP_TARGET = 37' ffmpeg-source/tests/fate/opus.mak
+          changed="$(git -C ffmpeg-source status --porcelain --untracked-files=all | wc -l | tr -d ' ')"
+          test "$changed" -eq 6
+
+      - name: Verify FFmpeg 9.1 decoder patch idempotency
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          # A second invocation must verify the recorded patched tree without
+          # changing it. This catches mismatched patch-state fingerprints.
+          before="$(git -C ffmpeg-source diff --binary HEAD | sha256sum | awk '{ print $1 }')"
+          sh tools/media3/apply-ffmpeg-9.1-patches.sh "$GITHUB_WORKSPACE/ffmpeg-source"
+          after="$(git -C ffmpeg-source diff --binary HEAD | sha256sum | awk '{ print $1 }')"
+          test "$before" = "$after"
 
       - name: Checkout pinned custom Media3 source
         if: needs.plan.result == 'success'
@@ -193,6 +235,43 @@ jobs:
       - name: Self-test Media3 JUnit diagnostics
         if: needs.plan.result == 'success'
         run: python3 scripts/ci/summarize-media3-junit.py --self-test
+
+      - name: Run FFmpeg renderer JVM policy regression
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd media3-source
+          ./gradlew --no-daemon --stacktrace --max-workers=2 :lib-decoder-ffmpeg:test
+
+      - name: Run FFmpeg 9.1 TrueHD and Opus FATE regressions
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          fate_samples="$RUNNER_TEMP/ffmpeg-fate-samples"
+          mkdir -p "$fate_samples/opus"
+
+          # Only fetch the four official FATE-suite files used by the two
+          # narrowband Opus tests. The TrueHD regression is generated by lavfi.
+          for sample in \
+            testvector02.mka \
+            testvector02.dec \
+            silk-lbrr-mono.mka \
+            silk-lbrr-mono.dec; do
+            curl --fail --silent --show-error --location \
+              "https://fate-suite.ffmpeg.org/opus/$sample" \
+              --output "$fate_samples/opus/$sample"
+            test -s "$fate_samples/opus/$sample"
+          done
+
+          cd ffmpeg-source
+          ./configure --disable-doc --disable-x86asm --samples="$fate_samples"
+          make -j2 ffmpeg
+          make -j2 SAMPLES="$fate_samples" \
+            fate-truehd-matroska-tail \
+            fate-opus-testvector02 \
+            fate-opus-silk-lbrr-mono
 
       - name: Run common and extractor host tests
         id: host_tests

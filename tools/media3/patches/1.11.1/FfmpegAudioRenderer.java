@@ -178,9 +178,9 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
     if (format.channelCount <= 0 || format.sampleRate <= 0) {
       return C.FORMAT_HANDLED;
     }
-    int outputChannelCount = resolveOutputChannelCount(format.channelCount);
+    int outputChannelCount = resolveOutputChannelCount(format.channelCount, requestedOutputChannelCount);
     boolean requestDownmix = shouldRequestDownmix(format.channelCount, outputChannelCount);
-    return resolveOutputEncoding(format, outputChannelCount, requestDownmix) == C.NO_VALUE
+    return resolveOutputEncoding(format, outputChannelCount, requestDownmix) == Format.NO_VALUE
         ? C.FORMAT_UNSUPPORTED_SUBTYPE
         : C.FORMAT_HANDLED;
   }
@@ -197,11 +197,11 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
     try {
       int initialInputBufferSize =
           format.maxInputSize != Format.NO_VALUE ? format.maxInputSize : DEFAULT_INPUT_BUFFER_SIZE;
-      int outputChannelCount = resolveOutputChannelCount(format.channelCount);
+      int outputChannelCount = resolveOutputChannelCount(format.channelCount, requestedOutputChannelCount);
       boolean requestDownmix = shouldRequestDownmix(format.channelCount, outputChannelCount);
       int resolvedOutputEncoding =
           resolveOutputEncoding(format, outputChannelCount, requestDownmix);
-      if (resolvedOutputEncoding == C.NO_VALUE) {
+      if (resolvedOutputEncoding == Format.NO_VALUE) {
         throw new FfmpegDecoderException("Audio sink cannot accept FFmpeg PCM output.");
       }
       @C.PcmEncoding int outputEncoding = resolvedOutputEncoding;
@@ -212,7 +212,8 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
               NUM_BUFFERS,
               initialInputBufferSize,
               outputChannelCount,
-              requestDownmix ? requestedOutputLayoutName : null,
+              resolveRequestedOutputLayoutName(
+                  requestedOutputLayoutName, format.channelCount, outputChannelCount),
               outputEncoding);
       decoder.setCenterMixLevelDb(centerMixLevelDb);
       decoder.setDownmixNormalizationEnabled(
@@ -253,13 +254,29 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
         Util.getPcmFormat(pcmEncoding, outputChannelCount, inputFormat.sampleRate));
   }
 
-  private int resolveOutputChannelCount(int inputChannelCount) {
-    if (inputChannelCount <= 0
-        || requestedOutputChannelCount <= 0
-        || requestedOutputChannelCount >= inputChannelCount) {
-      return inputChannelCount;
+  static int resolveOutputChannelCount(int inputChannelCount, int requestedOutputChannelCount) {
+    int knownInputChannelCount = Math.max(0, inputChannelCount);
+    int requestedChannelCount = Math.max(0, requestedOutputChannelCount);
+    if (requestedChannelCount == 0) {
+      return knownInputChannelCount;
     }
-    return requestedOutputChannelCount;
+    // Preserve the requested PCM target until the first decoded frame reveals
+    // the real source layout (notably for TrueHD streams with incomplete
+    // container metadata). The native resampler only applies it when needed.
+    return knownInputChannelCount == 0
+        ? requestedChannelCount
+        : Math.min(knownInputChannelCount, requestedChannelCount);
+  }
+
+  @Nullable
+  static String resolveRequestedOutputLayoutName(
+      @Nullable String requestedLayoutName, int inputChannelCount, int outputChannelCount) {
+    if (requestedLayoutName == null
+        || outputChannelCount <= 0
+        || (inputChannelCount > 0 && outputChannelCount >= inputChannelCount)) {
+      return null;
+    }
+    return requestedLayoutName;
   }
 
   private static boolean shouldRequestDownmix(int inputChannelCount, int outputChannelCount) {
@@ -278,14 +295,14 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
       if (sinkSupportsFormat(inputFormat, C.ENCODING_PCM_16BIT, outputChannelCount)) {
         return C.ENCODING_PCM_16BIT;
       }
-      return C.NO_VALUE;
+      return Format.NO_VALUE;
     }
     if (shouldOutputFloat(inputFormat)) {
       return C.ENCODING_PCM_FLOAT;
     }
     return sinkSupportsFormat(inputFormat, C.ENCODING_PCM_16BIT, outputChannelCount)
         ? C.ENCODING_PCM_16BIT
-        : C.NO_VALUE;
+        : Format.NO_VALUE;
   }
 
   /** Selects a downmix output layout for the next decoder instance. */
@@ -320,6 +337,31 @@ public final class FfmpegAudioRenderer extends DecoderAudioRenderer<FfmpegAudioD
   /** Returns whether an FFmpeg audio decoder is currently active. */
   public boolean isAudioPathActive() {
     return rendererEnabled && activeDecoder != null;
+  }
+
+  /** Returns the active decoder's exact FFmpeg version and codec name, or null when inactive. */
+  @Nullable
+  public String getActiveDecoderName() {
+    FfmpegAudioDecoder decoder = activeDecoder;
+    return rendererEnabled && decoder != null ? decoder.getName() : null;
+  }
+
+  /** Returns decoded PCM channels after the first output frame, or zero if not yet known. */
+  public int getActiveOutputChannelCount() {
+    FfmpegAudioDecoder decoder = activeDecoder;
+    return rendererEnabled && decoder != null ? decoder.getChannelCount() : 0;
+  }
+
+  /** Returns decoded PCM sample rate after the first output frame, or zero if not yet known. */
+  public int getActiveOutputSampleRate() {
+    FfmpegAudioDecoder decoder = activeDecoder;
+    return rendererEnabled && decoder != null ? decoder.getSampleRate() : 0;
+  }
+
+  /** Returns the decoded PCM encoding, or {@link C#NO_VALUE} when the decoder is inactive. */
+  public int getActiveOutputEncoding() {
+    FfmpegAudioDecoder decoder = activeDecoder;
+    return rendererEnabled && decoder != null ? decoder.getEncoding() : Format.NO_VALUE;
   }
 
   private boolean shouldOutputFloat(Format inputFormat) {
