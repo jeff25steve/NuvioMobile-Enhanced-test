@@ -17,6 +17,30 @@ class TmdbDetailEnrichmentSettingsTest {
     }
 
     @Test
+    fun profileApiKeyOverrideTakesPrecedenceOverBuildCredential() {
+        assertEquals(
+            TmdbApiCredential(value = "profile-v3-key", source = "profile_override"),
+            resolveTmdbApiCredential("  profile-v3-key  ", "build-v3-key"),
+        )
+    }
+
+    @Test
+    fun buildCredentialIsUsedWhenProfileOverrideIsBlank() {
+        assertEquals(
+            TmdbApiCredential(value = "build-v3-key", source = "build_config"),
+            resolveTmdbApiCredential("  ", " build-v3-key "),
+        )
+    }
+
+    @Test
+    fun missingCredentialsAreReportedWithoutCreatingAnEmptyKey() {
+        assertEquals(
+            TmdbApiCredential(value = "", source = "missing"),
+            resolveTmdbApiCredential(null, "  "),
+        )
+    }
+
+    @Test
     fun enrichmentCacheKeySeparatesOptionalPayloads() {
         fun key(
             useTrailers: Boolean = true,
