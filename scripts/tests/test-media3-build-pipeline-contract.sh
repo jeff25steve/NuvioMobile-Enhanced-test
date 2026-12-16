@@ -20,6 +20,8 @@ MP4_PREFETCH_PATCH_README="$REPO_DIR/tools/media3/patches/1.11.1/README.md"
 JUNIT_SUMMARIZER="$REPO_DIR/scripts/ci/summarize-media3-junit.py"
 PRECACHE_COMPLETION_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0028-precache-helper-completion-wait.patch"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
+AAR_OUTPUT_DIR_RESOLVER="$REPO_DIR/tools/media3/resolve-aar-output-dir.sh"
+AAR_OUTPUT_LAYOUT_TEST="$REPO_DIR/scripts/tests/test-media3-aar-output-layout.sh"
 WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
 HOST_WORKFLOW="$REPO_DIR/.github/workflows/android-host-regression.yml"
 ANDROID_VERSIONS="$REPO_DIR/gradle/libs.versions.toml"
@@ -46,7 +48,7 @@ fail() {
 [ -s "$APP_PROGUARD" ] || fail "App ProGuard rules are missing."
 grep -Fqx -- '-keep class androidx.media3.** { *; }' "$APP_PROGUARD" \
     || fail "R8 must preserve Media3 APIs used by reflection, including FFmpeg output telemetry."
-for file in "$FFMPEG_RENDERER_POLICY_TEST" "$JUNIT_SUMMARIZER" "$MP4_PREFETCH_PATCH_TEST" "$MP4_PREFETCH_PATCH_README" "$PRECACHE_COMPLETION_PATCH" "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$FFMPEG_HELPER_ADAPTER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST" "$FFMPEG_HELPER_TEST" "$HOST_WORKFLOW" "$ANDROID_VERSIONS"; do
+for file in "$FFMPEG_RENDERER_POLICY_TEST" "$JUNIT_SUMMARIZER" "$MP4_PREFETCH_PATCH_TEST" "$MP4_PREFETCH_PATCH_README" "$PRECACHE_COMPLETION_PATCH" "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$FFMPEG_HELPER_ADAPTER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$AAR_OUTPUT_DIR_RESOLVER" "$AAR_OUTPUT_LAYOUT_TEST" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST" "$FFMPEG_HELPER_TEST" "$HOST_WORKFLOW" "$ANDROID_VERSIONS"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -83,6 +85,10 @@ for label, passed in checks.items():
 PY
 sh -n "$FFMPEG_UPGRADE_TEST" || fail "FFmpeg 9.1 source-upgrade test has invalid POSIX shell syntax."
 sh -n "$BUILDER" || fail "AAR family build script has invalid POSIX shell syntax."
+sh -n "$AAR_OUTPUT_DIR_RESOLVER" || fail "AAR output directory resolver has invalid POSIX shell syntax."
+sh -n "$AAR_OUTPUT_LAYOUT_TEST" || fail "AAR output layout test has invalid POSIX shell syntax."
+sh "$AAR_OUTPUT_LAYOUT_TEST"
+grep -Fq 'aar_dir="$(sh "$AAR_OUTPUT_DIR_RESOLVER" "$SOURCE_ROOT" "$module")"' "$BUILDER" || fail "AAR builder does not use the tested Media3 buildout path resolver."
 sh -n "$APK_VERIFIER" || fail "Final APK 16 KiB verification script has invalid POSIX shell syntax."
 
 python3 - "$MANIFEST" "$PREPARE" "$FFMPEG_BUILDER" "$FFMPEG_HELPER_ADAPTER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$HOST_WORKFLOW" "$ANDROID_VERSIONS" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" <<'PY'
