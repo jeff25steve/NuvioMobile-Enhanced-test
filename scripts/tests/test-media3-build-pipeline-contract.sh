@@ -16,6 +16,7 @@ FFMPEG_HELPER_ADAPTER="$REPO_DIR/tools/media3/prepare-ffmpeg-9.1-media3-build-sc
 FFMPEG_HELPER_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-build-helper.sh"
 APK_VERIFIER="$REPO_DIR/tools/media3/verify-apk-16k.sh"
 MP4_PREFETCH_PATCH_TEST="$REPO_DIR/scripts/tests/test-media3-mp4-prefetch-patch.sh"
+MP4_PREFETCH_PATCH_README="$REPO_DIR/tools/media3/patches/1.11.1/README.md"
 JUNIT_SUMMARIZER="$REPO_DIR/scripts/ci/summarize-media3-junit.py"
 PRECACHE_COMPLETION_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0028-precache-helper-completion-wait.patch"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
@@ -45,7 +46,7 @@ fail() {
 [ -s "$APP_PROGUARD" ] || fail "App ProGuard rules are missing."
 grep -Fqx -- '-keep class androidx.media3.** { *; }' "$APP_PROGUARD" \
     || fail "R8 must preserve Media3 APIs used by reflection, including FFmpeg output telemetry."
-for file in "$FFMPEG_RENDERER_POLICY_TEST" "$JUNIT_SUMMARIZER" "$MP4_PREFETCH_PATCH_TEST" "$PRECACHE_COMPLETION_PATCH" "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$FFMPEG_HELPER_ADAPTER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST" "$FFMPEG_HELPER_TEST" "$HOST_WORKFLOW" "$ANDROID_VERSIONS"; do
+for file in "$FFMPEG_RENDERER_POLICY_TEST" "$JUNIT_SUMMARIZER" "$MP4_PREFETCH_PATCH_TEST" "$MP4_PREFETCH_PATCH_README" "$PRECACHE_COMPLETION_PATCH" "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$FFMPEG_HELPER_ADAPTER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST" "$FFMPEG_HELPER_TEST" "$HOST_WORKFLOW" "$ANDROID_VERSIONS"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -1303,7 +1304,7 @@ if '[ -s "$DAV1D_OUTPUT/$abi/libdav1d.a" ]' not in prepare:
 print("PASS: seven-module source pins, native dependency pins, baseline ABI preservation, atomic output and read-only artifact-only workflows.")
 PY
 
-python3 - "$MANIFEST" "$PATCH_APPLIER" "$MP4_PREFETCH_PATCH_TEST" <<'PY'
+python3 - "$MANIFEST" "$PATCH_APPLIER" "$MP4_PREFETCH_PATCH_TEST" "$MP4_PREFETCH_PATCH_README" <<'PY'
 import json
 import pathlib
 import sys
@@ -1311,6 +1312,7 @@ import sys
 manifest = json.loads(pathlib.Path(sys.argv[1]).read_text(encoding="utf-8"))
 applier = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
 prefetch_test = pathlib.Path(sys.argv[3]).read_text(encoding="utf-8")
+patch_readme = pathlib.Path(sys.argv[4]).read_text(encoding="utf-8")
 patches = manifest.get("source_patch_files", [])
 expected_patch = "0028-precache-helper-completion-wait.patch"
 
@@ -1327,6 +1329,8 @@ for marker in (
     "nuvio-media3-1.11.1-patches-v30-applied",
     'OLDER_V29_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v29-applied"',
     "PRECACHE_COMPLETION_PATCH",
+    'BUILD_FFMPEG="$REPO_DIR/tools/media3/build-ffmpeg-9.1.sh"',
+    "6a99270c64693cc15df80e2fc8ce6b1628a954b5",
 ):
     if marker not in prefetch_test:
         raise SystemExit(f"FAIL: MP4/Media3 source-patch test omits required PreCacheHelper/v30 contract: {marker}")
@@ -1337,7 +1341,11 @@ for marker in (
 ):
     if marker not in applier:
         raise SystemExit(f"FAIL: source patch applier is missing its v30 inventory guard: {marker}")
-print("PASS: MP4 source-patch contract follows the manifest, includes PreCacheHelper completion synchronization and checks the v30/v29 state transition.")
+if "build-ffmpeg-6.1.sh" in prefetch_test:
+    raise SystemExit("FAIL: Media3 1.11.1 source-patch tests must not validate the superseded FFmpeg 6.1 builder.")
+if "sh tools/media3/build-aar-family.sh /path/to/patched/moneytoo-media-checkout" not in patch_readme:
+    raise SystemExit("FAIL: Media3 patch README must direct native qualification through the seven-AAR FFmpeg 9.1 orchestrator.")
+print("PASS: MP4 source-patch contract follows the manifest, includes PreCacheHelper completion synchronization, checks the v30/v29 transition and targets FFmpeg 9.1.")
 PY
 
 printf 'PASS: Media3 1.11.1 build-pipeline static contract. No Gradle task or native build was run.\n'
