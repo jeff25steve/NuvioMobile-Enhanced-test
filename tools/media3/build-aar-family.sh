@@ -267,7 +267,9 @@ verify_api() {
 verify_aar() {
     module="$1"
     artifact="$2"
-    aar_dir="$SOURCE_ROOT/libraries/$module/build/outputs/aar"
+    # The pinned Media3 checkout redirects each module build directory to buildout/.
+    # JUnit diagnostics use the same root; AARs therefore live under buildout/outputs/aar.
+    aar_dir="$SOURCE_ROOT/libraries/$module/buildout/outputs/aar"
     [ -d "$aar_dir" ] || fail "AAR output directory is missing for $module."
     find "$aar_dir" -maxdepth 1 -type f -name '*-release.aar' -print > "$TEMP_DIR/aar-files.txt"
     count="$(awk 'END { print NR + 0 }' "$TEMP_DIR/aar-files.txt")"
