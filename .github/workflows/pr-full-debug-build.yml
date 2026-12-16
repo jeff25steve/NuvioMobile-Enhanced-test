@@ -51,25 +51,16 @@ jobs:
             echo "::warning::Could not fetch the current PR head ref; the trusted planner will fail open if the event SHA is unavailable."
           }
 
-      # Bootstrap only during the first rollout PR, before the trusted base
-      # has received this planner. After merge, all PRs execute the immutable
-      # base-branch classifier; no candidate script is executed.
-      - name: Ensure trusted validation planner is available
+      # The maintained integration branch must always contain the trusted
+      # planner. Never fall back to executing planner code supplied by the PR.
+      - name: Require trusted validation planner
         working-directory: trusted
-        env:
-          HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
-          EVENT_NAME: ${{ github.event_name }}
         run: |
           set -euo pipefail
-          if [[ ! -f scripts/ci/pr-validation-plan.py ]]; then
-            [[ "$EVENT_NAME" == "pull_request" && -n "$HEAD_SHA" ]] || {
-              echo "::error::Trusted PR validation planner is unavailable."
-              exit 1
-            }
-            mkdir -p scripts/ci
-            git show "${HEAD_SHA}:scripts/ci/pr-validation-plan.py" > scripts/ci/pr-validation-plan.py
-            echo "::notice::Bootstrapped the first trusted PR validation planner from this rollout PR."
-          fi
+          test -f scripts/ci/pr-validation-plan.py || {
+            echo "::error::Trusted PR validation planner is unavailable on main-build-testing; refusing candidate-controlled fallback."
+            exit 1
+          }
 
       - name: Classify this PR's validation requirements
         id: validation-plan
