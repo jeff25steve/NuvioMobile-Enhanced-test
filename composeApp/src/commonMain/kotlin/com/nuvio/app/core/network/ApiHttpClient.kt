@@ -3,6 +3,8 @@ package com.nuvio.app.core.network
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.read
+import io.ktor.utils.io.readByte
+import kotlinx.io.EOFException
 import kotlinx.io.IOException
 
 internal expect fun createApiHttpClient(): HttpClient
@@ -40,7 +42,25 @@ internal suspend fun readBoundedResponseBytes(
                 bytesToCopy
             }
 
-            if (count < 0) break
+            if (count < 0) {
+                // Ktor 3.6.2's public bulk read checks isClosedForRead before
+                // inspecting its buffer. A producer can close with final bytes
+                // still buffered, so drain that tail with readByte(), whose
+                // implementation checks the buffer before waiting for EOF.
+                while (totalBytesRead < output.size) {
+                    val next = try {
+                        channel.readByte()
+                    } catch (_: EOFException) {
+                        break
+                    }
+                    output[totalBytesRead++] = next
+                    if (totalBytesRead > maxBytes) {
+                        channel.cancel(IOException("Response exceeds size limit"))
+                        return null
+                    }
+                }
+                break
+            }
             if (count == 0) {
                 throw IOException("Readable channel made no progress")
             }
