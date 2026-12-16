@@ -149,11 +149,20 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends build-essential curl xz-utils
+          # The pinned Ubuntu 24.04 hosted image already includes the compiler,
+          # make, curl and xz tools. Avoid a global apt-get update: unrelated
+          # third-party repositories on the image can return 403 and block it.
+          for tool in cc gcc g++ make perl curl xz tar sha256sum; do
+            command -v "$tool" >/dev/null 2>&1 || {
+              echo "Ubuntu 24.04 hosted image is missing NASM build prerequisite: $tool" >&2
+              exit 1
+            }
+          done
           curl --fail --silent --show-error --location \
+            --retry 3 --retry-all-errors --retry-delay 2 \
             https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/nasm-2.16.03.tar.xz \
             --output "$RUNNER_TEMP/nasm-2.16.03.tar.xz"
+          echo "1412a1c760bbd05db026b6c0d1657affd6631cd0a63cddb6f73cc6d4aa616148  $RUNNER_TEMP/nasm-2.16.03.tar.xz" | sha256sum --check --status
           tar -xJf "$RUNNER_TEMP/nasm-2.16.03.tar.xz" -C "$RUNNER_TEMP"
           cd "$RUNNER_TEMP/nasm-2.16.03"
           ./configure --prefix="$HOME/.local"
