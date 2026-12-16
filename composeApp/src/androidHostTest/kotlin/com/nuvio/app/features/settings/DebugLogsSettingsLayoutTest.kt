@@ -71,10 +71,15 @@ class DebugLogsSettingsLayoutTest {
         val logBounds = logNode.fetchSemanticsNode().boundsInRoot
         val phoneBounds = compose.onNodeWithTag("debug_logs_phone_root").fetchSemanticsNode().boundsInRoot
 
+        val layoutResult = layoutResults.single()
         compose.runOnIdle {
             assertTrue(
-                layoutResults.single().lineCount > 1,
-                "Phone debug logs must wrap to the available width instead of remaining one horizontally scrollable line.",
+                layoutResult.lineCount > 1,
+                "Phone debug logs must wrap to the available width instead of remaining one horizontally scrollable line. " +
+                    "lines=${layoutResult.lineCount}, size=${layoutResult.size}, " +
+                    "constraints=${layoutResult.layoutInput.constraints}, " +
+                    "softWrap=${layoutResult.layoutInput.softWrap}, maxLines=${layoutResult.layoutInput.maxLines}, " +
+                    "textLength=${completeLogLine.length}, phoneBounds=$phoneBounds, logBounds=$logBounds.",
             )
             assertTrue(
                 logBounds.left >= phoneBounds.left - 1f && logBounds.right <= phoneBounds.right + 1f,
