@@ -29,16 +29,33 @@ internal suspend fun readBoundedResponseBytes(
 
     try {
         while (totalBytesRead < output.size) {
-            if (!channel.awaitContent()) break
-            val count = channel.readAvailable(
-                output,
-                totalBytesRead,
-                output.size - totalBytesRead,
-            )
-            if (count < 0) break
-            if (count == 0) continue
+            // The ByteArray readAvailable overload can report EOF as soon as
+            // the channel is closed, even when its final bytes are still
+            // buffered. The callback overload consumes the channel's readable
+            // buffer directly, so it drains those bytes before EOF is decided.
+            val count = channel.readAvailable(min = 1) { buffer ->
+                buffer.readAtMostTo(output, totalBytesRead, output.size)
+            }
+            if (count > 0) {
+                totalBytesRead += count
+                if (totalBytesRead > maxBytes) {
+                    channel.cancel(IOException("Response exceeds size limit"))
+                    return null
+                }
+                continue
+            }
 
-            totalBytesRead += count
+            // No bytes are currently readable. Suspend for more data; after
+            // closure, make one final callback read to account for bytes that
+            // may have arrived in the close/read race.
+            if (channel.awaitContent()) continue
+
+            val finalCount = channel.readAvailable(min = 1) { buffer ->
+                buffer.readAtMostTo(output, totalBytesRead, output.size)
+            }
+            if (finalCount <= 0) break
+
+            totalBytesRead += finalCount
             if (totalBytesRead > maxBytes) {
                 channel.cancel(IOException("Response exceeds size limit"))
                 return null
