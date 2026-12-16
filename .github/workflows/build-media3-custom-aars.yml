@@ -77,6 +77,9 @@ jobs:
           java-version: '21'
 
       - name: Set up Python 3.12.8
+        uses: actions/setup-python@v6
+        with:
+          python-version: '3.12.8'
 
       - name: Validate migration source and build contracts
         shell: bash
@@ -85,9 +88,6 @@ jobs:
           sh scripts/tests/test-media3-aar-provenance.sh
           sh scripts/tests/test-media3-build-pipeline-contract.sh
           sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
-        uses: actions/setup-python@v6
-        with:
-          python-version: '3.12.8'
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
