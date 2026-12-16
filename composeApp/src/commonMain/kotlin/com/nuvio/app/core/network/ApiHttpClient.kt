@@ -19,11 +19,9 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // awaitContent explicitly waits for the next chunk (or EOF) before each
-    // bounded read. This avoids treating an intermediate partial read as EOF
-    // and ensures later chunks are included before UTF-8 decoding. The extra
-    // byte is the overflow sentinel; no response-sized intermediate buffer is
-    // created.
+    // Consume only the channel's currently readable buffer, then suspend
+    // when it is empty. The extra byte is an overflow sentinel, so retained
+    // memory never exceeds the configured limit plus one byte.
     val output = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
 
