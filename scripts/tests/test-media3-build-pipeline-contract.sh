@@ -15,6 +15,8 @@ FFMPEG_UPGRADE_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-source-upgra
 FFMPEG_HELPER_ADAPTER="$REPO_DIR/tools/media3/prepare-ffmpeg-9.1-media3-build-script.sh"
 FFMPEG_HELPER_TEST="$REPO_DIR/scripts/tests/test-media3-ffmpeg-9.1-build-helper.sh"
 APK_VERIFIER="$REPO_DIR/tools/media3/verify-apk-16k.sh"
+JUNIT_SUMMARIZER="$REPO_DIR/scripts/ci/summarize-media3-junit.py"
+PRECACHE_COMPLETION_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0028-precache-helper-completion-wait.patch"
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
 HOST_WORKFLOW="$REPO_DIR/.github/workflows/android-host-regression.yml"
@@ -42,12 +44,13 @@ fail() {
 [ -s "$APP_PROGUARD" ] || fail "App ProGuard rules are missing."
 grep -Fqx -- '-keep class androidx.media3.** { *; }' "$APP_PROGUARD" \
     || fail "R8 must preserve Media3 APIs used by reflection, including FFmpeg output telemetry."
-for file in "$FFMPEG_RENDERER_POLICY_TEST" "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$FFMPEG_HELPER_ADAPTER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST" "$FFMPEG_HELPER_TEST" "$HOST_WORKFLOW" "$ANDROID_VERSIONS"; do
+for file in "$FFMPEG_RENDERER_POLICY_TEST" "$JUNIT_SUMMARIZER" "$PRECACHE_COMPLETION_PATCH" "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$FFMPEG_HELPER_ADAPTER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST" "$FFMPEG_HELPER_TEST" "$HOST_WORKFLOW" "$ANDROID_VERSIONS"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
 command -v python3 >/dev/null 2>&1 || fail "python3 is required."
 python3 "$VALIDATOR" "$MANIFEST" >/dev/null
+python3 "$JUNIT_SUMMARIZER" --self-test
 sh -n "$PREPARE" || fail "Native dependency preparation script has invalid POSIX shell syntax."
 sh -n "$FFMPEG_BUILDER" || fail "FFmpeg native build script has invalid POSIX shell syntax."
 sh -n "$FFMPEG_PATCH_APPLIER" || fail "FFmpeg 9.1 patch applier has invalid POSIX shell syntax."
@@ -158,6 +161,27 @@ required_premerge_workflow_markers = (
 for marker in required_premerge_workflow_markers:
     if marker not in workflow:
         raise SystemExit(f"FAIL: native/AAR pre-merge gate is missing workflow contract: {marker}")
+# The native AAR lane must retain full JUnit reports even when Gradle fails.
+native_report_step = workflow.find("Retain Media3 JUnit XML and HTML reports on success or failure")
+native_summary_step = workflow.find("Summarize Media3 JUnit failures")
+aar_build_step = workflow.find("Build and verify the seven-AAR family")
+aar_upload_step = workflow.find("Upload the complete verified custom AAR family and provenance")
+if min(native_report_step, native_summary_step, aar_build_step, aar_upload_step) < 0:
+    raise SystemExit("FAIL: native AAR workflow must retain and summarize Media3 JUnit diagnostics.")
+if not (aar_build_step < native_report_step < native_summary_step < aar_upload_step):
+    raise SystemExit("FAIL: Media3 diagnostics must run after Gradle and before successful-AAR publication.")
+diagnostic_block = workflow[native_report_step:aar_upload_step]
+for marker in (
+    "if: always()",
+    "actions/upload-artifact@v7",
+    "buildout/test-results/testDebugUnitTest/**/*.xml",
+    "buildout/reports/tests/testDebugUnitTest/**",
+    "if-no-files-found: warn",
+    "summarize-media3-junit.py --allow-empty",
+):
+    if marker not in diagnostic_block:
+        raise SystemExit(f"FAIL: native Media3 failure diagnostics omit required behavior: {marker}")
+
 pull_request_section = workflow.split("\n  pull_request:\n", 1)[1].split("\n  push:\n", 1)[0] if "\n  pull_request:\n" in workflow and "\n  push:\n" in workflow else ""
 if "    branches:\n      - main-build-testing" not in pull_request_section:
     raise SystemExit("FAIL: native/AAR build workflow does not gate PRs targeting main-build-testing.")
@@ -273,7 +297,7 @@ if len(backports.get("items", [])) != 9:
     raise SystemExit("FAIL: expected nine included source-only Media3 1.11.1 backports.")
 
 # Every patch in the fail-closed manifest must be preflighted and applied.
-if len(manifest["source_patch_files"]) != 26:
+if len(manifest["source_patch_files"]) != 27:
     raise SystemExit("FAIL: expected twenty-six reviewed source/build patch files.")
 for patch_file in manifest["source_patch_files"]:
     if patch_file not in patch_applier:
@@ -281,7 +305,7 @@ for patch_file in manifest["source_patch_files"]:
 
 expected_patch_refs = (
     '"$MP4_PATCH"', '"$EBML_PATCH"', '"$ZLIB_PATCH"', '"$TAIL_PATCH"',
-    '"$NESTED_PATCH"', '"$DV_PATCH"', '"$HEVC_PATCH"', '"$DTS_PATCH"', '"$DTS_EOF_PATCH"', '"$DUPLICATE_TRACKS_PATCH"', '"$HDMV_PATCH"', '"$BDAV_PATCH"', '"$FFMPEG_PATCH"',
+    '"$NESTED_PATCH"', '"$DV_PATCH"', '"$HEVC_PATCH"', '"$DTS_PATCH"', '"$DTS_EOF_PATCH"', '"$DUPLICATE_TRACKS_PATCH"', '"$PRECACHE_COMPLETION_PATCH"', '"$HDMV_PATCH"', '"$BDAV_PATCH"', '"$FFMPEG_PATCH"',
     '"$AV1_PATCH"', '"$BUFFER_SEGMENT_PATCH"', '"$TRUEHD_CODEC_PATCH"',
     '"$ID3_SNIFF_PATCH"', '"$AAC_GAPLESS_PATCH"', '"$EMPTY_TRUN_PATCH"',
     '"$ADTS_MIDFRAME_PATCH"', '"$MATROSKA_LEGACY_PATCH"',
@@ -331,7 +355,8 @@ if 'trap cleanup EXIT' not in patch_applier or "trap 'exit 1' HUP INT TERM" not 
 
 for marker in (
     'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"',
-    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v29-applied"',
+    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v30-applied"',
+    'OLDER_V29_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v29-applied"',
     'OLDER_V28_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v28-applied"',
     'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v26-applied"',
     'OLDER_V25_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v25-applied"',
@@ -355,6 +380,8 @@ for marker in (
     'MP4_VIDEO_SCOPE_FIX_PATCH="$PATCH_DIR/0024-mp4-video-reference-track-scope-fix.patch"',
     'MATROSKA_COLOR_SCOPE_FIX_PATCH="$PATCH_DIR/0025-matroska-container-color-transfer-scope-fix.patch"',
     'DUPLICATE_TRACKS_PATCH="$PATCH_DIR/0027-matroska-skip-duplicate-tracks-after-replay.patch"',
+    'PRECACHE_COMPLETION_PATCH="$PATCH_DIR/0028-precache-helper-completion-wait.patch"',
+    'PRECACHE_HELPER_TEST_TARGET="$SOURCE_ROOT/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/preload/PreCacheHelperTest.java"',
     'currentChapter == null',
     'MAXIMUM_DECOMPRESSED_SAMPLE_SIZE = 4 * 1024 * 1024',
     'containerColorTransfer != Format.NO_VALUE, containerColorTransfer',
@@ -810,7 +837,7 @@ if len(backports.get("items", [])) != 9:
     raise SystemExit("FAIL: expected nine included source-only Media3 1.11.1 backports.")
 
 # Every patch in the fail-closed manifest must be preflighted and applied.
-if len(manifest["source_patch_files"]) != 26:
+if len(manifest["source_patch_files"]) != 27:
     raise SystemExit("FAIL: expected twenty-six reviewed source/build patch files.")
 for patch_file in manifest["source_patch_files"]:
     if patch_file not in patch_applier:
@@ -818,7 +845,7 @@ for patch_file in manifest["source_patch_files"]:
 
 expected_patch_refs = (
     '"$MP4_PATCH"', '"$EBML_PATCH"', '"$ZLIB_PATCH"', '"$TAIL_PATCH"',
-    '"$NESTED_PATCH"', '"$DV_PATCH"', '"$HEVC_PATCH"', '"$DTS_PATCH"', '"$DTS_EOF_PATCH"', '"$DUPLICATE_TRACKS_PATCH"', '"$HDMV_PATCH"', '"$BDAV_PATCH"', '"$FFMPEG_PATCH"',
+    '"$NESTED_PATCH"', '"$DV_PATCH"', '"$HEVC_PATCH"', '"$DTS_PATCH"', '"$DTS_EOF_PATCH"', '"$DUPLICATE_TRACKS_PATCH"', '"$PRECACHE_COMPLETION_PATCH"', '"$HDMV_PATCH"', '"$BDAV_PATCH"', '"$FFMPEG_PATCH"',
     '"$AV1_PATCH"', '"$BUFFER_SEGMENT_PATCH"', '"$TRUEHD_CODEC_PATCH"',
     '"$ID3_SNIFF_PATCH"', '"$AAC_GAPLESS_PATCH"', '"$EMPTY_TRUN_PATCH"',
     '"$ADTS_MIDFRAME_PATCH"', '"$MATROSKA_LEGACY_PATCH"',
@@ -868,7 +895,8 @@ if 'trap cleanup EXIT' not in patch_applier or "trap 'exit 1' HUP INT TERM" not 
 
 for marker in (
     'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v24-applied"',
-    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v29-applied"',
+    'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v30-applied"',
+    'OLDER_V29_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v29-applied"',
     'OLDER_V28_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v28-applied"',
     'LEGACY_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v26-applied"',
     'OLDER_V25_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v25-applied"',
@@ -892,6 +920,8 @@ for marker in (
     'MP4_VIDEO_SCOPE_FIX_PATCH="$PATCH_DIR/0024-mp4-video-reference-track-scope-fix.patch"',
     'MATROSKA_COLOR_SCOPE_FIX_PATCH="$PATCH_DIR/0025-matroska-container-color-transfer-scope-fix.patch"',
     'DUPLICATE_TRACKS_PATCH="$PATCH_DIR/0027-matroska-skip-duplicate-tracks-after-replay.patch"',
+    'PRECACHE_COMPLETION_PATCH="$PATCH_DIR/0028-precache-helper-completion-wait.patch"',
+    'PRECACHE_HELPER_TEST_TARGET="$SOURCE_ROOT/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/preload/PreCacheHelperTest.java"',
     'currentChapter == null',
     'MAXIMUM_DECOMPRESSED_SAMPLE_SIZE = 4 * 1024 * 1024',
     'containerColorTransfer != Format.NO_VALUE, containerColorTransfer',
