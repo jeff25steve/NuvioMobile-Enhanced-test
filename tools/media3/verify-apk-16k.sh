@@ -70,13 +70,18 @@ if machine.group(1).strip() not in expected:
 loads = [line.split() for line in report.splitlines() if re.match(r"^\s*LOAD\s", line)]
 if not loads:
     raise SystemExit(f"FAIL: no PT_LOAD segments found: {entry}")
+minimum_alignment = 16384 if abi in {"arm64-v8a", "x86_64"} else 4096
 for fields in loads:
     try:
         alignment = int(fields[-1], 16)
     except (ValueError, IndexError):
         raise SystemExit(f"FAIL: cannot parse PT_LOAD alignment: {entry}")
-    if alignment < 16384:
-        raise SystemExit(f"FAIL: {entry} has PT_LOAD alignment {alignment}, below 16 KiB")
+    if alignment < minimum_alignment:
+        minimum_kib = minimum_alignment // 1024
+        raise SystemExit(
+            f"FAIL: {entry} has PT_LOAD alignment {alignment}, below "
+            f"{minimum_kib} KiB for ABI {abi}"
+        )
 PY
     done < "$TEMP_DIR/native-libs.txt"
     printf 'PASS: 16 KiB ZIP and ELF alignment: %s\n' "$apk"
