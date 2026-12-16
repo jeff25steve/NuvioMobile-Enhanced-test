@@ -2,9 +2,7 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.read
-import io.ktor.utils.io.readByte
-import kotlinx.io.EOFException
+import io.ktor.utils.io.readAvailable
 import kotlinx.io.IOException
 
 internal expect fun createApiHttpClient(): HttpClient
@@ -21,44 +19,22 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // Keep only maxBytes plus one sentinel byte. ByteReadChannel.read is the
-    // public suspending reader: unlike readAvailable(min, block), it waits for
-    // the next chunk before returning, so a temporarily empty stream is not
-    // mistaken for EOF. The callback copies bytes before the channel advances.
+    // Keep only maxBytes plus one overflow sentinel. awaitContent suspends for
+    // the next chunk and reports EOF only after buffered content is exhausted;
+    // the Buffer callback then drains the currently available bytes in bulk.
     val output = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
 
     try {
         while (totalBytesRead < output.size) {
-            val count = channel.read { source, startIndex, endIndex ->
-                val bytesToCopy = (endIndex - startIndex)
-                    .coerceAtMost(output.size - totalBytesRead)
-                source.copyInto(
-                    destination = output,
-                    destinationOffset = totalBytesRead,
-                    startIndex = startIndex,
-                    endIndex = startIndex + bytesToCopy,
-                )
-                bytesToCopy
-            }
+            if (!channel.awaitContent()) break
 
+            val count = channel.readAvailable(min = 1) { source ->
+                source.readAtMostTo(output, totalBytesRead, output.size)
+            }
             if (count < 0) {
-                // Ktor 3.6.2's public bulk read checks isClosedForRead before
-                // inspecting its buffer. A producer can close with final bytes
-                // still buffered, so drain that tail with readByte(), whose
-                // implementation checks the buffer before waiting for EOF.
-                while (totalBytesRead < output.size) {
-                    val next = try {
-                        channel.readByte()
-                    } catch (_: EOFException) {
-                        break
-                    }
-                    output[totalBytesRead++] = next
-                    if (totalBytesRead > maxBytes) {
-                        channel.cancel(IOException("Response exceeds size limit"))
-                        return null
-                    }
-                }
+                // awaitContent and readAvailable are single-reader operations;
+                // a negative result here means no readable byte remains.
                 break
             }
             if (count == 0) {
