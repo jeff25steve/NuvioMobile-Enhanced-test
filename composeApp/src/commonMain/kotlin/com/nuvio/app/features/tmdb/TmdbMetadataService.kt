@@ -2,7 +2,7 @@ package com.nuvio.app.features.tmdb
 
 import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
 import co.touchlab.kermit.Logger
-import com.nuvio.app.features.addons.httpGetText
+import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.features.details.MetaCompany
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaPerson
@@ -1300,12 +1300,27 @@ object TmdbMetadataService {
         endpoint: String,
         query: Map<String, String> = emptyMap(),
     ): T? {
-        val apiKey = TmdbSettingsRepository.effectiveApiKey().takeIf(String::isNotBlank) ?: return null
-        val url = buildTmdbUrl(endpoint = endpoint, apiKey = apiKey, query = query)
+        val credential = TmdbSettingsRepository.effectiveApiCredential()
+        val request = buildTmdbRequest(endpoint = endpoint, credential = credential.value, query = query)
+            ?: run {
+                InAppLogger.info(
+                    "Metadata/TMDB",
+                    "GET skipped endpoint=$endpoint reason=missing_credential source=${credential.source}",
+                )
+                return null
+            }
         return runCatchingUnlessCancelled {
-            json.decodeFromString<T>(httpGetText(url))
+            json.decodeFromString<T>(httpGetTmdbText(request))
         }.onFailure { error ->
-            log.w { "TMDB request failed for $endpoint: ${error.message}" }
+            log.w {
+                "TMDB request failed for $endpoint auth=${request.authMode.logValue} " +
+                    "source=${credential.source}: ${error.message}"
+            }
+            InAppLogger.warn(
+                "Metadata/TMDB",
+                "GET endpoint=$endpoint auth=${request.authMode.logValue} source=${credential.source} " +
+                    "failed: ${InAppLogger.throwableSummary(error)}",
+            )
         }.getOrNull()
     }
 

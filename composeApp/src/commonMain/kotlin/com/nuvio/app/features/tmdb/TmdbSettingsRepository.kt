@@ -7,6 +7,24 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
+internal data class TmdbApiCredential(
+    val value: String,
+    val source: String,
+)
+
+internal fun resolveTmdbApiCredential(
+    profileOverride: String?,
+    buildConfigKey: String?,
+): TmdbApiCredential {
+    profileOverride?.trim()?.takeIf(String::isNotBlank)?.let {
+        return TmdbApiCredential(value = it, source = "profile_override")
+    }
+    buildConfigKey?.trim()?.takeIf(String::isNotBlank)?.let {
+        return TmdbApiCredential(value = it, source = "build_config")
+    }
+    return TmdbApiCredential(value = "", source = "missing")
+}
+
 object TmdbSettingsRepository {
     private val _uiState = MutableStateFlow(TmdbSettings())
     val uiState: StateFlow<TmdbSettings> = _uiState.asStateFlow()
@@ -44,7 +62,13 @@ object TmdbSettingsRepository {
         return _uiState.value
     }
 
-    fun effectiveApiKey(): String = snapshot().apiKey.ifBlank { TmdbConfig.API_KEY }
+    internal fun effectiveApiCredential(): TmdbApiCredential =
+        resolveTmdbApiCredential(
+            profileOverride = snapshot().apiKey,
+            buildConfigKey = TmdbConfig.API_KEY,
+        )
+
+    fun effectiveApiKey(): String = effectiveApiCredential().value
 
     fun setEnabled(value: Boolean) {
         ensureLoaded()
