@@ -141,6 +141,16 @@ for method in (
     if method not in builder:
         raise SystemExit(f"FAIL: FFmpeg AAR builder does not verify Playback Info API: {method}")
 
+# The pinned Media3 checkout relocates Gradle module outputs to buildout/.
+# Keep AAR discovery aligned with the actual test-report root and reject the
+# obsolete default build/ path that silently misses successful bundle tasks.
+expected_aar_output = 'aar_dir="$SOURCE_ROOT/libraries/$module/buildout/outputs/aar"'
+obsolete_aar_output = 'aar_dir="$SOURCE_ROOT/libraries/$module/build/outputs/aar"'
+if expected_aar_output not in builder:
+    raise SystemExit("FAIL: AAR builder does not discover module artifacts under buildout/outputs/aar.")
+if obsolete_aar_output in builder:
+    raise SystemExit("FAIL: AAR builder still searches the default build/outputs/aar directory.")
+
 required_premerge_workflow_markers = (
     "pull_request:",
     "branches:",
