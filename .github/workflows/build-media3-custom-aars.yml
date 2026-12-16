@@ -77,6 +77,14 @@ jobs:
           java-version: '21'
 
       - name: Set up Python 3.12.8
+
+      - name: Validate migration source and build contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          sh scripts/tests/test-media3-aar-provenance.sh
+          sh scripts/tests/test-media3-build-pipeline-contract.sh
+          sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
         uses: actions/setup-python@v6
         with:
           python-version: '3.12.8'
@@ -182,13 +190,6 @@ jobs:
           test "$(python3 --version | awk '{ print $2 }')" = "3.12.8"
           grep -Fq 'Pkg.Revision = 29.0.14206865' "$ANDROID_NDK_HOME/source.properties"
 
-      - name: Validate migration source and build contracts
-        shell: bash
-        run: |
-          set -euo pipefail
-          sh scripts/tests/test-media3-aar-provenance.sh
-          sh scripts/tests/test-media3-build-pipeline-contract.sh
-          sh scripts/tests/test-media3-1.11.1-source-upgrade.sh
 
       - name: Install Maven Central mirror init script
         shell: bash
