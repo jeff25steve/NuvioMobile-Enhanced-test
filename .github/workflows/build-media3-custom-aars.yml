@@ -150,8 +150,8 @@ jobs:
         run: |
           set -euo pipefail
           # The pinned Ubuntu 24.04 hosted image already includes the compiler,
-          # make, curl and xz tools. Avoid a global apt-get update: unrelated
-          # third-party repositories on the image can return 403 and block it.
+          # make, curl and xz tools. Do not refresh unrelated third-party package
+          # sources as part of this source-only NASM build prerequisite step.
           for tool in cc gcc g++ make perl curl xz tar sha256sum; do
             command -v "$tool" >/dev/null 2>&1 || {
               echo "Ubuntu 24.04 hosted image is missing NASM build prerequisite: $tool" >&2
