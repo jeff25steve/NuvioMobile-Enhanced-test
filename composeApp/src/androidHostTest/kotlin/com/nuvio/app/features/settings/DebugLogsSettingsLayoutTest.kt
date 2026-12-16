@@ -5,9 +5,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.material3.Text
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -71,7 +71,7 @@ class DebugLogsSettingsLayoutTest {
                     ) {
                         Text(
                             text = completeLogLine,
-                            modifier = Modifier.fillMaxSize(),
+                            modifier = Modifier.fillMaxSize().testTag("debug_logs_wrap_probe_text"),
                             style = MaterialTheme.typography.bodySmall,
                             fontFamily = FontFamily.Monospace,
                             softWrap = true,
@@ -86,8 +86,7 @@ class DebugLogsSettingsLayoutTest {
         logNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
             action(layoutResults)
         }
-        val probeNode = compose.onNodeWithTag("debug_logs_wrap_probe")
-            .onChild().onNodeWithText(completeLogLine)
+        val probeNode = compose.onNodeWithTag("debug_logs_wrap_probe_text")
         val probeLayoutResults = mutableListOf<TextLayoutResult>()
         probeNode.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { action ->
             action(probeLayoutResults)
