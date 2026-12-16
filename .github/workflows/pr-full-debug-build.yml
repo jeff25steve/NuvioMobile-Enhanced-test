@@ -35,7 +35,7 @@ jobs:
           # The classifier is introduced on main-build-testing. For an
           # enhanced-targeted PR, trust that maintained copy while comparing
           # against the exact enhanced base SHA supplied to the planner.
-          ref: ${{ github.event.pull_request.base.ref == 'main-build-testing' && github.event.pull_request.base.sha || 'main-build-testing' }}
+          ref: main-build-testing
           path: trusted
           fetch-depth: 0
           persist-credentials: false
