@@ -604,6 +604,43 @@ if not re.search(r"(?m)^  push:\s*\n    branches:\s*\n      - main-build-testing
 if not re.search(r"(?m)^permissions:\s*\n  contents: read\s*$", workflow):
     raise SystemExit("FAIL: custom AAR workflow must default to read-only repository permissions.")
 build_job = workflow.split("  build-custom-media3-aars:", 1)[1]
+
+# Fail the PR before downloading Android SDK/NDK packages, installing native
+# toolchains or compiling NASM. These are source-only/static checks and need
+# only the checked-out repository, the pinned Python and standard shell tools.
+native_contract = build_job.find("Validate migration source and build contracts")
+native_android_sdk = build_job.find("Set up Android SDK")
+native_android_ndk = build_job.find("Install pinned Android SDK and NDK packages")
+native_meson_ninja = build_job.find("Install pinned Meson and Ninja")
+native_nasm = build_job.find("Install pinned NASM 2.16.03")
+native_gradle = build_job.find("Set up Gradle with PR-safe cache policy")
+native_toolchain_verify = build_job.find("Verify the isolated Media3 build toolchain")
+native_aar_build = build_job.find("Build and verify the seven-AAR family")
+native_expensive_steps = (
+    native_android_sdk,
+    native_android_ndk,
+    native_meson_ninja,
+    native_nasm,
+    native_gradle,
+    native_toolchain_verify,
+    native_aar_build,
+)
+if native_contract < 0 or any(position < 0 for position in native_expensive_steps):
+    raise SystemExit("FAIL: native AAR workflow is missing the early static migration gate or a required downstream step.")
+if any(native_contract > position for position in native_expensive_steps):
+    raise SystemExit("FAIL: native AAR migration contracts must pass before Android SDK/NDK setup, native toolchain installation or AAR compilation.")
+
+source_contract = source_test_workflow.find("Validate migration source contracts")
+source_android_sdk = source_test_workflow.find("Set up Android SDK")
+source_gradle = source_test_workflow.find("Set up Gradle with read-only cache")
+source_mirror = source_test_workflow.find("Install Maven Central mirror init script")
+source_test_run = source_test_workflow.find("Run common and extractor host tests")
+source_expensive_steps = (source_android_sdk, source_gradle, source_mirror, source_test_run)
+if source_contract < 0 or any(position < 0 for position in source_expensive_steps):
+    raise SystemExit("FAIL: source-test workflow is missing its early migration gate or a required downstream step.")
+if any(source_contract > position for position in source_expensive_steps):
+    raise SystemExit("FAIL: source migration contracts must pass before Android SDK setup, Gradle cache setup, Maven routing or source-test execution.")
+
 # The native AAR job also runs Media3 API-36 Robolectric tests and must use Java 21.
 if "java-version: '21'" not in build_job or "Set up Java 21" not in build_job:
     raise SystemExit("FAIL: native Media3 AAR tests must run on Java 21 for Robolectric SDK 36.")
@@ -1138,6 +1175,43 @@ if not re.search(r"(?m)^  push:\s*\n    branches:\s*\n      - main-build-testing
 if not re.search(r"(?m)^permissions:\s*\n  contents: read\s*$", workflow):
     raise SystemExit("FAIL: custom AAR workflow must default to read-only repository permissions.")
 build_job = workflow.split("  build-custom-media3-aars:", 1)[1]
+
+# Fail the PR before downloading Android SDK/NDK packages, installing native
+# toolchains or compiling NASM. These are source-only/static checks and need
+# only the checked-out repository, the pinned Python and standard shell tools.
+native_contract = build_job.find("Validate migration source and build contracts")
+native_android_sdk = build_job.find("Set up Android SDK")
+native_android_ndk = build_job.find("Install pinned Android SDK and NDK packages")
+native_meson_ninja = build_job.find("Install pinned Meson and Ninja")
+native_nasm = build_job.find("Install pinned NASM 2.16.03")
+native_gradle = build_job.find("Set up Gradle with PR-safe cache policy")
+native_toolchain_verify = build_job.find("Verify the isolated Media3 build toolchain")
+native_aar_build = build_job.find("Build and verify the seven-AAR family")
+native_expensive_steps = (
+    native_android_sdk,
+    native_android_ndk,
+    native_meson_ninja,
+    native_nasm,
+    native_gradle,
+    native_toolchain_verify,
+    native_aar_build,
+)
+if native_contract < 0 or any(position < 0 for position in native_expensive_steps):
+    raise SystemExit("FAIL: native AAR workflow is missing the early static migration gate or a required downstream step.")
+if any(native_contract > position for position in native_expensive_steps):
+    raise SystemExit("FAIL: native AAR migration contracts must pass before Android SDK/NDK setup, native toolchain installation or AAR compilation.")
+
+source_contract = source_test_workflow.find("Validate migration source contracts")
+source_android_sdk = source_test_workflow.find("Set up Android SDK")
+source_gradle = source_test_workflow.find("Set up Gradle with read-only cache")
+source_mirror = source_test_workflow.find("Install Maven Central mirror init script")
+source_test_run = source_test_workflow.find("Run common and extractor host tests")
+source_expensive_steps = (source_android_sdk, source_gradle, source_mirror, source_test_run)
+if source_contract < 0 or any(position < 0 for position in source_expensive_steps):
+    raise SystemExit("FAIL: source-test workflow is missing its early migration gate or a required downstream step.")
+if any(source_contract > position for position in source_expensive_steps):
+    raise SystemExit("FAIL: source migration contracts must pass before Android SDK setup, Gradle cache setup, Maven routing or source-test execution.")
+
 # The native AAR job also runs Media3 API-36 Robolectric tests and must use Java 21.
 if "java-version: '21'" not in build_job or "Set up Java 21" not in build_job:
     raise SystemExit("FAIL: native Media3 AAR tests must run on Java 21 for Robolectric SDK 36.")
