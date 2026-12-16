@@ -13,10 +13,23 @@ Recovery merged the candidate PR on 2026-12-16 after the exact-head checks below
   verified all seven AARs, their API/ABI inventory, provenance and hashes.
 - **Media3 tests:** 18,613 JUnit cases recorded, zero failures/errors and 328
   skipped in the retained native qualification reports.
-- **App integration:** Full Debug and Play Store Debug were both built against
-  the freshly generated decoder AARs. Both APKs passed ZIP alignment and the
-  64-bit ELF 16 KiB alignment checks; the verifier also checks ELF machine and
-  load-segment structure for all packaged ABIs.
+- **CI app validation (not a committed runtime replacement):** the native
+  workflow copied the three freshly generated decoder AARs into the ephemeral
+  runner's `composeApp/libs`, verified their SHA-256 values against
+  `build-result.json`, then built Full Debug and Play Store Debug. Both APKs
+  passed ZIP alignment and the 64-bit ELF 16 KiB alignment checks; the verifier
+  also checks ELF machine and load-segment structure for all packaged ABIs.
+- **Production dependency adoption remains outstanding:** the merged PR did
+  not change the checked-in `composeApp/libs/lib-decoder-*.aar` files. Their
+  Git blob IDs are identical before and after the FFmpeg candidate merge:
+  FFmpeg `75ec0a868a99b87d3ee3e1ccd4d191c3a49560e4`, AV1
+  `4caa18a79339cf5b0e7560b2c8068cffda478f01`, and MPEG-H
+  `e2b019207b80c838a4dbb73976d8120ff101d18f`. The app's normal
+  `fileTree("libs")` dependency therefore still resolves those existing
+  checked-in artifacts. The CI copy is temporary and does not update the
+  branch. Do not describe FFmpeg 9.1 as the runtime decoder in the merged
+  app until Engineering integrates the verified decoder AARs (or a pinned,
+  deterministic build-time retrieval) and validates the ordinary app build.
 - **Native AAR artifact:** [workflow run 49702955720](https://github.com/jeff25steve/NuvioMobile-Enhanced-test/actions/runs/49702955720) uploaded
   `media3-1.11.1-custom-aar-family`, SHA-256
   `5039c3684ce54502f63a522e2487e59fd6b697e48fba0499905b209de25fe9a8`.
@@ -34,7 +47,7 @@ Recovery merged the candidate PR on 2026-12-16 after the exact-head checks below
   passed its exact-head build checks.
 
 **Qualification boundary:** this proves the pinned native build, seven-AAR
-artifact family, app integration and APK alignment in CI. It does not prove
+artifact family, CI-only app validation and APK alignment. It does not prove
 decoder audio quality, bit-perfect output, TrueHD/Opus/AAC playback behavior,
 or performance on a physical phone. Those still require playback and
 measurement on a real Android device.
