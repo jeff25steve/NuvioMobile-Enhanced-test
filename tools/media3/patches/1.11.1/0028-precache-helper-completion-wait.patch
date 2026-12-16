@@ -1,7 +1,26 @@
 diff --git a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/preload/PreCacheHelperTest.java b/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/preload/PreCacheHelperTest.java
 --- a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/preload/PreCacheHelperTest.java
 +++ b/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/preload/PreCacheHelperTest.java
-@@ -420,2 +420,10 @@
+@@ -402,21 +402,29 @@
+   @Test
+   public void preCacheAgainWithSameTimeRange_afterDownloadCompleted_startNewPreCacheRequest()
+       throws Exception {
+     MediaSource.Factory mockMediaSourceFactory = mock(MediaSource.Factory.class);
+     CountDownLatch createMediaSourceLatch = new CountDownLatch(2);
+     when(mockMediaSourceFactory.createMediaSource(any()))
+         .thenAnswer(
+             invocation -> {
+               FakeMediaSource fakeMediaSource = new FakeMediaSource();
+               createMediaSourceLatch.countDown();
+               return fakeMediaSource;
+             });
+     CacheDataSource.Factory cacheDataSourceFactory =
+         new CacheDataSource.Factory()
+             .setUpstreamDataSourceFactory(
+                 new DefaultDataSource.Factory(ApplicationProvider.getApplicationContext()))
+             .setCache(cacheRule.createSimpleCache());
+     DownloadHelper.Factory downloadHelperFactory =
+         new DownloadHelper.Factory().setDataSourceFactory(cacheDataSourceFactory);
      FakeDownloaderFactory fakeDownloaderFactory = new FakeDownloaderFactory();
 +    AtomicBoolean preCacheTerminated = new AtomicBoolean();
 +    doAnswer(
@@ -15,8 +34,8 @@ diff --git a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/source/
 @@ -436,4 +444,7 @@
      downloader.finish();
      shadowOf(preCacheLooper).idle();
- 
 +    runMainLooperUntil(() -> preCacheTerminated.get());
 +    shadowOf(Looper.getMainLooper()).idle();
 +
+ 
      preCacheHelper.preCache(/* startPositionMs= */ 0, /* durationMs= */ 1000L);
