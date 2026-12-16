@@ -2,7 +2,6 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.availableForRead
 import io.ktor.utils.io.readAvailable
 import kotlinx.io.IOException
 
@@ -20,33 +19,22 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // Keep only maxBytes plus one overflow sentinel. awaitContent suspends for
-    // the next chunk and reports EOF only after buffered content is exhausted;
-    // the Buffer callback then drains the currently available bytes in bulk.
+    // readAvailable(ByteArray, offset, length) is the suspending public channel
+    // API: it waits for the next chunk, returns -1 only at EOF, and copies
+    // bytes directly into the bounded destination. The extra byte is the
+    // overflow sentinel, so no response-sized intermediate buffer is created.
     val output = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
 
     try {
         while (totalBytesRead < output.size) {
-            // awaitContent() may report EOF as soon as the producer closes,
-            // even while its final bytes are still buffered. Always inspect the
-            // public readable-byte count before treating that result as EOF.
-            if (channel.availableForRead == 0) {
-                val hasContent = channel.awaitContent()
-                if (!hasContent && channel.availableForRead == 0) break
-            }
-
-            val count = channel.readAvailable(min = 1) { source ->
-                source.readAtMostTo(output, totalBytesRead, output.size)
-            }
-            if (count < 0) {
-                // No byte was available at this instant; retry through the
-                // suspending await path instead of treating closure as EOF.
-                continue
-            }
-            if (count == 0) {
-                throw IOException("Readable channel made no progress")
-            }
+            val count = channel.readAvailable(
+                output,
+                totalBytesRead,
+                output.size - totalBytesRead,
+            )
+            if (count < 0) break
+            if (count == 0) continue
 
             totalBytesRead += count
             if (totalBytesRead > maxBytes) {
