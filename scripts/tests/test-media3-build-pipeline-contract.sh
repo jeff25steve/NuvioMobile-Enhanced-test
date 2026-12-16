@@ -596,7 +596,7 @@ if "meson==1.6.1" not in workflow or "ninja==1.11.1" not in workflow:
 if "python -m pip install" not in workflow or "--user" not in workflow:
     raise SystemExit("FAIL: workflow must install Meson and Ninja into the user Python environment.")
 
-nasm_step = build_job.split("Install pinned NASM 2.16.03", 1)[1].split("Set up Gradle with PR-safe cache policy", 1)[0]
+nasm_step = workflow.split("  build-custom-media3-aars:", 1)[1].split("Install pinned NASM 2.16.03", 1)[1].split("Set up Gradle with PR-safe cache policy", 1)[0]
 if "sudo apt-get update" in nasm_step or "sudo apt-get install" in nasm_step:
     raise SystemExit("FAIL: NASM setup must not run a global APT update/install that can be blocked by unrelated third-party repositories.")
 for marker in (
@@ -1180,7 +1180,7 @@ if "meson==1.6.1" not in workflow or "ninja==1.11.1" not in workflow:
 if "python -m pip install" not in workflow or "--user" not in workflow:
     raise SystemExit("FAIL: workflow must install Meson and Ninja into the user Python environment.")
 
-nasm_step = build_job.split("Install pinned NASM 2.16.03", 1)[1].split("Set up Gradle with PR-safe cache policy", 1)[0]
+nasm_step = workflow.split("  build-custom-media3-aars:", 1)[1].split("Install pinned NASM 2.16.03", 1)[1].split("Set up Gradle with PR-safe cache policy", 1)[0]
 if "sudo apt-get update" in nasm_step or "sudo apt-get install" in nasm_step:
     raise SystemExit("FAIL: NASM setup must not run a global APT update/install that can be blocked by unrelated third-party repositories.")
 for marker in (
