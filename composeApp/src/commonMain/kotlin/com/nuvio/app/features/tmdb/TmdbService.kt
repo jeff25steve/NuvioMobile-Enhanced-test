@@ -38,8 +38,12 @@ internal fun buildTmdbRequest(
     credential: String,
     query: Map<String, String> = emptyMap(),
 ): TmdbApplicationRequest? {
-    val normalizedCredential = credential.trim().takeIf(String::isNotBlank) ?: return null
-    val useBearerAuth = isTmdbReadAccessToken(normalizedCredential)
+    val suppliedCredential = credential.trim()
+    val hasBearerPrefix = suppliedCredential.startsWith("Bearer ", ignoreCase = true)
+    val normalizedCredential = (
+        if (hasBearerPrefix) suppliedCredential.substringAfter(' ').trim() else suppliedCredential
+        ).takeIf(String::isNotBlank) ?: return null
+    val useBearerAuth = hasBearerPrefix || isTmdbReadAccessToken(normalizedCredential)
     return TmdbApplicationRequest(
         url = buildTmdbUrl(
             endpoint = endpoint,

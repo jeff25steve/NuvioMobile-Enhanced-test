@@ -42,6 +42,19 @@ class TmdbServiceTest {
     }
 
     @Test
+    fun prefixedV4ReadAccessTokenIsNormalizedToBearerAuthentication() {
+        val token = "eyJhbGciOiJIUzI1NiJ9.eyJpc3MiOiJ0bWRiIn0.signature"
+        val request = buildTmdbRequest(
+            endpoint = "movie/550",
+            credential = "  Bearer $token  ",
+        )
+
+        assertEquals(TmdbAuthMode.V4_BEARER, request?.authMode)
+        assertEquals(mapOf("Authorization" to "Bearer $token"), request?.headers)
+        assertFalse(request?.url.orEmpty().contains("api_key="))
+    }
+
+    @Test
     fun blankCredentialDoesNotBuildARequestOrAnEmptyApiKeyParameter() {
         assertNull(buildTmdbRequest(endpoint = "find/tt1234567", credential = "  "))
         assertFalse(buildTmdbUrl(endpoint = "find/tt1234567", apiKey = " ").contains("api_key="))
