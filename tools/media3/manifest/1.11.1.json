@@ -454,7 +454,8 @@
     "0024-mp4-video-reference-track-scope-fix.patch",
     "0025-matroska-container-color-transfer-scope-fix.patch",
     "0026-matroska-dts-empty-stream-finalization.patch",
-    "0027-matroska-skip-duplicate-tracks-after-replay.patch"
+    "0027-matroska-skip-duplicate-tracks-after-replay.patch",
+    "0028-precache-helper-completion-wait.patch"
   ],
   "source_backports": {
     "source_line": "Post-1.11.1 AndroidX Media3 fixes selectively adapted to the pinned custom Media3 1.11.1 source tree",
