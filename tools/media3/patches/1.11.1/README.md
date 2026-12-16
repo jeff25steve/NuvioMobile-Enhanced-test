@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 26 ordered source/build patches, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 27 ordered source/build patches, including the test-only PreCacheHelper completion synchronization patch, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, the separately authorized native dependency build is:
 
@@ -247,9 +247,9 @@ An older Matroska muxer incorrectly encoded the `MuxingApp` element in Segment/I
 
 The backport keeps `ChapterDisplay` semantics inside chapter parsing and skips the stray legacy `0x80` element in other contexts. Its regression test uses the already-pinned `media/mkv/sample.mkv` fixture and rewrites the existing `MuxingApp` element in memory, preserving the file length. It does not import the newer binary fixture added upstream.
 
-## Deferred HLS candidate (not in the 26-patch build)
+## Deferred HLS candidate (not in the 27-patch build)
 
-AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 26-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
+AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 27-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
 
 ## Native decoder redistribution licenses
 
