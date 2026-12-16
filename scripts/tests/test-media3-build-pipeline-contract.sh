@@ -1347,9 +1347,15 @@ if "build-ffmpeg-6.1.sh" in prefetch_test:
     raise SystemExit("FAIL: Media3 1.11.1 source-patch tests must not validate the superseded FFmpeg 6.1 builder.")
 if "preflights all 27 ordered source/build patches" not in patch_readme:
     raise SystemExit("FAIL: Media3 patch README must describe the current 27-patch series.")
+if "active seven-AAR qualification pipeline builds FFmpeg 9.1" not in patch_readme:
+    raise SystemExit("FAIL: Media3 patch README still omits the active FFmpeg 9.1 native build.")
+if "6a99270c64693cc15df80e2fc8ce6b1628a954b5" not in patch_readme:
+    raise SystemExit("FAIL: Media3 patch README must pin the current FFmpeg 9.1 source commit.")
+if "FFmpeg 6.1.7" in patch_readme or "64f08760e20e4b48b5278f1cc1f8829f3c198f5c" in patch_readme:
+    raise SystemExit("FAIL: Media3 patch README contains superseded FFmpeg 6.1 release provenance.")
 if "sh tools/media3/build-aar-family.sh /path/to/patched/moneytoo-media-checkout" not in patch_readme:
     raise SystemExit("FAIL: Media3 patch README must direct native qualification through the seven-AAR FFmpeg 9.1 orchestrator.")
-print("PASS: MP4 source-patch contract follows the manifest, explicit patch lists, PreCacheHelper completion synchronization, v30/v29 state transition and FFmpeg 9.1.")
+print("PASS: MP4 source-patch contract follows the manifest, explicit patch lists, PreCacheHelper completion synchronization, v30/v29 state transition and FFmpeg 9.1 documentation.")
 PY
 
 printf 'PASS: Media3 1.11.1 build-pipeline static contract. No Gradle task or native build was run.\n'
