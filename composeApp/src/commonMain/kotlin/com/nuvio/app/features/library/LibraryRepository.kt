@@ -1050,7 +1050,7 @@ internal fun localLibraryListTab(): TrackingLibraryTab =
     )
 
 internal fun libraryTabsWithLocal(providerTabs: List<TrackingLibraryTab>): List<TrackingLibraryTab> =
-    listOf(localLibraryListTab()) + providerTabs
+    localLibraryStatusTabs() + providerTabs
 
 internal fun libraryMembershipWithLocal(
     inLocal: Boolean,
