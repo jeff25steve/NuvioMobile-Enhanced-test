@@ -6,7 +6,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.text.SpannableString
 import android.net.Uri
 import android.util.Log
 import android.util.TypedValue
@@ -624,6 +623,12 @@ private fun ExoPlayerSurface(
     val latestResizeMode = rememberUpdatedState(resizeMode)
     var currentSubtitleStyle by remember { mutableStateOf(SubtitleStyleState.DEFAULT) }
     val subtitlePresenter = remember(playerSourceKey) { SubtitleCuePresenter { currentSubtitleStyle } }
+    val nativeSubtitleRtlSession = remember(playerSourceKey) {
+        AtomicReference(PlayerSubtitleRtlFix.newSession())
+    }
+    val nativeSubtitleRtlTrackIdentity = remember(playerSourceKey) {
+        AtomicReference<String?>(null)
+    }
     var sidecarControllerRef by remember { mutableStateOf<SidecarSubtitleController?>(null) }
     val subtitleStyleGuard = remember { SubtitleStyleGuard() }
     var decoderPriorityOverride by remember(playerSourceKey) { mutableStateOf<Int?>(null) }
@@ -917,6 +922,7 @@ private fun ExoPlayerSurface(
             excludedVideoMediaCodecs = excludedVideoMediaCodecs,
             excludedAudioMediaCodecs = excludedAudioMediaCodecs,
             mapDV7ToHevc = playerSettings.mapDV7ToHevc,
+            fixRtlCueText = { cue -> nativeSubtitleRtlSession.get().fixCue(cue) },
             presentCues = { cues ->
                 val format = playerViewRef?.player?.currentTracks?.let(::selectedSubtitleFormat)
                 if (sidecarControllerRef?.isSidecarActive() == true) emptyList()
@@ -1828,6 +1834,18 @@ private fun ExoPlayerSurface(
                 if (!tracks.isEmpty) UsenetPlayback.markStartup(sourceUrl, "tracks_known")
                 Log.d(TAG, "onTracksChanged: ${tracks.groups.size} groups total")
                 InAppLogger.info("ExoPlayer/Android", "tracksChanged groups=${tracks.groups.size}")
+                val selectedTextFormat = selectedSubtitleFormat(tracks)
+                val nextSubtitleTrackIdentity = selectedTextFormat?.let { format ->
+                    listOf(
+                        format.id.orEmpty(),
+                        format.language.orEmpty(),
+                        format.sampleMimeType.orEmpty(),
+                        format.codecs.orEmpty(),
+                    ).joinToString(separator = "\u0000")
+                }
+                if (nativeSubtitleRtlTrackIdentity.getAndSet(nextSubtitleTrackIdentity) != nextSubtitleTrackIdentity) {
+                    nativeSubtitleRtlSession.set(PlayerSubtitleRtlFix.newSession())
+                }
                 selectedAudioTrack.set(
                     tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected },
                 )
@@ -6431,6 +6449,7 @@ private class SubtitleOffsetRenderersFactory(
     private val volumeBoostAudioProcessor: PlayerOutputAudioProcessor,
     private val audioPassthroughEnabled: Boolean,
     private val audioSyncSourceKey: Any,
+    private val fixRtlCueText: (Cue) -> Cue,
     private val presentCues: (List<Cue>) -> List<Cue>,
     private val videoBoundsFractionProvider: () -> RectF?,
     private val excludedVideoMediaCodecs: Set<FailedMediaCodecIdentity>,
@@ -6571,6 +6590,7 @@ private class SubtitleOffsetRenderersFactory(
             delegate = output,
             shouldNormalizeCuePositionProvider = shouldNormalizeCuePositionProvider,
             shouldStripSdhProvider = shouldStripSdhProvider,
+            fixRtlCueText = fixRtlCueText,
             presentCues = presentCues,
             videoBoundsFractionProvider = videoBoundsFractionProvider,
         )
@@ -6713,10 +6733,11 @@ private class DolbyFreeMediaCodecSelector(
     }
 }
 
-private class CueNormalizingTextOutput(
+internal class CueNormalizingTextOutput(
     private val delegate: TextOutput,
     private val shouldNormalizeCuePositionProvider: () -> Boolean,
     private val shouldStripSdhProvider: () -> Boolean,
+    private val fixRtlCueText: (Cue) -> Cue,
     private val presentCues: (List<Cue>) -> List<Cue>,
     private val videoBoundsFractionProvider: () -> RectF?,
 ) : TextOutput {
@@ -6765,41 +6786,6 @@ private class CueNormalizingTextOutput(
             .build()
     }
 
-    private fun fixRtlCueText(cue: Cue): Cue {
-        val text = cue.text ?: return cue
-        if (!containsRtlChars(text)) return cue
-        val original = text.toString()
-        val fixed = original.split('\n').joinToString("\n") { line ->
-            moveLeadingRtlPunctuationToEnd(line)
-        }
-        if (fixed == original) return cue
-        return cue.buildUpon().setText(SpannableString(fixed)).build()
-    }
-
-    private fun moveLeadingRtlPunctuationToEnd(line: String): String {
-        if (line.isEmpty()) return line
-        var end = 0
-        while (end < line.length && line[end] in RTL_PUNCTUATION) end++
-        if (end == 0) return line
-        return line.substring(end) + line.substring(0, end)
-    }
-
-    private fun containsRtlChars(text: CharSequence): Boolean {
-        for (char in text) {
-            val directionality = Character.getDirectionality(char)
-            if (
-                directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT ||
-                directionality == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
-            ) {
-                return true
-            }
-        }
-        return false
-    }
-
-    companion object {
-        private val RTL_PUNCTUATION = setOf('.', ',', '?', '!', '-', ':', ';', '…', ')', '(')
-    }
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
