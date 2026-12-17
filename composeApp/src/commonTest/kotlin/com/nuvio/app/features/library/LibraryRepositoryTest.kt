@@ -93,19 +93,15 @@ class LibraryRepositoryTest {
     }
 
     @Test
-    fun `library membership marks the local status before Trakt membership`() {
+    fun `local library membership is retained alongside Trakt membership`() {
         val membership = libraryMembershipWithLocal(
-            localStatus = TrackingListStatus.ON_HOLD,
+            inLocal = true,
             providerMembership = mapOf("trakt:watchlist" to false),
         )
 
         assertEquals(
             listOf(
-                "local:status:watching" to false,
-                "local:status:plantowatch" to false,
-                "local:status:hold" to true,
-                "local:status:completed" to false,
-                "local:status:dropped" to false,
+                LOCAL_LIBRARY_LIST_KEY to true,
                 "trakt:watchlist" to false,
             ),
             membership.toList(),
