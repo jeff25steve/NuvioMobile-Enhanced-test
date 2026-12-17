@@ -2,10 +2,8 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.availableForRead
 import io.ktor.utils.io.readAvailable
 import kotlinx.io.IOException
-import kotlinx.io.readByteArray
 
 internal expect fun createApiHttpClient(): HttpClient
 
@@ -21,32 +19,22 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // readBuffer(max) and the byte-array readAvailable overload can stop at a
-    // partial chunk or report EOF before draining bytes buffered at close.
-    // The callback overload reads only currently buffered bytes; awaitContent
-    // then suspends for the next chunk. Recheck availableForRead after close
-    // so the producer's final buffered tail is consumed before declaring EOF.
+    // Use the suspending byte-array overload: it waits for the next available
+    // chunk and returns -1 only when the channel is closed. The callback
+    // overload is non-suspending and can return -1 merely because a chunk is
+    // not currently buffered, which made it unsafe to treat as stream progress.
     val output = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
 
     try {
         while (totalBytesRead < output.size) {
-            val count = channel.readAvailable(min = 1) { buffer ->
-                val byteCount = minOf(
-                    buffer.size,
-                    (output.size - totalBytesRead).toLong(),
-                ).toInt()
-                buffer.readByteArray(byteCount).copyInto(output, totalBytesRead)
-                byteCount
-            }
-
-            if (count < 0) {
-                val hasMoreContent = channel.awaitContent()
-                if (!hasMoreContent && channel.availableForRead == 0) break
-                continue
-            }
+            val count = channel.readAvailable(
+                output,
+                totalBytesRead,
+                output.size - totalBytesRead,
+            )
+            if (count < 0) break
             if (count == 0) throw IOException("Readable channel made no progress")
-
             totalBytesRead += count
         }
 
