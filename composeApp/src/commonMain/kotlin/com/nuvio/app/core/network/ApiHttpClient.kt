@@ -19,25 +19,31 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // readAvailable() may return as soon as one partial chunk is available.
-    // Await content before every read so a temporary gap between producer
-    // writes is never mistaken for EOF. awaitContent() returns false only
-    // after the channel is exhausted/closed, while still exposing buffered
-    // bytes from a producer that closed after its final write.
+    // The byte-array overload returns -1 as soon as the channel is closed,
+    // even when its read buffer still contains the final bytes. The buffer
+    // callback overload checks availableForRead instead, so it drains that
+    // buffered tail before EOF and preserves split UTF-8 code points.
     val output = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
 
     try {
         while (totalBytesRead < output.size) {
-            if (!channel.awaitContent()) break
-            val count = channel.readAvailable(
-                output,
-                totalBytesRead,
-                output.size - totalBytesRead,
-            )
-            if (count < 0) break
-            if (count == 0) throw IOException("Readable channel made no progress")
-            totalBytesRead += count
+            val count = channel.readAvailable(min = 1) { source ->
+                source.readAtMostTo(output, totalBytesRead, output.size)
+            }
+            if (count > 0) {
+                totalBytesRead += count
+                continue
+            }
+
+            // No bytes are buffered. Wait for another chunk or closure, then
+            // re-check the buffer: a producer may close with bytes still queued.
+            if (channel.availableForRead == 0 &&
+                !channel.awaitContent() &&
+                channel.availableForRead == 0
+            ) {
+                break
+            }
         }
 
         channel.closedCause?.let { throw it }
