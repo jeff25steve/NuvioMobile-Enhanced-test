@@ -1087,6 +1087,6 @@ private fun localizedLibraryOtherTitle(): String =
         fallback = DEFAULT_LIBRARY_OTHER_TITLE,
     )
 
-private fun localizedStringOrDefault(resource: StringResource, fallback: String): String =
+internal fun localizedStringOrDefault(resource: StringResource, fallback: String): String =
     runCatching { runBlocking { getString(resource) } }
         .getOrDefault(fallback)

@@ -6,6 +6,7 @@ import com.nuvio.app.features.tracking.TrackingProfileStore
 import com.nuvio.app.features.tracking.TrackingProviderId
 import com.nuvio.app.features.tracking.TrackingProviderRegistry
 import com.nuvio.app.features.tracking.TrackingRefreshIntent
+import com.nuvio.app.features.trakt.TraktSettingsRepository
 import kotlinx.atomicfu.atomic
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -343,6 +344,39 @@ object SimklSyncRepository : TrackingProfileStore {
             currentProfileId
         }
         SimklSyncStorage.savePayload(profileId, "")
+    }
+
+    internal suspend fun refreshRewatchRuns() {
+        TraktSettingsRepository.ensureLoaded()
+        ensureLoaded()
+        val profileScope = captureProfileScope() ?: return
+        val offerRuns = TraktSettingsRepository.uiState.value.simklRewatchMode.isEnabled
+
+        snapshotMutex.withLock {
+            val current = synchronized(profileStateLock) {
+                if (isProfileScopeCurrentLocked(profileScope)) _state.value else null
+            } ?: return@withLock
+            val runs = if (current.snapshot.rewatchSessionsComplete) {
+                deriveSimklRewatchRuns(
+                    entries = current.snapshot.rewatchSessions,
+                    offerRuns = offerRuns,
+                )
+            } else {
+                emptyList()
+            }
+            if (runs == current.snapshot.rewatchRuns) return@withLock
+            val updatedSnapshot = current.snapshot.copy(rewatchRuns = runs)
+            val committed = synchronized(profileStateLock) {
+                if (!isProfileScopeCurrentLocked(profileScope)) {
+                    false
+                } else {
+                    SimklSyncStorage.savePayload(profileScope.profileId, json.encodeToString(updatedSnapshot))
+                    _state.value = current.copy(snapshot = updatedSnapshot)
+                    true
+                }
+            }
+            if (committed) SimklWatchDiagnostics.logSnapshot(stage = "rewatch-projection", snapshot = updatedSnapshot)
+        }
     }
 
     /**

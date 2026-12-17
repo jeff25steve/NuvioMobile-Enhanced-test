@@ -126,6 +126,23 @@ class SimklMutationRepositoryTest {
     }
 
     @Test
+    fun `rewatch removal names one run and only the selected episode`() {
+        val body = buildSimklRewatchRemovalBody(
+            items = listOf(show(TrackingEpisode(season = 2, number = 4))),
+            rewatchId = 4321L,
+        ).asObject()
+        val item = body.getValue("shows").jsonArray.single().jsonObject
+        val season = item.getValue("seasons").jsonArray.single().jsonObject
+        val episode = season.getValue("episodes").jsonArray.single().jsonObject
+
+        assertEquals("4321", item.getValue("rewatch_id").jsonPrimitive.content)
+        assertEquals(2, season.getValue("number").jsonPrimitive.content.toInt())
+        assertEquals(4, episode.getValue("number").jsonPrimitive.content.toInt())
+        assertNull(item["watched_at"])
+        assertNull(item["status"])
+    }
+
+    @Test
     fun `scrobble payload clamps progress and uses type-specific wrappers`() {
         val movieBody = buildSimklScrobbleBody(
             TrackingScrobbleEvent(movie(), progressPercent = 105.129),

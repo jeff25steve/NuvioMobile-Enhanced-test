@@ -547,7 +547,6 @@ internal fun settingsSearchEntries(
     val addonsPage = stringResource(Res.string.compose_settings_page_addons)
     val pluginsPage = stringResource(Res.string.compose_settings_page_plugins)
     val collectionsPage = stringResource(Res.string.collections_header)
-    val catalogsPage = stringResource(Res.string.compose_settings_page_catalogs)
     val tmdbPage = stringResource(Res.string.compose_settings_page_tmdb_enrichment)
     val mdbListPage = stringResource(Res.string.compose_settings_page_mdblist_ratings)
     val omdbPage = stringResource(Res.string.compose_settings_page_omdb)
@@ -1644,19 +1643,13 @@ internal fun settingsSearchEntries(
             "metadata", "movie page", "show page", "cast", "synopsis", "backdrop",
         ),
     )
-    addPage(
-        page = SettingsPage.Catalogs,
-        key = "catalogs",
-        title = catalogsPage,
-        description = stringResource(Res.string.settings_content_discovery_catalogs_description),
-    )
     add(
         key = "collections",
         title = collectionsPage,
         description = stringResource(Res.string.settings_content_discovery_collections_description),
-        page = contentDiscoveryPage,
-        section = stringResource(Res.string.settings_content_discovery_section_home),
-        category = stringResource(SettingsPage.ContentDiscovery.category.labelRes),
+        page = layoutPage,
+        section = stringResource(Res.string.settings_appearance_section_home),
+        category = generalCategory,
         target = SettingsSearchTarget.Collections,
     )
 
@@ -1781,11 +1774,6 @@ internal fun settingsSearchEntries(
                 "movie-recommendations",
                 stringResource(Res.string.settings_playback_movie_recommendations),
                 stringResource(Res.string.settings_playback_movie_recommendations_description),
-            ),
-            PlaybackSearchRow(
-                "remember-brightness",
-                stringResource(Res.string.settings_playback_remember_brightness),
-                stringResource(Res.string.settings_playback_remember_brightness_description),
             ),
             PlaybackSearchRow("hold-speed", stringResource(Res.string.settings_playback_hold_speed)),
         ),
@@ -2140,15 +2128,6 @@ internal fun settingsSearchEntries(
             ),
         )
     }
-
-    addRow(
-        page = SettingsPage.Catalogs,
-        key = "catalogs-follow-addons-order",
-        title = stringResource(Res.string.settings_homescreen_follow_addons_order),
-        description = stringResource(Res.string.settings_homescreen_follow_addons_order_description),
-        pageLabel = catalogsPage,
-        section = stringResource(Res.string.settings_homescreen_section_catalogs),
-    )
 
     val detailAppearanceSection = stringResource(Res.string.settings_meta_section_appearance)
     if (supportsPosterNavigationMotion) {

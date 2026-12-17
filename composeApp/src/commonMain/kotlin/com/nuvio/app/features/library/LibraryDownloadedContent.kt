@@ -958,15 +958,3 @@ private fun ActiveDownloadCard.captionText(): String {
     }
 }
 
-private fun String.toLibraryDisplayTitle(): String {
-    val fallback = localizedStringOrDefault(Res.string.library_other, "Other")
-    val normalized = trim()
-    if (normalized.isBlank()) return fallback
-    return normalized
-        .split('-', '_', ' ')
-        .filter { it.isNotBlank() }
-        .joinToString(" ") { token ->
-            token.lowercase().replaceFirstChar { char -> char.uppercase() }
-        }
-        .ifBlank { fallback }
-}

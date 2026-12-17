@@ -43,6 +43,10 @@ actual object PlayerSettingsStorage {
     private const val avoidDisplayCutoutKey = "player_avoid_display_cutout"
     private const val showSkipButtonsKey = "player_show_skip_buttons"
     private const val seekPreviewEnabledKey = "seek_preview_enabled"
+    private const val seekPreviewMakersKey = "seek_preview_makers"
+    private const val seekPreviewMobileDataEnabledKey = "seek_preview_mobile_data_enabled"
+    private const val seekPreviewDetailedLogsEnabledKey = "seek_preview_detailed_logs_enabled"
+    private const val rememberBrightnessKey = "remember_brightness"
     private const val movieRecommendationsEnabledKey = "movie_recommendations_enabled"
     private const val autoShowSubtitlesOnRewindEnabledKey = "auto_show_subtitles_on_rewind_enabled"
     private const val autoShowSubtitlesOnMuteEnabledKey = "auto_show_subtitles_on_mute_enabled"
@@ -75,6 +79,7 @@ actual object PlayerSettingsStorage {
     private const val androidLibmpvYuv420pEnabledKey = "android_libmpv_yuv420p_enabled"
     private const val androidAnimeUpscaleEnabledKey = "android_anime_upscale_enabled"
     private const val androidAnimeLineSharpenEnabledKey = "android_anime_line_sharpen_enabled"
+    private const val androidAnimeSharpenModeKey = "android_anime_sharpen_mode"
     private const val androidPlaybackEngineKey = "android_playback_engine"
     private const val chapterTitleEnabledKey = "chapter_title_enabled"
     private const val rememberAudioDelayPerDeviceKey = "remember_audio_delay_per_device"
@@ -535,6 +540,33 @@ actual object PlayerSettingsStorage {
             ?.apply()
     }
 
+    actual fun loadSeekPreviewMakers(): Int? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(seekPreviewMakersKey)
+        if (prefs.contains(key)) prefs.getInt(key, 3) else null
+    }
+
+    actual fun saveSeekPreviewMakers(count: Int) {
+        preferences?.edit()?.putInt(ProfileScopedKey.of(seekPreviewMakersKey), count.coerceIn(1, 6))?.apply()
+    }
+
+    actual fun loadSeekPreviewMobileDataEnabled(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(seekPreviewMobileDataEnabledKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+
+    actual fun saveSeekPreviewMobileDataEnabled(enabled: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(seekPreviewMobileDataEnabledKey), enabled)?.apply()
+    }
+
+    actual fun loadSeekPreviewDetailedLogsEnabled(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(seekPreviewDetailedLogsEnabledKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+
+    actual fun saveSeekPreviewDetailedLogsEnabled(enabled: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(seekPreviewDetailedLogsEnabledKey), enabled)?.apply()
+    }
+
     actual fun loadMovieRecommendationsEnabled(): Boolean? =
         preferences?.let { sharedPreferences ->
             val key = ProfileScopedKey.of(movieRecommendationsEnabledKey)
@@ -584,6 +616,15 @@ actual object PlayerSettingsStorage {
             ?.edit()
             ?.putBoolean(ProfileScopedKey.of(autoShowSubtitlesOnMuteEnabledKey), enabled)
             ?.apply()
+    }
+
+    actual fun loadRememberBrightness(): Boolean? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(rememberBrightnessKey)
+        if (prefs.contains(key)) prefs.getBoolean(key, false) else null
+    }
+
+    actual fun saveRememberBrightness(enabled: Boolean) {
+        preferences?.edit()?.putBoolean(ProfileScopedKey.of(rememberBrightnessKey), enabled)?.apply()
     }
 
     actual fun loadExternalPlayerEnabled(): Boolean? =
@@ -1123,6 +1164,15 @@ actual object PlayerSettingsStorage {
             ?.edit()
             ?.putBoolean(ProfileScopedKey.of(androidAnimeLineSharpenEnabledKey), enabled)
             ?.apply()
+    }
+
+    actual fun loadAndroidAnimeSharpenMode(): Int? = preferences?.let { prefs ->
+        val key = ProfileScopedKey.of(androidAnimeSharpenModeKey)
+        if (prefs.contains(key)) prefs.getInt(key, 2) else null
+    }
+
+    actual fun saveAndroidAnimeSharpenMode(mode: Int) {
+        preferences?.edit()?.putInt(ProfileScopedKey.of(androidAnimeSharpenModeKey), mode.coerceIn(0, 2))?.apply()
     }
 
     actual fun saveAndroidExoChaptersEnabled(enabled: Boolean) {
