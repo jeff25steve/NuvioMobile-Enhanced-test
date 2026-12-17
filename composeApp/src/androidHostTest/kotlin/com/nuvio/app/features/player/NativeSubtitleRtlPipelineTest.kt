@@ -17,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import java.util.Locale
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
@@ -93,4 +94,49 @@ class NativeSubtitleRtlPipelineTest {
         assertTrue(media3End <= subtitlePainterText.length)
         assertEquals(BODY, subtitlePainterText.subSequence(media3Start, media3End).toString())
     }
+
+    @Test
+    fun nativeTextOutputPreservesSpansWhenSystemLocaleIsRtl() {
+        val previousLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar"))
+            val italic = StyleSpan(Typeface.ITALIC)
+            val source = SpannableStringBuilder(BODY).apply {
+                setSpan(italic, 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
+            val recordingOutput = RecordingTextOutput()
+            val output = CueNormalizingTextOutput(
+                delegate = recordingOutput,
+                shouldNormalizeCuePositionProvider = { false },
+                shouldStripSdhProvider = { false },
+                fixRtlCueText = PlayerSubtitleRtlFix.newSession()::fixCue,
+                presentCues = { cues -> cues },
+                videoBoundsFractionProvider = { RectF(0f, 0f, 1f, 1f) },
+            )
+
+            output.onCues(CueGroup(listOf(Cue.Builder().setText(source).build()), 0L))
+
+            val normalizedText = requireNotNull(recordingOutput.lastGroup).cues.single().text
+            assertTrue("native cue should retain its spans", normalizedText is Spanned)
+            val bidiUtils = Class.forName("androidx.media3.ui.BidiUtils")
+            val wrapText = bidiUtils.getDeclaredMethod("wrapText", CharSequence::class.java).apply {
+                isAccessible = true
+            }
+            val subtitlePainterText = wrapText.invoke(null, normalizedText) as CharSequence
+
+            assertTrue(subtitlePainterText is Spanned)
+            val media3Spanned = subtitlePainterText as Spanned
+            val media3Italic = media3Spanned.getSpans(0, subtitlePainterText.length, StyleSpan::class.java).single()
+            val start = media3Spanned.getSpanStart(media3Italic)
+            val end = media3Spanned.getSpanEnd(media3Italic)
+            assertEquals(
+                "Media3 1.11.1 must preserve the styled RTL text with an RTL system locale",
+                BODY,
+                subtitlePainterText.subSequence(start, end).toString(),
+            )
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
+    }
+
 }
