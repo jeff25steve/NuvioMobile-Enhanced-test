@@ -26,12 +26,16 @@ internal suspend fun readBoundedResponseBytes(
 
     val output = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
-    val source = channel.readBuffer
 
     try {
         while (true) {
+            // Re-read the channel property after every wait. Ktor's ByteChannel
+            // getter moves pending flushed bytes into its read buffer when the
+            // current buffer is exhausted; a cached Source can miss that tail.
+            var source = channel.readBuffer
             if (source.exhausted()) {
                 val hasMoreContent = channel.awaitContent()
+                source = channel.readBuffer
                 if (!hasMoreContent && source.exhausted()) break
             }
 
