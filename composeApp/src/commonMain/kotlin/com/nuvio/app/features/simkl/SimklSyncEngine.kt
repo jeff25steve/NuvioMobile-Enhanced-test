@@ -4,8 +4,8 @@ import kotlinx.serialization.json.JsonElement
 
 internal class SimklSyncEngine(
     private val remote: SimklSyncRemote,
-    private val nowEpochMs: () -> Long,
     private val offerRewatchRuns: () -> Boolean = { false },
+    private val nowEpochMs: () -> Long,
 ) {
     suspend fun synchronize(
         current: SimklSyncSnapshot,
