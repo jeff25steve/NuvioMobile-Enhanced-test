@@ -232,6 +232,7 @@ object SimklMutationRepository : TrackingListWriter, TrackingHistoryWriter, Trac
 
         val media = items.singleOrNull() ?: return null
         val snapshot = SimklSyncRepository.state.value.snapshot
+        if (!snapshot.rewatchSessionsComplete) return null
         val enriched = snapshot.enrichMediaReference(media)
         val episode = enriched.episode ?: return null
         val resolved = enriched.resolveAnimeEpisodeForSimkl()
