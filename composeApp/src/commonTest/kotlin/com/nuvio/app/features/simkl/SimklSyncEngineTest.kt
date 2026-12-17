@@ -65,6 +65,7 @@ class SimklSyncEngineTest {
     fun `initial sync stops requesting remote data when its profile scope becomes stale`() = runBlocking {
         var profileIsCurrent = true
         val remote = ScriptedRemote(
+            Step.Activities(activities(all = "v1")),
             Step.AllItems(SimklMediaType.SHOWS, responseOf(entry(SimklMediaType.SHOWS, "1"))),
             Step.AllItems(SimklMediaType.MOVIES, responseOf(entry(SimklMediaType.MOVIES, "2"))),
         ).also {

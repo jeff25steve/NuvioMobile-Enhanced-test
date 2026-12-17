@@ -74,6 +74,11 @@ internal class SimklMutationService(
             SimklApiRequest(
                 method = SimklHttpMethod.POST,
                 path = "/sync/history",
+                query = if (candidates.any { item -> item.isRewatch || item.rewatchId != null }) {
+                    SIMKL_ALLOW_REWATCH_QUERY
+                } else {
+                    emptyMap()
+                },
                 body = body,
                 retryPolicy = SimklRetryPolicy.SYNC_WRITE,
             ),
@@ -354,12 +359,13 @@ private fun buildHistoryRequest(
             item.media.toHistoryItemDto(
                 watchedAtEpochMs = item.watchedAtEpochMs.takeIf { includeWatchedAt },
                 includeWatchedAt = includeWatchedAt,
-                rewatchId = rewatchId,
+                rewatchId = item.rewatchId ?: rewatchId,
+                isRewatch = item.isRewatch,
             )
         }
     val shows = items
         .filter { item -> item.media.kind != TrackingMediaKind.MOVIE }
-        .groupBy { item -> item.media.stableKey }
+        .groupBy { item -> Triple(item.media.stableKey, item.isRewatch, item.rewatchId ?: rewatchId) }
         .values
         .map { matchingItems -> buildShowHistoryItem(matchingItems, includeWatchedAt, rewatchId) }
     return SimklHistoryMutationRequestDto(movies = movies, shows = shows)
@@ -371,13 +377,15 @@ private fun buildShowHistoryItem(
     rewatchId: Long? = null,
 ): SimklHistoryItemDto {
     val first = items.first()
+    val itemRewatchId = first.rewatchId ?: rewatchId
     val parentMutation = items.lastOrNull { item -> item.media.episode == null }
     if (parentMutation != null) {
         return parentMutation.media.toHistoryItemDto(
             watchedAtEpochMs = parentMutation.watchedAtEpochMs.takeIf { includeWatchedAt },
             includeWatchedAt = includeWatchedAt,
             status = if (includeWatchedAt) TrackingListStatus.COMPLETED.wireValue else null,
-            rewatchId = rewatchId,
+            rewatchId = parentMutation.rewatchId ?: rewatchId,
+            isRewatch = parentMutation.isRewatch,
         )
     }
 
@@ -419,7 +427,8 @@ private fun buildShowHistoryItem(
         episodes = flatEpisodes,
         seasons = seasons,
         useTvdbAnimeSeasons = first.media.kind == TrackingMediaKind.ANIME && seasons.isNotEmpty(),
-        rewatchId = rewatchId,
+        rewatchId = itemRewatchId,
+        isRewatch = first.isRewatch,
     )
 }
 
@@ -431,6 +440,7 @@ private fun TrackingMediaReference.toHistoryItemDto(
     seasons: List<SimklSeasonMutationDto> = emptyList(),
     useTvdbAnimeSeasons: Boolean = false,
     rewatchId: Long? = null,
+    isRewatch: Boolean = false,
 ): SimklHistoryItemDto = SimklHistoryItemDto(
     title = title.nonBlankOrNull(),
     year = year,
@@ -441,6 +451,7 @@ private fun TrackingMediaReference.toHistoryItemDto(
     seasons = seasons,
     useTvdbAnimeSeasons = useTvdbAnimeSeasons,
     rewatchId = rewatchId,
+    isRewatch = isRewatch,
 )
 
 private fun TrackingMediaReference.toScrobbleMediaDto(): SimklScrobbleMediaDto =
@@ -547,6 +558,7 @@ private data class SimklHistoryItemDto(
     val episodes: List<SimklEpisodeMutationDto> = emptyList(),
     val seasons: List<SimklSeasonMutationDto> = emptyList(),
     @SerialName("use_tvdb_anime_seasons") val useTvdbAnimeSeasons: Boolean = false,
+    @SerialName("is_rewatch") val isRewatch: Boolean = false,
     @SerialName("rewatch_id") val rewatchId: Long? = null,
 )
 

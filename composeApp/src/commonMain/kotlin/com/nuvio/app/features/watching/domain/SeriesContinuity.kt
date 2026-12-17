@@ -58,7 +58,7 @@ fun continueWatchingProgressEntries(
     if (limit == 0) return emptyList()
 
     val nonSeriesEntries = ArrayList<WatchingProgressRecord>()
-    val latestPerSeries = linkedMapOf<String, WatchingProgressRecord>()
+    val progressBySeries = linkedMapOf<String, MutableList<WatchingProgressRecord>>()
 
     progressRecords.forEach { record ->
         val isSeriesEntry = record.content.type.isSeriesLikeWatchingContentType() ||
@@ -66,25 +66,17 @@ fun continueWatchingProgressEntries(
         if (!isSeriesEntry) {
             nonSeriesEntries += record
         } else {
-            val seriesId = record.content.id.trim()
-            val currentLatest = latestPerSeries[seriesId]
-            if (currentLatest == null ||
-                watchingProgressRecencyComparator.compare(record, currentLatest) > 0
-            ) {
-                latestPerSeries[seriesId] = record
-            }
+            progressBySeries.getOrPut(record.content.id.trim()) { mutableListOf() } += record
         }
     }
 
-    val candidates = ArrayList<WatchingProgressRecord>(nonSeriesEntries.size + latestPerSeries.size)
+    val candidates = ArrayList<WatchingProgressRecord>(nonSeriesEntries.size + progressBySeries.size)
     candidates.addAll(nonSeriesEntries)
-    candidates.addAll(latestPerSeries.values)
-
-    val iterator = candidates.iterator()
-    while (iterator.hasNext()) {
-        if (iterator.next().isCompleted) iterator.remove()
+    progressBySeries.values.forEach { entries ->
+        selectSeriesResumeForContinueWatching(entries, preferFurthestEpisode)?.let(candidates::add)
     }
 
+    candidates.removeAll(WatchingProgressRecord::isCompleted)
     candidates.sortByDescending { record -> record.lastUpdatedEpochMs }
     if (candidates.size > limit) {
         candidates.subList(limit, candidates.size).clear()

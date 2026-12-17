@@ -5,6 +5,7 @@ import kotlinx.serialization.json.JsonElement
 internal class SimklSyncEngine(
     private val remote: SimklSyncRemote,
     private val nowEpochMs: () -> Long,
+    private val offerRewatchRuns: () -> Boolean = { false },
 ) {
     suspend fun synchronize(
         current: SimklSyncSnapshot,
@@ -13,14 +14,16 @@ internal class SimklSyncEngine(
         ensureCurrent()
         if (!current.isInitialized) return initialSync(ensureCurrent)
 
+        val shouldOfferRewatchRuns = offerRewatchRuns()
         val activities = remote.fetchActivities()
         if (activities.all == current.watermark) {
             return current.copy(
                 activities = activities,
+                rewatchRuns = current.rewatchRuns.takeIf { shouldOfferRewatchRuns }.orEmpty(),
                 lastCheckedAtEpochMs = nowEpochMs(),
             )
         }
-        if (current.watermark == null) return initialSync(ensureCurrent)
+        if (current.watermark == null) return initialSync(ensureCurrent, initialActivities = activities)
 
         var entries = current.entries
         if (hasAllItemsActivityChanged(current.activities, activities)) {
@@ -48,12 +51,20 @@ internal class SimklSyncEngine(
             activities = activities,
             entries = entries,
             playback = playback,
+            rewatchRuns = current.rewatchRuns.takeIf { shouldOfferRewatchRuns }.orEmpty(),
             lastSyncedAtEpochMs = now,
             lastCheckedAtEpochMs = now,
         ).reconcileWatchedPlayback()
     }
 
-    private suspend fun initialSync(ensureCurrent: () -> Unit): SimklSyncSnapshot {
+    private suspend fun initialSync(
+        ensureCurrent: () -> Unit,
+        initialActivities: SimklActivities? = null,
+    ): SimklSyncSnapshot {
+        val activities = initialActivities ?: run {
+            ensureCurrent()
+            remote.fetchActivities()
+        }
         val entries = buildList {
             SimklMediaType.entries.forEach { type ->
                 ensureCurrent()
@@ -65,8 +76,6 @@ internal class SimklSyncEngine(
         }
         ensureCurrent()
         val playback = remote.fetchPlayback()
-        ensureCurrent()
-        val activities = remote.fetchActivities()
         val now = nowEpochMs()
         return SimklSyncSnapshot(
             isInitialized = true,
