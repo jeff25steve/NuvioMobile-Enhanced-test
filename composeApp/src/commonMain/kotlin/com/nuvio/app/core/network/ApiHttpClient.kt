@@ -2,8 +2,8 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.InternalAPI
-import kotlinx.io.*
+import io.ktor.utils.io.readAvailable
+import kotlinx.io.IOException
 
 internal expect fun createApiHttpClient(): HttpClient
 
@@ -13,11 +13,10 @@ internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
  * Read a streamed body through EOF while retaining at most [maxBytes] plus one
  * overflow sentinel byte. Null means the body exceeded the configured limit.
  *
- * Ktor 3.6.2's public ByteReadChannel read helpers return early when the channel
- * is closed, even if its final flushed bytes remain buffered. The narrowly
- * scoped InternalAPI opt-in is required to drain that buffer before EOF.
+ * Use Ktor's public readAvailable operation rather than inspecting its internal
+ * read buffer. It waits for data, consumes only bytes actually returned, and
+ * reports EOF only after the channel has no readable bytes left.
  */
-@OptIn(InternalAPI::class)
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
     maxBytes: Int,
@@ -29,19 +28,14 @@ internal suspend fun readBoundedResponseBytes(
 
     try {
         while (true) {
-            // Re-read the channel property after every wait. Ktor's ByteChannel
-            // getter moves pending flushed bytes into its read buffer when the
-            // current buffer is exhausted; a cached Source can miss that tail.
-            var source = channel.readBuffer
-            if (source.exhausted()) {
-                val hasMoreContent = channel.awaitContent()
-                source = channel.readBuffer
-                if (!hasMoreContent && source.exhausted()) break
-            }
-
-            val count = source.readAtMostTo(output, totalBytesRead, output.size)
-            if (count <= 0) {
-                throw IOException("Readable channel buffer made no progress")
+            val count = channel.readAvailable(
+                output,
+                totalBytesRead,
+                output.size - totalBytesRead,
+            )
+            if (count < 0) break
+            if (count == 0) {
+                throw IOException("Readable channel made no progress")
             }
 
             totalBytesRead += count
