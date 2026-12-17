@@ -26,6 +26,7 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepositor
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.compose_settings_page_account
 import nuvio.composeapp.generated.resources.compose_settings_page_addons
+import nuvio.composeapp.generated.resources.compose_settings_page_catalogs
 import nuvio.composeapp.generated.resources.compose_settings_page_continue_watching
 import nuvio.composeapp.generated.resources.compose_settings_page_homescreen
 import nuvio.composeapp.generated.resources.compose_settings_page_meta_screen
@@ -36,33 +37,8 @@ import org.jetbrains.compose.resources.stringResource
 fun HomescreenSettingsScreen(
     onBack: () -> Unit,
 ) {
-    val addonsUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
-    val homescreenCatalogRefreshKey = remember(addonsUiState.addons) {
-        buildAddonCatalogRefreshSignature(addonsUiState.addons)
-    }
-    val addonManifestsLoading = addonsUiState.addons.hasPendingEnabledManifests()
-    val addonManifestErrorMessage = addonsUiState.addons.firstEnabledManifestError()
-    val homescreenSettingsUiState by remember {
-        HomeCatalogSettingsRepository.snapshot()
-        HomeCatalogSettingsRepository.uiState
-    }.collectAsStateWithLifecycle()
-    val collections by CollectionRepository.collections.collectAsStateWithLifecycle()
-
-    LaunchedEffect(Unit) {
-        AddonRepository.initialize()
-        CollectionRepository.initialize()
-    }
-
-    LaunchedEffect(homescreenCatalogRefreshKey) {
-        val enabledAddons = addonsUiState.addons.enabledAddons()
-        if (!enabledAddons.isWaitingForFirstEnabledManifest()) {
-            HomeCatalogSettingsRepository.syncCatalogs(enabledAddons)
-        }
-    }
-
-    LaunchedEffect(collections) {
-        HomeCatalogSettingsRepository.syncCollections(collections)
-    }
+    SyncHomeCatalogSettings()
+    val homescreenSettingsUiState by HomeCatalogSettingsRepository.uiState.collectAsStateWithLifecycle()
 
     SettingsGlassPageBackground {
         NuvioScreen(
@@ -89,6 +65,32 @@ fun HomescreenSettingsScreen(
                 catalogErrorMessage = addonManifestErrorMessage,
             )
         }
+    }
+}
+
+@Composable
+private fun SyncHomeCatalogSettings() {
+    val addonsUiState by AddonRepository.uiState.collectAsStateWithLifecycle()
+    val homescreenCatalogRefreshKey = remember(addonsUiState.addons) {
+        buildAddonCatalogRefreshSignature(addonsUiState.addons)
+    }
+    remember { HomeCatalogSettingsRepository.snapshot() }
+    val collections by CollectionRepository.collections.collectAsStateWithLifecycle()
+
+    LaunchedEffect(Unit) {
+        AddonRepository.initialize()
+        CollectionRepository.initialize()
+    }
+
+    LaunchedEffect(homescreenCatalogRefreshKey) {
+        val enabledAddons = addonsUiState.addons.enabledAddons()
+        if (!enabledAddons.isWaitingForFirstEnabledManifest()) {
+            HomeCatalogSettingsRepository.syncCatalogs(enabledAddons)
+        }
+    }
+
+    LaunchedEffect(collections) {
+        HomeCatalogSettingsRepository.syncCollections(collections)
     }
 }
 

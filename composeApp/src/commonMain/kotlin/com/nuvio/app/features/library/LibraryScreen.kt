@@ -1,5 +1,9 @@
 package com.nuvio.app.features.library
 
+import com.nuvio.app.features.cloud.CloudMetadataRepository
+import com.nuvio.app.features.cloud.CloudLibraryViewSettings
+import com.nuvio.app.features.cloud.CloudTitleMeta
+import androidx.compose.material.icons.automirrored.rounded.ViewList
 import androidx.compose.runtime.setValue
 
 import androidx.compose.runtime.getValue
@@ -342,6 +346,8 @@ fun LibraryScreen(
         if (CustomPosterScreen.LIBRARY in libraryPosterScreens) libraryPosterPattern else ""
     }
     val cloudUiState by CloudLibraryRepository.uiState.collectAsStateWithLifecycle()
+    val cloudTitleMetas by CloudMetadataRepository.metas.collectAsStateWithLifecycle()
+    val cloudPosterMode by CloudLibraryViewSettings.posterMode.collectAsStateWithLifecycle()
     val cloudSettings by remember {
         DebridSettingsRepository.ensureLoaded()
         DebridSettingsRepository.uiState
@@ -1062,6 +1068,10 @@ fun LibraryScreen(
                 listOf(Color.Transparent, Color.Transparent)
             },
         )
+    }
+
+    CloudFixMatch.entry?.let { entry ->
+        CloudFixMatchSheet(entry = entry, onDismiss = { CloudFixMatch.entry = null })
     }
     // FloatingNavigationBar owns the glass capsule and moving Jelly lens. Avoid
     // wrapping it in a second glass effect so the poster backdrop is sampled only once.

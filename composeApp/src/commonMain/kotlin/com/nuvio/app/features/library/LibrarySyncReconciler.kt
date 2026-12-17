@@ -23,14 +23,15 @@ internal fun reconcileLibrarySnapshot(
     pendingUpsertKeysByKey: Map<String, LibrarySyncKey>,
     pendingDeleteKeysByKey: Map<String, LibrarySyncKey>,
 ): LibrarySnapshotReconciliation {
-    val serverItemsByKey = serverItems.associateByTo(mutableMapOf()) {
-        libraryItemKey(it.id, it.type)
+    val serverItemsByKey = serverItems.associateTo(mutableMapOf()) { item ->
+        val key = libraryItemKey(item.id, item.type)
+        key to item.withPreservedLocalStatus(localItemsByKey[key])
     }
     val pendingUpserts = pendingUpsertKeysByKey.toMutableMap()
     val pendingDeletes = pendingDeleteKeysByKey.toMutableMap()
     pendingDeletes.keys.forEach(serverItemsByKey::remove)
     pendingUpserts.keys.forEach { key ->
-        localItemsByKey[key]?.let { item -> serverItemsByKey[key] = item }
+        localItemsByKey[key]?.let { item -> serverItemsByKey[key] = item.withNewerStatusFrom(serverItemsByKey[key]) }
     }
 
     return LibrarySnapshotReconciliation(
@@ -64,7 +65,7 @@ internal fun reconcileLibraryDelta(
         val key = libraryItemKey(event.item.id, event.item.type)
         if (key !in pendingUpsertKeysByKey && key !in pendingDeleteKeysByKey) {
             when (operation) {
-                "upsert" -> items[key] = event.item
+                "upsert" -> items[key] = event.item.withPreservedLocalStatus(items[key])
                 "delete" -> items.remove(key)
             }
         }
@@ -79,4 +80,20 @@ internal fun reconcileLibraryDelta(
         cursorEventId = lastAppliedEventId,
         hasUnsupportedOperation = unsupportedOperation,
     )
+}
+
+private fun LibraryItem.withPreservedLocalStatus(localItem: LibraryItem?): LibraryItem =
+    if (status == null && localItem?.status != null) {
+        copy(status = localItem.status, statusUpdatedAt = localItem.statusUpdatedAt)
+    } else {
+        this
+    }
+
+private fun LibraryItem.withNewerStatusFrom(remoteItem: LibraryItem?): LibraryItem {
+    val remoteStatus = remoteItem?.status ?: return this
+    return if (remoteItem.statusUpdatedAt > statusUpdatedAt) {
+        copy(status = remoteStatus, statusUpdatedAt = remoteItem.statusUpdatedAt)
+    } else {
+        this
+    }
 }

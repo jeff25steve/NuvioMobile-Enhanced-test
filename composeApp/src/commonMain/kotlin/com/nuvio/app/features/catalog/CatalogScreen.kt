@@ -588,6 +588,7 @@ private fun CatalogPosterTile(
     cornerRadiusDp: Int,
     hideLabels: Boolean,
     isWatched: Boolean,
+    isInLibrary: Boolean,
     onClick: (() -> Unit)? = null,
     onLongClick: (() -> Unit)? = null,
 ) {
@@ -635,7 +636,7 @@ private fun CatalogPosterTile(
             }
             NuvioPosterWatchedOverlay(
                 isWatched = isWatched,
-                isInLibrary = LocalLibraryMembershipLookup.current.contains(item.id, item.type),
+                isInLibrary = isInLibrary,
             )
         }
         if (!hideLabels) {

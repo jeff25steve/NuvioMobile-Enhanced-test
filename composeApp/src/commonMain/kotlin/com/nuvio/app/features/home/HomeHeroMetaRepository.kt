@@ -34,6 +34,7 @@ internal data class HomeHeroState(
     val items: List<MetaPreview>,
     val showImdbRating: Boolean,
     val showMdbListRatings: Boolean,
+    val ratingOrder: List<String> = MdbListMetadataService.PROVIDER_PRIORITY_ORDER,
 )
 
 internal data class HomeHeroMeta(
@@ -212,6 +213,7 @@ internal fun rememberHomeHeroState(items: List<MetaPreview>): HomeHeroState {
         items = heroItems,
         showImdbRating = metaScreenSettings.showOverallRatings,
         showMdbListRatings = showMdbListRatings,
+        ratingOrder = mdbListSettings.ratingOrder,
     )
 }
 

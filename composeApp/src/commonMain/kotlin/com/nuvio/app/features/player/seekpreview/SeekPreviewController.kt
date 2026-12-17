@@ -33,7 +33,8 @@ import kotlin.math.abs
 import kotlin.time.TimeSource
 import kotlin.time.TimeSource.Monotonic.ValueTimeMark
 
-private const val FrameMaxWidthPx = 320
+// 768 px = the 256-point preview on a 3x iPhone screen (was 320).
+private const val FrameMaxWidthPx = FullSetWidthPx
 
 private const val MaxCachedFrames = 100
 private const val MaxCachedPreviewBytes = 24L * 1024L * 1024L
@@ -80,6 +81,8 @@ internal class SeekPreviewFrame(val positionMs: Long, val bitmap: ImageBitmap)
 internal class SeekPreviewController(
     private val url: String,
     private val headers: Map<String, String>,
+    /** The movie/episode (Reuse last link key), so its whole-movie pictures live as long as the link. */
+    private val contentKey: String? = null,
 ) {
     @OptIn(ExperimentalCoroutinesApi::class)
     private val decodeDispatcher = Dispatchers.IO.limitedParallelism(1)
@@ -154,17 +157,59 @@ internal class SeekPreviewController(
         warmJob?.cancel()
         releaseJob?.cancel()
         val bucket = bucketFor(positionMs.coerceIn(0L, durationMs), durationMs)
+        if (!dragLogged) {
+            dragLogged = true
+            InAppLogger.debug(LogTag, "drag started at ${bucket / 1000}s; ${fullSet?.count ?: 0} saved pictures so far")
+        }
+        // The part under your finger jumps the queue for the whole-movie pictures.
+        fullSet?.focusFinger(bucket)
         val cached = cache.remove(bucket)?.also { cache[bucket] = it }
         if (cached != null) {
             frame = SeekPreviewFrame(bucket, cached)
         } else {
             frame = nearestCached(bucket)
         }
+        // Never leave a picture from more than 5 minutes away up (e.g. from the last drag);
+        // the loading circle shows until a close one arrives.
+        frame?.let { shown ->
+            if (abs(shown.positionMs - bucket) > FarPictureMs) {
+                if (!waitingLogged) {
+                    waitingLogged = true
+                    InAppLogger.debug(LogTag, "no picture near ${bucket / 1000}s yet (closest ${shown.positionMs / 1000}s), loading")
+                }
+                frame = null
+            }
+        }
+        if (frame != null) waitingLogged = false
+        // While the background picture-makers run they jump to the finger themselves, so the
+        // separate exact-picture reader (its own connection and decoder) stays off.
+        if (usesPictureMakersForFinger()) {
+            requests.value = null
+            return
+        }
         requests.value = bucket
         if (worker == null) worker = scope.launch { decodeRequests() }
     }
 
+    private var fingerReaderNote: Boolean? = null
+
+    /** True when the picture-makers handle the finger; logs each switch between the two ways. */
+    private fun usesPictureMakersForFinger(): Boolean {
+        val viaSet = fullSet?.servesFinger() == true
+        if (fingerReaderNote != viaSet) {
+            fingerReaderNote = viaSet
+            InAppLogger.info(
+                LogTag,
+                if (viaSet) "exact-picture reader off: the background picture-makers handle the finger"
+                else "exact-picture reader on (background picture-makers not running here)",
+            )
+        }
+        return viaSet
+    }
+
     fun warmUpFeed(positionMs: Long, durationMs: Long) {
+        // Start the whole movie's pictures as soon as the length is known.
+        if (!isUnavailable && durationMs > 0L) fullSet?.start(durationMs, positionMs)
         if (isUnavailable || durationMs <= 0L || scrubbing || playbackBuffering || !speculationAllowed) return
         if (openFeed() != null) warmUp(positionMs, durationMs)
     }
@@ -195,6 +240,8 @@ internal class SeekPreviewController(
             }
             return
         }
+        // No separate reader to warm up while the background picture-makers run.
+        if (usesPictureMakersForFinger()) return
         releaseJob?.cancel()
         warmJob?.cancel()
         warmJob = scope.launch {
@@ -209,6 +256,8 @@ internal class SeekPreviewController(
     }
 
     fun endScrub() {
+        if (dragLogged) InAppLogger.debug(LogTag, "drag ended; ${fullSet?.count ?: 0} saved pictures")
+        dragLogged = false
         scrubbing = false
         if (feed != null) {
             feedWanted?.let { feedAnchorMs = it }
@@ -445,6 +494,7 @@ internal class SeekPreviewController(
     }
 
     fun dispose() {
+        fullSet?.stop()
         disposed = true
         cancelPrefetch()
         feed?.close()
@@ -591,9 +641,10 @@ internal fun bucketFor(positionMs: Long, durationMs: Long): Long {
 internal fun rememberSeekPreviewController(
     url: String?,
     headers: Map<String, String>,
+    contentKey: String? = null,
 ): SeekPreviewController? {
     val controller = remember(url, headers) {
-        url?.let { SeekPreviewController(it, headers) }
+        url?.let { SeekPreviewController(it, headers, contentKey) }
     }
     DisposableEffect(controller) {
         onDispose { controller?.dispose() }

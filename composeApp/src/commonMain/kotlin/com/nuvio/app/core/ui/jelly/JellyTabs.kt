@@ -55,6 +55,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 @Composable
+@Composable
 internal fun JellyTabRow(
     items: List<FloatingNavigationItem>,
     labelFraction: Float,
@@ -289,6 +290,7 @@ private fun InlineJellyLabel(label: String, labelFraction: Float, color: Color, 
         text = label,
         color = color,
         style = TextStyle(
+            fontFamily = MaterialTheme.typography.labelSmall.fontFamily,
             fontSize = 14.sp,
             lineHeight = 16.sp,
             fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,

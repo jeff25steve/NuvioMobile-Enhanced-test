@@ -48,6 +48,7 @@ import com.nuvio.app.features.watchprogress.ContinueWatchingPreferencesRepositor
 import com.nuvio.app.features.watchprogress.WatchProgressRepository
 import io.github.jan.supabase.postgrest.postgrest
 import io.github.jan.supabase.postgrest.rpc
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.IO
@@ -60,9 +61,10 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
@@ -105,6 +107,7 @@ object ProfileRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val log = Logger.withTag("ProfileRepository")
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+    private val profileCreationMutex = Mutex()
     private fun localizedString(resource: StringResource): String = runBlocking { getString(resource) }
 
     private val _state = MutableStateFlow(ProfileState())
@@ -241,14 +244,15 @@ object ProfileRepository {
             if (isCurrentRemoteOperation(operationScope) && !_state.value.isLoaded) {
                 _state.value = _state.value.copy(isLoaded = true)
             }
-            return
+            return _state.value.profiles
         }
 
         val client = SupabaseProvider.client
         if (!isCurrentRemoteOperation(operationScope)) return
-        try {
+        return try {
             val result = client.postgrest.rpc("sync_pull_profiles")
-            val profiles = result.decodeList<NuvioProfile>()
+            val profiles = result.decodeList<NuvioProfile>().sortedBy { it.profileIndex }
+            if (AuthRepository.state.value != authState) return null
             withContext(Dispatchers.IO) {
                 synchronized(remoteOperationLock) {
                     if (!isCurrentRemoteOperationLocked(operationScope)) return@synchronized
@@ -271,6 +275,7 @@ object ProfileRepository {
                     )
                 }
             }
+            profiles
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -279,6 +284,7 @@ object ProfileRepository {
             if (!isCurrentRemoteOperation(operationScope)) return
             log.e(e) { "Failed to pull profiles" }
             if (!_state.value.isLoaded) _state.value = _state.value.copy(isLoaded = true)
+            null
         }
     }
 
@@ -333,11 +339,11 @@ object ProfileRepository {
         ProfileSettingsSync.onProfileChanged()
     }
 
-    suspend fun pushProfiles(profiles: List<ProfilePushPayload>) {
+    private suspend fun pushProfiles(profiles: List<ProfilePushPayload>): Boolean {
         val operationScope = captureRemoteOperationScope() ?: return
         if (operationScope.isAnonymous) {
             applyPayloadsLocally(profiles, operationScope)
-            return
+            return true
         }
         val client = SupabaseProvider.client
         if (!isCurrentRemoteOperation(operationScope)) return
@@ -356,6 +362,8 @@ object ProfileRepository {
             if (AuthRepository.signOutIfSessionInvalid(e, "Profile push", operationScope.authSessionIdentity)) return
             if (isCurrentRemoteOperation(operationScope)) log.e(e) { "Failed to push profiles" }
         }
+        pullProfiles()
+        return true
     }
 
     suspend fun createProfile(
@@ -364,9 +372,19 @@ object ProfileRepository {
         avatarId: String? = null,
         avatarUrl: String? = null,
         usesPrimaryAddons: Boolean = false,
-    ) {
-        val existing = _state.value.profiles
-        val nextIndex = ((1..MAX_PROFILES).toSet() - existing.map { it.profileIndex }.toSet()).minOrNull() ?: return
+    ): ProfileCreationResult = profileCreationMutex.withLock {
+        val authState = AuthRepository.state.value as? AuthState.Authenticated
+            ?: return@withLock ProfileCreationResult.SignInRequired
+        val existing = if (authState.isAnonymous) {
+            _state.value.profiles
+        } else {
+            pullProfiles()
+        }
+        if (AuthRepository.state.value != authState) return@withLock ProfileCreationResult.SignInRequired
+        if (existing == null) return@withLock ProfileCreationResult.Failed
+        val occupiedIndexes = existing.map { it.profileIndex }.toSet()
+        val nextIndex = (1..MAX_PROFILES).firstOrNull { it !in occupiedIndexes }
+            ?: return@withLock ProfileCreationResult.LimitReached
 
         val allPayloads = existing.map { profile ->
             ProfilePushPayload(
@@ -389,7 +407,11 @@ object ProfileRepository {
             avatarUrl = avatarUrl,
         )
 
-        pushProfiles(allPayloads)
+        when {
+            pushProfiles(allPayloads) -> ProfileCreationResult.Created
+            AuthRepository.state.value != authState -> ProfileCreationResult.SignInRequired
+            else -> ProfileCreationResult.Failed
+        }
     }
 
     suspend fun updateProfile(

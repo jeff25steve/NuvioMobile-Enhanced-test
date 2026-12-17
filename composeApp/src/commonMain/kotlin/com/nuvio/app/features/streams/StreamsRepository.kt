@@ -1,5 +1,7 @@
 package com.nuvio.app.features.streams
 
+import com.nuvio.app.features.cloud.CloudStreamSource
+import nuvio.composeapp.generated.resources.cloud_stream_source
 import co.touchlab.kermit.Logger
 import com.nuvio.app.core.logging.InAppLogger
 import com.nuvio.app.core.build.AppFeaturePolicy
@@ -42,6 +44,7 @@ object StreamsRepository {
 
     private var activeJob: Job? = null
     private var activeRequestKey: String? = null
+    private var deferredBadges: DeferredStreamBadges? = null
 
     init {
         scope.launch {
@@ -113,11 +116,15 @@ object StreamsRepository {
             (currentState.groups.isNotEmpty() || currentState.emptyStateReason != null || currentState.isAnyLoading)
         ) {
             log.d { "Skipping stream reload for unchanged request type=$type id=$videoId" }
+            // Playback paused the badges of the streams shown; back on the list, they carry on.
+            deferredBadges?.resume()
             return
         }
 
         activeRequestKey = requestKey
         activeJob?.cancel()
+        deferredBadges?.cancel()
+        deferredBadges = null
         _uiState.value = StreamsUiState(requestToken = requestToken)
 
         PlayerSettingsRepository.ensureLoaded()
@@ -170,6 +177,21 @@ object StreamsRepository {
         }
 
         val downloadedGroup = findDownloadedStreamGroup(type, videoId, parentMetaId, season, episode, downloadedProviderLabel)
+        val cloudGroup = CloudStreamSource.group(type, videoId, parentMetaId, season, episode, runBlocking { getString(Res.string.cloud_stream_source) })
+        if (cloudGroup != null && CloudStreamSource.isFocused(videoId, parentMetaId)) {
+            val single = cloudGroup.streams.singleOrNull()
+            _uiState.value = StreamsUiState(
+                requestToken = requestToken,
+                groups = listOf(cloudGroup),
+                activeAddonIds = setOf(cloudGroup.addonId),
+                isAnyLoading = false,
+                autoPlayDecided = true,
+                autoPlayStream = single,
+                isDirectAutoPlayFlow = single != null,
+                showDirectAutoPlayOverlay = single != null,
+            )
+            return
+        }
 
         val embeddedStreams = MetaDetailsRepository.findEmbeddedStreams(videoId)
         if (embeddedStreams.isNotEmpty()) {
@@ -185,7 +207,7 @@ object StreamsRepository {
                 groups = listOf(group),
                 rules = streamBadgeRules,
             ).firstOrNull() ?: group
-            val finalGroups = listOfNotNull(downloadedGroup, presentedGroup)
+            val finalGroups = listOfNotNull(downloadedGroup, cloudGroup, presentedGroup)
             _uiState.value = StreamsUiState(
                 requestToken = requestToken,
                 groups = finalGroups,
@@ -197,7 +219,7 @@ object StreamsRepository {
         }
 
         val isNativeServerRequest = ServerStreams.isNativeRequest(videoId)
-        val serverSources = ServerStreams.sources(type, videoId, season, episode, forceRefresh)
+        val serverSources = ServerStreams.sources(type, videoId, season, episode, forceRefresh, debridSettings)
         val preferredGroupIds = serverSources.filter { it.preferred }.mapTo(mutableSetOf()) { it.addonId }
         val installedAddons = if (isNativeServerRequest) emptyList() else AddonRepository.uiState.value.addons.enabledAddons()
         val pluginScrapers = if (AppFeaturePolicy.pluginsEnabled && !isNativeServerRequest) {
@@ -216,11 +238,12 @@ object StreamsRepository {
         }
 
         fun showOnlyDownloadedOrEmpty(reason: StreamsEmptyStateReason, logMessage: String) {
-            _uiState.value = if (downloadedGroup != null) {
+            val localGroups = listOfNotNull(downloadedGroup, cloudGroup)
+            _uiState.value = if (localGroups.isNotEmpty()) {
                 StreamsUiState(
                     requestToken = requestToken,
-                    groups = listOf(downloadedGroup),
-                    activeAddonIds = setOf(DOWNLOADED_ADDON_ID),
+                    groups = localGroups,
+                    activeAddonIds = localGroups.map { it.addonId }.toSet(),
                     isAnyLoading = false,
                     autoPlayDecided = true,
                 )
@@ -303,7 +326,7 @@ object StreamsRepository {
                 isLoading = true,
             )
         } + serverSources.map { it.loadingGroup() } + listOfNotNull(usenetSource?.loadingGroup()), installedAddonOrder, preferredGroupIds)
-        val initialGroups = listOfNotNull(downloadedGroup) + placeholderGroups
+        val initialGroups = listOfNotNull(downloadedGroup, cloudGroup) + placeholderGroups
         val isInitiallyLoading = initialGroups.any { it.isLoading }
         _uiState.value = StreamsUiState(
             requestToken = requestToken,
@@ -315,6 +338,14 @@ object StreamsRepository {
             autoPlayDecided = true,
             showDirectAutoPlayOverlay = isDirectAutoPlayFlow,
         )
+
+        val badges = DeferredStreamBadges(scope, streamBadgeRules) { matched ->
+            _uiState.update { current ->
+                val groups = StreamBadgePresentation.merge(current.groups, matched)
+                if (groups === current.groups) current else current.copy(groups = groups)
+            }
+        }
+        deferredBadges = badges
 
         activeJob = scope.launch {
             val pluginRemainingByAddonId = pluginProviderGroups
@@ -686,6 +717,8 @@ object StreamsRepository {
         PluginRepository.setLocalPluginSearchPaused(true)
         activeJob?.cancel()
         activeJob = null
+        // This hands over to playback: badges wait so they don't slow its start.
+        deferredBadges?.pause()
         _uiState.update { current ->
             if (!current.isAnyLoading && current.groups.none { it.isLoading }) {
                 current
@@ -710,6 +743,8 @@ object StreamsRepository {
         PluginRepository.setLocalPluginSearchPaused(true)
         activeJob?.cancel()
         activeJob = null
+        deferredBadges?.cancel()
+        deferredBadges = null
         activeRequestKey = null
         _uiState.value = StreamsUiState()
     }

@@ -1,5 +1,7 @@
 package com.nuvio.app
 
+import com.nuvio.app.features.audiosync.AudioSyncFallback
+
 import android.content.Intent
 import android.content.pm.ApplicationInfo
 import android.content.res.Configuration
@@ -169,6 +171,7 @@ open class MainActivity : AppCompatActivity() {
             SentryInitializer.start(application)
         }
         super.onCreate(savedInstanceState)
+        AudioSyncFallback.initialize(applicationContext)
         PlatformVoiceSearch.bindActivity(this)
         traceStartupSection("Nuvio.Startup.identityNetwork") {
             UsenetPlatform.initialize(applicationContext)
