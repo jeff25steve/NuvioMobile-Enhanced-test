@@ -12,6 +12,15 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
 private const val TRAKT_BASE_URL = "https://api.trakt.tv"
+
+internal interface TraktSyncRemote {
+    suspend fun fetchActivities(): TraktSyncActivities
+    suspend fun fetchWatchedMovies(): List<TraktSyncMovie>
+    suspend fun fetchWatchedShows(): List<TraktSyncShow>
+    suspend fun fetchPlayback(): List<TraktSyncPlayback>
+    suspend fun fetchDroppedShows(): List<TraktSyncMedia>
+    suspend fun fetchRatings(): List<TraktSyncRating>
+}
 internal class TraktApiSyncRemote(
     private val pageClient: TraktWatchedPageClient = TraktWatchedPageClient(platformTraktWatchedHttpEngine),
     private val headers: suspend () -> Map<String, String>? = { TraktAuthRepository.authorizedHeaders() },

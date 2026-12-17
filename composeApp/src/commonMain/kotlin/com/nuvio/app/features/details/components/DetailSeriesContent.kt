@@ -1084,6 +1084,7 @@ internal fun DetailGlassContentCardPreview(
                 tmdbRating = sample.tmdbRating,
                 imdbRating = sample.imdbRating,
                 isWatched = false,
+                isEpisodic = true,
                 episodeRatingsVisibility = EpisodeRatingsVisibility.SHOW_ALL,
                 blurUnwatchedEpisodes = false,
                 metrics = metrics,

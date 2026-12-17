@@ -1984,9 +1984,7 @@ internal fun MainAppContent(
                     CatalogDestination(
                         route = route,
                         navController = navController,
-                        onPosterLongClick = { meta ->
-                            openPosterActions(PosterActionTarget(preview = meta))
-                        },
+                        onPosterLongClick = openPosterActions,
                     )
                 }
                 entry<HomescreenSettingsRoute> { route ->
@@ -2127,6 +2125,7 @@ internal fun MainAppContent(
                         route = route,
                         navController = navController,
                         onCatalogClick = onCatalogClick,
+                        onPosterLongClick = openPosterActions,
                     )
                 }
                     }.let { provider ->
