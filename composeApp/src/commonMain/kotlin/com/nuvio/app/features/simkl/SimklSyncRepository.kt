@@ -41,7 +41,7 @@ object SimklSyncRepository : TrackingProfileStore {
     private val engine = SimklSyncEngine(
         remote = SimklApiSyncRemote(),
         nowEpochMs = SimklPlatformClock::nowEpochMs,
-        offerRewatchRuns = { com.nuvio.app.features.tracking.TraktSettingsRepository.uiState.value.simklRewatchMode.isEnabled },
+        offerRewatchRuns = { TraktSettingsRepository.uiState.value.simklRewatchMode.isEnabled },
     )
 
     private val _state = MutableStateFlow(SimklSyncUiState())
@@ -192,6 +192,7 @@ object SimklSyncRepository : TrackingProfileStore {
             }
         } ?: return@withLock
 
+        TraktSettingsRepository.ensureLoaded()
         val result = try {
             engine.synchronize(previous.snapshot) {
                 if (!isProfileScopeCurrent(profileScope)) {
