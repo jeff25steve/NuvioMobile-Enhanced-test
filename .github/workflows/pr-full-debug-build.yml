@@ -284,3 +284,14 @@ jobs:
           archive: false
           if-no-files-found: error
           retention-days: 7
+
+  android-host-regression:
+    name: Android host regression tests
+    needs: plan
+    if: >-
+      needs.plan.result == 'success' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.draft == false &&
+        needs.plan.outputs.run_host_regression == 'true'))
+    uses: ./.github/workflows/android-host-regression.yml
+    secrets: inherit
