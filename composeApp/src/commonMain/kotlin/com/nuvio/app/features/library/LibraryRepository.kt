@@ -808,7 +808,8 @@ object LibraryRepository {
         return applyMembershipChanges(
             item = item,
             desiredMembership = desiredMembership,
-            confirmedRemovalProviders = targetProvider?.let { provider -> setOf(provider.providerId) }.orEmpty(),
+            confirmedRemovalProviders = confirmedRemovalProviders,
+            targetProviderIds = targetProvider?.let { provider -> setOf(provider.providerId) }.orEmpty(),
             updateLocal = listKey == LOCAL_LIBRARY_LIST_KEY || isLocalStatus,
         )
     }
