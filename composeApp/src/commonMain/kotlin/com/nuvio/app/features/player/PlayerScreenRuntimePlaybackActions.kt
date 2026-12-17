@@ -48,7 +48,12 @@ internal fun PlayerScreenRuntime.updatePlaybackSnapshot(
     val previous = playbackSnapshot.takeIf { playbackSnapshotKey == playbackKey }
     if (!rated.isEnded) {
         abruptEndPositionMs = null
-    } else if (abruptEndPositionMs == null && previous != null && !previous.isEnded) {
+    } else if (
+        abruptEndPositionMs == null &&
+        previous != null &&
+        !previous.isEnded &&
+        (previous.isPlaying || previous.positionMs > 0L || scrubbingPositionMs != null)
+    ) {
         val durationMs = rated.durationMs.takeIf { it > 0L } ?: previous.durationMs
         val preservedPosition = preservedPositionAfterAbruptEnd(true, previous.isEnded, previous.positionMs, scrubbingPositionMs, durationMs)
         if (preservedPosition != null) {

@@ -628,7 +628,7 @@ object LibraryRepository {
             TrackingProviderRegistry.connectedLibraryProviders()
                 .flatMap { provider -> provider.snapshot().tabs },
         ).filter { tab ->
-            item == null || (tab.supportsContentType(item.type) && (!item.isServerItem || tab.key == LOCAL_LIBRARY_LIST_KEY))
+            item == null || (tab.supportsContentType(item.type) && (!item.isServerItem || tab.providerId == null))
         }
 
     internal fun listManagementContext(): LibraryManagementContext? {
@@ -646,14 +646,18 @@ object LibraryRepository {
 
     suspend fun getMembershipSnapshot(item: LibraryItem): Map<String, Boolean> {
         ensureLoaded()
-        val inLocal = localState.contains(item.id, item.type)
+        val localSnapshot = localState.snapshot()
+        val localItem = localSnapshot.items.firstOrNull { saved -> saved.id == item.id && saved.type == item.type }
+        val inLocal = localItem != null
         val memberships = linkedMapOf<String, Boolean>()
         if (!item.isServerItem) {
             TrackingProviderRegistry.connectedLibraryProviders().forEach { provider ->
                 memberships += provider.membership(item)
             }
         }
-        return libraryMembershipWithLocal(inLocal = inLocal, providerMembership = memberships)
+        return libraryMembershipWithLocal(inLocal = inLocal, providerMembership = memberships).apply {
+            putAll(localLibraryMembership(localItem?.effectiveStatus))
+        }
     }
 
     suspend fun applyMembershipChanges(
@@ -693,9 +697,17 @@ object LibraryRepository {
         updateLocal: Boolean,
     ): TrackingMembershipApplyResult {
         ensureLoaded()
-        val localDesired = desiredMembership[LOCAL_LIBRARY_LIST_KEY] == true
-        val currentlyInLocal = localState.contains(item.id, item.type)
-        val profileId = localState.snapshot().token.profileId
+        val localStatusSelectionProvided = desiredMembership.keys.any(::isLocalLibraryStatusKey)
+        val selectedLocalStatus = selectedLocalLibraryStatus(desiredMembership)
+        val localDesired = if (localStatusSelectionProvided) {
+            selectedLocalStatus != null
+        } else {
+            desiredMembership[LOCAL_LIBRARY_LIST_KEY] == true
+        }
+        val localSnapshot = localState.snapshot()
+        val localItem = localSnapshot.items.firstOrNull { saved -> saved.id == item.id && saved.type == item.type }
+        val currentlyInLocal = localItem != null
+        val profileId = localSnapshot.token.profileId
         val requestedChanges = TrackingProviderRegistry.connectedLibraryProviders()
             .filter { provider -> targetProviderIds == null || provider.providerId in targetProviderIds }
             .mapNotNull { provider ->
@@ -723,11 +735,21 @@ object LibraryRepository {
                 requiredRemovalConfirmations = requiredConfirmations,
             )
         }
-        if (updateLocal && localDesired != currentlyInLocal) {
-            if (localDesired) {
-                save(item)
-            } else {
-                remove(item.id, item.type)
+        if (updateLocal) {
+            if (localStatusSelectionProvided) {
+                when {
+                    selectedLocalStatus != null &&
+                        (!currentlyInLocal || localItem?.effectiveStatus != selectedLocalStatus) ->
+                        save(item.copy(status = selectedLocalStatus))
+                    selectedLocalStatus == null && currentlyInLocal ->
+                        remove(item.id, item.type)
+                }
+            } else if (localDesired != currentlyInLocal) {
+                if (localDesired) {
+                    save(item)
+                } else {
+                    remove(item.id, item.type)
+                }
             }
         }
 
@@ -769,10 +791,15 @@ object LibraryRepository {
         ensureLoaded()
         val targetProvider = TrackingProviderRegistry.connectedLibraryProviders()
             .firstOrNull { provider -> provider.snapshot().tabs.any { tab -> tab.key == listKey } }
-        val currentMembership = if (listKey == LOCAL_LIBRARY_LIST_KEY) {
-            mapOf(LOCAL_LIBRARY_LIST_KEY to localState.contains(item.id, item.type))
-        } else {
-            targetProvider?.membership(item).orEmpty()
+        val isLocalStatus = isLocalLibraryStatusKey(listKey)
+        val localItem = localState.snapshot().items.firstOrNull { saved -> saved.id == item.id && saved.type == item.type }
+        val currentMembership = when {
+            listKey == LOCAL_LIBRARY_LIST_KEY ->
+                mapOf(LOCAL_LIBRARY_LIST_KEY to (localItem != null))
+            isLocalStatus ->
+                localLibraryMembership(localItem?.effectiveStatus)
+            else ->
+                targetProvider?.membership(item).orEmpty()
         }
         val desiredMembership = libraryMembershipWithRemovedList(
             currentMembership = currentMembership,
@@ -781,9 +808,8 @@ object LibraryRepository {
         return applyMembershipChanges(
             item = item,
             desiredMembership = desiredMembership,
-            confirmedRemovalProviders = confirmedRemovalProviders,
-            targetProviderIds = targetProvider?.let { provider -> setOf(provider.providerId) }.orEmpty(),
-            updateLocal = listKey == LOCAL_LIBRARY_LIST_KEY,
+            confirmedRemovalProviders = targetProvider?.let { provider -> setOf(provider.providerId) }.orEmpty(),
+            updateLocal = listKey == LOCAL_LIBRARY_LIST_KEY || isLocalStatus,
         )
     }
 
@@ -1050,7 +1076,7 @@ internal fun localLibraryListTab(): TrackingLibraryTab =
     )
 
 internal fun libraryTabsWithLocal(providerTabs: List<TrackingLibraryTab>): List<TrackingLibraryTab> =
-    listOf(localLibraryListTab()) + providerTabs
+    localLibraryStatusTabs() + providerTabs
 
 internal fun libraryMembershipWithLocal(
     inLocal: Boolean,
