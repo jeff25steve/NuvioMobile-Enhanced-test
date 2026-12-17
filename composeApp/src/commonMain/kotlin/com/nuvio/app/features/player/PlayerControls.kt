@@ -3,7 +3,6 @@ package com.nuvio.app.features.player
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -77,7 +76,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import com.nuvio.app.features.player.seekpreview.rememberSeekPreviewFilmstripGesture
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
@@ -363,14 +361,6 @@ internal fun PlayerControlsShell(
                 )
             }
 
-            // The middle buttons fade away while you drag the bar (the preview
-            // pictures sit where they are).
-            var barTouched by remember { mutableStateOf(false) }
-            val scrubFadeAlpha by animateFloatAsState(
-                targetValue = if (barTouched && seekPreview != null) 0f else 1f,
-                animationSpec = tween(150),
-                label = "scrubFadeAlpha",
-            )
             if (showPlaybackControls) {
                 CompositionLocalProvider(
                     LocalLayoutDirection provides if (useLegacyLayout) LocalLayoutDirection.current else LayoutDirection.Ltr,
@@ -395,8 +385,7 @@ internal fun PlayerControlsShell(
                         },
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .padding(bottom = centerBottomPadding)
-                            .graphicsLayer { alpha = scrubFadeAlpha },
+                            .padding(bottom = centerBottomPadding),
                     )
                 }
             }
@@ -499,10 +488,7 @@ internal fun PlayerControlsShell(
                             onScrubFinished(it)
                         },
                         seekPreview = seekPreview,
-                        onTouchChange = { touched ->
-                            barTouched = touched
-                            onTimelineTouchChange(touched)
-                        },
+                        onTouchChange = onTimelineTouchChange,
                         onScrubbingChange = onTimelineScrubbingChange,
                         chapters = chapters,
                     )
@@ -956,19 +942,10 @@ internal fun PlayPauseControlButton(
 
     Box(
         modifier = Modifier
-            .then(
-                if (isBuffering && LocalPlayerControlGlassEnabled.current) {
-                    Modifier
-                        .clip(CircleShape)
-                        .background(PlayerGlassFallback, CircleShape)
-                        .border(0.75.dp, PlayerGlassRim, CircleShape)
-                } else {
-                    Modifier.playerLiquidGlass(
-                        shape = CircleShape,
-                        refractionHeight = 10.dp,
-                        refractionAmount = 14.dp,
-                    )
-                },
+            .playerLiquidGlass(
+                shape = CircleShape,
+                refractionHeight = 10.dp,
+                refractionAmount = 14.dp,
             )
             .clickable(onClick = onClick)
             .padding(metrics.playButtonPadding),
@@ -1316,20 +1293,14 @@ internal fun PlayerSeekBar(
         trackWidthPx,
         LocalDensity.current.density,
     )
-    val isInteracting = durationMs > 0L && (isPressed || isDragged)
-    ReportTimelineTouch(isInteracting, onTouchChange)
-    val filmstrip = rememberSeekPreviewFilmstripGesture(
-        controller = seekPreview,
-        enabled = durationMs > 0L,
-        isInteracting = isInteracting,
-    )
+    ReportTimelineTouch(durationMs > 0L && (isPressed || isDragged), onTouchChange)
     ReportTimelineScrubbing(
         scrubbing = shouldEnablePlayerScrubbing(isDragged, durationMs > 0L, durationMs),
         fractionalSeekTolerance = fractionalSeekTolerance,
         onScrubbingChange = onScrubbingChange,
     )
     Column(modifier = modifier) {
-        Box(filmstrip.modifier) {
+        Box {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1360,10 +1331,9 @@ internal fun PlayerSeekBar(
             }
             SeekPreviewOverlay(
                 controller = seekPreview,
-                active = isInteracting,
+                active = durationMs > 0L && (isPressed || isDragged),
                 positionMs = framePositionMs.coerceIn(0L, seekDurationMs),
                 durationMs = durationMs,
-                strip = filmstrip.isOpen,
                 modifier = Modifier.matchParentSize(),
             )
         }

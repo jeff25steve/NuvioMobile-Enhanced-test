@@ -33,7 +33,6 @@ import androidx.compose.material.icons.filled.SmartDisplay
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.VideoSettings
-import androidx.compose.material.icons.filled.ViewModule
 import androidx.compose.material.icons.rounded.Notifications
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -218,11 +217,6 @@ internal enum class SettingsPage(
         titleRes = Res.string.compose_settings_page_media_server,
         category = SettingsCategory.Watch,
         parentPage = MediaServers,
-    ),
-    Catalogs(
-        titleRes = Res.string.compose_settings_page_catalogs,
-        category = SettingsCategory.Watch,
-        parentPage = ContentDiscovery,
     ),
     Homescreen(
         titleRes = Res.string.compose_settings_page_homescreen,

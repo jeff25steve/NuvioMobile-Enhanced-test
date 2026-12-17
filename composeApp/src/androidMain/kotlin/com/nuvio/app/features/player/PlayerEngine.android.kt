@@ -624,7 +624,6 @@ private fun ExoPlayerSurface(
     val latestResizeMode = rememberUpdatedState(resizeMode)
     var currentSubtitleStyle by remember { mutableStateOf(SubtitleStyleState.DEFAULT) }
     val subtitlePresenter = remember(playerSourceKey) { SubtitleCuePresenter { currentSubtitleStyle } }
-    val builtInRtlSession = remember(playerSourceKey) { PlayerSubtitleRtlFix.newSession() }
     var sidecarControllerRef by remember { mutableStateOf<SidecarSubtitleController?>(null) }
     val subtitleStyleGuard = remember { SubtitleStyleGuard() }
     var decoderPriorityOverride by remember(playerSourceKey) { mutableStateOf<Int?>(null) }
@@ -912,7 +911,6 @@ private fun ExoPlayerSurface(
                 )
             },
             shouldStripSdhProvider = { currentSubtitleStyle.stripSdh },
-            rtlSession = builtInRtlSession,
             volumeBoostAudioProcessor = volumeBoostAudioProcessor,
             audioPassthroughEnabled = playerSettings.androidAudioPassthroughEnabled,
             audioSyncSourceKey = audioSyncSessionKey,
@@ -1827,7 +1825,6 @@ private fun ExoPlayerSurface(
             }
 
             override fun onTracksChanged(tracks: androidx.media3.common.Tracks) {
-                builtInRtlSession.reset()
                 if (!tracks.isEmpty) UsenetPlayback.markStartup(sourceUrl, "tracks_known")
                 Log.d(TAG, "onTracksChanged: ${tracks.groups.size} groups total")
                 InAppLogger.info("ExoPlayer/Android", "tracksChanged groups=${tracks.groups.size}")
@@ -6431,7 +6428,6 @@ private class SubtitleOffsetRenderersFactory(
     private val onFfmpegAudioRenderer: (FfmpegAudioRenderer?) -> Unit,
     private val shouldNormalizeCuePositionProvider: () -> Boolean,
     private val shouldStripSdhProvider: () -> Boolean,
-    private val rtlSession: PlayerSubtitleRtlFix.Session,
     private val volumeBoostAudioProcessor: PlayerOutputAudioProcessor,
     private val audioPassthroughEnabled: Boolean,
     private val audioSyncSourceKey: Any,
@@ -6575,7 +6571,6 @@ private class SubtitleOffsetRenderersFactory(
             delegate = output,
             shouldNormalizeCuePositionProvider = shouldNormalizeCuePositionProvider,
             shouldStripSdhProvider = shouldStripSdhProvider,
-            rtlSession = rtlSession,
             presentCues = presentCues,
             videoBoundsFractionProvider = videoBoundsFractionProvider,
         )
@@ -6722,7 +6717,6 @@ private class CueNormalizingTextOutput(
     private val delegate: TextOutput,
     private val shouldNormalizeCuePositionProvider: () -> Boolean,
     private val shouldStripSdhProvider: () -> Boolean,
-    private val rtlSession: PlayerSubtitleRtlFix.Session,
     private val presentCues: (List<Cue>) -> List<Cue>,
     private val videoBoundsFractionProvider: () -> RectF?,
 ) : TextOutput {
@@ -6745,7 +6739,6 @@ private class CueNormalizingTextOutput(
                 processed = processed.buildUpon().setText(filtered).build()
             }
         }
-        processed = rtlSession.fixCue(processed)
         if (shouldNormalizeCuePositionProvider()) {
             processed = normalizeCuePosition(processed)
         }

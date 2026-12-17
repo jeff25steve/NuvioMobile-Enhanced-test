@@ -1,8 +1,6 @@
 package com.nuvio.app.features.downloads
 
 import com.nuvio.app.features.details.MetaDetails
-import com.nuvio.app.features.p2p.P2pSettingsRepository
-import com.nuvio.app.features.p2p.buildP2pMagnetUri
 import com.nuvio.app.features.player.SubtitleRequestExtras
 import com.nuvio.app.core.auth.AuthRepository
 import com.nuvio.app.core.auth.AuthSessionIdentity
@@ -504,29 +502,9 @@ object DownloadsRepository {
     ): DownloadEnqueueResult {
         val owner = ensureLoadedForCurrentProfile()
 
-        val directUrl = stream.playableDirectUrl
+        val sourceUrl = stream.playableDirectUrl
             ?.trim()
             ?.takeIf { it.isNotBlank() }
-        val torrentSource = if (directUrl == null) {
-            val infoHash = stream.p2pInfoHash ?: return DownloadEnqueueResult.MissingUrl
-            if (!P2pSettingsRepository.isVisible) {
-                return DownloadEnqueueResult.UnsupportedFormat
-            }
-            P2pSettingsRepository.ensureLoaded()
-            if (!P2pSettingsRepository.uiState.value.p2pEnabled) {
-                return DownloadEnqueueResult.P2pDisabled
-            }
-            DownloadTorrentSource(
-                infoHash = infoHash,
-                fileIdx = stream.p2pFileIdx,
-                filename = stream.behaviorHints.filename,
-                trackers = stream.p2pTrackers,
-            )
-        } else {
-            null
-        }
-        val sourceUrl = directUrl
-            ?: torrentSource?.let { buildP2pMagnetUri(it.infoHash, it.trackers) }
             ?: return DownloadEnqueueResult.MissingUrl
 
         // ClearKey files remain encrypted; downloads cannot safely persist the key material.
@@ -583,7 +561,6 @@ object DownloadsRepository {
             sourceUrl = sourceUrl,
             sourceHeaders = sanitizeRequestHeaders(stream.behaviorHints.proxyHeaders?.request),
             sourceResponseHeaders = sanitizeResponseHeaders(stream.behaviorHints.proxyHeaders?.response),
-            torrentSource = torrentSource,
             subtitleRequests = addonSubtitleRequests(
                 type = contentType,
                 videoId = videoId,

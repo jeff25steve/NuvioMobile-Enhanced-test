@@ -50,23 +50,6 @@ internal fun rememberOpenMeta(
     { preview -> navController.openPreview(preview, sourceTarget) }
 }
 
-internal suspend fun NuvioNavigator.openMeta(
-    preview: MetaPreview,
-    tmdbToImdb: suspend (tmdbId: Int, mediaType: String) -> String? = { tmdbId, mediaType ->
-        TmdbService.tmdbToImdb(tmdbId = tmdbId, mediaType = mediaType)
-    },
-) {
-    if (isShowingDetailFor(preview)) return
-    val resolvedId = if (preview.id.startsWith("tmdb:")) {
-        preview.id.removePrefix("tmdb:").toIntOrNull()
-            ?.let { tmdbToImdb(it, preview.type) }
-            ?: preview.id
-    } else {
-        preview.id
-    }
-    openPreview(preview.copy(id = resolvedId))
-}
-
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
 internal fun DetailsDestination(

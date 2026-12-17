@@ -171,9 +171,9 @@ open class MainActivity : AppCompatActivity() {
             SentryInitializer.start(application)
         }
         super.onCreate(savedInstanceState)
-        AudioSyncFallback.initialize(applicationContext)
-        PlatformVoiceSearch.bindActivity(this)
         traceStartupSection("Nuvio.Startup.identityNetwork") {
+            AudioSyncFallback.initialize(applicationContext)
+            PlatformVoiceSearch.bindActivity(this)
             UsenetPlatform.initialize(applicationContext)
             ProfileBiometricAuth.initialize(this)
             AutoSyncPreferencesAndroid.initialize(applicationContext)

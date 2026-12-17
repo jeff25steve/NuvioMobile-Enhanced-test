@@ -1,19 +1,15 @@
 package com.nuvio.app.features.player.skip
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.EnterExitState
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.IntrinsicSize
@@ -31,21 +27,12 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.dismiss
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,11 +50,6 @@ import com.nuvio.app.core.ui.glass.isLiquidGlassSupported
 import com.nuvio.app.core.ui.glass.isLiquidGlassSurfaceEffectivelyEnabled
 import com.nuvio.app.core.ui.glass.liquidGlassForSurface
 import com.nuvio.app.core.ui.glass.liquidGlassIconTint
-import kotlinx.coroutines.withContext
-
-private object FixedMotionDurationScale : MotionDurationScale {
-    override val scaleFactor: Float = 1f
-}
 
 @Composable
 fun SkipIntroButton(
@@ -114,15 +96,13 @@ fun SkipIntroButton(
 
     LaunchedEffect(shouldShow, autoHidden, controlsVisible) {
         if (shouldShow && !autoHidden && !controlsVisible) {
-            withContext(FixedMotionDurationScale) {
-                progress.animateTo(
-                    1f,
-                    animationSpec = tween(
-                        durationMillis = ((1f - progress.value) * 10000).toInt().coerceAtLeast(1),
-                        easing = LinearEasing,
-                    ),
-                )
-            }
+            progress.animateTo(
+                1f,
+                animationSpec = tween(
+                    durationMillis = ((1f - progress.value) * 10000).toInt().coerceAtLeast(1),
+                    easing = LinearEasing,
+                ),
+            )
             autoHidden = true
         }
     }
@@ -133,52 +113,16 @@ fun SkipIntroButton(
         platformSupported = isLiquidGlassSupported(),
     )
 
-    var dragOffsetX by remember { mutableFloatStateOf(0f) }
-    var dragging by remember { mutableStateOf(false) }
-    val animatedOffsetX by animateFloatAsState(
-        targetValue = dragOffsetX,
-        animationSpec = if (dragging) snap() else tween(160),
-        label = "skip_intro_swipe",
-    )
-    val dismissThreshold = with(LocalDensity.current) { 60.dp.toPx() }
-    val currentOnDismiss by rememberUpdatedState(onDismiss)
-    val swipeEnabled = isVisible && !controlsVisible
-    val emphasized = isVisible && !controlsVisible
-    val containerColor by animateColorAsState(
-        targetValue = if (!emphasized) Color(0xFF1E1E1E).copy(alpha = 0.85f) else MaterialTheme.colorScheme.primary,
-        label = "skip_intro_container",
-    )
-    val contentColor by animateColorAsState(
-        targetValue = if (!emphasized) Color.White else MaterialTheme.colorScheme.onPrimary,
-        label = "skip_intro_content",
-    )
-
-    LaunchedEffect(isVisible, controlsVisible) {
-        if (isVisible) {
-            dragging = false
-            dragOffsetX = 0f
-        }
-    }
-
     AnimatedVisibility(
         visible = isVisible,
-        enter = scaleIn(tween(300), initialScale = 0.8f),
-        exit = scaleOut(tween(200), targetScale = 0.8f),
+        enter = fadeIn(tween(300)) + scaleIn(tween(300), initialScale = 0.8f),
+        exit = fadeOut(tween(200)) + scaleOut(tween(200), targetScale = 0.8f),
         modifier = modifier,
     ) {
-        val contentAlpha by transition.animateFloat(
-            transitionSpec = { tween(if (targetState == EnterExitState.Visible) 300 else 200) },
-            label = "skip_intro_alpha",
-        ) { state -> if (state == EnterExitState.Visible) 1f else 0f }
         val shape = RoundedCornerShape(16.dp)
         Column(
             modifier = Modifier
                 .width(IntrinsicSize.Max)
-                .graphicsLayer {
-                    translationX = animatedOffsetX
-                    alpha = contentAlpha
-                    compositingStrategy = CompositingStrategy.ModulateAlpha
-                }
                 .liquidGlassForSurface(
                     surface = LiquidGlassSurface.PLAYER,
                     shape = shape,
@@ -188,34 +132,6 @@ fun SkipIntroButton(
                     refractionHeight = 10.dp,
                     refractionAmount = 14.dp,
                 )
-                .pointerInput(swipeEnabled, dismissThreshold) {
-                    if (!swipeEnabled) return@pointerInput
-                    detectHorizontalDragGestures(
-                        onDragStart = {
-                            dragOffsetX = animatedOffsetX
-                            dragging = true
-                        },
-                        onHorizontalDrag = { change, amount ->
-                            change.consume()
-                            dragOffsetX += amount
-                        },
-                        onDragEnd = {
-                            dragging = false
-                            if (kotlin.math.abs(dragOffsetX) >= dismissThreshold) {
-                                currentOnDismiss()
-                            } else {
-                                dragOffsetX = 0f
-                            }
-                        },
-                        onDragCancel = {
-                            dragging = false
-                            dragOffsetX = 0f
-                        },
-                    )
-                }
-                .semantics {
-                    if (swipeEnabled) dismiss { currentOnDismiss(); true }
-                }
                 .clickable(enabled = canSkip) { onSkip() },
         ) {
             LiquidGlassTextContrastScope(enabled = playerGlassEnabled) {
@@ -231,7 +147,7 @@ fun SkipIntroButton(
                 )
                 Text(
                     text = skipLabel(lastType, lastSkipsToPostCredits),
-                    color = contentColor,
+                    color = Color.White,
                     fontSize = 14.sp,
                     modifier = Modifier.padding(start = 8.dp),
                 )

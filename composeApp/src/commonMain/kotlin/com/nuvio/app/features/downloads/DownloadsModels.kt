@@ -7,7 +7,6 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.downloads_enqueue_missing_url
-import nuvio.composeapp.generated.resources.downloads_enqueue_p2p_disabled
 import nuvio.composeapp.generated.resources.downloads_enqueue_replaced
 import nuvio.composeapp.generated.resources.downloads_enqueue_queued
 import nuvio.composeapp.generated.resources.downloads_enqueue_started
@@ -175,14 +174,6 @@ data class DownloadsUiState(
     val completedItems: List<DownloadItem>
         get() = items.filter { it.status == DownloadStatus.Completed }
 }
-
-@Serializable
-data class DownloadTorrentSource(
-    val infoHash: String,
-    val fileIdx: Int? = null,
-    val filename: String? = null,
-    val trackers: List<String> = emptyList(),
-)
 
 enum class DownloadEnqueueResult {
     Started,

@@ -18,7 +18,6 @@ import com.nuvio.app.features.usenet.UsenetPlayback
 import com.nuvio.app.features.usenet.UsenetRepository
 import com.nuvio.app.features.usenet.UsenetStreamSource
 import com.nuvio.app.features.streams.AddonStreamGroup
-import com.nuvio.app.features.streams.DeferredStreamBadges
 import com.nuvio.app.features.streams.InstalledStreamAddonTarget
 import com.nuvio.app.features.streams.StreamAutoPlaySelector
 import com.nuvio.app.features.streams.StreamBadgePresentation
@@ -104,7 +103,6 @@ object PlayerStreamsRepository {
     val episodeStreamsState: StateFlow<StreamsUiState> = _episodeStreamsState.asStateFlow()
     private var episodeStreamsJob: Job? = null
     private var episodeStreamsRequestKey: String? = null
-    private var episodeStreamsBadges: DeferredStreamBadges? = null
 
     init {
         scope.launch {
@@ -165,8 +163,6 @@ object PlayerStreamsRepository {
             setRequestKey = { episodeStreamsRequestKey = it },
             jobHolder = { episodeStreamsJob },
             setJob = { episodeStreamsJob = it },
-            badgesHolder = { episodeStreamsBadges },
-            setBadges = { episodeStreamsBadges = it },
         )
     }
 
@@ -211,7 +207,6 @@ object PlayerStreamsRepository {
             PluginRepository.setLocalPluginSearchPaused(true)
             cancelSourceJob()
         }
-        sourceBadges?.pause()
     }
 
     /**
@@ -232,9 +227,6 @@ object PlayerStreamsRepository {
             cancelSourceJob()
             cancelEpisodeStreamsJob()
         }
-        // Badges don't compete with playback; opening a panel again carries on with them.
-        sourceBadges?.pause()
-        episodeStreamsBadges?.pause()
     }
 
     private fun cancelSourceJob() {
@@ -284,8 +276,6 @@ object PlayerStreamsRepository {
     fun clearEpisodeStreams() {
         PluginRepository.setLocalPluginSearchPaused(true)
         episodeStreamsJob?.cancel()
-        episodeStreamsBadges?.cancel()
-        episodeStreamsBadges = null
         episodeStreamsRequestKey = null
         _episodeStreamsState.value = StreamsUiState()
     }
@@ -330,15 +320,12 @@ object PlayerStreamsRepository {
             cachedKey == requestKey &&
             (current.groups.isNotEmpty() || current.emptyStateReason != null || current.isAnyLoading)
         ) {
-            badgesHolder()?.resume()
             return
         }
 
         onRequestStarted()
         setRequestKey(requestKey)
         jobHolder()?.cancel()
-        badgesHolder()?.cancel()
-        setBadges(null)
         stateFlow.value = StreamsUiState()
 
         InAppLogger.info(
@@ -369,13 +356,13 @@ object PlayerStreamsRepository {
             return
         }
 
-        val debridSettings = DebridSettingsRepository.snapshot()
         val isNativeServerRequest = ServerStreams.isNativeRequest(videoId)
-        val serverSources = ServerStreams.sources(type, videoId, season, episode, forceRefresh, debridSettings)
+        val serverSources = ServerStreams.sources(type, videoId, season, episode, forceRefresh)
         val preferredGroupIds = serverSources.filter { it.preferred }.mapTo(mutableSetOf()) { it.addonId }
         val installedAddons = if (isNativeServerRequest) emptyList() else AddonRepository.uiState.value.addons.enabledAddons()
         PlayerSettingsRepository.ensureLoaded()
         val playerSettings = PlayerSettingsRepository.uiState.value
+        val debridSettings = DebridSettingsRepository.snapshot()
         val pluginScrapers = if (AppFeaturePolicy.pluginsEnabled && !isNativeServerRequest) {
             PluginRepository.getEnabledScrapersForType(type)
         } else {
@@ -465,14 +452,6 @@ object PlayerStreamsRepository {
             activeAddonIds = initialGroups.map { it.addonId }.toSet() + listOfNotNull(usenetSource?.addonId),
             isAnyLoading = isInitiallyLoading,
         )
-
-        val badges = DeferredStreamBadges(scope, streamBadgeRules) { matched ->
-            stateFlow.update { current ->
-                val groups = StreamBadgePresentation.merge(current.groups, matched)
-                if (groups === current.groups) current else current.copy(groups = groups)
-            }
-        }
-        setBadges(badges)
 
         val job = scope.launch {
             val installedAddonIds = streamAddons.map { it.addonId }.toSet()
