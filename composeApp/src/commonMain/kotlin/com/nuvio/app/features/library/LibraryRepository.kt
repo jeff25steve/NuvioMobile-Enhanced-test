@@ -655,9 +655,11 @@ object LibraryRepository {
                 memberships += provider.membership(item)
             }
         }
-        return libraryMembershipWithLocal(inLocal = inLocal, providerMembership = memberships).apply {
-            putAll(localLibraryMembership(localItem?.effectiveStatus))
-        }
+        return libraryMembershipWithLocal(inLocal = inLocal, providerMembership = memberships)
+            .toMutableMap()
+            .apply {
+                putAll(localLibraryMembership(localItem?.effectiveStatus))
+            }
     }
 
     suspend fun applyMembershipChanges(
