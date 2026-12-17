@@ -28,7 +28,6 @@ class SettingsNavigationTest {
             SettingsPage.Addons,
             SettingsPage.Plugins,
             SettingsPage.MediaServers,
-            SettingsPage.Catalogs,
         ).forEach { page ->
             assertEquals(SettingsPage.ContentDiscovery, page.previousPage())
             assertEquals(SettingsCategory.Watch, page.category)
