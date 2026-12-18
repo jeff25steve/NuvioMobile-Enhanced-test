@@ -120,7 +120,7 @@ class SeekPreviewCacheTest {
         assertEquals(
             12_000L,
             nearestSeekPreviewCachePositionAtOrBeforeTarget(
-                cachePositions = listOf(1_000L, 12_000L, 19_500L, 28_000L),
+                cachePositions = listOf(1_000L, 12_000L, 21_000L, 28_000L),
                 requestedPositionMs = 20_000L,
                 maxDistanceMs = Long.MAX_VALUE,
             ),
