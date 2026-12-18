@@ -1440,18 +1440,22 @@ for marker in (
     ".onPreCacheCompleted(any());",
     "runMainLooperUntil(() -> preCacheTerminated.get());",
     "assertThat(createMediaSourceLatch.await(TIMEOUT_MS, MILLISECONDS)).isTrue();",
-    "nuvio-media3-1.11.1-patches-v32-applied",
-    'OLDER_V31_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v31-applied"',
     "PRECACHE_COMPLETION_PATCH",
     "IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH",
     "BIDI_UTILS_PATCH",
-    '"$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH" "$PRECACHE_COMPLETION_PATCH" "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" "$BIDI_UTILS_PATCH"; do',
     "DUPLICATE_TRACKS_PATCH PRECACHE_COMPLETION_PATCH IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH BIDI_UTILS_PATCH HDMV_PATCH",
     'BUILD_FFMPEG="$REPO_DIR/tools/media3/build-ffmpeg-9.1.sh"',
     "6a99270c64693cc15df80e2fc8ce6b1628a954b5",
 ):
     if marker not in prefetch_test:
-        raise SystemExit(f"FAIL: MP4/Media3 source-patch test omits required PreCacheHelper/v32 contract: {marker}")
+        raise SystemExit(f"FAIL: MP4/Media3 source-patch test omits required PreCacheHelper/test/RTL contract: {marker}")
+for marker in (
+    "nuvio-media3-1.11.1-patches-v32-applied",
+    'OLDER_V31_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v31-applied"',
+    '"$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH" "$PRECACHE_COMPLETION_PATCH" "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" "$BIDI_UTILS_PATCH"; do',
+):
+    if marker not in applier:
+        raise SystemExit(f"FAIL: source patch applier is missing its ordered v32/v31 patch contract: {marker}")
 for marker in (
     'STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v32-applied"',
     'OLDER_V31_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v31-applied"',
