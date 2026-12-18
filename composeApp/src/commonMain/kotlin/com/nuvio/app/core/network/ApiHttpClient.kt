@@ -31,13 +31,10 @@ internal suspend fun readBoundedResponseBytes(
     try {
         while (remaining > 0L && channel.awaitContent()) {
             val source = channel.readBuffer
-            val available = source.remaining
-            if (available <= 0L) {
+            val count = source.readAtMostTo(response, remaining)
+            if (count <= 0L) {
                 throw IOException("Channel reported content without readable bytes")
             }
-
-            val count = minOf(remaining, available)
-            source.readTo(response, count)
             remaining -= count
         }
 
