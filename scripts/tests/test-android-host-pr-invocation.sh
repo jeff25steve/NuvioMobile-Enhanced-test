@@ -26,7 +26,8 @@ fi
 # task inside another job is not equivalent to executing the host test suite.
 job_file="$(mktemp)"
 build_job="$(mktemp)"
-trap 'rm -f "$job_file" "$build_job"' EXIT
+patched_job="$(mktemp)"
+trap 'rm -f "$job_file" "$build_job" "$patched_job"' EXIT
 awk '
   /^  host-regression:$/ { in_job=1; found=1; next }
   in_job && /^  [A-Za-z0-9_-]+:$/ { in_job=0 }
@@ -60,8 +61,22 @@ awk '
   in_job { print }
   END { if (!found) exit 1 }
 ' "$PUSH_BENCHMARK_WORKFLOW" > "$build_job"
-grep -Fq 'needs: [preflight, host-tests]' "$build_job" || {
-  echo "FAIL: profile/benchmark APK matrix must depend on both preflight and host regression jobs." >&2
+awk '
+  /^  patched-media3-ui:$/ { in_job=1; found=1; next }
+  in_job && /^  [A-Za-z0-9_-]+:$/ { in_job=0 }
+  in_job { print }
+  END { if (!found) exit 1 }
+' "$PUSH_BENCHMARK_WORKFLOW" > "$patched_job"
+grep -Fq 'needs: [preflight]' "$patched_job" || {
+  echo "FAIL: patched Media3 UI preparation must wait for benchmark preflight." >&2
+  exit 1
+}
+grep -Fq 'sh tools/media3/prepare-patched-ui-for-app-build.sh' "$patched_job" || {
+  echo "FAIL: benchmark pipeline must build and verify the patched Media3 UI artifact before APK compilation." >&2
+  exit 1
+}
+grep -Fq 'needs: [preflight, host-tests, patched-media3-ui]' "$build_job" || {
+  echo "FAIL: profile/benchmark APK matrix must depend on preflight, host regression and patched Media3 UI preparation." >&2
   exit 1
 }
 grep -Fq 'uses: ./.github/workflows/android-host-regression.yml' "$PUSH_BENCHMARK_WORKFLOW" || {

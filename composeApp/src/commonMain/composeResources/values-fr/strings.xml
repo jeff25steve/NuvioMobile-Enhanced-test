@@ -2744,4 +2744,13 @@
     <string name="library_filter_open">Filtres</string>
     <string name="library_filter_title">Affiner votre bibliothèque</string>
     <string name="action_apply">Appliquer</string>
+  <string name="compose_settings_page_catalogs">Catalogues</string>
+  <string name="downloads_torrent_waiting">En attente d’un autre téléchargement de ce torrent</string>
+  <string name="settings_content_discovery_catalogs_description">Choisissez, renommez et réorganisez les catalogues et les collections affichés à l’accueil.</string>
+  <string name="settings_playback_remember_brightness">Mémoriser la luminosité</string>
+  <string name="settings_playback_remember_brightness_description">Lorsque cette option est désactivée, la lecture démarre à la luminosité actuelle de votre appareil.</string>
+  <string name="profile_create_failed">Impossible de créer le profil. Veuillez réessayer.</string>
+  <string name="profile_create_limit_reached">Tous les emplacements de profil sont utilisés. Supprimez un profil avant d’en créer un autre.</string>
+  <string name="profile_create_sign_in_required">Connectez-vous pour créer un profil.</string>
+  <string name="downloads_enqueue_p2p_disabled">Activez le streaming P2P dans les paramètres pour télécharger des torrents.</string>
 </resources>

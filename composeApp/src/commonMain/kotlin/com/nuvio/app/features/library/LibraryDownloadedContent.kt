@@ -957,3 +957,4 @@ private fun ActiveDownloadCard.captionText(): String {
         DownloadStatus.Completed -> ""
     }
 }
+

@@ -48,7 +48,12 @@ internal fun PlayerScreenRuntime.updatePlaybackSnapshot(
     val previous = playbackSnapshot.takeIf { playbackSnapshotKey == playbackKey }
     if (!rated.isEnded) {
         abruptEndPositionMs = null
-    } else if (abruptEndPositionMs == null && previous != null && !previous.isEnded) {
+    } else if (
+        abruptEndPositionMs == null &&
+        previous != null &&
+        !previous.isEnded &&
+        (previous.isPlaying || previous.positionMs > 0L || scrubbingPositionMs != null)
+    ) {
         val durationMs = rated.durationMs.takeIf { it > 0L } ?: previous.durationMs
         val preservedPosition = preservedPositionAfterAbruptEnd(true, previous.isEnded, previous.positionMs, scrubbingPositionMs, durationMs)
         if (preservedPosition != null) {
@@ -361,9 +366,9 @@ private fun PlayerScreenRuntime.emitTrackingScrobbleTerminal(
     scrobbleStartRequestGeneration += 1L
 }
 
-internal fun PlayerScreenRuntime.emitStopScrobbleForCurrentProgress() {
+internal fun PlayerScreenRuntime.emitStopScrobbleForCurrentProgress(completionPercent: Float? = null) {
     if (isShortPlaceholderDuration(playbackSnapshot.durationMs)) return
-    val progressPercent = currentPlaybackProgressPercent()
+    val progressPercent = (completionPercent ?: currentPlaybackProgressPercent()).coerceIn(0f, 100f)
     if (!shouldSendStopScrobble(hasRequestedScrobbleStartForCurrentItem, progressPercent)) {
         return
     }
@@ -484,12 +489,13 @@ internal fun PlayerScreenRuntime.notifySmartDownloadsProgress() {
 
 internal fun PlayerScreenRuntime.flushWatchProgress(
     scrobbleAction: TrackingScrobbleAction = TrackingScrobbleAction.STOP,
+    completionPercent: Float? = null,
 ) {
     if (!shouldTrackWatchProgress) return
     notifySmartDownloadsProgress()
     when (scrobbleAction) {
         TrackingScrobbleAction.PAUSE -> emitTrackingScrobblePause()
-        TrackingScrobbleAction.STOP -> emitStopScrobbleForCurrentProgress()
+        TrackingScrobbleAction.STOP -> emitStopScrobbleForCurrentProgress(completionPercent)
         TrackingScrobbleAction.START -> Unit
     }
     when (scrobbleAction) {

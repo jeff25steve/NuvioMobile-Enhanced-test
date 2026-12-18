@@ -20,6 +20,8 @@ on:
       - 'gradle/**'
       - 'gradle.properties'
       - 'settings.gradle.kts'
+      - 'tools/media3/prepare-patched-ui-for-app-build.sh'
+      - 'tools/media3/repository/**'
       - 'build.gradle.kts'
       - 'scripts/**'
   workflow_dispatch:
@@ -45,6 +47,15 @@ jobs:
         uses: actions/checkout@v7
         with:
           persist-credentials: false
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36 for patched Media3 UI
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
 
       - name: Guard against stale main-build-testing source
         shell: bash
@@ -76,11 +87,11 @@ jobs:
           print("Source freshness check passed.")
           '
 
-      - name: Set up Java
+      - name: Set up Java 21 for patched Media3 UI source build
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v6
@@ -90,6 +101,15 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
           # Cross-run configuration-cache reuse requires a shared GRADLE_ENCRYPTION_KEY.
           # Keep the project-local cache within this job; do not archive it with a machine-local key.
+      - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Restore Java 17 for the Nuvio application build
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+
 
       - name: Verify Java and Gradle toolchains
         shell: bash

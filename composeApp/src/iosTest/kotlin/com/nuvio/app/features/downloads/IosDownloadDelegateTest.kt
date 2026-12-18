@@ -14,13 +14,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 @OptIn(BetaInteropApi::class, ExperimentalForeignApi::class)
-class IosDownloadDelegateTest {
+class LegacyDownloadDelegateTest {
     @Test
     fun responseBodyDoesNotHideUnsatisfiedRangeStatus() = runBlocking {
         val url = NSURL(string = "https://example.com/video.mp4")
         val session = NSURLSession.sharedSession
         val task = session.dataTaskWithURL(url)
-        val delegate = IosDownloadDelegate(
+        val delegate = LegacyDownloadDelegate(
             attemptedRangeRequest = true,
             resumeFromBytes = 10,
             tempPath = "/dev/null",

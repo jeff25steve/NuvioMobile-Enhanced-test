@@ -18,6 +18,7 @@ internal data class StoredLibraryPayload(
     val pendingUpsertKeys: List<LibrarySyncKey> = emptyList(),
     val pendingDeleteKeys: List<LibrarySyncKey> = emptyList(),
     val contentRevision: Long = 0L,
+    val snapshotVersion: Int = 0,
 )
 
 
@@ -130,6 +131,7 @@ internal object LibraryStoragePayloadCodec {
                 pendingUpsertKeys = snapshot.pendingUpsertKeys,
                 pendingDeleteKeys = snapshot.pendingDeleteKeys,
                 contentRevision = snapshot.contentRevision,
+                snapshotVersion = snapshot.snapshotVersion,
             ),
         )
 }

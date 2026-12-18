@@ -10,12 +10,26 @@ import platform.Foundation.NSFileManager
 import platform.Foundation.NSSearchPathForDirectoriesInDomains
 import platform.Foundation.NSString
 import platform.Foundation.NSUTF8StringEncoding
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import platform.Foundation.NSUserDomainMask
 import platform.Foundation.create
 import platform.Foundation.writeToFile
 
 /** Writes retimed subtitles to Caches/subtitles. */
 internal object IosAutoSyncMpvPlatform : AutoSyncMpvPlatform {
+    private val _message = MutableStateFlow<String?>(null)
+    val message: StateFlow<String?> = _message.asStateFlow()
+
+    override fun showMessage(text: String) {
+        _message.value = text
+    }
+
+    fun clearMessage(expectedText: String) {
+        if (_message.value == expectedText) _message.value = null
+    }
+
 
     @OptIn(ExperimentalForeignApi::class, BetaInteropApi::class)
     override suspend fun writeSubtitleFile(fileName: String, stalePrefix: String, content: String): String? =

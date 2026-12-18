@@ -1,5 +1,6 @@
 package com.nuvio.app.features.usenet
 
+import com.nuvio.app.features.debrid.DebridSettingsRepository
 import com.nuvio.app.features.streams.AddonStreamGroup
 import com.nuvio.app.features.streams.StreamBadgeSettingsRepository
 import com.nuvio.app.features.streams.StreamItem
@@ -48,7 +49,8 @@ internal actual object UsenetPlatform {
     private val service by lazy {
         BuiltInUsenetService(client, unplayable = unplayable, labels = ::localizedLabels, stats = sourceStats,
             catalog = AppUsenetCatalogSource,
-            sizeBadges = { withContext(Dispatchers.Main) { StreamBadgeSettingsRepository.showFileSizeBadgesSnapshot() } })
+            sizeBadges = { withContext(Dispatchers.Main) { StreamBadgeSettingsRepository.showFileSizeBadgesSnapshot() } },
+            streamTemplates = { withContext(Dispatchers.Main) { DebridSettingsRepository.snapshot() } })
     }
     private val sidecar by lazy {
         UsenetSidecar(IosUsenetEngineHost(), { UsenetRepository.engineSettings() }, unplayable, sourceStats)
@@ -61,7 +63,6 @@ internal actual object UsenetPlatform {
 
     actual val isSupported: Boolean = true
 
-    actual val providerToolsSupported: Boolean = false
 
     // The statistics learn the providers' server URLs, so engine reports, which name servers by URL, count for them.
     actual fun loadSources(profileId: Int): UsenetSourceConfiguration =

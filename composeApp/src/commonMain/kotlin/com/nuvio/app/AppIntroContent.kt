@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -29,6 +31,8 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import com.nuvio.app.core.ui.nuvio
 import com.nuvio.app.features.settings.AppBrandWordmark
+import com.nuvio.app.features.settings.AppIconOption
+import com.nuvio.app.features.settings.AppIconRepository
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlin.math.cos
@@ -59,6 +63,7 @@ internal expect fun rememberPlatformPrefersReducedMotion(): Boolean
 internal fun AppIntroContent(
     modifier: Modifier = Modifier,
     skipAnimation: Boolean = false,
+    playIntro: Boolean = false,
     onAnimationFinished: () -> Unit = {},
 ) {
     if (skipAnimation) {
@@ -73,6 +78,10 @@ internal fun AppIntroContent(
         ) {
             AppBrandWordmark(modifier = Modifier.height(52.dp))
         }
+        return
+    }
+    if (playIntro) {
+        LaunchIntroContent(modifier = modifier, onIntroFinished = onAnimationFinished)
         return
     }
 
@@ -146,5 +155,24 @@ internal fun AppIntroContent(
                     scaleY = wordmarkScale.value
                 },
         )
+    }
+}
+
+@Composable
+private fun LaunchIntroContent(modifier: Modifier, onIntroFinished: () -> Unit) {
+    val iconState by remember {
+        AppIconRepository.ensureLoaded()
+        AppIconRepository.state
+    }.collectAsStateWithLifecycle()
+    val launchIcon = if (isIos) AppIconOption.ORIGINAL else iconState.selected
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(MaterialTheme.nuvio.colors.background),
+        contentAlignment = Alignment.Center,
+    ) {
+        CompositionLocalProvider(LocalLaunchIcon provides launchIcon) {
+            LaunchAnimation(onFinished = onIntroFinished)
+        }
     }
 }

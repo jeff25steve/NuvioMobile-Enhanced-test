@@ -71,7 +71,7 @@ internal fun traktWatchedRetryDelayMs(attempt: Int, retryAfterSeconds: String?):
         ?.coerceAtMost(TRAKT_WATCHED_MAX_RETRY_DELAY_MS)
         ?: (1_000L shl attempt.coerceIn(0, 5)).coerceAtMost(TRAKT_WATCHED_MAX_RETRY_DELAY_MS)
 
-private val platformTraktWatchedHttpEngine = TraktWatchedHttpEngine { url, headers, maxResponseBodyBytes ->
+internal val platformTraktWatchedHttpEngine = TraktWatchedHttpEngine { url, headers, maxResponseBodyBytes ->
     httpRequestRaw(
         method = "GET",
         url = url,

@@ -41,6 +41,10 @@ actual object PlayerSettingsStorage {
     private const val avoidDisplayCutoutKey = "player_avoid_display_cutout"
     private const val showSkipButtonsKey = "player_show_skip_buttons"
     private const val seekPreviewEnabledKey = "seek_preview_enabled"
+    private const val seekPreviewMakersKey = "seek_preview_makers"
+    private const val seekPreviewMobileDataEnabledKey = "seek_preview_mobile_data_enabled"
+    private const val seekPreviewDetailedLogsEnabledKey = "seek_preview_detailed_logs_enabled"
+    private const val rememberBrightnessKey = "remember_brightness"
     private const val movieRecommendationsEnabledKey = "movie_recommendations_enabled"
     private const val autoShowSubtitlesOnRewindEnabledKey = "auto_show_subtitles_on_rewind_enabled"
     private const val autoShowSubtitlesOnMuteEnabledKey = "auto_show_subtitles_on_mute_enabled"
@@ -70,6 +74,7 @@ actual object PlayerSettingsStorage {
     private const val androidLibmpvYuv420pEnabledKey = "android_libmpv_yuv420p_enabled"
     private const val androidAnimeUpscaleEnabledKey = "android_anime_upscale_enabled"
     private const val androidAnimeLineSharpenEnabledKey = "android_anime_line_sharpen_enabled"
+    private const val androidAnimeSharpenModeKey = "android_anime_sharpen_mode"
     private const val androidPlaybackEngineKey = "android_playback_engine"
     private const val chapterTitleEnabledKey = "chapter_title_enabled"
     private const val rememberAudioDelayPerDeviceKey = "remember_audio_delay_per_device"
@@ -452,6 +457,27 @@ actual object PlayerSettingsStorage {
         saveBoolean(seekPreviewEnabledKey, enabled)
     }
 
+    actual fun loadSeekPreviewMakers(): Int? = NSUserDefaults.standardUserDefaults.let { defaults ->
+        val key = ProfileScopedKey.of(seekPreviewMakersKey)
+        if (defaults.objectForKey(key) != null) defaults.integerForKey(key).toInt() else null
+    }
+
+    actual fun saveSeekPreviewMakers(count: Int) {
+        NSUserDefaults.standardUserDefaults.setInteger(count.coerceIn(1, 6).toLong(), forKey = ProfileScopedKey.of(seekPreviewMakersKey))
+    }
+
+    actual fun loadSeekPreviewMobileDataEnabled(): Boolean? = loadBoolean(seekPreviewMobileDataEnabledKey)
+
+    actual fun saveSeekPreviewMobileDataEnabled(enabled: Boolean) {
+        saveBoolean(seekPreviewMobileDataEnabledKey, enabled)
+    }
+
+    actual fun loadSeekPreviewDetailedLogsEnabled(): Boolean? = loadBoolean(seekPreviewDetailedLogsEnabledKey)
+
+    actual fun saveSeekPreviewDetailedLogsEnabled(enabled: Boolean) {
+        saveBoolean(seekPreviewDetailedLogsEnabledKey, enabled)
+    }
+
     actual fun loadMovieRecommendationsEnabled(): Boolean? = loadBoolean(movieRecommendationsEnabledKey)
 
     actual fun saveMovieRecommendationsEnabled(enabled: Boolean) {
@@ -468,6 +494,12 @@ actual object PlayerSettingsStorage {
 
     actual fun saveAutoShowSubtitlesOnMuteEnabled(enabled: Boolean) {
         saveBoolean(autoShowSubtitlesOnMuteEnabledKey, enabled)
+    }
+
+    actual fun loadRememberBrightness(): Boolean? = loadBoolean(rememberBrightnessKey)
+
+    actual fun saveRememberBrightness(enabled: Boolean) {
+        saveBoolean(rememberBrightnessKey, enabled)
     }
 
     actual fun loadExternalPlayerEnabled(): Boolean? {
@@ -876,6 +908,15 @@ actual object PlayerSettingsStorage {
 
     actual fun saveAndroidAnimeLineSharpenEnabled(enabled: Boolean) {
         NSUserDefaults.standardUserDefaults.setBool(enabled, forKey = ProfileScopedKey.of(androidAnimeLineSharpenEnabledKey))
+    }
+
+    actual fun loadAndroidAnimeSharpenMode(): Int? = NSUserDefaults.standardUserDefaults.let { defaults ->
+        val key = ProfileScopedKey.of(androidAnimeSharpenModeKey)
+        if (defaults.objectForKey(key) != null) defaults.integerForKey(key).toInt() else null
+    }
+
+    actual fun saveAndroidAnimeSharpenMode(mode: Int) {
+        NSUserDefaults.standardUserDefaults.setInteger(mode.coerceIn(0, 2).toLong(), forKey = ProfileScopedKey.of(androidAnimeSharpenModeKey))
     }
 
     actual fun saveAndroidExoChaptersEnabled(enabled: Boolean) {

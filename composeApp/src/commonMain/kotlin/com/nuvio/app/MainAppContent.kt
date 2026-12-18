@@ -874,13 +874,20 @@ internal fun MainAppContent(
     }
     var resumePromptItem by remember { mutableStateOf<ContinueWatchingItem?>(null) }
     var lastExternalPlayerLaunch by remember { mutableStateOf<PlayerLaunch?>(null) }
+    var lastExternalPlayerContentEndSeconds by remember { mutableStateOf<Double?>(null) }
     val activePlaybackProfileId = activeProfileIndex ?: ProfileRepository.activeProfileId
     val launchExternalPlayer = rememberExternalPlayerLauncher { result ->
         UsenetPlayback.release(lastExternalPlayerLaunch?.sourceUrl)
         if (result != null) {
             val fallbackSession = lastExternalPlayerLaunch?.externalPlaybackSession()
+            val contentEndSeconds = lastExternalPlayerContentEndSeconds
+            lastExternalPlayerContentEndSeconds = null
             coroutineScope.launch {
-                recordExternalPlaybackProgress(result, fallbackSession)
+                recordExternalPlaybackProgress(
+                    result = result,
+                    fallbackSession = fallbackSession,
+                    contentEndSeconds = contentEndSeconds,
+                )
                 result.callbackId?.let(infusePlaybackCallbacks::consume)
             }
         }
@@ -994,6 +1001,7 @@ internal fun MainAppContent(
         suspend fun openExternalPlayback(launch: PlayerLaunch): Boolean {
             val playerSettings = PlayerSettingsRepository.uiState.value
             lastExternalPlayerLaunch = launch
+            lastExternalPlayerContentEndSeconds = null
 
             val bingeGroup = launch.bingeGroup
             if (bingeGroup != null && launch.parentMetaId.isNotBlank()) {
@@ -1962,7 +1970,10 @@ internal fun MainAppContent(
                         externalPlayerId = externalPlayerId,
                         externalPlayerNotConfiguredText = externalPlayerNotConfiguredText,
                         externalPlayerFailedText = externalPlayerFailedText,
-                        onExternalPlayerLaunch = { launch -> lastExternalPlayerLaunch = launch },
+                        onExternalPlayerLaunch = { launch, contentEndSeconds ->
+                            lastExternalPlayerLaunch = launch
+                            lastExternalPlayerContentEndSeconds = contentEndSeconds
+                        },
                         launchExternalPlayer = launchExternalPlayer,
                         openExternalStreamUrl = ::openExternalStreamUrl,
                         onOpenPartyMedia = ::openPartyMedia,
@@ -2114,6 +2125,7 @@ internal fun MainAppContent(
                         route = route,
                         navController = navController,
                         onCatalogClick = onCatalogClick,
+                        onPosterLongClick = openPosterActions,
                     )
                 }
                     }.let { provider ->
@@ -2157,7 +2169,10 @@ internal fun MainAppContent(
                     externalPlayerId = externalPlayerId,
                     externalPlayerNotConfiguredText = externalPlayerNotConfiguredText,
                     externalPlayerFailedText = externalPlayerFailedText,
-                    onExternalPlayerLaunch = { launch -> lastExternalPlayerLaunch = launch },
+                    onExternalPlayerLaunch = { launch, contentEndSeconds ->
+                        lastExternalPlayerLaunch = launch
+                        lastExternalPlayerContentEndSeconds = contentEndSeconds
+                    },
                     launchExternalPlayer = launchExternalPlayer,
                     openExternalStreamUrl = ::openExternalStreamUrl,
                     onOpenPartyMedia = ::openPartyMedia,

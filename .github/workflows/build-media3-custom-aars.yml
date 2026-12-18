@@ -12,6 +12,9 @@ on:
     paths:
       - '.github/workflows/build-media3-custom-aars.yml'
       - '.github/workflows/android-host-regression.yml'
+      - 'settings.gradle.kts'
+      - 'tools/media3/prepare-patched-ui-for-app-build.sh'
+      - 'tools/media3/repository/**'
       - '.github/gradle/maven-central-mirror.init.gradle'
       - 'tools/media3/apply-patches.sh'
       - 'tools/media3/build-aar-family.sh'
@@ -30,6 +33,9 @@ on:
     paths:
       - '.github/workflows/build-media3-custom-aars.yml'
       - '.github/workflows/android-host-regression.yml'
+      - 'settings.gradle.kts'
+      - 'tools/media3/prepare-patched-ui-for-app-build.sh'
+      - 'tools/media3/repository/**'
       - '.github/gradle/maven-central-mirror.init.gradle'
       - 'tools/media3/apply-patches.sh'
       - 'tools/media3/build-aar-family.sh'
@@ -258,6 +264,29 @@ jobs:
           path: build/media3-1.11.1-aars/
           if-no-files-found: error
           retention-days: 14
+
+      - name: Install the patched Media3 UI AAR into the app's local Maven repository
+        shell: bash
+        run: |
+          set -euo pipefail
+          aar_root="$GITHUB_WORKSPACE/build/media3-1.11.1-aars"
+          source_aar="$aar_root/lib-ui-release.aar"
+          target_dir="$GITHUB_WORKSPACE/tools/media3/repository/androidx/media3/media3-ui/1.11.1"
+          target_aar="$target_dir/media3-ui-1.11.1.aar"
+          test -s "$source_aar"
+          test -s "$target_dir/media3-ui-1.11.1.pom"
+          expected="95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab"
+          actual="$(sha256sum "$source_aar" | awk '{ print $1 }')"
+          [[ "$actual" == "$expected" ]] || {
+            echo "Patched Media3 UI AAR source fingerprint mismatch: $actual" >&2
+            exit 1
+          }
+          mkdir -p "$target_dir"
+          cp "$source_aar" "$target_aar"
+          cmp -s "$source_aar" "$target_aar"
+          [[ "$(sha256sum "$target_aar" | awk '{ print $1 }')" == "$expected" ]]
+          [[ "$(git hash-object "$target_aar")" == "6ca522abe745785ef62b6a06793ff1af87399c35" ]]
+          printf 'Using provenance-verified patched Media3 UI 1.11.1 (%s bytes).\n' "$(stat -c '%s' "$target_aar")"
 
       - name: Copy rebuilt decoder AARs into the app's local dependency directory
         shell: bash

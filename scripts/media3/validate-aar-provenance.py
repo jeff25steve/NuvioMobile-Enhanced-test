@@ -43,6 +43,8 @@ EXPECTED_SOURCE_PATCH_FILES = {
     "0026-matroska-dts-empty-stream-finalization.patch",
     "0027-matroska-skip-duplicate-tracks-after-replay.patch",
     "0028-precache-helper-completion-wait.patch",
+    "0029-image-playback-not-ending-timeout.patch",
+    "0030-media3-bidi-utils-rtl-locale-span-preservation.patch",
     "0009-dts-uhd-detection-bounded-header-peek.patch",
     "0010-hdmv-pgs-truehd-streams.patch",
     "0011-bdav-m2ts-192-byte-packet-stride.patch",
@@ -309,8 +311,8 @@ def validate(path: Path) -> None:
             "all packaged JNI libraries must use at least 16 KiB ELF LOAD alignment")
 
     source_patch_files = manifest.get("source_patch_files")
-    require(isinstance(source_patch_files, list) and len(source_patch_files) == 27,
-            "all twenty-seven reviewed Media3 source/build patches must be listed")
+    require(isinstance(source_patch_files, list) and len(source_patch_files) == 29,
+            "all twenty-nine reviewed Media3 source/build patches must be listed")
     require(set(source_patch_files) == EXPECTED_SOURCE_PATCH_FILES,
             "Media3 source patch list is incomplete or contains an unreviewed patch")
 
@@ -331,9 +333,10 @@ def validate(path: Path) -> None:
         "0020-matroska-legacy-muxingapp-id.patch",
         "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
         "0023-exoplayer-ad-seek-ack-fix.patch",
+        "0030-media3-bidi-utils-rtl-locale-span-preservation.patch",
     }
-    require(isinstance(backport_items, list) and len(backport_items) == 9,
-            "all nine included 1.11.1 source backports must be documented")
+    require(isinstance(backport_items, list) and len(backport_items) == 10,
+            "all ten included 1.11.1 source backports must be documented")
     backport_names = {item.get("patch") for item in backport_items if isinstance(item, dict)}
     require(backport_names == expected_backports,
             "source backport manifest is incomplete or contains an unreviewed patch")

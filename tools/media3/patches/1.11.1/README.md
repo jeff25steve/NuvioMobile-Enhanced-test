@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 27 ordered source/build patches, including the test-only PreCacheHelper completion synchronization patch, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 29 ordered source/build patches, including the test-only PreCacheHelper completion synchronization patch, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, run the separately authorized seven-AAR qualification build against the same pinned checkout. The orchestrator uses the pinned FFmpeg 9.1 native builder, rebuilds all seven AARs together, verifies their provenance and retains the output outside the application source tree:
 
@@ -247,9 +247,9 @@ An older Matroska muxer incorrectly encoded the `MuxingApp` element in Segment/I
 
 The backport keeps `ChapterDisplay` semantics inside chapter parsing and skips the stray legacy `0x80` element in other contexts. Its regression test uses the already-pinned `media/mkv/sample.mkv` fixture and rewrites the existing `MuxingApp` element in memory, preserving the file length. It does not import the newer binary fixture added upstream.
 
-## Deferred HLS candidate (not in the 27-patch build)
+## Deferred HLS candidate (not in the 29-patch build)
 
-AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 27-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
+AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 29-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
 
 ## Native decoder redistribution licenses
 
@@ -291,6 +291,32 @@ A DTS track can be discovered from Matroska Track metadata even when the file en
 When a Matroska file stores `Tracks` after the first `Cluster`, the extractor seeks forward to parse the track definitions and then returns to the saved cluster content position. The EBML reader can subsequently encounter the same trailing `Tracks` master again during forward playback. Rebuilding those Track objects reset the DTS first-sample analysis state and could replace the correctly detected DTS-HD format with provisional DTS at end-of-input.
 
 The patch marks only this already-consumed `Tracks` master for skipping: non-level-one children are treated as unknown and skipped, while level-one boundaries remain visible so even an unknown-size master can close correctly. Normal EBML parsing resumes after the master. The first parsed Track objects and their first-sample-derived formats remain intact. `MatroskaDtsDetectionTest.extractor_dtsTrackPlacedAfterCluster_refinesMimeViaWriteSampleDataFallback` covers the regression and checks both the extracted sample bytes and the final consumer-visible track MIME type.
+
+## 0029 — Disable only the synthetic image-test “not ending” watchdog
+
+The Media3 1.11.1 image playback test already disables the no-progress watchdog, but ParameterizedImagePlaybackTest also trips the separate 60-second STUCK_PLAYING_NOT_ENDING detector under Robolectric's auto-advancing fake clock. The test is supposed to prove that the image playlist reaches STATE_ENDED; this detector fires before that expected transition in the synthetic runner.
+
+The source-only patch sets setStuckPlayingNotEndingTimeoutMs(Integer.MAX_VALUE) for this test player only. It does not change application ExoPlayer defaults, disable other stuck-player checks, skip image combinations, or remove the STATE_ENDED, duration, or output-dump assertions.
+
+## 0030 — Media3 RTL locale and styled-span preservation backport
+
+Backports AndroidX Media3 commit `72f611a96427a54dbd06961d31e984f2c3d6a42a` against the pinned `moneytoo/media` 1.11.1 source. The pinned BidiUtils implementation and test file are byte-identical to the upstream fix's parent (`3ee89a284fa39f3e1bd26c0ce615446444584293`), so the backport is exact rather than a guessed rebase.
+
+The fix forces a stable LTR formatter context independent of system locale, uses `FIRSTSTRONG_LTR` so logical-order RTL paragraphs retain their intended direction, and mutates the spannable from the final line backwards so inserted BiDi controls and CRLF normalization preserve character spans and paragraph spans. The upstream BidiUtils test suite is carried with the patch and run via `:lib-ui:test`; Nuvio's native `PlayerSubtitleRtlFix` session pipeline and its end-to-end host regression are also restored and retained.
+
+## Application dependency integration
+
+Nuvio continues to request the stable `androidx.media3:media3-ui:1.11.1` coordinate from the version catalog. Root `settings.gradle.kts` routes only that exact module through the exclusive local Maven repository at `tools/media3/repository`; all other Media3 modules, including `media3-common` and ExoPlayer, continue resolving from the normal AndroidX repository at the same stable version. The local POM preserves the published 1.11.1 transitive dependency coordinates. The exclusive repository filter prevents Gradle from silently falling back to Google's unpatched UI artifact.
+
+The patched UI AAR is built from pinned source commit `7286492527b8db7116f56abe836cba62002e3029` after applying the ordered 29-patch series, including `0030-media3-bidi-utils-rtl-locale-span-preservation.patch`. The app-facing AAR is verified against SHA-256 `95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab` and Git blob `6ca522abe745785ef62b6a06793ff1af87399c35`. The seven-AAR qualification job installs its already-verified UI output into the local Maven repository before building APKs. Other Android CI lanes use the same source bootstrap so dependency resolution never depends on a stale or absent binary.
+
+For a local Android build, use JDK 21 and Android SDK platform 36/build-tools 36.0.0 to prepare the UI artifact before running the app's Gradle tasks:
+
+```sh
+sh tools/media3/prepare-patched-ui-for-app-build.sh
+```
+
+The helper checks the pinned source commit, applies the patch series, builds `:lib-ui:bundleReleaseAar`, and verifies the exact artifact fingerprint before installing it beside the local Maven POM. Restore the app's normal JDK 17 toolchain for Nuvio Gradle tasks. Do not remove the exclusive repository or substitute an unpatched Maven artifact. When a newer stable Media3 release becomes available, upgrade the full Media3 version alignment and rebase/retest this patch series together; do not move production to an RC solely to gain a higher version number.
 
 ## Further native and source-level hardening
 

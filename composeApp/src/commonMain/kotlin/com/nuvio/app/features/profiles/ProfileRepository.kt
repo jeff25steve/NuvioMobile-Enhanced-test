@@ -57,6 +57,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -114,6 +115,7 @@ object ProfileRepository {
     private var activeProfileIndex: Int = 1
     private var loadedCacheForUserId: String? = null
     private val profileCacheLoadMutex = Mutex()
+    private val profileCreationMutex = Mutex()
     private val remoteOperationLock = SynchronizedObject()
     @Volatile
     private var profileCacheGeneration: Long = 0L
@@ -236,31 +238,39 @@ object ProfileRepository {
     }
 
     suspend fun pullProfiles() {
-        val operationScope = captureRemoteOperationScope() ?: return
+        pullProfilesWithResult()
+    }
+
+    /**
+     * Returns null when the remote read failed or its session became stale.
+     * Profile creation must never build a replacement payload from an unverified cache.
+     */
+    private suspend fun pullProfilesWithResult(): List<NuvioProfile>? {
+        val operationScope = captureRemoteOperationScope() ?: return null
         if (operationScope.isAnonymous) {
-            if (isCurrentRemoteOperation(operationScope) && !_state.value.isLoaded) {
+            if (!isCurrentRemoteOperation(operationScope)) return null
+            if (!_state.value.isLoaded) {
                 _state.value = _state.value.copy(isLoaded = true)
             }
-            return
+            return _state.value.profiles
         }
 
         val client = SupabaseProvider.client
-        if (!isCurrentRemoteOperation(operationScope)) return
-        try {
+        if (!isCurrentRemoteOperation(operationScope)) return null
+        return try {
             val result = client.postgrest.rpc("sync_pull_profiles")
-            val profiles = result.decodeList<NuvioProfile>()
-            withContext(Dispatchers.IO) {
+            val profiles = result.decodeList<NuvioProfile>().sortedBy { it.profileIndex }
+            val applied = withContext(Dispatchers.IO) {
                 synchronized(remoteOperationLock) {
-                    if (!isCurrentRemoteOperationLocked(operationScope)) return@synchronized
-                    val sortedProfiles = profiles.sortedBy { it.profileIndex }
+                    if (!isCurrentRemoteOperationLocked(operationScope)) return@synchronized false
                     // PIN verifiers and biometric keys are indexed locally, not by backend.
                     // Serialize their synchronization with account-cleanup invalidation.
-                    syncPinCache(sortedProfiles)
-                    if (!isCurrentRemoteOperationLocked(operationScope)) return@synchronized
-                    val activeProfile = sortedProfiles.find { it.profileIndex == activeProfileIndex }
-                        ?: sortedProfiles.firstOrNull()
+                    syncPinCache(profiles)
+                    if (!isCurrentRemoteOperationLocked(operationScope)) return@synchronized false
+                    val activeProfile = profiles.find { it.profileIndex == activeProfileIndex }
+                        ?: profiles.firstOrNull()
                     _state.value = _state.value.copy(
-                        profiles = sortedProfiles,
+                        profiles = profiles,
                         isLoaded = true,
                         activeProfile = activeProfile,
                     )
@@ -269,16 +279,19 @@ object ProfileRepository {
                         expectedUserId = operationScope.userId,
                         expectedIsAnonymous = operationScope.isAnonymous,
                     )
+                    true
                 }
             }
+            profiles.takeIf { applied && isCurrentRemoteOperation(operationScope) }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            if (!isCurrentRemoteOperation(operationScope)) return
-            if (AuthRepository.signOutIfSessionInvalid(e, "Profile pull", operationScope.authSessionIdentity)) return
-            if (!isCurrentRemoteOperation(operationScope)) return
+            if (!isCurrentRemoteOperation(operationScope)) return null
+            if (AuthRepository.signOutIfSessionInvalid(e, "Profile pull", operationScope.authSessionIdentity)) return null
+            if (!isCurrentRemoteOperation(operationScope)) return null
             log.e(e) { "Failed to pull profiles" }
             if (!_state.value.isLoaded) _state.value = _state.value.copy(isLoaded = true)
+            null
         }
     }
 
@@ -335,26 +348,37 @@ object ProfileRepository {
 
     suspend fun pushProfiles(profiles: List<ProfilePushPayload>) {
         val operationScope = captureRemoteOperationScope() ?: return
+        pushProfilesWithResult(profiles, operationScope)
+    }
+
+    private suspend fun pushProfilesWithResult(
+        profiles: List<ProfilePushPayload>,
+        operationScope: ProfileRemoteOperationScope,
+    ): Boolean {
+        if (!isCurrentRemoteOperation(operationScope)) return false
         if (operationScope.isAnonymous) {
             applyPayloadsLocally(profiles, operationScope)
-            return
+            return isCurrentRemoteOperation(operationScope)
         }
         val client = SupabaseProvider.client
-        if (!isCurrentRemoteOperation(operationScope)) return
-        try {
+        if (!isCurrentRemoteOperation(operationScope)) return false
+        return try {
             val params = buildJsonObject {
                 put("p_client_max_profiles", MAX_PROFILES)
                 put("p_profiles", json.encodeToJsonElement(profiles))
                 putSyncOriginClientId()
             }
             client.postgrest.rpc("sync_push_profiles", params)
-            if (isCurrentRemoteOperation(operationScope)) pullProfiles()
+            if (!isCurrentRemoteOperation(operationScope)) return false
+            pullProfiles()
+            isCurrentRemoteOperation(operationScope)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
-            if (!isCurrentRemoteOperation(operationScope)) return
-            if (AuthRepository.signOutIfSessionInvalid(e, "Profile push", operationScope.authSessionIdentity)) return
+            if (!isCurrentRemoteOperation(operationScope)) return false
+            if (AuthRepository.signOutIfSessionInvalid(e, "Profile push", operationScope.authSessionIdentity)) return false
             if (isCurrentRemoteOperation(operationScope)) log.e(e) { "Failed to push profiles" }
+            false
         }
     }
 
@@ -364,9 +388,30 @@ object ProfileRepository {
         avatarId: String? = null,
         avatarUrl: String? = null,
         usesPrimaryAddons: Boolean = false,
-    ) {
-        val existing = _state.value.profiles
-        val nextIndex = ((1..MAX_PROFILES).toSet() - existing.map { it.profileIndex }.toSet()).minOrNull() ?: return
+    ): ProfileCreationResult = profileCreationMutex.withLock {
+        val operationScope = captureRemoteOperationScope()
+            ?: return@withLock ProfileCreationResult.SignInRequired
+
+        val existing = if (operationScope.isAnonymous) {
+            if (!isCurrentRemoteOperation(operationScope)) {
+                return@withLock ProfileCreationResult.SignInRequired
+            }
+            _state.value.profiles
+        } else {
+            pullProfilesWithResult()
+                ?: return@withLock if (isCurrentRemoteOperation(operationScope)) {
+                    ProfileCreationResult.Failed
+                } else {
+                    ProfileCreationResult.SignInRequired
+                }
+        }
+        if (!isCurrentRemoteOperation(operationScope)) {
+            return@withLock ProfileCreationResult.SignInRequired
+        }
+
+        val occupiedIndexes = existing.map { it.profileIndex }.toSet()
+        val nextIndex = (1..MAX_PROFILES).firstOrNull { it !in occupiedIndexes }
+            ?: return@withLock ProfileCreationResult.LimitReached
 
         val allPayloads = existing.map { profile ->
             ProfilePushPayload(
@@ -389,7 +434,11 @@ object ProfileRepository {
             avatarUrl = avatarUrl,
         )
 
-        pushProfiles(allPayloads)
+        when {
+            pushProfilesWithResult(allPayloads, operationScope) -> ProfileCreationResult.Created
+            !isCurrentRemoteOperation(operationScope) -> ProfileCreationResult.SignInRequired
+            else -> ProfileCreationResult.Failed
+        }
     }
 
     suspend fun updateProfile(

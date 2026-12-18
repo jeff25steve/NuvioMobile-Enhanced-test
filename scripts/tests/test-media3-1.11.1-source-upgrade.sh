@@ -14,6 +14,13 @@ for patch in "$PATCH_DIR"/*.patch; do
     fi
 done
 
+grep -Fq '0030-media3-bidi-utils-rtl-locale-span-preservation.patch' "$REPO_ROOT/tools/media3/apply-patches.sh" \
+    || { printf 'FAIL: the Media3 BidiUtils backport is not in the ordered patch series.\n' >&2; exit 1; }
+grep -Fq 'BidiFormatter.getInstance(/* rtlContext= */ false)' "$PATCH_DIR/0030-media3-bidi-utils-rtl-locale-span-preservation.patch" \
+    || { printf 'FAIL: the RTL-safe formatter context fix is missing.\n' >&2; exit 1; }
+grep -Fq 'wrapText_rtlDefaultLocaleAndExplicitDirectionalControls_forcesLtrContextAndPreservesSpans' "$PATCH_DIR/0030-media3-bidi-utils-rtl-locale-span-preservation.patch" \
+    || { printf 'FAIL: the RTL locale/span regression coverage is missing.\n' >&2; exit 1; }
+
 printf 'PASS: all Media3 1.11.1 patch files parse as valid unified diffs.\n'
 
 sh "$SCRIPT_DIR/test-media3-aar-provenance.sh"

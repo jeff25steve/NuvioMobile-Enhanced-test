@@ -314,6 +314,7 @@ fun TabletDetailHero(
     showOverview: Boolean,
     showOverallRatings: Boolean,
     isMdbListActive: Boolean,
+    ratingOrder: List<String> = emptyList(),
     horizontalPadding: Dp,
     viewportHeight: Dp,
     heroTrailerSourceUrl: String?,

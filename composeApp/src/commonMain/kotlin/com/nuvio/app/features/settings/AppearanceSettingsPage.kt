@@ -254,6 +254,8 @@ internal fun LazyListScope.appearanceSettingsContent(
                     highlightedSearchAnchorKey = highlightedSearchAnchorKey,
                     onClick = { showLanguageSheet = true },
                 )
+                SettingsGroupDivider(isTablet = isTablet)
+                AppFontSettingsRow(isTablet = isTablet)
             }
         }
 

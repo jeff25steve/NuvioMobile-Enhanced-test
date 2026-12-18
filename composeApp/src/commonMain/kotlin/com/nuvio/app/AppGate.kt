@@ -608,6 +608,7 @@ internal fun AppGate(
                     AppIntroContent(
                         modifier = Modifier.fillMaxSize(),
                         skipAnimation = skipStartupLogoAnimation,
+                        playIntro = !skipStartupLogoAnimation,
                         onAnimationFinished = { introHoldElapsed = true },
                     )
                 }

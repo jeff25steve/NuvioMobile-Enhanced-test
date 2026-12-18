@@ -126,6 +126,23 @@ class SimklMutationRepositoryTest {
     }
 
     @Test
+    fun `rewatch removal names one run and only the selected episode`() {
+        val body = buildSimklRewatchRemovalBody(
+            items = listOf(show(TrackingEpisode(season = 2, number = 4))),
+            rewatchId = 4321L,
+        ).asObject()
+        val item = body.getValue("shows").jsonArray.single().jsonObject
+        val season = item.getValue("seasons").jsonArray.single().jsonObject
+        val episode = season.getValue("episodes").jsonArray.single().jsonObject
+
+        assertEquals("4321", item.getValue("rewatch_id").jsonPrimitive.content)
+        assertEquals(2, season.getValue("number").jsonPrimitive.content.toInt())
+        assertEquals(4, episode.getValue("number").jsonPrimitive.content.toInt())
+        assertNull(item["watched_at"])
+        assertNull(item["status"])
+    }
+
+    @Test
     fun `scrobble payload clamps progress and uses type-specific wrappers`() {
         val movieBody = buildSimklScrobbleBody(
             TrackingScrobbleEvent(movie(), progressPercent = 105.129),
@@ -350,6 +367,31 @@ class SimklMutationRepositoryTest {
     }
 
     private fun String.asObject() = json.parseToJsonElement(this).jsonObject
+
+    @Test
+    fun `a mark that is a repeat viewing carries the flag and the run it joins`() {
+        val repeat = buildSimklHistoryMutationBody(
+            listOf(
+                TrackingHistoryItem(
+                    show(TrackingEpisode(season = 1, number = 1)),
+                    watchedAtEpochMs = 1_700_000_000_000L,
+                    isRewatch = true,
+                    rewatchId = 4321L,
+                ),
+            ),
+        ).asObject().getValue("shows").jsonArray.single().jsonObject
+
+        assertTrue(repeat.getValue("is_rewatch").jsonPrimitive.content.toBoolean())
+        assertEquals("4321", repeat.getValue("rewatch_id").jsonPrimitive.content)
+
+        // A mark of something the account has never watched stays a plain first watch.
+        val plain = buildSimklHistoryMutationBody(
+            listOf(TrackingHistoryItem(show(TrackingEpisode(season = 1, number = 1)))),
+        ).asObject().getValue("shows").jsonArray.single().jsonObject
+
+        assertNull(plain["is_rewatch"])
+        assertNull(plain["rewatch_id"])
+    }
 
     private fun movie() = TrackingMediaReference(
         kind = TrackingMediaKind.MOVIE,

@@ -74,6 +74,11 @@ internal class SimklMutationService(
             SimklApiRequest(
                 method = SimklHttpMethod.POST,
                 path = "/sync/history",
+                query = if (candidates.any { item -> item.isRewatch || item.rewatchId != null }) {
+                    SIMKL_ALLOW_REWATCH_QUERY
+                } else {
+                    emptyMap()
+                },
                 body = body,
                 retryPolicy = SimklRetryPolicy.SYNC_WRITE,
             ),
@@ -98,6 +103,26 @@ internal class SimklMutationService(
             ),
         )
         val receipt = response.toHistoryRemovalReceipt(candidates, json)
+        onMutationCommitted(profileScope, receipt)
+        return receipt.result
+    }
+
+    suspend fun removeRewatchFromHistory(
+        profileScope: SimklSyncProfileScope,
+        items: Collection<TrackingMediaReference>,
+        rewatchId: Long,
+    ): TrackingMutationResult {
+        val candidates = items.validated()
+        if (candidates.isEmpty()) return TrackingMutationResult(attemptedCount = 0)
+        val response = client.execute(
+            SimklApiRequest(
+                method = SimklHttpMethod.POST,
+                path = "/sync/history/remove",
+                body = buildSimklRewatchRemovalBody(candidates, rewatchId, json),
+                retryPolicy = SimklRetryPolicy.SYNC_WRITE,
+            ),
+        )
+        val receipt = response.toHistoryRemovalReceipt(candidates, json, rewatchId = rewatchId)
         onMutationCommitted(profileScope, receipt)
         return receipt.result
     }
@@ -202,6 +227,32 @@ object SimklMutationRepository : TrackingListWriter, TrackingHistoryWriter, Trac
         return service.removeFromHistory(profileScope, items)
     }
 
+    suspend fun removeRewatchFromHistory(
+        profileId: Int,
+        items: Collection<TrackingMediaReference>,
+    ): TrackingMutationResult? {
+        val profileScope = SimklSyncRepository.captureProfileScope(profileId) ?: return null
+        SimklSyncRepository.ensureLoaded()
+        if (!SimklSyncRepository.isProfileScopeCurrent(profileScope)) return null
+
+        val media = items.singleOrNull() ?: return null
+        val snapshot = SimklSyncRepository.state.value.snapshot
+        if (!snapshot.rewatchSessionsComplete) return null
+        val enriched = snapshot.enrichMediaReference(media)
+        val episode = enriched.episode ?: return null
+        val resolved = enriched.resolveAnimeEpisodeForSimkl()
+        val rewatchId = snapshot.rewatchSessions.activeRewatchSessionIdForRemoval(
+            media = enriched,
+            seasonNumber = episode.season,
+            episodeNumber = episode.number,
+            animeEpisodeNumber = resolved.episode?.number,
+            library = snapshot.entries,
+        ) ?: return null
+
+        if (!SimklSyncRepository.isProfileScopeCurrent(profileScope)) return null
+        return service.removeRewatchFromHistory(profileScope, listOf(resolved), rewatchId)
+    }
+
     override suspend fun scrobble(
         profileId: Int,
         action: TrackingScrobbleAction,
@@ -260,6 +311,18 @@ internal fun buildSimklHistoryRemovalBody(
     ),
 )
 
+internal fun buildSimklRewatchRemovalBody(
+    items: Collection<TrackingMediaReference>,
+    rewatchId: Long,
+    json: Json = SimklMutationJson,
+): String = json.encodeToString(
+    buildHistoryRequest(
+        items = items.map { media -> TrackingHistoryItem(media = media) },
+        includeWatchedAt = false,
+        rewatchId = rewatchId,
+    ),
+)
+
 internal fun buildSimklScrobbleBody(
     event: TrackingScrobbleEvent,
     json: Json = SimklMutationJson,
@@ -288,6 +351,7 @@ internal fun buildSimklScrobbleBody(
 private fun buildHistoryRequest(
     items: Collection<TrackingHistoryItem>,
     includeWatchedAt: Boolean,
+    rewatchId: Long? = null,
 ): SimklHistoryMutationRequestDto {
     val movies = items
         .filter { item -> item.media.kind == TrackingMediaKind.MOVIE }
@@ -295,27 +359,33 @@ private fun buildHistoryRequest(
             item.media.toHistoryItemDto(
                 watchedAtEpochMs = item.watchedAtEpochMs.takeIf { includeWatchedAt },
                 includeWatchedAt = includeWatchedAt,
+                rewatchId = item.rewatchId ?: rewatchId,
+                isRewatch = item.isRewatch,
             )
         }
     val shows = items
         .filter { item -> item.media.kind != TrackingMediaKind.MOVIE }
-        .groupBy { item -> item.media.stableKey }
+        .groupBy { item -> Triple(item.media.stableKey, item.isRewatch, item.rewatchId ?: rewatchId) }
         .values
-        .map { matchingItems -> buildShowHistoryItem(matchingItems, includeWatchedAt) }
+        .map { matchingItems -> buildShowHistoryItem(matchingItems, includeWatchedAt, rewatchId) }
     return SimklHistoryMutationRequestDto(movies = movies, shows = shows)
 }
 
 private fun buildShowHistoryItem(
     items: List<TrackingHistoryItem>,
     includeWatchedAt: Boolean,
+    rewatchId: Long? = null,
 ): SimklHistoryItemDto {
     val first = items.first()
+    val itemRewatchId = first.rewatchId ?: rewatchId
     val parentMutation = items.lastOrNull { item -> item.media.episode == null }
     if (parentMutation != null) {
         return parentMutation.media.toHistoryItemDto(
             watchedAtEpochMs = parentMutation.watchedAtEpochMs.takeIf { includeWatchedAt },
             includeWatchedAt = includeWatchedAt,
             status = if (includeWatchedAt) TrackingListStatus.COMPLETED.wireValue else null,
+            rewatchId = parentMutation.rewatchId ?: rewatchId,
+            isRewatch = parentMutation.isRewatch,
         )
     }
 
@@ -357,6 +427,8 @@ private fun buildShowHistoryItem(
         episodes = flatEpisodes,
         seasons = seasons,
         useTvdbAnimeSeasons = first.media.kind == TrackingMediaKind.ANIME && seasons.isNotEmpty(),
+        rewatchId = itemRewatchId,
+        isRewatch = first.isRewatch,
     )
 }
 
@@ -367,6 +439,8 @@ private fun TrackingMediaReference.toHistoryItemDto(
     episodes: List<SimklEpisodeMutationDto> = emptyList(),
     seasons: List<SimklSeasonMutationDto> = emptyList(),
     useTvdbAnimeSeasons: Boolean = false,
+    rewatchId: Long? = null,
+    isRewatch: Boolean = false,
 ): SimklHistoryItemDto = SimklHistoryItemDto(
     title = title.nonBlankOrNull(),
     year = year,
@@ -376,6 +450,8 @@ private fun TrackingMediaReference.toHistoryItemDto(
     episodes = episodes,
     seasons = seasons,
     useTvdbAnimeSeasons = useTvdbAnimeSeasons,
+    rewatchId = rewatchId,
+    isRewatch = isRewatch,
 )
 
 private fun TrackingMediaReference.toScrobbleMediaDto(): SimklScrobbleMediaDto =
@@ -482,6 +558,8 @@ private data class SimklHistoryItemDto(
     val episodes: List<SimklEpisodeMutationDto> = emptyList(),
     val seasons: List<SimklSeasonMutationDto> = emptyList(),
     @SerialName("use_tvdb_anime_seasons") val useTvdbAnimeSeasons: Boolean = false,
+    @SerialName("is_rewatch") val isRewatch: Boolean = false,
+    @SerialName("rewatch_id") val rewatchId: Long? = null,
 )
 
 @Serializable

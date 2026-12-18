@@ -106,6 +106,21 @@ class ValidationPlanTests(unittest.TestCase):
             self.assertFalse(plan[lane], lane)
         self.assertEqual(plan["mode"], "scoped")
 
+    def test_patched_ui_bootstrap_and_local_maven_metadata_use_media3_lane(self):
+        plan = planner.classify_paths([
+            "tools/media3/prepare-patched-ui-for-app-build.sh",
+            "tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.pom",
+        ])
+        self.assertTrue(plan["run_media3_source_tests"])
+        for lane in (
+            "run_full_debug",
+            "run_playstore_debug",
+            "run_host_regression",
+            "run_benchmark_contracts",
+            "run_profile_variants",
+        ):
+            self.assertFalse(plan[lane], lane)
+
     def test_media3_native_build_and_cpp_contract_inputs_use_media3_lane(self):
         plan = planner.classify_paths([
             "tools/media3/build-ffmpeg-6.1.sh",

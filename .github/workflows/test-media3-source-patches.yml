@@ -1,4 +1,4 @@
-name: Test Media3 1.11.1 Common and Extractor Patches
+name: Test Media3 1.11.1 Common, Extractor, UI and ExoPlayer Patches
 
 # Source patch qualification is safe on PRs and never publishes AARs.
 on:
@@ -70,7 +70,7 @@ jobs:
             --event-name "$EVENT_NAME"
 
   test-source-patches:
-    name: Apply source patches and run common/extractor host tests
+    name: Apply source patches and run common/extractor/UI/ExoPlayer host tests
     needs: plan
     if: >-
       always() &&
@@ -264,7 +264,7 @@ jobs:
             fate-opus-testvector02 \
             fate-opus-silk-lbrr-mono
 
-      - name: Run common and extractor host tests
+      - name: Run common, extractor, UI and ExoPlayer host tests
         id: host_tests
         if: needs.plan.result == 'success'
         shell: bash
@@ -274,6 +274,7 @@ jobs:
           ./gradlew --no-daemon --stacktrace --max-workers=2 \
             :lib-common:test \
             :lib-extractor:test \
+            :lib-ui:test \
             :lib-exoplayer:test
 
       - name: Verify host test reports after successful Gradle run

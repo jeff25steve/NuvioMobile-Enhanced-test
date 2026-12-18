@@ -1200,18 +1200,18 @@ private fun stableChannelId(
             append(value.length).append(':').append(value).append(';')
         }
         appendField(streamType.orEmpty())
-        headers.toSortedMap().forEach { (name, value) ->
+        headers.entries.sortedBy { it.key }.forEach { (name, value) ->
             appendField(name)
             appendField(value)
         }
         drm?.let { configuration ->
             appendField(configuration.scheme.name)
             appendField(configuration.licenseUrl.orEmpty())
-            configuration.clearKeys.toSortedMap().forEach { (kid, key) ->
+            configuration.clearKeys.entries.sortedBy { it.key }.forEach { (kid, key) ->
                 appendField(kid)
                 appendField(key)
             }
-            configuration.licenseHeaders.toSortedMap().forEach { (name, value) ->
+            configuration.licenseHeaders.entries.sortedBy { it.key }.forEach { (name, value) ->
                 appendField(name)
                 appendField(value)
             }

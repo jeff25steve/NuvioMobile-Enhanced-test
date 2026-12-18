@@ -455,7 +455,9 @@
     "0025-matroska-container-color-transfer-scope-fix.patch",
     "0026-matroska-dts-empty-stream-finalization.patch",
     "0027-matroska-skip-duplicate-tracks-after-replay.patch",
-    "0028-precache-helper-completion-wait.patch"
+    "0028-precache-helper-completion-wait.patch",
+    "0029-image-playback-not-ending-timeout.patch",
+    "0030-media3-bidi-utils-rtl-locale-span-preservation.patch"
   ],
   "source_backports": {
     "source_line": "Post-1.11.1 AndroidX Media3 fixes selectively adapted to the pinned custom Media3 1.11.1 source tree",
@@ -547,9 +549,20 @@
         "upstream_release": "1.12.0-rc01",
         "upstream_change": "Return immediately when a seek is ignored because an ad is playing, before notifying analytics, incrementing pending operation acknowledgements, or publishing a synthetic PlaybackInfoUpdate.",
         "rationale": "Avoid a stale masked PlaybackInfo winning over a pending playback-thread acknowledgement and freezing getCurrentPosition during an ad seek."
+      },
+      {
+        "patch": "0030-media3-bidi-utils-rtl-locale-span-preservation.patch",
+        "upstream_commit": "72f611a96427a54dbd06961d31e984f2c3d6a42a",
+        "upstream_change": "Force an LTR BidiFormatter context independent of the system locale, use FIRSTSTRONG_LTR to preserve the intended paragraph direction, and update the SpannableStringBuilder from the final paragraph backwards so inserted BiDi controls and CRLF normalization preserve character, style and paragraph spans.",
+        "regression_tests": [
+          "BidiUtilsTest.java#wrapText_rtlDefaultLocaleAndExplicitDirectionalControls_forcesLtrContextAndPreservesSpans",
+          "NativeSubtitleRtlPipelineTest.kt#nativeTextOutputPreservesSpansWhenSystemLocaleIsRtl"
+        ],
+        "rationale": "An RTL system locale caused Media3 1.11.1's native subtitle wrapper to lose the final Arabic character and shorten the corresponding styled span. The upstream BidiUtils fix corrects the locale-dependent wrapping while preserving native cue text and span ranges.",
+        "source_compatibility": "BidiUtils.java and BidiUtilsTest.java in the pinned moneytoo/media 1.11.1 commit were verified byte-for-byte identical to the parent of AndroidX Media3 commit 72f611a96427a54dbd06961d31e984f2c3d6a42a. The exact upstream implementation and its regression test were backported without upgrading the app's Maven or custom Media3 version."
       }
     ],
-    "policy": "All nine included changes are source-only backports onto the pinned custom Media3 1.11.1 checkout. No 1.12.0 beta/RC Maven dependency, source checkout, artifact, API surface or version metadata is introduced. HLS issue #3540 is recorded as deferred because the app consumes media3-exoplayer-hls from Maven and the seven-AAR custom build does not produce an HLS AAR; patching the source checkout alone would not affect the app's HLS implementation.",
+    "policy": "All ten included changes are source-only backports onto the pinned custom Media3 1.11.1 checkout. No 1.12.0 beta/RC Maven dependency, source checkout, artifact, API surface or version metadata is introduced. HLS issue #3540 is recorded as deferred because the app consumes media3-exoplayer-hls from Maven and the seven-AAR custom build does not produce an HLS AAR; patching the source checkout alone would not affect the app's HLS implementation.",
     "deferred_candidates": [
       {
         "issue": "https://github.com/androidx/media/issues/3540",
@@ -560,14 +573,14 @@
       }
     ]
   },
-  "source_backport_summary": "Nine targeted post-1.11.1 source fixes are applied as source patches to the pinned 1.11.1 custom fork; the AAR and Maven dependency version remains 1.11.1. The source build wrapper/plugin versions are aligned separately with the official 1.12.0-rc01 source build.",
+  "source_backport_summary": "Ten targeted post-1.11.1 source fixes are applied as source patches to the pinned 1.11.1 custom fork; the AAR and Maven dependency version remains 1.11.1. The source build wrapper/plugin versions are aligned separately with the official 1.12.0-rc01 source build.",
   "dependency_verification": {
     "status": "pending",
     "metadata_file": null,
     "reason": "The pinned Media3 source checkout does not contain gradle/verification-metadata.xml. Generate and review SHA-256 verification metadata only after resolving the exact trusted dependency/plugin set; do not bootstrap trust from an unreviewed build."
   },
   "release_gates": [
-    "Apply the complete 26-patch series to a disposable clean checkout and archive the patch hashes, tracked diff hash, and copied overlay hashes.",
+    "Apply the complete 29-patch series to a disposable clean checkout and archive the patch hashes, tracked diff hash, and copied overlay hashes.",
     "Run host regression tests, including the FFmpeg output-buffer growth test; status authored_not_executed.",
     "Build and inspect all four native ABIs; record FFmpeg configure inputs, static archive hashes, and linker/toolchain provenance.",
     "Complete codec EOS drain design and tests before release approval; currently not implemented.",

@@ -13,14 +13,18 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.interop.UIKitViewController
 import androidx.compose.ui.platform.LocalDensity
@@ -89,6 +93,12 @@ actual fun PlatformPlayerSurface(
     PlayerSettingsRepository.ensureLoaded()
     val playerSettings by PlayerSettingsRepository.uiState.collectAsStateWithLifecycle()
     val latestPlayerSettings = rememberUpdatedState(playerSettings)
+    val autoSyncMessage by IosAutoSyncMpvPlatform.message.collectAsStateWithLifecycle()
+    LaunchedEffect(autoSyncMessage) {
+        val message = autoSyncMessage ?: return@LaunchedEffect
+        delay(2_500L)
+        IosAutoSyncMpvPlatform.clearMessage(message)
+    }
     val experimentalSinglePrimaryPictureInPictureEnabled =
         IosExperimentalPictureInPictureSettingsStorage.loadSinglePrimaryRendererEnabled()
     var subtitleText by remember { mutableStateOf("") }
@@ -602,6 +612,19 @@ actual fun PlatformPlayerSurface(
         )
         val subtitleCues = remember(subtitleText) { parseMpvSubtitleText(subtitleText) }
         StyledSubtitleOverlay(subtitleCues, subtitleStyle)
+        autoSyncMessage?.let { message ->
+            Text(
+                text = message,
+                color = Color.White,
+                textAlign = TextAlign.Center,
+                maxLines = 2,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 24.dp)
+                    .background(Color.Black.copy(alpha = 0.82f), RoundedCornerShape(18.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+            )
+        }
         
         if (useNativeController) {
             var isPlayingLocal by remember { mutableStateOf(playWhenReady) }
