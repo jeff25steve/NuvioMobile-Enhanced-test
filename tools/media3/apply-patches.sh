@@ -545,14 +545,30 @@ GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD \
 
 for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$WRAPPER_CHECKSUM_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH" "$MP4_VIDEO_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_SCOPE_FIX_PATCH" "$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH" "$PRECACHE_COMPLETION_PATCH" "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" "$BIDI_UTILS_PATCH"; do
     [ -s "$patch_file" ] || fail "Required Media3 source patch is missing: $(basename -- "$patch_file")"
-    GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file" \
-        || fail "Ordered patch preflight failed for pinned Media3 1.11.1: $(basename -- "$patch_file")"
+    if [ "$patch_file" = "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" ]; then
+        indexed_line="$(GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" show ":libraries/exoplayer/src/test/java/androidx/media3/exoplayer/e2etest/ParameterizedImagePlaybackTest.java" | sed -n '81p')"
+        [ "$indexed_line" = '            .setStuckPlayingDetectionTimeoutMs(Integer.MAX_VALUE)' ] \
+            || fail "Pinned image playback test no longer has the expected timeout setter at line 81."
+        GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached --unidiff-zero "$patch_file" \
+            || fail "Ordered image playback timeout insertion failed for pinned Media3 1.11.1."
+    else
+        GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file" \
+            || fail "Ordered patch preflight failed for pinned Media3 1.11.1: $(basename -- "$patch_file")"
+    fi
 done
 
 # Only mutate the clean source checkout after the entire ordered series passed.
 for patch_file in "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" "$DV_PATCH" "$HEVC_PATCH" "$DTS_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" "$FFMPEG_PATCH" "$AV1_PATCH" "$BUFFER_SEGMENT_PATCH" "$TRUEHD_CODEC_PATCH" "$ID3_SNIFF_PATCH" "$AAC_GAPLESS_PATCH" "$EMPTY_TRUN_PATCH" "$ADTS_MIDFRAME_PATCH" "$MATROSKA_LEGACY_PATCH" "$WRAPPER_CHECKSUM_PATCH" "$ENDED_LOADING_PATCH" "$AD_SEEK_ACK_PATCH" "$MP4_VIDEO_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_SCOPE_FIX_PATCH" "$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH" "$PRECACHE_COMPLETION_PATCH" "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" "$BIDI_UTILS_PATCH"; do
-    git -C "$SOURCE_ROOT" apply "$patch_file" \
-        || fail "Patch application failed after successful preflight: $(basename -- "$patch_file")"
+    if [ "$patch_file" = "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" ]; then
+        actual_line="$(sed -n '81p' "$IMAGE_PLAYBACK_TEST_TARGET")"
+        [ "$actual_line" = '            .setStuckPlayingDetectionTimeoutMs(Integer.MAX_VALUE)' ] \
+            || fail "Pinned image playback test changed after preflight; refusing a line-number-only insertion."
+        git -C "$SOURCE_ROOT" apply --unidiff-zero "$patch_file" \
+            || fail "Image playback timeout insertion failed after successful preflight."
+    else
+        git -C "$SOURCE_ROOT" apply "$patch_file" \
+            || fail "Patch application failed after successful preflight: $(basename -- "$patch_file")"
+    fi
 done
 
 copy_or_compare "$PATCH_DIR/Mp4MuxLayoutTest.java" "$MP4_TEST_TARGET"
