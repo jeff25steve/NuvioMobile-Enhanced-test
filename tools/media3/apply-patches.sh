@@ -166,11 +166,11 @@ TS_EXTRACTOR_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/med
 TS_PAYLOAD_FACTORY_SOURCE="$SOURCE_ROOT/libraries/extractor/src/main/java/androidx/media3/extractor/ts/DefaultTsPayloadReaderFactory.java"
 
 verify_patched_tree() {
-    grep -Fq 'BidiFormatter.getInstance(/* rtlContext= */ false)' "$BIDI_UTILS_TARGET" \\
+    grep -Fq 'BidiFormatter.getInstance(/* rtlContext= */ false)' "$BIDI_UTILS_TARGET" \
         || fail "Media3 BidiUtils must use an LTR formatter context independent of the system locale."
-    grep -Fq 'TextDirectionHeuristics.FIRSTSTRONG_LTR' "$BIDI_UTILS_TARGET" \\
+    grep -Fq 'TextDirectionHeuristics.FIRSTSTRONG_LTR' "$BIDI_UTILS_TARGET" \
         || fail "Media3 BidiUtils must preserve Unicode first-strong RTL paragraph direction."
-    grep -Fq 'wrapText_rtlDefaultLocaleAndExplicitDirectionalControls_forcesLtrContextAndPreservesSpans' "$BIDI_UTILS_TEST_TARGET" \\
+    grep -Fq 'wrapText_rtlDefaultLocaleAndExplicitDirectionalControls_forcesLtrContextAndPreservesSpans' "$BIDI_UTILS_TEST_TARGET" \
         || fail "Media3 BidiUtils RTL-locale/span regression test is missing."
     grep -Fq 'case ID_CHAPTER_DISPLAY:' "$MATROSKA_SOURCE" \
         || fail "Matroska chapter-display element handling is missing."
