@@ -76,7 +76,6 @@ import platform.darwin.dispatch_get_main_queue
 private const val BACKGROUND_SESSION_IDENTIFIER = "com.nuvio.app.downloads"
 private const val DOWNLOAD_RESOURCE_TIMEOUT_SECONDS = 24.0 * 60.0 * 60.0
 private const val LEGACY_DOWNLOAD_REQUEST_TIMEOUT_SECONDS = 60.0
-private const val TORRENT_DOWNLOAD_REQUEST_TIMEOUT_SECONDS = 5.0 * 60.0
 private const val PROGRESS_MIN_INTERVAL_SECONDS = 0.5
 private const val PROGRESS_MIN_BYTE_DELTA = 512L * 1024L
 
@@ -1008,18 +1007,7 @@ private fun startLegacyDownload(
 
         try {
             IosBackgroundDownloadCoordinator.discardResumeData(request.destinationFileName)
-            val torrentSource = request.item.torrentSource
-            val totalBytes = if (torrentSource == null) {
-                fetch(request)
-            } else {
-                transferFromTorrentStream(
-                    item = request.item,
-                    source = torrentSource,
-                    partialBytes = { fileSizeOrNull(tempPath) ?: 0L },
-                ) { streamUrl ->
-                    fetch(DownloadPlatformRequest(request.item.copy(sourceUrl = streamUrl, sourceHeaders = emptyMap())))
-                }
-            }
+            val totalBytes = fetch(request)
             val localFileUri = NSURL.fileURLWithPath(destinationPath).absoluteString ?: "file://$destinationPath"
             onSuccess(localFileUri, totalBytes ?: fileSizeOrNull(destinationPath))
         } catch (_: CancellationException) {
@@ -1222,11 +1210,7 @@ private suspend fun performLegacyDownloadRequest(
     handle: LegacyDownloadsTaskHandle,
     onProgress: (downloadedBytes: Long, totalBytes: Long?) -> Unit,
 ): LegacyDownloadResult {
-    val requestTimeoutSeconds = if (request.item.torrentSource != null) {
-        TORRENT_DOWNLOAD_REQUEST_TIMEOUT_SECONDS
-    } else {
-        LEGACY_DOWNLOAD_REQUEST_TIMEOUT_SECONDS
-    }
+    val requestTimeoutSeconds = LEGACY_DOWNLOAD_REQUEST_TIMEOUT_SECONDS
     val nativeRequest = NSMutableURLRequest(
         uRL = NSURL(string = request.sourceUrl),
         cachePolicy = NSURLRequestReloadIgnoringLocalCacheData,

@@ -901,6 +901,6 @@ class AutoSyncReliabilityAndEdgeCasesTest {
             referenceEstimatedEndStartsMs = estimatedStarts,
         )
 
-        assertTrue(result == null || !result.confident, "unrelated decoy must not lock confidently")
+        assertTrue("unrelated decoy must not lock confidently", result == null || !result.confident)
     }
 }
