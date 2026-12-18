@@ -119,8 +119,8 @@ class SeekPreviewCacheTest {
     fun nearestKeyframeRemainsAvailableAsFallbackAcrossLongGops() {
         assertEquals(
             12_000L,
-            nearestSeekPreviewCachePosition(
-                cachePositions = listOf(1_000L, 12_000L),
+            nearestSeekPreviewCachePositionAtOrBeforeTarget(
+                cachePositions = listOf(1_000L, 12_000L, 19_500L, 28_000L),
                 requestedPositionMs = 20_000L,
                 maxDistanceMs = Long.MAX_VALUE,
             ),
