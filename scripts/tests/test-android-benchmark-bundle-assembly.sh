@@ -109,8 +109,16 @@ grep -Fq 'uses: ./.github/workflows/android-host-regression.yml' "$WORKFLOW" || 
   echo "FAIL: parallel APK workflow must use the shared host regression workflow." >&2
   exit 1
 }
-grep -Fq 'needs: [preflight, host-tests]' "$WORKFLOW" || {
-  echo "FAIL: no APK matrix leg may start before preflight and host tests pass." >&2
+grep -Fq '  patched-media3-ui:' "$WORKFLOW" || {
+  echo "FAIL: the APK matrix must have a dedicated patched Media3 UI preparation job." >&2
+  exit 1
+}
+grep -Fq 'needs: [preflight]' "$WORKFLOW" || {
+  echo "FAIL: patched Media3 UI preparation must wait for preflight." >&2
+  exit 1
+}
+grep -Fq 'needs: [preflight, host-tests, patched-media3-ui]' "$WORKFLOW" || {
+  echo "FAIL: no APK matrix leg may start before preflight, host tests and patched Media3 UI preparation pass." >&2
   exit 1
 }
 
