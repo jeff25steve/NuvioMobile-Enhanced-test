@@ -2,7 +2,7 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readAvailable
+import io.ktor.utils.io.readBuffer
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 
@@ -20,48 +20,23 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    val output = ByteArray(maxBytes + 1)
-    var totalBytesRead = 0
-    var reachedEof = false
-
+    // Ktor's bounded readBuffer drains the current buffer after awaitContent,
+    // including the final bytes made available as the producer closes. A
+    // readAvailable/awaitContent loop can observe EOF between chunks and
+    // truncate a valid response (or miss bytes beyond the configured limit).
+    val response = channel.readBuffer(maxBytes.toLong() + 1L)
     try {
-        while (totalBytesRead < output.size) {
-            // The callback overload is non-suspending and can consume buffered
-            // bytes even after close. A negative result only means that fewer
-            // than min bytes are available; it is not itself proof of EOF.
-            val count = channel.readAvailable(min = 1) { buffer ->
-                val byteCount = minOf(
-                    buffer.size,
-                    (output.size - totalBytesRead).toLong(),
-                ).toInt()
-                buffer.readByteArray(byteCount).copyInto(
-                    output,
-                    destinationOffset = totalBytesRead,
-                )
-                byteCount
-            }
-
-            if (count > 0) {
-                totalBytesRead += count
-                continue
-            }
-
-            // awaitContent(false) signals EOF, but the callback must be tried
-            // once more: Ktor may report closure before its final buffered
-            // bytes have been consumed.
-            if (reachedEof) break
-            reachedEof = !channel.awaitContent()
-        }
-
         channel.closedCause?.let { throw it }
-        if (totalBytesRead > maxBytes) {
+        if (response.size > maxBytes.toLong()) {
             channel.cancel(IOException("Response exceeds size limit"))
             return null
         }
-        return output.copyOf(totalBytesRead)
+        return response.readByteArray()
     } catch (cause: Throwable) {
         channel.cancel(cause)
         throw cause
+    } finally {
+        response.close()
     }
 }
 
