@@ -4,6 +4,9 @@ set -eu
 ROOT_DIR="${1:-$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)}"
 CATALOG="$ROOT_DIR/gradle/libs.versions.toml"
 ANDROID_BUILD="$ROOT_DIR/composeApp/build.gradle.kts"
+SETTINGS="$ROOT_DIR/settings.gradle.kts"
+PATCHED_UI_AAR="$ROOT_DIR/tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar"
+PATCHED_UI_POM="$ROOT_DIR/tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.pom"
 SOURCE_ROOT="$ROOT_DIR/composeApp/src/androidMain/kotlin/com/nuvio/app/features/player"
 HOST_TEST_ROOT="$ROOT_DIR/composeApp/src/androidHostTest"
 
@@ -16,11 +19,41 @@ fail() {
 [ -f "$ANDROID_BUILD" ] || fail "composeApp Gradle build file is missing."
 [ -d "$SOURCE_ROOT" ] || fail "Android player source directory is missing."
 [ -d "$HOST_TEST_ROOT" ] || fail "Android host-test source directory is missing."
+[ -f "$SETTINGS" ] || fail "Gradle settings file is missing."
+[ -s "$PATCHED_UI_AAR" ] || fail "Reviewed patched Media3 UI 1.11.1 AAR is missing."
+[ -s "$PATCHED_UI_POM" ] || fail "Patched Media3 UI 1.11.1 Maven metadata is missing."
 
 grep -Eq '^androidx-media3 = "1\.11\.1"$' "$CATALOG" \
     || fail "Nuvio Android playback must use the stable Media3 1.11.1 baseline."
 MIN_SDK="$(sed -nE 's/^android-minSdk = "([0-9]+)"$/\1/p' "$CATALOG" | head -n 1)"
 [ "$MIN_SDK" = "24" ] || fail "Expected the existing minSdk 24 baseline; found ${MIN_SDK:-missing}."
+
+# The only local override is the patched Media3 UI module. Keep its GAV at
+# 1.11.1 and verify the checked-in artifact against the qualified source build.
+grep -Fq 'exclusiveContent {' "$SETTINGS" \
+    || fail "Patched Media3 UI must be resolved through exclusiveContent."
+grep -Fq 'name = "nuvioPatchedMedia3"' "$SETTINGS" \
+    || fail "Patched Media3 Maven repository is not configured."
+grep -Fq 'settingsDir.resolve("tools/media3/repository")' "$SETTINGS" \
+    || fail "Patched Media3 Maven repository path is incorrect."
+grep -Fq 'includeModule("androidx.media3", "media3-ui")' "$SETTINGS" \
+    || fail "Only androidx.media3:media3-ui must be overridden."
+grep -Fq '<groupId>androidx.media3</groupId>' "$PATCHED_UI_POM" \
+    || fail "Patched UI POM group is incorrect."
+grep -Fq '<artifactId>media3-ui</artifactId>' "$PATCHED_UI_POM" \
+    || fail "Patched UI POM artifact is incorrect."
+grep -Fq '<version>1.11.1</version>' "$PATCHED_UI_POM" \
+    || fail "Patched UI POM must remain on stable Media3 1.11.1."
+grep -Fq '<packaging>aar</packaging>' "$PATCHED_UI_POM" \
+    || fail "Patched UI POM must publish an AAR artifact."
+grep -Fq '<artifactId>media3-common</artifactId>' "$PATCHED_UI_POM" \
+    || fail "Patched UI POM must retain the Media3 common transitive dependency."
+actual_ui_blob="$(git -C "$ROOT_DIR" hash-object "$PATCHED_UI_AAR")"
+[ "$actual_ui_blob" = "6ca522abe745785ef62b6a06793ff1af87399c35" ] \
+    || fail "Patched Media3 UI AAR Git blob fingerprint mismatch: $actual_ui_blob"
+actual_ui_sha256="$(sha256sum "$PATCHED_UI_AAR" | awk '{ print $1 }')"
+[ "$actual_ui_sha256" = "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" ] \
+    || fail "Patched Media3 UI AAR SHA-256 mismatch: $actual_ui_sha256"
 
 MEDIA3_MODULE_COUNT="$(grep -c 'module = "androidx.media3:' "$CATALOG" || true)"
 [ "$MEDIA3_MODULE_COUNT" -gt 0 ] || fail "No catalog-managed Media3 modules were found."
@@ -119,4 +152,4 @@ grep -Fq 'super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFra
 grep -Fq 'exoDolbyVisionProfile(format.codecs) == "Profile 7"' "$SOURCE_ROOT/PlayerEngine.android.kt" \
     || fail "The existing Dolby Vision Profile 7 opt-in must be preserved after removing the deprecated factory setter."
 
-printf 'PASS: Media3 1.11.1 dependency alignment, minSdk 24, retained engine/decoder AAR fingerprints, player-scoped LoadControl, local URI policy, Dolby Vision profile filtering, BDAV buffer reuse and 1.11.1 stream-reader API verified before Gradle.\n'
+printf 'PASS: Media3 1.11.1 alignment, patched UI AAR provenance, minSdk 24, retained engine/decoder AAR fingerprints, player-scoped LoadControl, local URI policy, Dolby Vision profile filtering, BDAV buffer reuse and 1.11.1 stream-reader API verified before Gradle.\n'
