@@ -2,5 +2,5 @@ diff --git a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/e2etest
 --- a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/e2etest/ParameterizedImagePlaybackTest.java
 +++ b/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/e2etest/ParameterizedImagePlaybackTest.java
 @@ -81,1 +81,2 @@
-            .setStuckPlayingDetectionTimeoutMs(Integer.MAX_VALUE)
+             .setStuckPlayingDetectionTimeoutMs(Integer.MAX_VALUE)
 +            .setStuckPlayingNotEndingTimeoutMs(Integer.MAX_VALUE)
