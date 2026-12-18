@@ -43,6 +43,8 @@ EXPECTED_SOURCE_PATCH_FILES = {
     "0026-matroska-dts-empty-stream-finalization.patch",
     "0027-matroska-skip-duplicate-tracks-after-replay.patch",
     "0028-precache-helper-completion-wait.patch",
+    "0029-image-playback-not-ending-timeout.patch",
+    "0030-media3-bidi-utils-rtl-locale-span-preservation.patch",
     "0009-dts-uhd-detection-bounded-header-peek.patch",
     "0010-hdmv-pgs-truehd-streams.patch",
     "0011-bdav-m2ts-192-byte-packet-stride.patch",
@@ -309,8 +311,8 @@ def validate(path: Path) -> None:
             "all packaged JNI libraries must use at least 16 KiB ELF LOAD alignment")
 
     source_patch_files = manifest.get("source_patch_files")
-    require(isinstance(source_patch_files, list) and len(source_patch_files) == 27,
-            "all twenty-seven reviewed Media3 source/build patches must be listed")
+    require(isinstance(source_patch_files, list) and len(source_patch_files) == 29,
+            "all twenty-nine reviewed Media3 source/build patches must be listed")
     require(set(source_patch_files) == EXPECTED_SOURCE_PATCH_FILES,
             "Media3 source patch list is incomplete or contains an unreviewed patch")
 
