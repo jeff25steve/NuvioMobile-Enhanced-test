@@ -6,7 +6,6 @@ import io.ktor.utils.io.InternalAPI
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
-import kotlinx.io.readTo
 
 internal expect fun createApiHttpClient(): HttpClient
 
