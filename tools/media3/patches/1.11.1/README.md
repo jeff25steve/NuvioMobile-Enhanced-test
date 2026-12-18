@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 27 ordered source/build patches, including the test-only PreCacheHelper completion synchronization patch, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 28 ordered source/build patches, including the test-only PreCacheHelper completion synchronization patch, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, run the separately authorized seven-AAR qualification build against the same pinned checkout. The orchestrator uses the pinned FFmpeg 9.1 native builder, rebuilds all seven AARs together, verifies their provenance and retains the output outside the application source tree:
 
@@ -249,7 +249,7 @@ The backport keeps `ChapterDisplay` semantics inside chapter parsing and skips t
 
 ## Deferred HLS candidate (not in the 27-patch build)
 
-AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 27-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
+AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 28-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
 
 ## Native decoder redistribution licenses
 
@@ -291,6 +291,12 @@ A DTS track can be discovered from Matroska Track metadata even when the file en
 When a Matroska file stores `Tracks` after the first `Cluster`, the extractor seeks forward to parse the track definitions and then returns to the saved cluster content position. The EBML reader can subsequently encounter the same trailing `Tracks` master again during forward playback. Rebuilding those Track objects reset the DTS first-sample analysis state and could replace the correctly detected DTS-HD format with provisional DTS at end-of-input.
 
 The patch marks only this already-consumed `Tracks` master for skipping: non-level-one children are treated as unknown and skipped, while level-one boundaries remain visible so even an unknown-size master can close correctly. Normal EBML parsing resumes after the master. The first parsed Track objects and their first-sample-derived formats remain intact. `MatroskaDtsDetectionTest.extractor_dtsTrackPlacedAfterCluster_refinesMimeViaWriteSampleDataFallback` covers the regression and checks both the extracted sample bytes and the final consumer-visible track MIME type.
+
+## 0029 — Disable only the synthetic image-test “not ending” watchdog
+
+The Media3 1.11.1 image playback test already disables the no-progress watchdog, but ParameterizedImagePlaybackTest also trips the separate 60-second STUCK_PLAYING_NOT_ENDING detector under Robolectric's auto-advancing fake clock. The test is supposed to prove that the image playlist reaches STATE_ENDED; this detector fires before that expected transition in the synthetic runner.
+
+The source-only patch sets setStuckPlayingNotEndingTimeoutMs(Integer.MAX_VALUE) for this test player only. It does not change application ExoPlayer defaults, disable other stuck-player checks, skip image combinations, or remove the STATE_ENDED, duration, or output-dump assertions.
 
 ## Further native and source-level hardening
 

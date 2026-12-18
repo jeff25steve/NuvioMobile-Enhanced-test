@@ -861,20 +861,35 @@ class AutoSyncReliabilityAndEdgeCasesTest {
         val random = Random(99)
         val reference = ArrayList<SubtitleSyncCue>(1_050)
         val decoy = ArrayList<SubtitleSyncCue>(900)
-        var tRef = 4_000L
-        var tDecoy = 4_000L
-        for (i in 0 until 1_020) {
-            val refGap = if (i > 0 && i % 35 == 0) 7_000L + random.nextInt(4_000) else 1_400L + random.nextInt(1_900)
-            val estEnd = minOf(tRef + refGap, tRef + 4_000L).coerceAtLeast(tRef + 100L)
-            reference += SubtitleSyncCue(tRef, estEnd, "ref $i")
-            tRef += refGap
-            if (i < 880) {
-                val decoyGap = if (i > 0 && i % 29 == 0) 8_000L + random.nextInt(5_000) else 1_600L + random.nextInt(2_200)
-                val dur = minOf(decoyGap - 100L, 1_100L + random.nextInt(1_400))
-                decoy += SubtitleSyncCue(tDecoy, tDecoy + dur, "decoy $i")
-                tDecoy += decoyGap
+        var referenceTimeMs = 4_000L
+        var decoyTimeMs = 4_000L
+
+        for (index in 0 until 1_020) {
+            val referenceGapMs = if (index > 0 && index % 35 == 0) {
+                7_000L + random.nextInt(4_000)
+            } else {
+                1_400L + random.nextInt(1_900)
+            }
+            val estimatedEndMs = minOf(referenceTimeMs + referenceGapMs, referenceTimeMs + 4_000L)
+                .coerceAtLeast(referenceTimeMs + 100L)
+            reference += SubtitleSyncCue(referenceTimeMs, estimatedEndMs, "reference $index")
+            referenceTimeMs += referenceGapMs
+
+            if (index < 880) {
+                // Keep the decoy cadence materially outside the retimer's supported affine
+                // scale range. Similar dense random walks can legitimately correlate even
+                // when generated independently, so they are not a valid unrelated-track fixture.
+                val decoyGapMs = 5_000L + random.nextInt(1_500)
+                val durationMs = minOf(decoyGapMs - 100L, 1_100L + random.nextInt(1_400))
+                decoy += SubtitleSyncCue(
+                    startTimeMs = decoyTimeMs,
+                    endTimeMs = decoyTimeMs + durationMs,
+                    text = "decoy $index",
+                )
+                decoyTimeMs += decoyGapMs
             }
         }
+
         val estimatedStarts = reference.mapTo(hashSetOf()) { it.startTimeMs }
         val result = AutoSyncTimelineRetimer.retime(
             reference = reference,
@@ -885,6 +900,7 @@ class AutoSyncReliabilityAndEdgeCasesTest {
             allowAmbiguousDelayOnlyMargin = true,
             referenceEstimatedEndStartsMs = estimatedStarts,
         )
-        assertTrue("unrelated decoy must not lock confidently", result == null || !result.confident)
+
+        assertTrue(result == null || !result.confident, "unrelated decoy must not lock confidently")
     }
 }

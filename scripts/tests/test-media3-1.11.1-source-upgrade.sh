@@ -14,6 +14,11 @@ for patch in "$PATCH_DIR"/*.patch; do
     fi
 done
 
+grep -Fq '0029-image-playback-not-ending-timeout.patch' "$REPO_ROOT/tools/media3/apply-patches.sh" \
+    || { printf 'FAIL: the image-playback detector fix is not in the ordered patch series.\n' >&2; exit 1; }
+grep -Fq '.setStuckPlayingNotEndingTimeoutMs(Integer.MAX_VALUE)' "$PATCH_DIR/0029-image-playback-not-ending-timeout.patch" \
+    || { printf 'FAIL: the test-only not-ending timeout override is missing.\n' >&2; exit 1; }
+
 printf 'PASS: all Media3 1.11.1 patch files parse as valid unified diffs.\n'
 
 sh "$SCRIPT_DIR/test-media3-aar-provenance.sh"
