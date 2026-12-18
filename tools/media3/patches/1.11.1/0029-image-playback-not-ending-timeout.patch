@@ -1,7 +1,7 @@
 diff --git a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/e2etest/ParameterizedImagePlaybackTest.java b/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/e2etest/ParameterizedImagePlaybackTest.java
 --- a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/e2etest/ParameterizedImagePlaybackTest.java
 +++ b/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/e2etest/ParameterizedImagePlaybackTest.java
-@@ -81,6 +81,7 @@
+@@ -78,6 +78,7 @@
          new ExoPlayer.Builder(applicationContext)
              // TODO: b/467996435 - Remove this when the test doesn't trigger the stuckness detection
              // on CI.
