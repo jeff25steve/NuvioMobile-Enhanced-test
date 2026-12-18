@@ -52,11 +52,11 @@ class IosDownloadCompletionTest {
         }
     }
 
-    private suspend fun receiveRange(path: String, offset: Long, range: String, body: String): IosDownloadResult {
+    private suspend fun receiveRange(path: String, offset: Long, range: String, body: String): LegacyDownloadResult {
         val url = NSURL(string = "https://example.com/video.mp4")
         val session = NSURLSession.sharedSession
         val task = session.dataTaskWithURL(url)
-        val delegate = IosDownloadDelegate(
+        val delegate = LegacyDownloadDelegate(
             attemptedRangeRequest = true,
             resumeFromBytes = offset,
             tempPath = path,
