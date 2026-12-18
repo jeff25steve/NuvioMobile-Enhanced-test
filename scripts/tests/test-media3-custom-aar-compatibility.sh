@@ -20,7 +20,6 @@ fail() {
 [ -d "$SOURCE_ROOT" ] || fail "Android player source directory is missing."
 [ -d "$HOST_TEST_ROOT" ] || fail "Android host-test source directory is missing."
 [ -f "$SETTINGS" ] || fail "Gradle settings file is missing."
-[ -f "$PATCHED_UI_AAR" ] || true
 [ -s "$PATCHED_UI_POM" ] || fail "Patched Media3 UI 1.11.1 Maven metadata is missing."
 
 grep -Eq '^androidx-media3 = "1\.11\.1"$' "$CATALOG" \
@@ -55,8 +54,6 @@ if [ -s "$PATCHED_UI_AAR" ]; then
     actual_ui_sha256="$(sha256sum "$PATCHED_UI_AAR" | awk '{ print $1 }')"
     [ "$actual_ui_sha256" = "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" ] \
         || fail "Patched Media3 UI AAR SHA-256 mismatch: $actual_ui_sha256"
-else
-    printf 'INFO: patched Media3 UI AAR is prepared by the app-build source bootstrap before Gradle resolution.\\n'
 fi
 
 MEDIA3_MODULE_COUNT="$(grep -c 'module = "androidx.media3:' "$CATALOG" || true)"
