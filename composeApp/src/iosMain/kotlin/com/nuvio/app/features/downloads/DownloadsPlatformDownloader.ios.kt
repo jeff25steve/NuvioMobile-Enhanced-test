@@ -1156,7 +1156,24 @@ internal class LegacyDownloadDelegate(
             return
         }
 
-        completion.complete(result ?: task.response.toLegacyDownloadResult())
+        val completedResult = result ?: task.response.toLegacyDownloadResult()
+        if (attemptedRangeRequest && completedResult.statusCode == 206) {
+            val range = parseLegacyContentRange(completedResult.contentRange)
+            val expectedEnd = range?.third?.minus(1L)
+            if (
+                range == null ||
+                range.first != resumeFromBytes ||
+                expectedEnd == null ||
+                range.second != expectedEnd ||
+                bytesWrittenForResponse != (range.second - range.first + 1L)
+            ) {
+                completion.completeExceptionally(
+                    IllegalStateException(runBlocking { getString(Res.string.downloads_error_finalize_file_failed) }),
+                )
+                return
+            }
+        }
+        completion.complete(completedResult)
     }
 
     private fun closeOutputFile() {
@@ -1273,4 +1290,15 @@ private fun parseContentRangeTotal(headerValue: String?): Long? {
     val totalPart = value.substring(slashIndex + 1).trim()
     if (totalPart == "*") return null
     return totalPart.toLongOrNull()?.takeIf { it > 0L }
+}
+
+/** Parses a satisfied byte range as (first byte, last byte, complete length). */
+internal fun parseLegacyContentRange(value: String?): Triple<Long, Long, Long>? {
+    val match = Regex("""^bytes\s+(\d+)-(\d+)/(\d+)$""", RegexOption.IGNORE_CASE)
+        .matchEntire(value?.trim().orEmpty()) ?: return null
+    val first = match.groupValues[1].toLongOrNull() ?: return null
+    val last = match.groupValues[2].toLongOrNull() ?: return null
+    val total = match.groupValues[3].toLongOrNull() ?: return null
+    if (first < 0L || last < first || total <= last) return null
+    return Triple(first, last, total)
 }
