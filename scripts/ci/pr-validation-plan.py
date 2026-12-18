@@ -80,6 +80,7 @@ BUILD_CONFIG_PREFIXES = (
 )
 MEDIA3_SOURCE_PREFIXES = (
     "tools/media3/patches/",
+    "tools/media3/repository/",
     "tools/media3/ffmpeg-patches/",
     "tools/media3/manifest/",
     "tools/media3/tests/",
@@ -87,6 +88,7 @@ MEDIA3_SOURCE_PREFIXES = (
 )
 MEDIA3_SOURCE_FILES = {
     "tools/media3/apply-patches.sh",
+    "tools/media3/prepare-patched-ui-for-app-build.sh",
     "tools/media3/build-aar-family.sh",
     "tools/media3/build-ffmpeg-6.1.sh",
     "tools/media3/build-ffmpeg-9.1.sh",
