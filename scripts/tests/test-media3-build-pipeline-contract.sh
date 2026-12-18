@@ -691,6 +691,10 @@ if "media3-1.11.1-upgrade-apk-validation" not in workflow:
 if "lib-ui-release.aar" not in workflow or "tools/media3/repository/androidx/media3/media3-ui/1.11.1" not in workflow:
     raise SystemExit("FAIL: the qualified Media3 UI AAR must be copied into the app's local Maven repository before APK builds.")
 if "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" not in workflow or "6ca522abe745785ef62b6a06793ff1af87399c35" not in workflow:
+    raise SystemExit("FAIL: the patched Media3 UI app handoff must verify SHA-256 and Git blob fingerprints.")
+if "lib-ui-release.aar" not in workflow or "tools/media3/repository/androidx/media3/media3-ui/1.11.1" not in workflow:
+    raise SystemExit("FAIL: the qualified Media3 UI AAR must be copied into the app's local Maven repository before APK builds.")
+if "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" not in workflow or "6ca522abe745785ef62b6a06793ff1af87399c35" not in workflow:
     raise SystemExit("FAIL: the app's patched Media3 UI AAR handoff must verify both SHA-256 and Git blob fingerprints.")
 for required_path in (
     ".github/workflows/android-host-regression.yml",
@@ -1281,6 +1285,9 @@ if "media3-1.11.1-upgrade-apk-validation" not in workflow:
     raise SystemExit("FAIL: the rebuilt AAR family must be consumed by the Full and Play Store APK validation step.")
 for required_path in (
     ".github/workflows/android-host-regression.yml",
+    "settings.gradle.kts",
+    "tools/media3/prepare-patched-ui-for-app-build.sh",
+    "tools/media3/repository/**",
     "tools/media3/apply-patches.sh",
     "tools/media3/build-aar-family.sh",
     "tools/media3/build-ffmpeg-9.1.sh",
