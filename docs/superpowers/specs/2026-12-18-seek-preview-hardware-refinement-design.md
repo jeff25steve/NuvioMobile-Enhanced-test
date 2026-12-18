@@ -36,12 +36,13 @@ These findings rule out making a new software GOP decoder the first production i
 
 ### 2. Add a separate, lazy SDR precision worker
 
-For a native-feed source, only start precision work when the native image is not sufficiently close to the latest requested position. Debounce while the pointer is moving; coalesce to the latest target; perform a final refinement promptly when the user releases the scrubber.
+For a native-feed source, only start precision work when the best native image is more than two seconds from the latest requested position (or no native image has arrived yet). While the pointer moves, reset a 160 ms idle debounce and coalesce to the latest target. On release, submit one final exact refinement for the last requested position immediately.
 
 - Reuse the existing Android `ExoFrameGrabber` architecture and Media3 1.11.1 custom AARs. Do not add a dependency, import `media3-inspector-frame`, upgrade Media3, or rebuild the AAR family.
 - Keep this player separate from the main playback player. Do not seek, pause, reconfigure or otherwise mutate the main player.
-- Configure `SeekParameters.EXACT` for precision requests. Do not set a fractional seek tolerance on the precision worker: snapping to a keyframe would defeat frame accuracy.
-- Enable `ExoPlayer.setScrubbingModeEnabled(true)` only for the lifetime of an active scrub gesture, and disable it on release, cancellation, disposal and failure. Start from Media3's default `ScrubbingModeParameters`; do not force codec-flush skipping for incompatible formats.
+- Configure `SeekParameters.EXACT` for precision requests. Keep Media3's fractional seek tolerance unset (null); snapping to a keyframe would defeat frame accuracy.
+- Enable `ExoPlayer.setScrubbingModeEnabled(true)` only for the lifetime of an active scrub gesture, and disable it on release, cancellation, disposal and failure. Start from Media3 1.11.1's default `ScrubbingModeParameters`: exact seeks, coalescing, same-GOP forward-reset avoidance where compatible, and the platform's normal codec-flush safety decisions. Do not force flush skipping for incompatible formats.
+- On release, disable scrubbing mode before issuing the final exact seek, so the final position uses the normal exact player seek parameters.
 - Use Media3's seek coalescing so rapid pointer movement does not create an unbounded queue of obsolete decodes.
 - Lazily open the precision worker only after the native result is known to need refinement. Close it after the controller's existing idle/release policy. Do not speculative-prefetch exact frames in this phase.
 
@@ -51,9 +52,9 @@ Introduce an internal result containing the bitmap and the actual decoded presen
 
 - Every precision request receives a monotonically increasing generation/token and target timestamp.
 - Re-arm the custom renderer for each request explicitly. Do not rely on `onPositionReset` because compatible same-GOP seeks may not reset the renderer.
-- The GL reader may complete only the currently active request. A frame is accepted only when its decoded PTS is within a defensible accuracy window for that target (derived from known frame timing where available, with a conservative bounded fallback when timing is unknown).
+- The GL reader may complete only the currently active request. A frame is accepted only when its decoded PTS is not earlier than the target beyond 1 ms timestamp rounding and is within an accuracy window derived from known frame timing: `max(50 ms, 1.5 × frame duration)`, capped at 250 ms. When frame timing is unknown, use the 250 ms cap; farther frames are not presented as precise.
 - Before publishing, verify that the request generation is still current and the source/controller is not disposed. Late callbacks, old seeks, cancelled work and frames outside the acceptance window are discarded.
-- Replace the displayed native image only with a timestamp-validated precision result. On timeout, unsupported format, decoder error, no frame or cancellation, retain the native fallback.
+- Replace the displayed native image only with a timestamp-validated precision result. A precision attempt has a bounded four-second response window; on timeout, unsupported format, decoder error, no frame or cancellation, retain the native fallback. The precision player may stay open under the existing idle-release policy so the next request does not need to reopen the source.
 
 ### 4. Restrict precision refinement to colour-safe sources
 
@@ -61,7 +62,7 @@ The existing grabber explicitly converts HDR input to SDR BT.709 for its GL path
 
 - Precision refinement is initially limited to verified SDR video.
 - Detect HDR and Dolby Vision before publishing a precision bitmap; refuse refinement for HDR/DV and retain the native thumbnail.
-- Treat uncertain colour metadata as ineligible rather than guessing.
+- Treat uncertain or missing colour/codec metadata as ineligible rather than guessing. The new precision-only path must fail closed; do not alter the existing fallback mode's current colour behaviour.
 - Do not modify the existing native RPU retention, Dolby Vision matrices, HDR handling or colour conversion.
 - Do not broaden DRM support. Unsupported or encrypted sources keep their existing fallback behaviour.
 
@@ -87,16 +88,16 @@ The existing grabber explicitly converts HDR input to SDR BT.709 for its GL path
 - No change to native Rust decoding, container parsing, FFmpeg ABI, JNI signatures or native AARs in this phase.
 - No Media3 dependency/version changes or new AAR modules.
 - Keep HLS fallback behaviour unchanged in the first phase; HLS trick-play/image-track discovery is a separate follow-up.
-- Keep PR #375 separate. Do not stack this design branch on #375; base any implementation branch on the current `main-build-testing` tip and merge #375 independently.
+- PR #375 is open and contains the required long-GOP fallback correction. If it remains unmerged at implementation start, branch from its exact head (`fix/seek-preview-keyframe-fallback-20261218` at `35633f6eedae55daded657c36f5168b6cf8c2c32`) and make the refinement PR target that branch. Retarget/rebase the refinement PR onto `main-build-testing` only after #375 merges. Do not copy or duplicate #375's changes.
 
 ## Validation and release gates
 
 ### Automated correctness
 
-- Controller tests: native frame remains visible while precision is pending; precision starts only when native distance requires it; debounce coalesces rapid targets; release triggers final refinement; latest generation wins; errors/timeouts retain fallback; disposed controllers ignore callbacks.
+- Controller tests: native frame remains visible while precision is pending; precision starts only when native distance requires it; the 160 ms debounce coalesces rapid targets; release triggers final refinement; latest generation wins; errors/timeouts retain fallback; disposed controllers ignore callbacks.
 - Timestamp tests: GL output PTS is propagated without unit/overflow errors; PTS outside the target accuracy window is rejected; stale same-GOP output is rejected; exact cache keys use actual PTS.
 - Android renderer tests: a second request in the same GOP captures a second frame even when `onPositionReset` is not called; rapid forward/backward seeks; cancellation during GL readback; decoder error; end-of-stream; source replacement.
-- Colour-routing tests: SDR can refine; HDR, Dolby Vision and unknown/ambiguous colour signalling cannot replace the native frame.
+- Colour-routing tests: explicitly signalled SDR can refine; HDR, Dolby Vision and unknown/ambiguous colour signalling cannot replace the native frame.
 - Preserve all existing seek-preview, scheduling, cache-budget and playback tests.
 
 ### Performance and device validation
@@ -108,6 +109,14 @@ Compare against the current branch on the same Android devices and media:
 - Confirm that continuous scrubbing does not increase work after a newer target supersedes an old one.
 
 No performance improvement is claimed until these measurements are collected. No HDR/DV precision capability is claimed in this phase. A regression in first-image latency, playback, colour handling, resource bounds or cancellation blocks rollout.
+
+## Builder self-review
+
+- No product behaviour is being implemented by this document. The implementation path is intentionally split from PR #375 and is limited to Android preview code.
+- The implementation owner must keep the original native frame visible across every pending/error/unsupported path; this is the primary anti-regression invariant.
+- The implementation owner must use the existing Media3 1.11.1 custom AARs and preserve their pinned source lineage. Do not add APIs from 1.12.0-rc or FrameExtractor.
+- Physical-device performance is not known in advance. It remains a rollout gate, not a reason to block the design proposal or a reason to claim performance.
+- If the exact timestamp window rejects common variable-frame-rate content, retain the native frame and report the rejection; do not silently widen the window without tests and measurements.
 
 ## Research references
 
