@@ -4,7 +4,7 @@ import androidx.media3.common.MediaLibraryInfo
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
-/** Keep the reviewed Media3 version pinned; the native TextOutput path is tested through BidiUtils. */
+/** Keep the reviewed Media3 1.11.1 RTL subtitle baseline pinned and re-review before upgrades. */
 class PlayerSubtitleRtlFixMediaVersionTest {
 
     @Test

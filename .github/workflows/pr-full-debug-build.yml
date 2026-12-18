@@ -110,6 +110,55 @@ jobs:
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
         run: bash scripts/tests/test-downloads-discover-lazy-content-types.sh
 
+      - name: Set up Android SDK
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
+        uses: android-actions/setup-android@v4
+
+      - name: Install pinned application NDK with corrupt-download recovery
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
+        env:
+          ANDROID_APP_NDK_VERSION: '28.2.13676358'
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          test -n "$SDK_ROOT"
+          NDK_ROOT="$SDK_ROOT/ndk/$ANDROID_APP_NDK_VERSION"
+
+          is_valid_ndk() {
+            [[ -s "$NDK_ROOT/source.properties" ]] &&
+              grep -Fqx "Pkg.Revision = $ANDROID_APP_NDK_VERSION" "$NDK_ROOT/source.properties"
+          }
+
+          for attempt in 1 2 3; do
+            if is_valid_ndk; then
+              echo "Verified application NDK $ANDROID_APP_NDK_VERSION."
+              break
+            fi
+            if sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION" && is_valid_ndk; then
+              echo "Installed and verified application NDK $ANDROID_APP_NDK_VERSION."
+              break
+            fi
+
+            echo "::warning::NDK install attempt $attempt failed; clearing incomplete download state."
+            rm -rf "$NDK_ROOT"
+            rm -rf "$SDK_ROOT/.downloadIntermediates" "$SDK_ROOT/.temp" "$SDK_ROOT/temp" "$SDK_ROOT/downloadIntermediates"
+            if [[ "$attempt" -eq 3 ]]; then
+              echo "::error::Could not install application NDK $ANDROID_APP_NDK_VERSION after 3 attempts."
+              exit 1
+            fi
+            sleep 10
+          done
+
+          is_valid_ndk || {
+            echo "::error::Application NDK $ANDROID_APP_NDK_VERSION is missing or incomplete."
+            exit 1
+          }
+          {
+            echo "ANDROID_NDK_HOME=$NDK_ROOT"
+            echo "ANDROID_NDK_ROOT=$NDK_ROOT"
+          } >> "$GITHUB_ENV"
+
       - name: Set up Java
         if: needs.plan.result == 'success'
         uses: actions/setup-java@v6

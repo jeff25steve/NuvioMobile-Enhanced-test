@@ -1383,8 +1383,9 @@ internal object AutoSyncTimelineRetimer {
     }
 
     /**
-     * Average proximity of mapped target cue starts to their nearest reference cue start.
-     * Each target start within [START_AGREEMENT_TOLERANCE_MS] contributes more when closer.
+     * Average proximity of mapped target cue starts to distinct reference cue starts.
+     * Both arrays are sorted; consuming a matched reference start prevents dense decoys from
+     * reusing one reference onset to inflate the estimated-end fallback's confidence.
      */
     private fun startAgreement(
         referenceStarts: LongArray,
@@ -1394,22 +1395,39 @@ internal object AutoSyncTimelineRetimer {
     ): Double {
         if (referenceStarts.isEmpty() || targetStarts.isEmpty()) return 0.0
         var agreement = 0.0
-        var low = 0
+        var referenceCursor = 0
         val refSize = referenceStarts.size
-        val invTolerance = 1.0 / (START_AGREEMENT_TOLERANCE_MS + 1).toDouble()
+        val tolerance = START_AGREEMENT_TOLERANCE_MS
+        val invTolerance = 1.0 / (tolerance + 1).toDouble()
+
         for (start in targetStarts) {
             val mapped = (start * scale).roundToLong() + interceptMs
-            while (low < refSize && referenceStarts[low] < mapped) {
-                low++
+            while (
+                referenceCursor < refSize &&
+                referenceStarts[referenceCursor] < mapped - tolerance
+            ) {
+                referenceCursor++
             }
-            var nearest = Long.MAX_VALUE
-            if (low < refSize) nearest = referenceStarts[low] - mapped
-            if (low > 0) {
-                val leftDistance = mapped - referenceStarts[low - 1]
-                if (leftDistance < nearest) nearest = leftDistance
+            if (referenceCursor >= refSize) break
+
+            var nearestIndex = -1
+            var nearestDistance = Long.MAX_VALUE
+            var candidateIndex = referenceCursor
+            while (
+                candidateIndex < refSize &&
+                referenceStarts[candidateIndex] <= mapped + tolerance
+            ) {
+                val distance = abs(referenceStarts[candidateIndex] - mapped)
+                if (distance < nearestDistance) {
+                    nearestDistance = distance
+                    nearestIndex = candidateIndex
+                }
+                candidateIndex++
             }
-            if (nearest <= START_AGREEMENT_TOLERANCE_MS) {
-                agreement += 1.0 - nearest.toDouble() * invTolerance
+
+            if (nearestIndex >= 0) {
+                agreement += 1.0 - nearestDistance.toDouble() * invTolerance
+                referenceCursor = nearestIndex + 1
             }
         }
         return agreement / targetStarts.size.toDouble()
