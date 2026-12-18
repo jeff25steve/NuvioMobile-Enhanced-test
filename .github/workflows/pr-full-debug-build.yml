@@ -135,7 +135,10 @@ jobs:
               echo "Verified application NDK $ANDROID_APP_NDK_VERSION."
               break
             fi
-            if sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION" && is_valid_ndk; then
+            if ! sdkmanager --install "ndk;$ANDROID_APP_NDK_VERSION"; then
+              echo "::warning::sdkmanager returned a non-zero status on NDK install attempt $attempt."
+            fi
+            if is_valid_ndk; then
               echo "Installed and verified application NDK $ANDROID_APP_NDK_VERSION."
               break
             fi
