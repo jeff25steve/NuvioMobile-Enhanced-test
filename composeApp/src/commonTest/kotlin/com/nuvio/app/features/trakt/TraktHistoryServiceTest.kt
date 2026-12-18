@@ -142,12 +142,20 @@ class TraktHistoryServiceTest {
 
     @Test
     fun `an item Trakt does not know is not applied locally`() = runBlocking {
+        // This negative-response case schedules a background refresh. Keep that remote
+        // unavailable so the test isolates the write response instead of racing a
+        // fake remote that independently reports this movie as already watched.
+        store = resetTraktSyncRepository(
+            remote = FakeTraktSyncRemote().apply { fail = true },
+            now = { now },
+        )
         seed(syncedSnapshot())
         respond = { response("""{"added":{"movies":0,"episodes":0},"not_found":{"movies":[{"ids":{"imdb":"tt0111161"}}]}}""") }
 
         TraktHistoryService.addToHistory(listOf(movieItem()))
 
         assertTrue(TraktSyncRepository.projection.value.watchedMovieIds.isEmpty())
+        assertTrue(store.stored()?.watchedMovies.orEmpty().isEmpty())
     }
 
     @Test
