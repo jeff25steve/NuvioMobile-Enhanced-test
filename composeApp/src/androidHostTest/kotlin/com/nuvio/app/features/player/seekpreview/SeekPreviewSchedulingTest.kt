@@ -12,14 +12,27 @@ class SeekPreviewSchedulingTest {
         assertTrue(isSeekPreviewCacheHitUsable(12_000L, 10_000L, 2_000L))
         assertFalse(isSeekPreviewCacheHitUsable(7_999L, 10_000L, 2_000L))
         assertFalse(isSeekPreviewCacheHitUsable(12_001L, 10_000L, 2_000L))
+        assertFalse(isSeekPreviewCacheHitUsable(12_000L, 20_000L, 2_000L))
         assertFalse(isSeekPreviewCacheHitUsable(null, 10_000L, 2_000L))
     }
 
     @Test
-    fun prefetchCallbackOnlyCompletesForTheRequestedTargetWindow() {
-        assertTrue(isSeekPreviewPrefetchResultForTarget(31_000L, 30_000L, 2_000L))
-        assertFalse(isSeekPreviewPrefetchResultForTarget(30_000L, 45_000L, 2_000L))
-        assertFalse(isSeekPreviewPrefetchResultForTarget(-1L, 45_000L, 2_000L))
+    fun prefetchCallbackAcceptsPreviousKeyframesAcrossLongGops() {
+        assertTrue(isSeekPreviewPrefetchResultForTarget(30_000L, 30_000L))
+        assertTrue(isSeekPreviewPrefetchResultForTarget(28_000L, 30_000L))
+        assertTrue(isSeekPreviewPrefetchResultForTarget(12_000L, 30_000L))
+        assertFalse(isSeekPreviewPrefetchResultForTarget(30_001L, 30_000L))
+        assertFalse(isSeekPreviewPrefetchResultForTarget(-1L, 30_000L))
+    }
+
+    @Test
+    fun nativeKeyframePublicationAllowsPreviousFrameAcrossLongGops() {
+        assertTrue(shouldPublishSeekPreviewFrame(9_500L, 10_000L, null))
+        assertTrue(shouldPublishSeekPreviewFrame(2_000L, 10_000L, null))
+        assertTrue(shouldPublishSeekPreviewFrame(9_500L, null, 10_000L))
+        assertFalse(shouldPublishSeekPreviewFrame(10_001L, 10_000L, null))
+        assertFalse(shouldPublishSeekPreviewFrame(-1L, 10_000L, null))
+        assertFalse(shouldPublishSeekPreviewFrame(9_500L, null, null))
     }
 
     @Test
