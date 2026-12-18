@@ -23,6 +23,10 @@ PRECACHE_COMPLETION_PATCH="$REPO_DIR/tools/media3/patches/1.11.1/0028-precache-h
 BUILDER="$REPO_DIR/tools/media3/build-aar-family.sh"
 AAR_OUTPUT_DIR_RESOLVER="$REPO_DIR/tools/media3/resolve-aar-output-dir.sh"
 AAR_OUTPUT_LAYOUT_TEST="$REPO_DIR/scripts/tests/test-media3-aar-output-layout.sh"
+UI_BOOTSTRAP="$REPO_DIR/tools/media3/prepare-patched-ui-for-app-build.sh"
+UI_COMPATIBILITY="$REPO_DIR/scripts/tests/test-media3-custom-aar-compatibility.sh"
+SETTINGS="$REPO_DIR/settings.gradle.kts"
+PATCHED_UI_POM="$REPO_DIR/tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.pom"
 WORKFLOW="$REPO_DIR/.github/workflows/build-media3-custom-aars.yml"
 HOST_WORKFLOW="$REPO_DIR/.github/workflows/android-host-regression.yml"
 ANDROID_VERSIONS="$REPO_DIR/gradle/libs.versions.toml"
@@ -49,7 +53,7 @@ fail() {
 [ -s "$APP_PROGUARD" ] || fail "App ProGuard rules are missing."
 grep -Fqx -- '-keep class androidx.media3.** { *; }' "$APP_PROGUARD" \
     || fail "R8 must preserve Media3 APIs used by reflection, including FFmpeg output telemetry."
-for file in "$FFMPEG_RENDERER_POLICY_TEST" "$JUNIT_SUMMARIZER" "$MP4_PREFETCH_PATCH_TEST" "$MP4_PREFETCH_PATCH_README" "$PRECACHE_COMPLETION_PATCH" "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$FFMPEG_HELPER_ADAPTER" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$APK_ALIGNMENT_TEST" "$AAR_OUTPUT_DIR_RESOLVER" "$AAR_OUTPUT_LAYOUT_TEST" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST" "$FFMPEG_HELPER_TEST" "$HOST_WORKFLOW" "$ANDROID_VERSIONS"; do
+for file in "$FFMPEG_RENDERER_POLICY_TEST" "$JUNIT_SUMMARIZER" "$MP4_PREFETCH_PATCH_TEST" "$MP4_PREFETCH_PATCH_README" "$PRECACHE_COMPLETION_PATCH" "$MANIFEST" "$VALIDATOR" "$PREPARE" "$FFMPEG_BUILDER" "$FFMPEG_HELPER_ADAPTER" $UI_BOOTSTRAP" "$UI_COMPATIBILITY" "$SETTINGS" "$PATCHED_UI_POM" "$BUILDER" "$WORKFLOW" "$APP_GRADLE" "$SOURCE_TEST_WORKFLOW" "$MAVEN_MIRROR_INIT" "$PATCH_APPLIER" "$PROVENANCE_TEST" "$APK_VERIFIER" "$APK_ALIGNMENT_TEST" "$AAR_OUTPUT_DIR_RESOLVER" "$AAR_OUTPUT_LAYOUT_TEST" "$OUTPUT_BUFFER_HEADER" "$OUTPUT_FORMAT_HEADER" "$OUTPUT_BUFFER_TEST" "$OUTPUT_BUFFER_RUNNER" "$MP4_SCOPE_FIX_PATCH" "$MATROSKA_COLOR_FIX_PATCH" "$FFMPEG_PATCH_APPLIER" "$FFMPEG_TRUEHD_PATCH" "$FFMPEG_CHANNEL_PATCH" "$FFMPEG_OPUS_PATCH" "$FFMPEG_UPGRADE_TEST" "$FFMPEG_HELPER_TEST" "$HOST_WORKFLOW" "$ANDROID_VERSIONS"; do
     [ -s "$file" ] || fail "Required Media3 build-pipeline file is missing or empty: $file"
 done
 
@@ -62,6 +66,8 @@ sh -n "$FFMPEG_PATCH_APPLIER" || fail "FFmpeg 9.1 patch applier has invalid POSI
 sh -n "$FFMPEG_UPGRADE_TEST" || fail "FFmpeg 9.1 source-upgrade test has invalid POSIX shell syntax."
 sh -n "$FFMPEG_HELPER_ADAPTER" || fail "FFmpeg 9.1 Media3 helper adapter has invalid POSIX shell syntax."
 sh -n "$FFMPEG_HELPER_TEST" || fail "FFmpeg 9.1 helper regression test has invalid POSIX shell syntax."
+sh -n "$UI_BOOTSTRAP" || fail "Patched Media3 UI app bootstrap has invalid POSIX shell syntax."
+sh "$UI_COMPATIBILITY" || fail "Patched Media3 UI app dependency compatibility contract failed."
 grep -Fq "unknownInputChannelsPreserveConfiguredOutputTarget" "$FFMPEG_RENDERER_POLICY_TEST" \
     || fail "Unknown-format FFmpeg downmix target regression test is missing."
 grep -Fq '"$FFMPEG_RENDERER_POLICY_TEST_TARGET"' "$PATCH_APPLIER" \
@@ -682,8 +688,15 @@ if "actions/upload-artifact" not in workflow or "media3-1.11.1-custom-aar-family
     raise SystemExit("FAIL: verified AAR family and provenance must be retained as a workflow artifact.")
 if "media3-1.11.1-upgrade-apk-validation" not in workflow:
     raise SystemExit("FAIL: the rebuilt AAR family must be consumed by the Full and Play Store APK validation step.")
+if "lib-ui-release.aar" not in workflow or "tools/media3/repository/androidx/media3/media3-ui/1.11.1" not in workflow:
+    raise SystemExit("FAIL: the qualified Media3 UI AAR must be copied into the app's local Maven repository before APK builds.")
+if "95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab" not in workflow or "6ca522abe745785ef62b6a06793ff1af87399c35" not in workflow:
+    raise SystemExit("FAIL: the app's patched Media3 UI AAR handoff must verify both SHA-256 and Git blob fingerprints.")
 for required_path in (
     ".github/workflows/android-host-regression.yml",
+    "settings.gradle.kts",
+    "tools/media3/prepare-patched-ui-for-app-build.sh",
+    "tools/media3/repository/**",
     "tools/media3/apply-patches.sh",
     "tools/media3/build-aar-family.sh",
     "tools/media3/build-ffmpeg-9.1.sh",
