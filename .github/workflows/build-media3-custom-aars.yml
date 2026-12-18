@@ -15,8 +15,6 @@ on:
       - 'settings.gradle.kts'
       - 'tools/media3/prepare-patched-ui-for-app-build.sh'
       - 'tools/media3/repository/**'
-      - 'scripts/tests/test-media3-custom-aar-compatibility.sh'
-      - 'scripts/tests/test-media3-build-pipeline-contract.sh'
       - '.github/gradle/maven-central-mirror.init.gradle'
       - 'tools/media3/apply-patches.sh'
       - 'tools/media3/build-aar-family.sh'
