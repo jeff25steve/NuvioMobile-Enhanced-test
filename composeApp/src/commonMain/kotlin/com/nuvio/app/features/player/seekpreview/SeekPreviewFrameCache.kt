@@ -76,7 +76,13 @@ internal fun isSeekPreviewKeyframeAtOrBeforeTarget(
 internal fun isSeekPreviewPrefetchResultForTarget(
     framePositionMs: Long,
     requestedPositionMs: Long,
-): Boolean = isSeekPreviewKeyframeAtOrBeforeTarget(framePositionMs, requestedPositionMs)
+    availableKeyframePositions: Iterable<Long>,
+): Boolean = isSeekPreviewKeyframeAtOrBeforeTarget(framePositionMs, requestedPositionMs) &&
+    nearestSeekPreviewCachePositionAtOrBeforeTarget(
+        availableKeyframePositions,
+        requestedPositionMs,
+        Long.MAX_VALUE,
+    ) == framePositionMs
 
 /**
  * Finds the closest cached frame that is still representative of the requested timeline position.
