@@ -33,7 +33,7 @@ The runtime initially opened/warmed the native seek-preview feed when the durati
 
 ## Validation
 
-- Added `SeekPreviewSchedulingTest` host tests.
+- Added `SeekPreviewSchedulingTest` host tests for the 2-second cache-hit tolerance, long-GOP previous-keyframe completion/publication, preceding-only fallback selection, local-first ordering, boundary/overflow safety, the 48-target cap, and gating conditions.
 - Pure target-order simulation confirmed 48 unique targets for a 2-hour title, correct boundary behavior, and bounded termination at `Long.MAX_VALUE`.
 - Branch diff reviewed against the pinned target head.
 - Android/Kotlin Gradle tests and device playback benchmarks must be confirmed by CI; no local Gradle run was performed in this connector-only session.
