@@ -19,6 +19,7 @@ DTS_PATCH="$PATCH_DIR/0009-dts-uhd-detection-bounded-header-peek.patch"
 DTS_EOF_PATCH="$PATCH_DIR/0026-matroska-dts-empty-stream-finalization.patch"
 DUPLICATE_TRACKS_PATCH="$PATCH_DIR/0027-matroska-skip-duplicate-tracks-after-replay.patch"
 PRECACHE_COMPLETION_PATCH="$PATCH_DIR/0028-precache-helper-completion-wait.patch"
+IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH="$PATCH_DIR/0029-image-playback-not-ending-timeout.patch"
 HDMV_PATCH="$PATCH_DIR/0010-hdmv-pgs-truehd-streams.patch"
 BDAV_PATCH="$PATCH_DIR/0011-bdav-m2ts-192-byte-packet-stride.patch"
 FFMPEG_PATCH="$PATCH_DIR/0012-ffmpeg-16k-page-alignment.patch"
@@ -91,7 +92,7 @@ PY
 
 for file in \
     "$MP4_PATCH" "$EBML_PATCH" "$ZLIB_PATCH" "$TAIL_PATCH" "$NESTED_PATCH" \
-    "$DV_PATCH" "$HEVC_PATCH" "$DTS_PATCH" "$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH" "$PRECACHE_COMPLETION_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" \
+    "$DV_PATCH" "$HEVC_PATCH" "$DTS_PATCH" "$DTS_EOF_PATCH" "$DUPLICATE_TRACKS_PATCH" "$PRECACHE_COMPLETION_PATCH" "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" "$HDMV_PATCH" "$BDAV_PATCH" \
     "$MP4_TEST" "$ZLIB_CLASS" "$ZLIB_TEST" "$TAIL_TEST" "$NESTED_TEST" \
     "$DV_TEST" "$HEVC_HELPER" "$HEVC_TEST" "$TRACKS_TEST" "$DTS_TEST" \
     "$HDMV_PGS_SOURCE" "$HDMV_TRUEHD_SOURCE" "$HDMV_PGS_TEST" "$HDMV_TRUEHD_TEST" \
@@ -259,11 +260,12 @@ grep -Fq 'SPDX-License-Identifier: GPL-3.0-only' "$FFMPEG_JNI" || fail "FFmpeg J
 grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" read-tree HEAD' "$APPLIER" || fail "Applier does not initialise the ordered alternate-index preflight."
 grep -Fq 'GIT_INDEX_FILE="$PREFLIGHT_INDEX" git -C "$SOURCE_ROOT" apply --cached "$patch_file"' "$APPLIER" || fail "Applier does not preflight the complete ordered patch series."
 grep -Fq '7286492527b8db7116f56abe836cba62002e3029' "$APPLIER" || fail "Applier does not pin the exact Media3 source commit."
-grep -Fq 'nuvio-media3-1.11.1-patches-v30-applied' "$APPLIER" || fail "Applier does not record the v30 completion marker."
-grep -Fq 'OLDER_V29_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v29-applied"' "$APPLIER" || fail "Applier does not reject the v29 completion marker."
+grep -Fq 'nuvio-media3-1.11.1-patches-v31-applied' "$APPLIER" || fail "Applier does not record the v31 completion marker."
+grep -Fq 'OLDER_V30_STATE_FILE="$SOURCE_ROOT/.git/nuvio-media3-1.11.1-patches-v30-applied"' "$APPLIER" || fail "Applier does not reject the v30 completion marker."
+grep -Fq '.setStuckPlayingNotEndingTimeoutMs(Integer.MAX_VALUE)' "$IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH" || fail "Image playback test-only watchdog override is missing."
 grep -Fq 'LEGACY_STATE_FILE' "$APPLIER" || fail "Applier does not reject stale patch-set markers."
-for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH DTS_PATCH DTS_EOF_PATCH DUPLICATE_TRACKS_PATCH PRECACHE_COMPLETION_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH BUFFER_SEGMENT_PATCH TRUEHD_CODEC_PATCH ID3_SNIFF_PATCH AAC_GAPLESS_PATCH EMPTY_TRUN_PATCH ADTS_MIDFRAME_PATCH MATROSKA_LEGACY_PATCH WRAPPER_CHECKSUM_PATCH ENDED_LOADING_PATCH AD_SEEK_ACK_PATCH MP4_VIDEO_SCOPE_FIX_PATCH MATROSKA_COLOR_SCOPE_FIX_PATCH; do
+for patch_name in MP4_PATCH EBML_PATCH ZLIB_PATCH TAIL_PATCH NESTED_PATCH DV_PATCH HEVC_PATCH DTS_PATCH DTS_EOF_PATCH DUPLICATE_TRACKS_PATCH PRECACHE_COMPLETION_PATCH IMAGE_PLAYBACK_STUCK_TIMEOUT_PATCH HDMV_PATCH BDAV_PATCH FFMPEG_PATCH AV1_PATCH BUFFER_SEGMENT_PATCH TRUEHD_CODEC_PATCH ID3_SNIFF_PATCH AAC_GAPLESS_PATCH EMPTY_TRUN_PATCH ADTS_MIDFRAME_PATCH MATROSKA_LEGACY_PATCH WRAPPER_CHECKSUM_PATCH ENDED_LOADING_PATCH AD_SEEK_ACK_PATCH MP4_VIDEO_SCOPE_FIX_PATCH MATROSKA_COLOR_SCOPE_FIX_PATCH; do
     grep -Fq "$patch_name=" "$APPLIER" || fail "Applier is missing $patch_name."
 done
 
-printf 'PASS: all twenty-seven Media3 1.11.1 source/build patches, FFmpeg downmix source fixtures and pinned-source applier checks are present. No Media3 build was run.\n'
+printf 'PASS: all twenty-eight Media3 1.11.1 source/build patches, FFmpeg downmix source fixtures and pinned-source applier checks are present. No Media3 build was run.\n'
