@@ -116,6 +116,19 @@ class SeekPreviewCacheTest {
     }
 
     @Test
+    fun nearestKeyframeRemainsAvailableAsFallbackAcrossLongGops() {
+        assertEquals(
+            12_000L,
+            nearestSeekPreviewCachePosition(
+                cachePositions = listOf(1_000L, 12_000L),
+                requestedPositionMs = 20_000L,
+                maxDistanceMs = Long.MAX_VALUE,
+            ),
+        )
+        assertFalse(isSeekPreviewCacheHitUsable(12_000L, 20_000L, 2_000L))
+    }
+
+    @Test
     fun nearestCachedFrameHandlesMaximumTimelinePositionWithoutOverflow() {
         assertEquals(
             Long.MAX_VALUE - 1L,
