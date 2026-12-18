@@ -85,6 +85,31 @@ class PlayerScreenRuntimeStateTest {
     }
 
     @Test
+    fun zeroPositionEndedSnapshotRemainsEnded() = runTest {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply { scope = backgroundScope }
+        runtime.updatePlaybackSnapshot(
+            PlayerPlaybackSnapshot(
+                isLoading = false,
+                isPlaying = true,
+                positionMs = 0L,
+                durationMs = 600_000L,
+            ),
+        )
+
+        runtime.updatePlaybackSnapshot(
+            PlayerPlaybackSnapshot(
+                isLoading = false,
+                isEnded = true,
+                positionMs = 0L,
+                durationMs = 600_000L,
+            ),
+        )
+
+        assertTrue(runtime.playbackSnapshot.isEnded)
+        assertEquals(0L, runtime.playbackSnapshot.positionMs)
+    }
+
+    @Test
     fun shortErrorClipsDoNotStartOrCompleteScrobbling() = runTest {
         val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply { scope = backgroundScope }
         runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(
