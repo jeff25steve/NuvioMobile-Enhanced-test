@@ -658,7 +658,7 @@ source_contract = source_test_workflow.find("Validate migration source contracts
 source_android_sdk = source_test_workflow.find("Set up Android SDK")
 source_gradle = source_test_workflow.find("Set up Gradle with read-only cache")
 source_mirror = source_test_workflow.find("Install Maven Central mirror init script")
-source_test_run = source_test_workflow.find("Run common and extractor host tests")
+source_test_run = source_test_workflow.find("Run common, extractor, UI and ExoPlayer host tests")
 source_expensive_steps = (source_android_sdk, source_gradle, source_mirror, source_test_run)
 if source_contract < 0 or any(position < 0 for position in source_expensive_steps):
     raise SystemExit("FAIL: source-test workflow is missing its early migration gate or a required downstream step.")
@@ -719,9 +719,9 @@ if "pull_request:" not in source_test_workflow or "workflow_dispatch:" in source
 if "github.event.pull_request.head.sha" not in source_test_workflow:
     raise SystemExit("FAIL: source-test concurrency must be scoped to each PR head so stale long-running tests cannot block new revisions.")
 ffmpeg_policy_test = source_test_workflow.find("Run FFmpeg renderer JVM policy regression")
-common_host_test = source_test_workflow.find("Run common and extractor host tests")
+common_host_test = source_test_workflow.find("Run common, extractor, UI and ExoPlayer host tests")
 if ffmpeg_policy_test < 0 or common_host_test < 0 or ffmpeg_policy_test > common_host_test:
-    raise SystemExit("FAIL: FFmpeg renderer JVM policy regression must run before the broad common/extractor host suite.")
+    raise SystemExit("FAIL: FFmpeg renderer JVM policy regression must run before the broad common/extractor/UI/ExoPlayer host suite.")
 
 # Robolectric SDK 36 requires Java 21; keep the source-test workflow toolchain aligned.
 if "java-version: '21'" not in source_test_workflow or "Set up Java 21" not in source_test_workflow:
@@ -758,7 +758,7 @@ if "clear()" in maven_mirror_init or "sleep(" in maven_mirror_init or "retry" in
     raise SystemExit("FAIL: Maven Central mirror must preserve repositories and must not retry rate-limited requests.")
 mirror_install = source_test_workflow.find("Install Maven Central mirror init script")
 gradle_setup = source_test_workflow.find("Set up Gradle with read-only cache")
-host_tests = source_test_workflow.find("Run common and extractor host tests")
+host_tests = source_test_workflow.find("Run common, extractor, UI and ExoPlayer host tests")
 if min(mirror_install, gradle_setup, host_tests) < 0 or not (gradle_setup < mirror_install < host_tests):
     raise SystemExit("FAIL: Maven Central mirror init script must be installed after Gradle setup and before host tests.")
 if "GRADLE_USER_HOME" not in source_test_workflow or "init.d" not in source_test_workflow or ".github/gradle/maven-central-mirror.init.gradle" not in source_test_workflow:
@@ -1242,7 +1242,7 @@ source_contract = source_test_workflow.find("Validate migration source contracts
 source_android_sdk = source_test_workflow.find("Set up Android SDK")
 source_gradle = source_test_workflow.find("Set up Gradle with read-only cache")
 source_mirror = source_test_workflow.find("Install Maven Central mirror init script")
-source_test_run = source_test_workflow.find("Run common and extractor host tests")
+source_test_run = source_test_workflow.find("Run common, extractor, UI and ExoPlayer host tests")
 source_expensive_steps = (source_android_sdk, source_gradle, source_mirror, source_test_run)
 if source_contract < 0 or any(position < 0 for position in source_expensive_steps):
     raise SystemExit("FAIL: source-test workflow is missing its early migration gate or a required downstream step.")
@@ -1336,7 +1336,7 @@ if "clear()" in maven_mirror_init or "sleep(" in maven_mirror_init or "retry" in
     raise SystemExit("FAIL: Maven Central mirror must preserve repositories and must not retry rate-limited requests.")
 mirror_install = source_test_workflow.find("Install Maven Central mirror init script")
 gradle_setup = source_test_workflow.find("Set up Gradle with read-only cache")
-host_tests = source_test_workflow.find("Run common and extractor host tests")
+host_tests = source_test_workflow.find("Run common, extractor, UI and ExoPlayer host tests")
 if min(mirror_install, gradle_setup, host_tests) < 0 or not (gradle_setup < mirror_install < host_tests):
     raise SystemExit("FAIL: Maven Central mirror init script must be installed after Gradle setup and before host tests.")
 if "GRADLE_USER_HOME" not in source_test_workflow or "init.d" not in source_test_workflow or ".github/gradle/maven-central-mirror.init.gradle" not in source_test_workflow:
