@@ -96,12 +96,23 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Set up Java
+      - name: Set up Android SDK
+        if: needs.plan.result == 'success'
+        uses: android-actions/setup-android@v4
+
+      - name: Install Android SDK 36 for patched Media3 UI
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Set up Java 21 for patched Media3 UI source build
         if: needs.plan.result == 'success'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: 17
+          java-version: '21'
 
       - name: Set up Gradle
         if: needs.plan.result == 'success'
@@ -110,6 +121,17 @@ jobs:
           validate-wrappers: true
           cache-read-only: ${{ github.ref != 'refs/heads/main-build-testing' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
+        if: needs.plan.result == 'success'
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Restore Java 17 for the Nuvio application build
+        if: needs.plan.result == 'success'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
 
       - name: Prepare runtime properties
         if: needs.plan.result == 'success'
