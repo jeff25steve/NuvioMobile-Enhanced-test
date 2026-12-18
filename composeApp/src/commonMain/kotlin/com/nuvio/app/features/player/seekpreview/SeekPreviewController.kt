@@ -238,20 +238,16 @@ internal class SeekPreviewController(
 
     private fun wantFeed(positionMs: Long) {
         feedWanted = positionMs
-        val cached = nearestFeed(positionMs)
+        // Keep the closest decoded keyframe visible while a more precise one is requested.
+        // Native thumbnails resolve to the keyframe at-or-before the target, so this fallback
+        // can legitimately be more than two seconds away on long-GOP sources.
+        val cached = nearestFeed(positionMs, maxDistanceMs = Long.MAX_VALUE)
+        if (cached != null && isCloser(cached.positionMs, positionMs)) frame = cached
         if (isSeekPreviewCacheHitUsable(cached?.positionMs, positionMs, MaxCachedPreviewDistanceMs)) {
-            if (cached != null && isCloser(cached.positionMs, positionMs)) frame = cached
             // A frame inside the display tolerance is already useful for this bubble.
             feedAskJob?.cancel()
             feedAskJob = null
             return
-        } else if (
-            frame?.positionMs?.let {
-                !isSeekPreviewFrameWithinDistance(it, positionMs, MaxCachedPreviewDistanceMs)
-            } == true
-        ) {
-            // Clear a previous seek's distant preview while the relevant frame is loading.
-            frame = null
         }
         if (feedAskJob?.isActive == true) return
         val waitMs = feedAskedAt?.let { ThumbnailAskMs - it.elapsedNow().inWholeMilliseconds } ?: 0L
@@ -310,7 +306,7 @@ internal class SeekPreviewController(
         if (
             pendingTarget != null &&
             pendingArrival != null &&
-            isSeekPreviewPrefetchResultForTarget(positionMs, pendingTarget, MaxCachedPreviewDistanceMs)
+            isSeekPreviewPrefetchResultForTarget(positionMs, pendingTarget)
         ) {
             pendingArrival.complete(Unit)
             if (feedArrived === pendingArrival) {
@@ -321,7 +317,7 @@ internal class SeekPreviewController(
         val wanted = feedWanted
         val warmUpAnchor = feedAnchorMs.takeIf { feedWarming && wanted == null }
         if (
-            shouldPublishSeekPreviewFrame(positionMs, wanted, warmUpAnchor, MaxCachedPreviewDistanceMs) &&
+            shouldPublishSeekPreviewFrame(positionMs, wanted, warmUpAnchor) &&
             (wanted == null || isCloser(positionMs, wanted))
         ) {
             frame = SeekPreviewFrame(positionMs, bitmap)
@@ -335,8 +331,11 @@ internal class SeekPreviewController(
         return abs(positionMs - wantedMs) <= abs(shown.positionMs - wantedMs)
     }
 
-    private fun nearestFeed(positionMs: Long): SeekPreviewFrame? {
-        val key = nearestSeekPreviewCachePosition(feedCache.keys, positionMs, MaxCachedPreviewDistanceMs)
+    private fun nearestFeed(
+        positionMs: Long,
+        maxDistanceMs: Long = MaxCachedPreviewDistanceMs,
+    ): SeekPreviewFrame? {
+        val key = nearestSeekPreviewCachePosition(feedCache.keys, positionMs, maxDistanceMs)
             ?: return null
         val bitmap = feedCache[key] ?: return null
         return SeekPreviewFrame(key, bitmap)
