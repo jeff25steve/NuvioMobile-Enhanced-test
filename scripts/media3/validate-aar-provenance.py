@@ -333,9 +333,10 @@ def validate(path: Path) -> None:
         "0020-matroska-legacy-muxingapp-id.patch",
         "0022-exoplayer-ended-loading-and-ad-seek-fixes.patch",
         "0023-exoplayer-ad-seek-ack-fix.patch",
+        "0030-media3-bidi-utils-rtl-locale-span-preservation.patch",
     }
-    require(isinstance(backport_items, list) and len(backport_items) == 9,
-            "all nine included 1.11.1 source backports must be documented")
+    require(isinstance(backport_items, list) and len(backport_items) == 10,
+            "all ten included 1.11.1 source backports must be documented")
     backport_names = {item.get("patch") for item in backport_items if isinstance(item, dict)}
     require(backport_names == expected_backports,
             "source backport manifest is incomplete or contains an unreviewed patch")
