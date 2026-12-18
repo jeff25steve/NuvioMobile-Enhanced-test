@@ -2,7 +2,8 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.InternalAPI
+import io.ktor.utils.io.availableForRead
+import io.ktor.utils.io.readAvailable
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 
@@ -14,7 +15,6 @@ internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
  * Reads a streamed body through EOF while retaining at most [maxBytes] plus one
  * overflow sentinel byte. Null means the body exceeded the configured limit.
  */
-@OptIn(InternalAPI::class)
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
     maxBytes: Int,
@@ -26,23 +26,29 @@ internal suspend fun readBoundedResponseBytes(
 
     try {
         while (totalBytesRead < output.size) {
-            // Ktor 3.6.2's public readBuffer/readAvailable helpers stop when the
-            // channel is marked closed, even if its final internal read buffer still
-            // contains bytes. Drain that buffer directly, including after EOF.
-            val source = channel.readBuffer
-            if (source.remaining > 0L) {
-                val count = minOf(
+            // The callback overload consumes the public read buffer even after
+            // close; the byte-array overload returns -1 as soon as the channel
+            // is marked closed, which can discard its final buffered bytes.
+            val count = channel.readAvailable(min = 1) { buffer ->
+                val byteCount = minOf(
+                    buffer.size,
                     (output.size - totalBytesRead).toLong(),
-                    source.remaining,
                 ).toInt()
-                source.readByteArray(count).copyInto(output, destinationOffset = totalBytesRead)
+                buffer.readByteArray(byteCount).copyInto(
+                    output,
+                    destinationOffset = totalBytesRead,
+                )
+                byteCount
+            }
+
+            if (count > 0) {
                 totalBytesRead += count
                 continue
             }
 
-            // awaitContent suspends while open; after EOF, inspect the buffer once
-            // more before deciding that the response is complete.
-            if (!channel.awaitContent() && channel.readBuffer.remaining == 0L) break
+            // The callback overload is non-suspending. Wait for data or EOF,
+            // then retry it so bytes flushed during close are still consumed.
+            if (!channel.awaitContent() && channel.availableForRead == 0) break
         }
 
         channel.closedCause?.let { throw it }
