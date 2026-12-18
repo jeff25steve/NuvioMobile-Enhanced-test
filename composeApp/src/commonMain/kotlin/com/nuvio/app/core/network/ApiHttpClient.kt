@@ -2,8 +2,7 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.availableForRead
-import io.ktor.utils.io.readBuffer
+import io.ktor.utils.io.InternalAPI
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 
@@ -15,6 +14,7 @@ internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
  * Reads a streamed body through EOF while retaining at most [maxBytes] plus one
  * overflow sentinel byte. Null means the body exceeded the configured limit.
  */
+@OptIn(InternalAPI::class)
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
     maxBytes: Int,
@@ -26,23 +26,23 @@ internal suspend fun readBoundedResponseBytes(
 
     try {
         while (totalBytesRead < output.size) {
-            // readBuffer(max) may return a currently available partial chunk. Keep
-            // reading until the channel is closed and its final buffered bytes drain.
-            val chunk = channel.readBuffer((output.size - totalBytesRead).toLong())
-            val bytes = chunk.readByteArray()
-            if (bytes.isNotEmpty()) {
-                bytes.copyInto(output, destinationOffset = totalBytesRead)
-                totalBytesRead += bytes.size
+            // Ktor 3.6.2's public readBuffer/readAvailable helpers stop when the
+            // channel is marked closed, even if its final internal read buffer still
+            // contains bytes. Drain that buffer directly, including after EOF.
+            val source = channel.readBuffer
+            if (!source.exhausted()) {
+                val count = minOf(
+                    (output.size - totalBytesRead).toLong(),
+                    source.remaining,
+                ).toInt()
+                source.readByteArray(count).copyInto(output, destinationOffset = totalBytesRead)
+                totalBytesRead += count
                 continue
             }
 
-            // An empty read while open is not EOF. Wait for the next chunk or close.
-            if (channel.availableForRead == 0 && !channel.isClosedForRead) {
-                channel.awaitContent()
-            }
-            if (channel.isClosedForRead && channel.availableForRead == 0) {
-                break
-            }
+            // awaitContent suspends while open; after EOF, inspect the buffer once
+            // more before deciding that the response is complete.
+            if (!channel.awaitContent() && channel.readBuffer.exhausted()) break
         }
 
         channel.closedCause?.let { throw it }
