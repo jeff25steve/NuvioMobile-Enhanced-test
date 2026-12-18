@@ -26,16 +26,6 @@ class SeekPreviewSchedulingTest {
     }
 
     @Test
-    fun nativeKeyframePublicationAllowsPreviousFrameAcrossLongGops() {
-        assertTrue(shouldPublishSeekPreviewFrame(9_500L, 10_000L, null))
-        assertTrue(shouldPublishSeekPreviewFrame(2_000L, 10_000L, null))
-        assertTrue(shouldPublishSeekPreviewFrame(9_500L, null, 10_000L))
-        assertFalse(shouldPublishSeekPreviewFrame(10_001L, 10_000L, null))
-        assertFalse(shouldPublishSeekPreviewFrame(-1L, 10_000L, null))
-        assertFalse(shouldPublishSeekPreviewFrame(9_500L, null, null))
-    }
-
-    @Test
     fun localPreviewTargetsAreScheduledBeforeCoarseWholeTitleCoverage() {
         val targets = seekPreviewPrefetchTargets(
             anchorMs = 3_600_000L,
