@@ -114,6 +114,13 @@ jobs:
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
         uses: android-actions/setup-android@v4
 
+      - name: Install Android SDK 36 for patched Media3 UI
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platforms;android-36" "build-tools;36.0.0"
+
       - name: Install pinned application NDK with corrupt-download recovery
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
         env:
@@ -162,12 +169,12 @@ jobs:
             echo "ANDROID_NDK_ROOT=$NDK_ROOT"
           } >> "$GITHUB_ENV"
 
-      - name: Set up Java
+      - name: Set up Java 21 for patched Media3 UI source build
         if: needs.plan.result == 'success'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
 
       - name: Set up Gradle
         if: needs.plan.result == 'success'
@@ -176,6 +183,17 @@ jobs:
           validate-wrappers: true
           cache-read-only: ${{ github.ref != 'refs/heads/main-build-testing' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
+
+      - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
+        run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Restore Java 17 for the Nuvio application build
+        if: needs.plan.result == 'success'
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
 
       - name: Prepare runtime properties
         if: needs.plan.result == 'success'
