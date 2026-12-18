@@ -17,12 +17,18 @@ class SeekPreviewSchedulingTest {
     }
 
     @Test
-    fun prefetchCallbackAcceptsPreviousKeyframesAcrossLongGops() {
-        assertTrue(isSeekPreviewPrefetchResultForTarget(30_000L, 30_000L))
-        assertTrue(isSeekPreviewPrefetchResultForTarget(28_000L, 30_000L))
-        assertTrue(isSeekPreviewPrefetchResultForTarget(12_000L, 30_000L))
-        assertFalse(isSeekPreviewPrefetchResultForTarget(30_001L, 30_000L))
-        assertFalse(isSeekPreviewPrefetchResultForTarget(-1L, 30_000L))
+    fun prefetchCallbackAcceptsLatestPreviousKeyframeAcrossLongGops() {
+        val longGopKeyframes = listOf(1_000L, 12_000L, 31_000L)
+        assertTrue(isSeekPreviewPrefetchResultForTarget(30_000L, 30_000L, longGopKeyframes))
+        assertTrue(isSeekPreviewPrefetchResultForTarget(12_000L, 30_000L, longGopKeyframes))
+
+        // A delayed callback from an older request must not acknowledge the target when a
+        // newer keyframe at or before it is already cached.
+        val newerKeyframeAlreadyCached = listOf(1_000L, 12_000L, 28_000L, 31_000L)
+        assertFalse(isSeekPreviewPrefetchResultForTarget(12_000L, 30_000L, newerKeyframeAlreadyCached))
+
+        assertFalse(isSeekPreviewPrefetchResultForTarget(30_001L, 30_000L, longGopKeyframes))
+        assertFalse(isSeekPreviewPrefetchResultForTarget(-1L, 30_000L, longGopKeyframes))
     }
 
     @Test
