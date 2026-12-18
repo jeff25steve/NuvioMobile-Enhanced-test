@@ -103,6 +103,26 @@ internal fun nearestSeekPreviewCachePosition(
 }
 
 /**
+ * Finds the most recent cached native keyframe at or before the requested timeline position.
+ * Native thumbnails use this same preceding-keyframe contract, so a future frame is not a valid
+ * fallback even when it happens to be closer in absolute time.
+ */
+internal fun nearestSeekPreviewCachePositionAtOrBeforeTarget(
+    cachePositions: Iterable<Long>,
+    requestedPositionMs: Long,
+    maxDistanceMs: Long,
+): Long? {
+    if (requestedPositionMs < 0L || maxDistanceMs < 0L) return null
+    var bestPosition: Long? = null
+    for (candidate in cachePositions) {
+        if (candidate > requestedPositionMs) continue
+        if (!isSeekPreviewFrameWithinDistance(candidate, requestedPositionMs, maxDistanceMs)) continue
+        if (bestPosition == null || candidate > bestPosition) bestPosition = candidate
+    }
+    return bestPosition
+}
+
+/**
  * A native keyframe is publishable for the active seek/warm-up target when it is not after it.
  * Do not apply the cache-hit distance tolerance here: keyframe gaps vary by source and may be
  * longer than two seconds.
