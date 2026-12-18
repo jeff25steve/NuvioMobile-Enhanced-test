@@ -241,11 +241,7 @@ internal class SeekPreviewController(
         // Keep the closest decoded keyframe visible while a more precise one is requested.
         // Native thumbnails resolve to the keyframe at-or-before the target, so this fallback
         // can legitimately be more than two seconds away on long-GOP sources.
-        val cached = nearestFeed(
-            positionMs,
-            maxDistanceMs = Long.MAX_VALUE,
-            atOrBeforeTarget = true,
-        )
+        val cached = nearestFeed(positionMs, maxDistanceMs = Long.MAX_VALUE)
         if (cached != null && isCloser(cached.positionMs, positionMs)) frame = cached
         if (isSeekPreviewCacheHitUsable(cached?.positionMs, positionMs, MaxCachedPreviewDistanceMs)) {
             // A frame inside the display tolerance is already useful for this bubble.
@@ -338,13 +334,9 @@ internal class SeekPreviewController(
     private fun nearestFeed(
         positionMs: Long,
         maxDistanceMs: Long = MaxCachedPreviewDistanceMs,
-        atOrBeforeTarget: Boolean = false,
     ): SeekPreviewFrame? {
-        val key = if (atOrBeforeTarget) {
-            nearestSeekPreviewCachePositionAtOrBeforeTarget(feedCache.keys, positionMs, maxDistanceMs)
-        } else {
-            nearestSeekPreviewCachePosition(feedCache.keys, positionMs, maxDistanceMs)
-        } ?: return null
+        val key = nearestSeekPreviewCachePositionAtOrBeforeTarget(feedCache.keys, positionMs, maxDistanceMs)
+            ?: return null
         val bitmap = feedCache[key] ?: return null
         return SeekPreviewFrame(key, bitmap)
     }
