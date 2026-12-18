@@ -7,7 +7,7 @@ import kotlin.test.assertTrue
 
 class SeekPreviewSchedulingTest {
     @Test
-    fun cacheHitUsesSameTwoSecondThresholdAsVisibleFallbackFrames() {
+    fun cacheHitRequiresFrameWithinTwoSecondRefreshTolerance() {
         assertTrue(isSeekPreviewCacheHitUsable(8_000L, 10_000L, 2_000L))
         assertTrue(isSeekPreviewCacheHitUsable(12_000L, 10_000L, 2_000L))
         assertFalse(isSeekPreviewCacheHitUsable(7_999L, 10_000L, 2_000L))
