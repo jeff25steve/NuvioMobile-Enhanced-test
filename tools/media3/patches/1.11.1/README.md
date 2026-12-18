@@ -32,7 +32,7 @@ Run:
 tools/media3/apply-patches.sh /path/to/clean/moneytoo-media-checkout
 ```
 
-The script verifies the exact source commit and Media3 version, preflights all 28 ordered source/build patches, including the test-only PreCacheHelper completion synchronization patch, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
+The script verifies the exact source commit and Media3 version, preflights all 29 ordered source/build patches, including the test-only PreCacheHelper completion synchronization patch, installs the extractor/decoder regression fixtures and the FFmpeg downmix source files without overwriting divergent files, and runs `git diff --check`. It does not invoke Gradle, clone FFmpeg, or start a native build.
 
 After the source patches are installed, run the separately authorized seven-AAR qualification build against the same pinned checkout. The orchestrator uses the pinned FFmpeg 9.1 native builder, rebuilds all seven AARs together, verifies their provenance and retains the output outside the application source tree:
 
@@ -247,9 +247,9 @@ An older Matroska muxer incorrectly encoded the `MuxingApp` element in Segment/I
 
 The backport keeps `ChapterDisplay` semantics inside chapter parsing and skips the stray legacy `0x80` element in other contexts. Its regression test uses the already-pinned `media/mkv/sample.mkv` fixture and rewrites the existing `MuxingApp` element in memory, preserving the file length. It does not import the newer binary fixture added upstream.
 
-## Deferred HLS candidate (not in the 28-patch build)
+## Deferred HLS candidate (not in the 29-patch build)
 
-AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 28-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
+AndroidX issue [#3540](https://github.com/androidx/media/issues/3540) has a fix for HLS playlists with `FRAME-RATE=0.000`. It is deliberately not applied in this seven-AAR, 29-patch migration: the app consumes `media3-exoplayer-hls` from the Maven version catalog, while the custom AAR family does not build an HLS artifact. Applying the source patch here would not change the HLS code shipped by the app. It requires a separate HLS AAR/dependency integration and its own test/build coverage.
 
 ## Native decoder redistribution licenses
 
@@ -297,6 +297,12 @@ The patch marks only this already-consumed `Tracks` master for skipping: non-lev
 The Media3 1.11.1 image playback test already disables the no-progress watchdog, but ParameterizedImagePlaybackTest also trips the separate 60-second STUCK_PLAYING_NOT_ENDING detector under Robolectric's auto-advancing fake clock. The test is supposed to prove that the image playlist reaches STATE_ENDED; this detector fires before that expected transition in the synthetic runner.
 
 The source-only patch sets setStuckPlayingNotEndingTimeoutMs(Integer.MAX_VALUE) for this test player only. It does not change application ExoPlayer defaults, disable other stuck-player checks, skip image combinations, or remove the STATE_ENDED, duration, or output-dump assertions.
+
+## 0030 — Media3 RTL locale and styled-span preservation backport
+
+Backports AndroidX Media3 commit `72f611a96427a54dbd06961d31e984f2c3d6a42a` against the pinned `moneytoo/media` 1.11.1 source. The pinned BidiUtils implementation and test file are byte-identical to the upstream fix's parent (`3ee89a284fa39f3e1bd26c0ce615446444584293`), so the backport is exact rather than a guessed rebase.
+
+The fix forces a stable LTR formatter context independent of system locale, uses `FIRSTSTRONG_LTR` so logical-order RTL paragraphs retain their intended direction, and mutates the spannable from the final line backwards so inserted BiDi controls and CRLF normalization preserve character spans and paragraph spans. The upstream BidiUtils test suite is carried with the patch and run via `:lib-ui:test`; Nuvio's native `PlayerSubtitleRtlFix` session pipeline and its end-to-end host regression are also restored and retained.
 
 ## Further native and source-level hardening
 
