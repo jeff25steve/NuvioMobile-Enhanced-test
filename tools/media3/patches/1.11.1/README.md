@@ -304,6 +304,20 @@ Backports AndroidX Media3 commit `72f611a96427a54dbd06961d31e984f2c3d6a42a` agai
 
 The fix forces a stable LTR formatter context independent of system locale, uses `FIRSTSTRONG_LTR` so logical-order RTL paragraphs retain their intended direction, and mutates the spannable from the final line backwards so inserted BiDi controls and CRLF normalization preserve character spans and paragraph spans. The upstream BidiUtils test suite is carried with the patch and run via `:lib-ui:test`; Nuvio's native `PlayerSubtitleRtlFix` session pipeline and its end-to-end host regression are also restored and retained.
 
+## Application dependency integration
+
+Nuvio continues to request the stable `androidx.media3:media3-ui:1.11.1` coordinate from the version catalog. Root `settings.gradle.kts` routes only that exact module through the exclusive local Maven repository at `tools/media3/repository`; all other Media3 modules, including `media3-common` and ExoPlayer, continue resolving from the normal AndroidX repository at the same stable version. The local POM preserves the published 1.11.1 transitive dependency coordinates. The exclusive repository filter prevents Gradle from silently falling back to Google's unpatched UI artifact.
+
+The patched UI AAR is built from pinned source commit `7286492527b8db7116f56abe836cba62002e3029` after applying the ordered 29-patch series, including `0030-media3-bidi-utils-rtl-locale-span-preservation.patch`. The app-facing AAR is verified against SHA-256 `95fd1350d49219c612c0eac2ac81120363dc091d7b76bbc3b1d6ab62a7278cab` and Git blob `6ca522abe745785ef62b6a06793ff1af87399c35`. The seven-AAR qualification job installs its already-verified UI output into the local Maven repository before building APKs. Other Android CI lanes use the same source bootstrap so dependency resolution never depends on a stale or absent binary.
+
+For a local Android build, use JDK 21 and Android SDK platform 36/build-tools 36.0.0 to prepare the UI artifact before running the app's Gradle tasks:
+
+```sh
+sh tools/media3/prepare-patched-ui-for-app-build.sh
+```
+
+The helper checks the pinned source commit, applies the patch series, builds `:lib-ui:bundleReleaseAar`, and verifies the exact artifact fingerprint before installing it beside the local Maven POM. Restore the app's normal JDK 17 toolchain for Nuvio Gradle tasks. Do not remove the exclusive repository or substitute an unpatched Maven artifact. When a newer stable Media3 release becomes available, upgrade the full Media3 version alignment and rebase/retest this patch series together; do not move production to an RC solely to gain a higher version number.
+
 ## Further native and source-level hardening
 
 The current FFmpeg 9.1 JNI port retains the reviewed native hardening: it allocates codec extradata with `av_mallocz(size + AV_INPUT_BUFFER_PADDING_SIZE)`, checks JNI copy exceptions and channel-layout copy failures, cleans partially copied channel-layout allocations on failure, checks string-allocation failures, and uses a stack buffer for FFmpeg error formatting. The active native pins are dav1d 1.5.5 (commit `6c7bee685677fd997a431302be4fea8ea4017606`) and FFmpeg 9.1 (commit `6a99270c64693cc15df80e2fc8ce6b1628a954b5`). They are built as part of the seven-AAR qualification pipeline; the rebuilt artifacts must still pass native, AAR, APK and physical-device playback validation before distribution.
