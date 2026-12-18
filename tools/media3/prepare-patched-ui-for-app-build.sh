@@ -63,6 +63,14 @@ grep -Eq '^releaseVersion = "1\.11\.1"$' "$SOURCE_ROOT/gradle/libs.versions.toml
 # (the upstream BidiUtils RTL-locale/span fix), without changing Maven versions.
 sh "$REPO_ROOT/tools/media3/apply-patches.sh" "$SOURCE_ROOT"
 
+# Use the same reviewed Maven Central mirror as the native Media3 qualification
+# jobs so source bootstrap does not depend on direct Central availability.
+GRADLE_USER_HOME_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}"
+INIT_DIR="$GRADLE_USER_HOME_DIR/init.d"
+mkdir -p "$INIT_DIR"
+install -m 0644 "$REPO_ROOT/.github/gradle/maven-central-mirror.init.gradle" \
+    "$INIT_DIR/00-maven-central-mirror.init.gradle"
+
 (
     cd "$SOURCE_ROOT"
     ./gradlew --no-daemon --stacktrace --max-workers=2 :lib-ui:bundleReleaseAar
