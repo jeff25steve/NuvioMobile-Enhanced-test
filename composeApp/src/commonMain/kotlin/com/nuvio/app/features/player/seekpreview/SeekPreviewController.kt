@@ -300,13 +300,12 @@ internal class SeekPreviewController(
         feedFallbackJob?.cancel()
         feedCache.remove(positionMs)
         feedCache[positionMs] = bitmap
-        trimSeekPreviewCache(feedCache, MaxCachedFrames, MaxCachedPreviewBytes) { it.estimatedRgbaBytes() }
         val pendingTarget = feedArrivedTargetMs
         val pendingArrival = feedArrived
         if (
             pendingTarget != null &&
             pendingArrival != null &&
-            isSeekPreviewPrefetchResultForTarget(positionMs, pendingTarget)
+            isSeekPreviewPrefetchResultForTarget(positionMs, pendingTarget, feedCache.keys)
         ) {
             pendingArrival.complete(Unit)
             if (feedArrived === pendingArrival) {
@@ -314,6 +313,7 @@ internal class SeekPreviewController(
                 feedArrivedTargetMs = null
             }
         }
+        trimSeekPreviewCache(feedCache, MaxCachedFrames, MaxCachedPreviewBytes) { it.estimatedRgbaBytes() }
         val wanted = feedWanted
         val warmUpAnchor = feedAnchorMs.takeIf { feedWarming && wanted == null }
         if (
