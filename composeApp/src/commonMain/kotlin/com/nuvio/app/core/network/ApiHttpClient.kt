@@ -2,7 +2,6 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.availableForRead
 import io.ktor.utils.io.readAvailable
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
@@ -23,12 +22,13 @@ internal suspend fun readBoundedResponseBytes(
 
     val output = ByteArray(maxBytes + 1)
     var totalBytesRead = 0
+    var reachedEof = false
 
     try {
         while (totalBytesRead < output.size) {
-            // The callback overload consumes the public read buffer even after
-            // close; the byte-array overload returns -1 as soon as the channel
-            // is marked closed, which can discard its final buffered bytes.
+            // The callback overload is non-suspending and can consume buffered
+            // bytes even after close. A negative result only means that fewer
+            // than min bytes are available; it is not itself proof of EOF.
             val count = channel.readAvailable(min = 1) { buffer ->
                 val byteCount = minOf(
                     buffer.size,
@@ -46,9 +46,11 @@ internal suspend fun readBoundedResponseBytes(
                 continue
             }
 
-            // The callback overload is non-suspending. Wait for data or EOF,
-            // then retry it so bytes flushed during close are still consumed.
-            if (!channel.awaitContent() && channel.availableForRead == 0) break
+            // awaitContent(false) signals EOF, but the callback must be tried
+            // once more: Ktor may report closure before its final buffered
+            // bytes have been consumed.
+            if (reachedEof) break
+            reachedEof = !channel.awaitContent()
         }
 
         channel.closedCause?.let { throw it }
