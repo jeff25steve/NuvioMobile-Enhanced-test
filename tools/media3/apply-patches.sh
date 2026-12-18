@@ -465,7 +465,7 @@ verify_patched_tree() {
         || fail "ExoPlayer updateIsLoading must ignore idle and ended states."
     grep -Fq 'playbackEndsWhileMediaPeriodIsLoading_isLoadingBecomesFalse' "$EXOPLAYER_LOADING_TEST_TARGET" \
         || fail "ExoPlayer ended/loading regression test is missing."
-    grep -Fq '.setStuckPlayingNotEndingTimeoutMs(Integer.MAX_VALUE)' "$IMAGE_PLAYBACK_TEST_TARGET" \\
+    grep -Fq '.setStuckPlayingNotEndingTimeoutMs(Integer.MAX_VALUE)' "$IMAGE_PLAYBACK_TEST_TARGET" \
         || fail "Parameterized image playback tests must disable only the synthetic stuck-without-ending timeout while retaining STATE_ENDED assertions."
 
     SEEK_METHOD_BLOCK="$(sed -n '950,1005p' "$EXOPLAYER_IMPL_SOURCE")"
