@@ -1,9 +1,6 @@
 diff --git a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/e2etest/ParameterizedImagePlaybackTest.java b/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/e2etest/ParameterizedImagePlaybackTest.java
 --- a/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/e2etest/ParameterizedImagePlaybackTest.java
 +++ b/libraries/exoplayer/src/test/java/androidx/media3/exoplayer/e2etest/ParameterizedImagePlaybackTest.java
-@@ -78,4 +78,5 @@
-         new ExoPlayer.Builder(applicationContext)
-             .setStuckPlayingDetectionTimeoutMs(Integer.MAX_VALUE)
+@@ -81,1 +81,2 @@
+            .setStuckPlayingDetectionTimeoutMs(Integer.MAX_VALUE)
 +            .setStuckPlayingNotEndingTimeoutMs(Integer.MAX_VALUE)
-             .setClock(clock)
-             .build();
