@@ -30,7 +30,7 @@ internal suspend fun readBoundedResponseBytes(
             // channel is marked closed, even if its final internal read buffer still
             // contains bytes. Drain that buffer directly, including after EOF.
             val source = channel.readBuffer
-            if (!source.exhausted()) {
+            if (source.remaining > 0L) {
                 val count = minOf(
                     (output.size - totalBytesRead).toLong(),
                     source.remaining,
@@ -42,7 +42,7 @@ internal suspend fun readBoundedResponseBytes(
 
             // awaitContent suspends while open; after EOF, inspect the buffer once
             // more before deciding that the response is complete.
-            if (!channel.awaitContent() && channel.readBuffer.exhausted()) break
+            if (!channel.awaitContent() && channel.readBuffer.remaining == 0L) break
         }
 
         channel.closedCause?.let { throw it }
