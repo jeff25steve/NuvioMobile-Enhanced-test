@@ -261,14 +261,17 @@ private class ExoSeekPreviewPrecisionGrabber(
         check(!released.get()) { "seek precision grabber is released" }
         require(positionMs >= 0L) { "seek position must be non-negative" }
         val request = PrecisionCaptureRequest(generation, positionMs)
+        val previousRequest = activeRequest.getAndSet(request)
+        if (previousRequest != null) {
+            previousRequest.future.cancel(true)
+            clearOutputTicket(previousRequest)
+        }
         try {
             precisionOnMainThread {
                 check(!released.get()) { "seek precision grabber is released" }
-                val previousRequest = activeRequest.getAndSet(request)
-                if (previousRequest != null) {
-                    previousRequest.future.cancel(true)
-                    clearOutputTicket(previousRequest)
-                }
+                // The main-thread handoff may outlive its caller. Never resurrect a request
+                // that timed out, was cancelled, or was superseded while waiting in the queue.
+                if (activeRequest.get() !== request || request.future.isDone) return@precisionOnMainThread
                 outputTicket.get()?.takeIf { it.request !== request }?.let { staleTicket ->
                     outputTicket.compareAndSet(staleTicket, null)
                     videoRenderer.get()?.clearPendingTicket(staleTicket.request)
@@ -307,7 +310,6 @@ private class ExoSeekPreviewPrecisionGrabber(
             clearOutputTicket(request)
         }
     }
-
     fun cancelPendingFrame() {
         val request = activeRequest.getAndSet(null) ?: return
         request.future.cancel(true)
