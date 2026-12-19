@@ -68,7 +68,7 @@ class TmdbServiceTest {
         assertFalse(isTmdbReadAccessToken("header..signature"))
     }
 
-est
+    @Test
     fun restoringPersistedTmdbToImdbMappingAlsoRestoresReverseLookupKey() {
         assertEquals(
             "tt0133093:movie",
@@ -86,4 +86,14 @@ est
         assertNull(restoredImdbToTmdbCacheKey("603:unknown", "tt0133093"))
     }
 
+    @Test
+    fun reverseLookupRestoreNormalizesUppercaseImdbIdentifiers() {
+        assertEquals(
+            "tt0133093:movie",
+            restoredImdbToTmdbCacheKey(
+                tmdbToImdbCacheKey = "603:movie",
+                imdbId = "TT0133093",
+            ),
+        )
+    }
 }
