@@ -365,7 +365,7 @@ object MetaDetailsRepository {
                         settings = mdbListSettings,
                         settingsFingerprint = metaScreenSettingsFingerprint,
                         tmdbEnrichmentComplete = cachedEntry.tmdbEnrichmentComplete,
-                        tmdbEnrichmentItemId = resolveTmdbEnrichmentItemId(id, metaLookupId),
+                        tmdbEnrichmentItemId = id,
                     )
                 }
                 if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
