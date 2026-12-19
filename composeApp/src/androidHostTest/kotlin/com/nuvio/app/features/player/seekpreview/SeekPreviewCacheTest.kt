@@ -116,6 +116,19 @@ class SeekPreviewCacheTest {
     }
 
     @Test
+    fun nearestKeyframeRemainsAvailableAsFallbackAcrossLongGops() {
+        assertEquals(
+            12_000L,
+            nearestSeekPreviewCachePositionAtOrBeforeTarget(
+                cachePositions = listOf(1_000L, 12_000L, 21_000L, 28_000L),
+                requestedPositionMs = 20_000L,
+                maxDistanceMs = Long.MAX_VALUE,
+            ),
+        )
+        assertFalse(isSeekPreviewCacheHitUsable(12_000L, 20_000L, 2_000L))
+    }
+
+    @Test
     fun nearestCachedFrameHandlesMaximumTimelinePositionWithoutOverflow() {
         assertEquals(
             Long.MAX_VALUE - 1L,
@@ -128,11 +141,13 @@ class SeekPreviewCacheTest {
     }
 
     @Test
-    fun lateThumbnailIsPublishedOnlyWhenItStillMatchesTheCurrentTarget() {
-        assertTrue(shouldPublishSeekPreviewFrame(9_500L, 10_000L, null, 1_000L))
-        assertFalse(shouldPublishSeekPreviewFrame(2_000L, 10_000L, null, 1_000L))
-        assertTrue(shouldPublishSeekPreviewFrame(9_500L, null, 10_000L, 1_000L))
-        assertFalse(shouldPublishSeekPreviewFrame(9_500L, null, null, 1_000L))
+    fun nativeThumbnailAtOrBeforeTargetRemainsPublishableAcrossLongGops() {
+        assertTrue(shouldPublishSeekPreviewFrame(9_500L, 10_000L, null))
+        assertTrue(shouldPublishSeekPreviewFrame(2_000L, 10_000L, null))
+        assertTrue(shouldPublishSeekPreviewFrame(9_500L, null, 10_000L))
+        assertFalse(shouldPublishSeekPreviewFrame(10_001L, 10_000L, null))
+        assertFalse(shouldPublishSeekPreviewFrame(-1L, 10_000L, null))
+        assertFalse(shouldPublishSeekPreviewFrame(9_500L, null, null))
     }
 
     @Test

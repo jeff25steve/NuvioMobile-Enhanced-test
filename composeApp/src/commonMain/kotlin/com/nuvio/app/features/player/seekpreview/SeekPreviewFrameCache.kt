@@ -61,11 +61,28 @@ internal fun isSeekPreviewCacheHitUsable(
 ): Boolean = cachedPositionMs != null &&
     isSeekPreviewFrameWithinDistance(cachedPositionMs, requestedPositionMs, maxDistanceMs)
 
+/**
+ * Native thumbnails are keyed to the video keyframe at or before the requested timestamp.
+ * A long GOP can make that keyframe much more than two seconds earlier; it is still the
+ * correct preview for that request.
+ */
+internal fun isSeekPreviewKeyframeAtOrBeforeTarget(
+    framePositionMs: Long,
+    requestedPositionMs: Long,
+): Boolean = framePositionMs >= 0L &&
+    requestedPositionMs >= 0L &&
+    framePositionMs <= requestedPositionMs
+
 internal fun isSeekPreviewPrefetchResultForTarget(
     framePositionMs: Long,
     requestedPositionMs: Long,
-    maxDistanceMs: Long,
-): Boolean = isSeekPreviewFrameWithinDistance(framePositionMs, requestedPositionMs, maxDistanceMs)
+    availableKeyframePositions: Iterable<Long>,
+): Boolean = isSeekPreviewKeyframeAtOrBeforeTarget(framePositionMs, requestedPositionMs) &&
+    nearestSeekPreviewCachePositionAtOrBeforeTarget(
+        availableKeyframePositions,
+        requestedPositionMs,
+        Long.MAX_VALUE,
+    ) == framePositionMs
 
 /**
  * Finds the closest cached frame that is still representative of the requested timeline position.
@@ -91,15 +108,38 @@ internal fun nearestSeekPreviewCachePosition(
     return bestPosition
 }
 
-/** A late thumbnail is useful only while it remains near the active seek or warm-up anchor. */
+/**
+ * Finds the most recent cached native keyframe at or before the requested timeline position.
+ * Native thumbnails use this same preceding-keyframe contract, so a future frame is not a valid
+ * fallback even when it happens to be closer in absolute time.
+ */
+internal fun nearestSeekPreviewCachePositionAtOrBeforeTarget(
+    cachePositions: Iterable<Long>,
+    requestedPositionMs: Long,
+    maxDistanceMs: Long,
+): Long? {
+    if (requestedPositionMs < 0L || maxDistanceMs < 0L) return null
+    var bestPosition: Long? = null
+    for (candidate in cachePositions) {
+        if (candidate > requestedPositionMs) continue
+        if (!isSeekPreviewFrameWithinDistance(candidate, requestedPositionMs, maxDistanceMs)) continue
+        if (bestPosition == null || candidate > bestPosition) bestPosition = candidate
+    }
+    return bestPosition
+}
+
+/**
+ * A native keyframe is publishable for the active seek/warm-up target when it is not after it.
+ * Do not apply the cache-hit distance tolerance here: keyframe gaps vary by source and may be
+ * longer than two seconds.
+ */
 internal fun shouldPublishSeekPreviewFrame(
     candidatePositionMs: Long,
     requestedPositionMs: Long?,
     warmUpAnchorMs: Long?,
-    maxDistanceMs: Long,
 ): Boolean {
     val target = requestedPositionMs ?: warmUpAnchorMs ?: return false
-    return isSeekPreviewFrameWithinDistance(candidatePositionMs, target, maxDistanceMs)
+    return isSeekPreviewKeyframeAtOrBeforeTarget(candidatePositionMs, target)
 }
 
 internal fun seekPreviewPrefetchTargets(

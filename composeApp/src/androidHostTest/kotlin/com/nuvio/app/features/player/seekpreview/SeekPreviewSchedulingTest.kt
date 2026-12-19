@@ -7,19 +7,30 @@ import kotlin.test.assertTrue
 
 class SeekPreviewSchedulingTest {
     @Test
-    fun cacheHitUsesSameTwoSecondThresholdAsVisibleFallbackFrames() {
+    fun cacheHitRequiresFrameWithinTwoSecondRefreshTolerance() {
         assertTrue(isSeekPreviewCacheHitUsable(8_000L, 10_000L, 2_000L))
         assertTrue(isSeekPreviewCacheHitUsable(12_000L, 10_000L, 2_000L))
         assertFalse(isSeekPreviewCacheHitUsable(7_999L, 10_000L, 2_000L))
         assertFalse(isSeekPreviewCacheHitUsable(12_001L, 10_000L, 2_000L))
+        assertFalse(isSeekPreviewCacheHitUsable(12_000L, 20_000L, 2_000L))
         assertFalse(isSeekPreviewCacheHitUsable(null, 10_000L, 2_000L))
     }
 
     @Test
-    fun prefetchCallbackOnlyCompletesForTheRequestedTargetWindow() {
-        assertTrue(isSeekPreviewPrefetchResultForTarget(31_000L, 30_000L, 2_000L))
-        assertFalse(isSeekPreviewPrefetchResultForTarget(30_000L, 45_000L, 2_000L))
-        assertFalse(isSeekPreviewPrefetchResultForTarget(-1L, 45_000L, 2_000L))
+    fun prefetchCallbackAcceptsLatestPreviousKeyframeAcrossLongGops() {
+        val exactKeyframeCached = listOf(1_000L, 12_000L, 30_000L, 31_000L)
+        assertTrue(isSeekPreviewPrefetchResultForTarget(30_000L, 30_000L, exactKeyframeCached))
+
+        val longGopKeyframes = listOf(1_000L, 12_000L, 31_000L)
+        assertTrue(isSeekPreviewPrefetchResultForTarget(12_000L, 30_000L, longGopKeyframes))
+
+        // A delayed callback from an older request must not acknowledge the target when a
+        // newer keyframe at or before it is already cached.
+        val newerKeyframeAlreadyCached = listOf(1_000L, 12_000L, 28_000L, 31_000L)
+        assertFalse(isSeekPreviewPrefetchResultForTarget(12_000L, 30_000L, newerKeyframeAlreadyCached))
+
+        assertFalse(isSeekPreviewPrefetchResultForTarget(30_001L, 30_000L, longGopKeyframes))
+        assertFalse(isSeekPreviewPrefetchResultForTarget(-1L, 30_000L, longGopKeyframes))
     }
 
     @Test
