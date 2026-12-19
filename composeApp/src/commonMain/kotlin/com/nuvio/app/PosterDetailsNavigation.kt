@@ -4,8 +4,8 @@ import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.voice.voiceSearchArtworkUrls
-import com.nuvio.app.navigation.DetailRoute
 import com.nuvio.app.navigation.AppRoute
+import com.nuvio.app.navigation.DetailRoute
 
 /**
  * Keeps voice-search source preference separate from the catalogue provider that supplied a poster.
@@ -80,7 +80,6 @@ internal fun MetaPreview.toDetailRoute(): DetailRoute {
         initialArtworkFallbackUrls = artworkCandidates.drop(1),
     )
 }
-
 
 internal fun prefetchMetaForRoute(
     route: AppRoute,
