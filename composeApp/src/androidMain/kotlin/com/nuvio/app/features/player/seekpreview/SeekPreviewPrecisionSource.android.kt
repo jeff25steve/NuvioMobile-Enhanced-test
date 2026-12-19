@@ -488,3 +488,293 @@ internal class PrecisionFrameShaderProgram(
         super.queueInputFrame(glObjectsProvider, inputTexture, presentationTimeUs)
     }
 }
+
+@UnstableApi
+private class PrecisionVideoRenderer(
+    context: Context,
+    eventListener: VideoRendererEventListener,
+    mediaCodecSelector: MediaCodecSelector,
+    private val activeRequest: AtomicReference<PrecisionCaptureRequest?>,
+    private val outputTicket: AtomicReference<PrecisionOutputTicket?>,
+    private val capturedGeneration: AtomicLong,
+    private val onIneligibleFormat: (Throwable) -> Unit,
+) : MediaCodecVideoRenderer(
+    MediaCodecVideoRenderer.Builder(context)
+        .setMediaCodecSelector(mediaCodecSelector)
+        .setAllowedJoiningTimeMs(0)
+        .setEventHandler(Util.createHandlerForCurrentOrMainLooper())
+        .setEventListener(eventListener)
+        .setMaxDroppedFramesToNotify(0),
+) {
+    private var effectsFromPlayer: List<Effect> = emptyList()
+    private var rotation: Effect? = null
+
+    @Volatile
+    private var precisionFormatState: PrecisionFormatState? = null
+
+    fun clearPendingTicket() {
+        outputTicket.set(null)
+    }
+
+    fun applyCurrentFormatState(request: PrecisionCaptureRequest) {
+        val state = precisionFormatState ?: return
+        if (!state.eligible) {
+            onIneligibleFormat(
+                SeekPreviewPrecisionUnsupportedException(
+                    state.rejectionReason ?: "video format is not eligible for precision refinement",
+                ),
+            )
+        } else {
+            request.toleranceUs = state.toleranceUs
+        }
+    }
+
+    override fun onStreamChanged(
+        formats: Array<Format>,
+        startPositionUs: Long,
+        offsetUs: Long,
+        mediaPeriodId: MediaSource.MediaPeriodId,
+    ) {
+        super.onStreamChanged(formats, startPositionUs, offsetUs, mediaPeriodId)
+        setRotation(null)
+        precisionFormatState = null
+        outputTicket.set(null)
+    }
+
+    override fun setVideoEffects(effects: List<Effect>) {
+        effectsFromPlayer = effects
+        applyEffects()
+    }
+
+    override fun onInputFormatChanged(formatHolder: FormatHolder): DecoderReuseEvaluation? {
+        val format = formatHolder.format
+        if (format != null) {
+            val rotationEffect = if (format.rotationDegrees != 0) {
+                ScaleAndRotateTransformation.Builder()
+                    .setRotationDegrees((360 - format.rotationDegrees).toFloat())
+                    .build()
+            } else {
+                null
+            }
+            setRotation(rotationEffect)
+            if (format.rotationDegrees != 0) {
+                // Apply the container rotation in the existing GL effects pipeline exactly once.
+                formatHolder.format = format.buildUpon().setRotationDegrees(0).build()
+            }
+        }
+        val state = if (format == null) {
+            PrecisionFormatState(
+                eligible = false,
+                toleranceUs = seekPreviewPrecisionToleranceUs(null),
+                rejectionReason = "video format metadata is unavailable",
+            )
+        } else {
+            val colorInfo = format.colorInfo
+            val eligible = isSeekPreviewPrecisionFormatEligible(
+                sampleMimeType = format.sampleMimeType,
+                codecs = format.codecs,
+                hasExplicitSdrTransfer = colorInfo?.colorTransfer == C.COLOR_TRANSFER_SDR,
+                hasKnownSdrColorSpace = colorInfo?.colorSpace == C.COLOR_SPACE_BT709 ||
+                    colorInfo?.colorSpace == C.COLOR_SPACE_BT601,
+                hasHdrStaticInfo = colorInfo?.hdrStaticInfo != null,
+                hasDrm = format.drmInitData != null,
+            )
+            PrecisionFormatState(
+                eligible = eligible,
+                toleranceUs = seekPreviewPrecisionToleranceUs(format.frameRate),
+                rejectionReason = if (eligible) null else
+                    "precision refinement requires explicitly signalled SDR BT.709/BT.601 video without HDR, Dolby Vision or DRM",
+            )
+        }
+        precisionFormatState = state
+        activeRequest.get()?.let(::applyCurrentFormatState)
+        return super.onInputFormatChanged(formatHolder)
+    }
+
+    override fun isReady(): Boolean {
+        val request = activeRequest.get() ?: return true
+        return request.future.isDone || super.isReady()
+    }
+
+    override fun processOutputBuffer(
+        positionUs: Long,
+        elapsedRealtimeUs: Long,
+        codec: MediaCodecAdapter?,
+        buffer: ByteBuffer?,
+        bufferIndex: Int,
+        bufferFlags: Int,
+        sampleCount: Int,
+        bufferPresentationTimeUs: Long,
+        isDecodeOnlyBuffer: Boolean,
+        isLastBuffer: Boolean,
+        format: Format,
+    ): Boolean {
+        val request = activeRequest.get()
+        if (
+            shouldDrainSeekPreviewPrecisionOutput(
+                hasActiveRequest = request != null,
+                requestCompleted = request?.future?.isDone == true,
+                frameAlreadyCaptured = request != null && capturedGeneration.get() == request.generation,
+            )
+        ) {
+            val activeCodec = codec ?: return false
+            val adjustedOutputTimeUs = seekPreviewAdjustedPresentationTimeUs(
+                bufferPresentationTimeUs,
+                getOutputStreamOffsetUs(),
+            ) ?: bufferPresentationTimeUs
+            dropOutputBuffer(activeCodec, bufferIndex, adjustedOutputTimeUs)
+            return true
+        }
+        if (request == null) return false
+        if (outputTicket.get() != null) return false
+
+        if (isDecodeOnlyBuffer && !isLastBuffer) {
+            return super.processOutputBuffer(
+                positionUs,
+                elapsedRealtimeUs,
+                codec,
+                buffer,
+                bufferIndex,
+                bufferFlags,
+                sampleCount,
+                bufferPresentationTimeUs,
+                isDecodeOnlyBuffer,
+                isLastBuffer,
+                format,
+            )
+        }
+        val adjustedPresentationTimeUs = seekPreviewAdjustedPresentationTimeUs(
+            bufferPresentationTimeUs,
+            getOutputStreamOffsetUs(),
+        ) ?: run {
+            onIneligibleFormat(
+                SeekPreviewPrecisionUnsupportedException("decoded presentation timestamp overflows the media timeline"),
+            )
+            return false
+        }
+        val targetUs = request.targetPositionMs.takeIf { it <= Long.MAX_VALUE / 1_000L }
+            ?.times(1_000L)
+            ?: run {
+                onIneligibleFormat(IllegalArgumentException("precision target timestamp overflows microseconds"))
+                return false
+            }
+        val latestAcceptedUs = if (request.toleranceUs > Long.MAX_VALUE - targetUs) {
+            Long.MAX_VALUE
+        } else {
+            targetUs + request.toleranceUs
+        }
+        if (adjustedPresentationTimeUs > latestAcceptedUs) {
+            val activeCodec = codec ?: return false
+            onIneligibleFormat(
+                SeekPreviewPrecisionSourceFailureException(
+                    "decoder output passed the requested precision timestamp window",
+                    IllegalStateException("decoded frame is later than the allowed presentation-time window"),
+                ),
+            )
+            dropOutputBuffer(activeCodec, bufferIndex, adjustedPresentationTimeUs)
+            return true
+        }
+        if (
+            !isSeekPreviewPrecisionTimestampUsUsable(
+                presentationTimeUs = adjustedPresentationTimeUs,
+                requestedPositionMs = request.targetPositionMs,
+                toleranceUs = request.toleranceUs,
+            )
+        ) {
+            return super.processOutputBuffer(
+                positionUs,
+                elapsedRealtimeUs,
+                codec,
+                buffer,
+                bufferIndex,
+                bufferFlags,
+                sampleCount,
+                bufferPresentationTimeUs,
+                isDecodeOnlyBuffer,
+                isLastBuffer,
+                format,
+            )
+        }
+
+        val ticket = PrecisionOutputTicket(
+            request = request,
+            bufferPresentationTimeUs = bufferPresentationTimeUs,
+            adjustedPresentationTimeUs = adjustedPresentationTimeUs,
+        )
+        if (!outputTicket.compareAndSet(null, ticket)) return false
+        val processed = super.processOutputBuffer(
+            positionUs,
+            elapsedRealtimeUs,
+            codec,
+            buffer,
+            bufferIndex,
+            bufferFlags,
+            sampleCount,
+            bufferPresentationTimeUs,
+            isDecodeOnlyBuffer,
+            isLastBuffer,
+            format,
+        )
+        if (!processed) outputTicket.compareAndSet(ticket, null)
+        return processed
+    }
+
+    override fun renderOutputBufferV21(
+        codec: MediaCodecAdapter,
+        index: Int,
+        presentationTimeUs: Long,
+        releaseTimeNs: Long,
+    ) {
+        val ticket = outputTicket.get()
+        val request = activeRequest.get()
+        if (
+            ticket != null &&
+            ticket.request === request &&
+            ticket.adjustedPresentationTimeUs == presentationTimeUs &&
+            request?.future?.isDone == false
+        ) {
+            ticket.rendererReleasedFrame = true
+        }
+        super.renderOutputBufferV21(codec, index, presentationTimeUs, releaseTimeNs)
+    }
+
+    override fun dropOutputBuffer(codec: MediaCodecAdapter, index: Int, presentationTimeUs: Long) {
+        val ticket = outputTicket.get()
+        if (ticket?.adjustedPresentationTimeUs == presentationTimeUs) {
+            outputTicket.compareAndSet(ticket, null)
+        }
+        super.dropOutputBuffer(codec, index, presentationTimeUs)
+    }
+
+    override fun onPositionReset(
+        positionUs: Long,
+        joining: Boolean,
+        sampleStreamIsResetToKeyFrame: Boolean,
+    ) {
+        outputTicket.set(null)
+        super.onPositionReset(positionUs, joining, sampleStreamIsResetToKeyFrame)
+    }
+
+    private fun setRotation(value: Effect?) {
+        rotation = value
+        applyEffects()
+    }
+
+    private fun applyEffects() {
+        super.setVideoEffects(listOfNotNull(rotation) + effectsFromPlayer)
+    }
+}
+
+private fun <T> precisionOnMainThread(block: () -> T): T {
+    if (Looper.myLooper() == Looper.getMainLooper()) return block()
+    val result = AtomicReference<Result<T>>()
+    val completed = CountDownLatch(1)
+    Handler(Looper.getMainLooper()).post {
+        result.set(runCatching(block))
+        completed.countDown()
+    }
+    check(completed.await(PrecisionFrameTimeoutSeconds + 1L, TimeUnit.SECONDS)) {
+        "main thread busy during seek precision request"
+    }
+    return result.get().getOrThrow()
+}
