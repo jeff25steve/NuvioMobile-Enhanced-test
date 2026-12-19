@@ -17,8 +17,9 @@ internal data class ResolvedMeta<T>(
  * [fetchMeta] may await a previously-started Deferred, allowing callers to keep
  * their existing concurrent network prefetch while preserving manifest priority.
  * [onSelectedMeta] publishes the selected base result before callers perform
- * slower enrichment work. Series results are published only after usable episodes
- * have been selected or merged.
+ * slower enrichment work. If a series has a usable episode list, the selected
+ * or merged result is published; otherwise the existing preferred fallback is
+ * published after the manifest scan completes.
  */
 internal suspend fun <T> resolveMetaFromManifests(
     requestedType: String,
