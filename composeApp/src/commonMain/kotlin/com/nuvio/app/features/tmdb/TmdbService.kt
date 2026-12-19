@@ -145,6 +145,10 @@ object TmdbService {
             val imdbId = line.substringAfter('=', "")
             if (key.isNotEmpty() && imdbId.startsWith("tt") && key !in tmdbToImdbCache) {
                 tmdbToImdbCache[key] = imdbId
+                val reverseCacheKey = restoredImdbToTmdbCacheKey(key, imdbId)
+                if (reverseCacheKey != null) {
+                    imdbToTmdbCache[reverseCacheKey] = key.substringBefore(':')
+                }
             }
         }
     }
@@ -234,7 +238,28 @@ object TmdbService {
         }
 }
 
-internal fun restoredImdbToTmdbCacheKey(tmdbToImdbCacheKey: String, imdbId: String): String? = null
+internal fun restoredImdbToTmdbCacheKey(tmdbToImdbCacheKey: String, imdbId: String): String? {
+    val separatorIndex = tmdbToImdbCacheKey.indexOf(':')
+    if (separatorIndex <= 0 || separatorIndex == tmdbToImdbCacheKey.lastIndex) return null
+
+    val tmdbId = tmdbToImdbCacheKey.substring(0, separatorIndex)
+        .takeIf { value -> value.all(Char::isDigit) }
+        ?: return null
+    val mediaType = tmdbToImdbCacheKey.substring(separatorIndex + 1)
+        .trim()
+        .lowercase()
+        .takeIf { it == "movie" || it == "tv" }
+        ?: return null
+    val normalizedImdbId = imdbId.trim().lowercase()
+        .takeIf { value ->
+            value.startsWith("tt") &&
+                value.length > 2 &&
+                value.substring(2).all(Char::isDigit)
+        }
+        ?: return null
+
+    return "$normalizedImdbId:$mediaType"
+}
 
 internal fun buildTmdbUrl(
     endpoint: String,
