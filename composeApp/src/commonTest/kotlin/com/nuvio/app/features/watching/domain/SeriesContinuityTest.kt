@@ -140,6 +140,36 @@ class SeriesContinuityTest {
     }
 
     @Test
+    fun continueWatchingProgressEntries_prefers_furthest_episode_over_newer_earlier_completion() {
+        val inProgress = WatchingProgressRecord(
+            content = show,
+            videoId = "show:2:4",
+            seasonNumber = 2,
+            episodeNumber = 4,
+            lastUpdatedEpochMs = 10L,
+            lastPositionMs = 10_000L,
+        )
+        val completedBehind = WatchingProgressRecord(
+            content = show,
+            videoId = "show:2:2",
+            seasonNumber = 2,
+            episodeNumber = 2,
+            lastUpdatedEpochMs = 20L,
+            isCompleted = true,
+        )
+        val records = listOf(inProgress, completedBehind)
+
+        assertEquals(
+            listOf("show:2:4"),
+            continueWatchingProgressEntries(records).map { it.videoId },
+        )
+        assertEquals(
+            emptyList(),
+            continueWatchingProgressEntries(records, preferFurthestEpisode = false),
+        )
+    }
+
+    @Test
     fun resumeProgressForSeries_coalesces_series_type_variants_independent_of_input_order() {
         val staleResume = WatchingProgressRecord(
             content = WatchingContentRef(type = "SeRiEs", id = "show"),
