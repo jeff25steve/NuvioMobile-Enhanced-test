@@ -140,6 +140,7 @@ private class PrecisionCaptureRequest(
     val targetPositionMs: Long,
 ) {
     val future = CompletableFuture<SeekPreviewPrecisionFrame>()
+    val captureClaimed = AtomicBoolean(false)
 
     @Volatile
     var toleranceUs: Long = seekPreviewPrecisionToleranceUs(null)
@@ -432,21 +433,22 @@ private class ExoSeekPreviewPrecisionGrabber(
         try {
             buffer.rewind()
             bitmap.copyPixelsFromBuffer(buffer)
-            if (
-                activeRequest.get() === request &&
-                outputTicket.compareAndSet(ticket, null) &&
-                !request.future.isDone
-            ) {
-                // Mark the generation before releasing the ticket. Otherwise the renderer
-                // can queue a second output ticket in the gap before this GL callback returns.
-                capturedGeneration.set(request.generation)
-                val published = request.future.complete(
-                    SeekPreviewPrecisionFrame(
-                        presentationTimeUs = ticket.adjustedPresentationTimeUs,
-                        bitmap = bitmap.asImageBitmap(),
-                    ),
-                )
-                if (published) ownershipTransferred = true
+            if (activeRequest.get() === request && request.captureClaimed.compareAndSet(false, true)) {
+                val ticketReleased = outputTicket.compareAndSet(ticket, null)
+                if (ticketReleased && activeRequest.get() === request && !request.future.isDone) {
+                    capturedGeneration.set(request.generation)
+                    val published = request.future.complete(
+                        SeekPreviewPrecisionFrame(
+                            presentationTimeUs = ticket.adjustedPresentationTimeUs,
+                            bitmap = bitmap.asImageBitmap(),
+                        ),
+                    )
+                    if (published) ownershipTransferred = true
+                } else if (activeRequest.get() === request && !request.future.isDone) {
+                    // The output changed while readback was in progress; allow a later
+                    // valid frame to claim this request instead of leaving it stuck.
+                    request.captureClaimed.set(false)
+                }
             }
         } finally {
             if (!ownershipTransferred) bitmap.recycle()
@@ -622,7 +624,8 @@ private class PrecisionVideoRenderer(
             shouldDrainSeekPreviewPrecisionOutput(
                 hasActiveRequest = request != null,
                 requestCompleted = request?.future?.isDone == true,
-                frameAlreadyCaptured = request != null && capturedGeneration.get() == request.generation,
+                frameAlreadyCaptured = request != null &&
+                (capturedGeneration.get() == request.generation || request.captureClaimed.get()),
             )
         ) {
             val activeCodec = codec ?: return false
