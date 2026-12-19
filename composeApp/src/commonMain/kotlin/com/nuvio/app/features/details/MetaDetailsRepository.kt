@@ -657,15 +657,24 @@ object MetaDetailsRepository {
             preferredProviderKey = null,
         )
 
-        val resolved = resolveMetaFromManifests(type, manifests) { candidate ->
-            tryFetchMeta(
-                candidate.manifest,
-                type,
-                candidate.requestedId,
-                includeMdbList = false,
-                enrichmentId = resolveTmdbEnrichmentItemId(id, metaLookupId),
-            )
-        }
+        val resolved = fetchMetaWithTimeoutThenEnrich(
+            fetchTimeoutMs = FETCH_TIMEOUT_MS,
+            fetch = {
+                resolveMetaFromManifests(type, manifests) { candidate ->
+                    fetchAddonMeta(candidate.manifest, type, candidate.requestedId)
+                }
+            },
+            enrich = { selected ->
+                selected.copy(
+                    meta = enrichFetchedMeta(
+                        manifest = selected.manifest,
+                        result = selected.meta,
+                        id = resolveTmdbEnrichmentItemId(id, metaLookupId),
+                        includeMdbList = false,
+                    ),
+                )
+            },
+        )
         if (resolved != null) {
             if (cacheResult) {
                 cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
@@ -926,19 +935,6 @@ object MetaDetailsRepository {
             source = MetaDetailsSource.Addon(manifest.voiceSearchProviderKey()),
         )
     }
-
-    private suspend fun tryFetchMeta(
-        manifest: AddonManifest,
-        type: String,
-        id: String,
-        includeMdbList: Boolean,
-        enrichmentId: String = id,
-    ): MetaDetails? =
-        fetchMetaWithTimeoutThenEnrich(
-            fetchTimeoutMs = FETCH_TIMEOUT_MS,
-            fetch = { fetchAddonMeta(manifest, type, id) },
-            enrich = { meta -> enrichFetchedMeta(manifest, meta, enrichmentId, includeMdbList) },
-        )
 
     private suspend fun fetchAddonMeta(
         manifest: AddonManifest,
