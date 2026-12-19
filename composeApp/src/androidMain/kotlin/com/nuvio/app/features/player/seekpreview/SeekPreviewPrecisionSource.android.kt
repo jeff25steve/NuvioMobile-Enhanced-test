@@ -164,7 +164,7 @@ private class PrecisionOutputTicket(
 @OptIn(UnstableApi::class)
 private class ExoSeekPreviewPrecisionGrabber(
     context: Context,
-    url: String,
+    private val url: String,
     headers: Map<String, String>,
     targetShortSidePx: Int,
     initialScrubbingModeEnabled: Boolean,
