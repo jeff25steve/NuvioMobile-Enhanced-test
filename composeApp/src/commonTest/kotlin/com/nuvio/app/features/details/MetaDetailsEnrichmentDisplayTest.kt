@@ -1,5 +1,8 @@
 package com.nuvio.app.features.details
 
+import com.nuvio.app.features.details.components.DetailProductionGroup
+import com.nuvio.app.features.details.components.DetailProductionKind
+import com.nuvio.app.features.details.components.detailProductionGroups
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
