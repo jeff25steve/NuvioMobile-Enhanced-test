@@ -149,11 +149,6 @@ jobs:
           # Never compile stale backend endpoints or signing credentials from the secret.
           sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE|NUVIO_SUPABASE_URL|NUVIO_SUPABASE_ANON_KEY|NUVIO_SUPABASE_FALLBACK_URL)[[:space:]]*=/d' local.properties
 
-          if ! grep -Eq '^TMDB_API_KEY=.+$' local.properties; then
-            echo "Missing required app-wide TMDB_API_KEY in NUVIO_LOCAL_PROPERTIES_BASE64" >&2
-            exit 1
-          fi
-
           discovery_json="$(curl --fail --silent --show-error --location \
             --retry 3 --connect-timeout 10 --max-time 30 \
             https://api.nuvio.tv/.well-known/nuvio)"
