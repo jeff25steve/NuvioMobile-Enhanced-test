@@ -406,12 +406,22 @@ object MetaDetailsRepository {
                 return@launchActiveLoad
             }
 
+            val enrichmentItemId = tmdbEnrichmentFallbackItemId(id, metaLookupId)
             val result = withContext(Dispatchers.Default) {
                 fetchFirstAvailableMeta(
                     manifests,
                     type,
-                    tmdbEnrichmentFallbackItemId(id, metaLookupId),
-                )
+                    enrichmentItemId,
+                ) { provisionalMeta ->
+                    withContext(Dispatchers.Main) {
+                        if (isCurrentLoad(requestKey, requestJob)) {
+                            _uiState.value = MetaDetailsUiState(
+                                isLoading = true,
+                                meta = provisionalMeta.withUnreleasedFilter(),
+                            )
+                        }
+                    }
+                }
             }
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             if (result != null) {
@@ -797,6 +807,7 @@ object MetaDetailsRepository {
         manifests: List<MetaDetailsManifestCandidate>,
         type: String,
         enrichmentItemId: String,
+        onProvisionalMeta: suspend (MetaDetails) -> Unit = {},
     ): FetchedMetaDetails? = coroutineScope {
         TmdbSettingsRepository.ensureLoaded()
         val tmdbWarmup = async {
@@ -816,7 +827,11 @@ object MetaDetailsRepository {
             }
         }
         val resolved = try {
-            resolveMetaFromManifests(type, manifests.indices.toList()) { index ->
+            resolveMetaFromManifests(
+                requestedType = type,
+                manifests = manifests.indices.toList(),
+                onSelectedMeta = { selected -> onProvisionalMeta(selected.meta) },
+            ) { index ->
                 attempts[index].await()
             }
         } finally {

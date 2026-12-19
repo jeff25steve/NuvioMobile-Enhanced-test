@@ -16,10 +16,15 @@ internal data class ResolvedMeta<T>(
  *
  * [fetchMeta] may await a previously-started Deferred, allowing callers to keep
  * their existing concurrent network prefetch while preserving manifest priority.
+ * [onSelectedMeta] publishes the selected base result before callers perform
+ * slower enrichment work. If a series has a usable episode list, the selected
+ * or merged result is published; otherwise the existing preferred fallback is
+ * published after the manifest scan completes.
  */
 internal suspend fun <T> resolveMetaFromManifests(
     requestedType: String,
     manifests: List<T>,
+    onSelectedMeta: suspend (ResolvedMeta<T>) -> Unit = {},
     fetchMeta: suspend (T) -> MetaDetails?,
 ): ResolvedMeta<T>? {
     val isSeriesRequest = requestedType.trim().lowercase() in SERIES_REQUEST_TYPES
@@ -27,7 +32,11 @@ internal suspend fun <T> resolveMetaFromManifests(
 
     for (manifest in manifests) {
         val meta = fetchMeta(manifest) ?: continue
-        if (!isSeriesRequest) return ResolvedMeta(manifest, meta)
+        if (!isSeriesRequest) {
+            val resolved = ResolvedMeta(manifest, meta)
+            onSelectedMeta(resolved)
+            return resolved
+        }
 
         val seriesMeta = if (meta.type.equals("series", ignoreCase = true)) {
             meta
@@ -40,14 +49,20 @@ internal suspend fun <T> resolveMetaFromManifests(
             continue
         }
 
-        val first = preferred ?: return ResolvedMeta(manifest, seriesMeta)
-        return ResolvedMeta(
-            manifest = first.manifest,
-            meta = mergePreferredSeriesMeta(first.meta, seriesMeta),
-        )
+        val first = preferred
+        val resolved = if (first == null) {
+            ResolvedMeta(manifest, seriesMeta)
+        } else {
+            ResolvedMeta(
+                manifest = first.manifest,
+                meta = mergePreferredSeriesMeta(first.meta, seriesMeta),
+            )
+        }
+        onSelectedMeta(resolved)
+        return resolved
     }
 
-    return preferred
+    return preferred?.also { onSelectedMeta(it) }
 }
 
 /**

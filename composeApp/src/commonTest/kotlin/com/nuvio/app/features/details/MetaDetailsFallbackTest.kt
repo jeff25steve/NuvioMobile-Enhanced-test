@@ -185,4 +185,108 @@ class MetaDetailsFallbackTest {
         assertEquals("episodes", resolved.manifest)
         assertEquals(complete, resolved.meta)
     }
+
+    @Test
+    fun firstMovieMetadataIsReportedBeforeResolverReturns() = runTest {
+        val movie = MetaDetails(
+            id = "tt654",
+            type = "movie",
+            name = "First movie response",
+        )
+        val events = mutableListOf<String>()
+
+        val resolved = resolveMetaFromManifests(
+            requestedType = "movie",
+            manifests = listOf("preferred", "fallback"),
+            onSelectedMeta = { events += "selected:${it.manifest}" },
+        ) { manifest ->
+            events += "fetch:$manifest"
+            movie
+        }
+
+        assertEquals(listOf("fetch:preferred", "selected:preferred"), events)
+        assertNotNull(resolved)
+        assertEquals(movie, resolved.meta)
+    }
+
+    @Test
+    fun seriesMetadataIsReportedOnlyAfterThePreferredDescriptionHasUsableEpisodes() = runTest {
+        val preferred = MetaDetails(
+            id = "tt987",
+            type = "series",
+            name = "Preferred description",
+        )
+        val episodeSource = MetaDetails(
+            id = "tt987",
+            type = "series",
+            name = "Episode provider title",
+            videos = listOf(
+                MetaVideo(
+                    id = "s1e1",
+                    title = "Episode 1",
+                    season = 1,
+                    episode = 1,
+                ),
+            ),
+        )
+        val events = mutableListOf<String>()
+
+        val resolved = resolveMetaFromManifests(
+            requestedType = "series",
+            manifests = listOf("preferred", "episodes"),
+            onSelectedMeta = { selected ->
+                events += "selected:${selected.manifest}:${selected.meta.videos.single().id}"
+            },
+        ) { manifest ->
+            events += "fetch:$manifest"
+            if (manifest == "preferred") preferred else episodeSource
+        }
+
+        assertEquals(
+            listOf("fetch:preferred", "fetch:episodes", "selected:preferred:s1e1"),
+            events,
+        )
+        assertNotNull(resolved)
+        assertEquals("preferred", resolved.manifest)
+        assertEquals("Preferred description", resolved.meta.name)
+        assertEquals("s1e1", resolved.meta.videos.single().id)
+    }
+
+    @Test
+    fun incompleteSeriesFallbackIsPublishedOnlyAfterEveryProviderWasChecked() = runTest {
+        val preferred = MetaDetails(
+            id = "tt654",
+            type = "series",
+            name = "Preferred incomplete series",
+        )
+        val later = MetaDetails(
+            id = "tt654",
+            type = "series",
+            name = "Later incomplete series",
+        )
+        val events = mutableListOf<String>()
+
+        val resolved = resolveMetaFromManifests(
+            requestedType = "series",
+            manifests = listOf("preferred", "fallback"),
+            onSelectedMeta = { selected ->
+                events += "selected:${selected.manifest}:${selected.meta.name}"
+            },
+        ) { manifest ->
+            events += "fetch:$manifest"
+            if (manifest == "preferred") preferred else later
+        }
+
+        assertEquals(
+            listOf(
+                "fetch:preferred",
+                "fetch:fallback",
+                "selected:preferred:Preferred incomplete series",
+            ),
+            events,
+        )
+        assertNotNull(resolved)
+        assertEquals("preferred", resolved.manifest)
+        assertEquals("Preferred incomplete series", resolved.meta.name)
+    }
 }
