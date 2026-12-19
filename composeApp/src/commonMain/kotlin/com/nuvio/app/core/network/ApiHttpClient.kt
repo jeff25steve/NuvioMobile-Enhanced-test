@@ -2,7 +2,8 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.InternalAPI
+import io.ktor.utils.io.availableForRead
+import io.ktor.utils.io.readPacket
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
@@ -15,35 +16,38 @@ internal const val API_RESPONSE_MAX_BYTES = 16 * 1024 * 1024
  * Reads a streamed body through EOF while retaining at most [maxBytes] plus one
  * overflow sentinel byte. Null means the body exceeded the configured limit.
  */
-@OptIn(InternalAPI::class)
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
     maxBytes: Int,
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // Ktor 3.6.2's readBuffer(max) stops as soon as isClosedForRead becomes true.
-    // awaitContent() first publishes any final buffered bytes, then this narrow
-    // InternalAPI access drains the channel's Source even across that close edge.
-    // Keep the opt-in isolated here; do not use readBuffer(max) or readAvailable().
+    // Snapshot the currently readable byte count, then read exactly that many
+    // bytes through Ktor's packet API. availableForRead obtains the channel's
+    // read buffer (moving any flushed bytes into it), including after normal close.
+    // This avoids readBuffer(max)/readAvailable()'s closed-state early exit while
+    // keeping each read bounded and using only public ByteReadChannel operations.
     val response = Buffer()
     var remaining = maxBytes.toLong() + 1L
     var endOfInput = false
     try {
         while (remaining > 0L) {
-            // Drain the currently buffered source before consulting EOF. Ktor 3.6.2
-            // may report isClosedForRead/awaitContent=false while the final bytes
-            // are still present in readBuffer (for example, when the producer closes
-            // before this consumer starts). Only stop after that closed buffer drains.
-            val source = channel.readBuffer
-            val count = source.readAtMostTo(response, remaining)
-            if (count > 0L) {
+            val available = channel.availableForRead
+            if (available > 0) {
+                val packetSize = minOf(available.toLong(), remaining).toInt()
+                val packet = channel.readPacket(packetSize)
+                val count = try {
+                    packet.readAtMostTo(response, packetSize.toLong())
+                } finally {
+                    packet.close()
+                }
+                if (count != packetSize.toLong()) {
+                    throw IOException("Incomplete read from buffered response")
+                }
                 remaining -= count
                 continue
             }
 
-            // Source.remaining is not part of the pinned kotlinx-io Source API.
-            // A zero-byte drain means we must wait for more data or observe EOF.
             if (endOfInput) break
             if (!channel.awaitContent()) endOfInput = true
         }
