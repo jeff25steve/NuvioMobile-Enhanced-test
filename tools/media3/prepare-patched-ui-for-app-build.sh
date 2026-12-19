@@ -51,11 +51,25 @@ java_major="$(java -version 2>&1 | sed -n '1s/.*version "\([0-9]*\).*/\1/p')"
     || fail "Android SDK platform 36 is required to build the pinned Media3 UI module."
 
 printf 'Checking out pinned Media3 source %s...\n' "$EXPECTED_SOURCE_COMMIT"
-git clone --filter=blob:none --no-checkout https://github.com/moneytoo/media.git "$SOURCE_ROOT"
-git -C "$SOURCE_ROOT" fetch --depth 1 origin "$EXPECTED_SOURCE_COMMIT"
-git -C "$SOURCE_ROOT" checkout --detach "$EXPECTED_SOURCE_COMMIT"
-[ "$(git -C "$SOURCE_ROOT" rev-parse HEAD)" = "$EXPECTED_SOURCE_COMMIT" ] \
-    || fail "Media3 source checkout did not resolve to the pinned commit."
+# GitHub-hosted runners can lose the filtered/promisor connection while fetching
+# or materializing the pinned tree. Retry the complete checkout, always from a
+# clean temporary directory and always against the same immutable commit.
+checkout_attempt=1
+while [ "$checkout_attempt" -le 3 ]; do
+    rm -rf "$SOURCE_ROOT"
+    if git clone --filter=blob:none --no-checkout https://github.com/moneytoo/media.git "$SOURCE_ROOT" \
+        && git -C "$SOURCE_ROOT" fetch --depth 1 origin "$EXPECTED_SOURCE_COMMIT" \
+        && git -C "$SOURCE_ROOT" checkout --detach "$EXPECTED_SOURCE_COMMIT" \
+        && [ "$(git -C "$SOURCE_ROOT" rev-parse HEAD)" = "$EXPECTED_SOURCE_COMMIT" ]; then
+        break
+    fi
+    if [ "$checkout_attempt" -eq 3 ]; then
+        fail "Could not materialize pinned Media3 source $EXPECTED_SOURCE_COMMIT after 3 attempts."
+    fi
+    printf 'Pinned Media3 checkout attempt %s failed; retrying the same commit.\n' "$checkout_attempt" >&2
+    checkout_attempt=$((checkout_attempt + 1))
+    sleep 10
+done
 grep -Eq '^releaseVersion = "1\.11\.1"$' "$SOURCE_ROOT/gradle/libs.versions.toml" \
     || fail "Pinned Media3 checkout is not version 1.11.1."
 
