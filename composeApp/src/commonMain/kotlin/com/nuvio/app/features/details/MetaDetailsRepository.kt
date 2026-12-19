@@ -901,7 +901,7 @@ object MetaDetailsRepository {
         enrichmentId: String = id,
     ): MetaDetails? =
         fetchMetaWithTimeoutThenEnrich(
-            fetchTimeoutMs = ADDON_META_TIMEOUT_MS,
+            fetchTimeoutMs = FETCH_TIMEOUT_MS,
             fetch = { fetchAddonMeta(manifest, type, id) },
             enrich = { meta -> enrichFetchedMeta(manifest, meta, enrichmentId, includeMdbList) },
         )
