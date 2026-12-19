@@ -142,7 +142,7 @@ object TmdbService {
         savedImdbIdsLoaded = true
         TmdbSettingsStorage.loadImdbIdCache()?.lineSequence()?.forEach { line ->
             val key = line.substringBefore('=', "")
-            val imdbId = line.substringAfter('=', "")
+            val imdbId = line.substringAfter('=', "").trim().lowercase()
             if (key.isNotEmpty() && imdbId.startsWith("tt") && key !in tmdbToImdbCache) {
                 tmdbToImdbCache[key] = imdbId
                 val reverseCacheKey = restoredImdbToTmdbCacheKey(key, imdbId)
@@ -191,6 +191,7 @@ object TmdbService {
             cacheMutex.withLock {
                 imdbToTmdbCache[cacheKey] = resultId
                 tmdbToImdbCache["$resultId:$normalizedType"] = normalizedImdbId
+                saveImdbIds()
             }
             InAppLogger.info("Metadata/TMDB", "imdbToTmdb imdb=$imdbId type=$normalizedType tmdb=$resultId")
         } else {
