@@ -46,7 +46,7 @@ class MetaDetailsRequestKeyTest {
     fun tmdbEnrichmentRetainsOriginalCatalogIdWhenProviderLookupUsesResolvedImdbId() {
         assertEquals(
             "tmdb:12345",
-            tmdbEnrichmentFallbackItemId(
+            resolveTmdbEnrichmentItemId(
                 originalItemId = "tmdb:12345",
                 resolvedLookupId = "tt9876543",
             ),
@@ -57,7 +57,7 @@ class MetaDetailsRequestKeyTest {
     fun tmdbEnrichmentUsesResolvedIdWhenOriginalItemIsNotTmdb() {
         assertEquals(
             "tt9876543",
-            tmdbEnrichmentFallbackItemId(
+            resolveTmdbEnrichmentItemId(
                 originalItemId = "mal:12345",
                 resolvedLookupId = "tt9876543",
             ),
