@@ -185,6 +185,7 @@ class MetaDetailsFallbackTest {
         assertEquals("episodes", resolved.manifest)
         assertEquals(complete, resolved.meta)
     }
+
     @Test
     fun firstMovieMetadataIsReportedBeforeResolverReturns() = runTest {
         val movie = MetaDetails(
@@ -251,4 +252,41 @@ class MetaDetailsFallbackTest {
         assertEquals("s1e1", resolved.meta.videos.single().id)
     }
 
+    @Test
+    fun incompleteSeriesFallbackIsPublishedOnlyAfterEveryProviderWasChecked() = runTest {
+        val preferred = MetaDetails(
+            id = "tt654",
+            type = "series",
+            name = "Preferred incomplete series",
+        )
+        val later = MetaDetails(
+            id = "tt654",
+            type = "series",
+            name = "Later incomplete series",
+        )
+        val events = mutableListOf<String>()
+
+        val resolved = resolveMetaFromManifests(
+            requestedType = "series",
+            manifests = listOf("preferred", "fallback"),
+            onSelectedMeta = { selected ->
+                events += "selected:${selected.manifest}:${selected.meta.name}"
+            },
+        ) { manifest ->
+            events += "fetch:$manifest"
+            if (manifest == "preferred") preferred else later
+        }
+
+        assertEquals(
+            listOf(
+                "fetch:preferred",
+                "fetch:fallback",
+                "selected:preferred:Preferred incomplete series",
+            ),
+            events,
+        )
+        assertNotNull(resolved)
+        assertEquals("preferred", resolved.manifest)
+        assertEquals("Preferred incomplete series", resolved.meta.name)
+    }
 }
