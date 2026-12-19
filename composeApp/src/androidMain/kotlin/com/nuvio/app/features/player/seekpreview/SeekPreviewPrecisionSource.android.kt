@@ -307,6 +307,7 @@ private class ExoSeekPreviewPrecisionGrabber(
             clearOutputTicket(request)
         }
     }
+
     fun cancelPendingFrame() {
         val request = activeRequest.getAndSet(null) ?: return
         request.future.cancel(true)
