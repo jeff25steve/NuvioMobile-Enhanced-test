@@ -69,6 +69,14 @@ class TmdbServiceTest {
     }
 
     @Test
+    fun catalogueIdPrefixNormalizationIsCaseInsensitive() {
+        assertEquals("603", normalizeTmdbInputId("TMDB:603"))
+        assertEquals("603", normalizeTmdbInputId("Movie:603"))
+        assertEquals("603", normalizeTmdbInputId("SERIES:603:1:2"))
+        assertEquals("603", normalizeTmdbInputId("tmdb:603/extra"))
+    }
+
+    @Test
     fun restoringPersistedTmdbToImdbMappingAlsoRestoresReverseLookupKey() {
         assertEquals(
             "tt0133093:movie",
