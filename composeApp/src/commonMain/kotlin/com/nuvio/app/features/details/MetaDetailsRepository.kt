@@ -807,7 +807,7 @@ object MetaDetailsRepository {
         manifests: List<MetaDetailsManifestCandidate>,
         type: String,
         enrichmentItemId: String,
-        onProvisionalMeta: suspend (MetaDetails) -> Unit,
+        onProvisionalMeta: suspend (MetaDetails) -> Unit = {},
     ): FetchedMetaDetails? = coroutineScope {
         TmdbSettingsRepository.ensureLoaded()
         val tmdbWarmup = async {
