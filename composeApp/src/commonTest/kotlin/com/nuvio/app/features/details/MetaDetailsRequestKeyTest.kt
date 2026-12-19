@@ -41,6 +41,7 @@ class MetaDetailsRequestKeyTest {
             metaDetailsRequestKey("movie", "tt123", "voice-a", "catalog-b"),
         )
     }
+
     @Test
     fun tmdbEnrichmentRetainsOriginalCatalogIdWhenProviderLookupUsesResolvedImdbId() {
         assertEquals(
@@ -62,5 +63,4 @@ class MetaDetailsRequestKeyTest {
             ),
         )
     }
-
 }
