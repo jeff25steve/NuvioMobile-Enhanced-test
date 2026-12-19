@@ -28,9 +28,20 @@ internal suspend fun readBoundedResponseBytes(
     // Keep the opt-in isolated here; do not use readBuffer(max) or readAvailable().
     val response = Buffer()
     var remaining = maxBytes.toLong() + 1L
+    var endOfInput = false
     try {
-        while (remaining > 0L && channel.awaitContent()) {
+        while (remaining > 0L) {
+            // Drain the currently buffered source before consulting EOF. Ktor 3.6.2
+            // may report isClosedForRead/awaitContent=false while the final bytes
+            // are still present in readBuffer (for example, when the producer closes
+            // before this consumer starts). Only stop after that closed buffer drains.
             val source = channel.readBuffer
+            if (source.remaining <= 0L) {
+                if (endOfInput) break
+                if (!channel.awaitContent()) endOfInput = true
+                continue
+            }
+
             val count = source.readAtMostTo(response, remaining)
             if (count <= 0L) {
                 throw IOException("Channel reported content without readable bytes")
