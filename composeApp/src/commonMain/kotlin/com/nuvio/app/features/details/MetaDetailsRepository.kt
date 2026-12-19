@@ -309,6 +309,7 @@ object MetaDetailsRepository {
                         source = refreshedMetaWithEpisodes.source,
                         preferredProviderRefresh = preferredRefreshState,
                         fallbackItemId = metaLookupId,
+                        tmdbEnrichmentItemId = resolveTmdbEnrichmentItemId(id, metaLookupId),
                         fallbackItemType = type,
                         mdbListSettings = mdbListSettings,
                         metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
@@ -362,6 +363,7 @@ object MetaDetailsRepository {
                         settings = mdbListSettings,
                         settingsFingerprint = metaScreenSettingsFingerprint,
                         tmdbEnrichmentComplete = cachedEntry.tmdbEnrichmentComplete,
+                        tmdbEnrichmentItemId = resolveTmdbEnrichmentItemId(id, metaLookupId),
                     )
                 }
                 if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
@@ -488,6 +490,7 @@ object MetaDetailsRepository {
                     source = result.source,
                     preferredProviderRefresh = preferredRefreshState,
                     fallbackItemId = metaLookupId,
+                    tmdbEnrichmentItemId = resolveTmdbEnrichmentItemId(id, metaLookupId),
                     fallbackItemType = type,
                     mdbListSettings = mdbListSettings,
                     metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
@@ -1117,6 +1120,7 @@ object MetaDetailsRepository {
         source: MetaDetailsSource,
         preferredProviderRefresh: PreferredProviderRefreshState? = null,
         fallbackItemId: String,
+        tmdbEnrichmentItemId: String = fallbackItemId,
         fallbackItemType: String,
         mdbListSettings: com.nuvio.app.features.mdblist.MdbListSettings,
         metaScreenSettingsFingerprint: String,
@@ -1152,6 +1156,7 @@ object MetaDetailsRepository {
                 settings = mdbListSettings,
                 settingsFingerprint = metaScreenSettingsFingerprint,
                 tmdbEnrichmentComplete = tmdbEnrichmentComplete,
+                tmdbEnrichmentItemId = tmdbEnrichmentItemId,
             )
         }
         if (!isCurrentLoad(requestKey, requestJob)) return
@@ -1172,6 +1177,7 @@ object MetaDetailsRepository {
         settings: com.nuvio.app.features.mdblist.MdbListSettings,
         settingsFingerprint: String,
         tmdbEnrichmentComplete: Boolean,
+        tmdbEnrichmentItemId: String = fallbackItemId,
     ): MetaScreenEnrichmentResult {
         TmdbSettingsRepository.ensureLoaded()
         val tmdbSettings = TmdbSettingsRepository.snapshot()
@@ -1182,7 +1188,7 @@ object MetaDetailsRepository {
                 withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {
                     TmdbMetadataService.enrichMetaWithOutcome(
                         meta = meta,
-                        fallbackItemId = fallbackItemId,
+                        fallbackItemId = tmdbEnrichmentItemId,
                         settings = tmdbSettings,
                     )
                 }
