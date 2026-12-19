@@ -55,7 +55,7 @@ class MetaDetailsRepositoryTest {
         assertNull(resolveMetaFromManifests("series", listOf(1, 2)) { null })
     }
 
-est
+    @Test
     fun tmdbCatalogueIdRemainsTheEnrichmentIdentityWhenAddonLookupUsesImdb() {
         assertEquals(
             "tmdb:603",
@@ -77,4 +77,56 @@ est
         )
     }
 
+    @Test
+    fun addonMetadataWithMatchingImdbIdIsCanonicalizedToTheRequestedIdentity() {
+        val returned = MetaDetails(
+            id = "tmdb:603",
+            type = "movie",
+            name = "The Matrix",
+            imdbId = "tt0133093",
+        )
+
+        assertEquals(
+            returned.copy(id = "tt0133093"),
+            canonicalizeAddonMetaIdentity(returned, type = "movie", requestedId = "tt0133093"),
+        )
+    }
+
+    @Test
+    fun addonMetadataWithDifferentImdbIdIsRejected() {
+        val returned = MetaDetails(
+            id = "tmdb:603",
+            type = "movie",
+            name = "The Matrix",
+            imdbId = "tt0234215",
+        )
+
+        assertNull(canonicalizeAddonMetaIdentity(returned, type = "movie", requestedId = "tt0133093"))
+    }
+
+    @Test
+    fun addonMetadataWithMatchingImdbIdButWrongMediaTypeIsRejected() {
+        val returned = MetaDetails(
+            id = "tmdb:603",
+            type = "series",
+            name = "The Matrix",
+            imdbId = "tt0133093",
+        )
+
+        assertNull(canonicalizeAddonMetaIdentity(returned, type = "movie", requestedId = "tt0133093"))
+    }
+
+    @Test
+    fun exactAddonIdentityIsPreservedWithoutAnImdbAlias() {
+        val returned = MetaDetails(
+            id = "tt0133093",
+            type = "movie",
+            name = "The Matrix",
+        )
+
+        assertSame(
+            returned,
+            canonicalizeAddonMetaIdentity(returned, type = "movie", requestedId = "tt0133093"),
+        )
+    }
 }
