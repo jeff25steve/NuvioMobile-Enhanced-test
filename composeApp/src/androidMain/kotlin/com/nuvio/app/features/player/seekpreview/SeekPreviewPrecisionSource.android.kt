@@ -434,16 +434,16 @@ private class ExoSeekPreviewPrecisionGrabber(
                 outputTicket.compareAndSet(ticket, null) &&
                 !request.future.isDone
             ) {
+                // Mark the generation before releasing the ticket. Otherwise the renderer
+                // can queue a second output ticket in the gap before this GL callback returns.
+                capturedGeneration.set(request.generation)
                 val published = request.future.complete(
                     SeekPreviewPrecisionFrame(
                         presentationTimeUs = ticket.adjustedPresentationTimeUs,
                         bitmap = bitmap.asImageBitmap(),
                     ),
                 )
-                if (published) {
-                    capturedGeneration.set(request.generation)
-                    ownershipTransferred = true
-                }
+                if (published) ownershipTransferred = true
             }
         } finally {
             if (!ownershipTransferred) bitmap.recycle()
