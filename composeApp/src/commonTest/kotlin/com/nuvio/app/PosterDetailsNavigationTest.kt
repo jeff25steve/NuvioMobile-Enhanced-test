@@ -286,7 +286,7 @@ class PosterDetailsNavigationTest {
     }
 
     @Test
-    fun detailRoutesArePassedToMetadataPrefetchCallback() {
+    fun detailRoutesArePassedToMetadataPrefetchCallbackExactlyOnce() {
         val route = com.nuvio.app.navigation.DetailRoute(
             type = "series",
             id = "tmdb:12345",
@@ -294,11 +294,11 @@ class PosterDetailsNavigationTest {
             preferredMetaProviderKey = "voice-provider",
             catalogMetaProviderKey = "catalog-provider",
         )
-        var prefetched: com.nuvio.app.navigation.DetailRoute? = null
+        val prefetched = mutableListOf<com.nuvio.app.navigation.DetailRoute>()
 
-        prefetchMetaForRoute(route) { prefetched = it }
+        prefetchMetaForRoute(route) { prefetched += it }
 
-        assertEquals(route, prefetched)
+        assertEquals(listOf(route), prefetched)
     }
 
     @Test
