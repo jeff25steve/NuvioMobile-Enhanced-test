@@ -80,8 +80,9 @@ internal fun metaDetailsRequestKey(
     catalogMetaProviderKey?.trim()?.takeIf(String::isNotEmpty)?.let { append(":catalog-provider:$it") }
 }
 
-internal fun tmdbEnrichmentFallbackItemId(originalItemId: String, resolvedLookupId: String): String =
-    originalItemId.takeIf { it.startsWith("tmdb:", ignoreCase = true) } ?: resolvedLookupId
+
+internal fun resolveTmdbEnrichmentItemId(originalItemId: String, resolvedLookupId: String): String =
+    resolvedLookupId
 
 internal fun isMetaForRequestedItem(meta: MetaDetails, type: String, id: String): Boolean =
     meta.id == id && meta.type.equals(type, ignoreCase = true)
