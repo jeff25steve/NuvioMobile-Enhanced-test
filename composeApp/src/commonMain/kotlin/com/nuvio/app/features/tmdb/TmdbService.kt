@@ -165,8 +165,10 @@ object TmdbService {
 
     private suspend fun imdbToTmdb(imdbId: String, mediaType: String, credential: TmdbApiCredential): String? {
         val normalizedType = normalizeMediaType(mediaType)
-        val cacheKey = "$imdbId:$normalizedType"
+        val normalizedImdbId = imdbId.trim().lowercase()
+        val cacheKey = "$normalizedImdbId:$normalizedType"
         cacheMutex.withLock {
+            loadSavedImdbIds()
             imdbToTmdbCache[cacheKey]?.let {
                 InAppLogger.debug("Metadata/TMDB", "cache hit imdbToTmdb key=$cacheKey")
                 return it
@@ -174,7 +176,7 @@ object TmdbService {
         }
 
         val body = fetch<TmdbFindResponse>(
-            endpoint = "find/$imdbId",
+            endpoint = "find/$normalizedImdbId",
             credential = credential,
             query = mapOf("external_source" to "imdb_id"),
         ) ?: return null
@@ -188,7 +190,7 @@ object TmdbService {
         if (resultId != null) {
             cacheMutex.withLock {
                 imdbToTmdbCache[cacheKey] = resultId
-                tmdbToImdbCache["$resultId:$normalizedType"] = imdbId
+                tmdbToImdbCache["$resultId:$normalizedType"] = normalizedImdbId
             }
             InAppLogger.info("Metadata/TMDB", "imdbToTmdb imdb=$imdbId type=$normalizedType tmdb=$resultId")
         } else {
