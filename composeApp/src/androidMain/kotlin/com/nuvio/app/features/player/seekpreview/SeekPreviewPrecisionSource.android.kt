@@ -295,18 +295,15 @@ private class ExoSeekPreviewPrecisionGrabber(
                 error,
             )
         } finally {
-            if (request.future.isCompletedExceptionally || request.future.isCancelled) {
-                activeRequest.compareAndSet(request, null)
-                outputTicket.set(null)
-            }
+            activeRequest.compareAndSet(request, null)
+            clearOutputTicket(request)
         }
     }
 
     fun cancelPendingFrame() {
         val request = activeRequest.getAndSet(null) ?: return
         request.future.cancel(true)
-        outputTicket.set(null)
-        videoRenderer.get()?.clearPendingTicket()
+        clearOutputTicket(request)
     }
 
     fun release() {
@@ -322,15 +319,21 @@ private class ExoSeekPreviewPrecisionGrabber(
     private fun cancelRequest(request: PrecisionCaptureRequest) {
         activeRequest.compareAndSet(request, null)
         request.future.cancel(true)
-        outputTicket.set(null)
-        videoRenderer.get()?.clearPendingTicket()
+        clearOutputTicket(request)
     }
 
     private fun failActiveRequest(error: Throwable) {
         val request = activeRequest.get() ?: return
-        request.future.completeExceptionally(error)
+        if (!activeRequest.compareAndSet(request, null)) return
         capturedGeneration.set(request.generation)
-        outputTicket.set(null)
+        clearOutputTicket(request)
+        request.future.completeExceptionally(error)
+    }
+
+    private fun clearOutputTicket(request: PrecisionCaptureRequest) {
+        val ticket = outputTicket.get() ?: return
+        if (ticket.request === request) outputTicket.compareAndSet(ticket, null)
+        videoRenderer.get()?.clearPendingTicket(request)
     }
 
     private inner class PlayerListener : AnalyticsListener {
@@ -514,6 +517,11 @@ private class PrecisionVideoRenderer(
 
     fun clearPendingTicket() {
         outputTicket.set(null)
+    }
+
+    fun clearPendingTicket(request: PrecisionCaptureRequest) {
+        val ticket = outputTicket.get() ?: return
+        if (ticket.request === request) outputTicket.compareAndSet(ticket, null)
     }
 
     fun applyCurrentFormatState(request: PrecisionCaptureRequest) {
