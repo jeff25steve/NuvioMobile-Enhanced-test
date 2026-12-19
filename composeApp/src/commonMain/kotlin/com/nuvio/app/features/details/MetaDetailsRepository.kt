@@ -88,6 +88,19 @@ internal fun isMetaForRequestedItem(meta: MetaDetails, type: String, id: String)
     meta.id == id && meta.type.equals(type, ignoreCase = true)
 
 /**
+ * Limits the provider network/parse stage without also consuming the later enrichment budget.
+ * The enrichment stage owns its own timeout and remains cancellable by the caller.
+ */
+internal suspend fun <T : Any> fetchMetaWithTimeoutThenEnrich(
+    fetchTimeoutMs: Long,
+    fetch: suspend () -> T?,
+    enrich: suspend (T) -> T,
+): T? {
+    val fetchedMeta = withTimeoutOrNull(fetchTimeoutMs) { fetch() } ?: return null
+    return enrich(fetchedMeta)
+}
+
+/**
  * Canonicalizes a provider response that uses a catalogue ID even though the
  * request was made with an IMDb ID. The alias is trusted only when the payload
  * explicitly declares the same IMDb ID and media type.
@@ -625,15 +638,13 @@ object MetaDetailsRepository {
         )
 
         val resolved = resolveMetaFromManifests(type, manifests) { candidate ->
-            withTimeoutOrNull(FETCH_TIMEOUT_MS) {
-                tryFetchMeta(
-                    candidate.manifest,
-                    type,
-                    candidate.requestedId,
-                    includeMdbList = false,
-                    enrichmentId = resolveTmdbEnrichmentItemId(id, metaLookupId),
-                )
-            }
+            tryFetchMeta(
+                candidate.manifest,
+                type,
+                candidate.requestedId,
+                includeMdbList = false,
+                enrichmentId = resolveTmdbEnrichmentItemId(id, metaLookupId),
+            )
         }
         if (resolved != null) {
             if (cacheResult) {
@@ -888,10 +899,12 @@ object MetaDetailsRepository {
         id: String,
         includeMdbList: Boolean,
         enrichmentId: String = id,
-    ): MetaDetails? {
-        val meta = fetchAddonMeta(manifest, type, id) ?: return null
-        return enrichFetchedMeta(manifest, meta, enrichmentId, includeMdbList)
-    }
+    ): MetaDetails? =
+        fetchMetaWithTimeoutThenEnrich(
+            fetchTimeoutMs = ADDON_META_TIMEOUT_MS,
+            fetch = { fetchAddonMeta(manifest, type, id) },
+            enrich = { meta -> enrichFetchedMeta(manifest, meta, enrichmentId, includeMdbList) },
+        )
 
     private suspend fun fetchAddonMeta(
         manifest: AddonManifest,
