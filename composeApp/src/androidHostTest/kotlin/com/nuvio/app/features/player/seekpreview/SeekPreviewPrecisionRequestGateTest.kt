@@ -48,7 +48,8 @@ class SeekPreviewPrecisionRequestGateTest {
         val beforeWrap = gate.begin(1_000L)
         val afterWrap = gate.begin(2_000L)
 
-        assertEquals(1L, afterWrap)
+        assertEquals(1L, beforeWrap)
+        assertEquals(2L, afterWrap)
         assertFalse(gate.isCurrent(beforeWrap, 1_000L))
         assertTrue(gate.isCurrent(afterWrap, 2_000L))
     }
