@@ -47,3 +47,26 @@ internal expect fun openSeekPreviewFeed(
     headers: Map<String, String>,
     onThumbnail: (positionMs: Long, bitmap: ImageBitmap?, error: String?) -> Unit,
 ): SeekPreviewFeed?
+
+
+internal data class SeekPreviewPrecisionFrame(
+    val presentationTimeUs: Long,
+    val bitmap: ImageBitmap,
+)
+
+internal interface SeekPreviewPrecisionSource {
+    /** Must be called on the ExoPlayer application thread. */
+    fun setScrubbingModeEnabled(enabled: Boolean)
+
+    /** Blocks the caller until a timestamp-validated frame is available or the request fails. */
+    fun frameAt(positionMs: Long, maxWidthPx: Int, requestGeneration: Long): SeekPreviewPrecisionFrame
+
+    fun cancel()
+
+    fun close()
+}
+
+internal expect fun openSeekPreviewPrecisionSource(
+    url: String,
+    headers: Map<String, String>,
+): SeekPreviewPrecisionSource?

@@ -89,6 +89,11 @@ private fun NSData.toByteArray(): ByteArray {
     return result
 }
 
+internal actual fun openSeekPreviewPrecisionSource(
+    url: String,
+    headers: Map<String, String>,
+): SeekPreviewPrecisionSource? = null
+
 internal actual fun openSeekPreviewFeed(
     url: String,
     headers: Map<String, String>,
