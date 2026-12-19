@@ -276,7 +276,6 @@ jobs:
             TRAKT_CLIENT_ID
             TRAKT_CLIENT_SECRET
             SIMKL_CLIENT_ID
-            TMDB_API_KEY
           )
           for property_name in "${required_properties[@]}"; do
             if ! grep -Eq "^${property_name}=.+" local.properties; then
