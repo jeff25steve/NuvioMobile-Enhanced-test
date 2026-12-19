@@ -67,6 +67,26 @@ sh -n "$FFMPEG_UPGRADE_TEST" || fail "FFmpeg 9.1 source-upgrade test has invalid
 sh -n "$FFMPEG_HELPER_ADAPTER" || fail "FFmpeg 9.1 Media3 helper adapter has invalid POSIX shell syntax."
 sh -n "$FFMPEG_HELPER_TEST" || fail "FFmpeg 9.1 helper regression test has invalid POSIX shell syntax."
 sh -n "$UI_BOOTSTRAP" || fail "Patched Media3 UI app bootstrap has invalid POSIX shell syntax."
+python3 - "$UI_BOOTSTRAP" <<'PY'
+import pathlib
+import sys
+
+source = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+required = (
+    'while [ "$checkout_attempt" -le 3 ]; do',
+    'rm -rf "$SOURCE_ROOT"',
+    'git -C "$SOURCE_ROOT" fetch --depth 1 origin "$EXPECTED_SOURCE_COMMIT"',
+    'git -C "$SOURCE_ROOT" checkout --detach "$EXPECTED_SOURCE_COMMIT"',
+    'git -C "$SOURCE_ROOT" rev-parse HEAD',
+    'Could not materialize pinned Media3 source',
+)
+positions = [source.find(marker) for marker in required]
+if any(position < 0 for position in positions) or positions != sorted(positions):
+    raise SystemExit("FAIL: patched Media3 UI bootstrap must retry a clean checkout of the exact pinned commit and verify HEAD.")
+if 'git clone --filter=blob:none --no-checkout https://github.com/moneytoo/media.git "$SOURCE_ROOT"' not in source:
+    raise SystemExit("FAIL: patched Media3 UI bootstrap must retain the reviewed filtered source checkout.")
+print("PASS: patched Media3 UI bootstrap retries only the exact pinned source commit and verifies the resulting HEAD.")
+PY
 sh "$UI_COMPATIBILITY" || fail "Patched Media3 UI app dependency compatibility contract failed."
 grep -Fq "unknownInputChannelsPreserveConfiguredOutputTarget" "$FFMPEG_RENDERER_POLICY_TEST" \
     || fail "Unknown-format FFmpeg downmix target regression test is missing."
