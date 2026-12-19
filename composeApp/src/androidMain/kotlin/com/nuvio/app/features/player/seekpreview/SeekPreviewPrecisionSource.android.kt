@@ -746,6 +746,16 @@ private class PrecisionVideoRenderer(
         super.dropOutputBuffer(codec, index, presentationTimeUs)
     }
 
+    override fun skipOutputBuffer(codec: MediaCodecAdapter, index: Int, presentationTimeUs: Long) {
+        // Media3 may consume a candidate without rendering it (for example, duplicate
+        // release timestamps). Never let that skipped buffer pin the next capture ticket.
+        val ticket = outputTicket.get()
+        if (ticket?.adjustedPresentationTimeUs == presentationTimeUs) {
+            outputTicket.compareAndSet(ticket, null)
+        }
+        super.skipOutputBuffer(codec, index, presentationTimeUs)
+    }
+
     override fun onPositionReset(
         positionUs: Long,
         joining: Boolean,
