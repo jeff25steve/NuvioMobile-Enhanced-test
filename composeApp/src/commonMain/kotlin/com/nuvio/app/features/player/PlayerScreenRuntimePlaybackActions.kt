@@ -102,6 +102,8 @@ internal fun preservedPositionAfterAbruptEnd(
     if (!ended || previousEnded || durationMs <= minimumRemainingMs) return null
     if (isShortPlaceholderDuration(durationMs)) return null
     val position = (scrubbingPositionMs ?: previousPositionMs).coerceAtLeast(0L)
+    // An end reported before playback has advanced is not evidence of an abrupt mid-stream stop.
+    if (position <= 0L) return null
     return position.takeIf { it < durationMs - minimumRemainingMs }
 }
 
