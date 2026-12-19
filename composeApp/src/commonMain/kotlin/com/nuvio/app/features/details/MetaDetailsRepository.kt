@@ -87,6 +87,31 @@ internal fun resolveTmdbEnrichmentItemId(originalItemId: String, resolvedLookupI
 internal fun isMetaForRequestedItem(meta: MetaDetails, type: String, id: String): Boolean =
     meta.id == id && meta.type.equals(type, ignoreCase = true)
 
+/**
+ * Canonicalizes a provider response that uses a catalogue ID even though the
+ * request was made with an IMDb ID. The alias is trusted only when the payload
+ * explicitly declares the same IMDb ID and media type.
+ */
+internal fun canonicalizeAddonMetaIdentity(
+    meta: MetaDetails,
+    type: String,
+    requestedId: String,
+): MetaDetails? {
+    if (!meta.type.equals(type, ignoreCase = true)) return null
+    if (meta.id == requestedId) return meta
+
+    val requestedImdbId = requestedId.trim().takeIf(::isValidImdbId) ?: return null
+    val returnedImdbId = meta.imdbId?.trim() ?: return null
+    if (!returnedImdbId.equals(requestedImdbId, ignoreCase = true)) return null
+
+    return meta.copy(id = requestedId)
+}
+
+private fun isValidImdbId(value: String): Boolean =
+    value.length > 2 &&
+        value.startsWith("tt", ignoreCase = true) &&
+        value.substring(2).all(Char::isDigit)
+
 object MetaDetailsRepository {
     private data class CachedMetaEntry(
         val baseMeta: MetaDetails,
@@ -887,18 +912,27 @@ object MetaDetailsRepository {
             log.d { "Raw payload length=${payload.length}, first 500 chars: ${payload.take(500)}" }
             InAppLogger.debug("Metadata/AddonFetch", "Meta payload length=${payload.length} type=$type id=$id")
             val parsedMeta = withContext(Dispatchers.Default) { MetaDetailsParser.parse(payload) }
-            if (!isMetaForRequestedItem(parsedMeta, type, id)) {
+            val canonicalMeta = canonicalizeAddonMetaIdentity(parsedMeta, type, id)
+            if (canonicalMeta == null) {
                 log.w {
                     "Ignoring mismatched meta from ${manifest.name}: requested $type/$id, " +
-                        "received ${parsedMeta.type}/${parsedMeta.id}"
+                        "received ${parsedMeta.type}/${parsedMeta.id} imdb=${parsedMeta.imdbId}"
                 }
                 InAppLogger.warn(
                     "Metadata/AddonFetch",
-                    "Rejected mismatched meta source=${manifest.name} requested=$type/$id received=${parsedMeta.type}/${parsedMeta.id}",
+                    "Rejected mismatched meta source=${manifest.name} requested=$type/$id " +
+                        "received=${parsedMeta.type}/${parsedMeta.id}",
                 )
                 null
             } else {
-                parsedMeta
+                if (canonicalMeta.id != parsedMeta.id) {
+                    InAppLogger.info(
+                        "Metadata/AddonFetch",
+                        "Accepted metadata identity alias source=${manifest.name} requested=$type/$id " +
+                            "returned=${parsedMeta.type}/${parsedMeta.id} matchedImdb=true",
+                    )
+                }
+                canonicalMeta
             }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
