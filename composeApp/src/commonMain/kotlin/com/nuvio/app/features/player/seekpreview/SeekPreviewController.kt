@@ -60,6 +60,7 @@ private const val PrefetchDelayMs = 3_000L
 private const val PrefetchGapMs = 250L
 private const val PrefetchStepTimeoutMs = 20_000L
 private const val PrefetchBufferingPollMs = 500L
+private const val PrecisionScrubDebounceMs = 160L
 
 private const val LogTag = "Player/SeekPreview"
 
@@ -120,6 +121,14 @@ internal class SeekPreviewController(
     private var speculationAllowed = true
     private var disposed = false
 
+    private var precisionSource: SeekPreviewPrecisionSource? = null
+    private var precisionJob: Job? = null
+    private var precisionIdleReleaseJob: Job? = null
+    private var precisionGeneration = 0L
+    private var precisionTargetMs: Long? = null
+    private var precisionUnavailable = false
+    private var precisionCacheFrame: SeekPreviewFrame? = null
+
     @Volatile
     var playbackBuffering = false
         set(value) {
@@ -130,7 +139,14 @@ internal class SeekPreviewController(
     fun setSpeculationAllowed(allowed: Boolean) {
         if (speculationAllowed == allowed) return
         speculationAllowed = allowed
-        if (!allowed) cancelPrefetch() else startPrefetch()
+        if (!allowed) {
+            cancelPrefetch()
+            precisionIdleReleaseJob?.cancel()
+            cancelPrecisionRefinement(keepScrubbingMode = false)
+            releasePrecisionSource()
+        } else {
+            startPrefetch()
+        }
     }
 
     var frame by mutableStateOf<SeekPreviewFrame?>(null)
@@ -147,7 +163,10 @@ internal class SeekPreviewController(
             cancelPrefetch()
             feedWarming = false
             feedDurationMs = durationMs
-            wantFeed(positionMs.coerceIn(0L, durationMs))
+            precisionIdleReleaseJob?.cancel()
+            val targetMs = positionMs.coerceIn(0L, durationMs)
+            wantFeed(targetMs)
+            schedulePrecisionRefinement(targetMs, immediate = false)
             return
         }
         scrubbing = true
@@ -211,11 +230,17 @@ internal class SeekPreviewController(
     fun endScrub() {
         scrubbing = false
         if (feed != null) {
-            feedWanted?.let { feedAnchorMs = it }
+            val finalTargetMs = feedWanted
+            finalTargetMs?.let { feedAnchorMs = it }
             feedWanted = null
             feedAskJob?.cancel()
             feedAskJob = null
+            cancelPrecisionRefinement(keepScrubbingMode = false)
+            if (finalTargetMs != null) {
+                schedulePrecisionRefinement(finalTargetMs, immediate = true)
+            }
             if (hasSucceeded) startPrefetch()
+            schedulePrecisionRelease()
             return
         }
         requests.value = null
@@ -286,7 +311,10 @@ internal class SeekPreviewController(
             feedFallbackJob?.cancel()
             warmJob?.cancel()
             cancelPrefetch()
+            cancelPrecisionRefinement(keepScrubbingMode = false)
+            releasePrecisionSource()
             feedCache.clear()
+            precisionCacheFrame = null
             val wanted = feedWanted
             feedWanted = null
             if (scrubbing && wanted != null) {
@@ -322,6 +350,13 @@ internal class SeekPreviewController(
         ) {
             frame = SeekPreviewFrame(positionMs, bitmap)
             if (warmUpAnchor != null) feedWarming = false
+        }
+        if (scrubbing && wanted != null &&
+            isSeekPreviewCacheHitUsable(positionMs, wanted, MaxCachedPreviewDistanceMs)
+        ) {
+            // A sufficiently close native keyframe is already useful; stop an older refinement
+            // request without disabling scrubbing mode for the next pointer movement.
+            cancelPrecisionRefinement(keepScrubbingMode = true)
         }
         if (!scrubbing) startPrefetch()
     }
@@ -414,6 +449,124 @@ internal class SeekPreviewController(
     private fun prefetchTargets(anchorMs: Long, durationMs: Long, stepMs: Long): Sequence<Long> =
         seekPreviewPrefetchTargets(anchorMs, durationMs, stepMs)
 
+    private fun nextPrecisionGeneration(): Long {
+        precisionGeneration = if (precisionGeneration == Long.MAX_VALUE) 1L else precisionGeneration + 1L
+        return precisionGeneration
+    }
+
+    private fun schedulePrecisionRefinement(positionMs: Long, immediate: Boolean) {
+        if (disposed || precisionUnavailable || feed == null || !speculationAllowed) return
+        val displayed = frame
+        if (!shouldSeekPreviewPrecisionRun(displayed?.positionMs, positionMs, MaxCachedPreviewDistanceMs)) {
+            cancelPrecisionRefinement(keepScrubbingMode = true)
+            return
+        }
+        val cachedPrecision = precisionCacheFrame
+        if (!shouldSeekPreviewPrecisionRun(cachedPrecision?.positionMs, positionMs, MaxCachedPreviewDistanceMs)) {
+            if (cachedPrecision != null &&
+                (displayed == null || isCloser(cachedPrecision.positionMs, positionMs))
+            ) {
+                frame = cachedPrecision
+            }
+            cancelPrecisionRefinement(keepScrubbingMode = true)
+            return
+        }
+
+        precisionIdleReleaseJob?.cancel()
+        val generation = nextPrecisionGeneration()
+        precisionTargetMs = positionMs
+        precisionJob?.cancel()
+        runCatching { precisionSource?.cancel() }
+        precisionJob = scope.launch {
+            if (!immediate) delay(PrecisionScrubDebounceMs)
+            if (
+                generation != precisionGeneration ||
+                precisionTargetMs != positionMs ||
+                disposed ||
+                !speculationAllowed ||
+                feed == null
+            ) return@launch
+
+            try {
+                val activeSource = precisionSource ?: openSeekPreviewPrecisionSource(url, headers)?.also {
+                    precisionSource = it
+                } ?: run {
+                    precisionUnavailable = true
+                    return@launch
+                }
+                activeSource.setScrubbingModeEnabled(scrubbing)
+                val result = withContext(decodeDispatcher) {
+                    activeSource.frameAt(positionMs, FrameMaxWidthPx, generation)
+                }
+                if (!canPublishSeekPreviewPrecisionResult(generation, precisionGeneration, disposed)) {
+                    return@launch
+                }
+                val precisionPositionMs = result.presentationTimeUs / 1_000L
+                val candidate = SeekPreviewFrame(precisionPositionMs, result.bitmap)
+                precisionCacheFrame = candidate
+                val shown = frame
+                if (
+                    shown == null ||
+                    abs(precisionPositionMs - positionMs) <= abs(shown.positionMs - positionMs)
+                ) {
+                    frame = candidate
+                }
+                InAppLogger.debug(
+                    LogTag,
+                    "precision frame at ${precisionPositionMs}ms for ${positionMs}ms (generation=${generation})",
+                )
+            } catch (cancellation: CancellationException) {
+                if (generation != precisionGeneration) return@launch
+                throw cancellation
+            } catch (error: Throwable) {
+                if (generation != precisionGeneration || disposed) return@launch
+                InAppLogger.info(
+                    LogTag,
+                    "precision refinement retained native fallback at ${positionMs}ms: ${error::class.simpleName}: ${error.message}",
+                )
+                when (error) {
+                    is SeekPreviewPrecisionUnsupportedException -> {
+                        precisionUnavailable = true
+                        releasePrecisionSource()
+                    }
+                    is SeekPreviewPrecisionSourceFailureException -> releasePrecisionSource()
+                }
+            } finally {
+                if (generation == precisionGeneration) precisionJob = null
+            }
+        }
+    }
+
+    private fun cancelPrecisionRefinement(keepScrubbingMode: Boolean) {
+        nextPrecisionGeneration()
+        precisionTargetMs = null
+        precisionJob?.cancel()
+        precisionJob = null
+        runCatching { precisionSource?.cancel() }
+        if (!keepScrubbingMode || !scrubbing) {
+            runCatching { precisionSource?.setScrubbingModeEnabled(false) }
+        }
+    }
+
+    private fun schedulePrecisionRelease() {
+        precisionIdleReleaseJob?.cancel()
+        precisionIdleReleaseJob = scope.launch {
+            delay(IdleReleaseMs)
+            if (scrubbing) return@launch
+            cancelPrecisionRefinement(keepScrubbingMode = false)
+            releasePrecisionSource()
+        }
+    }
+
+    private fun releasePrecisionSource() {
+        val activeSource = precisionSource ?: return
+        precisionSource = null
+        runCatching { activeSource.setScrubbingModeEnabled(false) }
+        runCatching { activeSource.cancel() }
+        runCatching { activeSource.close() }
+        precisionCacheFrame = null
+    }
+
     private fun scheduleRelease() {
         releaseJob?.cancel()
         releaseJob = scope.launch {
@@ -446,6 +599,9 @@ internal class SeekPreviewController(
     fun dispose() {
         disposed = true
         cancelPrefetch()
+        precisionIdleReleaseJob?.cancel()
+        cancelPrecisionRefinement(keepScrubbingMode = false)
+        releasePrecisionSource()
         feed?.close()
         feed = null
         scope.cancel()
