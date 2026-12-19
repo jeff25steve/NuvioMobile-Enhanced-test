@@ -41,4 +41,26 @@ class MetaDetailsRequestKeyTest {
             metaDetailsRequestKey("movie", "tt123", "voice-a", "catalog-b"),
         )
     }
+    @Test
+    fun tmdbEnrichmentRetainsOriginalCatalogIdWhenProviderLookupUsesResolvedImdbId() {
+        assertEquals(
+            "tmdb:12345",
+            tmdbEnrichmentFallbackItemId(
+                originalItemId = "tmdb:12345",
+                resolvedLookupId = "tt9876543",
+            ),
+        )
+    }
+
+    @Test
+    fun tmdbEnrichmentUsesResolvedIdWhenOriginalItemIsNotTmdb() {
+        assertEquals(
+            "tt9876543",
+            tmdbEnrichmentFallbackItemId(
+                originalItemId = "mal:12345",
+                resolvedLookupId = "tt9876543",
+            ),
+        )
+    }
+
 }
