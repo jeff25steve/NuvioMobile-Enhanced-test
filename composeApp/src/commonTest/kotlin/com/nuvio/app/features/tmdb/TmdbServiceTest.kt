@@ -68,3 +68,21 @@ class TmdbServiceTest {
         assertFalse(isTmdbReadAccessToken("header..signature"))
     }
 }
+
+    @Test
+    fun restoringPersistedTmdbToImdbMappingAlsoRestoresReverseLookupKey() {
+        assertEquals(
+            "tt0133093:movie",
+            restoredImdbToTmdbCacheKey(
+                tmdbToImdbCacheKey = "603:movie",
+                imdbId = "tt0133093",
+            ),
+        )
+    }
+
+    @Test
+    fun reverseLookupRestoreRejectsMalformedPersistedIdentifiers() {
+        assertNull(restoredImdbToTmdbCacheKey("not-a-cache-key", "tt0133093"))
+        assertNull(restoredImdbToTmdbCacheKey("603:movie", "not-an-imdb-id"))
+        assertNull(restoredImdbToTmdbCacheKey("603:unknown", "tt0133093"))
+    }
