@@ -82,7 +82,7 @@ internal fun metaDetailsRequestKey(
 
 
 internal fun resolveTmdbEnrichmentItemId(originalItemId: String, resolvedLookupId: String): String =
-    resolvedLookupId
+    originalItemId.takeIf { it.startsWith("tmdb:", ignoreCase = true) } ?: resolvedLookupId
 
 internal fun isMetaForRequestedItem(meta: MetaDetails, type: String, id: String): Boolean =
     meta.id == id && meta.type.equals(type, ignoreCase = true)
@@ -211,7 +211,7 @@ object MetaDetailsRepository {
                             fetchFirstAvailableMeta(
                                 manifests,
                                 type,
-                                tmdbEnrichmentFallbackItemId(id, metaLookupId),
+                                resolveTmdbEnrichmentItemId(id, metaLookupId),
                             )
                         }.getOrNull()
                     }
@@ -407,7 +407,7 @@ object MetaDetailsRepository {
                 return@launchActiveLoad
             }
 
-            val enrichmentItemId = tmdbEnrichmentFallbackItemId(id, metaLookupId)
+            val enrichmentItemId = resolveTmdbEnrichmentItemId(id, metaLookupId)
             val result = withContext(Dispatchers.Default) {
                 fetchFirstAvailableMeta(
                     manifests,
@@ -606,7 +606,7 @@ object MetaDetailsRepository {
                     type,
                     candidate.requestedId,
                     includeMdbList = false,
-                    enrichmentId = metaLookupId,
+                    enrichmentId = resolveTmdbEnrichmentItemId(id, metaLookupId),
                 )
             }
         }
