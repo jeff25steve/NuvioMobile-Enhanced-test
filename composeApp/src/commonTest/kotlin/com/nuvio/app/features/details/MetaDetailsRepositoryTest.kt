@@ -54,9 +54,8 @@ class MetaDetailsRepositoryTest {
         assertSame(preferred, result?.meta)
         assertNull(resolveMetaFromManifests("series", listOf(1, 2)) { null })
     }
-}
 
-    @Test
+est
     fun tmdbCatalogueIdRemainsTheEnrichmentIdentityWhenAddonLookupUsesImdb() {
         assertEquals(
             "tmdb:603",
@@ -77,3 +76,5 @@ class MetaDetailsRepositoryTest {
             ),
         )
     }
+
+}
