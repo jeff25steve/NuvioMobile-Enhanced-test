@@ -55,3 +55,25 @@ class MetaDetailsRepositoryTest {
         assertNull(resolveMetaFromManifests("series", listOf(1, 2)) { null })
     }
 }
+
+    @Test
+    fun tmdbCatalogueIdRemainsTheEnrichmentIdentityWhenAddonLookupUsesImdb() {
+        assertEquals(
+            "tmdb:603",
+            resolveTmdbEnrichmentItemId(
+                originalItemId = "tmdb:603",
+                resolvedLookupId = "tt0133093",
+            ),
+        )
+    }
+
+    @Test
+    fun imdbCatalogueRequestsKeepTheirResolvedIdentity() {
+        assertEquals(
+            "tt0133093",
+            resolveTmdbEnrichmentItemId(
+                originalItemId = "tt0133093",
+                resolvedLookupId = "tt0133093",
+            ),
+        )
+    }
