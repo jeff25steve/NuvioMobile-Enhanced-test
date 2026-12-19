@@ -4,6 +4,7 @@ import com.nuvio.app.features.addons.voiceSearchProviderKey
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.voice.voiceSearchArtworkUrls
+import com.nuvio.app.navigation.AppRoute
 import com.nuvio.app.navigation.DetailRoute
 
 /**
@@ -78,4 +79,11 @@ internal fun MetaPreview.toDetailRoute(): DetailRoute {
         initialArtworkUrl = artworkCandidates.firstOrNull(),
         initialArtworkFallbackUrls = artworkCandidates.drop(1),
     )
+}
+
+internal fun prefetchMetaForRoute(
+    route: AppRoute,
+    prefetch: (DetailRoute) -> Unit,
+) {
+    if (route is DetailRoute) prefetch(route)
 }

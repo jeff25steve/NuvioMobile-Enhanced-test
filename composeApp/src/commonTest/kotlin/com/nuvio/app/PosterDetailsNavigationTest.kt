@@ -6,6 +6,7 @@ import com.nuvio.app.features.home.HomeCatalogSection
 import com.nuvio.app.features.home.MetaPreview
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 
 class PosterDetailsNavigationTest {
 
@@ -282,6 +283,36 @@ class PosterDetailsNavigationTest {
         assertEquals(null, route.preferredMetaProviderKey)
         assertEquals(voiceSearchProviderKey(manifestUrl), route.catalogMetaProviderKey)
         assertEquals("tmdb:12345", route.id)
+    }
+
+    @Test
+    fun detailRoutesArePassedToMetadataPrefetchCallbackExactlyOnce() {
+        val route = com.nuvio.app.navigation.DetailRoute(
+            type = "series",
+            id = "tmdb:12345",
+            title = "Example Show",
+            preferredMetaProviderKey = "voice-provider",
+            catalogMetaProviderKey = "catalog-provider",
+        )
+        val prefetched = mutableListOf<com.nuvio.app.navigation.DetailRoute>()
+
+        prefetchMetaForRoute(route) { prefetched += it }
+
+        assertEquals(listOf(route), prefetched)
+    }
+
+    @Test
+    fun nonDetailRoutesDoNotStartMetadataPrefetch() {
+        val route = com.nuvio.app.navigation.CatalogRoute(
+            launchId = 7L,
+            title = "Popular",
+            subtitle = "Movies",
+        )
+        var prefetched = false
+
+        prefetchMetaForRoute(route) { prefetched = true }
+
+        assertFalse(prefetched)
     }
 
 }
