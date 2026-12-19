@@ -22,41 +22,28 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    // Snapshot the currently readable byte count, then read exactly that many
-    // bytes through Ktor's packet API. availableForRead obtains the channel's
-    // read buffer (moving any flushed bytes into it), including after normal close.
-    // This avoids readBuffer(max)/readAvailable()'s closed-state early exit while
-    // keeping each read bounded and using only public ByteReadChannel operations.
+    // Use Ktor's suspending readAvailable loop rather than inspecting its
+    // internal read buffer. Each call consumes the next available chunk and
+    // returns -1 only after the channel reaches EOF, including when the
+    // producer has already closed the channel with buffered chunks remaining.
+    // The destination is capped at maxBytes + 1 so the extra byte is an
+    // overflow sentinel and the response is never buffered beyond that bound.
     val response = Buffer()
-    var remaining = maxBytes.toLong() + 1L
-    var endOfInput = false
+    val buffer = ByteArray(minOf(8 * 1024, maxBytes + 1))
     try {
-        while (remaining > 0L) {
-            val available = channel.availableForRead
-            if (available > 0) {
-                val packetSize = minOf(available.toLong(), remaining).toInt()
-                val packet = channel.readPacket(packetSize)
-                val count = try {
-                    packet.readAtMostTo(response, packetSize.toLong())
-                } finally {
-                    packet.close()
-                }
-                if (count != packetSize.toLong()) {
-                    throw IOException("Incomplete read from buffered response")
-                }
-                remaining -= count
-                continue
-            }
+        while (true) {
+            val count = channel.readAvailable(buffer)
+            if (count == -1) break
+            if (count == 0) continue
 
-            if (endOfInput) break
-            if (!channel.awaitContent()) endOfInput = true
+            response.write(buffer, 0, count)
+            if (response.size > maxBytes.toLong()) {
+                channel.cancel(IOException("Response exceeds size limit"))
+                return null
+            }
         }
 
         channel.closedCause?.let { throw it }
-        if (response.size > maxBytes.toLong()) {
-            channel.cancel(IOException("Response exceeds size limit"))
-            return null
-        }
         return response.readByteArray()
     } catch (cause: Throwable) {
         channel.cancel(cause)
@@ -65,7 +52,6 @@ internal suspend fun readBoundedResponseBytes(
         response.close()
     }
 }
-
 internal suspend fun readBoundedResponseBody(
     channel: ByteReadChannel,
     contentLength: Long?,
