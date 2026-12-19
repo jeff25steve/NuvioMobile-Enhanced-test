@@ -331,9 +331,11 @@ class ThemeSettingsRepositoryTest {
         ThemeSettingsRepository.ensureLoaded()
         // The profile reload publishes an immediate cleared state, then a second
         // revision when the asynchronous local-file metadata lookup completes.
-        withTimeout(5_000) {
-            ThemeSettingsRepository.customSettingsBackgroundImageRevision.first {
-                it >= revisionBeforeLoad + 2L
+        runBlocking {
+            withTimeout(5_000) {
+                ThemeSettingsRepository.customSettingsBackgroundImageRevision.first {
+                    it >= revisionBeforeLoad + 2L
+                }
             }
         }
         val imageBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
