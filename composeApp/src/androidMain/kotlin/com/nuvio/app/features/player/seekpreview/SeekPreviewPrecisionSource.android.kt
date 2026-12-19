@@ -261,27 +261,33 @@ private class ExoSeekPreviewPrecisionGrabber(
         check(!released.get()) { "seek precision grabber is released" }
         require(positionMs >= 0L) { "seek position must be non-negative" }
         val request = PrecisionCaptureRequest(generation, positionMs)
-        precisionOnMainThread {
-            check(!released.get()) { "seek precision grabber is released" }
-            activeRequest.getAndSet(request)?.future?.cancel(true)
-            outputTicket.set(null)
-            videoRenderer.get()?.clearPendingTicket()
-            capturedGeneration.set(Long.MIN_VALUE)
-            val playerError = player.playerError
-            if (playerError != null) {
-                request.future.completeExceptionally(playerError)
-            } else {
-                videoRenderer.get()?.applyCurrentFormatState(request)
+        try {
+            precisionOnMainThread {
+                check(!released.get()) { "seek precision grabber is released" }
+                val previousRequest = activeRequest.getAndSet(request)
+                if (previousRequest != null) {
+                    previousRequest.future.cancel(true)
+                    clearOutputTicket(previousRequest)
+                }
+                outputTicket.get()?.takeIf { it.request !== request }?.let { staleTicket ->
+                    outputTicket.compareAndSet(staleTicket, null)
+                    videoRenderer.get()?.clearPendingTicket(staleTicket.request)
+                }
+                capturedGeneration.set(Long.MIN_VALUE)
+                val playerError = player.playerError
+                if (playerError != null) {
+                    request.future.completeExceptionally(playerError)
+                } else {
+                    videoRenderer.get()?.applyCurrentFormatState(request)
+                }
+                if (!request.future.isDone && mediaItemSet.compareAndSet(false, true)) {
+                    player.setMediaItem(MediaItem.Builder().setUri(url).build(), positionMs)
+                    player.prepare()
+                } else if (!request.future.isDone) {
+                    player.seekTo(positionMs)
+                }
             }
-            if (!request.future.isDone && mediaItemSet.compareAndSet(false, true)) {
-                player.setMediaItem(MediaItem.Builder().setUri(url).build(), positionMs)
-                player.prepare()
-            } else if (!request.future.isDone) {
-                player.seekTo(positionMs)
-            }
-        }
-        return try {
-            request.future.get(PrecisionFrameTimeoutSeconds, TimeUnit.SECONDS)
+            return request.future.get(PrecisionFrameTimeoutSeconds, TimeUnit.SECONDS)
         } catch (error: ExecutionException) {
             throw error.cause ?: error
         } catch (error: TimeoutException) {
@@ -296,11 +302,11 @@ private class ExoSeekPreviewPrecisionGrabber(
                 error,
             )
         } finally {
+            if (!request.future.isDone) request.future.cancel(true)
             activeRequest.compareAndSet(request, null)
             clearOutputTicket(request)
         }
     }
-
     fun cancelPendingFrame() {
         val request = activeRequest.getAndSet(null) ?: return
         request.future.cancel(true)
