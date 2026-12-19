@@ -667,7 +667,7 @@ object MetaDetailsRepository {
             enrich = { selected ->
                 selected.copy(
                     meta = enrichFetchedMeta(
-                        manifest = selected.manifest,
+                        manifest = selected.manifest.manifest,
                         result = selected.meta,
                         id = resolveTmdbEnrichmentItemId(id, metaLookupId),
                         includeMdbList = false,
