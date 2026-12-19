@@ -124,8 +124,7 @@ internal class SeekPreviewController(
     private var precisionSource: SeekPreviewPrecisionSource? = null
     private var precisionJob: Job? = null
     private var precisionIdleReleaseJob: Job? = null
-    private var precisionGeneration = 0L
-    private var precisionTargetMs: Long? = null
+    private val precisionRequestGate = SeekPreviewPrecisionRequestGate()
     private var precisionUnavailable = false
     private var precisionCacheFrame: SeekPreviewFrame? = null
 
@@ -449,11 +448,6 @@ internal class SeekPreviewController(
     private fun prefetchTargets(anchorMs: Long, durationMs: Long, stepMs: Long): Sequence<Long> =
         seekPreviewPrefetchTargets(anchorMs, durationMs, stepMs)
 
-    private fun nextPrecisionGeneration(): Long {
-        precisionGeneration = if (precisionGeneration == Long.MAX_VALUE) 1L else precisionGeneration + 1L
-        return precisionGeneration
-    }
-
     private fun schedulePrecisionRefinement(positionMs: Long, immediate: Boolean) {
         if (disposed || precisionUnavailable || feed == null || !speculationAllowed) return
         val displayed = frame
@@ -473,15 +467,13 @@ internal class SeekPreviewController(
         }
 
         precisionIdleReleaseJob?.cancel()
-        val generation = nextPrecisionGeneration()
-        precisionTargetMs = positionMs
+        val generation = precisionRequestGate.begin(positionMs)
         precisionJob?.cancel()
         runCatching { precisionSource?.cancel() }
         precisionJob = scope.launch {
             if (!immediate) delay(PrecisionScrubDebounceMs)
             if (
-                generation != precisionGeneration ||
-                precisionTargetMs != positionMs ||
+                !precisionRequestGate.isCurrent(generation, positionMs) ||
                 disposed ||
                 !speculationAllowed ||
                 feed == null
@@ -498,7 +490,14 @@ internal class SeekPreviewController(
                 val result = withContext(decodeDispatcher) {
                     activeSource.frameAt(positionMs, FrameMaxWidthPx, generation)
                 }
-                if (!canPublishSeekPreviewPrecisionResult(generation, precisionGeneration, disposed)) {
+                if (
+                    !canPublishSeekPreviewPrecisionResult(
+                        generation,
+                        precisionRequestGate.currentGeneration,
+                        disposed,
+                    ) ||
+                    !precisionRequestGate.isCurrent(generation, positionMs)
+                ) {
                     return@launch
                 }
                 val precisionPositionMs = result.presentationTimeUs / 1_000L
@@ -516,10 +515,10 @@ internal class SeekPreviewController(
                     "precision frame at ${precisionPositionMs}ms for ${positionMs}ms (generation=${generation})",
                 )
             } catch (cancellation: CancellationException) {
-                if (generation != precisionGeneration) return@launch
+                if (!precisionRequestGate.isCurrent(generation, positionMs)) return@launch
                 throw cancellation
             } catch (error: Throwable) {
-                if (generation != precisionGeneration || disposed) return@launch
+                if (!precisionRequestGate.isCurrent(generation, positionMs) || disposed) return@launch
                 InAppLogger.info(
                     LogTag,
                     "precision refinement retained native fallback at ${positionMs}ms: ${error::class.simpleName}: ${error.message}",
@@ -532,14 +531,13 @@ internal class SeekPreviewController(
                     is SeekPreviewPrecisionSourceFailureException -> releasePrecisionSource()
                 }
             } finally {
-                if (generation == precisionGeneration) precisionJob = null
+                if (precisionRequestGate.isCurrent(generation, positionMs)) precisionJob = null
             }
         }
     }
 
     private fun cancelPrecisionRefinement(keepScrubbingMode: Boolean) {
-        nextPrecisionGeneration()
-        precisionTargetMs = null
+        precisionRequestGate.invalidate()
         precisionJob?.cancel()
         precisionJob = null
         runCatching { precisionSource?.cancel() }

@@ -131,3 +131,42 @@ internal fun isSeekPreviewPrecisionDecoderEligible(
     softwareOnly: Boolean,
     secure: Boolean,
 ): Boolean = hardwareAccelerated && !softwareOnly && !secure
+
+
+/**
+ * Main-thread-owned token for the current precision target. Keeping generation and target
+ * together prevents a late completion from an older request (including an identical target)
+ * from publishing over the latest preview.
+ */
+internal class SeekPreviewPrecisionRequestGate(
+    initialGeneration: Long = 0L,
+) {
+    init {
+        require(initialGeneration >= 0L) { "initial generation must be non-negative" }
+    }
+
+    var currentGeneration: Long = initialGeneration
+        private set
+
+    var currentTargetPositionMs: Long? = null
+        private set
+
+    fun begin(targetPositionMs: Long): Long {
+        require(targetPositionMs >= 0L) { "precision target must be non-negative" }
+        currentGeneration = nextGeneration(currentGeneration)
+        currentTargetPositionMs = targetPositionMs
+        return currentGeneration
+    }
+
+    fun invalidate(): Long {
+        currentGeneration = nextGeneration(currentGeneration)
+        currentTargetPositionMs = null
+        return currentGeneration
+    }
+
+    fun isCurrent(generation: Long, targetPositionMs: Long): Boolean =
+        generation == currentGeneration && currentTargetPositionMs == targetPositionMs
+
+    private fun nextGeneration(current: Long): Long =
+        if (current == Long.MAX_VALUE) 1L else current + 1L
+}
