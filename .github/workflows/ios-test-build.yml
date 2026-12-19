@@ -55,6 +55,7 @@ concurrency:
 
 jobs:
   build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     name: Build unsigned full ${{ inputs.configuration || 'Release' }} IPA
     runs-on: xcode-27
     timeout-minutes: ${{ (inputs.configuration || 'Release') == 'Release' && 180 || 30 }}
