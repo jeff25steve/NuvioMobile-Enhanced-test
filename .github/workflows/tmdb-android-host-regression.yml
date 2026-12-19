@@ -1,0 +1,22 @@
+name: TMDB Android Host Regression
+
+on:
+  push:
+    branches:
+      - 'fix/tmdb-*'
+    paths:
+      - '.github/workflows/tmdb-android-host-regression.yml'
+      - '.github/workflows/android-host-regression.yml'
+      - 'composeApp/src/commonMain/kotlin/com/nuvio/app/features/details/**'
+      - 'composeApp/src/commonMain/kotlin/com/nuvio/app/features/tmdb/**'
+      - 'composeApp/src/commonTest/kotlin/com/nuvio/app/features/details/**'
+      - 'composeApp/src/commonTest/kotlin/com/nuvio/app/features/tmdb/**'
+
+permissions:
+  contents: read
+
+jobs:
+  android-host-regression:
+    name: Shared Android metadata host regressions
+    uses: ./.github/workflows/android-host-regression.yml
+    secrets: inherit
