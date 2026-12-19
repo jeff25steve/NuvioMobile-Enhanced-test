@@ -149,6 +149,55 @@ jobs:
           # Never compile stale backend endpoints or signing credentials from the secret.
           sed -i -E '/^[[:space:]]*(sdk\.dir|NUVIO_RELEASE_STORE_FILE|NUVIO_SUPABASE_URL|NUVIO_SUPABASE_ANON_KEY|NUVIO_SUPABASE_FALLBACK_URL)[[:space:]]*=/d' local.properties
 
+          if ! grep -Eq '^TMDB_API_KEY=.+"$(curl --fail --silent --show-error --location \
+            --retry 3 --connect-timeout 10 --max-time 30 \
+            https://api.nuvio.tv/.well-known/nuvio)"
+
+          nuvio_backend_url="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["backend_url"])')"
+          nuvio_publishable_key="$(printf '%s' "$discovery_json" | python3 -c 'import json,sys; print(json.load(sys.stdin)["publishable_key"])')"
+
+          [[ "$nuvio_backend_url" == https://* ]]
+          test -n "$nuvio_publishable_key"
+
+          cat >> local.properties <<EOF
+          NUVIO_SUPABASE_URL=$nuvio_backend_url
+          NUVIO_SUPABASE_ANON_KEY=$nuvio_publishable_key
+          NUVIO_SUPABASE_FALLBACK_URL=
+          EOF
+
+          grep -Eq '^NUVIO_SUPABASE_URL=https://.+' local.properties
+          grep -Eq '^NUVIO_SUPABASE_ANON_KEY=.+' local.properties
+
+      - name: Set up Rust
+        if: needs.plan.result == 'success'
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+          cargo install cargo-ndk --version 4.1.2 --locked
+
+      - name: Build Play Store debug APK
+        if: needs.plan.result == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./gradlew :androidApp:assemblePlaystoreDebug -Pnuvio.android.distribution=playstore -Pnuvio.ios.distribution=appstore \
+            -Dorg.gradle.jvmargs="-Xmx6g -Xms512m -Dfile.encoding=UTF-8 -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            -Pkotlin.daemon.jvmargs="-Xmx6g -Xms1g -XX:MaxMetaspaceSize=1g -XX:+UseParallelGC" \
+            --max-workers=2 --stacktrace
+
+      - name: Upload Play Store debug APK
+        if: needs.plan.result == 'success'
+        uses: actions/upload-artifact@v7
+        with:
+          path: androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk
+          archive: false
+          if-no-files-found: error
+          retention-days: 7
+ local.properties; then
+            echo "Missing required app-wide TMDB_API_KEY in NUVIO_LOCAL_PROPERTIES_BASE64" >&2
+            exit 1
+          fi
+
           discovery_json="$(curl --fail --silent --show-error --location \
             --retry 3 --connect-timeout 10 --max-time 30 \
             https://api.nuvio.tv/.well-known/nuvio)"
