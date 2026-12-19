@@ -1,8 +1,10 @@
 package com.nuvio.app.features.details
 
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 
@@ -53,6 +55,42 @@ class MetaDetailsRepositoryTest {
         assertSame(preferred, result?.manifest)
         assertSame(preferred, result?.meta)
         assertNull(resolveMetaFromManifests("series", listOf(1, 2)) { null })
+    }
+
+    @Test
+    fun fetchTimeoutDoesNotConsumeTheSubsequentEnrichmentBudget() = runTest {
+        val result = fetchMetaWithTimeoutThenEnrich(
+            fetchTimeoutMs = 5_000L,
+            fetch = {
+                delay(4_000L)
+                preferred
+            },
+            enrich = { meta ->
+                delay(4_000L)
+                meta.copy(description = "Enriched after provider response")
+            },
+        )
+
+        assertEquals("Enriched after provider response", result?.description)
+    }
+
+    @Test
+    fun fetchTimeoutStillRejectsAnAddonThatExceedsItsOwnBudget() = runTest {
+        var enrichmentStarted = false
+        val result = fetchMetaWithTimeoutThenEnrich(
+            fetchTimeoutMs = 5_000L,
+            fetch = {
+                delay(6_000L)
+                preferred
+            },
+            enrich = { meta ->
+                enrichmentStarted = true
+                meta
+            },
+        )
+
+        assertNull(result)
+        assertFalse(enrichmentStarted)
     }
 
     @Test
