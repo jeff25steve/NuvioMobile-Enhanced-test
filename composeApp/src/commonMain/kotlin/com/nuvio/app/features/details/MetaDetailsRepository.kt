@@ -738,8 +738,20 @@ object MetaDetailsRepository {
                 null
             }
             if (meta != null) {
-                if (isMetaForRequestedItem(meta, type, requestId)) {
-                    return MetaLookupOutcome.Loaded(meta)
+                val canonicalMeta = canonicalizeAddonMetaIdentity(meta, type, requestId)
+                if (canonicalMeta != null) {
+                    if (canonicalMeta.id != meta.id) {
+                        log.d {
+                            "Accepted lightweight metadata identity alias from ${manifest.name}: " +
+                                "requested $type/$requestId, received ${meta.type}/${meta.id}"
+                        }
+                        InAppLogger.info(
+                            "Metadata/AddonFetch",
+                            "Accepted lightweight metadata identity alias source=${manifest.name} " +
+                                "requested=$type/$requestId received=${meta.type}/${meta.id}",
+                        )
+                    }
+                    return MetaLookupOutcome.Loaded(canonicalMeta)
                 }
                 log.w {
                     "Ignoring mismatched lightweight meta from ${manifest.name}: " +
