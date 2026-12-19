@@ -36,17 +36,16 @@ internal suspend fun readBoundedResponseBytes(
             // are still present in readBuffer (for example, when the producer closes
             // before this consumer starts). Only stop after that closed buffer drains.
             val source = channel.readBuffer
-            if (source.remaining <= 0L) {
-                if (endOfInput) break
-                if (!channel.awaitContent()) endOfInput = true
+            val count = source.readAtMostTo(response, remaining)
+            if (count > 0L) {
+                remaining -= count
                 continue
             }
 
-            val count = source.readAtMostTo(response, remaining)
-            if (count <= 0L) {
-                throw IOException("Channel reported content without readable bytes")
-            }
-            remaining -= count
+            // Source.remaining is not part of the pinned kotlinx-io Source API.
+            // A zero-byte drain means we must wait for more data or observe EOF.
+            if (endOfInput) break
+            if (!channel.awaitContent()) endOfInput = true
         }
 
         channel.closedCause?.let { throw it }
