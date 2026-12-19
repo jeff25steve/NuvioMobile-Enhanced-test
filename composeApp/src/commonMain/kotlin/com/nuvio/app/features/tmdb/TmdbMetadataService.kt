@@ -717,8 +717,10 @@ object TmdbMetadataService {
         if (!settings.enabled) return meta
 
         val tmdbType = normalizeMetaType(meta.type)
-        val tmdbId = TmdbService.ensureTmdbId(meta.id, tmdbType, fallbackImdbId = meta.imdbId)
-            ?: TmdbService.ensureTmdbId(fallbackItemId, tmdbType, fallbackImdbId = meta.imdbId)
+        // The clicked catalogue ID is authoritative for enrichment. Provider metadata may use
+        // a resolved IMDb ID, which would otherwise force an unnecessary reverse TMDB lookup.
+        val tmdbId = TmdbService.ensureTmdbId(fallbackItemId, tmdbType, fallbackImdbId = meta.imdbId)
+            ?: TmdbService.ensureTmdbId(meta.id, tmdbType, fallbackImdbId = meta.imdbId)
             ?: return meta
 
         val needsEpisodes = (
