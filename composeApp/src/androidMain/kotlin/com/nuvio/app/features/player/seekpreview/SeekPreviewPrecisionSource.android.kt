@@ -629,8 +629,12 @@ private class PrecisionVideoRenderer(
             val adjustedOutputTimeUs = seekPreviewAdjustedPresentationTimeUs(
                 bufferPresentationTimeUs,
                 getOutputStreamOffsetUs(),
-            ) ?: bufferPresentationTimeUs
-            dropOutputBuffer(activeCodec, bufferIndex, adjustedOutputTimeUs)
+            )
+            dropOutputBuffer(
+                activeCodec,
+                bufferIndex,
+                adjustedOutputTimeUs ?: bufferPresentationTimeUs,
+            )
             return true
         }
         if (request == null) return false
@@ -655,10 +659,15 @@ private class PrecisionVideoRenderer(
             bufferPresentationTimeUs,
             getOutputStreamOffsetUs(),
         ) ?: run {
+            val activeCodec = codec ?: return false
             onIneligibleFormat(
-                SeekPreviewPrecisionUnsupportedException("decoded presentation timestamp overflows the media timeline"),
+                SeekPreviewPrecisionSourceFailureException(
+                    "decoded presentation timestamp overflows the media timeline",
+                    IllegalStateException("output stream offset caused timestamp overflow"),
+                ),
             )
-            return false
+            dropOutputBuffer(activeCodec, bufferIndex, bufferPresentationTimeUs)
+            return true
         }
         val targetUs = request.targetPositionMs.takeIf { it <= Long.MAX_VALUE / 1_000L }
             ?.times(1_000L)
