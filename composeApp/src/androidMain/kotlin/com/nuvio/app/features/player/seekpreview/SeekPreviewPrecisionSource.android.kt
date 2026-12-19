@@ -524,10 +524,6 @@ private class PrecisionVideoRenderer(
     @Volatile
     private var precisionFormatState: PrecisionFormatState? = null
 
-    fun clearPendingTicket() {
-        outputTicket.set(null)
-    }
-
     fun clearPendingTicket(request: PrecisionCaptureRequest) {
         val ticket = outputTicket.get() ?: return
         if (ticket.request === request) outputTicket.compareAndSet(ticket, null)
