@@ -80,6 +80,9 @@ internal fun metaDetailsRequestKey(
     catalogMetaProviderKey?.trim()?.takeIf(String::isNotEmpty)?.let { append(":catalog-provider:$it") }
 }
 
+internal fun tmdbEnrichmentFallbackItemId(originalItemId: String, resolvedLookupId: String): String =
+    originalItemId.takeIf { it.startsWith("tmdb:", ignoreCase = true) } ?: resolvedLookupId
+
 internal fun isMetaForRequestedItem(meta: MetaDetails, type: String, id: String): Boolean =
     meta.id == id && meta.type.equals(type, ignoreCase = true)
 
@@ -204,7 +207,11 @@ object MetaDetailsRepository {
                     )
                     val refreshedMeta = withContext(Dispatchers.Default) {
                         runCatchingUnlessCancelled {
-                            fetchFirstAvailableMeta(manifests, type, metaLookupId)
+                            fetchFirstAvailableMeta(
+                                manifests,
+                                type,
+                                tmdbEnrichmentFallbackItemId(id, metaLookupId),
+                            )
                         }.getOrNull()
                     }
                     if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
@@ -400,7 +407,11 @@ object MetaDetailsRepository {
             }
 
             val result = withContext(Dispatchers.Default) {
-                fetchFirstAvailableMeta(manifests, type, metaLookupId)
+                fetchFirstAvailableMeta(
+                    manifests,
+                    type,
+                    tmdbEnrichmentFallbackItemId(id, metaLookupId),
+                )
             }
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             if (result != null) {
@@ -785,14 +796,14 @@ object MetaDetailsRepository {
     private suspend fun fetchFirstAvailableMeta(
         manifests: List<MetaDetailsManifestCandidate>,
         type: String,
-        id: String,
+        enrichmentItemId: String,
     ): FetchedMetaDetails? = coroutineScope {
         TmdbSettingsRepository.ensureLoaded()
         val tmdbWarmup = async {
             runCatching {
                 TmdbMetadataService.prefetchEnrichment(
                     type = type,
-                    id = id,
+                    id = enrichmentItemId,
                     settings = TmdbSettingsRepository.snapshot(),
                 )
             }.onFailure { if (it is CancellationException) throw it }
@@ -819,7 +830,7 @@ object MetaDetailsRepository {
         val enriched = enrichFetchedMeta(
             manifest,
             selected.meta,
-            id,
+            enrichmentItemId,
             includeMdbList = false,
             tmdbWarmup = tmdbWarmup,
         )

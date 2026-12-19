@@ -849,12 +849,7 @@ fun MetaDetailsScreen(
                     meta.productionCompanies.isNotEmpty() || meta.networks.isNotEmpty()
                 }
                 val hasAdditionalInfoSection = remember(meta) {
-                    meta.status != null ||
-                        meta.releaseInfo != null ||
-                        meta.runtime != null ||
-                        meta.ageRating != null ||
-                        meta.country != null ||
-                        meta.language != null
+                    hasAdditionalInfoContent(meta)
                 }
                 val hasCollectionSection = remember(meta) {
                     meta.collectionName != null && meta.collectionItems.isNotEmpty()
@@ -3023,3 +3018,14 @@ private fun Color.blendTowards(target: Color, fraction: Float): Color {
         alpha = alpha + (target.alpha - alpha) * clamped,
     )
 }
+
+
+internal fun hasAdditionalInfoContent(meta: MetaDetails): Boolean =
+    meta.status != null ||
+        meta.releaseInfo != null ||
+        meta.runtime != null ||
+        meta.ageRating != null ||
+        meta.country != null ||
+        meta.language != null ||
+        meta.budget != null ||
+        meta.revenue != null

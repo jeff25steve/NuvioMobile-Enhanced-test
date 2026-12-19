@@ -5,6 +5,8 @@ import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.MetaPerson
 import com.nuvio.app.features.details.MetaTrailer
 import com.nuvio.app.features.details.MetaVideo
+import com.nuvio.app.features.details.MoreLikeThisSource
+import com.nuvio.app.features.home.MetaPreview
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.delay
@@ -627,6 +629,101 @@ class TmdbMetadataServiceTest {
         requests.awaitAll()
 
         assertEquals(4, maximumActiveRequests)
+    }
+
+    @Test
+    fun `applyEnrichment carries every enabled TMDB module into detail metadata`() {
+        val trailer = MetaTrailer(
+            id = "tmdb-video-1",
+            key = "youtube-key",
+            name = "Official trailer",
+            site = "YouTube",
+            fromTmdb = true,
+        )
+        val collectionItem = MetaPreview(id = "tmdb:11", type = "movie", name = "Part one")
+        val recommendation = MetaPreview(id = "tmdb:12", type = "movie", name = "Recommended")
+
+        val base = MetaDetails(
+            id = "tt1234567",
+            type = "series",
+            name = "Addon title",
+            videos = listOf(MetaVideo(id = "s1e1", title = "Addon episode", season = 1, episode = 1)),
+        )
+        val enrichment = TmdbEnrichment(
+            localizedTitle = "TMDB title",
+            description = "TMDB overview",
+            genres = listOf("Drama"),
+            backdrop = "https://image.test/backdrop.jpg",
+            logo = "https://image.test/logo.png",
+            poster = "https://image.test/poster.jpg",
+            people = listOf(MetaPerson(name = "Lead actor", role = "Hero", photo = "https://image.test/actor.jpg")),
+            director = listOf("Director"),
+            writer = listOf("Writer"),
+            releaseInfo = "2024-01-02",
+            rating = 8.6,
+            runtimeMinutes = 52,
+            ageRating = "TV-MA",
+            status = "Returning Series",
+            countries = listOf("US"),
+            language = "en",
+            budget = 120_000_000L,
+            revenue = 450_000_000L,
+            productionCompanies = listOf(MetaCompany(name = "A24", logo = "https://image.test/a24.png")),
+            networks = listOf(MetaCompany(name = "HBO", logo = "https://image.test/hbo.png")),
+            collectionName = "Collection",
+            collectionItems = listOf(collectionItem),
+            moreLikeThis = listOf(recommendation),
+            trailers = listOf(trailer),
+        )
+        val episodeMap = mapOf(
+            (1 to 1) to TmdbEpisodeEnrichment(
+                title = "TMDB episode",
+                overview = "Episode overview",
+                thumbnail = "https://image.test/still.jpg",
+                seasonPoster = "https://image.test/season.jpg",
+                runtimeMinutes = 58,
+                voteAverage = 8.7,
+                imdbVoteAverage = 9.1,
+            ),
+        )
+
+        val result = TmdbMetadataService.applyEnrichment(
+            meta = base,
+            enrichment = enrichment,
+            episodeMap = episodeMap,
+            settings = TmdbSettings(enabled = true),
+        )
+
+        assertEquals("TMDB title", result.name)
+        assertEquals("TMDB overview", result.description)
+        assertEquals(listOf("Drama"), result.genres)
+        assertEquals("https://image.test/backdrop.jpg", result.background)
+        assertEquals("https://image.test/logo.png", result.logo)
+        assertEquals("https://image.test/poster.jpg", result.poster)
+        assertEquals(listOf("Director"), result.director)
+        assertEquals(listOf("Writer"), result.writer)
+        assertEquals("https://image.test/actor.jpg", result.cast.single().photo)
+        assertEquals("Returning Series", result.status)
+        assertEquals("TV-MA", result.ageRating)
+        assertEquals("52m", result.runtime)
+        assertEquals("US", result.country)
+        assertEquals("en", result.language)
+        assertEquals(120_000_000L, result.budget)
+        assertEquals(450_000_000L, result.revenue)
+        assertEquals(listOf("A24"), result.productionCompanies.map { it.name })
+        assertEquals(listOf("HBO"), result.networks.map { it.name })
+        assertEquals("Collection", result.collectionName)
+        assertEquals(listOf("tmdb:11"), result.collectionItems.map { it.id })
+        assertEquals(listOf("tmdb:12"), result.moreLikeThis.map { it.id })
+        assertEquals(MoreLikeThisSource.TMDB, result.moreLikeThisSource)
+        assertEquals(listOf(trailer), result.trailers)
+        assertEquals("TMDB episode", result.videos.single().title)
+        assertEquals("Episode overview", result.videos.single().overview)
+        assertEquals("https://image.test/still.jpg", result.videos.single().thumbnail)
+        assertEquals("https://image.test/season.jpg", result.videos.single().seasonPoster)
+        assertEquals(58, result.videos.single().runtime)
+        assertEquals(8.7, result.videos.single().tmdbRating)
+        assertEquals(9.1, result.videos.single().imdbRating)
     }
 
 }
