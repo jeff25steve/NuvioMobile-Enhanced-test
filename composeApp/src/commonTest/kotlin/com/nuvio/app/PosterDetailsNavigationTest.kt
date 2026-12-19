@@ -286,7 +286,7 @@ class PosterDetailsNavigationTest {
     }
 
     @Test
-    fun detailRouteCanPrefetchMetadataBeforeDestinationComposition() {
+    fun detailRoutesArePassedToMetadataPrefetchCallback() {
         val route = com.nuvio.app.navigation.DetailRoute(
             type = "series",
             id = "tmdb:12345",
