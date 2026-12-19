@@ -448,6 +448,7 @@ private class ExoSeekPreviewPrecisionGrabber(
                 if (error is GlUtil.GlException) onError(error)
             } finally {
                 inputListener.onInputFrameProcessed(inputTexture)
+                inputListener.onReadyToAcceptInputFrame()
             }
         }
     }
