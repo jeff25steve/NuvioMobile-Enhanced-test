@@ -78,13 +78,7 @@ object TmdbService {
     suspend fun ensureTmdbId(videoId: String, mediaType: String, fallbackImdbId: String? = null): String? {
         val credential = TmdbSettingsRepository.effectiveApiCredential()
 
-        val normalized = videoId
-            .removePrefix("tmdb:")
-            .removePrefix("movie:")
-            .removePrefix("series:")
-            .substringBefore(':')
-            .substringBefore('/')
-            .trim()
+        val normalized = normalizeTmdbInputId(videoId)
 
         if (normalized.isBlank()) return null
         if (normalized.all(Char::isDigit)) {
@@ -125,7 +119,7 @@ object TmdbService {
             else -> "movie/$tmdbId/external_ids"
         }
         val body = fetch<TmdbExternalIdsResponse>(endpoint = endpoint, credential = credential) ?: return null
-        val imdbId = body.imdbId?.trim()?.takeIf(String::isNotBlank) ?: return null
+        val imdbId = body.imdbId?.trim()?.lowercase()?.takeIf(String::isNotBlank) ?: return null
 
         cacheMutex.withLock {
             tmdbToImdbCache[cacheKey] = imdbId
@@ -239,6 +233,17 @@ object TmdbService {
             "tv", "series", "show", "tvshow" -> "tv"
             else -> mediaType.trim().lowercase()
         }
+}
+
+internal fun normalizeTmdbInputId(videoId: String): String {
+    val trimmed = videoId.trim()
+    val withoutKnownPrefix = when {
+        trimmed.startsWith("tmdb:", ignoreCase = true) -> trimmed.substringAfter(':')
+        trimmed.startsWith("movie:", ignoreCase = true) -> trimmed.substringAfter(':')
+        trimmed.startsWith("series:", ignoreCase = true) -> trimmed.substringAfter(':')
+        else -> trimmed
+    }
+    return withoutKnownPrefix.substringBefore(':').substringBefore('/').trim()
 }
 
 internal fun restoredImdbToTmdbCacheKey(tmdbToImdbCacheKey: String, imdbId: String): String? {
