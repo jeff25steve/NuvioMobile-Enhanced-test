@@ -267,7 +267,19 @@ internal fun MainAppContent(
                 onExternalNavigate = onNavigate,
                 onExternalBack = onGoBack,
                 onExternalReplace = onReplace,
-                onLocalNavigate = if (posterNavigationEnabled) posterNavigation::navigate else null,
+                onLocalNavigate = if (posterNavigationEnabled) { from, to ->
+                    posterNavigation.navigate(from, to)
+                    prefetchMetaForRoute(to) { detailRoute ->
+                        MetaDetailsRepository.load(
+                            type = detailRoute.type,
+                            id = detailRoute.id,
+                            preferredMetaProviderKey = detailRoute.preferredMetaProviderKey,
+                            catalogMetaProviderKey = detailRoute.catalogMetaProviderKey,
+                        )
+                    }
+                } else {
+                    null
+                },
                 onLocalPop = if (posterNavigationEnabled) posterNavigation::clear else null,
             )
         }
