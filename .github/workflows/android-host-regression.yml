@@ -93,6 +93,16 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      - name: Route Maven Central through the existing trusted mirror
+        shell: bash
+        run: |
+          set -euo pipefail
+          init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
+          mkdir -p "$init_dir"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle \\
+            "$init_dir/maven-central-mirror.init.gradle"
+          test -s "$init_dir/maven-central-mirror.init.gradle"
+
       - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
