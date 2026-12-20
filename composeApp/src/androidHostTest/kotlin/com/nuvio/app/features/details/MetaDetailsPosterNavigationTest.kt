@@ -129,6 +129,7 @@ class MetaDetailsPosterNavigationTest {
             PreferredProviderRefreshState::class.java,
             MetaDetails::class.java,
             String::class.java,
+            Boolean::class.javaPrimitiveType!!,
         ).apply { isAccessible = true }
             .newInstance(
                 meta,
@@ -136,6 +137,7 @@ class MetaDetailsPosterNavigationTest {
                 null,
                 meta.takeIf { enriched },
                 fingerprint.takeIf { enriched },
+                enriched,
             )
         val cache = repositoryClass.getDeclaredField("cachedMetaByRequestKey")
             .apply { isAccessible = true }
