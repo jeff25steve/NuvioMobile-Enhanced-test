@@ -255,6 +255,7 @@ fun StreamsScreen(
             episode = episodeNumber,
             manualSelection = manualSelection,
             downloadedProviderLabel = downloadedProviderLabel,
+            runtimeMinutes = runtimeMinutes,
         )
     }
 
@@ -289,6 +290,7 @@ fun StreamsScreen(
             episode = episodeNumber,
             manualSelection = manualSelection,
             downloadedProviderLabel = downloadedProviderLabel,
+            runtimeMinutes = runtimeMinutes,
         )
     }
 
@@ -355,6 +357,7 @@ fun StreamsScreen(
         if (isTabletLayout) {
             TabletStreamsLayout(
                 isEpisode = isEpisode,
+                runtimeMinutes = runtimeMinutes,
                 showSearchField = streamDisplaySettings.showStreamSearch,
                 searchQuery = streamSearchQuery,
                 onSearchQueryChange = { streamSearchQuery = it },

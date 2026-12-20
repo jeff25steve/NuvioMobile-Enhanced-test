@@ -22,7 +22,6 @@ class SmartStreamRankingTest {
         assertEquals(120 * 60, SmartStreamRanking.runtimeSeconds(isEpisode = false, runtimeMinutes = 24 * 60 + 1))
     }
 
-
     @Test
     fun `codec-specific 4k capability penalizes unsupported SDR codec too`() {
         val device = SmartDeviceProfile(
