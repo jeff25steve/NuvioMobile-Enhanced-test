@@ -14,7 +14,7 @@ class NativeReadAheadMemoryBudgetTest {
         val pressure = NativeReadAheadMemoryPressureState()
         val budget = NativeReadAheadMemoryBudget(
             configuredCapacityBytes = 1_024L * mb,
-            isMemoryConstrained = { pressure.isMemoryConstrained },
+            isConstrained = { pressure.isMemoryConstrained },
         )
 
         val snapshot = budget.snapshot()
@@ -35,7 +35,7 @@ class NativeReadAheadMemoryBudgetTest {
 
             val budget = NativeReadAheadMemoryBudget(
                 configuredCapacityBytes = 1_024L * mb,
-                isMemoryConstrained = { pressure.isMemoryConstrained },
+                isConstrained = { pressure.isMemoryConstrained },
             )
 
             assertEquals(128L * mb, budget.snapshot().capacityBytes)
@@ -72,7 +72,7 @@ class NativeReadAheadMemoryBudgetTest {
         val pressure = NativeReadAheadMemoryPressureState()
         val budget = NativeReadAheadMemoryBudget(
             configuredCapacityBytes = 768L * mb,
-            isMemoryConstrained = { pressure.isMemoryConstrained },
+            isConstrained = { pressure.isMemoryConstrained },
         )
         pressure.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
         assertEquals(128L * mb, budget.snapshot().capacityBytes)
@@ -91,7 +91,7 @@ class NativeReadAheadMemoryBudgetTest {
 
         val budget = NativeReadAheadMemoryBudget(
             configuredCapacityBytes = 48L * mb,
-            isMemoryConstrained = { pressure.isMemoryConstrained },
+            isConstrained = { pressure.isMemoryConstrained },
         )
 
         assertEquals(48L * mb, budget.snapshot().capacityBytes)
@@ -102,7 +102,7 @@ class NativeReadAheadMemoryBudgetTest {
         val pressure = NativeReadAheadMemoryPressureState()
 
         pressure.onTrimMemory(0)
-        pressure.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE - 1)
+        pressure.onTrimMemory(4)
 
         assertFalse(pressure.isMemoryConstrained)
     }
