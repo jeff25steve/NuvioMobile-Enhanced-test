@@ -58,6 +58,21 @@ class CatalogGridImagePrefetchTest {
         )
     }
 
+
+    @Test
+    fun narrowGridsNeverPrefetchBeyondTwoRows() {
+        assertEquals(
+            10..13,
+            catalogGridPosterPrefetchRange(
+                firstVisibleIndex = 4,
+                lastVisibleIndex = 7,
+                itemCount = 30,
+                columnCount = 2,
+                scrollingBackward = false,
+            ),
+        )
+    }
+
     @Test
     fun prefetchWorkIsCappedForWideTabletGrids() {
         val range = catalogGridPosterPrefetchRange(
