@@ -331,9 +331,11 @@ class ThemeSettingsRepositoryTest {
         ThemeSettingsRepository.ensureLoaded()
         // The profile reload publishes an immediate cleared state, then a second
         // revision when the asynchronous local-file metadata lookup completes.
-        withTimeout(5_000) {
-            ThemeSettingsRepository.customSettingsBackgroundImageRevision.first {
-                it >= revisionBeforeLoad + 2L
+        runBlocking {
+            withTimeout(5_000) {
+                ThemeSettingsRepository.customSettingsBackgroundImageRevision.first {
+                    it >= revisionBeforeLoad + 2L
+                }
             }
         }
         val imageBytes = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xD9.toByte())
@@ -431,7 +433,17 @@ class ThemeSettingsRepositoryTest {
         assertFalse(isLocalBackgroundImageUri("https://example.com/background.jpg"))
         assertFalse(isLocalBackgroundImageUri(null))
 
+        val revisionBeforeLoad = ThemeSettingsRepository.customSettingsBackgroundImageRevision.value
         ThemeSettingsRepository.ensureLoaded()
+        // The profile reload publishes an immediate cleared state, then a second
+        // revision when the asynchronous local-file metadata lookup completes.
+        runBlocking {
+            withTimeout(5_000) {
+                ThemeSettingsRepository.customSettingsBackgroundImageRevision.first {
+                    it >= revisionBeforeLoad + 2L
+                }
+            }
+        }
         val activeProfileId = com.nuvio.app.features.profiles.ProfileRepository.activeProfileId
         val originalUri = ThemeSettingsRepository.customSettingsBackgroundImageUri.value
         val originalRevision = ThemeSettingsRepository.customSettingsBackgroundImageRevision.value
