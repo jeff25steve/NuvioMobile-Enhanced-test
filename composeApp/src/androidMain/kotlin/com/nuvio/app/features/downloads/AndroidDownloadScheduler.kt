@@ -295,13 +295,16 @@ internal class AndroidDownloadScheduler(
         try {
             var lastProgressAt = 0L
             var lastReportedProgressBytes = -1L
+            var hasReportedProgressReset = false
             val onHeaders: (Long?, String?) -> Unit = { total, validator ->
                 updateActive(transfer) { it.copy(validator = validator, item = it.item.copy(totalBytes = total)) }
             }
             val reportProgress: (Long, Long?) -> Unit = { bytes, total ->
                 val now = SystemClock.elapsedRealtime()
                 val progressWasReset =
-                    bytes < lastReportedProgressBytes || bytes < transfer.item.downloadedBytes
+                    bytes < lastReportedProgressBytes ||
+                        (!hasReportedProgressReset && bytes < transfer.item.downloadedBytes)
+                if (progressWasReset) hasReportedProgressReset = true
                 if (
                     progressWasReset ||
                     now - lastProgressAt >= 1_000L ||

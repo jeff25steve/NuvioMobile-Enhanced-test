@@ -1,7 +1,7 @@
 # Android download resume representation integrity
 
 **Date:** 20 December 2026  
-**Status:** Approved design; implementation not yet applied  
+**Status:** Implemented; exact-head CI validation pending  
 **Target:** `main-build-testing`  
 **Scope:** Android phone/tablet download transfer integrity only
 
@@ -58,7 +58,7 @@ The existing one-restart budget is shared with the existing `416 Range Not Satis
 
 - A mismatched response ETag on a valid-looking `206` is never appended.
 - A contradictory known complete length is never appended.
-- The downloader clears progress and retries from byte zero without Range headers.
+- The downloader clears progress immediately (without waiting for the normal progress throttle) and retries from byte zero without Range headers.
 - A failed truncate stops the operation and does not append.
 - Matching ETag and length retain normal resume behavior.
 - Missing ETag and unknown total length retain existing compatibility behavior.
