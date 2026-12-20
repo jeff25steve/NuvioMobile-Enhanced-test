@@ -214,8 +214,10 @@ fun CatalogScreen(
                         aspectRatio = item.posterShape.catalogAspectRatio(),
                     )
                 } ?: return@map null
-                val fallbackImageUrl = item.rawPosterUrl
-                    ?.takeIf { it.isNotBlank() && it != imageUrl }
+                val fallbackImageUrl = catalogPosterFallbackUrl(
+                    imageUrl = imageUrl,
+                    fallbackImageUrl = item.rawPosterUrl,
+                )
                 CatalogGridPosterPrefetchTarget(
                     imageUrl = imageUrl,
                     fallbackImageUrl = fallbackImageUrl,
@@ -640,12 +642,13 @@ private fun CatalogPosterTile(
                     zoomCornerRadius = cornerRadiusDp.dp,
                 ),
         ) {
-            if (item.poster != null) {
+            val posterUrl = item.poster
+            if (posterUrl != null) {
                 val platformContext = coil3.compose.LocalPlatformContext.current
-                val imageModel = remember(item.poster, item.rawPosterUrl, platformContext) {
+                val imageModel = remember(posterUrl, item.rawPosterUrl, platformContext) {
                     catalogPosterImageModel(
                         context = platformContext,
-                        imageUrl = item.poster,
+                        imageUrl = posterUrl,
                         fallbackImageUrl = item.rawPosterUrl,
                     )
                 }
