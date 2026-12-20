@@ -27,6 +27,32 @@ class NativeReadAheadSizingTest {
         }
     }
     @Test
+    fun constrainedConsumedBlocksAreReleasedInsteadOfRecycled() {
+        assertEquals(
+            false,
+            shouldRecycleReadAheadBlock(
+                consumedBytes = 4096,
+                capacityBytes = 4096,
+                readerFinished = false,
+                memoryConstrained = true,
+            ),
+        )
+    }
+
+    @Test
+    fun healthyConsumedBlocksKeepTheExistingRecycleBehavior() {
+        assertEquals(
+            true,
+            shouldRecycleReadAheadBlock(
+                consumedBytes = 4096,
+                capacityBytes = 4096,
+                readerFinished = false,
+                memoryConstrained = false,
+            ),
+        )
+    }
+
+    @Test
     fun releasesPartialBlockAfterReaderFinishes() {
         assertEquals(true, shouldReleaseReadAheadBlock(512, 512, 4096, readerFinished = true))
     }
