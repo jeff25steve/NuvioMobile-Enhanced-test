@@ -19,6 +19,7 @@ import androidx.media3.datasource.cache.CacheEvictor
 import androidx.media3.datasource.cache.CacheSpan
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.exoplayer.DefaultLoadControl
+import com.nuvio.app.core.logging.InAppLogger
 import java.io.File
 import java.io.IOException
 import java.io.InterruptedIOException
@@ -43,6 +44,25 @@ internal fun readAheadBlockSizeBytes(capacityBytes: Long, queuedBytes: Long): In
     return minOf(READ_AHEAD_BLOCK_BYTES.toLong(), capacityBytes - queuedBytes).toInt()
 }
 
+internal fun readAheadBlockAllocationSizeBytes(
+    capacityBytes: Long,
+    queuedBytes: Long,
+    bytesAlreadyRead: Int,
+    memoryConstrained: Boolean = false,
+): Int {
+    require(queuedBytes >= 0L) { "Queued read-ahead bytes cannot be negative" }
+    require(bytesAlreadyRead in 1..READ_AHEAD_BLOCK_BYTES) {
+        "Already-read bytes must fit within one read-ahead block"
+    }
+    require(queuedBytes <= Long.MAX_VALUE - bytesAlreadyRead) { "Read-ahead byte count overflow" }
+
+    // If the budget shrinks while upstream.read is blocked, retain only the bytes already read
+    // into the scratch buffer. Do not reserve a full 16 MiB block beyond the new ceiling.
+    val requiredCapacity = queuedBytes + bytesAlreadyRead.toLong()
+    val blockSize = readAheadBlockSizeBytes(maxOf(capacityBytes, requiredCapacity), queuedBytes)
+    return if (memoryConstrained) minOf(blockSize, bytesAlreadyRead) else blockSize
+}
+
 internal fun shouldReleaseReadAheadBlock(
     consumedBytes: Int,
     writtenBytes: Int,
@@ -60,10 +80,11 @@ internal fun shouldRecycleReadAheadBlock(
     consumedBytes: Int,
     capacityBytes: Int,
     readerFinished: Boolean,
+    memoryConstrained: Boolean = false,
 ): Boolean {
     require(capacityBytes > 0)
     require(consumedBytes in 0..capacityBytes)
-    return consumedBytes == capacityBytes && !readerFinished
+    return consumedBytes == capacityBytes && !readerFinished && !memoryConstrained
 }
 
 internal fun closePlaybackDataSource(
@@ -207,7 +228,11 @@ internal fun DataSource.Factory.withPlaybackBuffering(
     if (readAheadBytes > 0L) {
         val upstreamFactory = bufferedFactory
         bufferedFactory = DataSource.Factory {
-            NativeReadAheadDataSource(upstreamFactory.createDataSource(), readAheadBytes, cacheDirectory)
+            NativeReadAheadDataSource(
+                upstream = upstreamFactory.createDataSource(),
+                memoryBudget = NativeReadAheadMemoryBudget(readAheadBytes),
+                directory = cacheDirectory,
+            )
         }
     }
     val finalBufferedFactory = bufferedFactory
@@ -502,7 +527,7 @@ private fun allocateNativeBlock(directory: File, sizeBytes: Int): NativeBlock {
 
 private class NativeReadAheadDataSource(
     private val upstream: DataSource,
-    private val capacityBytes: Long,
+    private val memoryBudget: NativeReadAheadMemoryBudget,
     private val directory: File,
 ) : DataSource {
     private class Chunk(val block: NativeBlock) {
@@ -519,6 +544,7 @@ private class NativeReadAheadDataSource(
         var failure: IOException? = null
         var readerDone = false
         var released = false
+        var recyclePoolDisabledForPressure = false
 
         @Volatile
         var closed = false
@@ -581,6 +607,65 @@ private class NativeReadAheadDataSource(
         return length
     }
 
+    private fun awaitReadAheadCapacity(current: Session, maxReadBytes: Int): Int {
+        while (true) {
+            val snapshot = memoryBudget.snapshot()
+            applyMemoryPressure(current, snapshot.isLowMemory)
+
+            val readLimit = synchronized(current.lock) {
+                when {
+                    current.closed -> 0
+                    current.queuedBytes >= snapshot.capacityBytes -> {
+                        // Consumer reads notify this monitor. The timeout rechecks only the volatile
+                        // process pressure state; it never polls Android services.
+                        current.lock.wait(MEMORY_PRESSURE_RECHECK_WAIT_MS)
+                        -1
+                    }
+                    else -> minOf(
+                        maxReadBytes.toLong(),
+                        snapshot.capacityBytes - current.queuedBytes,
+                    ).toInt()
+                }
+            }
+            if (readLimit >= 0) return readLimit
+        }
+    }
+
+    /**
+     * Detaches the idle recycle pool once per pressure transition. The queue is changed under its
+     * monitor, but potentially expensive native unmap/close work happens after leaving the lock.
+     */
+    private fun applyMemoryPressure(current: Session, memoryConstrained: Boolean) {
+        val blocksToFree = synchronized(current.lock) {
+            if (memoryConstrained) {
+                if (current.recyclePoolDisabledForPressure) {
+                    emptyList()
+                } else {
+                    current.recyclePoolDisabledForPressure = true
+                    buildList {
+                        while (current.freeBlocks.isNotEmpty()) {
+                            add(current.freeBlocks.removeFirst())
+                        }
+                    }
+                }
+            } else {
+                current.recyclePoolDisabledForPressure = false
+                emptyList()
+            }
+        }
+
+        var failedReleases = 0
+        blocksToFree.forEach { block ->
+            if (runCatching { block.free() }.isFailure) failedReleases++
+        }
+        if (failedReleases > 0) {
+            InAppLogger.warn(
+                "Player/ReadAhead",
+                "Failed to release $failedReleases recycled native read-ahead block(s) under memory pressure",
+            )
+        }
+    }
+
     private fun obtainBlock(current: Session, sizeBytes: Int): NativeBlock {
         synchronized(current.lock) { current.freeBlocks.removeLastOrNull() }?.let { return it }
         return try {
@@ -595,12 +680,9 @@ private class NativeReadAheadDataSource(
         var tail: Chunk? = null
         try {
             while (!current.closed) {
-                val readLimit = synchronized(current.lock) {
-                    while (!current.closed && current.queuedBytes >= capacityBytes) current.lock.wait()
-                    if (current.closed) 0 else minOf(scratch.size.toLong(), capacityBytes - current.queuedBytes).toInt()
-                }
+                val readLimit = awaitReadAheadCapacity(current, scratch.size)
                 if (current.closed) break
-                if (readLimit == 0) continue
+                if (readLimit == 0) break
                 val read = upstream.read(scratch, 0, readLimit)
                 if (read == C.RESULT_END_OF_INPUT) {
                     synchronized(current.lock) {
@@ -613,8 +695,14 @@ private class NativeReadAheadDataSource(
                 while (offset < read) {
                     var chunk = tail
                     if (chunk == null || chunk.written == chunk.block.buffer.capacity()) {
+                        val capacitySnapshot = memoryBudget.snapshot().capacityBytes
                         val allocationSize = synchronized(current.lock) {
-                            readAheadBlockSizeBytes(capacityBytes, current.queuedBytes)
+                            readAheadBlockAllocationSizeBytes(
+                                capacityBytes = capacitySnapshot,
+                                queuedBytes = current.queuedBytes,
+                                bytesAlreadyRead = read - offset,
+                                memoryConstrained = memoryBudget.isMemoryConstrained,
+                            )
                         }
                         val block = obtainBlock(current, allocationSize)
                         val newChunk = Chunk(block)
@@ -666,7 +754,11 @@ private class NativeReadAheadDataSource(
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         val current = session ?: return C.RESULT_END_OF_INPUT
-        return synchronized(current.lock) {
+        // This is a Media3 data-source loading path. The pressure flag is a volatile read only;
+        // it does not call ActivityManager or block on an IPC query.
+        applyMemoryPressure(current, memoryBudget.isMemoryConstrained)
+        var blockToRelease: NativeBlock? = null
+        val result = synchronized(current.lock) {
             var result = Int.MIN_VALUE
             while (result == Int.MIN_VALUE) {
                 if (current.closed) throw IOException("Read-ahead source is closed")
@@ -688,12 +780,13 @@ private class NativeReadAheadDataSource(
                                 consumedBytes = head.consumed,
                                 capacityBytes = head.block.buffer.capacity(),
                                 readerFinished = current.ended || current.readerDone,
+                                memoryConstrained = memoryBudget.isMemoryConstrained,
                             )
                         ) {
                             current.freeBlocks.addLast(head.block)
                         } else {
-                            // After EOF, even a full block is final and cannot be reused.
-                            head.block.free()
+                            // Release native mappings after leaving the queue lock.
+                            blockToRelease = head.block
                         }
                     }
                     current.lock.notifyAll()
@@ -714,6 +807,16 @@ private class NativeReadAheadDataSource(
             }
             result
         }
+
+        blockToRelease?.let { block ->
+            if (runCatching { block.free() }.isFailure) {
+                InAppLogger.warn(
+                    "Player/ReadAhead",
+                    "Failed to release a consumed native read-ahead block",
+                )
+            }
+        }
+        return result
     }
 
     override fun getUri(): Uri? = openedUri
@@ -744,6 +847,7 @@ private class NativeReadAheadDataSource(
     private companion object {
         const val READER_SHUTDOWN_TIMEOUT_MS = 5_000L
         const val READER_CLOSE_WAIT_MS = 500L
+        const val MEMORY_PRESSURE_RECHECK_WAIT_MS = 1_000L
     }
 }
 
