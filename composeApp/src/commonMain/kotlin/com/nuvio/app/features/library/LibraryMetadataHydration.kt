@@ -115,7 +115,7 @@ internal fun libraryVisibleMetadataItems(
     }
     when (layoutMode) {
         LibraryLayoutMode.HORIZONTAL -> sections.forEach { section ->
-            if ("library-horizontal:\${section.type}" in visibleItemKeys) {
+            if ("library-horizontal:${section.type}" in visibleItemKeys) {
                 val visiblePosterKeys = horizontalVisibleItemKeys[section.type].orEmpty()
                 section.items.take(previewLimit.coerceAtLeast(0)).forEach { item ->
                     if (librarySectionItemKey(section.type, item) in visiblePosterKeys) add(item)
@@ -139,7 +139,7 @@ internal fun libraryProjectionEntryIndexByLazyKey(
     projection: LibraryVerticalProjection,
 ): Map<String, Int> = buildMap(projection.entries.size * 2) {
     projection.entries.forEachIndexed { index, entry ->
-        put("library-vertical:\${entry.item.type}:\${entry.item.id}", index)
-        put("library-list:\${libraryDisplayItemKey(entry.item)}", index)
+        put("library-vertical:${entry.item.type}:${entry.item.id}", index)
+        put("library-list:${libraryDisplayItemKey(entry.item)}", index)
     }
 }
