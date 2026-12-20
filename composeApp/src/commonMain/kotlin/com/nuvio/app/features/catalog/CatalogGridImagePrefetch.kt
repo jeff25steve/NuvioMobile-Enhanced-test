@@ -3,7 +3,6 @@ package com.nuvio.app.features.catalog
 import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.unit.Dp
@@ -167,7 +166,7 @@ internal fun CatalogGridImagePrefetchEffect(
 
     val platformContext = LocalPlatformContext.current
     val density = LocalDensity.current
-    val latestTargets by rememberUpdatedState(targets)
+    val latestTargets = rememberUpdatedState(targets)
 
     LaunchedEffect(state, platformContext, density, columnCount) {
         val imageLoader = SingletonImageLoader.get(platformContext)
@@ -175,19 +174,27 @@ internal fun CatalogGridImagePrefetchEffect(
 
         try {
             snapshotFlow {
-                val visibleItems = state.layoutInfo.visibleItemsInfo
-                val firstVisible = visibleItems.minOfOrNull { it.index }
-                val lastVisible = visibleItems.maxOfOrNull { it.index }
+                val currentTargets = latestTargets.value
+                var firstVisible: Int? = null
+                var lastVisible: Int? = null
+                state.layoutInfo.visibleItemsInfo.forEach { item ->
+                    // LazyGrid may also expose the loading footer. Only poster indexes
+                    // participate in the prefetch window.
+                    if (item.index in currentTargets.indices) {
+                        firstVisible = firstVisible?.let { minOf(it, item.index) } ?: item.index
+                        lastVisible = lastVisible?.let { maxOf(it, item.index) } ?: item.index
+                    }
+                }
                 val window = if (firstVisible != null && lastVisible != null) {
                     CatalogGridVisibleWindow(
-                        firstVisibleIndex = firstVisible,
-                        lastVisibleIndex = lastVisible,
+                        firstVisibleIndex = firstVisible!!,
+                        lastVisibleIndex = lastVisible!!,
                         scrollingBackward = state.lastScrolledBackward,
                     )
                 } else {
                     null
                 }
-                window to latestTargets
+                window to currentTargets
             }
                 .distinctUntilChanged()
                 .collect { (window, currentTargets) ->
