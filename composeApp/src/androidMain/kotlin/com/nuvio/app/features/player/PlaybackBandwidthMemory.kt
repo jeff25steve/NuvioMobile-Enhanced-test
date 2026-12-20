@@ -98,8 +98,8 @@ internal class PlaybackBandwidthMemory(
         const val MAX_SAMPLES_PER_NETWORK_TYPE = 9
         const val MAX_SAMPLE_AGE_MS = 10 * 60 * 1_000L
         const val MIN_SAMPLES_FOR_ESTIMATE = 3
-        const val MIN_SAMPLE_BYTES = 256L * 1_024L
-        const val MIN_SAMPLE_LOAD_TIME_MS = 750
+        const val MIN_SAMPLE_BYTES = 16L * 1_024L
+        const val MIN_SAMPLE_LOAD_TIME_MS = 1
         const val MIN_MEASURED_BITRATE_BPS = 128_000L
         const val MAX_MEASURED_BITRATE_BPS = 250_000_000L
         const val MIN_INITIAL_BITRATE_BPS = 96_000L
@@ -123,4 +123,90 @@ internal object PlaybackBandwidthHistory {
 
     fun initialBitrateEstimate(networkType: Int, nowMs: Long): Long? =
         memory.initialBitrateEstimate(networkType, nowMs)
+}
+
+/**
+ * Mirrors DefaultBandwidthMeter's startup evidence window so its built-in default estimate is
+ * never mistaken for a measured sample. A fresh gate is created for each ExoPlayer instance.
+ */
+internal class BandwidthSampleMaturity {
+    private var networkType: Int? = null
+    private var observedBytes = 0L
+    private var observedLoadTimeMs = 0L
+    private var isMature = false
+    private var skipNextObservation = false
+
+    @Synchronized
+    fun onInitialBitrateEstimateRequested(requestedNetworkType: Int) {
+        val previousNetworkType = networkType
+        if (previousNetworkType == null) {
+            networkType = requestedNetworkType
+            return
+        }
+        if (previousNetworkType != requestedNetworkType) {
+            resetForNetwork(requestedNetworkType)
+            // DefaultBandwidthMeter reports its reset-to-initial-estimate event immediately after
+            // asking the supplier. That event may carry bytes from the previous network.
+            skipNextObservation = true
+        }
+    }
+
+    @Synchronized
+    fun observe(
+        observedNetworkType: Int,
+        bytesLoaded: Long,
+        loadTimeMs: Int,
+    ): Boolean {
+        if (observedNetworkType == C.NETWORK_TYPE_UNKNOWN ||
+            observedNetworkType == C.NETWORK_TYPE_OFFLINE ||
+            bytesLoaded < 0L ||
+            loadTimeMs < 0
+        ) return false
+
+        val previousNetworkType = networkType
+        if (previousNetworkType == null) {
+            networkType = observedNetworkType
+        } else if (previousNetworkType != observedNetworkType) {
+            resetForNetwork(observedNetworkType)
+            // The observer can see a transition just before the meter's reset callback.
+            skipNextObservation = true
+            return false
+        }
+
+        if (skipNextObservation) {
+            skipNextObservation = false
+            return false
+        }
+        if (bytesLoaded == 0L && loadTimeMs == 0) return false
+
+        observedBytes = addSaturated(observedBytes, bytesLoaded)
+        observedLoadTimeMs = addSaturated(observedLoadTimeMs, loadTimeMs.toLong())
+        if (!isMature &&
+            (observedBytes >= MIN_BYTES_FOR_ESTIMATE ||
+                observedLoadTimeMs >= MIN_ELAPSED_MS_FOR_ESTIMATE)
+        ) {
+            isMature = true
+        }
+
+        return isMature &&
+            bytesLoaded >= MIN_SAMPLE_BYTES &&
+            loadTimeMs >= MIN_SAMPLE_LOAD_TIME_MS
+    }
+
+    private fun resetForNetwork(newNetworkType: Int) {
+        networkType = newNetworkType
+        observedBytes = 0L
+        observedLoadTimeMs = 0L
+        isMature = false
+    }
+
+    private fun addSaturated(current: Long, increment: Long): Long =
+        if (increment > Long.MAX_VALUE - current) Long.MAX_VALUE else current + increment
+
+    private companion object {
+        const val MIN_BYTES_FOR_ESTIMATE = 512L * 1_024L
+        const val MIN_ELAPSED_MS_FOR_ESTIMATE = 2_000L
+        const val MIN_SAMPLE_BYTES = 16L * 1_024L
+        const val MIN_SAMPLE_LOAD_TIME_MS = 1
+    }
 }

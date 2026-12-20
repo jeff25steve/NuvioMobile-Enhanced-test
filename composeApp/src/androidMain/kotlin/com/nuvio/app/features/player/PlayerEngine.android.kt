@@ -1005,6 +1005,7 @@ private fun ExoPlayerSurface(
         // stale, or too weak.
         val bandwidthMeter = DefaultBandwidthMeter.Builder(context)
             .setInitialBitrateSupplier { networkType ->
+                bandwidthSampleMaturity.onInitialBitrateEstimateRequested(networkType)
                 PlaybackBandwidthHistory.initialBitrateEstimate(
                     networkType = networkType,
                     nowMs = SystemClock.elapsedRealtime(),
@@ -1106,6 +1107,9 @@ private fun ExoPlayerSurface(
         )
         player
     }
+    // Each player/meter gets its own maturity window, so a player rebuild cannot reuse a
+    // previous meter's startup-transfer evidence.
+    val bandwidthSampleMaturity = remember(exoPlayer) { BandwidthSampleMaturity() }
     val exoPlayerReleased = remember(exoPlayer) { AtomicBoolean(false) }
     // VideoFrameMetadataListener executes on ExoPlayer:Playback. Publish Player state from
     // the application thread so the frame callback never calls Player getters itself.
@@ -2200,13 +2204,22 @@ private fun ExoPlayerSurface(
             ) {
                 // DefaultBandwidthMeter excludes transfers that are not backed by full-speed
                 // network I/O. Retain only the network type and estimate, never source URLs.
-                PlaybackBandwidthHistory.record(
-                    networkType = NetworkTypeObserver.getInstance(context.applicationContext).networkType,
-                    bitrateEstimateBps = bitrateEstimate,
-                    bytesLoaded = totalBytesLoaded,
-                    loadTimeMs = totalLoadTimeMs,
-                    nowMs = SystemClock.elapsedRealtime(),
-                )
+                val networkType = NetworkTypeObserver.getInstance(context.applicationContext).networkType
+                if (
+                    bandwidthSampleMaturity.observe(
+                        observedNetworkType = networkType,
+                        bytesLoaded = totalBytesLoaded,
+                        loadTimeMs = totalLoadTimeMs,
+                    )
+                ) {
+                    PlaybackBandwidthHistory.record(
+                        networkType = networkType,
+                        bitrateEstimateBps = bitrateEstimate,
+                        bytesLoaded = totalBytesLoaded,
+                        loadTimeMs = totalLoadTimeMs,
+                        nowMs = SystemClock.elapsedRealtime(),
+                    )
+                }
                 val now = SystemClock.uptimeMillis()
                 if (now - lastBandwidthLogUptimeMs < 5_000L) return
                 lastBandwidthLogUptimeMs = now

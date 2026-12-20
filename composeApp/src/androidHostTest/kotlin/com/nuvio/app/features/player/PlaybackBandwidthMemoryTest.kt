@@ -22,13 +22,13 @@ class PlaybackBandwidthMemoryTest {
 
         assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 10_000L))
         assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, 512L * 1024L, 1_000, 1_000L))
-        assertFalse(memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, 64L * 1024L, 1_000, 2_000L))
-        assertFalse(memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, 512L * 1024L, 749, 3_000L))
+        assertFalse(memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, 8L * 1024L, 1_000, 2_000L))
+        assertFalse(memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, 512L * 1024L, 0, 3_000L))
         assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 12_000_000L, 512L * 1024L, 1_000, 4_000L))
         assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 4_000L))
 
         assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 14_000_000L, 512L * 1024L, 1_000, 5_000L))
-        assertEquals(10_200_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 5_000L))
+        assertEquals(10_800_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 5_000L))
     }
 
     @Test
@@ -37,7 +37,7 @@ class PlaybackBandwidthMemoryTest {
 
         assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 2_000_000L, 512L * 1024L, 1_000, 4_000L))
 
-        assertEquals(8_500_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 4_000L))
+        assertEquals(9_000_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 4_000L))
     }
 
     @Test
@@ -47,7 +47,7 @@ class PlaybackBandwidthMemoryTest {
 
         assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 2_000_000L, 512L * 1024L, 1_000, 5_000L))
 
-        assertEquals(1_700_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 5_000L))
+        assertEquals(1_800_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 5_000L))
     }
 
     @Test
@@ -72,8 +72,8 @@ class PlaybackBandwidthMemoryTest {
         memory.record(C.NETWORK_TYPE_4G, 5_000_000L, 512L * 1024L, 1_000, 5_000L)
         memory.record(C.NETWORK_TYPE_4G, 6_000_000L, 512L * 1024L, 1_000, 6_000L)
 
-        assertEquals(4_250_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_4G, nowMs = 6_000L))
-        assertEquals(10_200_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 6_000L))
+        assertEquals(4_500_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_4G, nowMs = 6_000L))
+        assertEquals(10_800_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 6_000L))
     }
 
     @Test
@@ -136,7 +136,7 @@ class PlaybackBandwidthMemoryTest {
             )
         }
 
-        assertEquals(17_000_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 19_000L))
+        assertEquals(18_000_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 19_000L))
         assertEquals(PlaybackBandwidthMemory.MAX_SAMPLES_PER_NETWORK_TYPE, memory.sampleCount(C.NETWORK_TYPE_WIFI))
     }
 
@@ -146,4 +146,64 @@ class PlaybackBandwidthMemoryTest {
             memory.record(C.NETWORK_TYPE_WIFI, 12_000_000L, 512L * 1024L, 1_000, 2_000L)
             memory.record(C.NETWORK_TYPE_WIFI, 14_000_000L, 512L * 1024L, 1_000, 3_000L)
         }
+}
+
+@androidx.annotation.OptIn(UnstableApi::class)
+class BandwidthSampleMaturityTest {
+
+    @Test
+    fun waitsForMedia3BandwidthEstimatorEvidenceBeforeRecording() {
+        val gate = BandwidthSampleMaturity()
+        gate.onInitialBitrateEstimateRequested(C.NETWORK_TYPE_WIFI)
+
+        assertFalse(gate.observe(C.NETWORK_TYPE_WIFI, 256L * 1_024L, 100))
+        assertTrue(gate.observe(C.NETWORK_TYPE_WIFI, 256L * 1_024L, 100))
+        assertTrue(gate.observe(C.NETWORK_TYPE_WIFI, 16L * 1_024L, 1))
+    }
+
+    @Test
+    fun canMatureOnElapsedTimeWhenTransfersAreSmall() {
+        val gate = BandwidthSampleMaturity()
+        gate.onInitialBitrateEstimateRequested(C.NETWORK_TYPE_WIFI)
+
+        assertFalse(gate.observe(C.NETWORK_TYPE_WIFI, 32L * 1_024L, 1_000))
+        assertTrue(gate.observe(C.NETWORK_TYPE_WIFI, 32L * 1_024L, 1_000))
+    }
+
+    @Test
+    fun networkChangeResetsTheWindowAndIgnoresTheMeterResetCallback() {
+        val gate = BandwidthSampleMaturity()
+        gate.onInitialBitrateEstimateRequested(C.NETWORK_TYPE_WIFI)
+        assertFalse(gate.observe(C.NETWORK_TYPE_WIFI, 256L * 1_024L, 1_000))
+
+        gate.onInitialBitrateEstimateRequested(C.NETWORK_TYPE_4G)
+
+        // DefaultBandwidthMeter's network-reset callback can carry the previous network's bytes.
+        assertFalse(gate.observe(C.NETWORK_TYPE_4G, 512L * 1_024L, 2_000))
+        assertFalse(gate.observe(C.NETWORK_TYPE_4G, 256L * 1_024L, 1_000))
+        assertTrue(gate.observe(C.NETWORK_TYPE_4G, 256L * 1_024L, 1_000))
+    }
+
+    @Test
+    fun unexpectedNetworkChangeAlsoRestartsTheWindow() {
+        val gate = BandwidthSampleMaturity()
+        gate.onInitialBitrateEstimateRequested(C.NETWORK_TYPE_WIFI)
+        assertTrue(gate.observe(C.NETWORK_TYPE_WIFI, 512L * 1_024L, 2_000))
+
+        assertFalse(gate.observe(C.NETWORK_TYPE_4G, 512L * 1_024L, 2_000))
+        assertFalse(gate.observe(C.NETWORK_TYPE_4G, 256L * 1_024L, 1_000))
+        assertTrue(gate.observe(C.NETWORK_TYPE_4G, 256L * 1_024L, 1_000))
+    }
+
+    @Test
+    fun unknownOfflineAndMalformedEventsDoNotMatureTheWindow() {
+        val gate = BandwidthSampleMaturity()
+        gate.onInitialBitrateEstimateRequested(C.NETWORK_TYPE_WIFI)
+
+        assertFalse(gate.observe(C.NETWORK_TYPE_UNKNOWN, 512L * 1_024L, 2_000))
+        assertFalse(gate.observe(C.NETWORK_TYPE_OFFLINE, 512L * 1_024L, 2_000))
+        assertFalse(gate.observe(C.NETWORK_TYPE_WIFI, -1L, 2_000))
+        assertFalse(gate.observe(C.NETWORK_TYPE_WIFI, 512L * 1_024L, -1))
+        assertFalse(gate.observe(C.NETWORK_TYPE_WIFI, 16L * 1_024L, 1))
+    }
 }
