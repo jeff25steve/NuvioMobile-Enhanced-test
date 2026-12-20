@@ -26,6 +26,9 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Test shared TMDB credential configuration
+        run: bash scripts/tests/test-tmdb-app-credential.sh
+
       - name: Validate Home, Library and Details lazy layouts
         run: bash scripts/tests/test-home-library-details-lazy-content-types.sh
 
