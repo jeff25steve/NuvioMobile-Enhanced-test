@@ -213,10 +213,11 @@ internal fun TabletStreamsLayout(
                                 .fillMaxSize()
                                 .padding(16.dp),
                         ) {
+                            val listUiState = rememberStreamSearchResult(uiState, searchQuery, showSearchField)
                             val smartSettings by SmartStreamSettingsRepository.state.collectAsStateWithLifecycle()
                             val smartStreams = if (smartSettings.smartSorting) {
                                 rememberSmartStreams(
-                                    listState = rememberStreamSearchResult(uiState, searchQuery, showSearchField).uiState,
+                                    listState = listUiState.uiState,
                                     allState = uiState,
                                     debridEnabled = debridEnabled,
                                     isEpisode = isEpisode,
@@ -264,7 +265,6 @@ internal fun TabletStreamsLayout(
                                 }
                             }
 
-                            val listUiState = rememberStreamSearchResult(uiState, searchQuery, showSearchField)
                             if (listUiState.isEmptyBecauseOfSearch) {
                                 listHeader()
                                 StreamSearchEmptyBlock(modifier = Modifier.weight(1f))
