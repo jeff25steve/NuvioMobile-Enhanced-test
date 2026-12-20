@@ -136,7 +136,7 @@ class LibraryMetadataResultsTest {
         var attempts = 0
 
         val collector = backgroundScope.launch {
-            libraryMetadataResults(
+            libraryMetadataResults<String, String, String>(
                 items = visibleItems,
                 keyOf = { it },
                 maxConcurrent = 1,
