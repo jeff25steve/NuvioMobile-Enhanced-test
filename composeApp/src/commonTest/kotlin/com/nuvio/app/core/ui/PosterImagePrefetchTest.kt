@@ -127,7 +127,7 @@ class PosterImagePrefetchTest {
     @Test
     fun disposingARequestGroupDisposesEveryChildExactlyOnce() {
         val disposed = mutableListOf<String>()
-        val group = PosterPrefetchRequestGroup<String>(disposeRequest = disposed::add)
+        val group = PosterPrefetchRequestGroup<String>(disposeRequest = { request -> disposed += request })
 
         group.add("primary")
         group.add("fallback")
@@ -141,7 +141,7 @@ class PosterImagePrefetchTest {
     @Test
     fun disposingARequestGroupTwiceDoesNotDisposeChildrenTwice() {
         val disposed = mutableListOf<String>()
-        val group = PosterPrefetchRequestGroup<String>(disposeRequest = disposed::add)
+        val group = PosterPrefetchRequestGroup<String>(disposeRequest = { request -> disposed += request })
         group.add("primary")
 
         group.dispose()
@@ -153,7 +153,7 @@ class PosterImagePrefetchTest {
     @Test
     fun addingAChildAfterDisposalDisposesItImmediately() {
         val disposed = mutableListOf<String>()
-        val group = PosterPrefetchRequestGroup<String>(disposeRequest = disposed::add)
+        val group = PosterPrefetchRequestGroup<String>(disposeRequest = { request -> disposed += request })
         group.dispose()
 
         group.add("late")
@@ -165,7 +165,7 @@ class PosterImagePrefetchTest {
     @Test
     fun lateFallbackRequestCannotBeRetainedAfterTheWindowLeaves() {
         val disposed = mutableListOf<String>()
-        val group = PosterPrefetchRequestGroup<String>(disposeRequest = disposed::add)
+        val group = PosterPrefetchRequestGroup<String>(disposeRequest = { request -> disposed += request })
         group.add("primary")
 
         group.dispose()
