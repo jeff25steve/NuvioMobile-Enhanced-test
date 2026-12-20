@@ -61,6 +61,12 @@ def parse_apk_spec(spec: str) -> tuple[str, pathlib.Path]:
     return label, path
 
 
+def require_commit_sha(value: str, label: str) -> str:
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", value):
+        raise ValueError(f"{label} must be a full 40-character hexadecimal commit SHA.")
+    return value.lower()
+
+
 def build_manifest(apk_specs: list[str], wrapper_path: pathlib.Path, env: dict[str, str]) -> dict[str, Any]:
     artifacts = []
     seen: set[str] = set()
@@ -83,8 +89,8 @@ def build_manifest(apk_specs: list[str], wrapper_path: pathlib.Path, env: dict[s
             raise ValueError("PR_NUMBER must be numeric when supplied.")
         pull_request = {
             "number": int(pull_request_number),
-            "head_sha": env.get("PR_HEAD_SHA", ""),
-            "base_sha": env.get("PR_BASE_SHA", ""),
+            "head_sha": require_commit_sha(env.get("PR_HEAD_SHA", ""), "PR_HEAD_SHA"),
+            "base_sha": require_commit_sha(env.get("PR_BASE_SHA", ""), "PR_BASE_SHA"),
         }
 
     required = ("GITHUB_REPOSITORY", "GITHUB_WORKFLOW", "GITHUB_EVENT_NAME",
@@ -92,6 +98,10 @@ def build_manifest(apk_specs: list[str], wrapper_path: pathlib.Path, env: dict[s
     missing = [key for key in required if not env.get(key)]
     if missing:
         raise ValueError("Missing GitHub build identity: " + ", ".join(missing))
+
+    tested_commit = require_commit_sha(env["GITHUB_SHA"], "GITHUB_SHA")
+    if not env["GITHUB_RUN_ID"].isdigit():
+        raise ValueError("GITHUB_RUN_ID must be numeric.")
 
     try:
         run_attempt = int(env["GITHUB_RUN_ATTEMPT"])
@@ -108,7 +118,7 @@ def build_manifest(apk_specs: list[str], wrapper_path: pathlib.Path, env: dict[s
         "ref": env["GITHUB_REF"],
         "run_id": env["GITHUB_RUN_ID"],
         "run_attempt": run_attempt,
-        "tested_commit": env["GITHUB_SHA"],
+        "tested_commit": tested_commit,
         "pull_request": pull_request,
         "gradle": read_gradle_wrapper(wrapper_path),
         "artifacts": artifacts,
