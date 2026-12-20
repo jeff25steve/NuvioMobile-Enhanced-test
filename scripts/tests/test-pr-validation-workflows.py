@@ -169,7 +169,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
                 workflow_path.read_text(encoding="utf-8").splitlines(), start=1
             ):
                 match = re.search(
-                    r"^\\s*uses:\\s*actions/checkout@v(\\d+)(?=[.\\s]|$)",
+                    r"^\s*uses:\s*actions/checkout@v(\d+)(?=[.\s]|$)",
                     line,
                 )
                 if match:
