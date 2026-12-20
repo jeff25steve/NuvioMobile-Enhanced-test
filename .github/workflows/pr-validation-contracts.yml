@@ -13,6 +13,7 @@ on:
       - '.github/gradle/**'
       - 'scripts/ci/**'
       - 'scripts/tests/test-pr-validation-*.py'
+      - 'scripts/tests/test-apk-provenance.py'
       - 'scripts/tests/test-media3-build-pipeline-contract.sh'
       - 'docs/superpowers/specs/*pr-validation*'
       - 'docs/superpowers/plans/*pr-validation*'
@@ -57,6 +58,7 @@ jobs:
           set -euo pipefail
           python3 scripts/tests/test-pr-validation-plan.py
           python3 scripts/tests/test-pr-validation-workflows.py
+          python3 scripts/tests/test-apk-provenance.py
           sh scripts/tests/test-media3-build-pipeline-contract.sh
           python3 scripts/ci/summarize-media3-junit.py --self-test
           python3 -m py_compile scripts/ci/pr-validation-plan.py
