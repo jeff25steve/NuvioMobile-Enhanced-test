@@ -525,6 +525,28 @@ private fun allocateNativeBlock(directory: File, sizeBytes: Int): NativeBlock {
     )
 }
 
+internal fun <T> releaseResourcesSafely(resources: Iterable<T>, release: (T) -> Unit): Int {
+    var failures = 0
+    resources.forEach { resource ->
+        try {
+            release(resource)
+        } catch (_: Throwable) {
+            failures++
+        }
+    }
+    return failures
+}
+
+private fun releaseNativeBlocks(blocks: Iterable<NativeBlock>, reason: String) {
+    val failures = releaseResourcesSafely(blocks) { it.free() }
+    if (failures > 0) {
+        InAppLogger.warn(
+            "Player/ReadAhead",
+            "Failed to release $failures native read-ahead block(s) during $reason",
+        )
+    }
+}
+
 private class NativeReadAheadDataSource(
     private val upstream: DataSource,
     private val memoryBudget: NativeReadAheadMemoryBudget,
@@ -549,14 +571,17 @@ private class NativeReadAheadDataSource(
         @Volatile
         var closed = false
 
-        fun releaseIfIdle() {
-            if (!closed || !readerDone || released) return
+        fun detachIfIdle(): List<NativeBlock> {
+            if (!closed || !readerDone || released) return emptyList()
             released = true
-            chunks.forEach { it.block.free() }
+            val detached = buildList {
+                chunks.forEach { add(it.block) }
+                freeBlocks.forEach(::add)
+            }
             chunks.clear()
-            freeBlocks.forEach { it.free() }
             freeBlocks.clear()
             queuedBytes = 0L
+            return detached
         }
     }
 
@@ -571,11 +596,12 @@ private class NativeReadAheadDataSource(
 
     override fun open(dataSpec: DataSpec): Long {
         session?.let { previous ->
-            synchronized(previous.lock) {
+            val blocksToFree = synchronized(previous.lock) {
                 previous.closed = true
                 previous.lock.notifyAll()
-                previous.releaseIfIdle()
+                previous.detachIfIdle()
             }
+            releaseNativeBlocks(blocksToFree, "previous session")
         }
         reader?.let { previousReader ->
             if (previousReader.isAlive) previousReader.join(READER_SHUTDOWN_TIMEOUT_MS)
@@ -739,15 +765,18 @@ private class NativeReadAheadDataSource(
                 current.lock.notifyAll()
             }
         } finally {
-            synchronized(current.lock) {
+            val blocksToFree = synchronized(current.lock) {
                 current.readerDone = true
-                // Once the producer has stopped, recycled blocks cannot be used again.
-                // Release them now rather than retaining mapped memory until DataSource.close().
-                current.freeBlocks.forEach { it.free() }
-                current.freeBlocks.clear()
-                current.lock.notifyAll()
-                current.releaseIfIdle()
+                // Once the producer has stopped, recycled blocks can no longer be reused,
+                // even when the consumer keeps the session open to drain queued chunks.
+                buildList {
+                    while (current.freeBlocks.isNotEmpty()) {
+                        add(current.freeBlocks.removeFirst())
+                    }
+                    addAll(current.detachIfIdle())
+                }.also { current.lock.notifyAll() }
             }
+            releaseNativeBlocks(blocksToFree, "reader shutdown")
         }
     }
 
@@ -825,11 +854,12 @@ private class NativeReadAheadDataSource(
 
     override fun close() {
         session?.let { current ->
-            synchronized(current.lock) {
+            val blocksToFree = synchronized(current.lock) {
                 current.closed = true
                 current.lock.notifyAll()
-                current.releaseIfIdle()
+                current.detachIfIdle()
             }
+            releaseNativeBlocks(blocksToFree, "session close")
         }
         try {
             closePlaybackDataSource(
