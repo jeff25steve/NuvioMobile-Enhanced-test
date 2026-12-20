@@ -3,6 +3,7 @@
 
 import os
 import pathlib
+import re
 import unittest
 
 ROOT = pathlib.Path(os.environ.get("NUVIO_REPO_ROOT", pathlib.Path(__file__).resolve().parents[2]))
@@ -157,6 +158,28 @@ class PrValidationWorkflowTests(unittest.TestCase):
             workflow = read(relative_path)
             self.assertIn("actions/checkout@v7", workflow, relative_path)
             self.assertNotIn("actions/checkout@v6", workflow, relative_path)
+
+    def test_all_workflow_checkout_tags_use_current_major(self):
+        workflow_dir = ROOT / ".github" / "workflows"
+        workflow_files = sorted(workflow_dir.glob("*.yml")) + sorted(workflow_dir.glob("*.yaml"))
+        self.assertTrue(workflow_files, "No GitHub Actions workflow files were found.")
+
+        for workflow_path in workflow_files:
+            for line_number, line in enumerate(
+                workflow_path.read_text(encoding="utf-8").splitlines(), start=1
+            ):
+                # Full-SHA pins intentionally bypass this major-tag policy check.
+                match = re.search(
+                    r"^\\s*uses:\\s*actions/checkout@v(\\d+)(?=[.\\s]|$)",
+                    line,
+                )
+                if match:
+                    self.assertEqual(
+                        match.group(1),
+                        "7",
+                        f"{workflow_path.relative_to(ROOT)}:{line_number} "
+                        f"uses unsupported checkout major v{match.group(1)}.",
+                    )
 
     def test_affected_test_analysis_is_pinned_and_non_blocking(self):
         workflow = read(".github/workflows/pr-validation-shadow.yml")
