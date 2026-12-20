@@ -1,12 +1,14 @@
 package com.nuvio.app.features.player
 
 import androidx.media3.common.C
+import androidx.media3.common.util.UnstableApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackBandwidthMemoryTest {
 
     @Test

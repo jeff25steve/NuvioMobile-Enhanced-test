@@ -56,6 +56,7 @@ import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.common.util.NetworkTypeObserver
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.datasource.DataSource
@@ -68,6 +69,7 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.ExoPlaybackException
@@ -998,9 +1000,22 @@ private fun ExoPlayerSurface(
                 "animeEffects=${animeVideoEffects.isNotEmpty()}",
         )
 
+        // Seed adaptive playback from recent, confidence-gated measurements for this exact
+        // network type. TIME_UNSET preserves Media3's built-in defaults when history is missing,
+        // stale, or too weak.
+        val bandwidthMeter = DefaultBandwidthMeter.Builder(context)
+            .setInitialBitrateSupplier { networkType ->
+                PlaybackBandwidthHistory.initialBitrateEstimate(
+                    networkType = networkType,
+                    nowMs = SystemClock.elapsedRealtime(),
+                ) ?: C.TIME_UNSET
+            }
+            .build()
+
         // Audio focus is handled by PlayerAudioFocus, so a denied request (e.g. during a call)
         // doesn't stop playback.
         val playerBuilder = ExoPlayer.Builder(context)
+            .setBandwidthMeter(bandwidthMeter)
             .setAudioAttributes(playbackAudioAttributes, false)
             .setTrackSelector(trackSelector)
             .setLoadControl(loadControl)
@@ -2183,6 +2198,15 @@ private fun ExoPlayerSurface(
                 totalBytesLoaded: Long,
                 bitrateEstimate: Long,
             ) {
+                // DefaultBandwidthMeter excludes transfers that are not backed by full-speed
+                // network I/O. Retain only the network type and estimate, never source URLs.
+                PlaybackBandwidthHistory.record(
+                    networkType = NetworkTypeObserver.getInstance(context).networkType,
+                    bitrateEstimateBps = bitrateEstimate,
+                    bytesLoaded = totalBytesLoaded,
+                    loadTimeMs = totalLoadTimeMs,
+                    nowMs = SystemClock.elapsedRealtime(),
+                )
                 val now = SystemClock.uptimeMillis()
                 if (now - lastBandwidthLogUptimeMs < 5_000L) return
                 lastBandwidthLogUptimeMs = now
