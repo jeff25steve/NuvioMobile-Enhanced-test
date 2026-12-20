@@ -18,7 +18,7 @@
 - [x] Test exact, single ETag match.
 - [x] Test different/weak ETag mismatch and duplicated ETag values.
 - [x] Test known complete-length mismatch.
-- [x] Test omitted response ETag and unknown complete length as compatible.
+- [x] Test omitted response ETag and the absence of a determinable total as compatible.
 - Keep the helper private/internal to the download transfer package; no public contract.
 
 ## Task 3 — Implement the smallest safe restart guard

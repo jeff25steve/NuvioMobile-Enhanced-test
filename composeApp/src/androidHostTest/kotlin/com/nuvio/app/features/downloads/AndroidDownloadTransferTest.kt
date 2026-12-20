@@ -46,7 +46,6 @@ class AndroidDownloadTransferTest {
         }
     }
 
-
     @Test
     fun changedStrongEtagOnPartialResponseRestartsBeforeAppending(): Unit = runBlocking {
         MockWebServer().use { server ->
