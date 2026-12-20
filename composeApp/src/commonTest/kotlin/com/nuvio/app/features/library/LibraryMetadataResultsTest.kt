@@ -130,6 +130,53 @@ class LibraryMetadataResultsTest {
         runCurrent()
     }
 
+
+    @Test
+    fun queuedOffscreenRequestIsRemovedBeforeTheNextVisibleItemUsesThePermit() = runTest {
+        val visibleItems = MutableStateFlow(listOf("busy", "queued"))
+        val busyStarted = CompletableDeferred<Unit>()
+        val finishBusy = CompletableDeferred<Unit>()
+        val newStarted = CompletableDeferred<Unit>()
+        var queuedAttempts = 0
+
+        val collector = backgroundScope.launch {
+            libraryMetadataResults(
+                items = visibleItems,
+                keyOf = { it },
+                maxConcurrent = 1,
+            ) { item ->
+                when (item) {
+                    "busy" -> {
+                        busyStarted.complete(Unit)
+                        finishBusy.await()
+                        "busy-release"
+                    }
+                    "queued" -> {
+                        queuedAttempts += 1
+                        "queued-release"
+                    }
+                    else -> {
+                        newStarted.complete(Unit)
+                        "new-release"
+                    }
+                }
+            }.collect { }
+        }
+
+        runCurrent()
+        assertTrue(busyStarted.isCompleted)
+
+        visibleItems.value = listOf("busy", "new")
+        runCurrent()
+        finishBusy.complete(Unit)
+        runCurrent()
+
+        assertTrue(newStarted.isCompleted)
+        assertEquals(0, queuedAttempts, "A removed waiter must not start after a permit is released")
+        collector.cancel()
+        runCurrent()
+    }
+
     @Test
     fun failedItemsAreNotRetriedUntilTheyLeaveAndReenterViewport() = runTest {
         val visibleItems = MutableStateFlow(listOf("retry"))
