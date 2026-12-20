@@ -2,6 +2,8 @@ package com.nuvio.app.features.player.seekpreview
 
 import kotlin.test.Test
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.test.assertEquals
 
@@ -211,4 +213,84 @@ class SeekPreviewPrecisionPolicyTest {
         assertFalse(canPublishSeekPreviewPrecisionResult(2L, 3L, disposed = false))
         assertFalse(canPublishSeekPreviewPrecisionResult(3L, 3L, disposed = true))
     }
+    @Test
+    fun precisionRefinementIsBlockedWhileThePrimaryPlayerIsBuffering() {
+        assertTrue(
+            shouldRunSeekPreviewPrecision(
+                enabled = true,
+                playbackBuffering = false,
+                hasFeed = true,
+                disposed = false,
+            ),
+        )
+        assertFalse(
+            shouldRunSeekPreviewPrecision(
+                enabled = true,
+                playbackBuffering = true,
+                hasFeed = true,
+                disposed = false,
+            ),
+        )
+        assertFalse(
+            shouldRunSeekPreviewPrecision(
+                enabled = false,
+                playbackBuffering = false,
+                hasFeed = true,
+                disposed = false,
+            ),
+        )
+        assertFalse(
+            shouldRunSeekPreviewPrecision(
+                enabled = true,
+                playbackBuffering = false,
+                hasFeed = false,
+                disposed = false,
+            ),
+        )
+        assertFalse(
+            shouldRunSeekPreviewPrecision(
+                enabled = true,
+                playbackBuffering = false,
+                hasFeed = true,
+                disposed = true,
+            ),
+        )
+    }
+
+    @Test
+    fun deferredPrecisionStateRetainsOnlyTheNewestTarget() {
+        val state = SeekPreviewPrecisionTargetState()
+
+        state.remember(positionMs = 10_000L, immediate = false)
+        val latest = state.remember(positionMs = 20_000L, immediate = true)
+
+        assertEquals(20_000L, state.current()?.positionMs)
+        assertTrue(state.current()?.immediate == true)
+        assertSame(latest, state.current())
+    }
+
+    @Test
+    fun staleCompletionCannotClearANewerTargetAtTheSameTimestamp() {
+        val state = SeekPreviewPrecisionTargetState()
+
+        val older = state.remember(positionMs = 15_000L, immediate = false)
+        val newer = state.remember(positionMs = 15_000L, immediate = true)
+
+        assertFalse(state.clearIfCurrent(older))
+        assertSame(newer, state.current())
+        assertTrue(state.clearIfCurrent(newer))
+        assertNull(state.current())
+    }
+
+    @Test
+    fun clearingDeferredTargetPreventsAnyLaterResume() {
+        val state = SeekPreviewPrecisionTargetState()
+        val pending = state.remember(positionMs = 30_000L, immediate = true)
+
+        state.clear()
+
+        assertNull(state.current())
+        assertFalse(state.clearIfCurrent(pending))
+    }
+
 }
