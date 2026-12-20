@@ -9,9 +9,10 @@ import kotlinx.io.IOException
  * Reads a streamed body through EOF while retaining at most [maxBytes] plus one
  * overflow sentinel byte. Null means the body exceeded the configured limit.
  *
- * The suspending read callback consumes bytes supplied by the channel rather
- * than using readAvailable(), whose closed-channel result can precede draining
- * the final buffered bytes.
+ * Drain the channel's buffered Source before waiting for more content. This
+ * preserves the final buffered bytes even when the channel has already closed;
+ * the InternalAPI opt-in is limited to this helper because Ktor 3.6.2 exposes
+ * the channel's read buffer through that annotated property.
  */
 @OptIn(InternalAPI::class)
 internal suspend fun readBoundedResponseBytes(
