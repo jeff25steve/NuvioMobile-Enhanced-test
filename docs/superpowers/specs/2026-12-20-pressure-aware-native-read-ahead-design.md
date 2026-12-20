@@ -1,7 +1,7 @@
 # Event-driven pressure-aware native playback read-ahead
 
 **Date:** 20 December 2026  
-**Status:** Approved design; implementation in progress  
+**Status:** Implemented; exact-head CI validation pending  
 **Target:** `main-build-testing`  
 **Scope:** Android phone/tablet ExoPlayer native read-ahead memory only
 
@@ -13,7 +13,7 @@ The current read-ahead ceiling is fixed from total physical RAM (`/proc/meminfo`
 
 Android's current guidance is important here: `ActivityManager.getMemoryInfo()` is documented as not recommended for polling; `ComponentCallbacks2.onTrimMemory()` is preferred. Android 14 also stopped delivering the legacy `TRIM_MEMORY_RUNNING_MODERATE`, `RUNNING_LOW`, and `RUNNING_CRITICAL` levels, while continuing to expose UI-hidden/background trim events. Android 14 no longer calls `ComponentCallbacks.onLowMemory()`.
 
-Therefore, this implementation must be event-driven. It must not add a periodic ActivityManager Binder query to the player loading or rendering path, and it must not claim that current Android versions provide a foreground running-low callback that they no longer send.
+Therefore, this implementation is event-driven. It adds no periodic ActivityManager Binder query to the player loading or rendering path, and does not claim that current Android versions provide a foreground running-low callback that they no longer send.
 
 ## Intended result
 
@@ -27,7 +27,7 @@ Use one process-wide Android memory-pressure state, driven by platform lifecycle
 4. While pressure is active, cap new native read-ahead capacity to `min(configuredCapacity, 128 MiB)`. The ceiling matches the existing low-end default policy: the current minimum safe buffer limit is 256 MiB and the default native read-ahead budget is half of that.
 5. Never discard queued chunks. They remain valid media bytes and are consumed in order.
 6. Free any idle recycled blocks when the producer or consumer observes a pressure state, and stop recycling newly consumed blocks while pressure remains active.
-7. When the app returns to foreground, restore the original configured capacity and normal block recycling automatically; no player recreation or setting change is required.
+7. When the main app Activity returns to foreground, restore the original configured capacity and normal block recycling automatically; no player recreation or setting change is required.
 
 The 128 MiB ceiling only affects the opt-in native read-ahead path. It does not change standard ExoPlayer buffering or the healthy foreground fast path.
 
@@ -66,7 +66,8 @@ On Android 14 and later, applications are not notified of the old running-low tr
 - Shared-memory freeing remains outside the queue lock.
 - No ActivityManager memory polling or one-second Binder calls are introduced.
 - Existing block sizing, queue ordering, cancellation, close, mapped-memory cleanup, and playback buffering tests remain valid.
+- No dependency, storage, settings, default, playback-quality, or UI behavior changes on healthy devices.
 
 ## Validation
 
-Add deterministic Android host tests for trim-level mapping, low-memory callback state, foreground recovery, unchanged healthy capacity, pressure capacity, and block recycle policy. Confirm that read-ahead pressure is refreshed in the consumer path while the producer is blocked, but that no system service is polled there. Run normal PR-required Android host and full Debug checks on exact PR head; no manual workflow dispatch.
+Added deterministic Android host tests for trim-level mapping, low-memory callback state, foreground recovery, unchanged healthy capacity, pressure capacity, and block recycle policy. Confirmed by source review that the consumer's pressure check is a volatile process-state read, not a system-service poll. The normal PR-required Android host and full Debug checks on the exact PR head remain required; no manual workflow dispatch.
