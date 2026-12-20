@@ -42,12 +42,17 @@ class PlaybackBandwidthMemoryTest {
 
     @Test
     fun twoConsecutiveLowSamplesDownshiftQuickly() {
-        val memory = learnedWifiHistory()
-        memory.record(C.NETWORK_TYPE_WIFI, 2_000_000L, 512L * 1024L, 1_000, 4_000L)
+        val memory = PlaybackBandwidthMemory()
+        repeat(7) { index ->
+            memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, 512L * 1024L, 1_000, (index + 1) * 1_000L)
+        }
+        memory.record(C.NETWORK_TYPE_WIFI, 2_000_000L, 512L * 1024L, 1_000, 8_000L)
 
-        assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 2_000_000L, 512L * 1024L, 1_000, 5_000L))
+        assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 2_000_000L, 512L * 1024L, 1_000, 9_000L))
 
-        assertEquals(1_800_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 5_000L))
+        // Without the consecutive-low guard the lower percentile remains at 10 Mbps (9 Mbps
+        // after headroom). Two low samples instead make the next start conservative at 1.8 Mbps.
+        assertEquals(1_800_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 9_000L))
     }
 
     @Test
