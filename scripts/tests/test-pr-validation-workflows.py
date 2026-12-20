@@ -170,7 +170,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
             ):
                 # Full-SHA pins intentionally bypass this major-tag policy check.
                 match = re.search(
-                    r"^\\s*uses:\\s*actions/checkout@v(\\d+)(?=[.\\s]|$)",
+                    r"^\s*uses:\s*actions/checkout@v(\d+)(?=[.\s]|$)",
                     line,
                 )
                 if match:
