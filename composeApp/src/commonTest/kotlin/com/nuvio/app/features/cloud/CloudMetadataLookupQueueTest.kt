@@ -1,6 +1,8 @@
 package com.nuvio.app.features.cloud
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
@@ -9,6 +11,8 @@ import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -58,6 +62,34 @@ class CloudMetadataLookupQueueTest {
         assertEquals(3, peakLookups)
         assertEquals((1..15).toSet(), results.map { it.first }.toSet())
         assertEquals((1..15).map { it * 10 }.toSet(), results.mapNotNull { it.second }.toSet())
+    }
+
+    @Test
+    fun overlappingRequestBatchesShareTheSameGlobalLookupBudget() = runTest {
+        val permits = Semaphore(3)
+        var activeLookups = 0
+        var peakLookups = 0
+
+        suspend fun lookup(item: Int): Int = permits.withPermit {
+            activeLookups += 1
+            peakLookups = maxOf(peakLookups, activeLookups)
+            delay(10)
+            activeLookups -= 1
+            item
+        }
+
+        val results = coroutineScope {
+            val firstRequest = async {
+                cloudMetadataLookupResults((1..10).toList(), maxConcurrent = 4, fetch = ::lookup).toList()
+            }
+            val secondRequest = async {
+                cloudMetadataLookupResults((11..20).toList(), maxConcurrent = 4, fetch = ::lookup).toList()
+            }
+            firstRequest.await() + secondRequest.await()
+        }
+
+        assertEquals(3, peakLookups)
+        assertEquals(20, results.size)
     }
 
     @Test
