@@ -1,7 +1,7 @@
-# Pressure-aware native playback read-ahead
+# Event-driven pressure-aware native playback read-ahead
 
 **Date:** 20 December 2026  
-**Status:** Approved design; implementation not yet applied  
+**Status:** Approved design; implementation in progress  
 **Target:** `main-build-testing`  
 **Scope:** Android phone/tablet ExoPlayer native read-ahead memory only
 
@@ -9,59 +9,64 @@
 
 `PlaybackBuffering.android.kt` optionally wraps selected progressive VOD sources in `NativeReadAheadDataSource`. The producer reads ahead into `SharedMemory` blocks on Android 8.1+ (or mapped temporary files on older supported versions), with each block capped at 16 MiB. The consumer drains the queue in byte order; consumed blocks are normally recycled while the producer remains active.
 
-The current read-ahead ceiling is fixed when the data-source factory is assembled. `PlaybackMemoryInfo.safeBufferLimitMb()` uses total physical RAM (`/proc/meminfo`), clamps that to 256–2000 MiB, and `nativeReadAheadBytes()` allows up to half of it by default or the configured target in custom mode. On a high-memory phone this can authorize a very large native prefetch budget even when Android is currently under system-wide memory pressure.
+The current read-ahead ceiling is fixed from total physical RAM (`/proc/meminfo`), clamped to 256–2000 MiB. Native read-ahead can therefore use a large configured budget without adapting when Android tells an app to release resources.
 
-Android provides `ActivityManager.getMemoryInfo(MemoryInfo)` and a `MemoryInfo.lowMemory` signal specifically indicating that the system currently considers itself low on memory. `availMem` is an estimate and should not be treated as an absolute free-RAM count; this design therefore uses Android's own boolean signal rather than introducing a guessed threshold from `availMem`.
+Android's current guidance is important here: `ActivityManager.getMemoryInfo()` is documented as not recommended for polling; `ComponentCallbacks2.onTrimMemory()` is preferred. Android 14 also stopped delivering the legacy `TRIM_MEMORY_RUNNING_MODERATE`, `RUNNING_LOW`, and `RUNNING_CRITICAL` levels, while continuing to expose UI-hidden/background trim events. Android 14 no longer calls `ComponentCallbacks.onLowMemory()`.
 
-Recent Android versions also no longer deliver several legacy `ComponentCallbacks2` low/critical trim levels to apps (the callback is principally useful for background/UI-hidden trimming). Polling the live `ActivityManager.MemoryInfo` from the existing background read-ahead producer is therefore a better fit for active foreground playback than depending on those callbacks.
+Therefore, this implementation must be event-driven. It must not add a periodic ActivityManager Binder query to the player loading or rendering path, and it must not claim that current Android versions provide a foreground running-low callback that they no longer send.
 
 ## Intended result
 
-Keep the existing configured/physical-RAM budget exactly as it is whenever Android does not report low memory. Do not change the default setting, user setting, ExoPlayer `LoadControl`, disk cache, playback start threshold, or normal healthy-device buffering.
+Keep the existing configured/physical-RAM budget exactly as it is when no OS trim event is active. Do not change the default setting, user setting, ExoPlayer `LoadControl`, disk cache, playback start threshold, or normal healthy foreground buffering.
 
-While `MemoryInfo.lowMemory` is true:
+Use one process-wide Android memory-pressure state, driven by platform lifecycle callbacks:
 
-1. Temporarily cap native read-ahead to `min(configuredCapacity, 128 MiB)`. The 128 MiB ceiling is grounded in the existing policy: the current minimum `safeBufferLimitMb()` is 256 MiB and the default native read-ahead budget is half of that. This is a conservative fallback already represented by current product behavior, not a new low-memory-only buffer expansion.
-2. Recheck the OS signal no more often than once per second, but do so during an active read-ahead session. A one-time snapshot at playback creation is insufficient because system memory pressure can change while a long video is playing.
-3. Do not allocate a new block while queued bytes are at or above the current effective ceiling. Re-evaluate the ceiling after a consumer read wakes the producer, and at least once per second while it is blocked.
-4. Stop retaining consumed native blocks in the reusable free-block pool while pressure is active. Release idle recyclable blocks already in that pool after observing pressure. Existing queued chunks must remain intact and be consumed in order; never drop, skip, truncate, or seek playback data.
-5. When Android clears `lowMemory`, restore the original configured capacity and normal block recycling automatically, without recreating the player or changing a user setting.
+1. `NuvioApplication.onTrimMemory(level)` sets pressure when Android sends a trim level at or above `TRIM_MEMORY_RUNNING_MODERATE`. This includes the running-low levels on Android releases that still deliver them and the UI-hidden/background levels delivered on newer Android releases.
+2. `NuvioApplication.onLowMemory()` sets pressure for older OS versions where that callback is still delivered.
+3. `MainActivity.onStart()` clears the temporary background/trim pressure state as the app returns to the foreground.
+4. While pressure is active, cap new native read-ahead capacity to `min(configuredCapacity, 128 MiB)`. The ceiling matches the existing low-end default policy: the current minimum safe buffer limit is 256 MiB and the default native read-ahead budget is half of that.
+5. Never discard queued chunks. They remain valid media bytes and are consumed in order.
+6. Free any idle recycled blocks when the producer or consumer observes a pressure state, and stop recycling newly consumed blocks while pressure remains active.
+7. When the app returns to foreground, restore the original configured capacity and normal block recycling automatically; no player recreation or setting change is required.
 
-If the system query fails, retain the last successfully observed pressure state. If no valid pressure state has been observed yet, preserve the current configured capacity; do not make healthy devices more conservative because a platform query failed.
+The 128 MiB ceiling only affects the opt-in native read-ahead path. It does not change standard ExoPlayer buffering or the healthy foreground fast path.
+
+## Platform limitation
+
+On Android 14 and later, applications are not notified of the old running-low trim levels while they remain visible; `onTrimMemory` still provides UI-hidden/background signals. This design deliberately honors those documented signals rather than repeatedly polling a service against Android's guidance. It can therefore reduce native read-ahead for background playback on modern Android and for running-low events on older Android, but it does not claim to detect every foreground system-wide pressure event on Android 14+.
 
 ## Alternatives considered
 
-- **Keep the current physical-RAM-derived ceiling:** preserves performance but does not react when other apps or system services consume memory after Nuvio starts playback.
-- **Permanently reduce every device to 128 MiB:** simple, but reduces the existing high-capacity fast path on healthy devices; rejected.
-- **Use `availMem`/`threshold` to invent a proportional budget:** Android explicitly says available memory is not an absolute value. A locally guessed ratio may behave differently across kernel/device vendors; rejected in favor of `lowMemory`.
-- **Rely on `onTrimMemory`/`onLowMemory` callbacks:** callback delivery has changed on newer Android versions, and a background/UI callback does not reliably express active foreground playback pressure; rejected as the primary signal.
-- **Drop queued chunks when pressure appears:** would skip already-read media bytes or require a more invasive source restart; rejected. The consumer must drain valid queued bytes in order.
-- **Disable read-ahead completely during low memory:** would require a safe handover from the queued producer to the upstream data source and can deadlock or change playback scheduling; rejected.
+- **Poll `ActivityManager.MemoryInfo.lowMemory` every second:** rejected. `ActivityManager.getMemoryInfo()` explicitly says polling is not recommended and recommends trim callbacks instead; it would also add periodic Binder work to playback loading.
+- **Use `availMem`/`threshold` to invent a proportional budget:** rejected. Android documents available memory as non-absolute, and per-device kernel behavior varies.
+- **Permanently reduce every device to 128 MiB:** rejected because it reduces the existing high-capacity fast path for healthy devices.
+- **Rely on legacy running trim levels on every OS:** rejected because Android 14 stopped sending those events to apps.
+- **Drop queued chunks when pressure appears:** rejected because it would skip media bytes or require a more invasive source restart.
+- **Disable read-ahead completely during pressure:** rejected because it requires a risky handover from the queued producer to the upstream data source.
 
 ## Safety and compatibility boundaries
 
-- Android-only: no common, iOS, desktop, player UI, settings UI, or persisted schema changes.
-- No new dependencies.
-- No changes when the OS reports healthy memory. The old capacity calculation and user configuration remain the baseline.
-- Low-memory behavior is temporary and bounded; the configured budget is not overwritten or persisted.
-- The existing producer/consumer ordering, cancellation, close semantics, shared-memory cleanup, and disk-cache selection must remain unchanged.
-- Memory-pressure sampling must run off the UI/playback consumer path and be rate-limited to at most one system query per second per budget instance.
-- Release of recycled blocks must happen outside the session lock; SharedMemory unmap/close can perform cleanup and must not extend lock hold time.
-- The session must never exceed the current effective queued-byte ceiling except for at most one already-read 32 KiB upstream chunk at a policy transition; if possible preserve the exact cap with the existing read-limit calculation.
-- A pressure transition may temporarily leave more than 128 MiB already-queued bytes resident; those bytes are valid media and are released naturally as playback consumes them. No correctness trade-off is allowed for immediate memory reclamation.
+- Android-only: no common, iOS, desktop, player UI, settings UI, persisted schema, or dependency changes.
+- No periodic polling or Binder calls from `DataSource.read()` or the read-ahead producer.
+- No behavior change on the healthy foreground path; the configured budget is still used exactly.
+- Pressure is a process-wide volatile flag set by Android callbacks, so the producer and consumer can see it without blocking on system services.
+- Free recycled blocks outside the queue lock. SharedMemory unmap/close must never extend the critical section.
+- A pressure transition while upstream `read()` is already blocked may allow only the already-read 32 KiB scratch chunk to be queued beyond the new ceiling; do not reserve a full additional 16 MiB block.
+- Existing queued data remains intact and is drained in order.
+- `onStart()` recovery is scoped to the main app Activity returning to foreground. Android callbacks after that point can reapply pressure.
 
 ## Acceptance criteria
 
-- Healthy-memory snapshots return exactly the same effective capacity as the current implementation.
-- Low-memory snapshots cap the effective queued-byte budget at 128 MiB or lower if the user's configured budget is smaller.
-- A pressure transition during playback prevents new queued allocations above the new budget as the consumer drains the existing queue.
-- Idle recycled blocks are freed after pressure is observed; subsequent consumed blocks are freed rather than retained for reuse.
-- When pressure clears, the original configured budget and reuse behavior resume automatically.
-- Query failures preserve the last valid state and never throw into playback.
-- Memory polling is throttled and does not run on the playback consumer thread.
+- Healthy foreground snapshots preserve the existing configured capacity exactly.
+- An OS trim event at or above `TRIM_MEMORY_RUNNING_MODERATE` caps native read-ahead to 128 MiB or lower if the configured budget is smaller.
+- An older-platform `onLowMemory()` event applies the same cap.
+- Returning the main Activity to foreground clears the temporary pressure flag and restores the original configured capacity.
+- Pressure prevents block recycling and frees the idle recycled pool without touching queued media bytes.
+- Pressure changes are visible to the consumer even if the producer is stalled waiting for upstream network data.
+- Shared-memory freeing remains outside the queue lock.
+- No ActivityManager memory polling or one-second Binder calls are introduced.
 - Existing block sizing, queue ordering, cancellation, close, mapped-memory cleanup, and playback buffering tests remain valid.
-- No dependency, storage, settings, default, playback-quality, or UI behavior changes on healthy devices.
 
 ## Validation
 
-Add deterministic Android host tests with injected low-memory and clock providers. Cover healthy budget preservation, low-memory cap, respecting a lower user budget, one-second sampling throttle, recovery, failed-sample behavior, and no block recycling under pressure. Extend existing `NativeReadAheadSizingTest` coverage for pressure-aware recycling. Run the normal PR-required Android host and full Debug checks on the exact PR head; no manual workflow dispatch.
+Add deterministic Android host tests for trim-level mapping, low-memory callback state, foreground recovery, unchanged healthy capacity, pressure capacity, and block recycle policy. Confirm that read-ahead pressure is refreshed in the consumer path while the producer is blocked, but that no system service is polled there. Run normal PR-required Android host and full Debug checks on exact PR head; no manual workflow dispatch.
