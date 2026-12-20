@@ -300,8 +300,10 @@ internal class AndroidDownloadScheduler(
             }
             val reportProgress: (Long, Long?) -> Unit = { bytes, total ->
                 val now = SystemClock.elapsedRealtime()
+                val progressWasReset =
+                    bytes < lastReportedProgressBytes || bytes < transfer.item.downloadedBytes
                 if (
-                    bytes < lastReportedProgressBytes ||
+                    progressWasReset ||
                     now - lastProgressAt >= 1_000L ||
                     bytes == total
                 ) {

@@ -81,6 +81,36 @@ internal suspend fun transferAndroidDownload(
                     if (resumed && (range == null || range.firstByte != offset)) {
                         throw InvalidDownloadRangeException("Server returned an invalid download range")
                     }
+                    if (resumed && offset > 0L) {
+                        val savedStrongEtag = resumeValidator
+                            ?: throw InvalidDownloadRangeException("A resumed download has no strong saved ETag")
+                        if (
+                            !isCompatibleResumedDownloadResponse(
+                                savedStrongEtag = savedStrongEtag,
+                                responseEtags = response.headers.values("ETag"),
+                                savedTotalBytes = item.totalBytes,
+                                responseTotalBytes = range?.completeLength,
+                            )
+                        ) {
+                            if (restarted) {
+                                throw InvalidDownloadRangeException(
+                                    "The server returned a different representation after a download restart",
+                                )
+                            }
+                            try {
+                                sink.truncate(0L)
+                            } catch (truncateError: Exception) {
+                                throw InvalidDownloadRangeException(
+                                    "Could not discard the old partial download after its representation changed",
+                                    truncateError,
+                                )
+                            }
+                            offset = 0L
+                            restarted = true
+                            onProgress(0L, null)
+                            return@use
+                        }
+                    }
                     val startingBytes = if (resumed) offset else 0L
                     val body = response.body ?: throw IOException("Download response is empty")
                     val contentLength = body.contentLength().takeIf { it >= 0L }
@@ -150,6 +180,24 @@ internal suspend fun transferAndroidDownload(
 }
 
 
+
+internal fun isCompatibleResumedDownloadResponse(
+    savedStrongEtag: String,
+    responseEtags: List<String>,
+    savedTotalBytes: Long?,
+    responseTotalBytes: Long?,
+): Boolean {
+    if (!isStrongDownloadEntityTag(savedStrongEtag)) return false
+    if (
+        responseEtags.isNotEmpty() &&
+        (responseEtags.size != 1 || responseEtags.single() != savedStrongEtag)
+    ) {
+        return false
+    }
+    val previousLength = savedTotalBytes?.takeIf { it > 0L }
+    val responseLength = responseTotalBytes?.takeIf { it > 0L }
+    return previousLength == null || responseLength == null || previousLength == responseLength
+}
 
 private fun isStrongDownloadEntityTag(value: String): Boolean =
     value.length >= 2 && value.first() == '"' && value.last() == '"' &&
