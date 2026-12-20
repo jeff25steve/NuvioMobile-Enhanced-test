@@ -103,6 +103,168 @@ class StreamSearchIndexTest {
         assertEquals(first, second)
     }
 
+
+    @Test
+    fun indexedStreamListsAreReusedForUnchangedProviderGroups() {
+        val firstStream = StreamItem(name = "1080p movie", addonName = "A", addonId = "a")
+        val secondStream = StreamItem(name = "1080p episode", addonName = "B", addonId = "b")
+        val groupA = AddonStreamGroup("A", "a", listOf(firstStream))
+        val groupB = AddonStreamGroup("B", "b", listOf(secondStream))
+        val previous = StreamSearchIndex(listOf(groupA, groupB)).indexedGroups
+        val updatedGroupB = groupB.copy(
+            streams = listOf(StreamItem(name = "4K episode", addonName = "B", addonId = "b")),
+        )
+        val addedGroupC = AddonStreamGroup(
+            "C",
+            "c",
+            listOf(StreamItem(name = "1080p series", addonName = "C", addonId = "c")),
+        )
+
+        val next = reconcileIndexedStreamGroups(
+            groups = listOf(groupA, updatedGroupB, addedGroupC),
+            previous = previous,
+        )
+
+        assertSame(previous[0].indexedStreams, next[0].indexedStreams)
+        assertNotSame(previous[1].indexedStreams, next[1].indexedStreams)
+        assertEquals(listOf("4K episode"), next[1].indexedStreams.map { it.stream.name })
+        assertEquals(listOf("1080p series"), next[2].indexedStreams.map { it.stream.name })
+    }
+
+    @Test
+    fun unchangedProviderResultsAreReusedWhenAnotherProviderArrives() {
+        val first = StreamItem(name = "1080p first", addonName = "A", addonId = "a")
+        val second = StreamItem(name = "1080p second", addonName = "B", addonId = "b")
+        val initialGroups = listOf(
+            AddonStreamGroup("A", "a", listOf(first)),
+            AddonStreamGroup("B", "b", listOf(second)),
+        )
+        val cache = StreamSearchIndexCache()
+        val initial = cache.filter(initialGroups, listOf("1080"))
+        val third = StreamItem(name = "1080p third", addonName = "C", addonId = "c")
+
+        val updated = cache.filter(
+            initialGroups + AddonStreamGroup("C", "c", listOf(third)),
+            listOf("1080"),
+        )
+
+        assertSame(initial[0].streams, updated[0].streams)
+        assertSame(initial[1].streams, updated[1].streams)
+        assertEquals(listOf(third), updated[2].streams)
+    }
+
+    @Test
+    fun replacingOneProviderRefiltersOnlyThatProviderForTheSameQuery() {
+        val first = StreamItem(name = "1080p first", addonName = "A", addonId = "a")
+        val second = StreamItem(name = "720p second", addonName = "B", addonId = "b")
+        val initialGroups = listOf(
+            AddonStreamGroup("A", "a", listOf(first)),
+            AddonStreamGroup("B", "b", listOf(second)),
+        )
+        val cache = StreamSearchIndexCache()
+        val initial = cache.filter(initialGroups, listOf("1080"))
+        val replacement = StreamItem(name = "1080p replacement", addonName = "B", addonId = "b")
+
+        val updated = cache.filter(
+            listOf(
+                initialGroups[0],
+                initialGroups[1].copy(streams = listOf(replacement)),
+            ),
+            listOf("1080"),
+        )
+
+        assertSame(initial[0].streams, updated[0].streams)
+        assertEquals(listOf(replacement), updated[1].streams)
+        assertNotSame(initial[1].streams, updated[1].streams)
+    }
+
+    @Test
+    fun metadataOnlyProviderUpdatesReuseFilteredStreamsAndRefreshGroupState() {
+        val first = StreamItem(name = "1080p first", addonName = "A", addonId = "a")
+        val loadingGroup = AddonStreamGroup(
+            addonName = "A",
+            addonId = "a",
+            streams = listOf(first),
+            isLoading = true,
+            error = "Still loading",
+        )
+        val cache = StreamSearchIndexCache()
+        val initial = cache.filter(listOf(loadingGroup), listOf("1080"))
+        val completedGroup = loadingGroup.copy(isLoading = false, error = null)
+
+        val updated = cache.filter(listOf(completedGroup), listOf("1080"))
+
+        assertSame(initial[0].streams, updated[0].streams)
+        assertEquals(false, updated[0].isLoading)
+        assertEquals(null, updated[0].error)
+    }
+
+
+    @Test
+    fun reorderingProviderGroupsKeepsTheNewOrderAndReusesTheirFilteredStreams() {
+        val first = StreamItem(name = "1080p first", addonName = "A", addonId = "a")
+        val second = StreamItem(name = "1080p second", addonName = "B", addonId = "b")
+        val initialGroups = listOf(
+            AddonStreamGroup("A", "a", listOf(first)),
+            AddonStreamGroup("B", "b", listOf(second)),
+        )
+        val cache = StreamSearchIndexCache()
+        val initial = cache.filter(initialGroups, listOf("1080"))
+
+        val updated = cache.filter(initialGroups.reversed(), listOf("1080"))
+
+        assertEquals(listOf("b", "a"), updated.map(AddonStreamGroup::addonId))
+        assertSame(initial[1].streams, updated[0].streams)
+        assertSame(initial[0].streams, updated[1].streams)
+    }
+
+    @Test
+    fun changingSearchTermsRefiltersEveryProviderWithoutReusingStaleMatches() {
+        val first = StreamItem(name = "1080p first", addonName = "A", addonId = "a")
+        val second = StreamItem(name = "4K second", addonName = "B", addonId = "b")
+        val groups = listOf(
+            AddonStreamGroup("A", "a", listOf(first)),
+            AddonStreamGroup("B", "b", listOf(second)),
+        )
+        val cache = StreamSearchIndexCache()
+
+        val initial = cache.filter(groups, listOf("1080"))
+        val updated = cache.filter(groups, listOf("4k"))
+
+        assertEquals(listOf(first), initial[0].streams)
+        assertEquals(emptyList(), updated[0].streams)
+        assertEquals(listOf(second), updated[1].streams)
+    }
+
+    @Test
+    fun duplicateProviderIdsUseSeparateOccurrenceKeysAndNeverShareDifferentStreamLists() {
+        val first = AddonStreamGroup(
+            addonName = "A first",
+            addonId = "duplicate",
+            streams = listOf(StreamItem(name = "1080p first", addonName = "A", addonId = "duplicate")),
+        )
+        val second = AddonStreamGroup(
+            addonName = "A second",
+            addonId = "duplicate",
+            streams = listOf(StreamItem(name = "720p second", addonName = "A", addonId = "duplicate")),
+        )
+        val previous = StreamSearchIndex(listOf(first, second)).indexedGroups
+        val replacementSecond = second.copy(
+            streams = listOf(StreamItem(name = "4K second", addonName = "A", addonId = "duplicate")),
+        )
+
+        val updated = reconcileIndexedStreamGroups(
+            groups = listOf(first, replacementSecond),
+            previous = previous,
+        )
+
+        assertNotSame(updated[0].indexedStreams, updated[1].indexedStreams)
+        assertSame(previous[0].indexedStreams, updated[0].indexedStreams)
+        assertNotSame(previous[1].indexedStreams, updated[1].indexedStreams)
+        assertEquals(listOf("1080p first"), updated[0].indexedStreams.map { it.stream.name })
+        assertEquals(listOf("4K second"), updated[1].indexedStreams.map { it.stream.name })
+    }
+
     @Test
     fun `blank search returns original groups and clears the prepared result cache`() {
         val groups = listOf(
