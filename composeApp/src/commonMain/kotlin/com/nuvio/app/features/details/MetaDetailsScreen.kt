@@ -1,6 +1,7 @@
 package com.nuvio.app.features.details
 
 import com.nuvio.app.core.ui.NuvioToastController
+import com.nuvio.app.core.concurrency.runCatchingUnlessCancelled
 import com.nuvio.app.features.tracking.providerId
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.Crossfade
@@ -443,14 +444,20 @@ fun MetaDetailsScreen(
         isCommentsLoading = true
         commentsError = null
         try {
-            val result = TraktCommentsRepository.getCommentsPage(displayedMeta, page = 1)
-            comments = result.items
-            commentsCurrentPage = result.currentPage
-            commentsPageCount = result.pageCount
-        } catch (e: Exception) {
-            commentsError = e.message ?: getString(Res.string.details_comments_load_failed)
+            runCatchingUnlessCancelled {
+                TraktCommentsRepository.getCommentsPage(displayedMeta, page = 1)
+            }.onSuccess { result ->
+                comments = result.items
+                commentsCurrentPage = result.currentPage
+                commentsPageCount = result.pageCount
+            }.onFailure { error ->
+                commentsError = error.message ?: getString(Res.string.details_comments_load_failed)
+            }
+        } finally {
+            // LaunchedEffect cancellation must propagate, but its visible loading state
+            // still needs to be released when the request is cancelled or the route changes.
+            isCommentsLoading = false
         }
-        isCommentsLoading = false
     }
 
     LaunchedEffect(type, id, preferredMetaProviderKey, catalogMetaProviderKey, displayedMeta, uiState.isLoading, autoLoadAttempted) {
