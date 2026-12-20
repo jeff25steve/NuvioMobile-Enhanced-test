@@ -152,6 +152,7 @@ class PrValidationWorkflowTests(unittest.TestCase):
             ".github/workflows/build-media3-custom-aars.yml",
             ".github/workflows/pr-validation-contracts.yml",
             ".github/workflows/pr-validation-shadow.yml",
+            ".github/workflows/pr-template-check.yml",
         ):
             workflow = read(relative_path)
             self.assertIn("actions/checkout@v7", workflow, relative_path)
