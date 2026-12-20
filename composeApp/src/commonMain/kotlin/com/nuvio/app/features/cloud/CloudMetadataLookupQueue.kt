@@ -1,6 +1,7 @@
 package com.nuvio.app.features.cloud
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
@@ -15,6 +16,7 @@ internal const val CLOUD_METADATA_MAX_CONCURRENT_LOOKUPS = 4
  * The caller may wrap fetch with a repository-wide Semaphore when multiple flows share a
  * remote-service budget. The local queue remains bounded to the worker count.
  */
+@OptIn(ExperimentalCoroutinesApi::class)
 internal fun <T, R : Any> cloudMetadataLookupResults(
     items: List<T>,
     maxConcurrent: Int = CLOUD_METADATA_MAX_CONCURRENT_LOOKUPS,
