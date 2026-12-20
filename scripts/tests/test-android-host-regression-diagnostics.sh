@@ -10,6 +10,9 @@ INIT_SCRIPT="$ROOT_DIR/scripts/gradle/host-test-outcome.init.gradle"
 WRAPPER_PROPERTIES="$ROOT_DIR/gradle/wrapper/gradle-wrapper.properties"
 [ -s "$WRAPPER_PROPERTIES" ] || { echo "FAIL: Gradle wrapper properties are missing." >&2; exit 1; }
 
+IOS_WORKFLOW="$ROOT_DIR/.github/workflows/ios-test-build.yml"
+[ -s "$IOS_WORKFLOW" ] || { echo "FAIL: shared IPA workflow is missing." >&2; exit 1; }
+
 wrapper_version="$(sed -nE 's#^distributionUrl=https\\://services[.]gradle[.]org/distributions/gradle-([0-9]+[.][0-9]+[.][0-9]+)-bin[.]zip$#\1#p' "$WRAPPER_PROPERTIES")"
 wrapper_checksum="$(sed -n 's/^distributionSha256Sum=//p' "$WRAPPER_PROPERTIES")"
 minimum_version="$(sed -nE "s/^[[:space:]]*MIN_GRADLE_VERSION:[[:space:]]*'([^']+)'.*/\\1/p" "$WORKFLOW")"
@@ -18,6 +21,10 @@ expected_checksum="b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9
 [ -n "$wrapper_version" ] || { echo "FAIL: Gradle wrapper must use an exact official -bin distribution URL." >&2; exit 1; }
 [ "$wrapper_version" = "$minimum_version" ] || {
   echo "FAIL: Android host CI minimum Gradle version ($minimum_version) must match wrapper version ($wrapper_version)." >&2
+  exit 1
+}
+grep -Fq "grep -Fxq 'Gradle ${wrapper_version}' <<< \"\$gradle_output\"" "$IOS_WORKFLOW" || {
+  echo "FAIL: IPA toolchain assertion must match shared Gradle wrapper version ($wrapper_version)." >&2
   exit 1
 }
 [ "$wrapper_checksum" = "$expected_checksum" ] || {
