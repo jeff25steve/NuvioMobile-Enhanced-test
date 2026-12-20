@@ -63,7 +63,16 @@ object StreamsRepository {
     ): String =
         "$type::$videoId::$season::$episode::$manualSelection"
 
-    fun load(type: String, videoId: String, parentMetaId: String? = null, season: Int? = null, episode: Int? = null, manualSelection: Boolean = false, downloadedProviderLabel: String = "Downloaded") {
+    fun load(
+        type: String,
+        videoId: String,
+        parentMetaId: String? = null,
+        season: Int? = null,
+        episode: Int? = null,
+        manualSelection: Boolean = false,
+        downloadedProviderLabel: String = "Downloaded",
+        runtimeMinutes: Int? = null,
+    ) {
         PluginRepository.setLocalPluginSearchPaused(false)
         load(
             type = type,
@@ -74,10 +83,20 @@ object StreamsRepository {
             manualSelection = manualSelection,
             downloadedProviderLabel = downloadedProviderLabel,
             forceRefresh = false,
+            runtimeMinutes = runtimeMinutes,
         )
     }
 
-    fun reload(type: String, videoId: String, parentMetaId: String? = null, season: Int? = null, episode: Int? = null, manualSelection: Boolean = false, downloadedProviderLabel: String = "Downloaded") {
+    fun reload(
+        type: String,
+        videoId: String,
+        parentMetaId: String? = null,
+        season: Int? = null,
+        episode: Int? = null,
+        manualSelection: Boolean = false,
+        downloadedProviderLabel: String = "Downloaded",
+        runtimeMinutes: Int? = null,
+    ) {
         PluginRepository.setLocalPluginSearchPaused(false)
         load(
             type = type,
@@ -88,10 +107,21 @@ object StreamsRepository {
             manualSelection = manualSelection,
             downloadedProviderLabel = downloadedProviderLabel,
             forceRefresh = true,
+            runtimeMinutes = runtimeMinutes,
         )
     }
 
-    private fun load(type: String, videoId: String, parentMetaId: String?, season: Int?, episode: Int?, manualSelection: Boolean, downloadedProviderLabel: String, forceRefresh: Boolean) {
+    private fun load(
+        type: String,
+        videoId: String,
+        parentMetaId: String?,
+        season: Int?,
+        episode: Int?,
+        manualSelection: Boolean,
+        downloadedProviderLabel: String,
+        forceRefresh: Boolean,
+        runtimeMinutes: Int?,
+    ) {
         val pluginUiState = if (AppFeaturePolicy.pluginsEnabled) {
             PluginRepository.initialize()
             PluginRepository.uiState.value
@@ -337,6 +367,7 @@ object StreamsRepository {
                     debridEnabled = debridSettings.canResolvePlayableLinks,
                     isEpisode = season != null && episode != null,
                     preferredBingeGroup = persistedBingeGroup,
+                    runtimeMinutes = runtimeMinutes,
                 )
             }
 

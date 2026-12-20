@@ -9,6 +9,20 @@ import kotlin.test.assertNull
 class SmartStreamRankingTest {
 
     @Test
+    fun `known runtime metadata replaces the category fallback`() {
+        assertEquals(15 * 60, SmartStreamRanking.runtimeSeconds(isEpisode = true, runtimeMinutes = 15))
+        assertEquals(90 * 60, SmartStreamRanking.runtimeSeconds(isEpisode = false, runtimeMinutes = 90))
+    }
+
+    @Test
+    fun `missing or implausible runtime metadata preserves the category fallback`() {
+        assertEquals(45 * 60, SmartStreamRanking.runtimeSeconds(isEpisode = true))
+        assertEquals(120 * 60, SmartStreamRanking.runtimeSeconds(isEpisode = false))
+        assertEquals(45 * 60, SmartStreamRanking.runtimeSeconds(isEpisode = true, runtimeMinutes = 0))
+        assertEquals(120 * 60, SmartStreamRanking.runtimeSeconds(isEpisode = false, runtimeMinutes = 24 * 60 + 1))
+    }
+
+    @Test
     fun `codec-specific 4k capability penalizes unsupported SDR codec too`() {
         val device = SmartDeviceProfile(
             screen = SmartScreenInfo(
