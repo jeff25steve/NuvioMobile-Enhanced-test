@@ -118,7 +118,9 @@ private fun HomeCatalogRowSectionContent(
         val nextPosition = CatalogRowWindowPosition(
             isVisible = isVisible,
             topPx = bounds.top,
+            bottomPx = bounds.bottom,
             leftPx = bounds.left,
+            rightPx = bounds.right,
         )
         if (rowWindowPosition.value != nextPosition) {
             rowWindowPosition.value = nextPosition
@@ -251,13 +253,17 @@ private const val CATALOG_DETAIL_PREFETCH_DWELL_MS = 600L
 private data class CatalogRowWindowPosition(
     val isVisible: Boolean = false,
     val topPx: Float = 0f,
+    val bottomPx: Float = 0f,
     val leftPx: Float = 0f,
+    val rightPx: Float = 0f,
 )
 
 private data class CatalogDetailPrefetchObservation(
     val itemIndex: Int,
     val rowTopPx: Float,
+    val rowBottomPx: Float,
     val rowLeftPx: Float,
+    val rowRightPx: Float,
 )
 
 private fun catalogDetailPrefetchObservation(
@@ -284,6 +290,8 @@ private fun catalogDetailPrefetchObservation(
     return CatalogDetailPrefetchObservation(
         itemIndex = itemIndex,
         rowTopPx = rowPosition.topPx,
+        rowBottomPx = rowPosition.bottomPx,
         rowLeftPx = rowPosition.leftPx,
+        rowRightPx = rowPosition.rightPx,
     )
 }
