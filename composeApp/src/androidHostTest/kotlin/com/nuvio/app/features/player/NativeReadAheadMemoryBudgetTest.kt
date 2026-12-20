@@ -11,7 +11,7 @@ class NativeReadAheadMemoryBudgetTest {
 
     @Test
     fun healthyForegroundPreservesTheExistingConfiguredCapacity() {
-        val pressure = NativeReadAheadMemoryPressureState()
+        val pressure = NativeReadAheadMemoryPressureState(nowMs = { 0L })
         val budget = NativeReadAheadMemoryBudget(
             configuredCapacityBytes = 1_024L * mb,
             isConstrained = { pressure.isMemoryConstrained },
@@ -24,11 +24,10 @@ class NativeReadAheadMemoryBudgetTest {
     }
 
     @Test
-    fun olderAndroidRunningLowTrimLevelsConstrainNativeReadAhead() {
-        // Values 5, 10 and 15 are the legacy RUNNING_MODERATE/LOW/CRITICAL trim levels.
-        // Android 14+ no longer delivers them, but older releases still can.
+    fun olderAndroidRunningLowTrimLevelsApplyABoundedPressureCooldown() {
         listOf(5, 10, 15).forEach { level ->
-            val pressure = NativeReadAheadMemoryPressureState()
+            var now = 1_000L
+            val pressure = NativeReadAheadMemoryPressureState(nowMs = { now })
             pressure.onTrimMemory(level)
 
             val budget = NativeReadAheadMemoryBudget(
@@ -37,37 +36,46 @@ class NativeReadAheadMemoryBudgetTest {
             )
 
             assertEquals(128L * mb, budget.snapshot().capacityBytes)
-            assertTrue(budget.snapshot().isLowMemory)
+            now += NativeReadAheadMemoryPressureState.RUNNING_PRESSURE_GRACE_MS
+            assertEquals(1_024L * mb, budget.snapshot().capacityBytes)
+            assertFalse(pressure.isMemoryConstrained)
         }
     }
 
     @Test
-    fun modernAndroidUiHiddenAndBackgroundTrimLevelsConstrainReadAhead() {
+    fun modernAndroidUiHiddenAndBackgroundTrimLevelsPersistUntilForeground() {
         listOf(
             ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN,
             ComponentCallbacks2.TRIM_MEMORY_BACKGROUND,
             ComponentCallbacks2.TRIM_MEMORY_MODERATE,
             ComponentCallbacks2.TRIM_MEMORY_COMPLETE,
         ).forEach { level ->
-            val pressure = NativeReadAheadMemoryPressureState()
+            var now = 1_000L
+            val pressure = NativeReadAheadMemoryPressureState(nowMs = { now })
             pressure.onTrimMemory(level)
+            now += 10L * NativeReadAheadMemoryPressureState.RUNNING_PRESSURE_GRACE_MS
 
             assertTrue(pressure.isMemoryConstrained)
+            pressure.onAppForegrounded()
+            assertFalse(pressure.isMemoryConstrained)
         }
     }
 
     @Test
-    fun lowMemoryCallbackConstrainsNativeReadAhead() {
-        val pressure = NativeReadAheadMemoryPressureState()
+    fun lowMemoryCallbackAppliesTheBoundedPressureCooldown() {
+        var now = 1_000L
+        val pressure = NativeReadAheadMemoryPressureState(nowMs = { now })
 
         pressure.onLowMemory()
 
         assertTrue(pressure.isMemoryConstrained)
+        now += NativeReadAheadMemoryPressureState.RUNNING_PRESSURE_GRACE_MS
+        assertFalse(pressure.isMemoryConstrained)
     }
 
     @Test
     fun foregroundRecoveryRestoresTheOriginalConfiguredCapacity() {
-        val pressure = NativeReadAheadMemoryPressureState()
+        val pressure = NativeReadAheadMemoryPressureState(nowMs = { 1_000L })
         val budget = NativeReadAheadMemoryBudget(
             configuredCapacityBytes = 768L * mb,
             isConstrained = { pressure.isMemoryConstrained },
@@ -84,7 +92,7 @@ class NativeReadAheadMemoryBudgetTest {
 
     @Test
     fun pressureNeverRaisesAUserConfiguredBudgetBelowTheCap() {
-        val pressure = NativeReadAheadMemoryPressureState()
+        val pressure = NativeReadAheadMemoryPressureState(nowMs = { 0L })
         pressure.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
 
         val budget = NativeReadAheadMemoryBudget(
@@ -97,7 +105,7 @@ class NativeReadAheadMemoryBudgetTest {
 
     @Test
     fun nonPressureTrimLevelsDoNotConstrainReadAhead() {
-        val pressure = NativeReadAheadMemoryPressureState()
+        val pressure = NativeReadAheadMemoryPressureState(nowMs = { 0L })
 
         pressure.onTrimMemory(0)
         pressure.onTrimMemory(4)

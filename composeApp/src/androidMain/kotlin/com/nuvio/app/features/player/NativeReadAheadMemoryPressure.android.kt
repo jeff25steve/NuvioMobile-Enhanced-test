@@ -1,34 +1,60 @@
 package com.nuvio.app.features.player
 
+import android.os.SystemClock
+
 /**
  * Android trim callbacks are ordered so the old running-low levels are below UI-hidden/background
  * levels. API 34+ no longer sends the running levels, but continues to send UI-hidden/background
  * callbacks. Keep the lower bound numeric to avoid depending on constants deprecated in API 35.
  */
 private const val NativeReadAheadPressureTrimThreshold = 5
+private const val NativeReadAheadBackgroundTrimThreshold = 20
 
 internal fun shouldConstrainNativeReadAheadForTrimLevel(level: Int): Boolean =
     level >= NativeReadAheadPressureTrimThreshold
 
-internal class NativeReadAheadMemoryPressureState {
+internal class NativeReadAheadMemoryPressureState(
+    private val nowMs: () -> Long = SystemClock::elapsedRealtime,
+    private val runningPressureGraceMs: Long = RUNNING_PRESSURE_GRACE_MS,
+) {
     @Volatile
-    private var constrained = false
+    private var backgroundTrimActive = false
+
+    @Volatile
+    private var temporaryPressureUntilMs = 0L
+
+    init {
+        require(runningPressureGraceMs > 0L)
+    }
 
     val isMemoryConstrained: Boolean
-        get() = constrained
+        get() = backgroundTrimActive || nowMs() < temporaryPressureUntilMs
 
     fun onTrimMemory(level: Int) {
-        if (shouldConstrainNativeReadAheadForTrimLevel(level)) {
-            constrained = true
+        when {
+            level >= NativeReadAheadBackgroundTrimThreshold -> backgroundTrimActive = true
+            shouldConstrainNativeReadAheadForTrimLevel(level) -> applyTemporaryPressure()
         }
     }
 
     fun onLowMemory() {
-        constrained = true
+        applyTemporaryPressure()
     }
 
     fun onAppForegrounded() {
-        constrained = false
+        backgroundTrimActive = false
+        temporaryPressureUntilMs = 0L
+    }
+
+    private fun applyTemporaryPressure() {
+        val deadline = nowMs() + runningPressureGraceMs
+        if (deadline > temporaryPressureUntilMs) {
+            temporaryPressureUntilMs = deadline
+        }
+    }
+
+    companion object {
+        const val RUNNING_PRESSURE_GRACE_MS = 30_000L
     }
 }
 
