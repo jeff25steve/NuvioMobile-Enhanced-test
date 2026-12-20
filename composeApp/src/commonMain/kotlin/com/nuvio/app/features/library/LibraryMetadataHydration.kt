@@ -1,38 +1,96 @@
 package com.nuvio.app.features.library
 
-import kotlinx.coroutines.channels.Channel
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 internal const val LIBRARY_METADATA_MAX_CONCURRENT_FETCHES = 4
 
 /**
- * Fetches visible Library metadata with a fixed worker pool and emits each successful result
- * immediately. A slow provider for one poster cannot hold up faster posters in the same viewport.
+ * Hydrates only the current viewport while retaining work for keys that remain visible.
+ *
+ * The source should emit the current visible item list whenever the viewport changes.
+ * A request is started once per key while that key remains visible, and is cancelled
+ * as soon as its key leaves the viewport. Results are sent as soon as each request
+ * completes, independent of slower sibling requests.
  */
-internal fun <T, R : Any> libraryMetadataResults(
-    items: List<T>,
+internal fun <T, K, R : Any> libraryMetadataResults(
+    items: Flow<List<T>>,
+    keyOf: (T) -> K,
     maxConcurrent: Int = LIBRARY_METADATA_MAX_CONCURRENT_FETCHES,
     fetch: suspend (T) -> R?,
-): Flow<R> = channelFlow {
+): Flow<Pair<K, R>> = channelFlow {
     require(maxConcurrent > 0) { "maxConcurrent must be greater than zero" }
-    if (items.isEmpty()) return@channelFlow
 
-    val workQueue = Channel<T>(capacity = maxConcurrent)
+    val semaphore = Semaphore(maxConcurrent)
+    val activeJobs = mutableMapOf<K, Job>()
+    val attemptedKeys = mutableSetOf<K>()
+    val jobsLock = SynchronizedObject()
     val output = this
-    repeat(minOf(maxConcurrent, items.size)) {
-        launch {
-            for (item in workQueue) {
-                fetch(item)?.let { result -> output.send(result) }
-            }
-        }
-    }
 
     try {
-        items.forEach { item -> workQueue.send(item) }
+        items.collect { visibleItems ->
+            val visibleByKey = linkedMapOf<K, T>()
+            visibleItems.forEach { item ->
+                visibleByKey.putIfAbsent(keyOf(item), item)
+            }
+
+            val jobsToCancel = ArrayList<Job>()
+            val jobsToStart = ArrayList<Job>()
+            synchronized(jobsLock) {
+                val visibleKeys = visibleByKey.keys
+                val staleKeys = activeJobs.keys.filter { it !in visibleKeys }
+                staleKeys.forEach { key ->
+                    activeJobs.remove(key)?.let(jobsToCancel::add)
+                }
+                // Failed requests are suppressed only while their item remains visible.
+                // Leaving and re-entering the viewport permits one fresh attempt.
+                attemptedKeys.retainAll(visibleKeys)
+
+                visibleByKey.forEach { (key, item) ->
+                    if (!attemptedKeys.add(key)) return@forEach
+
+                    // Register before starting so even an immediately completing fetch can
+                    // remove only its own job and cannot race a later request for the key.
+                    val job = launch(start = CoroutineStart.LAZY) {
+                        val ownJob = checkNotNull(currentCoroutineContext()[Job])
+                        try {
+                            semaphore.withPermit {
+                                fetch(item)?.let { result ->
+                                    output.send(key to result)
+                                }
+                            }
+                        } finally {
+                            synchronized(jobsLock) {
+                                if (activeJobs[key] === ownJob) {
+                                    activeJobs.remove(key)
+                                }
+                            }
+                        }
+                    }
+                    activeJobs[key] = job
+                    jobsToStart += job
+                }
+            }
+
+            jobsToCancel.forEach { it.cancel() }
+            jobsToStart.forEach { it.start() }
+        }
     } finally {
-        workQueue.close()
+        val remainingJobs = synchronized(jobsLock) {
+            activeJobs.values.toList().also {
+                activeJobs.clear()
+                attemptedKeys.clear()
+            }
+        }
+        remainingJobs.forEach { it.cancel() }
     }
 }
 
@@ -57,7 +115,7 @@ internal fun libraryVisibleMetadataItems(
     }
     when (layoutMode) {
         LibraryLayoutMode.HORIZONTAL -> sections.forEach { section ->
-            if ("library-horizontal:${section.type}" in visibleItemKeys) {
+            if ("library-horizontal:\${section.type}" in visibleItemKeys) {
                 val visiblePosterKeys = horizontalVisibleItemKeys[section.type].orEmpty()
                 section.items.take(previewLimit.coerceAtLeast(0)).forEach { item ->
                     if (librarySectionItemKey(section.type, item) in visiblePosterKeys) add(item)
@@ -81,16 +139,7 @@ internal fun libraryProjectionEntryIndexByLazyKey(
     projection: LibraryVerticalProjection,
 ): Map<String, Int> = buildMap(projection.entries.size * 2) {
     projection.entries.forEachIndexed { index, entry ->
-        put("library-vertical:${entry.item.type}:${entry.item.id}", index)
-        put("library-list:${libraryDisplayItemKey(entry.item)}", index)
+        put("library-vertical:\${entry.item.type}:\${entry.item.id}", index)
+        put("library-list:\${libraryDisplayItemKey(entry.item)}", index)
     }
-}
-
-/** Forget unsuccessful lookups once their items leave the viewport so they can be retried on re-entry. */
-internal fun retainVisibleMetadataRequestKeys(
-    requestedKeys: MutableSet<String>,
-    visibleItems: List<LibraryItem>,
-) {
-    val visibleKeys = visibleItems.mapTo(mutableSetOf(), LibraryItem::libraryReleaseInfoKey)
-    requestedKeys.retainAll(visibleKeys)
 }
