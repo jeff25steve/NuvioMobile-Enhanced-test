@@ -75,6 +75,32 @@ class LibraryMetadataResultsTest {
         runCurrent()
     }
 
+
+    @Test
+    fun duplicateVisibleKeysShareOneMetadataRequest() = runTest {
+        val visibleItems = MutableStateFlow(listOf("same", "same"))
+        var attempts = 0
+        val results = mutableListOf<String>()
+
+        val collector = backgroundScope.launch {
+            libraryMetadataResults(
+                items = visibleItems,
+                keyOf = { it },
+                maxConcurrent = 2,
+            ) { item ->
+                attempts += 1
+                "$item-release"
+            }.collect { (_, result) -> results += result }
+        }
+
+        runCurrent()
+
+        assertEquals(1, attempts)
+        assertEquals(listOf("same-release"), results)
+        collector.cancel()
+        runCurrent()
+    }
+
     @Test
     fun leavingViewportCancelsOnlyStaleJobsAndNewItemsDoNotWaitForOldBatch() = runTest {
         val visibleItems = MutableStateFlow(listOf("offscreen", "retained"))
