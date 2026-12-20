@@ -8,17 +8,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpSize
-import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.request.Disposable
 import coil3.request.ImageRequest
 import coil3.size.Scale
 import coil3.size.Size
-import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlin.math.roundToInt
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 
 @OptIn(ExperimentalFoundationApi::class)
 internal val ShelfRowCacheWindow = LazyLayoutCacheWindow(aheadFraction = 0.5f, behindFraction = 0.25f)
@@ -49,21 +49,49 @@ internal fun resolvePosterImageUrls(
     )
 }
 
-internal fun posterImageModel(
-    platformContext: PlatformContext,
+internal fun resolvePosterPrefetchFallbackUrl(
     imageUrl: String,
     fallbackImageUrl: String?,
-): Any =
-    if (fallbackImageUrl != null) {
-        ImageRequest.Builder(platformContext)
-            .data(imageUrl)
-            .memoryCacheKeyExtras(
-                mapOf(CustomPosterFallbackInterceptor.FALLBACK_URL_KEY to fallbackImageUrl),
-            )
-            .build()
-    } else {
-        imageUrl
+): String? = fallbackImageUrl?.takeIf { it.isNotBlank() && it != imageUrl }
+
+/**
+ * Owns every request started for one prefetched item. Disposal is idempotent and safe if a
+ * fallback request is created concurrently with the item leaving the prefetch window.
+ */
+internal class PosterPrefetchRequestGroup<T>(
+    private val disposeRequest: (T) -> Unit,
+) {
+    private val lock = SynchronizedObject()
+    private val requests = ArrayList<T>()
+    private var disposed = false
+
+    val isDisposed: Boolean
+        get() = synchronized(lock) { disposed }
+
+    fun add(request: T) {
+        val disposeImmediately = synchronized(lock) {
+            if (disposed) {
+                true
+            } else {
+                requests += request
+                false
+            }
+        }
+        if (disposeImmediately) disposeRequest(request)
     }
+
+    fun dispose() {
+        val pending = synchronized(lock) {
+            if (disposed) {
+                emptyList()
+            } else {
+                disposed = true
+                requests.toList().also { requests.clear() }
+            }
+        }
+        pending.forEach(disposeRequest)
+    }
+}
 
 internal data class PosterPrefetchTarget(
     val imageUrl: String,

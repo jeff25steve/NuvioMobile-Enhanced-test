@@ -1,6 +1,7 @@
 package com.nuvio.app.core.ui
 
 import coil3.ImageLoader
+import coil3.request.ImageRequest
 import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.memory.MemoryCache
@@ -56,3 +57,9 @@ internal fun collectAfterPlayback() {
     kotlin.native.runtime.GC.collect()
     resumeAnimatedImagesAfterPlayback()
 }
+
+
+internal actual fun ImageRequest.Builder.configurePlatformPosterImageRequest(
+    imageUrl: String,
+    animateIfPossible: Boolean,
+): ImageRequest.Builder = this
