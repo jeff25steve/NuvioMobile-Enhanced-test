@@ -206,7 +206,7 @@ class LibraryMetadataResultsTest {
     @Test
     fun failedItemsAreNotRetriedUntilTheyLeaveAndReenterViewport() = runTest {
         val visibleItems = MutableStateFlow(listOf("retry"))
-        var attempts = 0
+        var retryAttempts = 0
 
         val collector = backgroundScope.launch {
             libraryMetadataResults<String, String, String>(
@@ -214,24 +214,24 @@ class LibraryMetadataResultsTest {
                 keyOf = { it },
                 maxConcurrent = 1,
             ) {
-                attempts += 1
+                if (item == "retry") retryAttempts += 1
                 null
             }.collect { }
         }
 
         runCurrent()
-        assertEquals(1, attempts)
+        assertEquals(1, retryAttempts)
 
         visibleItems.value = listOf("retry", "sibling")
         runCurrent()
-        assertEquals(1, attempts, "A failed visible item must not spin on each viewport update")
+        assertEquals(1, retryAttempts, "A failed visible item must not spin on each viewport update")
 
         visibleItems.value = emptyList()
         runCurrent()
         visibleItems.value = listOf("retry")
         runCurrent()
 
-        assertEquals(2, attempts, "Leaving and re-entering the viewport permits one retry")
+        assertEquals(2, retryAttempts, "Leaving and re-entering the viewport permits one retry")
         collector.cancel()
         runCurrent()
     }
