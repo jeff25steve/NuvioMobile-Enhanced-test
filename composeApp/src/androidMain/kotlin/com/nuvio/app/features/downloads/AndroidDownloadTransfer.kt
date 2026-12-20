@@ -188,10 +188,10 @@ internal fun isCompatibleResumedDownloadResponse(
     responseTotalBytes: Long?,
 ): Boolean {
     if (!isStrongDownloadEntityTag(savedStrongEtag)) return false
-    if (
-        responseEtags.isNotEmpty() &&
-        (responseEtags.size != 1 || responseEtags.single() != savedStrongEtag)
-    ) {
+    // The saved strong validator was present on the original response. RFC 9110
+    // requires a 206 response to include ETag whenever it would be sent on a 200
+    // response, so an omitted or ambiguous validator cannot safely authorize append.
+    if (responseEtags.size != 1 || responseEtags.single() != savedStrongEtag) {
         return false
     }
     val previousLength = savedTotalBytes?.takeIf { it > 0L }
