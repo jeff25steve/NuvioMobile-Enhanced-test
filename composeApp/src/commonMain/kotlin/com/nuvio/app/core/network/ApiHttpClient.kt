@@ -2,45 +2,32 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.InternalAPI
+import io.ktor.utils.io.readBuffer
 import kotlinx.io.IOException
+import kotlinx.io.readByteArray
 
 /**
  * Reads a streamed body through EOF while retaining at most [maxBytes] plus one
  * overflow sentinel byte. Null means the body exceeded the configured limit.
  *
- * Drain the channel's buffered Source before waiting for more content. This
- * preserves the final buffered bytes even when the channel has already closed;
- * the InternalAPI opt-in is limited to this helper because Ktor 3.6.2 exposes
- * the channel's read buffer through that annotated property.
+ * Use Ktor's bounded channel-to-buffer reader so channel implementations can
+ * move their pending flush data into the readable buffer before reporting EOF.
  */
-@OptIn(InternalAPI::class)
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
     maxBytes: Int,
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
-    val response = ByteArray(maxBytes + 1)
-    var size = 0
     try {
-        while (size < response.size) {
-            // ByteReadChannel.read/readAvailable can report EOF before the final
-            // buffered bytes are consumed. Read the channel's buffer directly,
-            // and only suspend when that buffer is empty.
-            if (channel.readBuffer.exhausted() && !channel.awaitContent()) break
+        val buffered = channel.readBuffer(maxBytes.toLong() + 1L)
+        channel.closedCause?.let { throw it }
 
-            val count = channel.readBuffer.readAtMostTo(response, size, response.size)
-            if (count < 0) break
-            size += count
-        }
-
-        if (size > maxBytes) {
+        if (buffered.size > maxBytes.toLong()) {
             channel.cancel(IOException("Response exceeds size limit"))
             return null
         }
-        channel.closedCause?.let { throw it }
-        return response.copyOf(size)
+        return buffered.readByteArray()
     } catch (cause: Throwable) {
         channel.cancel(cause)
         throw cause
