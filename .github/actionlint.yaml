@@ -1,0 +1,5 @@
+# Custom labels assigned to the repository's self-hosted GitHub Actions runners.
+# Keep this list explicit so actionlint still catches misspelled runner labels.
+self-hosted-runner:
+  labels:
+    - xcode-27
