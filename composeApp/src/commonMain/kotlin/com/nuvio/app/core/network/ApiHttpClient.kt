@@ -29,8 +29,7 @@ internal suspend fun readBoundedResponseBytes(
             // and only suspend when that buffer is empty.
             if (channel.readBuffer.exhausted() && !channel.awaitContent()) break
 
-            val endIndex = size + minOf(channel.readBuffer.remaining.toInt(), response.size - size)
-            val count = channel.readBuffer.readAtMostTo(response, size, endIndex)
+            val count = channel.readBuffer.readAtMostTo(response, size, response.size)
             if (count < 0) break
             size += count
         }
