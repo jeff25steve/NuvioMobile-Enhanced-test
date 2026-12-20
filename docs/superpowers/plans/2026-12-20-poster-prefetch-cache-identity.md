@@ -14,7 +14,7 @@
 
 - Coil remains pinned to **3.6.3**; add no dependencies.
 - Keep the existing prefetch window at six items ahead after the two-item skip.
-- Keep current LazyRow cache window, image dimensions, scale, shape, artwork selection and card appearance.
+- Keep the current LazyRow cache window, image dimensions, scale, shape, artwork selection and card appearance.
 - Android displayed and prefetched static poster requests use `imageMemoryCacheKey(url, false)` and `diskCacheKey(url)`.
 - iOS keeps Coil's generated memory/disk cache keys for both displayed static images and prefetch.
 - Home shelf poster animation remains disabled, matching `NuvioPosterCard`.
@@ -31,86 +31,89 @@
 
 ---
 
-### Task 1: Add race-safe request-group tests
+### Task 1: Write the regression tests first
+
+**Files:**
+- Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/core/ui/PosterImagePrefetchTest.kt`
+- Test: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/core/ui/NuvioAsyncImageDecoderPolicyTest.kt`
+
+**Interfaces under test:**
+- `PosterPrefetchRequestGroup<T>(disposeRequest: (T) -> Unit)` with `add(request: T)`, `isDisposed: Boolean`, and idempotent `dispose()`.
+- `resolvePosterPrefetchFallbackUrl(imageUrl: String, fallbackImageUrl: String?): String?`.
+- `ImageRequest.Builder.configurePlatformPosterImageRequest(imageUrl: String, animateIfPossible: Boolean): ImageRequest.Builder`.
+
+- [ ] **Step 1: Add common request-group tests**
+  - `disposingARequestGroupDisposesEveryChildExactlyOnce`.
+  - `disposingARequestGroupTwiceDoesNotDisposeChildrenTwice`.
+  - `addingAChildAfterDisposalDisposesItImmediately`.
+  - `lateFallbackRequestCannotBeRetainedAfterTheWindowLeaves`.
+
+- [ ] **Step 2: Add fallback-selection tests**
+  - A distinct, nonblank fallback is retained.
+  - Null, blank and primary-equal fallback URLs return null.
+
+- [ ] **Step 3: Add Android request-policy tests**
+  - Primary/display and prefetch requests built with the platform helper expose the same explicit memory key and disk key.
+  - Static GIF and WebP requests use the same first-frame decoder policy as the visible poster.
+  - An explicitly animated GIF/WebP request has a different memory key and does not receive the static decoder.
+  - JPG and SVG keep the default decoder pipeline.
+
+- [ ] **Step 4: Verify RED on a test-only PR head**
+  - Open a ready-for-review test-only head so the trusted PR planner runs Android host regression.
+  - Expected failure: unresolved `PosterPrefetchRequestGroup`, `resolvePosterPrefetchFallbackUrl`, and platform request-policy helper; there must be no Robolectric or test-runtime setup error.
+  - Read the exact job log and confirm the failure is caused by the not-yet-implemented APIs.
+
+- [ ] **Step 5: Commit the tests**
+  - `test(ui): cover poster prefetch cache identity and cancellation`.
+
+### Task 2: Implement the request group and platform request policy
 
 **Files:**
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/PosterImagePrefetch.kt`
-- Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/core/ui/PosterImagePrefetchTest.kt`
-
-**Interfaces:**
-- Produces: `PosterPrefetchRequestGroup<T>(disposeRequest: (T) -> Unit)`, with `add(request: T)`, `isDisposed: Boolean`, and idempotent `dispose()`.
-
-- [ ] **Step 1: Write failing tests**
-  - `disposingARequestGroupDisposesEveryChildExactlyOnce`: add two distinct children; dispose; assert both are disposed and the group reports disposed.
-  - `disposingARequestGroupTwiceDoesNotDisposeChildrenTwice`: call dispose twice; assert each child is disposed once.
-  - `addingAChildAfterDisposalDisposesItImmediately`: dispose the group, add a late child, and assert it is disposed synchronously.
-  - `lateFallbackRequestCannotBeRetainedAfterTheWindowLeaves`: add primary, dispose the group, then add fallback; assert both are disposed and group remains disposed.
-
-- [ ] **Step 2: Run the tests and confirm they fail for the missing group**
-  - Use the repository Android/KMP host regression workflow on a test-only PR head; expected failure is unresolved `PosterPrefetchRequestGroup`, not a test setup error.
-
-- [ ] **Step 3: Implement the generic request group**
-  - Guard the disposed flag and child list with one monitor.
-  - Detach the current child list under the monitor, then dispose children after leaving the lock.
-  - If `add` races after disposal, dispose the new child outside the monitor immediately.
-
-- [ ] **Step 4: Re-run the focused common tests**
-  - Expected: all request-group and existing prefetch-range/disposal tests pass.
-
-- [ ] **Step 5: Commit**
-  - `test(ui): cover poster prefetch request ownership`, followed by the implementation commit when the group is green.
-
-### Task 2: Lock down Android request-policy parity
-
-**Files:**
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/core/ui/PlatformImageLoader.kt`
 - Modify: `composeApp/src/androidMain/kotlin/com/nuvio/app/core/ui/PlatformImageLoader.android.kt`
 - Modify: `composeApp/src/iosMain/kotlin/com/nuvio/app/core/ui/PlatformImageLoader.ios.kt`
-- Test: `composeApp/src/androidHostTest/kotlin/com/nuvio/app/core/ui/NuvioAsyncImageDecoderPolicyTest.kt`
 
 **Interfaces:**
-- Produces: `ImageRequest.Builder.configurePlatformPosterImageRequest(imageUrl: String, animateIfPossible: Boolean): ImageRequest.Builder`.
+- `PosterPrefetchRequestGroup<T>(disposeRequest: (T) -> Unit)`.
+- `resolvePosterPrefetchFallbackUrl(imageUrl: String, fallbackImageUrl: String?): String?`.
+- `ImageRequest.Builder.configurePlatformPosterImageRequest(imageUrl: String, animateIfPossible: Boolean): ImageRequest.Builder`.
 
-- [ ] **Step 1: Write failing Android host tests**
-  - `posterRequestBuilderUsesTheVisibleMemoryAndDiskKeys`: build two Android poster requests through the new helper and assert both expose `imageMemoryCacheKey(url, false)` and `diskCacheKey == url`.
-  - `staticGifAndWebpPosterRequestsUseTheFirstFrameDecoder`: assert the policy selects the same static decoder path for GIF/WebP with animation disabled.
-  - `animatedPosterRequestsKeepTheirDistinctKeyAndDefaultDecoder`: assert animated mode uses the animated key and does not install the static decoder.
-  - `ordinaryStaticFormatsKeepTheDefaultDecoderPipeline`: retain/extend JPG and SVG coverage.
+- [ ] **Step 1: Implement the common request group**
+  - Guard the disposed flag and child list with one monitor.
+  - Detach child requests under the monitor and call disposers outside it.
+  - A request added after disposal is immediately disposed outside the monitor.
 
-- [ ] **Step 2: Run the focused host tests and confirm the missing helper failure**
-  - Expected failure: unresolved platform request-policy helper; no Robolectric or test-runtime setup error.
+- [ ] **Step 2: Implement fallback URL selection**
+  - Return a fallback only if it is nonblank and different from the primary URL.
 
-- [ ] **Step 3: Implement the common expect and platform actuals**
+- [ ] **Step 3: Implement platform request-policy actuals**
   - Common declares the extension on `ImageRequest.Builder`.
   - Android sets the existing explicit memory key, disk URL key and existing static GIF/WebP BitmapFactory decoder rule.
-  - iOS actual returns the builder unchanged so both display and prefetch continue using Coil's generated keys.
+  - iOS actual returns the builder unchanged so Coil-generated keys remain the visible and prefetched policy.
 
-- [ ] **Step 4: Re-run Android host policy tests**
-  - Expected: the visible and prefetched request builders expose identical Android cache identities and decoder selection.
+- [ ] **Step 4: Run the focused tests**
+  - Expected: request-group, fallback-selection and Android request-policy tests all pass.
 
 - [ ] **Step 5: Commit**
-  - `fix(ui): share Android poster request cache policy`.
+  - `fix(ui): define shared poster request policy`.
 
 ### Task 3: Route displayed Android posters through the shared policy
 
 **Files:**
 - Modify: `composeApp/src/androidMain/kotlin/com/nuvio/app/core/ui/NuvioAsyncImage.android.kt`
-- Verify without UI changes: `composeApp/src/iosMain/kotlin/com/nuvio/app/core/ui/NuvioAsyncImage.ios.kt`
 
 **Interfaces:**
-- Consumes: `ImageRequest.Builder.configurePlatformPosterImageRequest(imageUrl, animateIfPossible)` from Task 2.
+- Consumes: `ImageRequest.Builder.configurePlatformPosterImageRequest(imageUrl, animateIfPossible)`.
 
-- [ ] **Step 1: Add/adjust the Android request construction test**
-  - Assert the visible Android image request policy helper is the single source for the memory key, disk key and static decoder; retain the existing `imageRequestPolicyKey` and `shouldUseStaticImageDecoder` tests.
-
-- [ ] **Step 2: Replace duplicated Android policy calls**
-  - `NuvioAsyncImage.android.kt` builds `ImageRequest.Builder(context).data(activeUrl).configurePlatformPosterImageRequest(activeUrl, animateIfPossible)`.
+- [ ] **Step 1: Replace duplicated Android policy calls**
+  - Build the visible request with `ImageRequest.Builder(context).data(activeUrl).configurePlatformPosterImageRequest(activeUrl, animateIfPossible)`.
   - Keep `remember(context, imageRequestPolicyKey(...))`, fallback switching, AsyncImage sizing and UI state unchanged.
 
-- [ ] **Step 3: Re-run Android host policy tests**
-  - Expected: existing static/animated policy tests and the request-builder parity tests pass.
+- [ ] **Step 2: Re-run Android host policy tests**
+  - Expected: static/animated decoder tests and explicit cache identity tests pass.
 
-- [ ] **Step 4: Commit**
+- [ ] **Step 3: Commit**
   - `refactor(ui): share visible poster request policy`.
 
 ### Task 4: Make shelf prefetch use matching primary and fallback requests
@@ -120,31 +123,20 @@
 - Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/core/ui/PosterImagePrefetchTest.kt`
 
 **Interfaces:**
-- Consumes: `PosterPrefetchRequestGroup<Disposable>` from Task 1 and platform request policy from Task 2.
-- Produces: `resolvePosterPrefetchFallbackUrl(imageUrl: String, fallbackImageUrl: String?): String?` and one request group per prefetched item, with a primary request and at most one fallback request.
+- Consumes: `PosterPrefetchRequestGroup<Disposable>`, `resolvePosterPrefetchFallbackUrl`, and the platform request policy from Task 2.
 
-- [ ] **Step 1: Write failing prefetch fallback tests**
-  - Add `resolvePosterPrefetchFallbackUrl` tests confirming blank, duplicate and null fallback URLs are ignored while a distinct fallback is retained.
-  - Add request-group coverage proving fallback is disposed if it arrives after the visible window has moved.
-
-- [ ] **Step 2: Run the focused common tests and confirm the expected failure**
-  - Expected failure is the unimplemented fallback-selection/request-group integration; existing range tests must continue passing.
-
-- [ ] **Step 3: Implement fallback URL selection**
-  - Implement `resolvePosterPrefetchFallbackUrl(imageUrl, fallbackImageUrl)` in `PosterImagePrefetch.kt`; return only a nonblank URL distinct from the primary.
-
-- [ ] **Step 4: Replace fallback-extra model construction**
+- [ ] **Step 1: Replace fallback-extra model construction**
   - Remove the prefetch-only `CustomPosterFallbackInterceptor.FALLBACK_URL_KEY` memory extra.
   - Build primary `ImageRequest` with the platform policy, existing size and existing scale.
   - Attach an error listener that queues one separate fallback request using the fallback URL and the same platform request policy.
   - Store both `Disposable` children in the item's request group.
   - Check `group.isDisposed` before starting fallback and rely on `group.add` to dispose a fallback if disposal races with enqueue.
-  - Keep the existing six-item range, two-item skip, LazyRow cache window, dimensions, scale, target order and cancellation timing.
+  - Dispose the request group when the item leaves the prefetch window or the effect is cancelled.
 
-- [ ] **Step 5: Re-run common prefetch tests**
+- [ ] **Step 2: Run common prefetch tests**
   - Expected: fallback selection, group lifetime, range arithmetic and stale request disposal all pass.
 
-- [ ] **Step 6: Commit**
+- [ ] **Step 3: Commit**
   - `fix(ui): align poster prefetch with displayed image cache`.
 
 ### Task 5: Final review and repository validation
