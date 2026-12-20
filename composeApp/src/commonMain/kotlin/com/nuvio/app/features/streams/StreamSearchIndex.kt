@@ -57,12 +57,9 @@ internal fun reconcileIndexedStreamGroups(
     }
 }
 
-internal class StreamSearchIndex(
-    groups: List<AddonStreamGroup>,
-    previousIndexedGroups: List<IndexedStreamGroup> = emptyList(),
-) {
+internal class StreamSearchIndex(groups: List<AddonStreamGroup>) {
     internal val indexedGroups: List<IndexedStreamGroup> =
-        reconcileIndexedStreamGroups(groups, previousIndexedGroups)
+        reconcileIndexedStreamGroups(groups, emptyList())
 
     fun filter(terms: List<String>): List<AddonStreamGroup> =
         indexedGroups.map { group -> filterIndexedStreamGroup(group, terms) }
@@ -84,7 +81,7 @@ private fun filterIndexedStreamGroup(
 
 internal class StreamSearchIndexCache {
     private var sourceGroups: List<AddonStreamGroup>? = null
-    private var index: StreamSearchIndex? = null
+    private var indexedGroups: List<IndexedStreamGroup>? = null
     private var cachedTerms: List<String>? = null
     private var cachedFilteredGroups: List<AddonStreamGroup>? = null
     private var cachedFilteredGroupsByKey: Map<StreamSearchGroupKey, CachedFilteredGroup> = emptyMap()
@@ -96,7 +93,7 @@ internal class StreamSearchIndexCache {
     fun filter(groups: List<AddonStreamGroup>, terms: List<String>): List<AddonStreamGroup> {
         if (terms.isEmpty()) {
             sourceGroups = null
-            index = null
+            indexedGroups = null
             cachedTerms = null
             cachedFilteredGroups = null
             cachedFilteredGroupsByKey = emptyMap()
@@ -106,19 +103,19 @@ internal class StreamSearchIndexCache {
         if (sourceGroups !== groups) {
             val canReuseFilteredGroups = cachedTerms == terms && cachedFilteredGroups != null
             val previousFilteredGroups = cachedFilteredGroupsByKey
-            val nextIndex = StreamSearchIndex(
+            val nextIndexedGroups = reconcileIndexedStreamGroups(
                 groups = groups,
-                previousIndexedGroups = index?.indexedGroups.orEmpty(),
+                previous = indexedGroups.orEmpty(),
             )
 
             sourceGroups = groups
-            index = nextIndex
+            indexedGroups = nextIndexedGroups
 
             if (canReuseFilteredGroups) {
                 val nextFilteredByKey = LinkedHashMap<StreamSearchGroupKey, CachedFilteredGroup>(
-                    nextIndex.indexedGroups.size,
+                    nextIndexedGroups.size,
                 )
-                val updatedFilteredGroups = nextIndex.indexedGroups.map { indexedGroup ->
+                val updatedFilteredGroups = nextIndexedGroups.map { indexedGroup ->
                     val previous = previousFilteredGroups[indexedGroup.key]
                     val filteredGroup = if (
                         previous != null &&
@@ -147,12 +144,14 @@ internal class StreamSearchIndexCache {
 
         if (cachedTerms == terms) return checkNotNull(cachedFilteredGroups)
 
-        val currentIndex = checkNotNull(index)
-        val filteredGroups = currentIndex.filter(terms)
+        val currentIndexedGroups = checkNotNull(indexedGroups)
+        val filteredGroups = currentIndexedGroups.map { indexedGroup ->
+            filterIndexedStreamGroup(indexedGroup, terms)
+        }
         val filteredByKey = LinkedHashMap<StreamSearchGroupKey, CachedFilteredGroup>(
-            currentIndex.indexedGroups.size,
+            currentIndexedGroups.size,
         )
-        currentIndex.indexedGroups.forEachIndexed { index, indexedGroup ->
+        currentIndexedGroups.forEachIndexed { index, indexedGroup ->
             filteredByKey[indexedGroup.key] = CachedFilteredGroup(
                 indexedStreams = indexedGroup.indexedStreams,
                 filteredGroup = filteredGroups[index],
