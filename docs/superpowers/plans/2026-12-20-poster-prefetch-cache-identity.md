@@ -121,16 +121,19 @@
 
 **Interfaces:**
 - Consumes: `PosterPrefetchRequestGroup<Disposable>` from Task 1 and platform request policy from Task 2.
-- Produces: one group per prefetched item, with a primary request and at most one fallback request.
+- Produces: `resolvePosterPrefetchFallbackUrl(imageUrl: String, fallbackImageUrl: String?): String?` and one request group per prefetched item, with a primary request and at most one fallback request.
 
 - [ ] **Step 1: Write failing prefetch fallback tests**
-  - Add a pure fallback-selection test confirming blank and duplicate fallback URLs are ignored.
+  - Add `resolvePosterPrefetchFallbackUrl` tests confirming blank, duplicate and null fallback URLs are ignored while a distinct fallback is retained.
   - Add request-group coverage proving fallback is disposed if it arrives after the visible window has moved.
 
 - [ ] **Step 2: Run the focused common tests and confirm the expected failure**
   - Expected failure is the unimplemented fallback-selection/request-group integration; existing range tests must continue passing.
 
-- [ ] **Step 3: Replace fallback-extra model construction**
+- [ ] **Step 3: Implement fallback URL selection**
+  - Implement `resolvePosterPrefetchFallbackUrl(imageUrl, fallbackImageUrl)` in `PosterImagePrefetch.kt`; return only a nonblank URL distinct from the primary.
+
+- [ ] **Step 4: Replace fallback-extra model construction**
   - Remove the prefetch-only `CustomPosterFallbackInterceptor.FALLBACK_URL_KEY` memory extra.
   - Build primary `ImageRequest` with the platform policy, existing size and existing scale.
   - Attach an error listener that queues one separate fallback request using the fallback URL and the same platform request policy.
@@ -138,10 +141,10 @@
   - Check `group.isDisposed` before starting fallback and rely on `group.add` to dispose a fallback if disposal races with enqueue.
   - Keep the existing six-item range, two-item skip, LazyRow cache window, dimensions, scale, target order and cancellation timing.
 
-- [ ] **Step 4: Re-run common prefetch tests**
+- [ ] **Step 5: Re-run common prefetch tests**
   - Expected: fallback selection, group lifetime, range arithmetic and stale request disposal all pass.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
   - `fix(ui): align poster prefetch with displayed image cache`.
 
 ### Task 5: Final review and repository validation
