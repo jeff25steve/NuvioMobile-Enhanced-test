@@ -82,6 +82,7 @@ import com.nuvio.app.features.home.components.HomeEmptyStateCard
 import com.nuvio.app.features.home.stableKey
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.features.watching.application.WatchingState
+import com.nuvio.app.isIos
 import com.nuvio.app.navigation.LocalUseNativeNavigation
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
@@ -201,6 +202,34 @@ fun CatalogScreen(
             .background(MaterialTheme.colorScheme.background),
     ) {
         val columns = remember(maxWidth) { catalogGridColumnsForWidth(maxWidth) }
+        val gridCellWidth = remember(maxWidth, columns) {
+            catalogGridPosterCellWidth(screenWidth = maxWidth, columnCount = columns)
+        }
+        val posterPrefetchTargets = remember(uiState.items, gridCellWidth) {
+            uiState.items.map { item ->
+                val imageUrl = item.poster?.takeIf { it.isNotBlank() } ?: return@map null
+                val imageSize = gridCellWidth?.let { cellWidth ->
+                    catalogGridPosterImageSize(
+                        cellWidth = cellWidth,
+                        aspectRatio = item.posterShape.catalogAspectRatio(),
+                    )
+                } ?: return@map null
+                val fallbackImageUrl = item.rawPosterUrl
+                    ?.takeIf { it.isNotBlank() && it != imageUrl }
+                CatalogGridPosterPrefetchTarget(
+                    imageUrl = imageUrl,
+                    fallbackImageUrl = fallbackImageUrl,
+                    size = imageSize,
+                )
+            }
+        }
+        if (!isIos) {
+            CatalogGridImagePrefetchEffect(
+                state = gridState,
+                targets = posterPrefetchTargets,
+                columnCount = columns,
+            )
+        }
 
         Box(modifier = Modifier.fillMaxSize()) {
             Box(
@@ -613,18 +642,12 @@ private fun CatalogPosterTile(
         ) {
             if (item.poster != null) {
                 val platformContext = coil3.compose.LocalPlatformContext.current
-                val hasFallback = !item.rawPosterUrl.isNullOrBlank() && item.rawPosterUrl != item.poster
                 val imageModel = remember(item.poster, item.rawPosterUrl, platformContext) {
-                    if (hasFallback) {
-                        coil3.request.ImageRequest.Builder(platformContext)
-                            .data(item.poster)
-                            .memoryCacheKeyExtras(
-                                mapOf(com.nuvio.app.core.poster.CustomPosterFallbackInterceptor.FALLBACK_URL_KEY to item.rawPosterUrl!!)
-                            )
-                            .build()
-                    } else {
-                        item.poster
-                    }
+                    catalogPosterImageModel(
+                        context = platformContext,
+                        imageUrl = item.poster,
+                        fallbackImageUrl = item.rawPosterUrl,
+                    )
                 }
                 AsyncImage(
                     model = imageModel,
