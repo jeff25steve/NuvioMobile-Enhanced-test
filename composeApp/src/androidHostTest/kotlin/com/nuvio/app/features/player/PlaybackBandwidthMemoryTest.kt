@@ -194,7 +194,8 @@ class BandwidthSampleMaturityTest {
 
         assertFalse(gate.observe(C.NETWORK_TYPE_4G, 512L * 1_024L, 2_000))
         assertFalse(gate.observe(C.NETWORK_TYPE_4G, 256L * 1_024L, 1_000))
-        assertTrue(gate.observe(C.NETWORK_TYPE_4G, 256L * 1_024L, 1_000))
+        assertFalse(gate.observe(C.NETWORK_TYPE_4G, 256L * 1_024L, 1_000))
+        assertTrue(gate.observe(C.NETWORK_TYPE_4G, 16L * 1_024L, 1))
     }
 
     @Test

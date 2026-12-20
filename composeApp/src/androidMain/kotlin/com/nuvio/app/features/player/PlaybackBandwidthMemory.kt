@@ -125,6 +125,7 @@ internal object PlaybackBandwidthHistory {
         memory.initialBitrateEstimate(networkType, nowMs)
 }
 
+@androidx.annotation.OptIn(UnstableApi::class)
 /**
  * Mirrors DefaultBandwidthMeter's startup evidence window so its built-in default estimate is
  * never mistaken for a measured sample. A fresh gate is created for each ExoPlayer instance.

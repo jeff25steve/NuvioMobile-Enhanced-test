@@ -6,7 +6,7 @@ Use only measured, sufficiently confident playback bandwidth estimates to seed t
 ## Design
 - Keep a bounded, process-memory-only history per Media3 network type.
 - Learn only from Media3 bandwidth estimates backed by meaningful transfer size and load duration.
-- Require at least three qualifying samples.
+- Do not treat the meter's initial/default estimate as measured: each player instance first waits until Media3's estimator has accumulated its own 512 KiB or 2-second evidence window; reset the gate on transport changes.
 - Use a lower-confidence percentile of the recent window, with a two-sample fast-downshift guard and slow recovery as high estimates accumulate.
 - Expire samples after ten minutes; never persist URLs, hosts, content identifiers, or bandwidth history to disk.
 - Supply the result through Media3 1.11.0+'s InitialBitrateSupplier. Return C.TIME_UNSET when confidence is insufficient so Media3 retains its own network-specific defaults.
@@ -19,6 +19,7 @@ Use only measured, sufficiently confident playback bandwidth estimates to seed t
 - One high sample cannot immediately erase a low-confidence history.
 - Network types remain isolated.
 - Stale and out-of-order observations are rejected/reset.
+- Startup/default meter callbacks and network-reset callbacks cannot seed history.
 - The history remains bounded.
 
 ## Verification
