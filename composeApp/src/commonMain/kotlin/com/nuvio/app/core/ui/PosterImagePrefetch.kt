@@ -8,6 +8,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.DpSize
+import coil3.PlatformContext
 import coil3.SingletonImageLoader
 import coil3.compose.LocalPlatformContext
 import coil3.request.Disposable
@@ -17,6 +18,7 @@ import coil3.size.Size
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filter
 import kotlin.math.roundToInt
+import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
 
@@ -53,6 +55,27 @@ internal fun resolvePosterPrefetchFallbackUrl(
     imageUrl: String,
     fallbackImageUrl: String?,
 ): String? = fallbackImageUrl?.takeIf { it.isNotBlank() && it != imageUrl }
+
+/**
+ * Preserve interceptor-based fallback models for non-shelf surfaces that still use this shared
+ * helper. Home-shelf prefetch uses separate primary/fallback requests so it can share the visible
+ * poster's exact cache identity without adding fallback-key extras.
+ */
+internal fun posterImageModel(
+    platformContext: PlatformContext,
+    imageUrl: String,
+    fallbackImageUrl: String?,
+): Any =
+    if (fallbackImageUrl != null) {
+        ImageRequest.Builder(platformContext)
+            .data(imageUrl)
+            .memoryCacheKeyExtras(
+                mapOf(CustomPosterFallbackInterceptor.FALLBACK_URL_KEY to fallbackImageUrl),
+            )
+            .build()
+    } else {
+        imageUrl
+    }
 
 /**
  * Owns every request started for one prefetched item. Disposal is idempotent and safe if a
