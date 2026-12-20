@@ -11,7 +11,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class CloudMetadataLookupQueueTest {
@@ -93,7 +92,7 @@ class CloudMetadataLookupQueueTest {
                 } finally {
                     lookupCancelled.complete(Unit)
                 }
-            }.collect()
+            }.collect { }
         }
 
         runCurrent()
@@ -105,11 +104,15 @@ class CloudMetadataLookupQueueTest {
 
     @Test
     fun rejectsAZeroWorkerLimit() = runTest {
-        assertFailsWith<IllegalArgumentException> {
+        var rejected = false
+        try {
             cloudMetadataLookupResults(
                 items = listOf(1),
                 maxConcurrent = 0,
-            ) { it }.collect()
+            ) { it }.collect { }
+        } catch (_: IllegalArgumentException) {
+            rejected = true
         }
+        assertTrue(rejected)
     }
 }
