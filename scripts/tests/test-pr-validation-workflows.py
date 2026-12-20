@@ -258,6 +258,19 @@ class PrValidationWorkflowTests(unittest.TestCase):
             workflow.index("Upload APK provenance manifest"),
         )
 
+    def test_android_host_regression_uses_java21_for_robolectric_sdk36(self):
+        workflow = read(".github/workflows/android-host-regression.yml")
+        java21_step = workflow.index("Set up Java 21 for Robolectric SDK 36 host tests")
+        host_test_step = workflow.index("name: Run Android host regression tests")
+        self.assertLess(java21_step, host_test_step)
+        self.assertIn("java-version: '21'", workflow[java21_step:host_test_step])
+        # Application build/toolchain verification remains on Java 17 before the test-only switch.
+        java17_step = workflow.index("Restore Java 17 for the Nuvio application build")
+        toolchain_check = workflow.index("Verify Java and Gradle toolchains")
+        self.assertLess(java17_step, toolchain_check)
+        self.assertLess(toolchain_check, java21_step)
+        self.assertIn("java.specification.version = 17", workflow)
+
     def test_full_debug_build_uploads_a_separate_exact_build_apk_provenance_manifest(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")
         self.assertIn("name: Generate APK provenance manifest", workflow)
