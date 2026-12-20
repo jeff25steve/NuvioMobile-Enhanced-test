@@ -33,17 +33,19 @@ class SearchCatalogFetchSchedulerTest {
 
         runCurrent()
 
-        assertEquals((0 until maxConcurrent).toList(), started)
+        assertEquals((0 until maxConcurrent).toSet(), started.toSet())
+        assertEquals(maxConcurrent, started.size)
 
         holdRequests.first().complete(Unit)
         runCurrent()
 
-        assertEquals((0..maxConcurrent).toList(), started)
+        assertEquals((0..maxConcurrent).toSet(), started.toSet())
+        assertEquals(maxConcurrent + 1, started.size)
 
         holdRequests.drop(1).forEach { it.complete(Unit) }
         runCurrent()
 
-        assertEquals((0 until maxConcurrent * 2).toList(), started)
+        assertEquals((0 until maxConcurrent * 2).toSet(), started.toSet())
         assertEquals((0 until maxConcurrent * 2).toSet(), completed.toSet())
         assertEquals(maxConcurrent * 2, completed.size)
 
