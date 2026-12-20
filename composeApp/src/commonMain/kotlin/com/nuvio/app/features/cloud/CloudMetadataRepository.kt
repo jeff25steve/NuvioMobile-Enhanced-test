@@ -4,6 +4,8 @@ import com.nuvio.app.core.storage.AppFileCache
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.tmdb.buildTmdbUrl
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -15,7 +17,9 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.builtins.MapSerializer
@@ -69,6 +73,8 @@ object CloudMetadataRepository {
     private val serializer = MapSerializer(String.serializer(), CloudTitleMeta.serializer())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Mutex()
+    private val lookupPermits = Semaphore(CLOUD_METADATA_MAX_CONCURRENT_LOOKUPS)
+    private val persistenceLock = SynchronizedObject()
     private val inFlight = mutableSetOf<String>()
     private val _metas = MutableStateFlow<Map<String, CloudTitleMeta>>(emptyMap())
     val metas: StateFlow<Map<String, CloudTitleMeta>> = _metas.asStateFlow()
@@ -106,19 +112,17 @@ object CloudMetadataRepository {
             try {
                 val batch = mutableMapOf<String, CloudTitleMeta>()
                 var lastFlushMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
-                pending.forEach { parsed ->
-                    val meta = try {
-                        lookup(parsed)
-                    } catch (error: CancellationException) {
-                        throw error
-                    } catch (_: Exception) {
-                        null
-                    } ?: CloudTitleMeta(checkedAtMs = kotlin.time.Clock.System.now().toEpochMilliseconds())
+                cloudMetadataLookupResults(pending) { parsed ->
+                    lookupPermits.withPermit { lookup(parsed) }
+                }.collect { (parsed, result) ->
+                    val meta = result
+                        ?: CloudTitleMeta(checkedAtMs = kotlin.time.Clock.System.now().toEpochMilliseconds())
                     batch[parsed.lookupKey] = meta
                     val nowMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
                     if (batch.size >= FlushBatchSize || nowMs - lastFlushMs >= FlushIntervalMs) {
                         publish(batch)
                         batch.clear()
+                        persist()
                         lastFlushMs = nowMs
                     }
                 }
@@ -185,7 +189,9 @@ object CloudMetadataRepository {
     }
 
     private fun persist() {
-        runCatching { AppFileCache.write(CachePath, json.encodeToString(serializer, _metas.value)) }
+        synchronized(persistenceLock) {
+            runCatching { AppFileCache.write(CachePath, json.encodeToString(serializer, _metas.value)) }
+        }
     }
 
     private suspend fun lookup(parsed: CloudParsedTitle): CloudTitleMeta? {
