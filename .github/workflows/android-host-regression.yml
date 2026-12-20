@@ -177,6 +177,15 @@ jobs:
           set -e
           exit "$status"
 
+      # Robolectric 4.16 requires JDK 21 when a test explicitly targets Android SDK 36.
+      # Keep the application build/toolchain verification on Java 17 above; only the host-test
+      # Gradle invocation switches to Java 21.
+      - name: Set up Java 21 for Robolectric SDK 36 host tests
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
       - name: Run Android host regression tests
         id: host-tests
         continue-on-error: true
