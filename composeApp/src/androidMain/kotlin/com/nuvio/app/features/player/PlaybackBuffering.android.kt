@@ -2,8 +2,8 @@
 
 package com.nuvio.app.features.player
 
-import android.content.Context
 import android.app.ActivityManager
+import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.SharedMemory
@@ -625,6 +625,8 @@ private class NativeReadAheadDataSource(
 
     private var session: Session? = null
     private var reader: Thread? = null
+    // Accessed only by the producer thread; the budget's pressure flag is volatile for readers.
+    private var releasedRecyclePoolForPressure = false
     private var openedUri: Uri? = null
     private var openedHeaders: Map<String, List<String>> = emptyMap()
 
@@ -673,7 +675,14 @@ private class NativeReadAheadDataSource(
     private fun awaitReadAheadCapacity(current: Session, maxReadBytes: Int): Int {
         while (true) {
             val snapshot = memoryBudget.snapshot()
-            if (snapshot.isLowMemory) releaseIdleRecycledBlocks(current)
+            if (snapshot.isLowMemory) {
+                if (!releasedRecyclePoolForPressure) {
+                    releasedRecyclePoolForPressure = true
+                    releaseIdleRecycledBlocks(current)
+                }
+            } else {
+                releasedRecyclePoolForPressure = false
+            }
 
             val readLimit = synchronized(current.lock) {
                 when {
@@ -801,7 +810,8 @@ private class NativeReadAheadDataSource(
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         val current = session ?: return C.RESULT_END_OF_INPUT
-        return synchronized(current.lock) {
+        var blockToRelease: NativeBlock? = null
+        val result = synchronized(current.lock) {
             var result = Int.MIN_VALUE
             while (result == Int.MIN_VALUE) {
                 if (current.closed) throw IOException("Read-ahead source is closed")
@@ -828,8 +838,8 @@ private class NativeReadAheadDataSource(
                         ) {
                             current.freeBlocks.addLast(head.block)
                         } else {
-                            // After EOF, even a full block is final and cannot be reused.
-                            head.block.free()
+                            // Release native mappings after leaving the queue lock.
+                            blockToRelease = head.block
                         }
                     }
                     current.lock.notifyAll()
@@ -850,6 +860,16 @@ private class NativeReadAheadDataSource(
             }
             result
         }
+
+        blockToRelease?.let { block ->
+            if (runCatching { block.free() }.isFailure) {
+                InAppLogger.warn(
+                    "Player/ReadAhead",
+                    "Failed to release a consumed native read-ahead block",
+                )
+            }
+        }
+        return result
     }
 
     override fun getUri(): Uri? = openedUri
