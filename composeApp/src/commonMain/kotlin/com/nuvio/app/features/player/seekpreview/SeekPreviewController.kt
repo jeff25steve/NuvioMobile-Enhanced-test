@@ -138,6 +138,7 @@ internal class SeekPreviewController(
             field = value
             if (value) {
                 cancelPrefetch()
+                precisionIdleReleaseJob?.cancel()
                 precisionResumeJob?.cancel()
                 precisionResumeJob = null
                 cancelPrecisionRefinement(keepScrubbingMode = false)
@@ -374,15 +375,20 @@ internal class SeekPreviewController(
             frame = SeekPreviewFrame(positionMs, bitmap)
             if (warmUpAnchor != null) feedWarming = false
         }
-        if (scrubbing && wanted != null &&
-            isSeekPreviewCacheHitUsable(positionMs, wanted, MaxCachedPreviewDistanceMs)
+        val pendingPrecision = pendingPrecisionTarget.current()
+        val nativeFallbackTargetMs = wanted ?: pendingPrecision?.positionMs
+        if (
+            nativeFallbackTargetMs != null &&
+            isSeekPreviewCacheHitUsable(positionMs, nativeFallbackTargetMs, MaxCachedPreviewDistanceMs)
         ) {
-            // A sufficiently close native keyframe is already useful; stop an older refinement
-            // request without disabling scrubbing mode for the next pointer movement.
-            pendingPrecisionTarget.current()
-                ?.takeIf { target -> target.positionMs == wanted }
+            // A sufficiently close native frame also supersedes deferred precision work after
+            // the user releases the seek bar, while keeping scrubbing mode enabled during a drag.
+            pendingPrecision
+                ?.takeIf { target -> target.positionMs == nativeFallbackTargetMs }
                 ?.let(pendingPrecisionTarget::clearIfCurrent)
-            cancelPrecisionRefinement(keepScrubbingMode = true)
+            precisionResumeJob?.cancel()
+            precisionResumeJob = null
+            cancelPrecisionRefinement(keepScrubbingMode = scrubbing)
         }
         if (!scrubbing) startPrefetch()
     }
