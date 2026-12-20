@@ -630,10 +630,10 @@ jobs:
                 exit 1
               }
               manifest_xml="$("$apkanalyzer_bin" manifest print "$app_apk")"
-              grep -Fq '<profileable' <<<"$manifest_xml" && grep -Fq 'android:shell="true"' <<<"$manifest_xml" || {
+              if ! grep -Fq '<profileable' <<<"$manifest_xml" || ! grep -Fq 'android:shell="true"' <<<"$manifest_xml"; then
                 echo "$flavor/$variant app APK is missing android:profileable android:shell=true." >&2
                 exit 1
-              }
+              fi
 
               # Some AGP packaging paths can leave the app APK unsigned even though
               # the variant's signing validation task succeeds. Recover only that case
@@ -824,7 +824,11 @@ jobs:
 
           (
             cd phone-benchmark
-            find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+            checksum_tmp="$(mktemp "$RUNNER_TEMP/phone-benchmark-sha256.XXXXXX")"
+            trap 'rm -f "$checksum_tmp"' EXIT
+            find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > "$checksum_tmp"
+            mv "$checksum_tmp" SHA256SUMS.txt
+            trap - EXIT
             sha256sum --check SHA256SUMS.txt
           )
           test "$(find phone-benchmark -maxdepth 1 -type f | wc -l)" -eq 13 || {
