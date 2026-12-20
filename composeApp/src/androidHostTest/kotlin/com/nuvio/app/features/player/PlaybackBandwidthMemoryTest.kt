@@ -2,12 +2,17 @@ package com.nuvio.app.features.player
 
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 @androidx.annotation.OptIn(UnstableApi::class)
 class PlaybackBandwidthMemoryTest {
 
@@ -82,16 +87,20 @@ class PlaybackBandwidthMemoryTest {
     @Test
     fun clockRollbackResetsOnlyTheAffectedNetworkHistory() {
         val memory = learnedWifiHistory()
+        memory.record(C.NETWORK_TYPE_4G, 4_000_000L, 512L * 1024L, 1_000, 100L)
+        memory.record(C.NETWORK_TYPE_4G, 5_000_000L, 512L * 1024L, 1_000, 200L)
+        memory.record(C.NETWORK_TYPE_4G, 6_000_000L, 512L * 1024L, 1_000, 300L)
 
         assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 15_000_000L, 512L * 1024L, 1_000, 500L))
 
         assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 500L))
-        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_4G, nowMs = 500L))
+        assertEquals(4_500_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_4G, nowMs = 500L))
         assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, 512L * 1024L, 1_000, 1_000L))
         assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 12_000_000L, 512L * 1024L, 1_000, 2_000L))
         assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 14_000_000L, 512L * 1024L, 1_000, 3_000L))
 
-        assertEquals(10_200_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 3_000L))
+        assertEquals(10_800_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 3_000L))
+        assertEquals(4_500_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_4G, nowMs = 3_000L))
     }
 
     @Test

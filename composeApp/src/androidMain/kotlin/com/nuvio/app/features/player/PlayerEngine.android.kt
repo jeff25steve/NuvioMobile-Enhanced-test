@@ -55,8 +55,8 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.common.text.Cue
 import androidx.media3.common.text.CueGroup
-import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.NetworkTypeObserver
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.audio.AudioProcessor
 import androidx.media3.common.audio.BaseAudioProcessor
 import androidx.media3.datasource.DataSource
@@ -69,8 +69,8 @@ import androidx.media3.exoplayer.audio.ForwardingAudioSink
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.decoder.ffmpeg.FfmpegAudioRenderer
 import androidx.media3.exoplayer.DefaultRenderersFactory
-import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.upstream.DefaultBandwidthMeter
 import androidx.media3.exoplayer.drm.DrmSessionManagerProvider
 import androidx.media3.exoplayer.ExoPlaybackException
 import androidx.media3.exoplayer.ForwardingRenderer
@@ -2201,7 +2201,7 @@ private fun ExoPlayerSurface(
                 // DefaultBandwidthMeter excludes transfers that are not backed by full-speed
                 // network I/O. Retain only the network type and estimate, never source URLs.
                 PlaybackBandwidthHistory.record(
-                    networkType = NetworkTypeObserver.getInstance(context).networkType,
+                    networkType = NetworkTypeObserver.getInstance(context.applicationContext).networkType,
                     bitrateEstimateBps = bitrateEstimate,
                     bytesLoaded = totalBytesLoaded,
                     loadTimeMs = totalLoadTimeMs,
