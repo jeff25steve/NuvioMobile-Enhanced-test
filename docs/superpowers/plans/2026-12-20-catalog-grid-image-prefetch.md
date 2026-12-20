@@ -40,7 +40,7 @@
 
 - [x] **Step 1: Write the failing policy tests** — forward/backward windows, one-row skip, eight-request cap, end clamping, invalid state and overflow.
 - [ ] **Step 2: Run the common test target and confirm the missing policy fails as expected.**
-- [ ] **Step 3: Implement the pure range and image-size helpers with safe Long arithmetic.**
+- [x] **Step 3: Implement the pure range and image-size helpers with safe Long arithmetic.**
 - [ ] **Step 4: Run the focused catalogue test and the repository's Android host regression suite.**
 
 ### Task 2: Cache-coherent request reuse and lifecycle
@@ -50,12 +50,12 @@
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/catalog/CatalogGridImagePrefetch.kt`
 
 **Interfaces:**
-- Produces `catalogPosterImageRequest(context, imageUrl, fallbackImageUrl)`, used by both the visible tile and prefetch.
+- Produces `catalogPosterImageModel` and `catalogPosterImageRequest`, derived from one shared URL/fallback cache-identity policy.
 - Produces `CatalogGridImagePrefetchEffect(state, targets, columnCount)`, using `LazyGridState`, `snapshotFlow`, and Coil's `ImageLoader.enqueue`.
 
-- [ ] **Step 1: Preserve the visible tile's existing request identity in a shared builder.**
-- [ ] **Step 2: Add bounded, direction-aware target selection and size-matched Coil requests.**
-- [ ] **Step 3: Retain same-index requests only when their URL, fallback and dimensions still match; dispose the rest.**
+- [x] **Step 1: Preserve the visible tile's existing request identity in a shared builder.**
+- [x] **Step 2: Add bounded, direction-aware target selection and size-matched Coil requests.**
+- [x] **Step 3: Retain same-index requests only when their URL, fallback and dimensions still match; dispose the rest.**
 - [ ] **Step 4: Run static/diff checks, focused tests and exact-head Android host CI.**
 
 ### Task 3: Final review and evidence
@@ -63,6 +63,6 @@
 **Files:**
 - Review the new helper, effect, catalogue integration, tests and spec.
 
-- [ ] **Step 1: Verify the full diff against the stated invariants and all open PRs.**
+- [x] **Step 1: Verify the full diff against the stated invariants and all open PRs.**
 - [ ] **Step 2: Record exact test/CI outcomes; identify physical-device measurement still outstanding.**
 - [ ] **Step 3: Open/update a focused PR against `main-build-testing`; do not merge until required checks and independent review pass.**
