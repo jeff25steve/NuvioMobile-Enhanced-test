@@ -124,12 +124,17 @@ internal fun catalogGridPosterImageSize(
  * The visible catalogue tile and its speculative request must share this exact cache identity.
  * Keep the fallback URL in Coil's memory-key extras rather than inventing a prefetch-only key.
  */
+internal fun catalogPosterFallbackUrl(
+    imageUrl: String,
+    fallbackImageUrl: String?,
+): String? = fallbackImageUrl?.takeIf { it.isNotBlank() && it != imageUrl }
+
 internal fun catalogPosterImageModel(
     context: PlatformContext,
     imageUrl: String,
     fallbackImageUrl: String?,
 ): Any {
-    val fallback = fallbackImageUrl?.takeIf { it.isNotBlank() && it != imageUrl }
+    val fallback = catalogPosterFallbackUrl(imageUrl, fallbackImageUrl)
     return if (fallback == null) {
         imageUrl
     } else {
