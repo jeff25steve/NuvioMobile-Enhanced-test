@@ -1,0 +1,94 @@
+package com.nuvio.app.features.catalog
+
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+
+class CatalogGridImagePrefetchTest {
+    @Test
+    fun forwardPrefetchSkipsOneRowAndWarmsTheNextTwoRows() {
+        assertEquals(
+            20..27,
+            catalogGridPosterPrefetchRange(
+                firstVisibleIndex = 4,
+                lastVisibleIndex = 15,
+                itemCount = 48,
+                columnCount = 4,
+                scrollingBackward = false,
+            ),
+        )
+    }
+
+    @Test
+    fun backwardPrefetchSkipsTheAdjacentRowAndWarmsRowsBehindViewport() {
+        assertEquals(
+            8..15,
+            catalogGridPosterPrefetchRange(
+                firstVisibleIndex = 20,
+                lastVisibleIndex = 31,
+                itemCount = 48,
+                columnCount = 4,
+                scrollingBackward = true,
+            ),
+        )
+    }
+
+    @Test
+    fun forwardPrefetchClampsAtTheEndOfTheLoadedCatalogue() {
+        assertEquals(
+            36..39,
+            catalogGridPosterPrefetchRange(
+                firstVisibleIndex = 24,
+                lastVisibleIndex = 35,
+                itemCount = 40,
+                columnCount = 4,
+                scrollingBackward = false,
+            ),
+        )
+        assertNull(
+            catalogGridPosterPrefetchRange(
+                firstVisibleIndex = 28,
+                lastVisibleIndex = 39,
+                itemCount = 40,
+                columnCount = 4,
+                scrollingBackward = false,
+            ),
+        )
+    }
+
+    @Test
+    fun prefetchWorkIsCappedForWideTabletGrids() {
+        val range = catalogGridPosterPrefetchRange(
+            firstVisibleIndex = 28,
+            lastVisibleIndex = 41,
+            itemCount = 100,
+            columnCount = 7,
+            scrollingBackward = false,
+        )
+
+        assertEquals(8, range?.count())
+        assertEquals(56..63, range)
+    }
+
+    @Test
+    fun invalidOrUnmeasuredGridWindowsDoNotStartPrefetch() {
+        assertNull(catalogGridPosterPrefetchRange(-1, 5, 40, 4, false))
+        assertNull(catalogGridPosterPrefetchRange(8, 7, 40, 4, false))
+        assertNull(catalogGridPosterPrefetchRange(4, 15, 0, 4, false))
+        assertNull(catalogGridPosterPrefetchRange(4, 15, 40, 0, false))
+        assertNull(catalogGridPosterPrefetchRange(40, 40, 40, 4, false))
+    }
+
+    @Test
+    fun rangeArithmeticDoesNotOverflowAtMaximumGridIndexes() {
+        assertNull(
+            catalogGridPosterPrefetchRange(
+                firstVisibleIndex = Int.MAX_VALUE - 4,
+                lastVisibleIndex = Int.MAX_VALUE,
+                itemCount = Int.MAX_VALUE,
+                columnCount = 7,
+                scrollingBackward = false,
+            ),
+        )
+    }
+}
