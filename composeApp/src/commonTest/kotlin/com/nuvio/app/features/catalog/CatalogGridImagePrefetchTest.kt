@@ -3,6 +3,8 @@ package com.nuvio.app.features.catalog
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.DpSize
 
 class CatalogGridImagePrefetchTest {
     @Test
@@ -91,4 +93,19 @@ class CatalogGridImagePrefetchTest {
             ),
         )
     }
+    @Test
+    fun posterImageSizeMatchesTheActualFixedGridCellBounds() {
+        val cellWidth = catalogGridPosterCellWidth(screenWidth = 768.dp, columnCount = 4)
+
+        assertEquals(175.dp, cellWidth)
+        assertEquals(DpSize(175.dp, 175.dp), catalogGridPosterImageSize(cellWidth!!, aspectRatio = 1f))
+    }
+
+    @Test
+    fun invalidGridGeometryDoesNotProduceAnImageSize() {
+        assertNull(catalogGridPosterCellWidth(screenWidth = 320.dp, columnCount = 0))
+        assertNull(catalogGridPosterImageSize(0.dp, aspectRatio = 0.68f))
+        assertNull(catalogGridPosterImageSize(100.dp, aspectRatio = 0f))
+    }
+
 }
