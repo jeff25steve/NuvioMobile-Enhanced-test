@@ -527,8 +527,9 @@ private fun MobileStreamsLayout(
                         onFilterSelected = { addonId -> StreamsRepository.selectFilter(addonId) },
                         onRefresh = onRefresh,
                     )
+                    val listUiState = rememberStreamSearchResult(uiState, searchQuery, showSearchField)
                     val smartStreams = rememberSmartStreams(
-                        listState = rememberStreamSearchResult(uiState, searchQuery, showSearchField).uiState,
+                        listState = listUiState.uiState,
                         allState = uiState,
                         debridEnabled = debridEnabled,
                         isEpisode = isEpisode,
@@ -547,7 +548,6 @@ private fun MobileStreamsLayout(
                         )
                     }
 
-                    val listUiState = rememberStreamSearchResult(uiState, searchQuery, showSearchField)
                     if (listUiState.isEmptyBecauseOfSearch) {
                         StreamSearchEmptyBlock(modifier = Modifier.weight(1f))
                         return@Column
