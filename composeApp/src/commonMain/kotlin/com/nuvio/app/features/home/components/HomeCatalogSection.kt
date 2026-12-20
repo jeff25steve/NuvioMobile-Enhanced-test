@@ -40,7 +40,6 @@ import com.nuvio.app.features.watching.application.WatchingState
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlin.math.roundToInt
 
 @Composable
 fun HomeCatalogRowSection(
@@ -118,8 +117,8 @@ private fun HomeCatalogRowSectionContent(
             bounds.bottom > 0f
         val nextPosition = CatalogRowWindowPosition(
             isVisible = isVisible,
-            topPx = bounds.top.roundToInt(),
-            leftPx = bounds.left.roundToInt(),
+            topPx = bounds.top,
+            leftPx = bounds.left,
         )
         if (rowWindowPosition.value != nextPosition) {
             rowWindowPosition.value = nextPosition
@@ -251,14 +250,14 @@ private const val CATALOG_DETAIL_PREFETCH_DWELL_MS = 600L
 
 private data class CatalogRowWindowPosition(
     val isVisible: Boolean = false,
-    val topPx: Int = 0,
-    val leftPx: Int = 0,
+    val topPx: Float = 0f,
+    val leftPx: Float = 0f,
 )
 
 private data class CatalogDetailPrefetchObservation(
     val itemIndex: Int,
-    val rowTopPx: Int,
-    val rowLeftPx: Int,
+    val rowTopPx: Float,
+    val rowLeftPx: Float,
 )
 
 private fun catalogDetailPrefetchObservation(
