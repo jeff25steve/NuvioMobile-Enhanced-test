@@ -1,6 +1,7 @@
 package com.nuvio.app.features.cloud
 
 import com.nuvio.app.core.storage.AppFileCache
+import com.nuvio.app.isIos
 import com.nuvio.app.features.addons.httpGetText
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.tmdb.buildTmdbUrl
@@ -74,7 +75,8 @@ object CloudMetadataRepository {
     private val serializer = MapSerializer(String.serializer(), CloudTitleMeta.serializer())
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val lock = Mutex()
-    private val lookupPermits = Semaphore(CLOUD_METADATA_MAX_CONCURRENT_LOOKUPS)
+    // Keep the existing per-batch sequential lookup behavior on iOS; this pass targets Android.
+    private val lookupPermits = Semaphore(if (isIos) Int.MAX_VALUE else CLOUD_METADATA_MAX_CONCURRENT_LOOKUPS)
     private val persistenceLock = SynchronizedObject()
     private val inFlight = mutableSetOf<String>()
     private val _metas = MutableStateFlow<Map<String, CloudTitleMeta>>(emptyMap())
@@ -113,7 +115,10 @@ object CloudMetadataRepository {
             try {
                 val batch = mutableMapOf<String, CloudTitleMeta>()
                 var lastFlushMs = kotlin.time.Clock.System.now().toEpochMilliseconds()
-                cloudMetadataLookupResults(pending) { parsed ->
+                cloudMetadataLookupResults(
+                    items = pending,
+                    maxConcurrent = if (isIos) 1 else CLOUD_METADATA_MAX_CONCURRENT_LOOKUPS,
+                ) { parsed ->
                     lookupPermits.withPermit { lookup(parsed) }
                 }.collect { (parsed, result) ->
                     val meta = result
