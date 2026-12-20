@@ -13,14 +13,14 @@
 ## Task 2 — Test pressure decisions before production integration
 
 - [x] Test that healthy process state preserves configured capacity exactly.
-- [x] Test that trim levels at/above `TRIM_MEMORY_RUNNING_MODERATE` constrain read-ahead and lower configured budgets are never increased.
-- [x] Test that Android `onLowMemory` state constrains read-ahead and foreground recovery clears it.
+- [x] Test that legacy running-low trim levels apply a bounded 30-second cooldown; UI-hidden/background trim remains until foreground recovery.
+- [x] Test that Android `onLowMemory` state applies a bounded cooldown and foreground recovery clears it.
 - [x] Test that consumed blocks stop being recycled while constrained and retain the existing recycle behavior while healthy.
 - [x] Test 16 MiB healthy block allocation and the at-most-32 KiB already-read overflow during a pressure transition.
 
 ## Task 3 — Implement event-driven process pressure state
 
-- [x] Add a thread-safe Android pressure state updated by `NuvioApplication.onTrimMemory` and `onLowMemory`.
+- [x] Add a thread-safe Android pressure state updated by `NuvioApplication.onTrimMemory` and `onLowMemory`, with a bounded 30-second cooldown for events that have no recovery callback.
 - [x] Clear temporary pressure on `MainActivity.onStart` after returning to foreground.
 - [x] Remove ActivityManager polling, timestamps and Binder reads from the memory budget.
 - [x] Keep the existing capacity calculation as the healthy baseline; apply the 128 MiB ceiling only when the pressure flag is set.

@@ -21,9 +21,9 @@ Keep the existing configured/physical-RAM budget exactly as it is when no OS tri
 
 Use one process-wide Android memory-pressure state, driven by platform lifecycle callbacks:
 
-1. `NuvioApplication.onTrimMemory(level)` sets pressure when Android sends a trim level at or above `TRIM_MEMORY_RUNNING_MODERATE`. This includes the running-low levels on Android releases that still deliver them and the UI-hidden/background levels delivered on newer Android releases.
-2. `NuvioApplication.onLowMemory()` sets pressure for older OS versions where that callback is still delivered.
-3. `MainActivity.onStart()` clears the temporary background/trim pressure state as the app returns to the foreground.
+1. `NuvioApplication.onTrimMemory(level)` sets pressure when Android sends a trim level at or above `TRIM_MEMORY_RUNNING_MODERATE`. Legacy running-low levels are treated as a 30-second cooldown because Android does not send a matching recovery callback; UI-hidden/background levels remain active until foreground recovery.
+2. `NuvioApplication.onLowMemory()` applies the same bounded 30-second cooldown for older OS versions where that callback is still delivered.
+3. `MainActivity.onStart()` clears the background and temporary pressure state as the app returns to the foreground. The timer also expires automatically if no foreground transition occurs.
 4. While pressure is active, cap new native read-ahead capacity to `min(configuredCapacity, 128 MiB)`. The ceiling matches the existing low-end default policy: the current minimum safe buffer limit is 256 MiB and the default native read-ahead budget is half of that.
 5. Never discard queued chunks. They remain valid media bytes and are consumed in order.
 6. Free any idle recycled blocks when the producer or consumer observes a pressure state, and stop recycling newly consumed blocks while pressure remains active.
@@ -53,14 +53,15 @@ On Android 14 and later, applications are not notified of the old running-low tr
 - Free recycled blocks outside the queue lock. SharedMemory unmap/close must never extend the critical section.
 - A pressure transition while upstream `read()` is already blocked may allow only the already-read 32 KiB scratch chunk to be queued beyond the new ceiling; do not reserve a full additional 16 MiB block.
 - Existing queued data remains intact and is drained in order.
-- `onStart()` recovery is scoped to the main app Activity returning to foreground. Android callbacks after that point can reapply pressure.
+- Legacy running-level trim and `onLowMemory` events have a 30-second cooldown so a missing recovery callback cannot leave the cap active indefinitely.
+- `onStart()` recovery clears background and temporary pressure when the main app Activity returns to foreground. Android callbacks after that point can reapply pressure.
 
 ## Acceptance criteria
 
 - Healthy foreground snapshots preserve the existing configured capacity exactly.
 - An OS trim event at or above `TRIM_MEMORY_RUNNING_MODERATE` caps native read-ahead to 128 MiB or lower if the configured budget is smaller.
 - An older-platform `onLowMemory()` event applies the same cap.
-- Returning the main Activity to foreground clears the temporary pressure flag and restores the original configured capacity.
+- Legacy running-low and `onLowMemory` pressure expires after 30 seconds; returning the main Activity to foreground clears all pressure immediately.
 - Pressure prevents block recycling and frees the idle recycled pool without touching queued media bytes.
 - Pressure changes are visible to the consumer even if the producer is stalled waiting for upstream network data.
 - Shared-memory freeing remains outside the queue lock.

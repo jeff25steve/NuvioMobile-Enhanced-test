@@ -28,7 +28,14 @@ internal class NativeReadAheadMemoryPressureState(
     }
 
     val isMemoryConstrained: Boolean
-        get() = backgroundTrimActive || nowMs() < temporaryPressureUntilMs
+        get() {
+            if (backgroundTrimActive) return true
+            val deadline = temporaryPressureUntilMs
+            if (deadline == 0L) return false
+            if (nowMs() < deadline) return true
+            if (temporaryPressureUntilMs == deadline) temporaryPressureUntilMs = 0L
+            return false
+        }
 
     fun onTrimMemory(level: Int) {
         when {
