@@ -226,6 +226,7 @@ internal fun CoroutineScope.launchPlayerNextEpisodeAutoPlay(
                     debridEnabled = debridSettings.canResolvePlayableLinks,
                     isEpisode = true,
                     preferredBingeGroup = currentStreamBingeGroup,
+                    runtimeMinutes = nextVideo.runtime,
                 ).ranked.firstOrNull()?.stream
             } else StreamAutoPlaySelector.selectAutoPlayStream(
                 streams = streams,

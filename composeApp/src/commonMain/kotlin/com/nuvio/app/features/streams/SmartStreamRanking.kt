@@ -61,7 +61,13 @@ internal object SmartStreamRanking {
 
     val dispatcher: CoroutineDispatcher = Dispatchers.Default.limitedParallelism(1)
 
-    fun runtimeSeconds(isEpisode: Boolean): Int = if (isEpisode) 45 * 60 else 120 * 60
+    private const val MAX_REASONABLE_RUNTIME_MINUTES = 24 * 60
+
+    fun runtimeSeconds(isEpisode: Boolean, runtimeMinutes: Int? = null): Int =
+        runtimeMinutes
+            ?.takeIf { it in 1..MAX_REASONABLE_RUNTIME_MINUTES }
+            ?.times(60)
+            ?: if (isEpisode) 45 * 60 else 120 * 60
 
     internal fun target(device: SmartDeviceProfile, settings: SmartStreamSettings): SmartTarget {
         val saveData = !device.onWifi && settings.mobileData == SmartMobileData.SAVE_DATA
@@ -304,9 +310,10 @@ internal object SmartStreamRanking {
         debridEnabled: Boolean,
         isEpisode: Boolean,
         preferredBingeGroup: String? = null,
+        runtimeMinutes: Int? = null,
     ): SmartAutoPlayRanking {
         val bingeGroup = preferredBingeGroup?.trim()?.takeIf { it.isNotEmpty() }
-        val runtime = runtimeSeconds(isEpisode)
+        val runtime = runtimeSeconds(isEpisode, runtimeMinutes)
         val target = target(device, settings)
         val ranked = streams
             .filter { it.isSelectableForPlayback(debridEnabled) }
@@ -332,8 +339,9 @@ internal object SmartStreamRanking {
         device: SmartDeviceProfile,
         debridEnabled: Boolean,
         isEpisode: Boolean,
+        runtimeMinutes: Int? = null,
     ): SmartStreamsResult {
-        val runtime = runtimeSeconds(isEpisode)
+        val runtime = runtimeSeconds(isEpisode, runtimeMinutes)
         val target = target(device, settings)
         fun infoOf(stream: StreamItem): SmartStreamInfo = SmartStreamQuality.cached(stream)
 

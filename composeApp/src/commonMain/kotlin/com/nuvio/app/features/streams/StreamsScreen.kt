@@ -87,6 +87,7 @@ import com.nuvio.app.core.ui.rememberArtworkBackdrop
 import com.nuvio.app.features.downloads.DownloadsRepository
 import com.nuvio.app.features.details.MetaScreenSettingsRepository
 import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.parseRuntimeMinutes
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -166,6 +167,7 @@ fun StreamsScreen(
     val useNativeNavigation = LocalUseNativeNavigation.current
     val nativeNavigationBarHidden = LocalNativeNavigationBarHidden.current
     val uiState by StreamsRepository.uiState.collectAsStateWithLifecycle()
+    val metaDetailsUiState by MetaDetailsRepository.uiState.collectAsStateWithLifecycle()
     val streamDisplaySettings by remember {
         StreamBadgeSettingsRepository.ensureLoaded()
         StreamBadgeSettingsRepository.uiState
@@ -194,6 +196,27 @@ fun StreamsScreen(
         DownloadsRepository.ensureLoaded()
     }
     val isEpisode = seasonNumber != null && episodeNumber != null
+    val runtimeMinutes = remember(
+        metaDetailsUiState.meta,
+        parentMetaId,
+        parentMetaType,
+        videoId,
+        seasonNumber,
+        episodeNumber,
+        isEpisode,
+    ) {
+        val currentMeta = metaDetailsUiState.meta?.takeIf { meta ->
+            meta.id == parentMetaId && meta.type.equals(parentMetaType, ignoreCase = true)
+        }
+        if (isEpisode) {
+            currentMeta?.videos?.firstOrNull { it.id == videoId }?.runtime
+                ?: currentMeta?.videos?.firstOrNull {
+                    it.season == seasonNumber && it.episode == episodeNumber
+                }?.runtime
+        } else {
+            parseRuntimeMinutes(currentMeta?.runtime)
+        }
+    }
     val clipboardManager = LocalClipboardManager.current
     val streamLinkCopiedText = stringResource(Res.string.streams_link_copied)
     val downloadedProviderLabel = stringResource(Res.string.provider_downloaded)
@@ -356,6 +379,7 @@ fun StreamsScreen(
         } else {
             MobileStreamsLayout(
                 isEpisode = isEpisode,
+                runtimeMinutes = runtimeMinutes,
                 showSearchField = streamDisplaySettings.showStreamSearch,
                 searchQuery = streamSearchQuery,
                 onSearchQueryChange = { streamSearchQuery = it },
@@ -452,6 +476,7 @@ fun StreamsScreen(
 @Composable
 private fun MobileStreamsLayout(
     isEpisode: Boolean,
+    runtimeMinutes: Int?,
     showSearchField: Boolean,
     searchQuery: String,
     onSearchQueryChange: (String) -> Unit,
@@ -532,6 +557,7 @@ private fun MobileStreamsLayout(
                         allState = uiState,
                         debridEnabled = debridEnabled,
                         isEpisode = isEpisode,
+                        runtimeMinutes = runtimeMinutes,
                     )
                     SmartStreamControls(
                         state = smartStreams,
