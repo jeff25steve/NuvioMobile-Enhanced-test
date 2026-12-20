@@ -6,6 +6,7 @@ import coil3.request.ImageRequest
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -13,6 +14,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
 class NuvioAsyncImageDecoderPolicyTest {
     private val context: Context = RuntimeEnvironment.getApplication()
 
