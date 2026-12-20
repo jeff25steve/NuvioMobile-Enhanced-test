@@ -903,7 +903,7 @@ internal fun List<LibraryCalendarEvent>.sortedLibraryCalendarEvents(): List<Libr
     deduplicatedLibraryCalendarEvents()
         .sortedWith(compareBy<LibraryCalendarEvent> { it.date.iso }.thenBy { it.sortTitle.lowercase() })
 
-private fun List<LibraryCalendarEvent>.withoutSupersededFallbacks(
+internal fun List<LibraryCalendarEvent>.withoutSupersededFallbacks(
     targetMonthKeys: Set<String>,
 ): List<LibraryCalendarEvent> {
     val seriesWithEpisodes = filter { it.key.startsWith("episode:") }
