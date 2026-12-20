@@ -21,6 +21,33 @@ class NativeReadAheadSizingTest {
     }
 
     @Test
+    fun healthyReadAheadKeepsTheExistingSixteenMiBBlockSize() {
+        assertEquals(
+            16 * 1024 * 1024,
+            readAheadBlockAllocationSizeBytes(
+                capacityBytes = 1_024L * 1024L * 1024L,
+                queuedBytes = 0L,
+                bytesAlreadyRead = 32 * 1024,
+            ),
+        )
+    }
+
+    @Test
+    fun pressureTransitionAllocatesOnlyTheAlreadyReadChunkBeyondTheReducedCapacity() {
+        val reducedCapacity = 128L * 1024L * 1024L
+        val queuedBytes = reducedCapacity - (16L * 1024L)
+
+        assertEquals(
+            32 * 1024,
+            readAheadBlockAllocationSizeBytes(
+                capacityBytes = reducedCapacity,
+                queuedBytes = queuedBytes,
+                bytesAlreadyRead = 32 * 1024,
+            ),
+        )
+    }
+
+    @Test
     fun rejectsRequestsWithoutRemainingCapacity() {
         assertFailsWith<IllegalArgumentException> {
             readAheadBlockSizeBytes(8L * 1024 * 1024, 8L * 1024 * 1024)
