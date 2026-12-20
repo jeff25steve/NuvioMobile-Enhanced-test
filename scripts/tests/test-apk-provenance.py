@@ -15,7 +15,7 @@ SCRIPT = ROOT / "scripts" / "ci" / "apk_provenance.py"
 
 
 class ApkProvenanceTests(unittest.TestCase):
-    def run_generator(self, root, *apk_args, wrapper_checksum="b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b"):
+    def run_generator(self, root, *apk_args, wrapper_checksum="b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b", env_overrides=None):
         output = root / "provenance.json"
         wrapper = root / "gradle-wrapper.properties"
         wrapper.write_text(
@@ -29,14 +29,16 @@ class ApkProvenanceTests(unittest.TestCase):
             "GITHUB_WORKFLOW": "PR Full Debug Build",
             "GITHUB_EVENT_NAME": "pull_request",
             "GITHUB_REF": "refs/pull/401/merge",
-            "GITHUB_SHA": "merge-commit-sha",
+            "GITHUB_SHA": "c" * 40,
             "GITHUB_RUN_ID": "505999",
             "GITHUB_RUN_ATTEMPT": "2",
             "PR_NUMBER": "401",
-            "PR_HEAD_SHA": "candidate-head-sha",
-            "PR_BASE_SHA": "target-base-sha",
+            "PR_HEAD_SHA": "a" * 40,
+            "PR_BASE_SHA": "b" * 40,
             "NUVIO_TEST_SECRET": "must-not-appear-in-provenance",
         })
+        if env_overrides:
+            env.update(env_overrides)
         command = [
             sys.executable, str(SCRIPT), "--output", str(output),
             "--wrapper-properties", str(wrapper),
@@ -63,9 +65,9 @@ class ApkProvenanceTests(unittest.TestCase):
             self.assertEqual(manifest["schema_version"], 1)
             self.assertEqual(manifest["repository"], "jeff25steve/NuvioMobile-Enhanced-test")
             self.assertEqual(manifest["pull_request"]["number"], 401)
-            self.assertEqual(manifest["pull_request"]["head_sha"], "candidate-head-sha")
-            self.assertEqual(manifest["pull_request"]["base_sha"], "target-base-sha")
-            self.assertEqual(manifest["tested_commit"], "merge-commit-sha")
+            self.assertEqual(manifest["pull_request"]["head_sha"], "a" * 40)
+            self.assertEqual(manifest["pull_request"]["base_sha"], "b" * 40)
+            self.assertEqual(manifest["tested_commit"], "c" * 40)
             self.assertEqual(manifest["gradle"]["version"], "9.9.4")
             self.assertEqual(
                 manifest["gradle"]["distribution_sha256"],
@@ -115,6 +117,34 @@ class ApkProvenanceTests(unittest.TestCase):
             apk.write_bytes(b"apk")
             result, output = self.run_generator(
                 root, ("full-debug", apk), ("full-debug", apk)
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(output.exists())
+
+    def test_manifest_generation_rejects_malformed_commit_identity(self):
+        invalid_identities = (
+            {"GITHUB_SHA": "not-a-commit"},
+            {"PR_HEAD_SHA": "short"},
+            {"PR_BASE_SHA": ""},
+        )
+        for override in invalid_identities:
+            with self.subTest(override=override), tempfile.TemporaryDirectory() as temporary:
+                root = pathlib.Path(temporary)
+                apk = root / "full-debug.apk"
+                apk.write_bytes(b"apk")
+                result, output = self.run_generator(
+                    root, ("full-debug", apk), env_overrides=override
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse(output.exists())
+
+    def test_manifest_generation_rejects_non_numeric_workflow_run_id(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            apk = root / "full-debug.apk"
+            apk.write_bytes(b"apk")
+            result, output = self.run_generator(
+                root, ("full-debug", apk), env_overrides={"GITHUB_RUN_ID": "run-id"}
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(output.exists())
