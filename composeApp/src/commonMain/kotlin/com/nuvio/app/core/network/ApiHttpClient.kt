@@ -2,15 +2,16 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readAvailable
+import io.ktor.utils.io.read
 import kotlinx.io.IOException
 
 /**
  * Reads a streamed body through EOF while retaining at most [maxBytes] plus one
  * overflow sentinel byte. Null means the body exceeded the configured limit.
  *
- * The suspending readAvailable overload waits for later chunks and drains bytes
- * already buffered when the writer closes.
+ * The suspending read callback consumes bytes supplied by the channel rather
+ * than using readAvailable(), whose closed-channel result can precede draining
+ * the final buffered bytes.
  */
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
@@ -22,9 +23,17 @@ internal suspend fun readBoundedResponseBytes(
     var size = 0
     try {
         while (size < response.size) {
-            val count = channel.readAvailable(response, size, response.size - size)
-            if (count == -1) break
-            if (count == 0) continue
+            val count = channel.read { source, offset, length ->
+                val consumed = minOf(length, response.size - size)
+                source.copyInto(
+                    destination = response,
+                    destinationOffset = size,
+                    startIndex = offset,
+                    endIndex = offset + consumed,
+                )
+                consumed
+            }
+            if (count <= 0) break
             size += count
         }
 
