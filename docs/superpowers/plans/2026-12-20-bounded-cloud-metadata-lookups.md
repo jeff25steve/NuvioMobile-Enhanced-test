@@ -10,7 +10,7 @@
 
 ## Constraints
 
-- Target: main-build-testing, Android phone/tablet product scope; shared common code remains platform neutral.
+- Target: main-build-testing, Android phone/tablet product scope; shared code remains platform neutral, with concurrency enabled only on Android.
 - Do not change TMDB search query parameters, title selection or external-ID extraction.
 - Keep four as the maximum global active title lookups. Never launch one coroutine per collection item.
 - Bounded per-flow queue, no unlimited buffer.
