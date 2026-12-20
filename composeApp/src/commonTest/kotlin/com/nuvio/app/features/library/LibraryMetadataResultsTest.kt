@@ -213,7 +213,7 @@ class LibraryMetadataResultsTest {
                 items = visibleItems,
                 keyOf = { it },
                 maxConcurrent = 1,
-            ) {
+            ) { item ->
                 if (item == "retry") retryAttempts += 1
                 null
             }.collect { }
