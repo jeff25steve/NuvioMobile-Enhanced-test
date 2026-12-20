@@ -136,6 +136,46 @@ class LibraryReleaseCalendarProgressTest {
         assertEquals(2, cancelled.size)
     }
     @Test
+    fun episodeSuppressesFallbackOnlyForItsOwnSeriesAndMonth() {
+        val seriesA = calendarTestLibraryItem("series-a")
+        val seriesB = calendarTestLibraryItem("series-b")
+        val current = listOf(
+            calendarTestEvent(seriesA, "episode:old-march", "2026-03-02"),
+            calendarTestEvent(seriesA, "item:series-a-march", "2026-03-01"),
+            calendarTestEvent(seriesA, "item:series-a-april", "2026-04-01"),
+            calendarTestEvent(seriesB, "item:series-b-march", "2026-03-01"),
+            calendarTestEvent(seriesB, "item:series-b-april", "2026-04-01"),
+        )
+        val targetMonths = setOf("2026-03", "2026-04")
+        val freshMarchEpisode = calendarTestEvent(seriesA, "episode:new-march", "2026-03-06")
+
+        val merged = mergeLibraryCalendarSeriesProgress(
+            currentEvents = current,
+            progress = LibraryCalendarSeriesProgress(item = seriesA, events = listOf(freshMarchEpisode)),
+            targetMonthKeys = targetMonths,
+        )
+
+        assertEquals(
+            setOf(
+                "episode:new-march",
+                "item:series-a-april",
+                "item:series-b-march",
+                "item:series-b-april",
+            ),
+            merged.map { it.key }.toSet(),
+        )
+
+        val finalized = listOf(
+            freshMarchEpisode,
+            calendarTestEvent(seriesA, "item:series-a-april", "2026-04-01"),
+        ).withoutSupersededFallbacks(targetMonths)
+        assertEquals(
+            setOf("episode:new-march", "item:series-a-april"),
+            finalized.map { it.key }.toSet(),
+        )
+    }
+
+    @Test
     fun failedSeriesKeepsPreviousCalendarEvents() {
         val series = calendarTestLibraryItem("series-a")
         val previous = listOf(
