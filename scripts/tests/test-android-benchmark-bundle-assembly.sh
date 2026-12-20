@@ -125,6 +125,7 @@ grep -Eq '^[[:space:]]*install -m 0644 \.github/gradle/maven-central-mirror\.ini
   echo "FAIL: Android host workflow must contain one complete mirror install command." >&2
   exit 1
 }
+gradle_setup_line="$(grep -n -F 'uses: gradle/actions/setup-gradle@v6' "$HOST_WORKFLOW" | head -n 1 | cut -d: -f1)"
 mirror_install_line="$(grep -n -F 'Route Maven Central through the existing trusted mirror' "$HOST_WORKFLOW" | head -n 1 | cut -d: -f1)"
 [ -n "$gradle_setup_line" ] && [ -n "$mirror_install_line" ] &&
   [ "$gradle_setup_line" -lt "$mirror_install_line" ] || {
