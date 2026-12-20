@@ -35,7 +35,7 @@ def read_gradle_wrapper(path: pathlib.Path) -> dict[str, str]:
     checksums = values.get("distributionSha256Sum", [])
     if len(urls) != 1 or len(checksums) != 1:
         raise ValueError("Gradle wrapper must declare exactly one distribution URL and SHA-256.")
-    distribution_url = urls[0].replace("\\\\:", ":")
+    distribution_url = urls[0].replace("\\:", ":")
     match = re.fullmatch(
         r"https://services[.]gradle[.]org/distributions/gradle-([0-9]+[.][0-9]+[.][0-9]+)-bin[.]zip",
         distribution_url,
@@ -131,7 +131,7 @@ def main() -> int:
         manifest = build_manifest(args.apk, args.wrapper_properties, dict(os.environ))
         args.output.parent.mkdir(parents=True, exist_ok=True)
         args.output.write_text(
-            json.dumps(manifest, indent=2, sort_keys=True) + "\\n",
+            json.dumps(manifest, indent=2, sort_keys=True) + "\n",
             encoding="utf-8",
         )
     except (OSError, ValueError) as error:
