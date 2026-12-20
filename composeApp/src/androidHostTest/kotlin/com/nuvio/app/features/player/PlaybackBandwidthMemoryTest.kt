@@ -1,0 +1,138 @@
+package com.nuvio.app.features.player
+
+import androidx.media3.common.C
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class PlaybackBandwidthMemoryTest {
+
+    @Test
+    fun requiresThreeMeaningfulSamplesBeforeLearning() {
+        val memory = PlaybackBandwidthMemory()
+
+        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 10_000L))
+        assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, 512L * 1024L, 1_000, 1_000L))
+        assertFalse(memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, 64L * 1024L, 1_000, 2_000L))
+        assertFalse(memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, 512L * 1024L, 749, 3_000L))
+        assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 12_000_000L, 512L * 1024L, 1_000, 4_000L))
+        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 4_000L))
+
+        assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 14_000_000L, 512L * 1024L, 1_000, 5_000L))
+        assertEquals(10_200_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 5_000L))
+    }
+
+    @Test
+    fun oneLowSampleCannotCollapseTheWarmStart() {
+        val memory = learnedWifiHistory()
+
+        assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 2_000_000L, 512L * 1024L, 1_000, 4_000L))
+
+        assertEquals(8_500_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 4_000L))
+    }
+
+    @Test
+    fun twoConsecutiveLowSamplesDownshiftQuickly() {
+        val memory = learnedWifiHistory()
+        memory.record(C.NETWORK_TYPE_WIFI, 2_000_000L, 512L * 1024L, 1_000, 4_000L)
+
+        assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 2_000_000L, 512L * 1024L, 1_000, 5_000L))
+
+        assertEquals(1_700_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 5_000L))
+    }
+
+    @Test
+    fun oneHighSampleDoesNotEraseConservativeHistory() {
+        val memory = PlaybackBandwidthMemory()
+        repeat(3) { index ->
+            memory.record(C.NETWORK_TYPE_WIFI, 2_000_000L, 512L * 1024L, 1_000, (index + 1) * 1_000L)
+        }
+        val before = memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 3_000L)
+
+        memory.record(C.NETWORK_TYPE_WIFI, 30_000_000L, 512L * 1024L, 1_000, 4_000L)
+
+        assertEquals(before, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 4_000L))
+    }
+
+    @Test
+    fun historyIsIsolatedByMedia3NetworkType() {
+        val memory = learnedWifiHistory()
+
+        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_4G, nowMs = 3_000L))
+        memory.record(C.NETWORK_TYPE_4G, 4_000_000L, 512L * 1024L, 1_000, 4_000L)
+        memory.record(C.NETWORK_TYPE_4G, 5_000_000L, 512L * 1024L, 1_000, 5_000L)
+        memory.record(C.NETWORK_TYPE_4G, 6_000_000L, 512L * 1024L, 1_000, 6_000L)
+
+        assertEquals(4_250_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_4G, nowMs = 6_000L))
+        assertEquals(10_200_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 6_000L))
+    }
+
+    @Test
+    fun expiredSamplesFallBackToMedia3Defaults() {
+        val memory = learnedWifiHistory()
+        val expiredAt = 3_000L + PlaybackBandwidthMemory.MAX_SAMPLE_AGE_MS + 1L
+
+        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = expiredAt))
+    }
+
+    @Test
+    fun clockRollbackResetsOnlyTheAffectedNetworkHistory() {
+        val memory = learnedWifiHistory()
+
+        assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 15_000_000L, 512L * 1024L, 1_000, 500L))
+
+        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 500L))
+        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_4G, nowMs = 500L))
+        assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, 512L * 1024L, 1_000, 1_000L))
+        assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 12_000_000L, 512L * 1024L, 1_000, 2_000L))
+        assertTrue(memory.record(C.NETWORK_TYPE_WIFI, 14_000_000L, 512L * 1024L, 1_000, 3_000L))
+
+        assertEquals(10_200_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 3_000L))
+    }
+
+    @Test
+    fun unknownAndOfflineNetworksNeverUseLearnedHistory() {
+        val memory = PlaybackBandwidthMemory()
+        assertFalse(memory.record(C.NETWORK_TYPE_UNKNOWN, 10_000_000L, 512L * 1024L, 1_000, 1_000L))
+        assertFalse(memory.record(C.NETWORK_TYPE_OFFLINE, 10_000_000L, 512L * 1024L, 1_000, 2_000L))
+        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_UNKNOWN, nowMs = 2_000L))
+        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_OFFLINE, nowMs = 2_000L))
+    }
+
+    @Test
+    fun outOfRangeBandwidthAndTimeValuesAreIgnored() {
+        val memory = PlaybackBandwidthMemory()
+
+        assertFalse(memory.record(C.NETWORK_TYPE_WIFI, -1L, 512L * 1024L, 1_000, 1_000L))
+        assertFalse(memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, -1L, 1_000, 2_000L))
+        assertFalse(memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, 512L * 1024L, -1, 3_000L))
+        assertFalse(memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, 512L * 1024L, 1_000, -1L))
+        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 3_000L))
+    }
+
+    @Test
+    fun sampleWindowRemainsBoundedAndUsesRecentObservations() {
+        val memory = PlaybackBandwidthMemory()
+        repeat(20) { index ->
+            memory.record(
+                networkType = C.NETWORK_TYPE_WIFI,
+                bitrateEstimateBps = 20_000_000L,
+                bytesLoaded = 512L * 1024L,
+                loadTimeMs = 1_000,
+                nowMs = index * 1_000L,
+            )
+        }
+
+        assertEquals(17_000_000L, memory.initialBitrateEstimate(C.NETWORK_TYPE_WIFI, nowMs = 19_000L))
+        assertEquals(PlaybackBandwidthMemory.MAX_SAMPLES_PER_NETWORK_TYPE, memory.sampleCount(C.NETWORK_TYPE_WIFI))
+    }
+
+    private fun learnedWifiHistory(): PlaybackBandwidthMemory =
+        PlaybackBandwidthMemory().also { memory ->
+            memory.record(C.NETWORK_TYPE_WIFI, 10_000_000L, 512L * 1024L, 1_000, 1_000L)
+            memory.record(C.NETWORK_TYPE_WIFI, 12_000_000L, 512L * 1024L, 1_000, 2_000L)
+            memory.record(C.NETWORK_TYPE_WIFI, 14_000_000L, 512L * 1024L, 1_000, 3_000L)
+        }
+}
