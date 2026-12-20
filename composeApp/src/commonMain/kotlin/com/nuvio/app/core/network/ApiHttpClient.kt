@@ -1,13 +1,42 @@
-package com.nuvio.app.core.network
-
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.availableForRead
-import io.ktor.utils.io.readPacket
-import io.ktor.utils.io.readByte
-import kotlinx.io.Buffer
+import io.ktor.utils.io.readAvailable
 import kotlinx.io.IOException
-import kotlinx.io.readByteArray
+/**
+ * Reads a streamed body through EOF while retaining at most [maxBytes] plus one
+ * overflow sentinel byte. Null means the body exceeded the configured limit.
+ *
+ * Use ByteReadChannel.readAvailable(ByteArray, ...) rather than inspecting
+ * availableForRead/readBuffer: the suspend overload waits for later chunks and
+ * drains bytes already buffered when the writer closes.
+ */
+internal suspend fun readBoundedResponseBytes(
+    channel: ByteReadChannel,
+    maxBytes: Int,
+): ByteArray? {
+    require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
+
+    val response = ByteArray(maxBytes + 1)
+    var size = 0
+    try {
+        while (size < response.size) {
+            val count = channel.readAvailable(response, size, response.size - size)
+            if (count == -1) break
+            if (count == 0) continue
+            size += count
+        }
+
+        channel.closedCause?.let { throw it }
+        if (size > maxBytes) {
+            channel.cancel(IOException("Response exceeds size limit"))
+            return null
+        }
+        return response.copyOf(size)
+    } catch (cause: Throwable) {
+        channel.cancel(cause)
+        throw cause
+    }
+}
 
 internal expect fun createApiHttpClient(): HttpClient
 
