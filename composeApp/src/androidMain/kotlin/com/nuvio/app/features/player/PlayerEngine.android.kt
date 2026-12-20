@@ -853,25 +853,8 @@ private fun ExoPlayerSurface(
         liveStream,
     ) { Any() }
 
-    // Keep the meter's startup evidence window keyed exactly like the player so every rebuild
-    // starts with an empty, independent observation window.
-    val bandwidthSampleMaturity = remember(
-        audioSyncSessionKey,
-        sourceUrl,
-        sourceAudioUrl,
-        sanitizedSourceHeaders,
-        sanitizedSourceResponseHeaders,
-        drmSessionManagerProvider,
-        normalizedStreamType,
-        useYoutubeChunkedPlayback,
-        effectiveDecoderPriority,
-        audioDecoderPriorityOverride,
-        initialPositionRequestKey,
-        videoEffectsNeeded,
-        animeRebuildGeneration,
-        decoderExclusionGeneration,
-        liveStream,
-    ) { BandwidthSampleMaturity() }
+    // Each concrete player gets a fresh meter-maturity window; the session key changes on rebuild.
+    val bandwidthSampleMaturity = remember(audioSyncSessionKey) { BandwidthSampleMaturity() }
 
     val exoPlayer = remember(
         audioSyncSessionKey,

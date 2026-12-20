@@ -92,7 +92,9 @@ internal class PlaybackBandwidthMemory(
     }
 
     private fun isUsableNetworkType(networkType: Int): Boolean =
-        networkType != C.NETWORK_TYPE_UNKNOWN && networkType != C.NETWORK_TYPE_OFFLINE
+        networkType != C.NETWORK_TYPE_UNKNOWN &&
+            networkType != C.NETWORK_TYPE_OFFLINE &&
+            networkType != C.NETWORK_TYPE_OTHER
 
     companion object {
         const val MAX_SAMPLES_PER_NETWORK_TYPE = 9
@@ -160,6 +162,7 @@ internal class BandwidthSampleMaturity {
     ): Boolean {
         if (observedNetworkType == C.NETWORK_TYPE_UNKNOWN ||
             observedNetworkType == C.NETWORK_TYPE_OFFLINE ||
+            observedNetworkType == C.NETWORK_TYPE_OTHER ||
             bytesLoaded < 0L ||
             loadTimeMs < 0
         ) return false

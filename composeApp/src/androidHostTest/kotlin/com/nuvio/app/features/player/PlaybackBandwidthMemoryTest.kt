@@ -113,8 +113,10 @@ class PlaybackBandwidthMemoryTest {
         val memory = PlaybackBandwidthMemory()
         assertFalse(memory.record(C.NETWORK_TYPE_UNKNOWN, 10_000_000L, 512L * 1024L, 1_000, 1_000L))
         assertFalse(memory.record(C.NETWORK_TYPE_OFFLINE, 10_000_000L, 512L * 1024L, 1_000, 2_000L))
-        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_UNKNOWN, nowMs = 2_000L))
-        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_OFFLINE, nowMs = 2_000L))
+        assertFalse(memory.record(C.NETWORK_TYPE_OTHER, 10_000_000L, 512L * 1024L, 1_000, 3_000L))
+        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_UNKNOWN, nowMs = 3_000L))
+        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_OFFLINE, nowMs = 3_000L))
+        assertNull(memory.initialBitrateEstimate(C.NETWORK_TYPE_OTHER, nowMs = 3_000L))
     }
 
     @Test
@@ -210,6 +212,7 @@ class BandwidthSampleMaturityTest {
 
         assertFalse(gate.observe(C.NETWORK_TYPE_UNKNOWN, 512L * 1_024L, 2_000))
         assertFalse(gate.observe(C.NETWORK_TYPE_OFFLINE, 512L * 1_024L, 2_000))
+        assertFalse(gate.observe(C.NETWORK_TYPE_OTHER, 512L * 1_024L, 2_000))
         assertFalse(gate.observe(C.NETWORK_TYPE_WIFI, -1L, 2_000))
         assertFalse(gate.observe(C.NETWORK_TYPE_WIFI, 512L * 1_024L, -1))
         assertFalse(gate.observe(C.NETWORK_TYPE_WIFI, 16L * 1_024L, 1))
