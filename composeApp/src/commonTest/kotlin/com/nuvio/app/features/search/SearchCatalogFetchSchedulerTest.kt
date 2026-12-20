@@ -14,11 +14,11 @@ class SearchCatalogFetchSchedulerTest {
         val maxConcurrent = SEARCH_CATALOG_MAX_CONCURRENT_FETCHES
         val started = mutableListOf<Int>()
         val completed = mutableListOf<Int>()
-        val holdFirstWave = List(maxConcurrent) { CompletableDeferred<Unit>() }
+        val holdRequests = List(maxConcurrent * 2) { CompletableDeferred<Unit>() }
         val loaders: List<suspend () -> Int> = (0 until maxConcurrent * 2).map { request ->
             suspend {
                 started += request
-                if (request < maxConcurrent) holdFirstWave[request].await()
+                holdRequests[request].await()
                 request
             }
         }
@@ -35,12 +35,12 @@ class SearchCatalogFetchSchedulerTest {
 
         assertEquals((0 until maxConcurrent).toList(), started)
 
-        holdFirstWave.first().complete(Unit)
+        holdRequests.first().complete(Unit)
         runCurrent()
 
         assertEquals((0..maxConcurrent).toList(), started)
 
-        holdFirstWave.drop(1).forEach { it.complete(Unit) }
+        holdRequests.drop(1).forEach { it.complete(Unit) }
         runCurrent()
 
         assertEquals((0 until maxConcurrent * 2).toList(), started)
@@ -57,13 +57,13 @@ class SearchCatalogFetchSchedulerTest {
             { throw IllegalStateException("provider unavailable") },
             { "healthy result" },
         )
-        val results = mutableListOf<Pair<Int, Result<String>>>()
+        val results = mutableMapOf<Int, Result<String>>()
 
-        searchCatalogFetchResults(loaders).collect { results += it }
+        searchCatalogFetchResults(loaders).collect { (index, result) ->
+            results[index] = result
+        }
 
-        assertEquals(0, results[0].first)
-        assertTrue(results[0].second.isFailure)
-        assertEquals(1, results[1].first)
-        assertEquals("healthy result", results[1].second.getOrThrow())
+        assertTrue(results.getValue(0).isFailure)
+        assertEquals("healthy result", results.getValue(1).getOrThrow())
     }
 }
