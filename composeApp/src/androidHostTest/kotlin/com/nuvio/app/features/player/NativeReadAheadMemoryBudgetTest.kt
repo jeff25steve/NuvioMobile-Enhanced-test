@@ -1,5 +1,6 @@
 package com.nuvio.app.features.player
 
+import android.content.ComponentCallbacks2
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -9,138 +10,100 @@ class NativeReadAheadMemoryBudgetTest {
     private val mb = 1024L * 1024L
 
     @Test
-    fun healthySystemRetainsConfiguredCapacityExactly() {
-        var samples = 0
+    fun healthyForegroundPreservesTheExistingConfiguredCapacity() {
+        val pressure = NativeReadAheadMemoryPressureState()
         val budget = NativeReadAheadMemoryBudget(
             configuredCapacityBytes = 1_024L * mb,
-            readLowMemory = { samples++; false },
-            nowMs = { 0L },
+            isMemoryConstrained = { pressure.isMemoryConstrained },
         )
 
         val snapshot = budget.snapshot()
 
         assertEquals(1_024L * mb, snapshot.capacityBytes)
         assertFalse(snapshot.isLowMemory)
-        assertEquals(1, samples)
     }
 
     @Test
-    fun lowMemoryCapsLargeReadAheadAtExistingMinimumDefaultBudget() {
-        val budget = NativeReadAheadMemoryBudget(
-            configuredCapacityBytes = 2_048L * mb,
-            readLowMemory = { true },
-            nowMs = { 0L },
-        )
+    fun olderAndroidRunningLowTrimLevelsConstrainNativeReadAhead() {
+        listOf(
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE,
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW,
+            ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
+        ).forEach { level ->
+            val pressure = NativeReadAheadMemoryPressureState()
+            pressure.onTrimMemory(level)
 
-        val snapshot = budget.snapshot()
+            val budget = NativeReadAheadMemoryBudget(
+                configuredCapacityBytes = 1_024L * mb,
+                isMemoryConstrained = { pressure.isMemoryConstrained },
+            )
 
-        assertEquals(128L * mb, snapshot.capacityBytes)
-        assertTrue(snapshot.isLowMemory)
+            assertEquals(128L * mb, budget.snapshot().capacityBytes)
+            assertTrue(budget.snapshot().isLowMemory)
+        }
     }
 
     @Test
-    fun lowMemoryNeverRaisesAUserConfiguredBudgetBelowTheCap() {
-        val budget = NativeReadAheadMemoryBudget(
-            configuredCapacityBytes = 48L * mb,
-            readLowMemory = { true },
-            nowMs = { 0L },
-        )
+    fun modernAndroidUiHiddenAndBackgroundTrimLevelsConstrainReadAhead() {
+        listOf(
+            ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN,
+            ComponentCallbacks2.TRIM_MEMORY_BACKGROUND,
+            ComponentCallbacks2.TRIM_MEMORY_MODERATE,
+            ComponentCallbacks2.TRIM_MEMORY_COMPLETE,
+        ).forEach { level ->
+            val pressure = NativeReadAheadMemoryPressureState()
+            pressure.onTrimMemory(level)
 
-        assertEquals(48L * mb, budget.snapshot().capacityBytes)
+            assertTrue(pressure.isMemoryConstrained)
+        }
     }
 
     @Test
-    fun memoryPressureIsRefreshedAtMostOncePerSecond() {
-        var now = 0L
-        var lowMemory = false
-        var samples = 0
-        val budget = NativeReadAheadMemoryBudget(
-            configuredCapacityBytes = 512L * mb,
-            readLowMemory = { samples++; lowMemory },
-            nowMs = { now },
-        )
+    fun lowMemoryCallbackConstrainsNativeReadAhead() {
+        val pressure = NativeReadAheadMemoryPressureState()
 
-        assertEquals(512L * mb, budget.snapshot().capacityBytes)
-        lowMemory = true
-        now = 999L
-        assertEquals(512L * mb, budget.snapshot().capacityBytes)
-        assertEquals(1, samples)
+        pressure.onLowMemory()
 
-        now = 1_000L
-        assertEquals(128L * mb, budget.snapshot().capacityBytes)
-        assertEquals(2, samples)
+        assertTrue(pressure.isMemoryConstrained)
     }
 
     @Test
-    fun lowMemoryRecoveryRestoresTheOriginalConfiguredCapacity() {
-        var now = 0L
-        var lowMemory = true
+    fun foregroundRecoveryRestoresTheOriginalConfiguredCapacity() {
+        val pressure = NativeReadAheadMemoryPressureState()
         val budget = NativeReadAheadMemoryBudget(
             configuredCapacityBytes = 768L * mb,
-            readLowMemory = { lowMemory },
-            nowMs = { now },
+            isMemoryConstrained = { pressure.isMemoryConstrained },
         )
-
+        pressure.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
         assertEquals(128L * mb, budget.snapshot().capacityBytes)
 
-        lowMemory = false
-        now = 1_000L
+        pressure.onAppForegrounded()
+
         val recovered = budget.snapshot()
         assertEquals(768L * mb, recovered.capacityBytes)
         assertFalse(recovered.isLowMemory)
     }
 
     @Test
-    fun aFailedMemorySamplePreservesTheLastSuccessfulPressureDecision() {
-        var now = 0L
-        var fail = false
+    fun pressureNeverRaisesAUserConfiguredBudgetBelowTheCap() {
+        val pressure = NativeReadAheadMemoryPressureState()
+        pressure.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+
         val budget = NativeReadAheadMemoryBudget(
-            configuredCapacityBytes = 1_024L * mb,
-            readLowMemory = {
-                if (fail) throw IllegalStateException("memory service unavailable")
-                true
-            },
-            nowMs = { now },
+            configuredCapacityBytes = 48L * mb,
+            isMemoryConstrained = { pressure.isMemoryConstrained },
         )
 
-        assertEquals(128L * mb, budget.snapshot().capacityBytes)
-
-        fail = true
-        now = 1_000L
-        assertEquals(128L * mb, budget.snapshot().capacityBytes)
-        assertTrue(budget.snapshot().isLowMemory)
+        assertEquals(48L * mb, budget.snapshot().capacityBytes)
     }
 
     @Test
-    fun anInitialMemoryQueryFailurePreservesTheExistingHealthyBudget() {
-        val budget = NativeReadAheadMemoryBudget(
-            configuredCapacityBytes = 512L * mb,
-            readLowMemory = { throw IllegalStateException("memory service unavailable") },
-            nowMs = { 0L },
-        )
+    fun nonPressureTrimLevelsDoNotConstrainReadAhead() {
+        val pressure = NativeReadAheadMemoryPressureState()
 
-        val snapshot = budget.snapshot()
+        pressure.onTrimMemory(0)
+        pressure.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE - 1)
 
-        assertEquals(512L * mb, snapshot.capacityBytes)
-        assertFalse(snapshot.isLowMemory)
-    }
-
-    @Test
-    fun clockRollbackAllowsThePressureStateToBeRefreshed() {
-        var now = 5_000L
-        var lowMemory = false
-        var samples = 0
-        val budget = NativeReadAheadMemoryBudget(
-            configuredCapacityBytes = 512L * mb,
-            readLowMemory = { samples++; lowMemory },
-            nowMs = { now },
-        )
-
-        assertEquals(512L * mb, budget.snapshot().capacityBytes)
-        lowMemory = true
-        now = 1_000L
-
-        assertEquals(128L * mb, budget.snapshot().capacityBytes)
-        assertEquals(2, samples)
+        assertFalse(pressure.isMemoryConstrained)
     }
 }
