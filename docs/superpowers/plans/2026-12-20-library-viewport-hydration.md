@@ -37,9 +37,9 @@
 **Interface:**
 - `libraryMetadataResults(items: Flow<List<T>>, keyOf: (T) -> K, maxConcurrent: Int = 4, fetch: suspend (T) -> R?): Flow<Pair<K, R>>`.
 
-- [ ] **Step 1: Write tests for changing viewports, retention/cancellation, progressive output, concurrency, retry suppression, and collector cancellation.**
+- [x] **Step 1: Write tests for changing viewports, retention/cancellation, progressive output, concurrency, retry suppression, and collector cancellation.**
 - [ ] **Step 2: Run the focused common tests and confirm the new flow-based scheduler contract fails against the old finite-list helper.**
-- [ ] **Step 3: Implement one-job-per-key ownership, visible-set reconciliation, lazy job registration, and Semaphore.withPermit.**
+- [x] **Step 3: Implement one-job-per-key ownership, visible-set reconciliation, lazy job registration, and Semaphore.withPermit.**
 - [ ] **Step 4: Run the focused common tests and full Android host regression suite.**
 
 ### Task 2: Connect the real Library viewport to the scheduler
@@ -47,16 +47,16 @@
 **Files:**
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/library/LibraryScreen.kt`
 
-- [ ] **Step 1: Keep the existing layout-key snapshot and visible metadata selection, but expose candidates as a Flow<List<LibraryItem>>.**
-- [ ] **Step 2: Collect scheduler results independently of viewport updates and update hydrated release labels as results arrive.**
-- [ ] **Step 3: Remove the obsolete static-batch requested-key bookkeeping without changing retry-after-reentry behavior.**
+- [x] **Step 1: Keep the existing layout-key snapshot and visible metadata selection, but expose candidates as a Flow<List<LibraryItem>>.**
+- [x] **Step 2: Collect scheduler results independently of viewport updates and update hydrated release labels as results arrive.**
+- [x] **Step 3: Remove the obsolete static-batch requested-key bookkeeping without changing retry-after-reentry behavior.**
 
 ### Task 3: Verify scope and evidence
 
 **Files:**
 - Review helper, tests, LibraryScreen call site and spec.
 
-- [ ] **Step 1: Verify concurrency, cancellation, overlap, retry and playback-idle invariants against the final diff.**
+- [x] **Step 1: Verify concurrency, cancellation, overlap, retry and playback-idle invariants against the final diff.**
 - [ ] **Step 2: Run exact-head Android host CI; record all results and blockers.**
 - [ ] **Step 3: Open a focused PR; do not merge until required checks and independent review pass.**
 
