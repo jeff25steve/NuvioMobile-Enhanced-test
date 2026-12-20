@@ -2,12 +2,10 @@
 
 package com.nuvio.app.features.player
 
-import android.app.ActivityManager
 import android.content.Context
 import android.net.Uri
 import android.os.Build
 import android.os.SharedMemory
-import android.os.SystemClock
 import androidx.media3.common.C
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.common.util.Util
@@ -85,68 +83,6 @@ internal fun shouldRecycleReadAheadBlock(
     require(capacityBytes > 0)
     require(consumedBytes in 0..capacityBytes)
     return consumedBytes == capacityBytes && !readerFinished && !memoryConstrained
-}
-
-
-internal data class NativeReadAheadMemorySnapshot(
-    val capacityBytes: Long,
-    val isLowMemory: Boolean,
-)
-
-/**
- * Keeps the existing read-ahead budget on healthy devices and applies a temporary ceiling when
- * Android reports system-wide low memory. The pressure sample is rate-limited and failures retain
- * the last valid decision so a transient framework error cannot inflate or collapse the budget.
- */
-internal class NativeReadAheadMemoryBudget(
-    private val configuredCapacityBytes: Long,
-    private val readLowMemory: () -> Boolean,
-    private val nowMs: () -> Long = SystemClock::elapsedRealtime,
-    private val lowMemoryCapacityBytes: Long = LOW_MEMORY_READ_AHEAD_CAPACITY_BYTES,
-    private val refreshIntervalMs: Long = MEMORY_PRESSURE_REFRESH_INTERVAL_MS,
-) {
-    private val lock = Any()
-    private var lastCheckedAtMs: Long? = null
-
-    @Volatile
-    private var lowMemory = false
-
-    init {
-        require(configuredCapacityBytes > 0L) { "Configured read-ahead capacity must be positive" }
-        require(lowMemoryCapacityBytes > 0L) { "Low-memory read-ahead capacity must be positive" }
-        require(refreshIntervalMs > 0L) { "Memory-pressure refresh interval must be positive" }
-    }
-
-    val isMemoryConstrained: Boolean
-        get() = lowMemory
-
-    fun snapshot(): NativeReadAheadMemorySnapshot = synchronized(lock) {
-        val now = nowMs()
-        val previousCheck = lastCheckedAtMs
-        if (previousCheck == null || now < previousCheck || now - previousCheck >= refreshIntervalMs) {
-            // The first sample happens before the first read-ahead allocation. Later samples are
-            // throttled so the producer can re-evaluate pressure without repeatedly calling the
-            // ActivityManager service for every small network read.
-            try {
-                lowMemory = readLowMemory()
-            } catch (_: Exception) {
-                // Keep the last successfully sampled state; initial failure preserves the baseline.
-            }
-            lastCheckedAtMs = now
-        }
-
-        val capacity = if (lowMemory) {
-            minOf(configuredCapacityBytes, lowMemoryCapacityBytes)
-        } else {
-            configuredCapacityBytes
-        }
-        NativeReadAheadMemorySnapshot(capacityBytes = capacity, isLowMemory = lowMemory)
-    }
-
-    companion object {
-        const val LOW_MEMORY_READ_AHEAD_CAPACITY_BYTES = 128L * 1024L * 1024L
-        const val MEMORY_PRESSURE_REFRESH_INTERVAL_MS = 1_000L
-    }
 }
 
 internal fun closePlaybackDataSource(
@@ -292,7 +228,7 @@ internal fun DataSource.Factory.withPlaybackBuffering(
         bufferedFactory = DataSource.Factory {
             NativeReadAheadDataSource(
                 upstream = upstreamFactory.createDataSource(),
-                memoryBudget = createNativeReadAheadMemoryBudget(context.applicationContext, readAheadBytes),
+                memoryBudget = NativeReadAheadMemoryBudget(readAheadBytes),
                 directory = cacheDirectory,
             )
         }
@@ -587,25 +523,6 @@ private fun allocateNativeBlock(directory: File, sizeBytes: Int): NativeBlock {
     )
 }
 
-private fun createNativeReadAheadMemoryBudget(
-    context: Context,
-    configuredCapacityBytes: Long,
-): NativeReadAheadMemoryBudget {
-    val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-    val memoryInfo = ActivityManager.MemoryInfo()
-    return NativeReadAheadMemoryBudget(
-        configuredCapacityBytes = configuredCapacityBytes,
-        readLowMemory = {
-            if (activityManager == null) {
-                false
-            } else {
-                activityManager.getMemoryInfo(memoryInfo)
-                memoryInfo.lowMemory
-            }
-        },
-    )
-}
-
 private class NativeReadAheadDataSource(
     private val upstream: DataSource,
     private val memoryBudget: NativeReadAheadMemoryBudget,
@@ -625,6 +542,7 @@ private class NativeReadAheadDataSource(
         var failure: IOException? = null
         var readerDone = false
         var released = false
+        var recyclePoolDisabledForPressure = false
 
         @Volatile
         var closed = false
@@ -642,8 +560,6 @@ private class NativeReadAheadDataSource(
 
     private var session: Session? = null
     private var reader: Thread? = null
-    // Accessed only by the producer thread; the budget's pressure flag is volatile for readers.
-    private var releasedRecyclePoolForPressure = false
     private var openedUri: Uri? = null
     private var openedHeaders: Map<String, List<String>> = emptyMap()
 
@@ -692,21 +608,14 @@ private class NativeReadAheadDataSource(
     private fun awaitReadAheadCapacity(current: Session, maxReadBytes: Int): Int {
         while (true) {
             val snapshot = memoryBudget.snapshot()
-            if (snapshot.isLowMemory) {
-                if (!releasedRecyclePoolForPressure) {
-                    releasedRecyclePoolForPressure = true
-                    releaseIdleRecycledBlocks(current)
-                }
-            } else {
-                releasedRecyclePoolForPressure = false
-            }
+            applyMemoryPressure(current, snapshot.isLowMemory)
 
             val readLimit = synchronized(current.lock) {
                 when {
                     current.closed -> 0
                     current.queuedBytes >= snapshot.capacityBytes -> {
-                        // Consumer reads notify this monitor. The timeout ensures memory pressure
-                        // is sampled again even if the consumer is temporarily paused.
+                        // Consumer reads notify this monitor. The timeout rechecks only the volatile
+                        // process pressure state; it never polls Android services.
                         current.lock.wait(MEMORY_PRESSURE_RECHECK_WAIT_MS)
                         -1
                     }
@@ -720,16 +629,31 @@ private class NativeReadAheadDataSource(
         }
     }
 
-    private fun releaseIdleRecycledBlocks(current: Session) {
-        val blocks = synchronized(current.lock) {
-            buildList {
-                while (current.freeBlocks.isNotEmpty()) {
-                    add(current.freeBlocks.removeFirst())
+    /**
+     * Detaches the idle recycle pool once per pressure transition. The queue is changed under its
+     * monitor, but potentially expensive native unmap/close work happens after leaving the lock.
+     */
+    private fun applyMemoryPressure(current: Session, memoryConstrained: Boolean) {
+        val blocksToFree = synchronized(current.lock) {
+            if (memoryConstrained) {
+                if (current.recyclePoolDisabledForPressure) {
+                    emptyList()
+                } else {
+                    current.recyclePoolDisabledForPressure = true
+                    buildList {
+                        while (current.freeBlocks.isNotEmpty()) {
+                            add(current.freeBlocks.removeFirst())
+                        }
+                    }
                 }
+            } else {
+                current.recyclePoolDisabledForPressure = false
+                emptyList()
             }
         }
+
         var failedReleases = 0
-        blocks.forEach { block ->
+        blocksToFree.forEach { block ->
             if (runCatching { block.free() }.isFailure) failedReleases++
         }
         if (failedReleases > 0) {
@@ -827,6 +751,9 @@ private class NativeReadAheadDataSource(
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         val current = session ?: return C.RESULT_END_OF_INPUT
+        // This is a Media3 data-source loading path. The pressure flag is a volatile read only;
+        // it does not call ActivityManager or block on an IPC query.
+        applyMemoryPressure(current, memoryBudget.isMemoryConstrained)
         var blockToRelease: NativeBlock? = null
         val result = synchronized(current.lock) {
             var result = Int.MIN_VALUE

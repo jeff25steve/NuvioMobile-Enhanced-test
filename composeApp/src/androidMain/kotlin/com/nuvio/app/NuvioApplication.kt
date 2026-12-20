@@ -20,6 +20,7 @@ import com.nuvio.app.core.network.SharedOkHttpClient
 import com.nuvio.app.core.poster.CustomPosterFallbackInterceptor
 import com.nuvio.app.features.servers.plex.PlexArtworkInterceptor
 import com.nuvio.app.features.servers.silo.SiloArtworkInterceptor
+import com.nuvio.app.features.player.NativeReadAheadMemoryPressure
 import io.ktor.client.HttpClient
 import io.ktor.client.engine.okhttp.OkHttp
 
@@ -35,6 +36,16 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         super.onCreate()
         DnsPlatform.initialize(this)
         AndroidSupabaseSessionStorage.initialize(this)
+    }
+
+    override fun onTrimMemory(level: Int) {
+        super.onTrimMemory(level)
+        NativeReadAheadMemoryPressure.onTrimMemory(level)
+    }
+
+    override fun onLowMemory() {
+        super.onLowMemory()
+        NativeReadAheadMemoryPressure.onLowMemory()
     }
 
     @OptIn(ExperimentalCoilApi::class)
