@@ -1,10 +1,12 @@
 package com.nuvio.app.features.library
 
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.yield
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.yield
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -12,24 +14,23 @@ import kotlin.test.assertTrue
 class LibraryMetadataResultsTest {
     @Test
     fun fasterVisiblePosterPublishesWithoutWaitingForSlowSibling() = runTest {
-        val slowStarted = CompletableDeferred<Unit>()
         val finishSlow = CompletableDeferred<Unit>()
         val collected = mutableListOf<String>()
+        val visibleItems = MutableStateFlow(listOf("slow", "fast"))
 
         val collector = backgroundScope.launch {
             libraryMetadataResults(
-                items = listOf("slow", "fast"),
+                items = visibleItems,
+                keyOf = { it },
                 maxConcurrent = 2,
             ) { item ->
                 if (item == "slow") {
-                    slowStarted.complete(Unit)
                     finishSlow.await()
                     "slow-release"
                 } else {
-                    slowStarted.await()
                     "fast-release"
                 }
-            }.collect { collected += it }
+            }.collect { (_, result) -> collected += result }
         }
 
         runCurrent()
@@ -42,6 +43,7 @@ class LibraryMetadataResultsTest {
 
         assertEquals(listOf("fast-release", "slow-release"), collected)
         collector.cancel()
+        runCurrent()
     }
 
     @Test
@@ -49,19 +51,141 @@ class LibraryMetadataResultsTest {
         var activeFetches = 0
         var maxActiveFetches = 0
         val collected = mutableListOf<Int>()
+        val visibleItems = MutableStateFlow((1..12).toList())
 
-        libraryMetadataResults(
-            items = (1..12).toList(),
-            maxConcurrent = 3,
-        ) { item ->
-            activeFetches += 1
-            maxActiveFetches = maxOf(maxActiveFetches, activeFetches)
-            yield()
-            activeFetches -= 1
-            item
-        }.collect { collected += it }
+        val collector = backgroundScope.launch {
+            libraryMetadataResults(
+                items = visibleItems,
+                keyOf = { it },
+                maxConcurrent = 3,
+            ) { item ->
+                activeFetches += 1
+                maxActiveFetches = maxOf(maxActiveFetches, activeFetches)
+                yield()
+                activeFetches -= 1
+                item
+            }.collect { (_, result) -> collected += result }
+        }
+
+        runCurrent()
 
         assertEquals((1..12).toList(), collected.sorted())
         assertEquals(3, maxActiveFetches)
+        collector.cancel()
+        runCurrent()
+    }
+
+    @Test
+    fun leavingViewportCancelsOnlyStaleJobsAndNewItemsDoNotWaitForOldBatch() = runTest {
+        val visibleItems = MutableStateFlow(listOf("offscreen", "retained"))
+        val offscreenCancelled = CompletableDeferred<Unit>()
+        val retainedStarted = CompletableDeferred<Unit>()
+        val finishRetained = CompletableDeferred<Unit>()
+        val newStarted = CompletableDeferred<Unit>()
+        var retainedFetchCount = 0
+        val collected = mutableListOf<String>()
+
+        val collector = backgroundScope.launch {
+            libraryMetadataResults(
+                items = visibleItems,
+                keyOf = { it },
+                maxConcurrent = 2,
+            ) { item ->
+                when (item) {
+                    "offscreen" -> try {
+                        awaitCancellation()
+                    } finally {
+                        offscreenCancelled.complete(Unit)
+                    }
+                    "retained" -> {
+                        retainedFetchCount += 1
+                        retainedStarted.complete(Unit)
+                        finishRetained.await()
+                        "retained-release"
+                    }
+                    else -> {
+                        newStarted.complete(Unit)
+                        "new-release"
+                    }
+                }
+            }.collect { (_, result) -> collected += result }
+        }
+
+        runCurrent()
+        assertTrue(retainedStarted.isCompleted)
+
+        visibleItems.value = listOf("retained", "new")
+        runCurrent()
+
+        assertTrue(offscreenCancelled.isCompleted, "Offscreen work should be cancelled")
+        assertTrue(newStarted.isCompleted, "Newly visible work should start as soon as a permit frees")
+        assertEquals(1, retainedFetchCount, "Work for an item that remains visible must be retained")
+        assertEquals(listOf("new-release"), collected)
+
+        finishRetained.complete(Unit)
+        runCurrent()
+
+        assertEquals(listOf("new-release", "retained-release"), collected)
+        collector.cancel()
+        runCurrent()
+    }
+
+    @Test
+    fun failedItemsAreNotRetriedUntilTheyLeaveAndReenterViewport() = runTest {
+        val visibleItems = MutableStateFlow(listOf("retry"))
+        var attempts = 0
+
+        val collector = backgroundScope.launch {
+            libraryMetadataResults(
+                items = visibleItems,
+                keyOf = { it },
+                maxConcurrent = 1,
+            ) {
+                attempts += 1
+                null
+            }.collect { }
+        }
+
+        runCurrent()
+        assertEquals(1, attempts)
+
+        visibleItems.value = listOf("retry", "sibling")
+        runCurrent()
+        assertEquals(1, attempts, "A failed visible item must not spin on each viewport update")
+
+        visibleItems.value = emptyList()
+        runCurrent()
+        visibleItems.value = listOf("retry")
+        runCurrent()
+
+        assertEquals(2, attempts, "Leaving and re-entering the viewport permits one retry")
+        collector.cancel()
+        runCurrent()
+    }
+
+    @Test
+    fun cancellingTheViewportCollectorCancelsAllOwnedMetadataJobs() = runTest {
+        val visibleItems = MutableStateFlow(listOf("one", "two"))
+        val cancelled = mutableSetOf<String>()
+
+        val collector = backgroundScope.launch {
+            libraryMetadataResults(
+                items = visibleItems,
+                keyOf = { it },
+                maxConcurrent = 2,
+            ) { item ->
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled += item
+                }
+            }.collect { }
+        }
+
+        runCurrent()
+        collector.cancel()
+        runCurrent()
+
+        assertEquals(setOf("one", "two"), cancelled)
     }
 }
