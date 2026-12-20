@@ -24,7 +24,7 @@ expected_checksum="b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9
   echo "FAIL: Gradle $wrapper_version distribution checksum does not match the reviewed official release checksum." >&2
   exit 1
 }
-printf 'PASS: Gradle wrapper %s and Android host CI minimum are aligned with the verified distribution checksum.\\n' "$wrapper_version"
+printf 'PASS: Gradle wrapper %s and Android host CI minimum are aligned with the verified distribution checksum.\n' "$wrapper_version"
 
 for expected in \
   'Collect Android host test reports' \
