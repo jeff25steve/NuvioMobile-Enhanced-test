@@ -43,6 +43,7 @@ class NuvioApplication : Application(), SingletonImageLoader.Factory {
         NativeReadAheadMemoryPressure.onTrimMemory(level)
     }
 
+    @Suppress("DEPRECATION")
     override fun onLowMemory() {
         super.onLowMemory()
         NativeReadAheadMemoryPressure.onLowMemory()

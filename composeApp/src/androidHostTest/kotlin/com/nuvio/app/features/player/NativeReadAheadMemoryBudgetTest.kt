@@ -25,11 +25,9 @@ class NativeReadAheadMemoryBudgetTest {
 
     @Test
     fun olderAndroidRunningLowTrimLevelsConstrainNativeReadAhead() {
-        listOf(
-            ComponentCallbacks2.TRIM_MEMORY_RUNNING_MODERATE,
-            ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW,
-            ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL,
-        ).forEach { level ->
+        // Values 5, 10 and 15 are the legacy RUNNING_MODERATE/LOW/CRITICAL trim levels.
+        // Android 14+ no longer delivers them, but older releases still can.
+        listOf(5, 10, 15).forEach { level ->
             val pressure = NativeReadAheadMemoryPressureState()
             pressure.onTrimMemory(level)
 
