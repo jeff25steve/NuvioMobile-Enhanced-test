@@ -39,7 +39,8 @@ internal fun <T, K, R : Any> libraryMetadataResults(
         items.collect { visibleItems ->
             val visibleByKey = linkedMapOf<K, T>()
             visibleItems.forEach { item ->
-                visibleByKey.putIfAbsent(keyOf(item), item)
+                val key = keyOf(item)
+                if (key !in visibleByKey) visibleByKey[key] = item
             }
 
             val jobsToCancel = ArrayList<Job>()
