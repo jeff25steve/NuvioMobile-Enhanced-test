@@ -66,3 +66,6 @@
 - [x] **Step 1: Verify the full diff against the stated invariants and all open PRs.**
 - [ ] **Step 2: Record exact test/CI outcomes; identify physical-device measurement still outstanding.**
 - [ ] **Step 3: Open/update a focused PR against `main-build-testing`; do not merge until required checks and independent review pass.**
+
+
+**Execution note:** The session container has no GitHub network access and no repository checkout, so no local Gradle target or true TDD red run was executed. Exact-head Android host CI and review remain required gates before completion or merge.
