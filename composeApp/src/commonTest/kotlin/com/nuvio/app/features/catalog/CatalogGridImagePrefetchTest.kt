@@ -85,8 +85,8 @@ class CatalogGridImagePrefetchTest {
     fun rangeArithmeticDoesNotOverflowAtMaximumGridIndexes() {
         assertNull(
             catalogGridPosterPrefetchRange(
-                firstVisibleIndex = Int.MAX_VALUE - 4,
-                lastVisibleIndex = Int.MAX_VALUE,
+                firstVisibleIndex = Int.MAX_VALUE - 8,
+                lastVisibleIndex = Int.MAX_VALUE - 1,
                 itemCount = Int.MAX_VALUE,
                 columnCount = 7,
                 scrollingBackward = false,
@@ -106,6 +106,24 @@ class CatalogGridImagePrefetchTest {
         assertNull(catalogGridPosterCellWidth(screenWidth = 320.dp, columnCount = 0))
         assertNull(catalogGridPosterImageSize(0.dp, aspectRatio = 0.68f))
         assertNull(catalogGridPosterImageSize(100.dp, aspectRatio = 0f))
+    }
+
+    @Test
+    fun customPosterFallbackIdentityIsOnlyAddedWhenItDiffersFromPrimary() {
+        assertEquals(
+            "https://images.example/original.jpg",
+            catalogPosterFallbackUrl(
+                imageUrl = "https://images.example/custom.jpg",
+                fallbackImageUrl = "https://images.example/original.jpg",
+            ),
+        )
+        assertNull(
+            catalogPosterFallbackUrl(
+                imageUrl = "https://images.example/poster.jpg",
+                fallbackImageUrl = "https://images.example/poster.jpg",
+            ),
+        )
+        assertNull(catalogPosterFallbackUrl("https://images.example/poster.jpg", " "))
     }
 
 }
