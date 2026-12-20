@@ -39,6 +39,7 @@
 
 - [x] Re-read the complete transfer function, scheduler progress callbacks, and both file/document sink implementations.
 - [x] Confirm the rejected 206 cannot update persisted validators; reset progress is emitted once immediately and bypasses normal progress throttling.
+- [x] Reuse all ETag header values for exact compatibility checks and only persist a validator when exactly one strong ETag is present.
 - [x] Confirm `FileDownloadSink` and `DocumentDownloadSink` both support the existing zero-length truncation contract.
 - [x] Review the entire diff for unrelated edits, logging of signed URLs/headers, cancellation changes, or retry-loop expansion.
 - Run the focused Android host tests in normal PR CI. The current execution environment has no repository checkout or Gradle wrapper, so no local Gradle result may be claimed.

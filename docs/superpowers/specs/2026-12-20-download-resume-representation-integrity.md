@@ -24,8 +24,8 @@ A resumed response is contradictory and must be restarted from byte zero when ei
 
 Unknown information is not treated as a mismatch:
 
-- If the response omits `ETag`, retain current compatibility behavior. Some providers do not repeat it on `206`; the downloader must not force a full re-download solely because the response omits the field.
-- If the prior or new complete length is unknown (including `Content-Range: bytes .../*`), do not reject on length grounds.
+- If the response omits `ETag`, retain current compatibility behavior; do not force a full re-download solely because the field is absent.
+- If neither an explicit `Content-Range` total nor the downloader's existing `offset + Content-Length` calculation can establish the response total, do not reject on length grounds. A `Content-Range` total of `*` is still comparable when the response length is known and the existing calculation can derive the complete length.
 - The existing initial-resume rule remains: never append when there is no saved strong validator.
 
 On a contradiction:
@@ -43,7 +43,7 @@ The existing one-restart budget is shared with the existing `416 Range Not Satis
 
 - No changes to stream selection, playback, UI design, download scheduling, queue policy, filenames, persisted schema, storage permissions, or cross-platform code.
 - No new dependencies or HTTP stack changes.
-- No forced re-download merely because a provider omits ETag or total length.
+- No forced re-download solely because a provider omits ETag or the response total cannot be determined.
 - No claim that standards-compliant servers routinely return mismatched `206` responses.
 
 ## Alternatives considered
@@ -57,6 +57,7 @@ The existing one-restart budget is shared with the existing `416 Range Not Satis
 ## Acceptance criteria
 
 - A mismatched response ETag on a valid-looking `206` is never appended.
+- Multiple or ambiguous ETag fields are never stored as a future resume validator.
 - A contradictory known complete length is never appended.
 - The downloader clears progress immediately (without waiting for the normal progress throttle) and retries from byte zero without Range headers.
 - A failed truncate stops the operation and does not append.

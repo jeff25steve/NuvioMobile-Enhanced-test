@@ -91,13 +91,14 @@ internal suspend fun transferAndroidDownload(
                         )
                     }
                     val totalBytes = range?.completeLength ?: contentLength?.let { startingBytes + it }
+                    val responseEtags = response.headers.values("ETag")
                     if (resumed && offset > 0L) {
                         val savedStrongEtag = resumeValidator
                             ?: throw InvalidDownloadRangeException("A resumed download has no strong saved ETag")
                         if (
                             !isCompatibleResumedDownloadResponse(
                                 savedStrongEtag = savedStrongEtag,
-                                responseEtags = response.headers.values("ETag"),
+                                responseEtags = responseEtags,
                                 savedTotalBytes = item.totalBytes,
                                 responseTotalBytes = totalBytes,
                             )
@@ -121,7 +122,7 @@ internal suspend fun transferAndroidDownload(
                             return@use
                         }
                     }
-                    val responseValidator = response.header("ETag")?.takeIf(::isStrongDownloadEntityTag)
+                    val responseValidator = responseEtags.singleOrNull()?.takeIf(::isStrongDownloadEntityTag)
                     onHeaders(totalBytes, responseValidator)
                     var downloaded = startingBytes
                     var responseBytesRead = 0L
@@ -178,7 +179,6 @@ internal suspend fun transferAndroidDownload(
         activeCall.get()?.cancel()
     }
 }
-
 
 
 internal fun isCompatibleResumedDownloadResponse(
