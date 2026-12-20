@@ -14,7 +14,6 @@ on:
       - 'scripts/ci/**'
       - 'scripts/tests/test-pr-validation-*.py'
       - 'scripts/tests/test-apk-provenance.py'
-      - 'scripts/tests/test-apk-provenance.py'
       - 'scripts/tests/test-media3-build-pipeline-contract.sh'
       - 'docs/superpowers/specs/*pr-validation*'
       - 'docs/superpowers/plans/*pr-validation*'
