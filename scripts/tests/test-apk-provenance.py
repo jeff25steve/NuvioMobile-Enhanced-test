@@ -81,7 +81,7 @@ class ApkProvenanceTests(unittest.TestCase):
                 artifacts["playstore-debug"]["sha256"],
                 hashlib.sha256(store.read_bytes()).hexdigest(),
             )
-            self.assertNotIn("SECRET", output.read_text(encoding="utf-8"))
+            serialized = output.read_text(encoding="utf-8")\n            self.assertNotIn("must-not-appear-in-provenance", serialized)\n            self.assertNotIn("NUVIO_TEST_SECRET", serialized)
 
     def test_manifest_generation_fails_closed_when_no_apk_is_supplied(self):
         with tempfile.TemporaryDirectory() as temporary:
