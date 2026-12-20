@@ -69,7 +69,7 @@ class NuvioAsyncImageDecoderPolicyTest {
 
     @Test
     fun posterRequestBuilderUsesTheVisibleMemoryAndDiskKeys() {
-        val imageUrl = "https://images.example/poster.jpg"
+        val imageUrl = "https://images.example/poster.gif"
 
         val visibleRequest = posterRequest(imageUrl, animateIfPossible = false)
         val prefetchRequest = posterRequest(imageUrl, animateIfPossible = false)
