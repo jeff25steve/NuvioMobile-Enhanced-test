@@ -15,12 +15,12 @@ SCRIPT = ROOT / "scripts" / "ci" / "apk_provenance.py"
 
 
 class ApkProvenanceTests(unittest.TestCase):
-    def run_generator(self, root, *apk_args, extra_env=None):
+    def run_generator(self, root, *apk_args, wrapper_checksum="b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b"):
         output = root / "provenance.json"
         wrapper = root / "gradle-wrapper.properties"
         wrapper.write_text(
             "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.4-bin.zip\n"
-            "distributionSha256Sum=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b\n",
+            f"distributionSha256Sum={wrapper_checksum}\n",
             encoding="utf-8",
         )
         env = os.environ.copy()
@@ -35,9 +35,8 @@ class ApkProvenanceTests(unittest.TestCase):
             "PR_NUMBER": "401",
             "PR_HEAD_SHA": "candidate-head-sha",
             "PR_BASE_SHA": "target-base-sha",
+            "NUVIO_TEST_SECRET": "must-not-appear-in-provenance",
         })
-        if extra_env:
-            env.update(extra_env)
         command = [
             sys.executable, str(SCRIPT), "--output", str(output),
             "--wrapper-properties", str(wrapper),
@@ -59,7 +58,8 @@ class ApkProvenanceTests(unittest.TestCase):
             )
 
             self.assertEqual(result.returncode, 0, result.stderr)
-            manifest = json.loads(output.read_text(encoding="utf-8"))
+            serialized = output.read_text(encoding="utf-8")
+            manifest = json.loads(serialized)
             self.assertEqual(manifest["schema_version"], 1)
             self.assertEqual(manifest["repository"], "jeff25steve/NuvioMobile-Enhanced-test")
             self.assertEqual(manifest["pull_request"]["number"], 401)
@@ -81,7 +81,8 @@ class ApkProvenanceTests(unittest.TestCase):
                 artifacts["playstore-debug"]["sha256"],
                 hashlib.sha256(store.read_bytes()).hexdigest(),
             )
-            serialized = output.read_text(encoding="utf-8")\n            self.assertNotIn("must-not-appear-in-provenance", serialized)\n            self.assertNotIn("NUVIO_TEST_SECRET", serialized)
+            self.assertNotIn("must-not-appear-in-provenance", serialized)
+            self.assertNotIn("NUVIO_TEST_SECRET", serialized)
 
     def test_manifest_generation_fails_closed_when_no_apk_is_supplied(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -103,17 +104,17 @@ class ApkProvenanceTests(unittest.TestCase):
             root = pathlib.Path(temporary)
             apk = root / "full-debug.apk"
             apk.write_bytes(b"apk")
-            result, output = self.run_generator(root, ("full-debug", apk))
-            wrapper = root / "gradle-wrapper.properties"
-            wrapper.write_text(
-                "distributionUrl=https\\://services.gradle.org/distributions/gradle-9.9.4-bin.zip\n"
-                "distributionSha256Sum=not-a-sha256\n",
-                encoding="utf-8",
-            )
-            result = subprocess.run(
-                [sys.executable, str(SCRIPT), "--output", str(output),
-                 "--wrapper-properties", str(wrapper), "--apk", f"full-debug={apk}"],
-                cwd=ROOT, env=os.environ.copy(), text=True, capture_output=True,
+            result, output = self.run_generator(root, ("full-debug", apk), wrapper_checksum="not-a-sha256")
+            self.assertNotEqual(result.returncode, 0)
+            self.assertFalse(output.exists())
+
+    def test_manifest_generation_rejects_duplicate_variants(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = pathlib.Path(temporary)
+            apk = root / "full-debug.apk"
+            apk.write_bytes(b"apk")
+            result, output = self.run_generator(
+                root, ("full-debug", apk), ("full-debug", apk)
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertFalse(output.exists())
