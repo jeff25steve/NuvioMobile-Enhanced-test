@@ -4,6 +4,7 @@ import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
 import io.ktor.utils.io.availableForRead
 import io.ktor.utils.io.readPacket
+import io.ktor.utils.io.readByte
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
@@ -35,16 +36,27 @@ internal suspend fun readBoundedResponseBytes(
             val available = channel.availableForRead
             if (available > 0) {
                 val packetSize = minOf(available.toLong(), remaining).toInt()
-                val packet = channel.readPacket(packetSize)
-                val count = try {
-                    packet.readAtMostTo(response, packetSize.toLong())
-                } finally {
-                    packet.close()
+                if (channel.isClosedForRead) {
+                    // Ktor 3.6.2 readPacket checks isClosedForRead before
+                    // consuming its read buffer. A normally closed channel can
+                    // still hold the producer's final flushed bytes, so drain
+                    // that bounded tail with readByte instead.
+                    repeat(packetSize) {
+                        response.writeByte(channel.readByte())
+                    }
+                    remaining -= packetSize.toLong()
+                } else {
+                    val packet = channel.readPacket(packetSize)
+                    val count = try {
+                        packet.readAtMostTo(response, packetSize.toLong())
+                    } finally {
+                        packet.close()
+                    }
+                    if (count != packetSize.toLong()) {
+                        throw IOException("Incomplete read from buffered response")
+                    }
+                    remaining -= count
                 }
-                if (count != packetSize.toLong()) {
-                    throw IOException("Incomplete read from buffered response")
-                }
-                remaining -= count
                 continue
             }
 
