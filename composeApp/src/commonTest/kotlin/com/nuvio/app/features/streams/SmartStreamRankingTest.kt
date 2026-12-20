@@ -69,6 +69,89 @@ class SmartStreamRankingTest {
     }
 
     @Test
+    fun `H264 4K capability is independent from HEVC and AV1`() {
+        val screen = SmartScreenInfo(
+            longSidePx = 3840,
+            shortSidePx = 2160,
+            hdrFormats = emptySet(),
+            hevcHardware = false,
+            av1Hardware = false,
+            decodes4k = true,
+            h2644k = true,
+            hevc4k = false,
+            av1_4k = false,
+            externalDisplay = false,
+            isTablet = false,
+        )
+
+        assertTrue(screen.supports4k(SmartCodec.H264))
+        assertFalse(screen.supports4k(SmartCodec.HEVC))
+        assertFalse(screen.supports4k(SmartCodec.AV1))
+    }
+
+    @Test
+    fun `platforms without explicit H264 4K measurement keep legacy fallback`() {
+        val screen = SmartScreenInfo(
+            longSidePx = 3840,
+            shortSidePx = 2160,
+            hdrFormats = emptySet(),
+            hevcHardware = true,
+            av1Hardware = false,
+            decodes4k = true,
+            h2644k = null,
+            externalDisplay = false,
+            isTablet = false,
+        )
+
+        assertTrue(screen.supports4k(SmartCodec.H264))
+    }
+
+    @Test
+    fun `known unsupported H264 4K is penalized even if HEVC can decode 4K`() {
+        val screen = SmartScreenInfo(
+            longSidePx = 3840,
+            shortSidePx = 2160,
+            hdrFormats = emptySet(),
+            hevcHardware = true,
+            av1Hardware = true,
+            decodes4k = true,
+            h2644k = false,
+            hevc4k = true,
+            av1_4k = true,
+            externalDisplay = false,
+            isTablet = false,
+        )
+        val device = SmartDeviceProfile(screen = screen, onWifi = true, memoryMb = 8192)
+        val settings = SmartStreamSettings(resolutionLimit = SmartResolutionLimit.P4K)
+        val target = SmartStreamRanking.target(device, settings)
+        val stream = SmartStreamInfo(
+            resolution = SmartResolution.UHD4K,
+            hdr = null,
+            codec = SmartCodec.H264,
+            audio = emptySet(),
+            source = null,
+            sizeBytes = null,
+            instant = SmartInstant.UNKNOWN,
+            isLowQuality = false,
+        )
+
+        val unsupportedScore = SmartStreamRanking.score(
+            stream,
+            device,
+            target,
+            runtimeSeconds = 120 * 60,
+        )
+        val supportedScore = SmartStreamRanking.score(
+            stream,
+            device.copy(screen = screen.copy(h2644k = true)),
+            target,
+            runtimeSeconds = 120 * 60,
+        )
+
+        assertEquals(50.0, supportedScore - unsupportedScore)
+    }
+
+    @Test
     fun `HLG is not matched by the HDR10 filter`() {
         val hlg = SmartStreamInfo(
             resolution = null,

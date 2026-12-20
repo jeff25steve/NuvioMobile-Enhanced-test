@@ -14,6 +14,7 @@ internal object SmartStreamDeviceContext {
     var context: Context? = null
 }
 
+private const val MIME_H264 = "video/avc"
 private const val MIME_HEVC = "video/hevc"
 private const val MIME_AV1 = "video/av01"
 private const val MIME_DOLBY_VISION = "video/dolby-vision"
@@ -33,11 +34,20 @@ internal actual fun readSmartScreenInfo(): SmartScreenInfo {
     val externalDisplay = (displayManager?.getDisplays(DisplayManager.DISPLAY_CATEGORY_PRESENTATION)?.size ?: 0) > 0
     val hdrTypes = displayHdrTypes(display, mode)
     val decoders = hardwareVideoDecoders()
+    val h264Decoders = decoders.filter { it.supports(MIME_H264) }
     val hevcDecoders = decoders.filter { it.supports(MIME_HEVC) }
     val av1Decoders = decoders.filter { it.supports(MIME_AV1) }
+    val h2644k = h264Decoders.any {
+        it.decodes4k(
+            MIME_H264,
+            CodecProfileLevel.AVCProfileMain,
+            CodecProfileLevel.AVCProfileHigh,
+            CodecProfileLevel.AVCProfileHigh10,
+        )
+    }
     val hevc4k = hevcDecoders.any { it.decodes4k(MIME_HEVC, CodecProfileLevel.HEVCProfileMain10) }
     val av1_4k = av1Decoders.any { it.decodes4k(MIME_AV1, CodecProfileLevel.AV1ProfileMain10) }
-    val decodes4k = hevc4k || av1_4k
+    val decodes4k = h2644k || hevc4k || av1_4k
     return SmartScreenInfo(
         longSidePx = longSide,
         shortSidePx = shortSide,
@@ -49,6 +59,7 @@ internal actual fun readSmartScreenInfo(): SmartScreenInfo {
         decodes4k = decodes4k,
         hevc4k = hevc4k,
         av1_4k = av1_4k,
+        h2644k = h2644k,
         displayHdrCapabilitiesKnown = hdrTypes != null,
         externalDisplay = externalDisplay,
         isTablet = smallestWidthDp >= 600 ||
@@ -82,14 +93,14 @@ private fun MediaCodecInfo.isHardwareDecoder(): Boolean =
 private fun MediaCodecInfo.supports(mime: String): Boolean =
     supportedTypes.any { it.equals(mime, ignoreCase = true) }
 
-private fun MediaCodecInfo.decodes4k(mime: String, main10Profile: Int): Boolean = runCatching {
+private fun MediaCodecInfo.decodes4k(mime: String, vararg supportedProfiles: Int): Boolean = runCatching {
     val type = supportedTypes.first { it.equals(mime, ignoreCase = true) }
     val capabilities = getCapabilitiesForType(type)
     val video = capabilities.videoCapabilities ?: return@runCatching false
-    // Keep resolution and frame-rate checks paired. A decoder supporting one size
+    // Keep resolution, frame-rate and codec-profile checks paired. A decoder supporting one size
     // and another size's frame rate is not proof it can decode either combination.
     val supportsUhd23_976 = video.areSizeAndRateSupported(3840, 2160, 23.976)
     val supportsCinemaUhd23_976 = video.areSizeAndRateSupported(3840, 1600, 23.976)
-    val main10 = capabilities.profileLevels.any { it.profile == main10Profile }
-    (supportsUhd23_976 || supportsCinemaUhd23_976) && main10
+    val hasRequiredProfile = capabilities.profileLevels.any { it.profile in supportedProfiles }
+    (supportsUhd23_976 || supportsCinemaUhd23_976) && hasRequiredProfile
 }.getOrDefault(false)

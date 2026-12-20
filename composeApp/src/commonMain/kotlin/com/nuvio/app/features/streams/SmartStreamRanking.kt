@@ -149,11 +149,19 @@ internal object SmartStreamRanking {
             null -> 0.0
         }
         // A 4K capability measured for another codec is not evidence this codec can decode 4K.
+        // H.264 is checked only when the platform supplied an explicit AVC capability measurement;
+        // platforms without that measurement retain their previous aggregate behavior.
         val codec = info.codec
+        val hasCodecSpecific4kMeasurement = when (codec) {
+            SmartCodec.H264 -> device.screen.h2644k != null
+            SmartCodec.HEVC, SmartCodec.AV1 -> true
+            else -> false
+        }
         if (
             lines != null &&
             lines >= 2160 &&
-            (codec == SmartCodec.HEVC || codec == SmartCodec.AV1) &&
+            codec != null &&
+            hasCodecSpecific4kMeasurement &&
             !device.screen.supports4k(codec)
         ) {
             score -= 50.0

@@ -12,6 +12,9 @@ internal data class SmartScreenInfo(
     val decodes4k: Boolean,
     val hevc4k: Boolean = false,
     val av1_4k: Boolean = false,
+    // Null means the platform does not expose a codec-specific H.264 4K measurement.
+    // Android supplies an explicit result; other platforms retain the legacy aggregate fallback.
+    val h2644k: Boolean? = null,
     val displayHdrCapabilitiesKnown: Boolean = true,
     val externalDisplay: Boolean,
     val isTablet: Boolean,
@@ -20,9 +23,10 @@ internal data class SmartScreenInfo(
         get() = hdrFormats.isNotEmpty()
 
     fun supports4k(codec: SmartCodec): Boolean = when (codec) {
+        SmartCodec.H264 -> h2644k ?: decodes4k
         SmartCodec.HEVC -> hevc4k
         SmartCodec.AV1 -> av1_4k
-        else -> decodes4k
+        SmartCodec.OTHER -> decodes4k
     }
 }
 
