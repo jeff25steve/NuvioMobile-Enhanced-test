@@ -2,7 +2,7 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.read
+import io.ktor.utils.io.InternalAPI
 import kotlinx.io.IOException
 
 /**
@@ -13,6 +13,7 @@ import kotlinx.io.IOException
  * than using readAvailable(), whose closed-channel result can precede draining
  * the final buffered bytes.
  */
+@OptIn(InternalAPI::class)
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
     maxBytes: Int,
@@ -23,25 +24,22 @@ internal suspend fun readBoundedResponseBytes(
     var size = 0
     try {
         while (size < response.size) {
-            val count = channel.read { source, offset, length ->
-                val consumed = minOf(length, response.size - size)
-                source.copyInto(
-                    destination = response,
-                    destinationOffset = size,
-                    startIndex = offset,
-                    endIndex = offset + consumed,
-                )
-                consumed
-            }
-            if (count <= 0) break
+            // ByteReadChannel.read/readAvailable can report EOF before the final
+            // buffered bytes are consumed. Read the channel's buffer directly,
+            // and only suspend when that buffer is empty.
+            if (channel.readBuffer.exhausted() && !channel.awaitContent()) break
+
+            val endIndex = size + minOf(channel.readBuffer.remaining.toInt(), response.size - size)
+            val count = channel.readBuffer.readAtMostTo(response, size, endIndex)
+            if (count < 0) break
             size += count
         }
 
-        channel.closedCause?.let { throw it }
         if (size > maxBytes) {
             channel.cancel(IOException("Response exceeds size limit"))
             return null
         }
+        channel.closedCause?.let { throw it }
         return response.copyOf(size)
     } catch (cause: Throwable) {
         channel.cancel(cause)
