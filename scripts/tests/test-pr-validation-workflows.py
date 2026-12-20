@@ -159,6 +159,11 @@ class PrValidationWorkflowTests(unittest.TestCase):
             self.assertIn("actions/checkout@v7", workflow, relative_path)
             self.assertNotIn("actions/checkout@v6", workflow, relative_path)
 
+    def test_actionlint_knows_the_repository_custom_runner_labels(self):
+        config = read(".github/actionlint.yaml")
+        self.assertIn("self-hosted-runner:", config)
+        self.assertRegex(config, r"(?m)^\s+- xcode-27\s*$")
+
     def test_all_workflow_checkout_tags_use_current_major(self):
         workflow_dir = ROOT / ".github" / "workflows"
         workflow_files = sorted(workflow_dir.glob("*.yml")) + sorted(workflow_dir.glob("*.yaml"))
