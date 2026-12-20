@@ -49,7 +49,7 @@ desugarJdkLibs = "2.1.5"
 sentry = "8.64.0"
 sentryGradle = "6.27.0"
 play-services-cast-framework = "22.1.0"
-androidx-mediarouter = "1.7.0"
+androidx-mediarouter = "1.9.1"
 
 [libraries]
 kotlin-test = { module = "org.jetbrains.kotlin:kotlin-test", version.ref = "kotlin" }
