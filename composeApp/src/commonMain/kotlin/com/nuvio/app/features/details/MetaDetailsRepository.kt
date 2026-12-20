@@ -51,6 +51,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import nuvio.composeapp.generated.resources.*
@@ -106,6 +107,7 @@ object MetaDetailsRepository {
     val uiState: StateFlow<MetaDetailsUiState> = _uiState.asStateFlow()
     private var activeRequestKey: String? = null
     private var activeLoadJob: Job? = null
+    private val catalogDetailPrefetchMutex = Mutex()
     private val cachedMetaByRequestKey = MetaCacheLru<CachedMetaEntry>(
         maxEntries = MAX_CACHED_META_ENTRIES,
         maxWeight = MAX_CACHED_META_VIDEOS,
@@ -548,6 +550,87 @@ object MetaDetailsRepository {
                 fallbackItemType = fallbackItemType,
             )
         }.withUnreleasedFilter()
+    }
+
+    /**
+     * Warms the exact detail request that a Home catalogue poster will open.
+     *
+     * This path is intentionally invisible to the current UI: it only populates the
+     * existing bounded metadata cache, and it can be cancelled by the caller when
+     * the user's scroll/visibility intent changes.
+     */
+    suspend fun prefetch(
+        type: String,
+        id: String,
+        preferredMetaProviderKey: String? = null,
+        catalogMetaProviderKey: String? = null,
+    ) {
+        if (type.isBlank() || id.isBlank()) return
+        if (ServerItemRef.parse(id) != null) return
+        if (NetworkStatusRepository.uiState.value.isOfflineLike) return
+
+        val requestKey = metaDetailsRequestKey(
+            type = type,
+            id = id,
+            preferredMetaProviderKey = preferredMetaProviderKey,
+            catalogMetaProviderKey = catalogMetaProviderKey,
+        )
+        if (cachedMetaByRequestKey[requestKey] != null) return
+        if (isSameActiveMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob)) return
+
+        // Never queue speculative work behind another shelf. User-triggered detail
+        // loads remain independent and always take priority over this best-effort path.
+        if (!catalogDetailPrefetchMutex.tryLock()) return
+        try {
+            if (NetworkStatusRepository.uiState.value.isOfflineLike) return
+            if (cachedMetaByRequestKey[requestKey] != null) return
+            if (isSameActiveMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob)) return
+
+            val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
+            if (NetworkStatusRepository.uiState.value.isOfflineLike) return
+            if (cachedMetaByRequestKey[requestKey] != null) return
+            if (isSameActiveMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob)) return
+
+            val manifests = findReadyMetaManifestCandidates(
+                type = type,
+                originalId = id,
+                resolvedId = metaLookupId,
+                preferredProviderKey = preferredMetaProviderKey,
+                catalogMetaProviderKey = catalogMetaProviderKey,
+            )
+            if (NetworkStatusRepository.uiState.value.isOfflineLike) return
+            if (cachedMetaByRequestKey[requestKey] != null) return
+            if (isSameActiveMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob)) return
+
+            val enrichmentItemId = tmdbEnrichmentFallbackItemId(id, metaLookupId)
+            val addonResult = if (manifests.isEmpty()) {
+                null
+            } else {
+                withContext(Dispatchers.Default) {
+                    fetchFirstAvailableMeta(
+                        manifests = manifests,
+                        type = type,
+                        enrichmentItemId = enrichmentItemId,
+                    )
+                }
+            }
+            val result = addonResult ?: tryFetchTmdbFallbackMeta(type = type, id = id)
+                ?.let { meta -> FetchedMetaDetails(meta = meta, source = MetaDetailsSource.Tmdb) }
+                ?: return
+
+            // A real navigation/load may have completed while the speculative fetch
+            // was running. Never let the speculative result replace that entry.
+            if (NetworkStatusRepository.uiState.value.isOfflineLike) return
+            if (cachedMetaByRequestKey[requestKey] != null) return
+            if (isSameActiveMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob)) return
+
+            cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
+                baseMeta = result.meta,
+                source = result.source,
+            )
+        } finally {
+            catalogDetailPrefetchMutex.unlock()
+        }
     }
 
     fun clearCachedMetadata() {
