@@ -1,6 +1,6 @@
 # Incremental stream-search index and result reuse
 
-**Status:** Proposed focused Android phone/tablet responsiveness improvement.
+**Status:** Implemented on an isolated branch; exact-head CI and independent review remain required.
 **Target:** `main-build-testing`
 **Scope:** Existing common stream search cache only.
 
