@@ -91,9 +91,13 @@ internal fun catalogGridPosterPrefetchRange(
     val firstCandidate = firstPrefetchRow * columns
     if (firstCandidate >= itemCount.toLong()) return null
 
+    val requestCount = minOf(
+        CATALOG_GRID_PREFETCH_MAX_REQUESTS.toLong(),
+        CATALOG_GRID_PREFETCH_ROWS.toLong() * columns,
+    )
     val lastCandidate = minOf(
         itemCount.toLong() - 1L,
-        firstCandidate + CATALOG_GRID_PREFETCH_MAX_REQUESTS - 1L,
+        firstCandidate + requestCount - 1L,
     )
     return firstCandidate.toInt()..lastCandidate.toInt()
 }
