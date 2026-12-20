@@ -36,7 +36,11 @@ def verify_manifest(manifest_path: pathlib.Path, apk_specs: list[str]) -> list[s
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
         raise ValueError(f"Cannot read provenance JSON: {error}") from error
 
-    if not isinstance(manifest, dict) or manifest.get("schema_version") != 1:
+    if (
+        not isinstance(manifest, dict)
+        or type(manifest.get("schema_version")) is not int
+        or manifest["schema_version"] != 1
+    ):
         raise ValueError("Unsupported or malformed APK provenance schema.")
     artifacts = manifest.get("artifacts")
     if not isinstance(artifacts, list) or not artifacts:
@@ -54,8 +58,10 @@ def verify_manifest(manifest_path: pathlib.Path, apk_specs: list[str]) -> list[s
         if not isinstance(item, dict):
             raise ValueError("Every provenance artifact entry must be an object.")
         variant = item.get("variant")
-        if variant not in {"full-debug", "playstore-debug"} or variant in recorded:
-            raise ValueError(f"Invalid or duplicate manifest APK variant: {variant!r}")
+        if not isinstance(variant, str) or variant not in {"full-debug", "playstore-debug"}:
+            raise ValueError(f"Invalid manifest APK variant: {variant!r}")
+        if variant in recorded:
+            raise ValueError(f"Duplicate manifest APK variant: {variant!r}")
         file_name = item.get("file_name")
         size_bytes = item.get("size_bytes")
         digest = item.get("sha256")
