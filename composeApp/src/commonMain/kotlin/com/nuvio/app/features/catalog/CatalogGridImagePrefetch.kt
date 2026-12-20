@@ -125,22 +125,32 @@ internal fun catalogGridPosterImageSize(
  * The visible catalogue tile and its speculative request must share this exact cache identity.
  * Keep the fallback URL in Coil's memory-key extras rather than inventing a prefetch-only key.
  */
+internal fun catalogPosterImageModel(
+    context: PlatformContext,
+    imageUrl: String,
+    fallbackImageUrl: String?,
+): Any {
+    val fallback = fallbackImageUrl?.takeIf { it.isNotBlank() && it != imageUrl }
+    return if (fallback == null) {
+        imageUrl
+    } else {
+        ImageRequest.Builder(context)
+            .data(imageUrl)
+            .memoryCacheKeyExtras(
+                mapOf(CustomPosterFallbackInterceptor.FALLBACK_URL_KEY to fallback),
+            )
+            .build()
+    }
+}
+
+/** Build the same request represented by the visible tile's model, for cache warming. */
 internal fun catalogPosterImageRequest(
     context: PlatformContext,
     imageUrl: String,
     fallbackImageUrl: String?,
-): ImageRequest {
-    val fallback = fallbackImageUrl?.takeIf { it.isNotBlank() && it != imageUrl }
-    return ImageRequest.Builder(context)
-        .data(imageUrl)
-        .apply {
-            if (fallback != null) {
-                memoryCacheKeyExtras(
-                    mapOf(CustomPosterFallbackInterceptor.FALLBACK_URL_KEY to fallback),
-                )
-            }
-        }
-        .build()
+): ImageRequest = when (val model = catalogPosterImageModel(context, imageUrl, fallbackImageUrl)) {
+    is ImageRequest -> model
+    else -> ImageRequest.Builder(context).data(model).build()
 }
 
 /**
