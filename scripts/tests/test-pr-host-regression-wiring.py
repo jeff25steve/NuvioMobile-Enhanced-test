@@ -38,6 +38,7 @@ class PrHostRegressionWiringTests(unittest.TestCase):
     def test_pr_validation_contract_workflow_runs_this_contract(self):
         workflow = read(".github/workflows/pr-validation-contracts.yml")
         self.assertIn("python3 scripts/tests/test-pr-host-regression-wiring.py", workflow)
+        self.assertEqual(workflow.count("scripts/tests/test-pr-host-regression-wiring.py"), 3)
 
 
 if __name__ == "__main__":
