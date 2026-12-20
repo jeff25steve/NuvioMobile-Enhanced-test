@@ -767,9 +767,14 @@ private class NativeReadAheadDataSource(
         } finally {
             val blocksToFree = synchronized(current.lock) {
                 current.readerDone = true
-                // Once the producer has stopped, no queued or recycled block can be reused.
-                current.lock.notifyAll()
-                current.detachIfIdle()
+                // Once the producer has stopped, recycled blocks can no longer be reused,
+                // even when the consumer keeps the session open to drain queued chunks.
+                buildList {
+                    while (current.freeBlocks.isNotEmpty()) {
+                        add(current.freeBlocks.removeFirst())
+                    }
+                    addAll(current.detachIfIdle())
+                }.also { current.lock.notifyAll() }
             }
             releaseNativeBlocks(blocksToFree, "reader shutdown")
         }
