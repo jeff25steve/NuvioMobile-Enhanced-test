@@ -16,7 +16,7 @@
 - [x] Test that legacy running-low trim levels apply a bounded 30-second cooldown; UI-hidden/background trim remains until foreground recovery.
 - [x] Test that Android `onLowMemory` state applies a bounded cooldown and foreground recovery clears it.
 - [x] Test that consumed blocks stop being recycled while constrained and retain the existing recycle behavior while healthy.
-- [x] Test 16 MiB healthy block allocation and the at-most-32 KiB already-read overflow during a pressure transition.
+- [x] Test 16 MiB healthy block allocation and the at-most-32 KiB already-read overflow during a pressure transition, including a small block allocation when the queue has room.
 
 ## Task 3 — Implement event-driven process pressure state
 
@@ -31,7 +31,7 @@
 - [x] Store the one-time recycled-pool flush state under the session queue lock, detach blocks under lock and free them outside the lock.
 - [x] Stop recycling consumed blocks while the pressure flag is set.
 - [x] Preserve queued bytes, order, cancellation, close and failure semantics.
-- [x] Preserve the at-most-32 KiB in-flight read when the ceiling shrinks; do not allocate another 16 MiB block.
+- [x] Preserve the at-most-32 KiB in-flight read when the ceiling shrinks; pressure-mode block allocation is capped to that already-fetched size.
 
 ## Task 5 — Review and validate
 

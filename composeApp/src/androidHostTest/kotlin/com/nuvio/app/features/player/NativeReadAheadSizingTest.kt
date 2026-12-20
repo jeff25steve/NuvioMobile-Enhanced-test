@@ -48,6 +48,19 @@ class NativeReadAheadSizingTest {
     }
 
     @Test
+    fun pressureSizedBlockDoesNotReserveMoreThanTheAlreadyReadScratchBytes() {
+        assertEquals(
+            32 * 1024,
+            readAheadBlockAllocationSizeBytes(
+                capacityBytes = 128L * 1024L * 1024L,
+                queuedBytes = 0L,
+                bytesAlreadyRead = 32 * 1024,
+                memoryConstrained = true,
+            ),
+        )
+    }
+
+    @Test
     fun rejectsRequestsWithoutRemainingCapacity() {
         assertFailsWith<IllegalArgumentException> {
             readAheadBlockSizeBytes(8L * 1024 * 1024, 8L * 1024 * 1024)

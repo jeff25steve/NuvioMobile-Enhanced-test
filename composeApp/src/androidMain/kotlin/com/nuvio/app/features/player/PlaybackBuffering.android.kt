@@ -48,6 +48,7 @@ internal fun readAheadBlockAllocationSizeBytes(
     capacityBytes: Long,
     queuedBytes: Long,
     bytesAlreadyRead: Int,
+    memoryConstrained: Boolean = false,
 ): Int {
     require(queuedBytes >= 0L) { "Queued read-ahead bytes cannot be negative" }
     require(bytesAlreadyRead in 1..READ_AHEAD_BLOCK_BYTES) {
@@ -58,7 +59,8 @@ internal fun readAheadBlockAllocationSizeBytes(
     // If the budget shrinks while upstream.read is blocked, retain only the bytes already read
     // into the scratch buffer. Do not reserve a full 16 MiB block beyond the new ceiling.
     val requiredCapacity = queuedBytes + bytesAlreadyRead.toLong()
-    return readAheadBlockSizeBytes(maxOf(capacityBytes, requiredCapacity), queuedBytes)
+    val blockSize = readAheadBlockSizeBytes(maxOf(capacityBytes, requiredCapacity), queuedBytes)
+    return if (memoryConstrained) minOf(blockSize, bytesAlreadyRead) else blockSize
 }
 
 internal fun shouldReleaseReadAheadBlock(
@@ -699,6 +701,7 @@ private class NativeReadAheadDataSource(
                                 capacityBytes = capacitySnapshot,
                                 queuedBytes = current.queuedBytes,
                                 bytesAlreadyRead = read - offset,
+                                memoryConstrained = memoryBudget.isMemoryConstrained,
                             )
                         }
                         val block = obtainBlock(current, allocationSize)

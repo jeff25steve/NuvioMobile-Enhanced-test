@@ -51,7 +51,7 @@ On Android 14 and later, applications are not notified of the old running-low tr
 - No behavior change on the healthy foreground path; the configured budget is still used exactly.
 - Pressure is a process-wide volatile flag set by Android callbacks, so the producer and consumer can see it without blocking on system services.
 - Free recycled blocks outside the queue lock. SharedMemory unmap/close must never extend the critical section.
-- A pressure transition while upstream `read()` is already blocked may allow only the already-read 32 KiB scratch chunk to be queued beyond the new ceiling; do not reserve a full additional 16 MiB block.
+- A pressure transition while upstream `read()` is already blocked may allow only the already-read 32 KiB scratch chunk to be queued beyond the new ceiling; pressure-mode native block allocation is sized to those bytes, not a full additional 16 MiB block.
 - Existing queued data remains intact and is drained in order.
 - Legacy running-level trim and `onLowMemory` events have a 30-second cooldown so a missing recovery callback cannot leave the cap active indefinitely.
 - `onStart()` recovery clears background and temporary pressure when the main app Activity returns to foreground. Android callbacks after that point can reapply pressure.
@@ -64,6 +64,7 @@ On Android 14 and later, applications are not notified of the old running-low tr
 - Legacy running-low and `onLowMemory` pressure expires after 30 seconds; returning the main Activity to foreground clears all pressure immediately.
 - Pressure prevents block recycling and frees the idle recycled pool without touching queued media bytes.
 - Pressure changes are visible to the consumer even if the producer is stalled waiting for upstream network data.
+- While pressure is active, each newly allocated native block is no larger than the bytes already fetched into the scratch buffer.
 - Shared-memory freeing remains outside the queue lock.
 - No ActivityManager memory polling or one-second Binder calls are introduced.
 - Existing block sizing, queue ordering, cancellation, close, mapped-memory cleanup, and playback buffering tests remain valid.
