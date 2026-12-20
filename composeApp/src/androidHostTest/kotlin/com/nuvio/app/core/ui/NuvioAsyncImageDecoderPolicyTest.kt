@@ -1,11 +1,11 @@
 package com.nuvio.app.core.ui
 
 import android.content.Context
-import androidx.test.core.app.ApplicationProvider
 import coil3.decode.BitmapFactoryDecoder
 import coil3.request.ImageRequest
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -14,7 +14,7 @@ import kotlin.test.assertNull
 
 @RunWith(RobolectricTestRunner::class)
 class NuvioAsyncImageDecoderPolicyTest {
-    private val context: Context = ApplicationProvider.getApplicationContext()
+    private val context: Context = RuntimeEnvironment.getApplication()
 
     private fun posterRequest(imageUrl: String, animateIfPossible: Boolean): ImageRequest =
         ImageRequest.Builder(context)
