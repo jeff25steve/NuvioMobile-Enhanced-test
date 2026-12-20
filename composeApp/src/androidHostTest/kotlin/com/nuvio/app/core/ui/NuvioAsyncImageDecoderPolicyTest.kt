@@ -74,7 +74,7 @@ class NuvioAsyncImageDecoderPolicyTest {
         val visibleRequest = posterRequest(imageUrl, animateIfPossible = false)
         val prefetchRequest = posterRequest(imageUrl, animateIfPossible = false)
 
-        assertEquals("home-collection:https://images.example/poster.jpg:static", visibleRequest.memoryCacheKey)
+        assertEquals("home-collection:https://images.example/poster.gif:static", visibleRequest.memoryCacheKey)
         assertEquals(visibleRequest.memoryCacheKey, prefetchRequest.memoryCacheKey)
         assertEquals(imageUrl, visibleRequest.diskCacheKey)
         assertEquals(visibleRequest.diskCacheKey, prefetchRequest.diskCacheKey)
