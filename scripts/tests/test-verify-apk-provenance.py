@@ -97,10 +97,19 @@ class VerifyApkProvenanceTests(unittest.TestCase):
         self.manifest.write_text("{", encoding="utf-8")
         malformed = self.verify(f"full-debug={self.full}")
         self.assertNotEqual(malformed.returncode, 0)
-        self.write_manifest(schema_version=2)
-        unsupported = self.verify(f"full-debug={self.full}", f"playstore-debug={self.store}")
-        self.assertNotEqual(unsupported.returncode, 0)
-        self.assertIn("Unsupported", unsupported.stderr)
+        for schema_version in (2, True, "1"):
+            with self.subTest(schema_version=schema_version):
+                self.write_manifest(schema_version=schema_version)
+                unsupported = self.verify(f"full-debug={self.full}", f"playstore-debug={self.store}")
+                self.assertNotEqual(unsupported.returncode, 0)
+                self.assertIn("Unsupported", unsupported.stderr)
+
+    def test_rejects_non_string_manifest_variant_without_traceback(self):
+        self.write_manifest(artifacts=[{"variant": ["full-debug"]}])
+        result = self.verify(f"full-debug={self.full}")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Invalid manifest APK variant", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
 
     def test_rejects_symlinked_apk(self):
         link = self.root / "linked.apk"
