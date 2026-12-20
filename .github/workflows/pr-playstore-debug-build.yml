@@ -172,7 +172,7 @@ jobs:
 
       - name: Require shared TMDB application credential
         if: needs.plan.result == 'success'
-        run: bash scripts/require-tmdb-app-credential.sh local.properties
+        run: bash scripts/require-tmdb-app-credential.sh local.properties --verify
 
       - name: Set up Rust
         if: needs.plan.result == 'success'

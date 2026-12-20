@@ -286,7 +286,7 @@ jobs:
           done
 
       - name: Require shared TMDB application credential
-        run: bash scripts/require-tmdb-app-credential.sh local.properties
+        run: bash scripts/require-tmdb-app-credential.sh local.properties --verify
 
       - name: Set up Rust
         run: |

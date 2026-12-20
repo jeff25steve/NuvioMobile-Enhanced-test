@@ -1,9 +1,9 @@
 # TMDB App Credential Reliability Plan
 
-**Goal:** Ensure Android builds that are intended to ship the rich metadata feature always receive the shared Nuvio TMDB application credential, so users do not need personal keys.
+**Goal:** Ensure Android builds that ship rich metadata have a working shared Nuvio TMDB application credential, so users do not need personal keys.
 
-**Architecture:** Keep the existing TMDB v3-key and v4-read-token request support. Prefer the dedicated `TMDB_API_KEY` Actions secret when present, while retaining `TMDB_API_KEY` from the existing encoded `NUVIO_LOCAL_PROPERTIES_BASE64` bundle as a fallback. Fail Android debug/release artifact workflows early when neither source is configured; never print the credential.
+**Architecture:** Keep existing TMDB v3 API-key and v4 read-token support. Prefer the dedicated `TMDB_API_KEY` Actions secret while retaining the existing `NUVIO_LOCAL_PROPERTIES_BASE64` property bundle as a fallback. Android artifact workflows fail early when neither source is configured and verify the credential against TMDB's lightweight `/3/configuration` endpoint before building. The value is masked and never printed.
 
-**Files:** Update the Gradle generated-config input precedence; add a small shell validator and shell regression tests; wire the validator into Full Debug, Play Store Debug, Android release and the reusable Android host test workflow.
+**Files:** Update the Gradle generated-config input precedence; add a shell credential validator and shell regression tests; wire authenticated validation into Full Debug, Play Store Debug and Android release workflows.
 
-**Verification:** Run the credential validator tests, confirm the workflow YAML and Gradle edits, and inspect current-head Android host/build workflow results. iOS status is not a gate.
+**Verification:** Test environment-secret and local-property inputs, v3 and v4 authentication modes, blank/missing credentials and rejected credentials. Then inspect current-head Android host tests and APK builds. iOS status is not a gate.
