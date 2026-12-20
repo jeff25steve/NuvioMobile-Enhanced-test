@@ -359,38 +359,6 @@ jobs:
       - name: Generate APK provenance manifest
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
         env:
-          PR_NUMBER: \${{ github.event.pull_request.number || '' }}
-          PR_HEAD_SHA: \${{ github.event.pull_request.head.sha || '' }}
-          PR_BASE_SHA: \${{ github.event.pull_request.base.sha || '' }}
-        shell: bash
-        run: |
-          set -euo pipefail
-          manifest_dir="$RUNNER_TEMP/nuvio-apk-provenance"
-          args=()
-          full_apk="androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
-          playstore_apk="androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk"
-          if [[ -s "$full_apk" ]]; then
-            args+=(--apk "full-debug=$full_apk")
-          fi
-          if [[ -s "$playstore_apk" ]]; then
-            args+=(--apk "playstore-debug=$playstore_apk")
-          fi
-          python3 scripts/ci/apk_provenance.py \\
-            --output "$manifest_dir/provenance.json" "\${args[@]}"
-
-      - name: Upload APK provenance manifest
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
-        uses: actions/upload-artifact@v7
-        with:
-          name: nuvio-apk-provenance-\${{ github.run_id }}-\${{ github.run_attempt }}
-          path: \${{ runner.temp }}/nuvio-apk-provenance/provenance.json
-          if-no-files-found: error
-          retention-days: 14
-
-
-      - name: Generate APK provenance manifest
-        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
-        env:
           PR_NUMBER: ${{ github.event.pull_request.number || '' }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha || '' }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha || '' }}
