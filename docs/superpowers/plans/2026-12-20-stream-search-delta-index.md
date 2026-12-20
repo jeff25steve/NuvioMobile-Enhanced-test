@@ -39,9 +39,9 @@
 - `IndexedStreamGroup(key, source, indexedStreams)`.
 - `reconcileIndexedStreamGroups(groups, previous): List<IndexedStreamGroup>`.
 
-- [ ] **Step 1: Add common tests for append, group replacement, metadata-only copies, duplicate IDs and order.**
+- [x] **Step 1: Add common tests for append, group replacement, metadata-only copies, duplicate IDs and order.**
 - [ ] **Step 2: Run the focused common tests and confirm the new reuse assertions fail against the current full rebuild.**
-- [ ] **Step 3: Implement stable group keys and source-list-identity reconciliation.**
+- [x] **Step 3: Implement stable group keys and source-list-identity reconciliation.**
 - [ ] **Step 4: Run the focused test and Android host regression suite.**
 
 ### Task 2: Reuse filtered groups across progressive snapshots
@@ -53,15 +53,18 @@
 **Interface:**
 - `StreamSearchIndexCache.filter(groups, terms)` remains the only cache entry point.
 
-- [ ] **Step 1: Test same-query append/replacement preserving unchanged filtered stream-list references.**
-- [ ] **Step 2: Reuse unchanged filtered groups and rebuild only new/changed groups.**
-- [ ] **Step 3: Verify query-change, blank-query and same-snapshot identity contracts remain unchanged.**
+- [x] **Step 1: Test same-query append/replacement preserving unchanged filtered stream-list references.**
+- [x] **Step 2: Reuse unchanged filtered groups and rebuild only new/changed groups.**
+- [x] **Step 3: Verify query-change, blank-query and same-snapshot identity contracts remain unchanged.**
 - [ ] **Step 4: Run focused tests and exact-head Android host CI.**
 
 ### Task 3: Final review and evidence
 
-- [ ] **Step 1: Review the final diff against all search semantic and cache-retention invariants.**
+- [x] **Step 1: Review the final diff against all search semantic and cache-retention invariants.**
 - [ ] **Step 2: Verify exact-head CI and record any device-profiling gap.**
 - [ ] **Step 3: Open a focused PR; do not merge until required checks and independent review pass.**
 
 **Execution note:** The session environment has no repository checkout, so no local Gradle execution or true red run can be claimed. JetBrains' official Kotlin language reference confirms that `===` checks object identity while `==` checks structural equality, and that data-class `copy()` creates a new object; this implementation uses those semantics to avoid stale content and to refresh group metadata.
+
+
+**Execution note:** The session runtime has no working repository checkout, so no local Gradle execution or true red run could be performed. Context7 returned its monthly quota limit and Exa reported no API credits. JetBrains' official Kotlin language reference and the current repository implementation were used to validate the common-code identity/copy semantics. Exact-head Android host CI and platform checks remain required.
