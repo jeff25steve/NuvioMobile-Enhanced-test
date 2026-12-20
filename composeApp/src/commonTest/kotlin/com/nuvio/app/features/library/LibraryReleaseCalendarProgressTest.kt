@@ -135,4 +135,111 @@ class LibraryReleaseCalendarProgressTest {
         assertEquals(started, cancelled)
         assertEquals(2, cancelled.size)
     }
+    @Test
+    fun failedSeriesKeepsPreviousCalendarEvents() {
+        val series = calendarTestLibraryItem("series-a")
+        val previous = listOf(
+            calendarTestEvent(series, "episode:old-march", "2026-03-02"),
+            calendarTestEvent(series, "item:series-a", "2026-03-01"),
+        )
+
+        val merged = mergeLibraryCalendarSeriesProgress(
+            currentEvents = previous,
+            progress = LibraryCalendarSeriesProgress(item = series, events = null),
+            targetMonthKeys = setOf("2026-03"),
+        )
+
+        assertEquals(previous, merged)
+    }
+
+    @Test
+    fun successfulSeriesReplacesOnlyItsTargetMonthAndPreservesOtherSeries() {
+        val series = calendarTestLibraryItem("series-a")
+        val otherSeries = calendarTestLibraryItem("series-b")
+        val previous = listOf(
+            calendarTestEvent(series, "episode:old-march", "2026-03-02"),
+            calendarTestEvent(series, "episode:old-april", "2026-04-02"),
+            calendarTestEvent(otherSeries, "episode:other-march", "2026-03-03"),
+            calendarTestEvent(series, "item:series-a", "2026-03-01"),
+            calendarTestEvent(otherSeries, "item:series-b", "2026-03-01"),
+        )
+        val fresh = listOf(calendarTestEvent(series, "episode:new-march", "2026-03-06"))
+
+        val merged = mergeLibraryCalendarSeriesProgress(
+            currentEvents = previous,
+            progress = LibraryCalendarSeriesProgress(item = series, events = fresh),
+            targetMonthKeys = setOf("2026-03"),
+        )
+
+        assertEquals(
+            setOf(
+                "episode:old-april",
+                "episode:other-march",
+                "item:series-b",
+                "episode:new-march",
+            ),
+            merged.map { it.key }.toSet(),
+        )
+        assertFalse(merged.any { it.key == "episode:old-march" })
+        assertFalse(merged.any { it.key == "item:series-a" })
+    }
+
+    @Test
+    fun successfulEmptySeriesRemovesStaleEpisodesButKeepsItsFallback() {
+        val series = calendarTestLibraryItem("series-a")
+        val previous = listOf(
+            calendarTestEvent(series, "episode:old-march", "2026-03-02"),
+            calendarTestEvent(series, "episode:old-april", "2026-04-02"),
+            calendarTestEvent(series, "item:series-a", "2026-03-01"),
+        )
+
+        val merged = mergeLibraryCalendarSeriesProgress(
+            currentEvents = previous,
+            progress = LibraryCalendarSeriesProgress(item = series, events = emptyList()),
+            targetMonthKeys = setOf("2026-03"),
+        )
+
+        assertEquals(setOf("episode:old-april", "item:series-a"), merged.map { it.key }.toSet())
+    }
+
+    @Test
+    fun episodeOutsideTargetMonthDoesNotSuppressFallbackInsideTargetMonth() {
+        val series = calendarTestLibraryItem("series-a")
+        val previous = listOf(
+            calendarTestEvent(series, "episode:old-april", "2026-04-02"),
+            calendarTestEvent(series, "item:series-a", "2026-03-01"),
+        )
+
+        val merged = mergeLibraryCalendarSeriesProgress(
+            currentEvents = previous,
+            progress = LibraryCalendarSeriesProgress(item = series, events = emptyList()),
+            targetMonthKeys = setOf("2026-03"),
+        )
+
+        assertEquals(setOf("episode:old-april", "item:series-a"), merged.map { it.key }.toSet())
+    }
+
+    private fun calendarTestLibraryItem(id: String): LibraryItem = LibraryItem(
+        id = id,
+        type = "series",
+        name = "Series $id",
+        savedAtEpochMs = 0L,
+    )
+
+    private fun calendarTestEvent(
+        item: LibraryItem,
+        key: String,
+        dateIso: String,
+    ): LibraryCalendarEvent {
+        val date = requireNotNull(parseLibraryCalendarDate(dateIso))
+        return LibraryCalendarEvent(
+            key = key,
+            date = date,
+            rawReleaseInfo = dateIso,
+            item = item,
+            title = item.name,
+            sortTitle = item.name,
+        )
+    }
+
 }
