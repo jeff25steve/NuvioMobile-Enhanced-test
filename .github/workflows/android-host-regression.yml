@@ -12,7 +12,7 @@ defaults:
 
 env:
   CONTRIBUTIONS_URL: https://api.github.com/repos/luqmanfadlli/NuvioMobile-Enhanced/contributors?per_page=100
-  MIN_GRADLE_VERSION: '9.9.3'
+  MIN_GRADLE_VERSION: '9.9.4'
   GRADLE_MAX_WORKERS: '2'
 
 jobs:
