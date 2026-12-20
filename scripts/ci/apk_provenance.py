@@ -35,9 +35,10 @@ def read_gradle_wrapper(path: pathlib.Path) -> dict[str, str]:
     checksums = values.get("distributionSha256Sum", [])
     if len(urls) != 1 or len(checksums) != 1:
         raise ValueError("Gradle wrapper must declare exactly one distribution URL and SHA-256.")
+    distribution_url = urls[0].replace("\\\\:", ":")
     match = re.fullmatch(
-        r"https\\://services[.]gradle[.]org/distributions/gradle-([0-9]+[.][0-9]+[.][0-9]+)-bin[.]zip",
-        urls[0].replace(r"\\:", ":"),
+        r"https://services[.]gradle[.]org/distributions/gradle-([0-9]+[.][0-9]+[.][0-9]+)-bin[.]zip",
+        distribution_url,
     )
     if not match:
         raise ValueError("Gradle wrapper distribution URL must identify an exact official -bin version.")
@@ -45,7 +46,7 @@ def read_gradle_wrapper(path: pathlib.Path) -> dict[str, str]:
         raise ValueError("Gradle wrapper distribution SHA-256 must contain exactly 64 hexadecimal characters.")
     return {
         "version": match.group(1),
-        "distribution_url": urls[0].replace(r"\\:", ":"),
+        "distribution_url": distribution_url,
         "distribution_sha256": checksums[0].lower(),
     }
 
@@ -92,6 +93,13 @@ def build_manifest(apk_specs: list[str], wrapper_path: pathlib.Path, env: dict[s
     if missing:
         raise ValueError("Missing GitHub build identity: " + ", ".join(missing))
 
+    try:
+        run_attempt = int(env["GITHUB_RUN_ATTEMPT"])
+    except ValueError as error:
+        raise ValueError("GITHUB_RUN_ATTEMPT must be an integer.") from error
+    if run_attempt < 1:
+        raise ValueError("GITHUB_RUN_ATTEMPT must be at least one.")
+
     return {
         "schema_version": 1,
         "repository": env["GITHUB_REPOSITORY"],
@@ -99,7 +107,7 @@ def build_manifest(apk_specs: list[str], wrapper_path: pathlib.Path, env: dict[s
         "event_name": env["GITHUB_EVENT_NAME"],
         "ref": env["GITHUB_REF"],
         "run_id": env["GITHUB_RUN_ID"],
-        "run_attempt": int(env["GITHUB_RUN_ATTEMPT"]),
+        "run_attempt": run_attempt,
         "tested_commit": env["GITHUB_SHA"],
         "pull_request": pull_request,
         "gradle": read_gradle_wrapper(wrapper_path),
@@ -126,7 +134,7 @@ def main() -> int:
             json.dumps(manifest, indent=2, sort_keys=True) + "\\n",
             encoding="utf-8",
         )
-    except (OSError, ValueError, json.JSONDecodeError) as error:
+    except (OSError, ValueError) as error:
         print(f"ERROR: cannot write APK provenance: {error}", file=sys.stderr)
         return 2
     print(f"Generated APK provenance for {len(manifest['artifacts'])} artifact(s): {args.output}")
