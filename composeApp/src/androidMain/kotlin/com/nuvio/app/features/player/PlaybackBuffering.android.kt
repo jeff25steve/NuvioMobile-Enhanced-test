@@ -46,6 +46,23 @@ internal fun readAheadBlockSizeBytes(capacityBytes: Long, queuedBytes: Long): In
     return minOf(READ_AHEAD_BLOCK_BYTES.toLong(), capacityBytes - queuedBytes).toInt()
 }
 
+internal fun readAheadBlockAllocationSizeBytes(
+    capacityBytes: Long,
+    queuedBytes: Long,
+    bytesAlreadyRead: Int,
+): Int {
+    require(queuedBytes >= 0L) { "Queued read-ahead bytes cannot be negative" }
+    require(bytesAlreadyRead in 1..READ_AHEAD_BLOCK_BYTES) {
+        "Already-read bytes must fit within one read-ahead block"
+    }
+    require(queuedBytes <= Long.MAX_VALUE - bytesAlreadyRead) { "Read-ahead byte count overflow" }
+
+    // If the budget shrinks while upstream.read is blocked, retain only the bytes already read
+    // into the scratch buffer. Do not reserve a full 16 MiB block beyond the new ceiling.
+    val requiredCapacity = queuedBytes + bytesAlreadyRead.toLong()
+    return readAheadBlockSizeBytes(maxOf(capacityBytes, requiredCapacity), queuedBytes)
+}
+
 internal fun shouldReleaseReadAheadBlock(
     consumedBytes: Int,
     writtenBytes: Int,
@@ -754,11 +771,11 @@ private class NativeReadAheadDataSource(
                     if (chunk == null || chunk.written == chunk.block.buffer.capacity()) {
                         val capacitySnapshot = memoryBudget.snapshot().capacityBytes
                         val allocationSize = synchronized(current.lock) {
-                            // A pressure transition can happen while upstream.read is blocked.
-                            // Preserve that already-requested chunk, but do not allocate a larger
-                            // block than the remaining bytes that must be queued.
-                            val requiredCapacity = current.queuedBytes + (read - offset).toLong()
-                            readAheadBlockSizeBytes(maxOf(capacitySnapshot, requiredCapacity), current.queuedBytes)
+                            readAheadBlockAllocationSizeBytes(
+                                capacityBytes = capacitySnapshot,
+                                queuedBytes = current.queuedBytes,
+                                bytesAlreadyRead = read - offset,
+                            )
                         }
                         val block = obtainBlock(current, allocationSize)
                         val newChunk = Chunk(block)
