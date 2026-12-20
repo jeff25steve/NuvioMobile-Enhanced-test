@@ -58,7 +58,7 @@ class VerifyApkProvenanceTests(unittest.TestCase):
         self.assertIn("Verified APK provenance", result.stdout)
 
     def test_rejects_modified_apk_bytes(self):
-        self.full.write_bytes(b"tampered full debug artifact")
+        self.full.write_bytes(b"evil debug artifact")
         result = self.verify(f"full-debug={self.full}", f"playstore-debug={self.store}")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("SHA-256 mismatch", result.stderr)
@@ -91,7 +91,7 @@ class VerifyApkProvenanceTests(unittest.TestCase):
         ])
         result = self.verify(f"full-debug={self.full}")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("duplicate manifest APK variant", result.stderr)
+        self.assertIn("Duplicate manifest APK variant", result.stderr)
 
     def test_rejects_malformed_manifest_and_unsupported_schema(self):
         self.manifest.write_text("{", encoding="utf-8")
