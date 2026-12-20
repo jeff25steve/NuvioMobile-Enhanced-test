@@ -121,13 +121,18 @@ class AndroidDownloadTransferTest {
     }
 
     @Test
-    fun missingResponseEtagRetainsExistingResumeCompatibility(): Unit = runBlocking {
+    fun missingResponseEtagRestartsBeforeAppending(): Unit = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(
                 MockResponse()
                     .setResponseCode(206)
                     .setHeader("Content-Range", "bytes 5-10/11")
                     .setBody(" world"),
+            )
+            server.enqueue(
+                MockResponse()
+                    .setHeader("ETag", "\"version-1\"")
+                    .setBody("HELLO WORLD"),
             )
             val partial = File(temporary.newFolder(), "video.mkv.part").apply { writeText("hello") }
 
@@ -139,11 +144,14 @@ class AndroidDownloadTransferTest {
                 onProgress = { _, _ -> },
             )
 
-            assertEquals("hello world", partial.readText())
-            assertEquals(1, server.requestCount)
-            val request = server.takeRequest()
-            assertEquals("bytes=5-", request.getHeader("Range"))
-            assertEquals("\"version-1\"", request.getHeader("If-Range"))
+            assertEquals("HELLO WORLD", partial.readText())
+            assertEquals(2, server.requestCount)
+            val rejectedPartialRequest = server.takeRequest()
+            assertEquals("bytes=5-", rejectedPartialRequest.getHeader("Range"))
+            assertEquals("\"version-1\"", rejectedPartialRequest.getHeader("If-Range"))
+            val cleanRestartRequest = server.takeRequest()
+            assertNull(cleanRestartRequest.getHeader("Range"))
+            assertNull(cleanRestartRequest.getHeader("If-Range"))
         }
     }
 
@@ -223,7 +231,7 @@ class AndroidDownloadTransferTest {
                 responseTotalBytes = 10L,
             ),
         )
-        assertTrue(
+        assertFalse(
             isCompatibleResumedDownloadResponse(
                 savedStrongEtag = "\"version-1\"",
                 responseEtags = emptyList(),
