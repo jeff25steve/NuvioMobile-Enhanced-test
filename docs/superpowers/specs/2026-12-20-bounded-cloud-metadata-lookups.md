@@ -17,7 +17,8 @@ Recognized cloud items should turn from filename fallback cards into poster/titl
 ## Behaviour and safety constraints
 
 - Keep TMDB query construction, response parsing, title matching, manual overrides and negative-cache expiry unchanged.
-- Limit active title lookup operations globally to four. A title lookup performs its existing search/optional fallback search and external-ID lookup sequentially.
+- On Android, limit active title lookup operations globally to four. A title lookup performs its existing search/optional fallback search and external-ID lookup sequentially.
+- Keep iOS at one worker per request batch and do not apply the Android global limiter there, preserving its existing sequential-per-batch behavior in this Android-focused pass.
 - Use a bounded channel per batch with a buffer no larger than the worker count. Do not use an unlimited channel.
 - Emit each result (including a negative result) as soon as that title finishes, independent of input order.
 - One failed title must become the same negative-cache entry as today and must not cancel other titles.
