@@ -427,9 +427,19 @@ jobs:
             ${{ runner.os }}-cargo-ndk-${{ matrix.id }}-
             ${{ runner.os }}-cargo-ndk-
 
-      - name: Install cargo-ndk
-        if: steps.cargo-ndk.outputs.cache-hit != 'true'
-        run: cargo install cargo-ndk --version 4.1.2 --locked
+      - name: Ensure cargo-ndk 4.1.2 is installed
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo_ndk="$HOME/.cargo/bin/cargo-ndk"
+          if [[ -x "$cargo_ndk" ]] && [[ "$("$cargo_ndk" --version)" == "cargo-ndk 4.1.2" ]]; then
+            echo "Reused cached cargo-ndk 4.1.2."
+          elif [[ -x "$cargo_ndk" ]]; then
+            echo "Replacing cached cargo-ndk with the pinned 4.1.2 version."
+            cargo install cargo-ndk --version 4.1.2 --locked --force
+          else
+            cargo install cargo-ndk --version 4.1.2 --locked
+          fi
 
       - name: Build ${{ matrix.title }}
         id: gradle
