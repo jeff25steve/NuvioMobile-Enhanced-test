@@ -31,12 +31,8 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -539,7 +535,26 @@ internal object LibraryReleaseCalendarCache {
             ) return@launch
             _state.value = initial.copy(isWarming = true)
             try {
-                val result = buildLibraryReleaseCalendarEvents(items, setOf(monthKey))
+                val result = buildLibraryReleaseCalendarEvents(
+                    items = items,
+                    targetMonthKeys = setOf(monthKey),
+                    onSeriesProgress = { progress ->
+                        val latest = _state.value
+                        if (
+                            latest.cacheKey == cacheKey &&
+                            warmGeneration == requestedGeneration &&
+                            cacheKeyForResolved(resolveTargetItems(lastLibraryItems)) == cacheKey
+                        ) {
+                            _state.value = latest.copy(
+                                events = mergeLibraryCalendarSeriesProgress(
+                                    currentEvents = latest.events,
+                                    progress = progress,
+                                    targetMonthKeys = setOf(monthKey),
+                                ),
+                            )
+                        }
+                    },
+                )
                 val latest = _state.value
                 if (
                     latest.cacheKey == cacheKey &&
@@ -673,7 +688,25 @@ internal object LibraryReleaseCalendarCache {
                 previousBuild.loadedMonthKeys.containsAll(targetMonthKeys)
             val next = if (sameBuildContext && previousBuild != null) {
                 val retried = previousBuild.failedSeriesKeys
-                val result = buildLibraryReleaseCalendarEvents(items, targetMonthKeys, onlySeriesKeys = retried)
+                val result = buildLibraryReleaseCalendarEvents(
+                    items = items,
+                    targetMonthKeys = targetMonthKeys,
+                    onlySeriesKeys = retried,
+                    onSeriesProgress = { progress ->
+                        if (isCurrentWarm(items, cacheKey, generation)) {
+                            val latest = _state.value
+                            if (latest.cacheKey == cacheKey) {
+                                _state.value = latest.copy(
+                                    events = mergeLibraryCalendarSeriesProgress(
+                                        currentEvents = latest.events,
+                                        progress = progress,
+                                        targetMonthKeys = targetMonthKeys,
+                                    ),
+                                )
+                            }
+                        }
+                    },
+                )
                 val recovered = retried - result.failedSeriesKeys
                 previousBuild.copy(
                     events = (previousBuild.events.filterNot { event ->
@@ -701,6 +734,20 @@ internal object LibraryReleaseCalendarCache {
                     items = items,
                     targetMonthKeys = targetMonthKeys,
                     bypassMetaCacheFor = bypassMetaCacheFor,
+                    onSeriesProgress = { progress ->
+                        if (isCurrentWarm(items, cacheKey, generation)) {
+                            val latest = _state.value
+                            if (latest.cacheKey == cacheKey) {
+                                _state.value = latest.copy(
+                                    events = mergeLibraryCalendarSeriesProgress(
+                                        currentEvents = latest.events,
+                                        progress = progress,
+                                        targetMonthKeys = targetMonthKeys,
+                                    ),
+                                )
+                            }
+                        }
+                    },
                 )
                 if (forceFull || addonsChanged) {
                     items.filter { item ->
@@ -830,7 +877,7 @@ internal fun libraryPremiereRetryDelayMs(attemptCount: Int): Long {
 }
 private const val LIBRARY_CALENDAR_FORCE_REUSE_WINDOW_MS = 60L * 60_000L
 
-private fun LibraryItem.librarySeriesKey(): String = "${type.lowercase()}:$id"
+internal fun LibraryItem.librarySeriesKey(): String = "${type.lowercase()}:$id"
 
 internal fun List<LibraryCalendarEvent>.deduplicatedLibraryCalendarEvents(): List<LibraryCalendarEvent> {
     return distinctBy { event ->
@@ -852,7 +899,7 @@ internal fun List<LibraryCalendarEvent>.deduplicatedLibraryCalendarEvents(): Lis
     }
 }
 
-private fun List<LibraryCalendarEvent>.sortedLibraryCalendarEvents(): List<LibraryCalendarEvent> =
+internal fun List<LibraryCalendarEvent>.sortedLibraryCalendarEvents(): List<LibraryCalendarEvent> =
     deduplicatedLibraryCalendarEvents()
         .sortedWith(compareBy<LibraryCalendarEvent> { it.date.iso }.thenBy { it.sortTitle.lowercase() })
 
@@ -927,9 +974,16 @@ private suspend fun buildLibraryReleaseCalendarEvents(
     targetMonthKeys: Set<String>,
     onlySeriesKeys: Set<String>? = null,
     bypassMetaCacheFor: (LibraryItem) -> Boolean = { false },
+    onSeriesProgress: ((LibraryCalendarSeriesProgress) -> Unit)? = null,
 ): LibraryCalendarBuildResult {
     val fallbackEvents = if (onlySeriesKeys == null) buildLibraryReleaseCalendarFallbackEvents(items) else emptyList()
-    val episodes = buildLibraryEpisodeCalendarEvents(items, targetMonthKeys, onlySeriesKeys, bypassMetaCacheFor)
+    val episodes = buildLibraryEpisodeCalendarEvents(
+        items = items,
+        targetMonthKeys = targetMonthKeys,
+        onlySeriesKeys = onlySeriesKeys,
+        bypassMetaCacheFor = bypassMetaCacheFor,
+        onSeriesProgress = onSeriesProgress,
+    )
     return LibraryCalendarBuildResult(
         events = (episodes.events + fallbackEvents).withoutSupersededFallbacks(targetMonthKeys),
         failedSeriesKeys = episodes.failedSeriesKeys,
@@ -960,42 +1014,42 @@ private suspend fun buildLibraryEpisodeCalendarEvents(
     targetMonthKeys: Set<String>,
     onlySeriesKeys: Set<String>?,
     bypassMetaCacheFor: (LibraryItem) -> Boolean,
-): LibraryCalendarBuildResult =
-    coroutineScope {
-        val permits = Semaphore(LIBRARY_CALENDAR_FETCH_CONCURRENCY)
-        val results = items
-            .filter(LibraryItem::isLibrarySeries)
-            .filter { item -> onlySeriesKeys == null || item.librarySeriesKey() in onlySeriesKeys }
-            .distinctBy { item -> item.librarySeriesKey() }
-            .map { item ->
-                async {
-                    permits.withPermit {
-                        PlaybackActivity.awaitIdle()
-                        val details = try {
-                            MetaDetailsRepository.fetch(item.type, item.id, useCache = !bypassMetaCacheFor(item))
-                        } catch (error: CancellationException) {
-                            throw error
-                        } catch (error: Throwable) {
-                            null
-                        }
-                        item to details
-                    }
-                }
-            }
-            .awaitAll()
-        val events = mutableListOf<LibraryCalendarEvent>()
-        val failed = mutableSetOf<String>()
-        results.forEach { (item, details) ->
-            if (details == null) {
-                failed += item.librarySeriesKey()
-                return@forEach
-            }
-            details.videos
-                .mapNotNull { video -> video.toLibraryCalendarEvent(item) }
-                .filterTo(events) { event -> event.date.iso.take(7) in targetMonthKeys }
+    onSeriesProgress: ((LibraryCalendarSeriesProgress) -> Unit)? = null,
+): LibraryCalendarBuildResult {
+    val seriesItems = items
+        .filter(LibraryItem::isLibrarySeries)
+        .filter { item -> onlySeriesKeys == null || item.librarySeriesKey() in onlySeriesKeys }
+        .distinctBy { item -> item.librarySeriesKey() }
+    val events = mutableListOf<LibraryCalendarEvent>()
+    val failed = mutableSetOf<String>()
+
+    libraryCalendarSeriesFetchResults(
+        items = seriesItems,
+        maxConcurrent = LIBRARY_CALENDAR_FETCH_CONCURRENCY,
+    ) { item ->
+        PlaybackActivity.awaitIdle()
+        MetaDetailsRepository.fetch(
+            item.type,
+            item.id,
+            useCache = !bypassMetaCacheFor(item),
+        )
+    }.collect { (item, fetchResult) ->
+        val details = fetchResult.getOrNull()
+        if (fetchResult.isFailure || details == null) {
+            failed += item.librarySeriesKey()
+            onSeriesProgress?.invoke(LibraryCalendarSeriesProgress(item = item, events = null))
+            return@collect
         }
-        LibraryCalendarBuildResult(events = events, failedSeriesKeys = failed)
+
+        val seriesEvents = details.videos
+            .mapNotNull { video -> video.toLibraryCalendarEvent(item) }
+            .filter { event -> event.date.iso.take(7) in targetMonthKeys }
+        events += seriesEvents
+        onSeriesProgress?.invoke(LibraryCalendarSeriesProgress(item = item, events = seriesEvents))
     }
+
+    return LibraryCalendarBuildResult(events = events, failedSeriesKeys = failed)
+}
 
 private fun MetaVideo.toLibraryCalendarEvent(item: LibraryItem): LibraryCalendarEvent? {
     val rawReleaseInfo = released?.takeIf { it.isNotBlank() } ?: return null
@@ -1029,7 +1083,7 @@ private fun MetaVideo.toLibraryCalendarEvent(item: LibraryItem): LibraryCalendar
     )
 }
 
-private fun LibraryItem.isLibrarySeries(): Boolean =
+internal fun LibraryItem.isLibrarySeries(): Boolean =
     type.equals("series", ignoreCase = true) ||
         type.equals("tv", ignoreCase = true) ||
         type.equals("show", ignoreCase = true) ||
