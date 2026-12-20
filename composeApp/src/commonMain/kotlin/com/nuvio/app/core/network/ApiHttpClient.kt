@@ -2,16 +2,18 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readBuffer
+import io.ktor.utils.io.readTo
+import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
 
 /**
- * Reads a streamed body through EOF while retaining at most [maxBytes] plus one
+ * Reads a streamed body through EOF, retaining at most [maxBytes] plus one
  * overflow sentinel byte. Null means the body exceeded the configured limit.
  *
- * Use Ktor's bounded channel-to-buffer reader so channel implementations can
- * move their pending flush data into the readable buffer before reporting EOF.
+ * Ktor's readTo loop drains buffered bytes before checking channel closure and
+ * rethrows an upstream close cause. Supplying a bounded limit keeps this read
+ * incremental without materializing an unbounded response.
  */
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
@@ -19,9 +21,9 @@ internal suspend fun readBoundedResponseBytes(
 ): ByteArray? {
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
+    val buffered = Buffer()
     try {
-        val buffered = channel.readBuffer(maxBytes.toLong() + 1L)
-        channel.closedCause?.let { throw it }
+        channel.readTo(buffered, maxBytes.toLong() + 1L)
 
         if (buffered.size > maxBytes.toLong()) {
             channel.cancel(IOException("Response exceeds size limit"))
