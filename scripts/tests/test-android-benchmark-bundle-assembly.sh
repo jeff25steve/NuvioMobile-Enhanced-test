@@ -105,6 +105,29 @@ grep -Fq './gradlew -p buildSrc test' "$HOST_WORKFLOW" || {
   echo "FAIL: shared Android host workflow must also test build logic." >&2
   exit 1
 }
+
+# The host workflow must install the existing Central mirror for the Gradle
+# invocation that resolves host-test dependencies. Merely keeping the init
+# script in the repository does not route this consumer through it.
+MIRROR_INIT_SCRIPT="$ROOT_DIR/.github/gradle/maven-central-mirror.init.gradle"
+[ -s "$MIRROR_INIT_SCRIPT" ] || {
+  echo "FAIL: trusted Maven Central mirror init script is missing or empty." >&2
+  exit 1
+}
+grep -Fq 'Route Maven Central through the existing trusted mirror' "$HOST_WORKFLOW" &&
+grep -Fq 'init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"' "$HOST_WORKFLOW" &&
+grep -Fq 'install -m 0644 .github/gradle/maven-central-mirror.init.gradle' "$HOST_WORKFLOW" &&
+grep -Fq 'test -s "$init_dir/maven-central-mirror.init.gradle"' "$HOST_WORKFLOW" || {
+  echo "FAIL: Android host workflow must install and verify the trusted Maven Central init script." >&2
+  exit 1
+}
+gradle_setup_line="$(grep -n -F 'uses: gradle/actions/setup-gradle@v6' "$HOST_WORKFLOW" | head -n 1 | cut -d: -f1)"
+mirror_install_line="$(grep -n -F 'Route Maven Central through the existing trusted mirror' "$HOST_WORKFLOW" | head -n 1 | cut -d: -f1)"
+[ -n "$gradle_setup_line" ] && [ -n "$mirror_install_line" ] &&
+  [ "$gradle_setup_line" -lt "$mirror_install_line" ] || {
+  echo "FAIL: trusted Maven Central mirror must be installed after Gradle setup and before host dependency resolution." >&2
+  exit 1
+}
 grep -Fq 'uses: ./.github/workflows/android-host-regression.yml' "$WORKFLOW" || {
   echo "FAIL: parallel APK workflow must use the shared host regression workflow." >&2
   exit 1
