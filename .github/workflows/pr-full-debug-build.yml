@@ -78,6 +78,16 @@ jobs:
             --draft "$DRAFT" \
             --event-name "$EVENT_NAME"
 
+  android-host-regression:
+    name: Android host regression suite
+    needs: plan
+    if: >-
+      needs.plan.result == 'success' &&
+      (needs.plan.outputs.run_host_regression == 'true' ||
+       github.event_name == 'workflow_dispatch')
+    uses: ./.github/workflows/android-host-regression.yml
+    secrets: inherit
+
   full-debug-build:
     name: Build fullDebug APK
     needs: plan
