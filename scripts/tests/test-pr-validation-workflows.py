@@ -274,6 +274,15 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("retention-days: 14", workflow)
         self.assertIn("if-no-files-found: error", workflow)
 
+    def test_startup_profile_benchmark_reuses_or_repairs_restored_cargo_ndk(self):
+        workflow = read(".github/workflows/android-startup-profile-benchmark.yml")
+        install_step = workflow[workflow.index("name: Ensure cargo-ndk 4.1.2 is installed"):]
+        self.assertIn('cargo_ndk="$HOME/.cargo/bin/cargo-ndk"', install_step)
+        self.assertIn('[[ "$("$cargo_ndk" --version)" == "cargo-ndk 4.1.2" ]]', install_step)
+        self.assertIn("cargo install cargo-ndk --version 4.1.2 --locked --force", install_step)
+        self.assertIn("cargo install cargo-ndk --version 4.1.2 --locked", install_step)
+        self.assertNotIn("steps.cargo-ndk.outputs.cache-hit", install_step)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
