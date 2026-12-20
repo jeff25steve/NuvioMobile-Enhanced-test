@@ -696,6 +696,15 @@ object MetaDetailsRepository {
                 source = result.source,
                 tmdbEnrichmentComplete = result.tmdbEnrichmentComplete,
             )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
+            // Speculative work must never turn an otherwise usable Home screen into a failure.
+            log.e(error) { "Catalogue metadata prefetch failed for type=$type" }
+            InAppLogger.warn(
+                "Metadata/MetaDetailsRepository",
+                "Catalogue metadata prefetch failed type=$type error=${InAppLogger.throwableSummary(error)}",
+            )
         } finally {
             catalogDetailPrefetchMutex.unlock()
         }
