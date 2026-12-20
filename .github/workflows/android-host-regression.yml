@@ -99,8 +99,7 @@ jobs:
           set -euo pipefail
           init_dir="${GRADLE_USER_HOME:-$HOME/.gradle}/init.d"
           mkdir -p "$init_dir"
-          install -m 0644 .github/gradle/maven-central-mirror.init.gradle \\
-            "$init_dir/maven-central-mirror.init.gradle"
+          install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
           test -s "$init_dir/maven-central-mirror.init.gradle"
 
       - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
