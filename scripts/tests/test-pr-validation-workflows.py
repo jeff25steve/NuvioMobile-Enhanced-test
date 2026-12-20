@@ -260,5 +260,19 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("if-no-files-found: error", workflow)
 
 
+    def test_full_debug_build_uploads_a_separate_exact_build_apk_provenance_manifest(self):
+        workflow = read(".github/workflows/pr-full-debug-build.yml")
+        self.assertIn("name: Generate APK provenance manifest", workflow)
+        self.assertIn("scripts/ci/apk_provenance.py", workflow)
+        self.assertIn("PR_HEAD_SHA:", workflow)
+        self.assertIn("PR_BASE_SHA:", workflow)
+        self.assertIn("name: Upload APK provenance manifest", workflow)
+        self.assertIn("nuvio-apk-provenance-", workflow)
+        self.assertIn("github.run_id", workflow)
+        self.assertIn("github.run_attempt", workflow)
+        self.assertIn("retention-days: 14", workflow)
+        self.assertIn("if-no-files-found: error", workflow)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
