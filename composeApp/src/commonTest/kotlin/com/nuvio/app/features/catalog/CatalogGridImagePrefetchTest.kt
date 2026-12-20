@@ -36,20 +36,20 @@ class CatalogGridImagePrefetchTest {
     @Test
     fun forwardPrefetchClampsAtTheEndOfTheLoadedCatalogue() {
         assertEquals(
-            36..39,
+            28..30,
             catalogGridPosterPrefetchRange(
-                firstVisibleIndex = 24,
-                lastVisibleIndex = 35,
-                itemCount = 40,
+                firstVisibleIndex = 20,
+                lastVisibleIndex = 23,
+                itemCount = 31,
                 columnCount = 4,
                 scrollingBackward = false,
             ),
         )
         assertNull(
             catalogGridPosterPrefetchRange(
-                firstVisibleIndex = 28,
-                lastVisibleIndex = 39,
-                itemCount = 40,
+                firstVisibleIndex = 24,
+                lastVisibleIndex = 27,
+                itemCount = 31,
                 columnCount = 4,
                 scrollingBackward = false,
             ),
@@ -67,7 +67,7 @@ class CatalogGridImagePrefetchTest {
         )
 
         assertEquals(8, range?.count())
-        assertEquals(56..63, range)
+        assertEquals(49..56, range)
     }
 
     @Test
