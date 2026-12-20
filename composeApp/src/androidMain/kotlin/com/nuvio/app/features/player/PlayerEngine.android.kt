@@ -853,6 +853,26 @@ private fun ExoPlayerSurface(
         liveStream,
     ) { Any() }
 
+    // Keep the meter's startup evidence window keyed exactly like the player so every rebuild
+    // starts with an empty, independent observation window.
+    val bandwidthSampleMaturity = remember(
+        audioSyncSessionKey,
+        sourceUrl,
+        sourceAudioUrl,
+        sanitizedSourceHeaders,
+        sanitizedSourceResponseHeaders,
+        drmSessionManagerProvider,
+        normalizedStreamType,
+        useYoutubeChunkedPlayback,
+        effectiveDecoderPriority,
+        audioDecoderPriorityOverride,
+        initialPositionRequestKey,
+        videoEffectsNeeded,
+        animeRebuildGeneration,
+        decoderExclusionGeneration,
+        liveStream,
+    ) { BandwidthSampleMaturity() }
+
     val exoPlayer = remember(
         audioSyncSessionKey,
         sourceUrl,
@@ -1107,9 +1127,6 @@ private fun ExoPlayerSurface(
         )
         player
     }
-    // Each player/meter gets its own maturity window, so a player rebuild cannot reuse a
-    // previous meter's startup-transfer evidence.
-    val bandwidthSampleMaturity = remember(exoPlayer) { BandwidthSampleMaturity() }
     val exoPlayerReleased = remember(exoPlayer) { AtomicBoolean(false) }
     // VideoFrameMetadataListener executes on ExoPlayer:Playback. Publish Player state from
     // the application thread so the frame callback never calls Player getters itself.

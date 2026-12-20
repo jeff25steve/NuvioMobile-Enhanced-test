@@ -148,6 +148,8 @@ class PlaybackBandwidthMemoryTest {
         }
 }
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 @androidx.annotation.OptIn(UnstableApi::class)
 class BandwidthSampleMaturityTest {
 
