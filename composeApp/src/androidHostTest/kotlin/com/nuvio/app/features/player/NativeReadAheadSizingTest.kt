@@ -53,6 +53,7 @@ class NativeReadAheadSizingTest {
             readAheadBlockSizeBytes(8L * 1024 * 1024, 8L * 1024 * 1024)
         }
     }
+
     @Test
     fun constrainedConsumedBlocksAreReleasedInsteadOfRecycled() {
         assertEquals(
