@@ -36,6 +36,22 @@ internal fun isFreshWebDavCloudLibraryCache(
     nowEpochMs >= savedAtEpochMs &&
     nowEpochMs - savedAtEpochMs < WebDavCloudLibraryCacheMaxAgeMs
 
+internal fun reusableWebDavCloudLibraryItems(
+    providers: List<CloudLibraryProviderState>,
+    savedAtEpochMs: Map<String, Long>,
+    nowEpochMs: Long,
+): Map<String, List<CloudLibraryItem>> =
+    providers.asSequence()
+        .filter { provider ->
+            provider.errorMessage.isNullOrBlank() &&
+                isFreshWebDavCloudLibraryCache(
+                    providerId = provider.providerId,
+                    savedAtEpochMs = savedAtEpochMs[provider.providerId] ?: 0L,
+                    nowEpochMs = nowEpochMs,
+                )
+        }
+        .associate { provider -> provider.providerId to provider.items }
+
 internal class CloudLibraryStore(
     private val credentialsProvider: suspend () -> List<DebridServiceCredential>,
     private val providerApis: List<CloudLibraryProviderApi>,
@@ -161,23 +177,24 @@ object CloudLibraryRepository {
             if (!isRefreshGenerationCurrent(requestGeneration)) return@launch
             val previous = _uiState.value
             val now = Clock.System.now().toEpochMilliseconds()
-            val reusedProviderIds = mutableSetOf<String>()
+            val savedAtSnapshot = synchronized(refreshLock) { providerSavedAt }
+            val reusableItems = if (restoredCache) {
+                reusableWebDavCloudLibraryItems(
+                    providers = previous.providers,
+                    savedAtEpochMs = savedAtSnapshot,
+                    nowEpochMs = now,
+                )
+            } else {
+                emptyMap()
+            }
             val refreshed = store.refresh { providerId ->
-                if (
-                    restoredCache &&
-                    isFreshWebDavCloudLibraryCache(
-                        providerId = providerId,
-                        savedAtEpochMs = providerSavedAt[providerId] ?: 0L,
-                        nowEpochMs = now,
-                    )
-                ) {
-                    previous.providers.firstOrNull { it.providerId == providerId && it.errorMessage == null }
-                        ?.items
-                        ?.also { reusedProviderIds += providerId }
-                } else {
-                    null
-                }
+                reusableItems[providerId]
             }.keepingItemsOnFailure(previous)
+            val reusedProviderIds = refreshed.providers
+                .asSequence()
+                .filter { it.providerId in reusableItems && it.errorMessage.isNullOrBlank() }
+                .map { it.providerId }
+                .toSet()
             publishRefreshResult(
                 requestGeneration = requestGeneration,
                 requestedConnectionKeys = requestedConnectionKeys,
@@ -431,25 +448,30 @@ object CloudLibraryRepository {
         if (applied) {
             cacheSaveMutex.lock()
             try {
-                val stillCurrent = synchronized(refreshLock) {
-                    requestGeneration == refreshGeneration &&
+                val savedAtSnapshot = synchronized(refreshLock) {
+                    val stillCurrent = requestGeneration == refreshGeneration &&
                         connectedCloudConnectionKeys() == currentConnectionKeys &&
                         DebridSettingsRepository.snapshot().cloudLibraryEnabled
-                }
-                if (stillCurrent) {
-                    val now = Clock.System.now().toEpochMilliseconds()
-                    providerSavedAt = refreshed.providers.associate { provider ->
-                        val previousSavedAt = providerSavedAt[provider.providerId] ?: 0L
-                        provider.providerId to when {
-                            provider.providerId in reusedProviderIds -> previousSavedAt
-                            provider.errorMessage.isNullOrBlank() -> now
-                            else -> 0L
+                    if (!stillCurrent) {
+                        null
+                    } else {
+                        val now = Clock.System.now().toEpochMilliseconds()
+                        providerSavedAt = refreshed.providers.associate { provider ->
+                            val previousSavedAt = providerSavedAt[provider.providerId] ?: 0L
+                            provider.providerId to when {
+                                provider.providerId in reusedProviderIds -> previousSavedAt
+                                provider.errorMessage.isNullOrBlank() -> now
+                                else -> 0L
+                            }
                         }
+                        providerSavedAt
                     }
+                }
+                savedAtSnapshot?.let { savedAt ->
                     CloudLibraryCacheStore.save(
                         currentConnectionKeys.cacheSignature(),
                         refreshed.providers,
-                        providerSavedAt,
+                        savedAt,
                     )
                 }
             } finally {
