@@ -210,3 +210,9 @@ internal class SeekPreviewPrecisionTargetState {
         target = null
     }
 }
+
+/** A native frame may cancel delayed precision work only for the target it actually replaces. */
+internal fun shouldCancelSeekPreviewResume(
+    pendingPrecisionPositionMs: Long?,
+    nativeFallbackTargetMs: Long,
+): Boolean = pendingPrecisionPositionMs == nativeFallbackTargetMs
