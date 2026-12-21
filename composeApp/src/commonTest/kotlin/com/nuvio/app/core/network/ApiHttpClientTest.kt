@@ -39,7 +39,7 @@ class ApiHttpClientTest {
         val writer = launch {
             channel.writeFully(bytes, 0, 7)
             kotlinx.coroutines.yield()
-            channel.writeFully(bytes, 7, bytes.size - 7)
+            channel.writeFully(bytes, 7, bytes.size)
             channel.close()
         }
 
@@ -74,7 +74,7 @@ class ApiHttpClientTest {
         val writer = launch {
             channel.writeFully(bytes, 0, 3)
             kotlinx.coroutines.yield()
-            channel.writeFully(bytes, 3, 3)
+            channel.writeFully(bytes, 3, bytes.size)
             channel.close()
         }
 
@@ -89,7 +89,7 @@ class ApiHttpClientTest {
         val writer = launch {
             channel.writeFully(bytes, 0, 2)
             kotlinx.coroutines.yield()
-            channel.writeFully(bytes, 2, bytes.size - 2)
+            channel.writeFully(bytes, 2, bytes.size)
             channel.close()
         }
 
