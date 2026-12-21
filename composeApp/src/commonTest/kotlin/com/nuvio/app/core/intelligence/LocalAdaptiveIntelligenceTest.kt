@@ -51,6 +51,35 @@ class LocalAdaptiveIntelligenceTest {
     }
 
     @Test
+    fun `single unusually short observation cannot sharply lower the learned estimate`() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        repeat(3) {
+            intelligence.record(
+                TaskObservation(
+                    LocalTaskKind.DETAIL_OPEN,
+                    queueWaitMillis = 0,
+                    executionMillis = 4_000,
+                    outcome = TaskOutcome.SUCCESS,
+                ),
+            )
+        }
+
+        val establishedEstimate = intelligence.estimate(LocalTaskKind.DETAIL_OPEN).executionMillis
+        intelligence.record(
+            TaskObservation(
+                LocalTaskKind.DETAIL_OPEN,
+                queueWaitMillis = 0,
+                executionMillis = 1,
+                outcome = TaskOutcome.SUCCESS,
+            ),
+        )
+
+        val estimateAfterOutlier = intelligence.estimate(LocalTaskKind.DETAIL_OPEN).executionMillis
+        assertEquals(4_000L, establishedEstimate)
+        assertTrue(estimateAfterOutlier >= 3_400L)
+    }
+
+    @Test
     fun `shadow ranking preserves stable order for equivalent tasks`() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
         val comparison = intelligence.compareShadow(
