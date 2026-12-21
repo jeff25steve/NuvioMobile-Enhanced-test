@@ -383,18 +383,17 @@ internal class SeekPreviewController(
         ) {
             // A sufficiently close native frame also supersedes deferred precision work after
             // the user releases the seek bar, while keeping scrubbing mode enabled during a drag.
-            if (
-                pendingPrecision != null &&
+            val supersededPendingPrecision = pendingPrecision != null &&
                 shouldCancelSeekPreviewResume(
                     pendingPrecisionPositionMs = pendingPrecision.positionMs,
                     nativeFallbackTargetMs = nativeFallbackTargetMs,
                 ) &&
                 pendingPrecisionTarget.clearIfCurrent(pendingPrecision)
-            ) {
+            if (supersededPendingPrecision) {
                 precisionResumeJob?.cancel()
                 precisionResumeJob = null
+                cancelPrecisionRefinement(keepScrubbingMode = scrubbing)
             }
-            cancelPrecisionRefinement(keepScrubbingMode = scrubbing)
         }
         if (!scrubbing) startPrefetch()
     }
