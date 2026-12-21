@@ -28,6 +28,10 @@ internal const val MAX_SHADOW_TASKS_PER_COMPARISON = 128
 internal const val DEFAULT_SHADOW_OVERTAKE_WORK_BUDGET_MILLIS = 60_000L
 internal const val MIN_DURATION_SAMPLES_FOR_ADAPTIVE_RANKING = 3
 
+// Shared bounds used by the estimator and the file-local shadow replay helpers.
+private const val MAX_EXECUTION_MILLIS = 120_000L
+private const val MAX_AGE_BONUS_MILLIS = 120_000L
+
 enum class TaskOutcome { SUCCESS, FAILURE, CANCELLED }
 
 data class TaskObservation(
@@ -309,12 +313,10 @@ class LocalAdaptiveIntelligence {
         const val EWMA_ALPHA = 0.25
         const val MAX_SAMPLE_COUNT = 1_000_000
         const val MAX_QUEUE_WAIT_MILLIS = 60_000L
-        const val MAX_EXECUTION_MILLIS = 120_000L
         const val MIN_OUTLIER_CEILING_MILLIS = 1_000.0
         const val MAX_OUTLIER_MULTIPLIER = 4.0
         const val PRIORITY_SCALE = 1_000L
         const val AGE_BONUS_INTERVAL_MILLIS = 1_000L
-        const val MAX_AGE_BONUS_MILLIS = 120_000L
     }
 }
 
