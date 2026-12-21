@@ -14,8 +14,17 @@ enum class LocalTaskKind(
     PLAYBACK_START(basePriority = 100, coldStartMillis = 1_000),
     DETAIL_OPEN(basePriority = 80, coldStartMillis = 1_500),
     HOME_CATALOG(basePriority = 40, coldStartMillis = 3_000),
+    HOME_CATALOG_MOVIE(basePriority = 40, coldStartMillis = 3_000),
+    HOME_CATALOG_SERIES(basePriority = 40, coldStartMillis = 3_000),
+    HOME_CATALOG_OTHER(basePriority = 40, coldStartMillis = 3_000),
     BACKGROUND_ENRICHMENT(basePriority = 10, coldStartMillis = 5_000),
 }
+
+/**
+ * Limits both CPU spent sorting candidate work and the transient task descriptors
+ * retained by callers for one shadow comparison.
+ */
+internal const val MAX_SHADOW_TASKS_PER_COMPARISON = 128
 
 enum class TaskOutcome { SUCCESS, FAILURE, CANCELLED }
 
@@ -134,7 +143,8 @@ class LocalAdaptiveIntelligence {
     }
 
     suspend fun compareShadow(tasks: List<ShadowTask>): ShadowComparison {
-        if (tasks.isEmpty()) return ShadowComparison(emptyList(), emptyList(), 0)
+        val comparisonTasks = tasks.take(MAX_SHADOW_TASKS_PER_COMPARISON)
+        if (comparisonTasks.isEmpty()) return ShadowComparison(emptyList(), emptyList(), 0)
 
         val estimates = mutex.withLock {
             LocalTaskKind.entries.associateWith { kind ->
@@ -144,12 +154,14 @@ class LocalAdaptiveIntelligence {
                     ?: kind.coldStartMillis
             }
         }
-        val baseline = tasks.map(ShadowTask::sequence)
-        val candidate = tasks
+        val baseline = comparisonTasks.map(ShadowTask::sequence)
+        val candidate = comparisonTasks
             .sortedWith(
                 compareByDescending<ShadowTask> { task ->
+                    val ageBonusBuckets = task.waitingMillis
+                        .coerceIn(0L, MAX_AGE_BONUS_MILLIS) / AGE_BONUS_INTERVAL_MILLIS
                     task.kind.basePriority.toLong() * PRIORITY_SCALE +
-                        task.waitingMillis.coerceIn(0L, MAX_AGE_BONUS_MILLIS)
+                        ageBonusBuckets * PRIORITY_SCALE
                 }
                     .thenBy { estimates.getValue(it.kind) }
                     .thenBy(ShadowTask::sequence),
@@ -160,7 +172,7 @@ class LocalAdaptiveIntelligence {
         mutex.withLock {
             shadowComparisonCount = (shadowComparisonCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
             shadowComparedTaskCount =
-                (shadowComparedTaskCount + tasks.size).coerceAtMost(MAX_SAMPLE_COUNT)
+                (shadowComparedTaskCount + comparisonTasks.size).coerceAtMost(MAX_SAMPLE_COUNT)
             shadowChangedPositionCount =
                 (shadowChangedPositionCount + changedPositions).coerceAtMost(MAX_SAMPLE_COUNT)
         }
@@ -193,6 +205,7 @@ class LocalAdaptiveIntelligence {
         const val MIN_OUTLIER_CEILING_MILLIS = 1_000.0
         const val MAX_OUTLIER_MULTIPLIER = 4.0
         const val PRIORITY_SCALE = 1_000L
+        const val AGE_BONUS_INTERVAL_MILLIS = 1_000L
         const val MAX_AGE_BONUS_MILLIS = 120_000L
     }
 }
