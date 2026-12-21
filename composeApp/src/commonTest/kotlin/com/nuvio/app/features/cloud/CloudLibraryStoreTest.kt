@@ -580,6 +580,106 @@ class CloudLibraryStoreTest {
     }
 
     @Test
+    fun `refresh reuses supplied WebDAV items without issuing a provider request`() = runBlocking {
+        val connection = DebridProvider(
+            id = "webdav-connection-1",
+            displayName = "Home NAS",
+            shortName = "Home NAS",
+            visibleInUi = false,
+            capabilities = setOf(DebridProviderCapability.CloudLibrary),
+        )
+        val cachedItem = cloudItem(connection, "cached-movie")
+        var listCalls = 0
+        val api = object : CloudLibraryProviderApi {
+            override val provider = DebridProvider(
+                id = "webdav-provider",
+                displayName = "WebDAV",
+                shortName = "WebDAV",
+                visibleInUi = false,
+                capabilities = setOf(DebridProviderCapability.CloudLibrary),
+            )
+
+            override fun supportsProviderId(providerId: String): Boolean = isWebDavProviderId(providerId)
+
+            override suspend fun listItems(apiKey: String): Result<List<CloudLibraryItem>> {
+                listCalls += 1
+                return Result.failure(IllegalStateException("Network request should be skipped"))
+            }
+
+            override suspend fun resolvePlayback(
+                apiKey: String,
+                item: CloudLibraryItem,
+                file: CloudLibraryFile,
+            ): CloudLibraryPlaybackResult = CloudLibraryPlaybackResult.NotPlayable
+        }
+        val store = CloudLibraryStore(
+            credentialsProvider = { listOf(DebridServiceCredential(connection, "credential")) },
+            providerApis = listOf(api),
+        )
+
+        val state = store.refresh { providerId ->
+            if (providerId == connection.id) listOf(cachedItem) else null
+        }
+
+        assertEquals(0, listCalls)
+        assertEquals(listOf(cachedItem), state.items)
+    }
+
+    @Test
+    fun `WebDAV cache is reusable only within its bounded age window`() {
+        val savedAt = 1_000_000L
+
+        assertTrue(isFreshWebDavCloudLibraryCache("webdav-connection-1", savedAt, savedAt))
+        assertTrue(
+            isFreshWebDavCloudLibraryCache(
+                "webdav-connection-1",
+                savedAt,
+                savedAt + WebDavCloudLibraryCacheMaxAgeMs - 1L,
+            ),
+        )
+        assertFalse(
+            isFreshWebDavCloudLibraryCache(
+                "webdav-connection-1",
+                savedAt,
+                savedAt + WebDavCloudLibraryCacheMaxAgeMs,
+            ),
+        )
+        assertFalse(isFreshWebDavCloudLibraryCache("webdav-connection-1", savedAt, savedAt - 1L))
+        assertFalse(isFreshWebDavCloudLibraryCache("webdav-connection-1", 0L, savedAt))
+        assertFalse(isFreshWebDavCloudLibraryCache("torbox", savedAt, savedAt))
+    }
+
+    @Test
+    fun `reusable WebDAV cache snapshot excludes stale failed and non WebDAV providers`() {
+        val fresh = cloudProvider(id = "webdav-fresh", name = "Fresh NAS")
+        val stale = cloudProvider(id = "webdav-stale", name = "Stale NAS")
+        val failed = cloudProvider(id = "webdav-failed", name = "Failed NAS")
+        val other = cloudProvider(id = "torbox", name = "TorBox")
+        val now = 10_000_000L
+        val providers = listOf(
+            CloudLibraryProviderState(fresh, items = listOf(cloudItem(fresh, "fresh"))),
+            CloudLibraryProviderState(stale, items = listOf(cloudItem(stale, "stale"))),
+            CloudLibraryProviderState(failed, items = listOf(cloudItem(failed, "failed")), errorMessage = "offline"),
+            CloudLibraryProviderState(other, items = listOf(cloudItem(other, "other"))),
+        )
+        val savedAt = mapOf(
+            fresh.id to now - 1L,
+            stale.id to now - WebDavCloudLibraryCacheMaxAgeMs,
+            failed.id to now - 1L,
+            other.id to now - 1L,
+        )
+
+        val reusable = reusableWebDavCloudLibraryItems(
+            providers = providers,
+            savedAtEpochMs = savedAt,
+            nowEpochMs = now,
+        )
+
+        assertEquals(setOf(fresh.id), reusable.keys)
+        assertEquals(listOf("fresh"), reusable.getValue(fresh.id).map { it.id })
+    }
+
+    @Test
     fun `provider poster urls are mapped for cloud services`() {
         assertEquals(
             TorboxCloudLibraryPosterUrl,
