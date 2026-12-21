@@ -73,6 +73,11 @@ internal suspend fun transferAndroidDownload(
                     }
                     if (!response.isSuccessful) throw DownloadHttpException(response.code)
                     val resumed = response.code == 206
+                    if (resumed && offset == 0L) {
+                        throw InvalidDownloadRangeException(
+                            "Server returned partial content without a requested byte range",
+                        )
+                    }
                     val range = if (resumed) {
                         response.header("Content-Range")?.let(::parseDownloadContentRange)
                     } else {
