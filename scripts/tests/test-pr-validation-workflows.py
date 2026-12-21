@@ -261,6 +261,16 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertLess(toolchain_check, java21_step)
         self.assertIn("java.specification.version = 17", workflow)
 
+    def test_full_debug_build_verifies_provenance_before_upload(self):
+        workflow = read(".github/workflows/pr-full-debug-build.yml")
+        self.assertIn("name: Verify generated APK provenance against built files", workflow)
+        self.assertIn("scripts/ci/verify_apk_provenance.py", workflow)
+        self.assertIn('--manifest "$RUNNER_TEMP/nuvio-apk-provenance/provenance.json"', workflow)
+        self.assertLess(
+            workflow.index("Verify generated APK provenance against built files"),
+            workflow.index("Upload APK provenance manifest"),
+        )
+
     def test_full_debug_build_uploads_a_separate_exact_build_apk_provenance_manifest(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")
         self.assertIn("name: Generate APK provenance manifest", workflow)
