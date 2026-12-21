@@ -133,6 +133,15 @@ class VerifyApkProvenanceTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("symlink", result.stderr.lower())
 
+    def test_rejects_symlinked_manifest(self):
+        real_manifest = self.root / "real-provenance.json"
+        self.manifest.rename(real_manifest)
+        self.manifest.symlink_to(real_manifest)
+
+        result = self.verify(f"full-debug={self.full}", f"playstore-debug={self.store}")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("symlink", result.stderr.lower())
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
