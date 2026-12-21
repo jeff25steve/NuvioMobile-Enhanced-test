@@ -182,6 +182,12 @@ class LocalAdaptiveIntelligenceTest {
         assertEquals(listOf(1L, 2L, 3L, 0L, 4L), comparison.guardedCandidateOrder)
         assertEquals(1, comparison.guardFireCount)
         assertEquals(1, diagnostics.guardFireCount)
+        assertEquals(80_000L, comparison.baselineEstimate.meanFlowTimeMillis)
+        assertEquals(76_000L, comparison.candidateEstimate.meanFlowTimeMillis)
+        assertEquals(77_000L, comparison.guardedEstimate.meanFlowTimeMillis)
+        assertEquals(100_000L, comparison.candidateEstimate.maximumExtraWaitOverFifoMillis)
+        assertEquals(75_000L, comparison.guardedEstimate.maximumExtraWaitOverFifoMillis)
+        assertEquals(comparison.guardedEstimate, diagnostics.lastGuardedEstimate)
     }
 
     @Test
