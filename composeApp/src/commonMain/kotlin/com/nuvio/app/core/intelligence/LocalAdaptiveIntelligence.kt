@@ -25,6 +25,7 @@ enum class LocalTaskKind(
  * retained by callers for one shadow comparison.
  */
 internal const val MAX_SHADOW_TASKS_PER_COMPARISON = 128
+internal const val DEFAULT_SHADOW_OVERTAKE_WORK_BUDGET_MILLIS = 60_000L
 
 enum class TaskOutcome { SUCCESS, FAILURE, CANCELLED }
 
@@ -53,13 +54,18 @@ data class ShadowTask(
 data class ShadowComparison(
     val baselineOrder: List<Long>,
     val candidateOrder: List<Long>,
+    val guardedCandidateOrder: List<Long>,
     val changedPositions: Int,
+    val guardedChangedPositions: Int,
+    val guardFireCount: Int,
 )
 
 data class ShadowDiagnostics(
     val comparisonCount: Int,
     val comparedTaskCount: Int,
     val changedPositionCount: Int,
+    val guardedChangedPositionCount: Int,
+    val guardFireCount: Int,
 )
 
 /**
@@ -83,6 +89,8 @@ class LocalAdaptiveIntelligence {
     private var shadowComparisonCount = 0
     private var shadowComparedTaskCount = 0
     private var shadowChangedPositionCount = 0
+    private var shadowGuardedChangedPositionCount = 0
+    private var shadowGuardFireCount = 0
 
     suspend fun record(observation: TaskObservation) {
         val queueWait = observation.queueWaitMillis.coerceIn(0L, MAX_QUEUE_WAIT_MILLIS)
@@ -139,12 +147,29 @@ class LocalAdaptiveIntelligence {
             comparisonCount = shadowComparisonCount,
             comparedTaskCount = shadowComparedTaskCount,
             changedPositionCount = shadowChangedPositionCount,
+            guardedChangedPositionCount = shadowGuardedChangedPositionCount,
+            guardFireCount = shadowGuardFireCount,
         )
     }
 
-    suspend fun compareShadow(tasks: List<ShadowTask>): ShadowComparison {
+    suspend fun compareShadow(
+        tasks: List<ShadowTask>,
+        workerCount: Int = 1,
+        maxOvertakeWorkMillis: Long = DEFAULT_SHADOW_OVERTAKE_WORK_BUDGET_MILLIS,
+    ): ShadowComparison {
+        require(workerCount > 0) { "workerCount must be greater than zero" }
+        require(maxOvertakeWorkMillis >= 0L) { "maxOvertakeWorkMillis must not be negative" }
         val comparisonTasks = tasks.take(MAX_SHADOW_TASKS_PER_COMPARISON)
-        if (comparisonTasks.isEmpty()) return ShadowComparison(emptyList(), emptyList(), 0)
+        if (comparisonTasks.isEmpty()) {
+            return ShadowComparison(
+                baselineOrder = emptyList(),
+                candidateOrder = emptyList(),
+                guardedCandidateOrder = emptyList(),
+                changedPositions = 0,
+                guardedChangedPositions = 0,
+                guardFireCount = 0,
+            )
+        }
 
         val estimates = mutex.withLock {
             LocalTaskKind.entries.associateWith { kind ->
@@ -168,16 +193,37 @@ class LocalAdaptiveIntelligence {
             )
             .map(ShadowTask::sequence)
 
+        val guarded = applyShadowOvertakeGuard(
+            tasks = comparisonTasks,
+            candidateOrder = candidate,
+            estimates = estimates,
+            workerCount = workerCount.coerceAtMost(comparisonTasks.size),
+            maxOvertakeWorkMillis = maxOvertakeWorkMillis,
+        )
         val changedPositions = baseline.indices.count { baseline[it] != candidate[it] }
+        val guardedChangedPositions =
+            baseline.indices.count { baseline[it] != guarded.order[it] }
+
         mutex.withLock {
             shadowComparisonCount = (shadowComparisonCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
             shadowComparedTaskCount =
                 (shadowComparedTaskCount + comparisonTasks.size).coerceAtMost(MAX_SAMPLE_COUNT)
             shadowChangedPositionCount =
                 (shadowChangedPositionCount + changedPositions).coerceAtMost(MAX_SAMPLE_COUNT)
+            shadowGuardedChangedPositionCount =
+                (shadowGuardedChangedPositionCount + guardedChangedPositions).coerceAtMost(MAX_SAMPLE_COUNT)
+            shadowGuardFireCount =
+                (shadowGuardFireCount + guarded.guardFireCount).coerceAtMost(MAX_SAMPLE_COUNT)
         }
 
-        return ShadowComparison(baseline, candidate, changedPositions)
+        return ShadowComparison(
+            baselineOrder = baseline,
+            candidateOrder = candidate,
+            guardedCandidateOrder = guarded.order,
+            changedPositions = changedPositions,
+            guardedChangedPositions = guardedChangedPositions,
+            guardFireCount = guarded.guardFireCount,
+        )
     }
 
     private fun updateExecutionEstimate(
@@ -209,3 +255,97 @@ class LocalAdaptiveIntelligence {
         const val MAX_AGE_BONUS_MILLIS = 120_000L
     }
 }
+
+
+private data class RunningShadowTask(
+    val sequence: Long,
+    val completionMillis: Long,
+    val estimatedExecutionMillis: Long,
+)
+
+private data class GuardedShadowOrder(
+    val order: List<Long>,
+    val guardFireCount: Int,
+)
+
+/**
+ * Replays a non-preemptive, work-conserving candidate queue with a work-based overtake guard.
+ *
+ * When a later-arriving task completes while an earlier task is still waiting, its estimated
+ * execution time is charged to that earlier task. Once the accumulated work reaches the budget,
+ * the earliest eligible task is selected before the base policy can overtake it again.
+ *
+ * This is a shadow estimate based on historical class means, not a formal runtime guarantee:
+ * the published bound requires actual completion costs. Production scheduling is not changed.
+ */
+private fun applyShadowOvertakeGuard(
+    tasks: List<ShadowTask>,
+    candidateOrder: List<Long>,
+    estimates: Map<LocalTaskKind, Long>,
+    workerCount: Int,
+    maxOvertakeWorkMillis: Long,
+): GuardedShadowOrder {
+    if (tasks.isEmpty()) return GuardedShadowOrder(emptyList(), 0)
+
+    val pending = tasks.associateBy(ShadowTask::sequence).toMutableMap()
+    val candidateRanks = candidateOrder.withIndex().associate { (index, sequence) ->
+        sequence to index
+    }
+    val overtakenWorkMillis = mutableMapOf<Long, Long>()
+    val running = mutableListOf<RunningShadowTask>()
+    val selectedOrder = ArrayList<Long>(tasks.size)
+    var currentTimeMillis = 0L
+    var guardFireCount = 0
+
+    while (pending.isNotEmpty() || running.isNotEmpty()) {
+        while (running.size < workerCount && pending.isNotEmpty()) {
+            val eligible = pending.keys
+                .asSequence()
+                .filter { sequence ->
+                    (overtakenWorkMillis[sequence] ?: 0L) >= maxOvertakeWorkMillis
+                }
+                .minOrNull()
+
+            val selectedSequence = if (eligible != null) {
+                guardFireCount++
+                eligible
+            } else {
+                pending.keys.minByOrNull { sequence ->
+                    candidateRanks[sequence] ?: Int.MAX_VALUE
+                } ?: break
+            }
+
+            val selected = pending.remove(selectedSequence) ?: continue
+            val executionMillis = estimates.getValue(selected.kind)
+                .coerceIn(1L, MAX_EXECUTION_MILLIS)
+            selectedOrder += selectedSequence
+            running += RunningShadowTask(
+                sequence = selectedSequence,
+                completionMillis = saturatedAdd(currentTimeMillis, executionMillis),
+                estimatedExecutionMillis = executionMillis,
+            )
+        }
+
+        if (running.isEmpty()) break
+
+        currentTimeMillis = running.minOf(RunningShadowTask::completionMillis)
+        val completed = running.filter { it.completionMillis == currentTimeMillis }
+        running.removeAll(completed.toSet())
+
+        completed.forEach { completedTask ->
+            pending.keys.forEach { waitingSequence ->
+                if (waitingSequence < completedTask.sequence) {
+                    overtakenWorkMillis[waitingSequence] = saturatedAdd(
+                        overtakenWorkMillis[waitingSequence] ?: 0L,
+                        completedTask.estimatedExecutionMillis,
+                    )
+                }
+            }
+        }
+    }
+
+    return GuardedShadowOrder(selectedOrder, guardFireCount)
+}
+
+private fun saturatedAdd(first: Long, second: Long): Long =
+    if (second > Long.MAX_VALUE - first) Long.MAX_VALUE else first + second
