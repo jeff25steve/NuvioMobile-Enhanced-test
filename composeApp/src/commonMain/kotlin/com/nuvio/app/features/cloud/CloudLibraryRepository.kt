@@ -163,15 +163,20 @@ object CloudLibraryRepository {
             val now = Clock.System.now().toEpochMilliseconds()
             val reusedProviderIds = mutableSetOf<String>()
             val refreshed = store.refresh { providerId ->
-                if (!restoredCache || !isFreshWebDavCloudLibraryCache(
+                if (
+                    restoredCache &&
+                    isFreshWebDavCloudLibraryCache(
                         providerId = providerId,
                         savedAtEpochMs = providerSavedAt[providerId] ?: 0L,
                         nowEpochMs = now,
                     )
-                ) return@refresh null
-                previous.providers.firstOrNull { it.providerId == providerId && it.errorMessage == null }
-                    ?.items
-                    ?.also { reusedProviderIds += providerId }
+                ) {
+                    previous.providers.firstOrNull { it.providerId == providerId && it.errorMessage == null }
+                        ?.items
+                        ?.also { reusedProviderIds += providerId }
+                } else {
+                    null
+                }
             }.keepingItemsOnFailure(previous)
             publishRefreshResult(
                 requestGeneration = requestGeneration,
@@ -438,7 +443,7 @@ object CloudLibraryRepository {
                         provider.providerId to when {
                             provider.providerId in reusedProviderIds -> previousSavedAt
                             provider.errorMessage.isNullOrBlank() -> now
-                            else -> previousSavedAt
+                            else -> 0L
                         }
                     }
                     CloudLibraryCacheStore.save(
