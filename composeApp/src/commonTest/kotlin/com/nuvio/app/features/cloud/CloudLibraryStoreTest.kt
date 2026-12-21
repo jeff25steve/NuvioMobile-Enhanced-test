@@ -650,6 +650,36 @@ class CloudLibraryStoreTest {
     }
 
     @Test
+    fun `reusable WebDAV cache snapshot excludes stale failed and non WebDAV providers`() {
+        val fresh = cloudProvider(id = "webdav-fresh", name = "Fresh NAS")
+        val stale = cloudProvider(id = "webdav-stale", name = "Stale NAS")
+        val failed = cloudProvider(id = "webdav-failed", name = "Failed NAS")
+        val other = cloudProvider(id = "torbox", name = "TorBox")
+        val now = 10_000_000L
+        val providers = listOf(
+            CloudLibraryProviderState(fresh, items = listOf(cloudItem(fresh, "fresh"))),
+            CloudLibraryProviderState(stale, items = listOf(cloudItem(stale, "stale"))),
+            CloudLibraryProviderState(failed, items = listOf(cloudItem(failed, "failed")), errorMessage = "offline"),
+            CloudLibraryProviderState(other, items = listOf(cloudItem(other, "other"))),
+        )
+        val savedAt = mapOf(
+            fresh.id to now - 1L,
+            stale.id to now - WebDavCloudLibraryCacheMaxAgeMs,
+            failed.id to now - 1L,
+            other.id to now - 1L,
+        )
+
+        val reusable = reusableWebDavCloudLibraryItems(
+            providers = providers,
+            savedAtEpochMs = savedAt,
+            nowEpochMs = now,
+        )
+
+        assertEquals(setOf(fresh.id), reusable.keys)
+        assertEquals(listOf("fresh"), reusable.getValue(fresh.id).map { it.id })
+    }
+
+    @Test
     fun `provider poster urls are mapped for cloud services`() {
         assertEquals(
             TorboxCloudLibraryPosterUrl,
