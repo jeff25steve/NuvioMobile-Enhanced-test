@@ -51,6 +51,12 @@ data class ShadowComparison(
     val changedPositions: Int,
 )
 
+data class ShadowDiagnostics(
+    val comparisonCount: Int,
+    val comparedTaskCount: Int,
+    val changedPositionCount: Int,
+)
+
 /**
  * Process-local adaptive statistics and a deterministic candidate scheduler.
  *
@@ -69,6 +75,9 @@ class LocalAdaptiveIntelligence {
 
     private val lock = SynchronizedObject()
     private val aggregates = Array(LocalTaskKind.entries.size) { Aggregate() }
+    private var shadowComparisonCount = 0
+    private var shadowComparedTaskCount = 0
+    private var shadowChangedPositionCount = 0
 
     fun record(observation: TaskObservation) {
         val queueWait = observation.queueWaitMillis.coerceIn(0L, MAX_QUEUE_WAIT_MILLIS)
@@ -122,6 +131,14 @@ class LocalAdaptiveIntelligence {
         )
     }
 
+    fun shadowDiagnostics(): ShadowDiagnostics = synchronized(lock) {
+        ShadowDiagnostics(
+            comparisonCount = shadowComparisonCount,
+            comparedTaskCount = shadowComparedTaskCount,
+            changedPositionCount = shadowChangedPositionCount,
+        )
+    }
+
     /**
      * Compares the caller's baseline sequence with an age-aware candidate order.
      * The candidate uses only task class, wait age, estimated duration and an opaque sequence.
@@ -150,6 +167,14 @@ class LocalAdaptiveIntelligence {
             .map(ShadowTask::sequence)
 
         val changedPositions = baseline.indices.count { baseline[it] != candidate[it] }
+        synchronized(lock) {
+            shadowComparisonCount = (shadowComparisonCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
+            shadowComparedTaskCount =
+                (shadowComparedTaskCount + tasks.size).coerceAtMost(MAX_SAMPLE_COUNT)
+            shadowChangedPositionCount =
+                (shadowChangedPositionCount + changedPositions).coerceAtMost(MAX_SAMPLE_COUNT)
+        }
+
         return ShadowComparison(
             baselineOrder = baseline,
             candidateOrder = candidate,
