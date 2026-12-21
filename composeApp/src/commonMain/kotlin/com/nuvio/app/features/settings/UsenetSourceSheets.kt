@@ -369,7 +369,10 @@ internal fun UsenetIndexerSheet(
     }
 
     NuvioModalBottomSheet(
-        scrollContent = false,onDismissRequest = onDismiss, sheetState = sheetState) {
+        scrollContent = false,
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
