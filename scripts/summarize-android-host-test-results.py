@@ -148,7 +148,7 @@ def summarize_gradle_log(log_path):
         source_path, line, column, message = match.groups()
         marker = "/NuvioMobile-Enhanced-test/"
         if marker in source_path:
-            source_path = source_path.split(marker, 1)[1]
+            source_path = source_path.rsplit(marker, 1)[1]
         compiler_errors.append((source_path, line, column, clean(message)))
     outcome = "BUILD FAILED" if "BUILD FAILED" in text else ("BUILD SUCCESSFUL" if "BUILD SUCCESSFUL" in text else "not recorded")
     if not failed_tasks and not compiler_errors and outcome == "not recorded":
