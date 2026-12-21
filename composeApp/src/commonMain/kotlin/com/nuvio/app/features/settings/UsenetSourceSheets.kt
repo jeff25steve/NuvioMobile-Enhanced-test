@@ -175,7 +175,10 @@ internal fun UsenetProviderSheet(
     }
 
     NuvioModalBottomSheet(
-        scrollContent = false,onDismissRequest = onDismiss, sheetState = sheetState) {
+        scrollContent = false,
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
