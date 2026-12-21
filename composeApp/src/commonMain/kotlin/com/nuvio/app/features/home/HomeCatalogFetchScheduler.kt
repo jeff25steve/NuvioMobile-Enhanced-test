@@ -3,6 +3,8 @@ package com.nuvio.app.features.home
 import com.nuvio.app.core.intelligence.LocalAdaptiveIntelligence
 import com.nuvio.app.core.intelligence.LocalAdaptiveIntelligenceRuntime
 import com.nuvio.app.core.intelligence.LocalTaskKind
+import com.nuvio.app.core.intelligence.MAX_SHADOW_TASKS_PER_COMPARISON
+import com.nuvio.app.core.intelligence.ShadowTask
 import com.nuvio.app.core.intelligence.TaskObservation
 import com.nuvio.app.core.intelligence.TaskOutcome
 import kotlinx.coroutines.CancellationException
@@ -11,36 +13,105 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 private data class QueuedHomeCatalogRequest<T>(
     val request: T,
+    val sequence: Long,
+    val taskKind: LocalTaskKind,
+    val enqueuedAt: TimeMark,
+)
+
+private data class PendingHomeCatalogShadowRequest(
+    val sequence: Long,
+    val taskKind: LocalTaskKind,
     val enqueuedAt: TimeMark,
 )
 
 /**
- * Runs Home catalog requests through a fixed worker pool.
+ * Maps provider content types to low-cardinality task classes. Unknown types deliberately
+ * share one fallback class; no catalog, addon, profile, URL, or media identifier is retained.
+ */
+internal fun homeCatalogTaskKind(type: String): LocalTaskKind =
+    when (type.trim().lowercase()) {
+        "movie" -> LocalTaskKind.HOME_CATALOG_MOVIE
+        "series" -> LocalTaskKind.HOME_CATALOG_SERIES
+        else -> LocalTaskKind.HOME_CATALOG_OTHER
+    }
+
+/**
+ * Runs Home catalog requests through the existing fixed FIFO worker pool.
  *
- * The single FIFO work queue assigns the next prioritized request to the next free worker.
- * Results are emitted as requests finish, while the number of active fetches stays bounded.
- * Local intelligence observes timing only; it never changes queue order or worker concurrency.
+ * Timing observations and candidate comparisons are local and advisory. The queue still receives
+ * requests in caller-provided order, and candidate ordering never selects, delays, or cancels work.
  */
 internal fun <T, R> homeCatalogFetchResults(
     requests: List<T>,
     maxConcurrent: Int,
     intelligence: LocalAdaptiveIntelligence = LocalAdaptiveIntelligenceRuntime.instance,
+    taskKind: (T) -> LocalTaskKind = { LocalTaskKind.HOME_CATALOG },
     fetch: suspend (T) -> R,
 ): Flow<Pair<T, Result<R>>> = channelFlow {
     require(maxConcurrent > 0) { "maxConcurrent must be greater than zero" }
     if (requests.isEmpty()) return@channelFlow
 
+    // The shadow model examines a bounded prefix only. Its descriptors contain a sequence number,
+    // a coarse task class, and a monotonic timestamp; request objects never enter the engine.
+    val pendingShadowRequests = requests
+        .take(MAX_SHADOW_TASKS_PER_COMPARISON)
+        .mapIndexed { index, request ->
+            PendingHomeCatalogShadowRequest(
+                sequence = index.toLong(),
+                taskKind = taskKind(request),
+                enqueuedAt = TimeSource.Monotonic.markNow(),
+            )
+        }
+
+    if (pendingShadowRequests.size > 1) {
+        intelligence.compareShadow(
+            pendingShadowRequests.map { pending ->
+                ShadowTask(
+                    kind = pending.taskKind,
+                    sequence = pending.sequence,
+                    waitingMillis = 0L,
+                )
+            },
+        )
+    }
+
+    val shadowMutex = Mutex()
+    val dispatchedShadowSequences = mutableSetOf<Long>()
     val workQueue = Channel<QueuedHomeCatalogRequest<T>>(capacity = maxConcurrent)
     val output = this
+
     repeat(minOf(maxConcurrent, requests.size)) {
         launch {
             for (queuedRequest in workQueue) {
+                if (queuedRequest.sequence < MAX_SHADOW_TASKS_PER_COMPARISON) {
+                    val pendingTasks = shadowMutex.withLock {
+                        dispatchedShadowSequences += queuedRequest.sequence
+                        pendingShadowRequests
+                            .asSequence()
+                            .filterNot { pending -> pending.sequence in dispatchedShadowSequences }
+                            .map { pending ->
+                                ShadowTask(
+                                    kind = pending.taskKind,
+                                    sequence = pending.sequence,
+                                    waitingMillis = pending.enqueuedAt.elapsedNow().inWholeMilliseconds
+                                        .coerceAtLeast(0L),
+                                )
+                            }
+                            .toList()
+                    }
+                    if (pendingTasks.size > 1) {
+                        intelligence.compareShadow(pendingTasks)
+                    }
+                }
+
                 val startedAt = TimeSource.Monotonic.markNow()
                 val queueWaitMillis = queuedRequest.enqueuedAt.elapsedNow().inWholeMilliseconds
                     .coerceAtLeast(0L)
@@ -48,7 +119,7 @@ internal fun <T, R> homeCatalogFetchResults(
                     val value = fetch(queuedRequest.request)
                     intelligence.record(
                         TaskObservation(
-                            kind = LocalTaskKind.HOME_CATALOG,
+                            kind = queuedRequest.taskKind,
                             queueWaitMillis = queueWaitMillis,
                             executionMillis = startedAt.elapsedNow().inWholeMilliseconds,
                             outcome = TaskOutcome.SUCCESS,
@@ -57,9 +128,9 @@ internal fun <T, R> homeCatalogFetchResults(
                     Result.success(value)
                 } catch (cancellation: CancellationException) {
                     withContext(NonCancellable) {
-                        LocalAdaptiveIntelligenceRuntime.instance.record(
+                        intelligence.record(
                             TaskObservation(
-                                kind = LocalTaskKind.HOME_CATALOG,
+                                kind = queuedRequest.taskKind,
                                 queueWaitMillis = queueWaitMillis,
                                 executionMillis = startedAt.elapsedNow().inWholeMilliseconds,
                                 outcome = TaskOutcome.CANCELLED,
@@ -68,9 +139,9 @@ internal fun <T, R> homeCatalogFetchResults(
                     }
                     throw cancellation
                 } catch (error: Exception) {
-                    LocalAdaptiveIntelligenceRuntime.instance.record(
+                    intelligence.record(
                         TaskObservation(
-                            kind = LocalTaskKind.HOME_CATALOG,
+                            kind = queuedRequest.taskKind,
                             queueWaitMillis = queueWaitMillis,
                             executionMillis = startedAt.elapsedNow().inWholeMilliseconds,
                             outcome = TaskOutcome.FAILURE,
@@ -84,10 +155,12 @@ internal fun <T, R> homeCatalogFetchResults(
     }
 
     try {
-        requests.forEach { request ->
+        requests.forEachIndexed { index, request ->
             workQueue.send(
                 QueuedHomeCatalogRequest(
                     request = request,
+                    sequence = index.toLong(),
+                    taskKind = taskKind(request),
                     enqueuedAt = TimeSource.Monotonic.markNow(),
                 ),
             )
