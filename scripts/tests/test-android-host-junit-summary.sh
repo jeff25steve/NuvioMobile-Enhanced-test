@@ -16,6 +16,7 @@ for expected in \
   'name: Summarize Android host test failures' \
   'if: always()' \
   '--reports-dir benchmark-diagnostics/host-tests' \
+  '--gradle-log benchmark-diagnostics/host-tests/gradle.log' \
   '--output benchmark-diagnostics/host-tests/junit-summary.md' \
   '>> "$GITHUB_STEP_SUMMARY"' \
   'name: Create Android host diagnostic checksums' \
