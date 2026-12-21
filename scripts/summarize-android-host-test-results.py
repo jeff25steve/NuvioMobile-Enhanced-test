@@ -138,10 +138,10 @@ def summarize_gradle_log(log_path):
     if log_path is None:
         return ""
     if not log_path.is_file():
-        return f"### Gradle execution diagnostics\\n\\n**Warning:** Gradle log not found: {html.escape(str(log_path))}\\n"
+        return f"### Gradle execution diagnostics\n\n**Warning:** Gradle log not found: {html.escape(str(log_path))}\n"
     text = log_path.read_text(encoding="utf-8", errors="replace")
-    failed_tasks = sorted(set(re.findall(r"^> Task (:[^\\s]+) FAILED\\s*$", text, re.MULTILINE)))
-    pattern = re.compile(r"^e:\\s+file:///(.+?):(\\d+):(\\d+)\\s+(.+)$", re.MULTILINE)
+    failed_tasks = sorted(set(re.findall(r"^> Task (:[^\s]+) FAILED\s*$", text, re.MULTILINE)))
+    pattern = re.compile(r"^e:\s+file:///(.+?):(\d+):(\d+)\s+(.+)$", re.MULTILINE)
     compiler_errors = []
     for match in pattern.finditer(text):
         source_path, line, column, message = match.groups()
@@ -161,7 +161,7 @@ def summarize_gradle_log(log_path):
         if len(compiler_errors) > 30:
             lines.append(f"- … {len(compiler_errors) - 30} additional compiler diagnostics omitted.")
     lines.append("")
-    return "\\n".join(lines)
+    return "\n".join(lines)
 
 def main():
     parser = argparse.ArgumentParser()
