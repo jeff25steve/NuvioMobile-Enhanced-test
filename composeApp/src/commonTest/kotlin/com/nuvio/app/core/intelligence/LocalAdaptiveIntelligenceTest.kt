@@ -118,6 +118,36 @@ class LocalAdaptiveIntelligenceTest {
     }
 
     @Test
+    fun `work-based shadow guard bounds later-task overtaking`() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        intelligence.record(
+            TaskObservation(LocalTaskKind.HOME_CATALOG_SERIES, 0, 30_000, TaskOutcome.SUCCESS),
+        )
+        intelligence.record(
+            TaskObservation(LocalTaskKind.HOME_CATALOG_MOVIE, 0, 25_000, TaskOutcome.SUCCESS),
+        )
+        val tasks = listOf(
+            ShadowTask(LocalTaskKind.HOME_CATALOG_SERIES, sequence = 0, waitingMillis = 0),
+            ShadowTask(LocalTaskKind.HOME_CATALOG_MOVIE, sequence = 1, waitingMillis = 0),
+            ShadowTask(LocalTaskKind.HOME_CATALOG_MOVIE, sequence = 2, waitingMillis = 0),
+            ShadowTask(LocalTaskKind.HOME_CATALOG_MOVIE, sequence = 3, waitingMillis = 0),
+            ShadowTask(LocalTaskKind.HOME_CATALOG_MOVIE, sequence = 4, waitingMillis = 0),
+        )
+
+        val comparison = intelligence.compareShadow(
+            tasks = tasks,
+            workerCount = 1,
+            maxOvertakeWorkMillis = 60_000,
+        )
+        val diagnostics = intelligence.shadowDiagnostics()
+
+        assertEquals(listOf(1L, 2L, 3L, 4L, 0L), comparison.candidateOrder)
+        assertEquals(listOf(1L, 2L, 3L, 0L, 4L), comparison.guardedCandidateOrder)
+        assertEquals(1, comparison.guardFireCount)
+        assertEquals(1, diagnostics.guardFireCount)
+    }
+
+    @Test
     fun `shadow comparison caps each evaluation window`() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
         val tasks = List(256) { index ->
