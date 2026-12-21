@@ -100,6 +100,44 @@ class HomeCatalogFetchSchedulerTest {
     }
 
     @Test
+    fun catalogTaskKindClassifierIsEvaluatedOnlyOncePerRequest() = runTest {
+        val classifiedRequests = mutableListOf<Int>()
+
+        homeCatalogFetchResults(
+            requests = listOf(1, 2),
+            maxConcurrent = 1,
+            taskKind = { request ->
+                classifiedRequests += request
+                LocalTaskKind.HOME_CATALOG_OTHER
+            },
+        ) { it }.collect { (_, result) ->
+            assertTrue(result.isSuccess)
+        }
+
+        assertEquals(listOf(1, 2), classifiedRequests)
+    }
+
+    @Test
+    fun classifierFailureFallsBackWithoutFailingCatalogFetch() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+
+        homeCatalogFetchResults(
+            requests = listOf(1),
+            maxConcurrent = 1,
+            intelligence = intelligence,
+            taskKind = { throw IllegalStateException("classification failed") },
+        ) { "loaded-$it" }.collect { (request, result) ->
+            assertEquals(1, request)
+            assertEquals("loaded-1", result.getOrNull())
+            assertTrue(result.isSuccess)
+        }
+
+        val fallbackEstimate = intelligence.estimate(LocalTaskKind.HOME_CATALOG_OTHER)
+        assertEquals(1, fallbackEstimate.sampleCount)
+        assertEquals(1, intelligence.shadowDiagnostics().instrumentationFailureCount)
+    }
+
+    @Test
     fun homeCatalogClassificationUsesOnlyCoarseMediaType() {
         assertEquals(LocalTaskKind.HOME_CATALOG_MOVIE, homeCatalogTaskKind(" Movie "))
         assertEquals(LocalTaskKind.HOME_CATALOG_SERIES, homeCatalogTaskKind("series"))
