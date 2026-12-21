@@ -2,6 +2,7 @@
 """Create separate, failure-tolerant JUnit summaries for Android host and build logic tests."""
 import argparse
 import html
+import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -133,15 +134,49 @@ def summarize(reports_dir, title, exclude_build_logic=False, display_prefix=""):
     return "\n".join(lines)
 
 
+def summarize_gradle_log(log_path):
+    """Expose compiler/build failures when Gradle never produces JUnit XML."""
+    if log_path is None:
+        return ""
+    if not log_path.is_file():
+        return f"### Gradle execution diagnostics\n\n**Warning:** Gradle log not found: {html.escape(str(log_path))}\n"
+    text = log_path.read_text(encoding="utf-8", errors="replace")
+    failed_tasks = sorted(set(re.findall(r"^> Task (:[^\s]+) FAILED\s*$", text, re.MULTILINE)))
+    pattern = re.compile(r"^e:\s+file:///(.+?):(\d+):(\d+)\s+(.+)$", re.MULTILINE)
+    compiler_errors = []
+    for match in pattern.finditer(text):
+        source_path, line, column, message = match.groups()
+        marker = "/NuvioMobile-Enhanced-test/"
+        if marker in source_path:
+            source_path = source_path.rsplit(marker, 1)[1]
+        compiler_errors.append((source_path, line, column, clean(message)))
+    outcome = "BUILD FAILED" if "BUILD FAILED" in text else ("BUILD SUCCESSFUL" if "BUILD SUCCESSFUL" in text else "not recorded")
+    if not failed_tasks and not compiler_errors and outcome == "not recorded":
+        return ""
+    lines = ["### Gradle execution diagnostics", "", f"- Terminal build outcome: **{outcome}**"]
+    if failed_tasks:
+        lines.append("- Failed Gradle tasks: " + ", ".join(f"`{task}`" for task in failed_tasks))
+    if compiler_errors:
+        lines += ["", "#### Kotlin compiler diagnostics", ""]
+        lines += [f"- `{html.escape(path)}:{line}:{column}` — {html.escape(message)}" for path, line, column, message in compiler_errors[:30]]
+        if len(compiler_errors) > 30:
+            lines.append(f"- … {len(compiler_errors) - 30} additional compiler diagnostics omitted.")
+    lines.append("")
+    return "\n".join(lines)
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--reports-dir", required=True, type=Path,
                         help="Collected composeApp Android host JUnit reports.")
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--gradle-log", type=Path, help="Gradle console log for failures before JUnit execution.")
     args = parser.parse_args()
     host = summarize(args.reports_dir, "Compose Android host regression tests", exclude_build_logic=True)
     build_logic = summarize(args.reports_dir / "buildSrc-test-results", "Gradle build-logic tests", display_prefix="buildSrc-test-results")
     report = "## Android regression test summary\n\n" + host + "\n" + build_logic
+    gradle_diagnostics = summarize_gradle_log(args.gradle_log)
+    if gradle_diagnostics:
+        report += "\n" + gradle_diagnostics
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(report, encoding="utf-8")
     print(report, end="")
