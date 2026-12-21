@@ -1,5 +1,6 @@
 package com.nuvio.app.features.home
 
+import com.nuvio.app.core.intelligence.LocalAdaptiveIntelligence
 import com.nuvio.app.core.intelligence.LocalAdaptiveIntelligenceRuntime
 import com.nuvio.app.core.intelligence.LocalTaskKind
 import com.nuvio.app.core.intelligence.TaskObservation
@@ -29,6 +30,7 @@ private data class QueuedHomeCatalogRequest<T>(
 internal fun <T, R> homeCatalogFetchResults(
     requests: List<T>,
     maxConcurrent: Int,
+    intelligence: LocalAdaptiveIntelligence = LocalAdaptiveIntelligenceRuntime.instance,
     fetch: suspend (T) -> R,
 ): Flow<Pair<T, Result<R>>> = channelFlow {
     require(maxConcurrent > 0) { "maxConcurrent must be greater than zero" }
@@ -44,7 +46,7 @@ internal fun <T, R> homeCatalogFetchResults(
                     .coerceAtLeast(0L)
                 val result = try {
                     val value = fetch(queuedRequest.request)
-                    LocalAdaptiveIntelligenceRuntime.instance.record(
+                    intelligence.record(
                         TaskObservation(
                             kind = LocalTaskKind.HOME_CATALOG,
                             queueWaitMillis = queueWaitMillis,
