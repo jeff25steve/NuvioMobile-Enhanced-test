@@ -1,36 +1,35 @@
 # Local Adaptive Intelligence Shadow Implementation Plan
 
-> **For agentic workers:** Use the executing-plans workflow to implement this plan task-by-task. Steps use checkbox syntax.
+> **For agentic workers:** Follow the repository's Superpowers execution workflow. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** Add a privacy-preserving, bounded local learning core and shadow scheduler evaluation without changing current Home catalogue execution order or concurrency.
+**Goal:** Add a privacy-preserving local estimator and bounded, post-batch shadow replay for Home catalogue work without changing production scheduling.
 
-**Architecture:** A pure Kotlin common-code engine aggregates task-class timings into bounded online estimates, evaluates candidate ordering using urgency plus wait-age protection, and exposes only aggregate counters. The existing Home catalogue worker pool records timing observations and submits anonymous task-class descriptors for shadow comparison; it continues to execute the existing FIFO order.
+**Architecture:** A process-local engine stores fixed-size per-class EWMA aggregates. The Home catalogue worker pool records monotonic timing/outcome observations while continuing to dispatch the existing FIFO queue at the existing concurrency. After a completed batch, a replay compares FIFO with shortest-predicted-first and a work-budget-guarded candidate using measured durations.
 
-**Tech Stack:** Kotlin Multiplatform 2.5.0, kotlinx.coroutines 1.11.0, kotlin.test; no new dependencies.
+**Tech Stack:** Kotlin Multiplatform 2.5.0, kotlinx.coroutines 1.11.0, kotlin.test; existing dependencies only.
 
-**Spec:** docs/superpowers/specs/2026-12-21-local-adaptive-intelligence-shadow-design.md
+**Spec:** `docs/superpowers/specs/2026-12-21-local-adaptive-intelligence-shadow-design.md`
 
 ## Global Constraints
-- Local process memory only; no persistence, cloud AI, external telemetry, or network calls.
-- Never store titles, URLs, addon IDs, profile/account identifiers, tokens, or request objects in the intelligence engine.
-- Bound all state and clamp untrusted timing values.
-- Preserve FIFO assignment, worker count, cancellation propagation, timeouts and progressive publication.
-- Candidate ordering is shadow-only and cannot affect production execution.
-- Shadow exceptions and observation-write exceptions must not cancel fetch workers or rewrite provider results; cancellation still propagates.
-- No new dependencies or UI/settings changes.
+- Local process memory only; no persistence, cloud AI, network calls or external telemetry.
+- The engine accepts only `HOME_CATALOG_MOVIE`, `HOME_CATALOG_SERIES` and `HOME_CATALOG_OTHER`.
+- Never retain titles, URLs, addon/profile/account identifiers, tokens, request objects or raw event histories.
+- Clamp queue wait and execution durations to 120,000 ms; cap one shadow replay at 128 tasks.
+- Preserve FIFO dispatch, the existing worker count, cancellation propagation, 30-second per-request timeout and progressive result publication.
+- Candidate ordering and the overtake guard are replay-only; neither can select or reprioritise production requests.
+- No new dependencies, UI/settings changes, playback changes or iOS-specific changes.
 
 ## Review Focus
-- Negative or extreme durations cannot poison estimates — test clamping and outlier resistance.
-- Cold-start tasks remain schedulable without historical samples — test fallback estimates.
-- Aged background work eventually gains priority — test starvation protection.
-- Equal-priority work retains deterministic FIFO tie-breaking — test stable ordering.
-- Sequence identities are strictly increasing — test duplicate and reordered descriptors are rejected before diagnostics change.
-- Shadow and observation failures are isolated — test the FIFO worker pool continues and successful provider results stay successful.
-- Cancellation remains cancellation and is not converted to a failure — test worker cancellation.
+- Fast provider failures must not train a falsely short duration estimate.
+- Parent cancellation must be recorded on the injected intelligence instance and then rethrown.
+- A self-cancelled request must not silently kill a worker and stall later requests.
+- Batches larger than 128 must still fetch all requests while replaying only the bounded prefix.
+- Invalid worker counts, budgets, or mismatched replay arrays must be rejected before replay.
+- Diagnostic failures must not change provider results or suppress subsequent requests.
 
 ---
 
-### Task 1: Pure local learning and shadow policy
+### Task 1: Local estimator and bounded aggregates
 
 **Files:**
 - Create: `composeApp/src/commonMain/kotlin/com/nuvio/app/core/intelligence/LocalAdaptiveIntelligence.kt`
@@ -39,57 +38,59 @@
 **Interfaces:**
 - `LocalAdaptiveIntelligence.record(TaskObservation)`
 - `LocalAdaptiveIntelligence.estimate(LocalTaskKind): TaskEstimate`
-- `LocalAdaptiveIntelligence.compareShadow(List<ShadowTask>): ShadowComparison`
+- `LocalAdaptiveIntelligence.snapshotEstimates(): EstimateSnapshot`
 
-- [ ] Write tests for cold-start defaults, bounded EWMA, failure/cancellation counts, starvation protection and deterministic tie-breaking.
-- [ ] Verify tests fail because the engine API is absent.
-- [ ] Implement fixed-size per-kind aggregate state, robust duration clipping and deterministic shadow ranking.
-- [ ] Run the common test target and verify the tests pass.
+- [x] Use one fixed aggregate per coarse Home task class.
+- [x] Track bounded sample, duration, queue-wait, failure and cancellation aggregates.
+- [x] Train duration EWMA from successes and only slower-than-estimate failures; cancellations and fast failures do not train duration.
+- [x] Require three duration samples before a learned estimate is used in a batch snapshot.
+- [x] Clamp timing samples and bound counter growth.
+- [x] Add deterministic common tests for cold start, clipping, outcome accounting and concurrent writers.
 
-### Task 2: Instrument the existing Home worker pool
+### Task 2: Bounded shadow replay
+
+**Files:**
+- Create: `composeApp/src/commonMain/kotlin/com/nuvio/app/core/intelligence/ShadowReplay.kt`
+- Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/core/intelligence/LocalAdaptiveIntelligenceTest.kt`
+
+**Interfaces:**
+- `replayBatch(predictedMillis, actualMillis, workerCount, maxOvertakeWorkMillis): BatchReplay`
+- `LocalAdaptiveIntelligence.evaluateBatch(kinds, actualMillis, estimates, workerCount, maxOvertakeWorkMillis): BatchReplay`
+
+- [x] Compare FIFO, stable shortest-predicted-first and guarded candidate replay.
+- [x] Simulate worker availability using actual measured task durations.
+- [x] Report mean flow time, maximum queue wait, maximum extra wait over FIFO and priority-ready time.
+- [x] Reject mismatched or oversized replay inputs and non-positive worker counts.
+- [x] Keep the replay independent of production dispatch.
+
+### Task 3: Home catalogue instrumentation
 
 **Files:**
 - Modify: `composeApp/src/commonMain/kotlin/com/nuvio/app/features/home/HomeCatalogFetchScheduler.kt`
-- Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/core/intelligence/LocalAdaptiveIntelligenceTest.kt`
+- Test: `composeApp/src/commonTest/kotlin/com/nuvio/app/features/home/HomeCatalogShadowTest.kt`
+- Restore unchanged baseline regression tests: `composeApp/src/commonTest/kotlin/com/nuvio/app/features/home/HomeCatalogFetchSchedulerTest.kt`
 
-- [ ] Record enqueue-to-start and execution durations using monotonic time.
-- [ ] Submit only the `HOME_CATALOG` task class and sequence number to shadow evaluation.
-- [ ] Preserve the original FIFO work queue and worker count exactly.
-- [ ] Rethrow `CancellationException`; record cancellation without treating it as a failure.
-- [ ] Verify scheduler ordering and cancellation tests.
+- [x] Measure queue wait and execution time using the monotonic time source.
+- [x] Classify each request into one coarse task class.
+- [x] Record success, failure and parent cancellation against the injected intelligence instance.
+- [x] Record parent cancellation in a non-cancellable block, then rethrow cancellation.
+- [x] Convert an inner/self-cancelled request into a request failure while preserving worker-pool progress.
+- [x] Run one replay after a completed batch, using at most 128 measured requests.
+- [x] Keep the normal scheduler FIFO and leave worker count/result publication unchanged.
+- [x] Add integration tests for timing, classifier fallback, self-cancellation, parent cancellation, large batches and all three outcomes on an injected instance.
 
-### Task 3: Security and integration review
+### Task 4: Documentation and integration review
 
 **Files:**
-- Review: all files above.
+- Modify: `docs/superpowers/plans/2026-12-21-local-adaptive-intelligence-shadow.md`
+- Modify: `docs/superpowers/specs/2026-12-21-local-adaptive-intelligence-shadow-design.md`
 
-- [ ] Confirm no user content or identifiers enter the engine.
-- [ ] Confirm fixed-size state and no persistence/network dependency.
-- [ ] Review the complete diff and run the relevant common/Android test tasks.
-- [ ] Keep active scheduling disabled until measured shadow evidence supports a separate reviewed rollout.
+- [x] Remove stale references to mid-batch rechecks, intent snapshots, dependency graphs and removed task kinds.
+- [x] Explain that the bounded-overtaking calculation is only a replay parameter, not a production guarantee.
+- [x] Preserve the approved scope and local-only privacy boundaries.
+- [ ] Run the common/Android host test suite and Full Debug build after the owner authorises the build/CI cycle.
+- [ ] Independently review the exact final commit and confirm required PR checks for that SHA before merge.
 
+## Validation status
 
-## 2026 research-aligned extension — implementation status
-
-- [x] Separate Home movie, series, and fallback task classes without retaining request identifiers.
-- [x] Require three completed duration observations before learned runtimes influence candidate ranking.
-- [x] Use bounded one-second queue-aging buckets and preserve stable FIFO sequence as the final tie-break.
-- [x] Keep each comparison to at most 128 task descriptors and at most eight post-dispatch re-evaluations per Home batch.
-- [x] Replay FIFO, learned candidate, and work-budget-guarded candidate schedules over the actual worker count; report estimated mean flow time and per-job extra wait over FIFO.
-- [x] Keep comparisons off the fetch-start path and preserve FIFO production execution.
-- [x] Record success, failure, and cancellation against the injected intelligence instance; cancelled work is excluded from completed-duration sample maturity.
-- [x] Reject duplicate or out-of-order anonymous FIFO sequence values before shadow maps and counters are touched.
-- [x] Contain ordinary shadow comparator failures and count them without retaining exception content or cancelling fetch workers.
-- [x] Keep observation recording outside the provider-result classification path so diagnostic failures cannot turn a successful fetch into a failure or stop later requests.
-- [x] Evaluate each request's task-classifier callback once; reuse the bounded shadow-prefix classification for the real FIFO request.
-- [x] Isolate ordinary task-classifier exceptions with the coarse `HOME_CATALOG_OTHER` fallback and bounded instrumentation-failure count; preserve cancellation and fatal-error propagation.
-- [x] Restrict intelligence models and engine implementation to module-internal visibility.
-- [ ] Validate the exact final commit with the Android host regression suite and Full Debug build; do not infer success from planner/affected-test analysis.
-- [ ] Complete independent review and record the review outcome before any merge or production adoption.
-
-### Estimator underprediction hardening
-- [x] Clip each subsequent execution-duration sample to 0.5–4 times the previous class estimate before EWMA update; retain the existing upper-bound floor.
-- [x] Verify one extremely short sample cannot sharply lower a trained estimate, while six repeated genuinely faster samples still lower it over time.
-- [x] Keep this protection process-local and shadow-only; no raw sample history, identifiers, network calls or persistent state are introduced.
-
-**Research constraints:** the 2026 bounded-overtaking result assumes actual completed work costs. Nuvio's implementation uses historical class means in shadow simulation only, so the mathematical guarantee is not claimed. The 2026 gradually revealed-jobs results do not justify inventing progress callbacks for the current opaque provider API. No new dependency or production scheduling change is permitted in this phase.
+Claude's supplied handoff explicitly states that the replacement files were **not compiled and not tested** because no Kotlin toolchain was available. No compile/test pass is claimed by this plan. The exact final PR head must pass the repository-required common/Android host tests and Full Debug validation before merge. Physical-device performance is also unmeasured; the shadow replay alone is not evidence of a user-visible speedup.

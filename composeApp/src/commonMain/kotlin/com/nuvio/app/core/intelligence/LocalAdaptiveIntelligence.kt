@@ -3,34 +3,12 @@ package com.nuvio.app.core.intelligence
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
-/**
- * Coarse task classes are deliberately the only identity accepted by this engine.
- * Request objects, media identifiers, URLs, addon identifiers and account data never enter it.
- */
-internal enum class LocalTaskKind(
-    val basePriority: Int,
-    val coldStartMillis: Long,
-) {
-    PLAYBACK_START(basePriority = 100, coldStartMillis = 1_000),
-    DETAIL_OPEN(basePriority = 80, coldStartMillis = 1_500),
-    HOME_CATALOG(basePriority = 40, coldStartMillis = 3_000),
-    HOME_CATALOG_MOVIE(basePriority = 40, coldStartMillis = 3_000),
-    HOME_CATALOG_SERIES(basePriority = 40, coldStartMillis = 3_000),
-    HOME_CATALOG_OTHER(basePriority = 40, coldStartMillis = 3_000),
-    BACKGROUND_ENRICHMENT(basePriority = 10, coldStartMillis = 5_000),
+/** Coarse task classes are the only identity this engine accepts. */
+internal enum class LocalTaskKind(val coldStartMillis: Long) {
+    HOME_CATALOG_MOVIE(3_000L),
+    HOME_CATALOG_SERIES(3_000L),
+    HOME_CATALOG_OTHER(3_000L),
 }
-
-/**
- * Limits both CPU spent sorting candidate work and the transient task descriptors
- * retained by callers for one shadow comparison.
- */
-internal const val MAX_SHADOW_TASKS_PER_COMPARISON = 128
-internal const val DEFAULT_SHADOW_OVERTAKE_WORK_BUDGET_MILLIS = 60_000L
-internal const val MIN_DURATION_SAMPLES_FOR_ADAPTIVE_RANKING = 3
-
-// Shared bounds used by the estimator and the file-local shadow replay helpers.
-private const val MAX_EXECUTION_MILLIS = 120_000L
-private const val MAX_AGE_BONUS_MILLIS = 120_000L
 
 internal enum class TaskOutcome { SUCCESS, FAILURE, CANCELLED }
 
@@ -42,470 +20,184 @@ internal data class TaskObservation(
 )
 
 internal data class TaskEstimate(
-    val kind: LocalTaskKind,
     val sampleCount: Int,
     val durationSampleCount: Int,
     val executionMillis: Long,
     val meanQueueWaitMillis: Long,
+    val meanAbsoluteErrorMillis: Long,
     val failureCount: Int,
     val cancellationCount: Int,
 )
 
-/** Anonymous descriptor for one shadow task; sequence is its stable FIFO ordinal. */
-internal data class ShadowTask(
-    val kind: LocalTaskKind,
-    val sequence: Long,
-    val waitingMillis: Long,
-)
-
-internal data class ShadowScheduleEstimate(
-    val meanFlowTimeMillis: Long = 0L,
-    val maximumQueueWaitMillis: Long = 0L,
-    val maximumExtraWaitOverFifoMillis: Long = 0L,
-)
-
-internal data class ShadowComparison(
-    val baselineOrder: List<Long>,
-    val candidateOrder: List<Long>,
-    val guardedCandidateOrder: List<Long>,
-    val changedPositions: Int,
-    val guardedChangedPositions: Int,
-    val guardFireCount: Int,
-    val baselineEstimate: ShadowScheduleEstimate,
-    val candidateEstimate: ShadowScheduleEstimate,
-    val guardedEstimate: ShadowScheduleEstimate,
-)
+/** Immutable estimates taken before a batch starts, so a batch never predicts itself. */
+internal class EstimateSnapshot(private val millisByKind: LongArray) {
+    fun millisFor(kind: LocalTaskKind): Long = millisByKind[kind.ordinal]
+}
 
 internal data class ShadowDiagnostics(
-    val comparisonCount: Int,
-    val comparedTaskCount: Int,
-    val changedPositionCount: Int,
-    val guardedChangedPositionCount: Int,
-    val guardFireCount: Int,
-    val instrumentationFailureCount: Int,
-    val lastBaselineEstimate: ShadowScheduleEstimate,
-    val lastCandidateEstimate: ShadowScheduleEstimate,
-    val lastGuardedEstimate: ShadowScheduleEstimate,
+    val batchCount: Int = 0,
+    val taskCount: Int = 0,
+    val changedPositionCount: Int = 0,
+    val guardFireCount: Int = 0,
+    val instrumentationFailureCount: Int = 0,
+    /** Sums over batches. Divide by batchCount for means. */
+    val fifoMeanFlowSumMillis: Long = 0L,
+    val guardedMeanFlowSumMillis: Long = 0L,
+    val fifoPriorityReadySumMillis: Long = 0L,
+    val guardedPriorityReadySumMillis: Long = 0L,
+    val worstExtraWaitMillis: Long = 0L,
+    val lastReplay: BatchReplay? = null,
 )
 
 /**
- * Process-local adaptive statistics and deterministic candidate scheduling.
- *
- * State is fixed-size: one aggregate slot per LocalTaskKind. No individual event is retained,
- * no disk or network API is used, and all caller-supplied durations are clamped before use.
- * The candidate policy is advisory only; callers must continue executing their baseline order.
+ * Process-local, fixed-size statistics. No persistence, network, or per-request history.
+ * Nothing here can influence which request production code runs next.
  */
 internal class LocalAdaptiveIntelligence {
-    private data class Aggregate(
-        var sampleCount: Int = 0,
-        var durationSampleCount: Int = 0,
-        var executionEwmaMillis: Double = 0.0,
-        var queueWaitEwmaMillis: Double = 0.0,
-        var failureCount: Int = 0,
-        var cancellationCount: Int = 0,
-    )
+    private class Aggregate {
+        var sampleCount = 0
+        var durationSampleCount = 0
+        var executionEwma = 0.0
+        var queueWaitEwma = 0.0
+        var errorEwma = 0.0
+        var errorSampleCount = 0
+        var failureCount = 0
+        var cancellationCount = 0
+    }
 
     private val mutex = Mutex()
     private val aggregates = Array(LocalTaskKind.entries.size) { Aggregate() }
-    private var shadowComparisonCount = 0
-    private var shadowComparedTaskCount = 0
-    private var shadowChangedPositionCount = 0
-    private var shadowGuardedChangedPositionCount = 0
-    private var shadowGuardFireCount = 0
-    private var instrumentationFailureCount = 0
-    private var lastBaselineEstimate = ShadowScheduleEstimate()
-    private var lastCandidateEstimate = ShadowScheduleEstimate()
-    private var lastGuardedEstimate = ShadowScheduleEstimate()
+    private var totals = ShadowDiagnostics()
 
     suspend fun record(observation: TaskObservation) {
         val queueWait = observation.queueWaitMillis.coerceIn(0L, MAX_QUEUE_WAIT_MILLIS)
         val execution = observation.executionMillis.coerceIn(1L, MAX_EXECUTION_MILLIS)
 
         mutex.withLock {
-            val aggregate = aggregates[observation.kind.ordinal]
-            aggregate.sampleCount = (aggregate.sampleCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
-            aggregate.queueWaitEwmaMillis = updateEwma(
-                previous = aggregate.queueWaitEwmaMillis,
-                sample = queueWait.toDouble(),
-                hasPrevious = aggregate.sampleCount > 1,
-            )
+            val a = aggregates[observation.kind.ordinal]
+            a.queueWaitEwma = ewma(a.queueWaitEwma, queueWait.toDouble(), a.sampleCount > 0)
+            a.sampleCount = increment(a.sampleCount)
 
             when (observation.outcome) {
-                TaskOutcome.SUCCESS -> {
-                    aggregate.durationSampleCount =
-                        (aggregate.durationSampleCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
-                    aggregate.executionEwmaMillis = updateExecutionEstimate(
-                        aggregate.executionEwmaMillis,
-                        execution,
-                        hasPrevious = aggregate.durationSampleCount > 1,
-                    )
-                }
+                TaskOutcome.CANCELLED -> a.cancellationCount = increment(a.cancellationCount)
+                TaskOutcome.SUCCESS -> train(a, observation.kind, execution)
                 TaskOutcome.FAILURE -> {
-                    aggregate.failureCount = (aggregate.failureCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
-                    aggregate.durationSampleCount =
-                        (aggregate.durationSampleCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
-                    aggregate.executionEwmaMillis = updateExecutionEstimate(
-                        aggregate.executionEwmaMillis,
-                        execution,
-                        hasPrevious = aggregate.durationSampleCount > 1,
-                    )
-                }
-                TaskOutcome.CANCELLED -> {
-                    aggregate.cancellationCount =
-                        (aggregate.cancellationCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
+                    a.failureCount = increment(a.failureCount)
+                    // A fast failure (offline, HTTP 500) must not make a class look cheap.
+                    // A slow one (timeout) really did occupy a worker, so it may raise it.
+                    if (execution > currentEstimate(a, observation.kind)) {
+                        train(a, observation.kind, execution)
+                    }
                 }
             }
         }
+    }
+
+    suspend fun recordInstrumentationFailure() = mutex.withLock {
+        totals = totals.copy(
+            instrumentationFailureCount = increment(totals.instrumentationFailureCount),
+        )
     }
 
     suspend fun estimate(kind: LocalTaskKind): TaskEstimate = mutex.withLock {
-        val aggregate = aggregates[kind.ordinal]
+        val a = aggregates[kind.ordinal]
         TaskEstimate(
-            kind = kind,
-            sampleCount = aggregate.sampleCount,
-            durationSampleCount = aggregate.durationSampleCount,
-            executionMillis = aggregate.executionEwmaMillis
-                .takeIf { it > 0.0 }
-                ?.toLong()
-                ?: kind.coldStartMillis,
-            meanQueueWaitMillis = aggregate.queueWaitEwmaMillis.toLong(),
-            failureCount = aggregate.failureCount,
-            cancellationCount = aggregate.cancellationCount,
+            sampleCount = a.sampleCount,
+            durationSampleCount = a.durationSampleCount,
+            executionMillis = currentEstimate(a, kind),
+            meanQueueWaitMillis = a.queueWaitEwma.toLong(),
+            meanAbsoluteErrorMillis = a.errorEwma.toLong(),
+            failureCount = a.failureCount,
+            cancellationCount = a.cancellationCount,
         )
     }
 
-    suspend fun shadowDiagnostics(): ShadowDiagnostics = mutex.withLock {
-        ShadowDiagnostics(
-            comparisonCount = shadowComparisonCount,
-            comparedTaskCount = shadowComparedTaskCount,
-            changedPositionCount = shadowChangedPositionCount,
-            guardedChangedPositionCount = shadowGuardedChangedPositionCount,
-            guardFireCount = shadowGuardFireCount,
-            instrumentationFailureCount = instrumentationFailureCount,
-            lastBaselineEstimate = lastBaselineEstimate,
-            lastCandidateEstimate = lastCandidateEstimate,
-            lastGuardedEstimate = lastGuardedEstimate,
-        )
-    }
-
-    /**
-     * Records only the occurrence count of a failed best-effort diagnostic write.
-     * No exception text, stack trace, task identity, or provider data is retained.
-     */
-    suspend fun recordInstrumentationFailure() {
-        mutex.withLock {
-            instrumentationFailureCount =
-                (instrumentationFailureCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
-        }
-    }
-
-    suspend fun compareShadow(
-        tasks: List<ShadowTask>,
-        workerCount: Int = 1,
-        maxOvertakeWorkMillis: Long = DEFAULT_SHADOW_OVERTAKE_WORK_BUDGET_MILLIS,
-    ): ShadowComparison {
-        require(workerCount > 0) { "workerCount must be greater than zero" }
-        require(maxOvertakeWorkMillis >= 0L) { "maxOvertakeWorkMillis must not be negative" }
-        val comparisonTasks = tasks.take(MAX_SHADOW_TASKS_PER_COMPARISON)
-        if (comparisonTasks.isEmpty()) {
-            return ShadowComparison(
-                baselineOrder = emptyList(),
-                candidateOrder = emptyList(),
-                guardedCandidateOrder = emptyList(),
-                changedPositions = 0,
-                guardedChangedPositions = 0,
-                guardFireCount = 0,
-                baselineEstimate = ShadowScheduleEstimate(),
-                candidateEstimate = ShadowScheduleEstimate(),
-                guardedEstimate = ShadowScheduleEstimate(),
-            )
-        }
-
-        // Sequence values are the stable FIFO identity used by all shadow replay maps.
-        // Reject malformed or reordered descriptors before building indexes or changing diagnostics.
-        for (index in 1 until comparisonTasks.size) {
-            require(comparisonTasks[index - 1].sequence < comparisonTasks[index].sequence) {
-                "Shadow task sequence values must be strictly increasing in FIFO order"
-            }
-        }
-
-        val estimates = mutex.withLock {
-            LocalTaskKind.entries.associateWith { kind ->
-                val aggregate = aggregates[kind.ordinal]
-                aggregate.executionEwmaMillis
-                    .takeIf {
-                        aggregate.durationSampleCount >= MIN_DURATION_SAMPLES_FOR_ADAPTIVE_RANKING &&
-                            it > 0.0
-                    }
-                    ?.toLong()
-                    ?: kind.coldStartMillis
-            }
-        }
-        val baseline = comparisonTasks.map(ShadowTask::sequence)
-        val candidate = comparisonTasks
-            .sortedWith(
-                compareByDescending<ShadowTask> { task ->
-                    val ageBonusBuckets = task.waitingMillis
-                        .coerceIn(0L, MAX_AGE_BONUS_MILLIS) / AGE_BONUS_INTERVAL_MILLIS
-                    task.kind.basePriority.toLong() * PRIORITY_SCALE +
-                        ageBonusBuckets * PRIORITY_SCALE
+    /** Learned values are used only once a class has enough samples. */
+    suspend fun snapshotEstimates(): EstimateSnapshot = mutex.withLock {
+        EstimateSnapshot(
+            LongArray(LocalTaskKind.entries.size) { index ->
+                val kind = LocalTaskKind.entries[index]
+                val a = aggregates[index]
+                if (a.durationSampleCount >= MIN_DURATION_SAMPLES_FOR_ADAPTIVE_RANKING) {
+                    currentEstimate(a, kind)
+                } else {
+                    kind.coldStartMillis
                 }
-                    .thenBy { estimates.getValue(it.kind) }
-                    .thenBy(ShadowTask::sequence),
-            )
-            .map(ShadowTask::sequence)
+            },
+        )
+    }
 
-        val guarded = applyShadowOvertakeGuard(
-            tasks = comparisonTasks,
-            candidateOrder = candidate,
-            estimates = estimates,
-            workerCount = workerCount.coerceAtMost(comparisonTasks.size),
+    /** Replays one finished batch using the durations that were actually measured. */
+    suspend fun evaluateBatch(
+        kinds: List<LocalTaskKind>,
+        actualMillis: LongArray,
+        estimates: EstimateSnapshot,
+        workerCount: Int,
+        maxOvertakeWorkMillis: Long,
+    ): BatchReplay {
+        // Pure computation, deliberately outside the lock.
+        val replay = replayBatch(
+            predictedMillis = LongArray(kinds.size) { estimates.millisFor(kinds[it]) },
+            actualMillis = actualMillis,
+            workerCount = workerCount,
             maxOvertakeWorkMillis = maxOvertakeWorkMillis,
         )
-        val changedPositions = baseline.indices.count { baseline[it] != candidate[it] }
-        val baselineSimulation = simulateShadowSchedule(
-            tasks = comparisonTasks,
-            order = baseline,
-            estimates = estimates,
-            workerCount = workerCount.coerceAtMost(comparisonTasks.size),
-        )
-        val candidateSimulation = simulateShadowSchedule(
-            tasks = comparisonTasks,
-            order = candidate,
-            estimates = estimates,
-            workerCount = workerCount.coerceAtMost(comparisonTasks.size),
-        )
-        val guardedSimulation = simulateShadowSchedule(
-            tasks = comparisonTasks,
-            order = guarded.order,
-            estimates = estimates,
-            workerCount = workerCount.coerceAtMost(comparisonTasks.size),
-        )
-        val baselineEstimate = baselineSimulation.toEstimate(baselineSimulation.queueWaitBySequence)
-        val candidateEstimate = candidateSimulation.toEstimate(baselineSimulation.queueWaitBySequence)
-        val guardedEstimate = guardedSimulation.toEstimate(baselineSimulation.queueWaitBySequence)
-        val guardedChangedPositions =
-            baseline.indices.count { baseline[it] != guarded.order[it] }
-
         mutex.withLock {
-            shadowComparisonCount = (shadowComparisonCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
-            shadowComparedTaskCount =
-                (shadowComparedTaskCount + comparisonTasks.size).coerceAtMost(MAX_SAMPLE_COUNT)
-            shadowChangedPositionCount =
-                (shadowChangedPositionCount + changedPositions).coerceAtMost(MAX_SAMPLE_COUNT)
-            shadowGuardedChangedPositionCount =
-                (shadowGuardedChangedPositionCount + guardedChangedPositions).coerceAtMost(MAX_SAMPLE_COUNT)
-            shadowGuardFireCount =
-                (shadowGuardFireCount + guarded.guardFireCount).coerceAtMost(MAX_SAMPLE_COUNT)
-            lastBaselineEstimate = baselineEstimate
-            lastCandidateEstimate = candidateEstimate
-            lastGuardedEstimate = guardedEstimate
+            totals = totals.copy(
+                batchCount = increment(totals.batchCount),
+                taskCount = (totals.taskCount + kinds.size).coerceAtMost(MAX_COUNT),
+                changedPositionCount =
+                    (totals.changedPositionCount + replay.changedPositions).coerceAtMost(MAX_COUNT),
+                guardFireCount =
+                    (totals.guardFireCount + replay.guardFireCount).coerceAtMost(MAX_COUNT),
+                fifoMeanFlowSumMillis = totals.fifoMeanFlowSumMillis + replay.fifo.meanFlowMillis,
+                guardedMeanFlowSumMillis =
+                    totals.guardedMeanFlowSumMillis + replay.guarded.meanFlowMillis,
+                fifoPriorityReadySumMillis =
+                    totals.fifoPriorityReadySumMillis + replay.fifo.priorityReadyMillis,
+                guardedPriorityReadySumMillis =
+                    totals.guardedPriorityReadySumMillis + replay.guarded.priorityReadyMillis,
+                worstExtraWaitMillis =
+                    maxOf(totals.worstExtraWaitMillis, replay.guarded.maxExtraWaitMillis),
+                lastReplay = replay,
+            )
         }
-
-        return ShadowComparison(
-            baselineOrder = baseline,
-            candidateOrder = candidate,
-            guardedCandidateOrder = guarded.order,
-            changedPositions = changedPositions,
-            guardedChangedPositions = guardedChangedPositions,
-            guardFireCount = guarded.guardFireCount,
-            baselineEstimate = baselineEstimate,
-            candidateEstimate = candidateEstimate,
-            guardedEstimate = guardedEstimate,
-        )
+        return replay
     }
 
-    private fun updateExecutionEstimate(
-        previous: Double,
-        sampleMillis: Long,
-        hasPrevious: Boolean,
-    ): Double {
-        if (!hasPrevious || previous <= 0.0) return sampleMillis.toDouble()
-        // A single unexpectedly short duration must not make a long task look cheap.
-        // Repeated fast observations can still move the EWMA down over successive samples.
-        val boundedSample = sampleMillis.toDouble().coerceIn(
-            (previous * MIN_OUTLIER_SAMPLE_FRACTION).coerceAtLeast(1.0),
-            (previous * MAX_OUTLIER_MULTIPLIER).coerceAtLeast(MIN_OUTLIER_CEILING_MILLIS),
-        )
-        return updateEwma(previous, boundedSample, hasPrevious = true)
+    suspend fun shadowDiagnostics(): ShadowDiagnostics = mutex.withLock { totals }
+
+    private fun train(a: Aggregate, kind: LocalTaskKind, sample: Long) {
+        // Error is measured against what would have been predicted before this sample.
+        val error = kotlin.math.abs(sample - currentEstimate(a, kind)).toDouble()
+        a.errorEwma = ewma(a.errorEwma, error, a.errorSampleCount > 0)
+        a.errorSampleCount = increment(a.errorSampleCount)
+
+        val previous = a.executionEwma
+        a.executionEwma = if (a.durationSampleCount == 0) {
+            sample.toDouble()
+        } else {
+            // One outlier in either direction has limited influence.
+            val bounded = sample.toDouble().coerceIn(previous * 0.5, maxOf(previous * 4.0, 1_000.0))
+            ewma(previous, bounded, true)
+        }
+        a.durationSampleCount = increment(a.durationSampleCount)
     }
 
-    private fun updateEwma(previous: Double, sample: Double, hasPrevious: Boolean): Double {
-        if (!hasPrevious) return sample
-        return previous + (sample - previous) * EWMA_ALPHA
-    }
+    private fun currentEstimate(a: Aggregate, kind: LocalTaskKind): Long =
+        if (a.durationSampleCount == 0) kind.coldStartMillis else a.executionEwma.toLong()
+
+    private fun ewma(previous: Double, sample: Double, hasPrevious: Boolean): Double =
+        if (hasPrevious) previous + (sample - previous) * EWMA_ALPHA else sample
+
+    private fun increment(value: Int): Int = (value + 1).coerceAtMost(MAX_COUNT)
 
     private companion object {
         const val EWMA_ALPHA = 0.25
-        const val MAX_SAMPLE_COUNT = 1_000_000
-        const val MAX_QUEUE_WAIT_MILLIS = 60_000L
-        const val MIN_OUTLIER_CEILING_MILLIS = 1_000.0
-        const val MIN_OUTLIER_SAMPLE_FRACTION = 0.5
-        const val MAX_OUTLIER_MULTIPLIER = 4.0
-        const val PRIORITY_SCALE = 1_000L
-        const val AGE_BONUS_INTERVAL_MILLIS = 1_000L
+        const val MAX_COUNT = 1_000_000
+        const val MAX_QUEUE_WAIT_MILLIS = 120_000L
     }
 }
 
-
-private data class RunningShadowTask(
-    val sequence: Long,
-    val completionMillis: Long,
-    val estimatedExecutionMillis: Long,
-)
-
-private data class GuardedShadowOrder(
-    val order: List<Long>,
-    val guardFireCount: Int,
-)
-
-/**
- * Replays a non-preemptive, work-conserving candidate queue with a work-based overtake guard.
- *
- * When a later-arriving task completes while an earlier task is still waiting, its estimated
- * execution time is charged to that earlier task. Once the accumulated work reaches the budget,
- * the earliest eligible task is selected before the base policy can overtake it again.
- *
- * This is a shadow estimate based on historical class means, not a formal runtime guarantee:
- * the published bound requires actual completion costs. Production scheduling is not changed.
- */
-private fun applyShadowOvertakeGuard(
-    tasks: List<ShadowTask>,
-    candidateOrder: List<Long>,
-    estimates: Map<LocalTaskKind, Long>,
-    workerCount: Int,
-    maxOvertakeWorkMillis: Long,
-): GuardedShadowOrder {
-    if (tasks.isEmpty()) return GuardedShadowOrder(emptyList(), 0)
-
-    val pending = tasks.associateBy(ShadowTask::sequence).toMutableMap()
-    val candidateRanks = candidateOrder.withIndex().associate { (index, sequence) ->
-        sequence to index
-    }
-    val overtakenWorkMillis = mutableMapOf<Long, Long>()
-    val running = mutableListOf<RunningShadowTask>()
-    val selectedOrder = ArrayList<Long>(tasks.size)
-    var currentTimeMillis = 0L
-    var guardFireCount = 0
-
-    while (pending.isNotEmpty() || running.isNotEmpty()) {
-        while (running.size < workerCount && pending.isNotEmpty()) {
-            val eligible = pending.keys
-                .asSequence()
-                .filter { sequence ->
-                    (overtakenWorkMillis[sequence] ?: 0L) >= maxOvertakeWorkMillis
-                }
-                .minOrNull()
-
-            val selectedSequence = if (eligible != null) {
-                guardFireCount++
-                eligible
-            } else {
-                pending.keys.minByOrNull { sequence ->
-                    candidateRanks[sequence] ?: Int.MAX_VALUE
-                } ?: break
-            }
-
-            val selected = pending.remove(selectedSequence) ?: continue
-            val executionMillis = estimates.getValue(selected.kind)
-                .coerceIn(1L, MAX_EXECUTION_MILLIS)
-            selectedOrder += selectedSequence
-            running += RunningShadowTask(
-                sequence = selectedSequence,
-                completionMillis = saturatedAdd(currentTimeMillis, executionMillis),
-                estimatedExecutionMillis = executionMillis,
-            )
-        }
-
-        if (running.isEmpty()) break
-
-        currentTimeMillis = running.minOf(RunningShadowTask::completionMillis)
-        val completed = running.filter { it.completionMillis == currentTimeMillis }
-        running.removeAll(completed.toSet())
-
-        completed.forEach { completedTask ->
-            pending.keys.forEach { waitingSequence ->
-                if (waitingSequence < completedTask.sequence) {
-                    overtakenWorkMillis[waitingSequence] = saturatedAdd(
-                        overtakenWorkMillis[waitingSequence] ?: 0L,
-                        completedTask.estimatedExecutionMillis,
-                    )
-                }
-            }
-        }
-    }
-
-    return GuardedShadowOrder(selectedOrder, guardFireCount)
-}
-
-private fun saturatedAdd(first: Long, second: Long): Long =
-    if (second > Long.MAX_VALUE - first) Long.MAX_VALUE else first + second
-
-
-private data class ShadowScheduleSimulation(
-    val totalFlowTimeMillis: Long,
-    val maximumQueueWaitMillis: Long,
-    val queueWaitBySequence: Map<Long, Long>,
-    val taskCount: Int,
-)
-
-private fun simulateShadowSchedule(
-    tasks: List<ShadowTask>,
-    order: List<Long>,
-    estimates: Map<LocalTaskKind, Long>,
-    workerCount: Int,
-): ShadowScheduleSimulation {
-    if (tasks.isEmpty()) {
-        return ShadowScheduleSimulation(
-            totalFlowTimeMillis = 0L,
-            maximumQueueWaitMillis = 0L,
-            queueWaitBySequence = emptyMap(),
-            taskCount = 0,
-        )
-    }
-
-    val tasksBySequence = tasks.associateBy(ShadowTask::sequence)
-    val workerAvailableAtMillis = LongArray(workerCount.coerceAtLeast(1))
-    val queueWaitBySequence = mutableMapOf<Long, Long>()
-    var totalFlowTimeMillis = 0L
-    var maximumQueueWaitMillis = 0L
-
-    order.forEach { sequence ->
-        val task = tasksBySequence[sequence] ?: return@forEach
-        val workerIndex = workerAvailableAtMillis.indices.minByOrNull { index ->
-            workerAvailableAtMillis[index]
-        } ?: 0
-        val startDelayMillis = workerAvailableAtMillis[workerIndex]
-        val elapsedQueueWaitMillis = task.waitingMillis.coerceIn(0L, MAX_AGE_BONUS_MILLIS)
-        val queueWaitMillis = saturatedAdd(elapsedQueueWaitMillis, startDelayMillis)
-        val executionMillis = estimates.getValue(task.kind).coerceIn(1L, MAX_EXECUTION_MILLIS)
-        val flowTimeMillis = saturatedAdd(queueWaitMillis, executionMillis)
-
-        queueWaitBySequence[sequence] = queueWaitMillis
-        totalFlowTimeMillis = saturatedAdd(totalFlowTimeMillis, flowTimeMillis)
-        maximumQueueWaitMillis = maxOf(maximumQueueWaitMillis, queueWaitMillis)
-        workerAvailableAtMillis[workerIndex] =
-            saturatedAdd(startDelayMillis, executionMillis)
-    }
-
-    return ShadowScheduleSimulation(
-        totalFlowTimeMillis = totalFlowTimeMillis,
-        maximumQueueWaitMillis = maximumQueueWaitMillis,
-        queueWaitBySequence = queueWaitBySequence,
-        taskCount = queueWaitBySequence.size,
-    )
-}
-
-private fun ShadowScheduleSimulation.toEstimate(
-    fifoQueueWaitBySequence: Map<Long, Long>,
-): ShadowScheduleEstimate {
-    val maximumExtraWaitOverFifoMillis = queueWaitBySequence.maxOfOrNull { (sequence, queueWait) ->
-        (queueWait - (fifoQueueWaitBySequence[sequence] ?: queueWait)).coerceAtLeast(0L)
-    } ?: 0L
-
-    return ShadowScheduleEstimate(
-        meanFlowTimeMillis = if (taskCount == 0) 0L else totalFlowTimeMillis / taskCount,
-        maximumQueueWaitMillis = maximumQueueWaitMillis,
-        maximumExtraWaitOverFifoMillis = maximumExtraWaitOverFifoMillis,
-    )
-}
+internal const val MIN_DURATION_SAMPLES_FOR_ADAPTIVE_RANKING = 3
+internal const val MAX_EXECUTION_MILLIS = 120_000L

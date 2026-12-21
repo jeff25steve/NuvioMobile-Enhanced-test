@@ -4,55 +4,31 @@ import com.nuvio.app.core.intelligence.LocalAdaptiveIntelligence
 import com.nuvio.app.core.intelligence.LocalAdaptiveIntelligenceRuntime
 import com.nuvio.app.core.intelligence.LocalTaskKind
 import com.nuvio.app.core.intelligence.MAX_SHADOW_TASKS_PER_COMPARISON
-import com.nuvio.app.core.intelligence.ShadowTask
 import com.nuvio.app.core.intelligence.TaskObservation
 import com.nuvio.app.core.intelligence.TaskOutcome
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import kotlinx.atomicfu.locks.SynchronizedObject
-import kotlinx.atomicfu.locks.synchronized
-import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 internal const val HOME_CATALOG_FETCH_TIMEOUT_MILLIS = 30_000L
-internal const val MAX_HOME_CATALOG_SHADOW_RECHECKS_PER_BATCH = 8
 private const val HOME_CATALOG_FCFS_WAIT_OVERRUN_TARGET_MILLIS = 90_000L
 
-/**
- * Derives the bounded-overtaking work budget from the 2026 per-job wait-bound formula.
- * With the Home fetch timeout as L and a 90-second target over FCFS, this yields 60 seconds
- * of later-job work for the supported worker counts. It is an estimate-only shadow budget here.
- */
+/** k * (G - (3 - 2/k) * L), from the bounded-overtaking paper cited in the design doc. */
 internal fun homeCatalogShadowOvertakeBudgetMillis(workerCount: Int): Long {
     require(workerCount > 0) { "workerCount must be greater than zero" }
     val workers = workerCount.toLong()
-    val multiserverAllowance = (3L * workers - 2L) * HOME_CATALOG_FETCH_TIMEOUT_MILLIS
-    return (workers * HOME_CATALOG_FCFS_WAIT_OVERRUN_TARGET_MILLIS - multiserverAllowance)
-        .coerceAtLeast(0L)
+    return (workers * HOME_CATALOG_FCFS_WAIT_OVERRUN_TARGET_MILLIS -
+        (3L * workers - 2L) * HOME_CATALOG_FETCH_TIMEOUT_MILLIS).coerceAtLeast(0L)
 }
 
-private data class QueuedHomeCatalogRequest<T>(
-    val request: T,
-    val sequence: Long,
-    val taskKind: LocalTaskKind,
-    val enqueuedAt: TimeMark,
-)
-
-private data class PendingHomeCatalogShadowRequest(
-    val sequence: Long,
-    val taskKind: LocalTaskKind,
-    val enqueuedAt: TimeMark,
-)
-
-/**
- * Maps provider content types to low-cardinality task classes. Unknown types deliberately
- * share one fallback class; no catalog, addon, profile, URL, or media identifier is retained.
- */
 internal fun homeCatalogTaskKind(type: String): LocalTaskKind =
     when (type.trim().lowercase()) {
         "movie" -> LocalTaskKind.HOME_CATALOG_MOVIE
@@ -61,211 +37,100 @@ internal fun homeCatalogTaskKind(type: String): LocalTaskKind =
     }
 
 /**
- * Runs Home catalog requests through the existing fixed FIFO worker pool.
+ * Runs Home catalog requests through a fixed FIFO worker pool.
  *
- * Timing observations and candidate comparisons are local and advisory. The queue still receives
- * requests in caller-provided order, and candidate ordering never selects, delays, or cancels work.
+ * Instrumentation only measures. After the whole batch has finished, one bounded replay
+ * compares FIFO with a shortest-predicted-first order. No diagnostic work competes with
+ * fetches, and a cancelled batch is not evaluated.
  */
 internal fun <T, R> homeCatalogFetchResults(
     requests: List<T>,
     maxConcurrent: Int,
     intelligence: LocalAdaptiveIntelligence = LocalAdaptiveIntelligenceRuntime.instance,
-    taskKind: (T) -> LocalTaskKind = { LocalTaskKind.HOME_CATALOG },
-    shadowCompare: suspend (List<ShadowTask>, Int, Long) -> Unit = { tasks, workers, budget ->
-        intelligence.compareShadow(tasks, workers, budget)
-        Unit
-    },
-    recordObservation: suspend (TaskObservation) -> Unit = { observation ->
-        intelligence.record(observation)
-    },
+    taskKind: (T) -> LocalTaskKind = { LocalTaskKind.HOME_CATALOG_OTHER },
+    timeSource: TimeSource = TimeSource.Monotonic,
     fetch: suspend (T) -> R,
 ): Flow<Pair<T, Result<R>>> = channelFlow {
     require(maxConcurrent > 0) { "maxConcurrent must be greater than zero" }
     if (requests.isEmpty()) return@channelFlow
 
-    // The shadow model examines a bounded prefix only. Its descriptors contain a sequence number,
-    // a coarse task class, and a monotonic timestamp; request objects never enter the engine.
-    val shadowRequestCount = minOf(requests.size, MAX_SHADOW_TASKS_PER_COMPARISON)
-    val pendingShadowRequests = ArrayList<PendingHomeCatalogShadowRequest>(shadowRequestCount)
-    for (index in 0 until shadowRequestCount) {
-        val request = requests[index]
-        pendingShadowRequests += PendingHomeCatalogShadowRequest(
-            sequence = index.toLong(),
-            taskKind = classifyTaskKindSafely(intelligence, taskKind, request),
-            enqueuedAt = TimeSource.Monotonic.markNow(),
-        )
-    }
-
-    val shadowLock = SynchronizedObject()
-    val dispatchedShadowSequences = mutableSetOf<Long>()
-    var shadowRecheckCount = 0
-    val workQueue = Channel<QueuedHomeCatalogRequest<T>>(capacity = maxConcurrent)
     val output = this
-
-    if (pendingShadowRequests.size > 1) {
-        val initialComparison = pendingShadowRequests.map { pending ->
-            ShadowTask(pending.taskKind, pending.sequence, waitingMillis = 0L)
-        }
-        output.launch {
-            runShadowDiagnosticsSafely(intelligence) {
-                shadowCompare(
-                    initialComparison,
-                    maxConcurrent,
-                    homeCatalogShadowOvertakeBudgetMillis(maxConcurrent),
-                )
-            }
-        }
+    val workerCount = minOf(maxConcurrent, requests.size)
+    val kinds = requests.map { request ->
+        diagnosticsOrNull(intelligence) { taskKind(request) } ?: LocalTaskKind.HOME_CATALOG_OTHER
     }
+    val estimates = diagnosticsOrNull(intelligence) { intelligence.snapshotEstimates() }
+    // Each slot is written by one worker and read only after all workers have joined.
+    val durations = LongArray(minOf(requests.size, MAX_SHADOW_TASKS_PER_COMPARISON)) { -1L }
+    val batchStart = timeSource.markNow()
 
-    repeat(minOf(maxConcurrent, requests.size)) {
-        launch {
-            for (queuedRequest in workQueue) {
-                if (queuedRequest.sequence < MAX_SHADOW_TASKS_PER_COMPARISON) {
-                    // This critical section is deliberately synchronous and tiny: no shadow
-                    // work may suspend or reorder a worker between FIFO dequeue and fetch start.
-                    val dispatchedSnapshot = synchronized(shadowLock) {
-                        dispatchedShadowSequences += queuedRequest.sequence
-                        if (shadowRecheckCount >= MAX_HOME_CATALOG_SHADOW_RECHECKS_PER_BATCH) {
-                            null
-                        } else {
-                            shadowRecheckCount++
-                            dispatchedShadowSequences.toSet()
+    coroutineScope {
+        val workQueue = Channel<IndexedValue<T>>(capacity = workerCount)
+        repeat(workerCount) {
+            launch {
+                for ((index, request) in workQueue) {
+                    val queueWait = batchStart.elapsedNow().inWholeMilliseconds
+                    val startedAt = timeSource.markNow()
+                    suspend fun observe(outcome: TaskOutcome) {
+                        val elapsed = startedAt.elapsedNow().inWholeMilliseconds
+                        if (index < durations.size) durations[index] = elapsed
+                        diagnosticsOrNull(intelligence) {
+                            intelligence.record(
+                                TaskObservation(kinds[index], queueWait, elapsed, outcome),
+                            )
                         }
                     }
-                    if (dispatchedSnapshot != null) {
-                        output.launch {
-                            runShadowDiagnosticsSafely(intelligence) {
-                                val pendingTasks = pendingShadowRequests
-                                    .asSequence()
-                                    .filterNot { shadowRequest ->
-                                        shadowRequest.sequence in dispatchedSnapshot
-                                    }
-                                    .map { shadowRequest ->
-                                        ShadowTask(
-                                            kind = shadowRequest.taskKind,
-                                            sequence = shadowRequest.sequence,
-                                            waitingMillis = shadowRequest.enqueuedAt.elapsedNow().inWholeMilliseconds
-                                                .coerceAtLeast(0L),
-                                        )
-                                    }
-                                    .toList()
-                                if (pendingTasks.size > 1) {
-                                    shadowCompare(
-                                        pendingTasks,
-                                        maxConcurrent,
-                                        homeCatalogShadowOvertakeBudgetMillis(maxConcurrent),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
 
-                val startedAt = TimeSource.Monotonic.markNow()
-                val queueWaitMillis = queuedRequest.enqueuedAt.elapsedNow().inWholeMilliseconds
-                    .coerceAtLeast(0L)
-                val result: Result<R> = try {
-                    Result.success(fetch(queuedRequest.request))
-                } catch (cancellation: CancellationException) {
-                    withContext(NonCancellable) {
-                        recordObservationSafely(
-                            intelligence = intelligence,
-                            recordObservation = recordObservation,
-                            observation = TaskObservation(
-                                kind = queuedRequest.taskKind,
-                                queueWaitMillis = queueWaitMillis,
-                                executionMillis = startedAt.elapsedNow().inWholeMilliseconds,
-                                outcome = TaskOutcome.CANCELLED,
-                            ),
+                    val result: Result<R> = try {
+                        Result.success(fetch(request))
+                    } catch (cancellation: CancellationException) {
+                        if (!currentCoroutineContext().isActive) {
+                            withContext(NonCancellable) { observe(TaskOutcome.CANCELLED) }
+                            throw cancellation
+                        }
+                        // The fetch cancelled itself (e.g. an inner timeout). Rethrowing
+                        // would silently kill this worker and could stall the queue.
+                        Result.failure(
+                            IllegalStateException("Catalog request cancelled itself", cancellation),
                         )
+                    } catch (error: Exception) {
+                        Result.failure(error)
                     }
-                    throw cancellation
-                } catch (error: Exception) {
-                    Result.failure(error)
+                    observe(if (result.isSuccess) TaskOutcome.SUCCESS else TaskOutcome.FAILURE)
+                    output.send(request to result)
                 }
-
-                val outcome = if (result.isSuccess) TaskOutcome.SUCCESS else TaskOutcome.FAILURE
-                recordObservationSafely(
-                    intelligence = intelligence,
-                    recordObservation = recordObservation,
-                    observation = TaskObservation(
-                        kind = queuedRequest.taskKind,
-                        queueWaitMillis = queueWaitMillis,
-                        executionMillis = startedAt.elapsedNow().inWholeMilliseconds,
-                        outcome = outcome,
-                    ),
-                )
-                output.send(queuedRequest.request to result)
             }
+        }
+        try {
+            requests.withIndex().forEach { workQueue.send(it) }
+        } finally {
+            workQueue.close()
         }
     }
 
-    try {
-        requests.forEachIndexed { index, request ->
-            workQueue.send(
-                QueuedHomeCatalogRequest(
-                    request = request,
-                    sequence = index.toLong(),
-                    taskKind = pendingShadowRequests.getOrNull(index)?.taskKind
-                        ?: classifyTaskKindSafely(intelligence, taskKind, request),
-                    enqueuedAt = TimeSource.Monotonic.markNow(),
-                ),
+    if (estimates != null && durations.size > 1 && durations.all { it >= 0L }) {
+        diagnosticsOrNull(intelligence) {
+            intelligence.evaluateBatch(
+                kinds = kinds.subList(0, durations.size),
+                actualMillis = durations,
+                estimates = estimates,
+                workerCount = workerCount,
+                maxOvertakeWorkMillis = homeCatalogShadowOvertakeBudgetMillis(workerCount),
             )
         }
-    } finally {
-        workQueue.close()
     }
 }
 
-private suspend fun <T> classifyTaskKindSafely(
+/** Diagnostics must never fail a fetch. Cancellation and fatal errors still propagate. */
+private suspend inline fun <V> diagnosticsOrNull(
     intelligence: LocalAdaptiveIntelligence,
-    taskKind: (T) -> LocalTaskKind,
-    request: T,
-): LocalTaskKind =
+    block: () -> V,
+): V? =
     try {
-        taskKind(request)
+        block()
     } catch (cancellation: CancellationException) {
         throw cancellation
     } catch (_: Exception) {
-        recordInstrumentationFailureSafely(intelligence)
-        LocalTaskKind.HOME_CATALOG_OTHER
-    }
-
-private suspend fun runShadowDiagnosticsSafely(
-    intelligence: LocalAdaptiveIntelligence,
-    diagnostics: suspend () -> Unit,
-) {
-    try {
-        diagnostics()
-    } catch (cancellation: CancellationException) {
-        throw cancellation
-    } catch (_: Exception) {
-        recordInstrumentationFailureSafely(intelligence)
-    }
-}
-
-private suspend fun recordObservationSafely(
-    intelligence: LocalAdaptiveIntelligence,
-    recordObservation: suspend (TaskObservation) -> Unit,
-    observation: TaskObservation,
-) {
-    try {
-        recordObservation(observation)
-    } catch (cancellation: CancellationException) {
-        throw cancellation
-    } catch (_: Exception) {
-        recordInstrumentationFailureSafely(intelligence)
-    }
-}
-
-private suspend fun recordInstrumentationFailureSafely(
-    intelligence: LocalAdaptiveIntelligence,
-) {
-    try {
         intelligence.recordInstrumentationFailure()
-    } catch (cancellation: CancellationException) {
-        throw cancellation
-    } catch (_: Exception) {
-        // Failure accounting is best-effort; do not make diagnostics a production dependency.
+        null
     }
-}
