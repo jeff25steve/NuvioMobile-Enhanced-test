@@ -64,3 +64,18 @@
 - [ ] Confirm fixed-size state and no persistence/network dependency.
 - [ ] Review the complete diff and run the relevant common/Android test tasks.
 - [ ] Keep active scheduling disabled until measured shadow evidence supports a separate reviewed rollout.
+
+
+## 2026 research-aligned extension — implementation status
+
+- [x] Separate Home movie, series, and fallback task classes without retaining request identifiers.
+- [x] Require three completed duration observations before learned runtimes influence candidate ranking.
+- [x] Use bounded one-second queue-aging buckets and preserve stable FIFO sequence as the final tie-break.
+- [x] Keep each comparison to at most 128 task descriptors and at most eight post-dispatch re-evaluations per Home batch.
+- [x] Replay FIFO, learned candidate, and work-budget-guarded candidate schedules over the actual worker count; report estimated mean flow time and per-job extra wait over FIFO.
+- [x] Keep comparisons off the fetch-start path and preserve FIFO production execution.
+- [x] Record success, failure, and cancellation against the injected intelligence instance; cancelled work is excluded from completed-duration sample maturity.
+- [ ] Validate the exact final commit with the Android host regression suite and Full Debug build; do not infer success from planner/affected-test analysis.
+- [ ] Complete independent review and record the review outcome before any merge or production adoption.
+
+**Research constraints:** the 2026 bounded-overtaking result assumes actual completed work costs. Nuvio's implementation uses historical class means in shadow simulation only, so the mathematical guarantee is not claimed. The 2026 gradually revealed-jobs results do not justify inventing progress callbacks for the current opaque provider API. No new dependency or production scheduling change is permitted in this phase.
