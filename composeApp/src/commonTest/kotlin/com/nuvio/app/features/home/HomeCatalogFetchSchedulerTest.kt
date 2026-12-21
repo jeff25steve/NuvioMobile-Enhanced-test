@@ -99,6 +99,26 @@ class HomeCatalogFetchSchedulerTest {
     }
 
     @Test
+    fun failedHomeFetchIsRecordedInTheInjectedIntelligenceInstance() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+
+        homeCatalogFetchResults(
+            requests = listOf(1),
+            maxConcurrent = 1,
+            intelligence = intelligence,
+        ) {
+            error("provider unavailable")
+        }.collect { (_, result) ->
+            assertTrue(result.isFailure)
+        }
+
+        val estimate = intelligence.estimate(LocalTaskKind.HOME_CATALOG)
+        assertEquals(1, estimate.sampleCount)
+        assertEquals(1, estimate.failureCount)
+        assertEquals(0, estimate.cancellationCount)
+    }
+
+    @Test
     fun cancelledHomeFetchIsRecordedAsCancellationAndStillPropagates() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
         val started = CompletableDeferred<Unit>()
