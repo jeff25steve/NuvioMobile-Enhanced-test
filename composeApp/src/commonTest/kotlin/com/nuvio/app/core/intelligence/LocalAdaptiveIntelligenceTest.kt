@@ -1,14 +1,15 @@
 package com.nuvio.app.core.intelligence
 
+import kotlinx.coroutines.async
+import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class LocalAdaptiveIntelligenceTest {
     @Test
-    fun `cold start uses safe task class defaults`() {
+    fun `cold start uses safe task class defaults`() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
-
         val estimate = intelligence.estimate(LocalTaskKind.HOME_CATALOG)
 
         assertEquals(0, estimate.sampleCount)
@@ -17,33 +18,11 @@ class LocalAdaptiveIntelligenceTest {
     }
 
     @Test
-    fun `observations update bounded duration estimates and aggregate outcomes`() {
+    fun `observations update bounded duration estimates and aggregate outcomes`() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
-
-        intelligence.record(
-            TaskObservation(
-                kind = LocalTaskKind.HOME_CATALOG,
-                queueWaitMillis = 120,
-                executionMillis = 1_000,
-                outcome = TaskOutcome.SUCCESS,
-            ),
-        )
-        intelligence.record(
-            TaskObservation(
-                kind = LocalTaskKind.HOME_CATALOG,
-                queueWaitMillis = 280,
-                executionMillis = 2_000,
-                outcome = TaskOutcome.FAILURE,
-            ),
-        )
-        intelligence.record(
-            TaskObservation(
-                kind = LocalTaskKind.HOME_CATALOG,
-                queueWaitMillis = 0,
-                executionMillis = 0,
-                outcome = TaskOutcome.CANCELLED,
-            ),
-        )
+        intelligence.record(TaskObservation(LocalTaskKind.HOME_CATALOG, 120, 1_000, TaskOutcome.SUCCESS))
+        intelligence.record(TaskObservation(LocalTaskKind.HOME_CATALOG, 280, 2_000, TaskOutcome.FAILURE))
+        intelligence.record(TaskObservation(LocalTaskKind.HOME_CATALOG, 0, 0, TaskOutcome.CANCELLED))
 
         val estimate = intelligence.estimate(LocalTaskKind.HOME_CATALOG)
         assertEquals(3, estimate.sampleCount)
@@ -54,23 +33,15 @@ class LocalAdaptiveIntelligenceTest {
     }
 
     @Test
-    fun `extreme observations cannot poison future estimates`() {
+    fun `extreme observations cannot poison future estimates`() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
-
+        intelligence.record(TaskObservation(LocalTaskKind.DETAIL_OPEN, 10, 500, TaskOutcome.SUCCESS))
         intelligence.record(
             TaskObservation(
-                kind = LocalTaskKind.DETAIL_OPEN,
-                queueWaitMillis = 10,
-                executionMillis = 500,
-                outcome = TaskOutcome.SUCCESS,
-            ),
-        )
-        intelligence.record(
-            TaskObservation(
-                kind = LocalTaskKind.DETAIL_OPEN,
-                queueWaitMillis = Long.MAX_VALUE,
-                executionMillis = Long.MAX_VALUE,
-                outcome = TaskOutcome.SUCCESS,
+                LocalTaskKind.DETAIL_OPEN,
+                Long.MAX_VALUE,
+                Long.MAX_VALUE,
+                TaskOutcome.SUCCESS,
             ),
         )
 
@@ -80,7 +51,7 @@ class LocalAdaptiveIntelligenceTest {
     }
 
     @Test
-    fun `shadow ranking preserves stable order for equivalent tasks`() {
+    fun `shadow ranking preserves stable order for equivalent tasks`() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
         val comparison = intelligence.compareShadow(
             listOf(
@@ -96,7 +67,7 @@ class LocalAdaptiveIntelligenceTest {
     }
 
     @Test
-    fun `aged background work gains priority over fresh catalogue work`() {
+    fun `aged background work gains priority over fresh catalogue work`() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
         val comparison = intelligence.compareShadow(
             listOf(
@@ -111,17 +82,35 @@ class LocalAdaptiveIntelligenceTest {
     }
 
     @Test
-    fun `shadow comparison contains only sequence identifiers and aggregate changes`() {
+    fun `shadow diagnostics are aggregate and bounded`() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
-        val comparison = intelligence.compareShadow(
+        intelligence.compareShadow(
             listOf(
                 ShadowTask(LocalTaskKind.PLAYBACK_START, sequence = 10, waitingMillis = 0),
                 ShadowTask(LocalTaskKind.HOME_CATALOG, sequence = 11, waitingMillis = 0),
             ),
         )
 
-        assertEquals(2, comparison.baselineOrder.size)
-        assertEquals(2, comparison.candidateOrder.size)
-        assertTrue(comparison.changedPositions in 0..2)
+        val diagnostics = intelligence.shadowDiagnostics()
+        assertEquals(1, diagnostics.comparisonCount)
+        assertEquals(2, diagnostics.comparedTaskCount)
+        assertTrue(diagnostics.changedPositionCount in 0..2)
+    }
+
+    @Test
+    fun `concurrent observations are not lost`() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        val writers = List(8) {
+            async {
+                repeat(100) {
+                    intelligence.record(
+                        TaskObservation(LocalTaskKind.HOME_CATALOG, 5, 50, TaskOutcome.SUCCESS),
+                    )
+                }
+            }
+        }
+        writers.forEach { it.await() }
+
+        assertEquals(800, intelligence.estimate(LocalTaskKind.HOME_CATALOG).sampleCount)
     }
 }
