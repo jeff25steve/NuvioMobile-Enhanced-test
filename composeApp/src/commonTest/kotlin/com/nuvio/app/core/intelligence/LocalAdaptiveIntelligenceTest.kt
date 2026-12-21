@@ -77,6 +77,20 @@ class LocalAdaptiveIntelligenceTest {
         val estimateAfterOutlier = intelligence.estimate(LocalTaskKind.DETAIL_OPEN).executionMillis
         assertEquals(4_000L, establishedEstimate)
         assertTrue(estimateAfterOutlier >= 3_400L)
+
+        repeat(6) {
+            intelligence.record(
+                TaskObservation(
+                    LocalTaskKind.DETAIL_OPEN,
+                    queueWaitMillis = 0,
+                    executionMillis = 250,
+                    outcome = TaskOutcome.SUCCESS,
+                ),
+            )
+        }
+        val estimateAfterRepeatedFastObservations =
+            intelligence.estimate(LocalTaskKind.DETAIL_OPEN).executionMillis
+        assertTrue(estimateAfterRepeatedFastObservations < 2_000L)
     }
 
     @Test

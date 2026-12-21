@@ -85,4 +85,9 @@
 - [ ] Validate the exact final commit with the Android host regression suite and Full Debug build; do not infer success from planner/affected-test analysis.
 - [ ] Complete independent review and record the review outcome before any merge or production adoption.
 
+### Estimator underprediction hardening
+- [x] Clip each subsequent execution-duration sample to 0.5–4 times the previous class estimate before EWMA update; retain the existing upper-bound floor.
+- [x] Verify one extremely short sample cannot sharply lower a trained estimate, while six repeated genuinely faster samples still lower it over time.
+- [x] Keep this protection process-local and shadow-only; no raw sample history, identifiers, network calls or persistent state are introduced.
+
 **Research constraints:** the 2026 bounded-overtaking result assumes actual completed work costs. Nuvio's implementation uses historical class means in shadow simulation only, so the mathematical guarantee is not claimed. The 2026 gradually revealed-jobs results do not justify inventing progress callbacks for the current opaque provider API. No new dependency or production scheduling change is permitted in this phase.

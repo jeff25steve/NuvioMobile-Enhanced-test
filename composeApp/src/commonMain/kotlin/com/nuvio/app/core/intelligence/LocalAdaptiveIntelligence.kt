@@ -321,7 +321,10 @@ internal class LocalAdaptiveIntelligence {
         hasPrevious: Boolean,
     ): Double {
         if (!hasPrevious || previous <= 0.0) return sampleMillis.toDouble()
-        val boundedSample = sampleMillis.toDouble().coerceAtMost(
+        // A single unexpectedly short duration must not make a long task look cheap.
+        // Repeated fast observations can still move the EWMA down over successive samples.
+        val boundedSample = sampleMillis.toDouble().coerceIn(
+            (previous * MIN_OUTLIER_SAMPLE_FRACTION).coerceAtLeast(1.0),
             (previous * MAX_OUTLIER_MULTIPLIER).coerceAtLeast(MIN_OUTLIER_CEILING_MILLIS),
         )
         return updateEwma(previous, boundedSample, hasPrevious = true)
@@ -337,6 +340,7 @@ internal class LocalAdaptiveIntelligence {
         const val MAX_SAMPLE_COUNT = 1_000_000
         const val MAX_QUEUE_WAIT_MILLIS = 60_000L
         const val MIN_OUTLIER_CEILING_MILLIS = 1_000.0
+        const val MIN_OUTLIER_SAMPLE_FRACTION = 0.5
         const val MAX_OUTLIER_MULTIPLIER = 4.0
         const val PRIORITY_SCALE = 1_000L
         const val AGE_BONUS_INTERVAL_MILLIS = 1_000L
