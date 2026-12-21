@@ -99,6 +99,13 @@ class HomeCatalogFetchSchedulerTest {
     }
 
     @Test
+    fun shadowOvertakeWorkBudgetMatchesTheBoundedHomeFetchModel() {
+        (1..6).forEach { workerCount ->
+            assertEquals(60_000L, homeCatalogShadowOvertakeBudgetMillis(workerCount))
+        }
+    }
+
+    @Test
     fun failedHomeFetchIsRecordedInTheInjectedIntelligenceInstance() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
 
