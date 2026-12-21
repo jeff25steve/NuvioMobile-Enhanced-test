@@ -116,8 +116,7 @@ class VerifyApkProvenanceTests(unittest.TestCase):
         link.symlink_to(self.full)
         result = self.verify(f"full-debug={link}", f"playstore-debug={self.store}")
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("regular file", result.stderr)
-
+        self.assertIn("symlink", result.stderr.lower())
 
     def test_rejects_apk_path_inside_symlinked_parent_directory(self):
         real_directory = self.root / "real-apks"
