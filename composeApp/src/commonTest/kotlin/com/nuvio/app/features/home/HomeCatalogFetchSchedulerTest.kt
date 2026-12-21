@@ -107,6 +107,21 @@ class HomeCatalogFetchSchedulerTest {
     }
 
     @Test
+    fun shadowQueueRechecksStayBoundedForLargeHomeBatches() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+
+        homeCatalogFetchResults(
+            requests = (1..128).toList(),
+            maxConcurrent = 1,
+            intelligence = intelligence,
+        ) { it }.collect { (_, result) ->
+            assertTrue(result.isSuccess)
+        }
+
+        assertTrue(intelligence.shadowDiagnostics().comparisonCount <= 9)
+    }
+
+    @Test
     fun failedHomeFetchIsRecordedInTheInjectedIntelligenceInstance() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
 
