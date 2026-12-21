@@ -26,6 +26,7 @@ enum class LocalTaskKind(
  */
 internal const val MAX_SHADOW_TASKS_PER_COMPARISON = 128
 internal const val DEFAULT_SHADOW_OVERTAKE_WORK_BUDGET_MILLIS = 60_000L
+internal const val MIN_DURATION_SAMPLES_FOR_ADAPTIVE_RANKING = 3
 
 enum class TaskOutcome { SUCCESS, FAILURE, CANCELLED }
 
@@ -39,6 +40,7 @@ data class TaskObservation(
 data class TaskEstimate(
     val kind: LocalTaskKind,
     val sampleCount: Int,
+    val durationSampleCount: Int,
     val executionMillis: Long,
     val meanQueueWaitMillis: Long,
     val failureCount: Int,
@@ -78,6 +80,7 @@ data class ShadowDiagnostics(
 class LocalAdaptiveIntelligence {
     private data class Aggregate(
         var sampleCount: Int = 0,
+        var durationSampleCount: Int = 0,
         var executionEwmaMillis: Double = 0.0,
         var queueWaitEwmaMillis: Double = 0.0,
         var failureCount: Int = 0,
@@ -106,17 +109,23 @@ class LocalAdaptiveIntelligence {
             )
 
             when (observation.outcome) {
-                TaskOutcome.SUCCESS -> aggregate.executionEwmaMillis = updateExecutionEstimate(
-                    aggregate.executionEwmaMillis,
-                    execution,
-                    hasPrevious = aggregate.sampleCount > 1,
-                )
-                TaskOutcome.FAILURE -> {
-                    aggregate.failureCount = (aggregate.failureCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
+                TaskOutcome.SUCCESS -> {
+                    aggregate.durationSampleCount =
+                        (aggregate.durationSampleCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
                     aggregate.executionEwmaMillis = updateExecutionEstimate(
                         aggregate.executionEwmaMillis,
                         execution,
-                        hasPrevious = aggregate.sampleCount > 1,
+                        hasPrevious = aggregate.durationSampleCount > 1,
+                    )
+                }
+                TaskOutcome.FAILURE -> {
+                    aggregate.failureCount = (aggregate.failureCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
+                    aggregate.durationSampleCount =
+                        (aggregate.durationSampleCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
+                    aggregate.executionEwmaMillis = updateExecutionEstimate(
+                        aggregate.executionEwmaMillis,
+                        execution,
+                        hasPrevious = aggregate.durationSampleCount > 1,
                     )
                 }
                 TaskOutcome.CANCELLED -> {
@@ -132,6 +141,7 @@ class LocalAdaptiveIntelligence {
         TaskEstimate(
             kind = kind,
             sampleCount = aggregate.sampleCount,
+            durationSampleCount = aggregate.durationSampleCount,
             executionMillis = aggregate.executionEwmaMillis
                 .takeIf { it > 0.0 }
                 ?.toLong()
@@ -173,8 +183,12 @@ class LocalAdaptiveIntelligence {
 
         val estimates = mutex.withLock {
             LocalTaskKind.entries.associateWith { kind ->
-                aggregates[kind.ordinal].executionEwmaMillis
-                    .takeIf { it > 0.0 }
+                val aggregate = aggregates[kind.ordinal]
+                aggregate.executionEwmaMillis
+                    .takeIf {
+                        aggregate.durationSampleCount >= MIN_DURATION_SAMPLES_FOR_ADAPTIVE_RANKING &&
+                            it > 0.0
+                    }
                     ?.toLong()
                     ?: kind.coldStartMillis
             }
