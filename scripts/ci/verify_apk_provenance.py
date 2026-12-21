@@ -17,7 +17,9 @@ def parse_apk_spec(spec: str) -> tuple[str, pathlib.Path]:
     if not separator or variant not in {"full-debug", "playstore-debug"} or not raw_path:
         raise ValueError(f"Invalid APK specification {spec!r}; expected full-debug=PATH or playstore-debug=PATH.")
     path = pathlib.Path(raw_path)
-    if path.is_symlink() or not path.is_file() or path.stat().st_size <= 0:
+    if any(component.is_symlink() for component in (path, *path.parents)):
+        raise ValueError(f"APK path must not traverse symlinks: {path}")
+    if not path.is_file() or path.stat().st_size <= 0:
         raise ValueError(f"APK must be a non-empty regular file: {path}")
     return variant, path
 
