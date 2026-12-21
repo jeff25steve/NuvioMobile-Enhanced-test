@@ -19,6 +19,22 @@ import kotlinx.atomicfu.locks.synchronized
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
+internal const val HOME_CATALOG_FETCH_TIMEOUT_MILLIS = 30_000L
+private const val HOME_CATALOG_FCFS_WAIT_OVERRUN_TARGET_MILLIS = 90_000L
+
+/**
+ * Derives the bounded-overtaking work budget from the 2026 per-job wait-bound formula.
+ * With the Home fetch timeout as L and a 90-second target over FCFS, this yields 60 seconds
+ * of later-job work for the supported worker counts. It is an estimate-only shadow budget here.
+ */
+internal fun homeCatalogShadowOvertakeBudgetMillis(workerCount: Int): Long {
+    require(workerCount > 0) { "workerCount must be greater than zero" }
+    val workers = workerCount.toLong()
+    val multiserverAllowance = (3L * workers - 2L) * HOME_CATALOG_FETCH_TIMEOUT_MILLIS
+    return (workers * HOME_CATALOG_FCFS_WAIT_OVERRUN_TARGET_MILLIS - multiserverAllowance)
+        .coerceAtLeast(0L)
+}
+
 private data class QueuedHomeCatalogRequest<T>(
     val request: T,
     val sequence: Long,
@@ -94,7 +110,13 @@ internal fun <T, R> homeCatalogFetchResults(
         val initialComparison = pendingShadowRequests.map { pending ->
             ShadowTask(pending.taskKind, pending.sequence, waitingMillis = 0L)
         }
-        output.launch { intelligence.compareShadow(initialComparison) }
+        output.launch {
+            intelligence.compareShadow(
+                tasks = initialComparison,
+                workerCount = maxConcurrent,
+                maxOvertakeWorkMillis = homeCatalogShadowOvertakeBudgetMillis(maxConcurrent),
+            )
+        }
     }
 
     repeat(minOf(maxConcurrent, requests.size)) {
@@ -120,7 +142,13 @@ internal fun <T, R> homeCatalogFetchResults(
                         }
                         .toList()
                     if (pendingTasks.size > 1) {
-                        output.launch { intelligence.compareShadow(pendingTasks) }
+                        output.launch {
+                            intelligence.compareShadow(
+                                tasks = pendingTasks,
+                                workerCount = maxConcurrent,
+                                maxOvertakeWorkMillis = homeCatalogShadowOvertakeBudgetMillis(maxConcurrent),
+                            )
+                        }
                     }
                 }
 
