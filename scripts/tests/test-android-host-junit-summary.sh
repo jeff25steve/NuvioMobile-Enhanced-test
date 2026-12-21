@@ -12,6 +12,15 @@ expect_contains() {
     exit 1
   }
 }
+
+expect_not_contains() {
+  local unexpected="$1"
+  local file="$2"
+  if grep -Fq -- "$unexpected" "$file"; then
+    echo "FAIL: unexpected '$unexpected' in $file." >&2
+    exit 1
+  fi
+}
 for expected in \
   'name: Summarize Android host test failures' \
   'if: always()' \
@@ -91,6 +100,8 @@ expect_contains 'Test cases: **7**' "$OUTPUT"
 expect_contains 'Passed: **1**' "$OUTPUT"
 expect_contains 'Gradle execution diagnostics' "$OUTPUT"
 expect_contains 'AndroidDownloadTransferTest.kt:107:13' "$OUTPUT"
+expect_contains 'composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/AndroidDownloadTransferTest.kt:107:13' "$OUTPUT"
+expect_not_contains 'NuvioMobile-Enhanced-test/composeApp/src/androidHostTest/' "$OUTPUT"
 expect_contains 'Type inference failed' "$OUTPUT"
 expect_contains '### Gradle build-logic tests' "$OUTPUT"
 expect_contains 'Test cases: **1**' "$OUTPUT"
