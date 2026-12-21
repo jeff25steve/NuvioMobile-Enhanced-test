@@ -2,19 +2,22 @@ package com.nuvio.app.core.network
 
 import io.ktor.client.HttpClient
 import io.ktor.utils.io.ByteReadChannel
-import io.ktor.utils.io.readTo
+import io.ktor.utils.io.InternalAPI
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
+import kotlinx.io.readTo
 
 /**
  * Reads a streamed body through EOF, retaining at most [maxBytes] plus one
  * overflow sentinel byte. Null means the body exceeded the configured limit.
  *
- * Ktor's readTo loop drains buffered bytes before checking channel closure and
- * rethrows an upstream close cause. Supplying a bounded limit keeps this read
- * incremental without materializing an unbounded response.
+ * Ktor's public bounded helpers stop when the channel reports closed, before
+ * consuming bytes that may still be buffered. Access the channel's source only
+ * in this narrowly scoped helper so buffered bytes are drained before EOF is
+ * accepted; never retain more than the configured limit plus the sentinel.
  */
+@OptIn(InternalAPI::class)
 internal suspend fun readBoundedResponseBytes(
     channel: ByteReadChannel,
     maxBytes: Int,
@@ -22,9 +25,24 @@ internal suspend fun readBoundedResponseBytes(
     require(maxBytes >= 0 && maxBytes < Int.MAX_VALUE) { "Invalid response size limit" }
 
     val buffered = Buffer()
+    var remaining = maxBytes.toLong() + 1L
     try {
-        channel.readTo(buffered, maxBytes.toLong() + 1L)
+        while (remaining > 0L) {
+            val source = channel.readBuffer
+            if (source.exhausted()) {
+                if (channel.isClosedForRead) break
+                channel.awaitContent()
+                continue
+            }
 
+            val count = minOf(remaining, source.remaining)
+            if (count > 0L) {
+                source.readTo(buffered, count)
+                remaining -= count
+            }
+        }
+
+        channel.closedCause?.let { throw it }
         if (buffered.size > maxBytes.toLong()) {
             channel.cancel(IOException("Response exceeds size limit"))
             return null
