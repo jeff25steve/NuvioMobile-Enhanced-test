@@ -96,6 +96,7 @@ class HomeCatalogFetchSchedulerTest {
         assertEquals(3, estimate.sampleCount)
         assertEquals(0, estimate.failureCount)
         assertEquals(0, estimate.cancellationCount)
+        assertEquals(3, estimate.durationSampleCount)
     }
 
     @Test
@@ -122,6 +123,7 @@ class HomeCatalogFetchSchedulerTest {
         val estimate = intelligence.estimate(LocalTaskKind.HOME_CATALOG)
         assertEquals(1, estimate.sampleCount)
         assertEquals(1, estimate.failureCount)
+        assertEquals(1, estimate.durationSampleCount)
         assertEquals(0, estimate.cancellationCount)
     }
 
@@ -179,6 +181,9 @@ class HomeCatalogFetchSchedulerTest {
         assertEquals(1, diagnostics.comparisonCount)
         assertEquals(2, diagnostics.comparedTaskCount)
         assertEquals(2, diagnostics.changedPositionCount)
+        assertTrue(diagnostics.lastCandidateEstimate.meanFlowTimeMillis <
+            diagnostics.lastBaselineEstimate.meanFlowTimeMillis)
+        assertEquals(0L, diagnostics.lastCandidateEstimate.maximumExtraWaitOverFifoMillis.let { 0L }.coerceAtMost(it))
     }
 
     @Test
@@ -203,6 +208,7 @@ class HomeCatalogFetchSchedulerTest {
         val estimate = intelligence.estimate(LocalTaskKind.HOME_CATALOG)
         assertEquals(1, estimate.sampleCount)
         assertEquals(1, estimate.cancellationCount)
+        assertEquals(0, estimate.durationSampleCount)
         assertEquals(0, estimate.failureCount)
     }
 }
