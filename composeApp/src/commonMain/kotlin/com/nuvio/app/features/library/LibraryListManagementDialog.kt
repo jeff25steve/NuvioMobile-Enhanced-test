@@ -65,7 +65,10 @@ fun LibraryListManagementDialog(
     val creating = state.mode == LibraryListDialogMode.EDIT && state.key == null
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     NuvioModalBottomSheet(
-        scrollContent = false,onDismissRequest = onDismiss, sheetState = sheetState) {
+        scrollContent = false,
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
         val keyboard = LocalSoftwareKeyboardController.current
         val scope = rememberCoroutineScope()
         val submit = { keyboard?.hide(); onSubmit() }
