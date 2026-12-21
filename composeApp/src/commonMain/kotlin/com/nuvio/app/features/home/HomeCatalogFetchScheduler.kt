@@ -20,6 +20,7 @@ import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
 internal const val HOME_CATALOG_FETCH_TIMEOUT_MILLIS = 30_000L
+internal const val MAX_HOME_CATALOG_SHADOW_RECHECKS_PER_BATCH = 8
 private const val HOME_CATALOG_FCFS_WAIT_OVERRUN_TARGET_MILLIS = 90_000L
 
 /**
@@ -89,6 +90,7 @@ internal fun <T, R> homeCatalogFetchResults(
 
     val shadowLock = SynchronizedObject()
     val dispatchedShadowSequences = mutableSetOf<Long>()
+    var shadowRecheckCount = 0
     val workQueue = Channel<QueuedHomeCatalogRequest<T>>(capacity = maxConcurrent)
     val output = this
 
@@ -111,22 +113,29 @@ internal fun <T, R> homeCatalogFetchResults(
                 if (queuedRequest.sequence < MAX_SHADOW_TASKS_PER_COMPARISON) {
                     // This critical section is deliberately synchronous and tiny: no shadow
                     // work may suspend or reorder a worker between FIFO dequeue and fetch start.
-                    val dispatchedSnapshot = synchronized(shadowLock) {
+                    val pendingTasks = synchronized(shadowLock) {
                         dispatchedShadowSequences += queuedRequest.sequence
-                        dispatchedShadowSequences.toSet()
-                    }
-                    val pendingTasks = pendingShadowRequests
-                        .asSequence()
-                        .filterNot { pending -> pending.sequence in dispatchedSnapshot }
-                        .map { pending ->
-                            ShadowTask(
-                                kind = pending.taskKind,
-                                sequence = pending.sequence,
-                                waitingMillis = pending.enqueuedAt.elapsedNow().inWholeMilliseconds
-                                    .coerceAtLeast(0L),
-                            )
+                        if (shadowRecheckCount >= MAX_HOME_CATALOG_SHADOW_RECHECKS_PER_BATCH) {
+                            emptyList()
+                        } else {
+                            val pending = pendingShadowRequests
+                                .asSequence()
+                                .filterNot { shadowRequest ->
+                                    shadowRequest.sequence in dispatchedShadowSequences
+                                }
+                                .map { shadowRequest ->
+                                    ShadowTask(
+                                        kind = shadowRequest.taskKind,
+                                        sequence = shadowRequest.sequence,
+                                        waitingMillis = shadowRequest.enqueuedAt.elapsedNow().inWholeMilliseconds
+                                            .coerceAtLeast(0L),
+                                    )
+                                }
+                                .toList()
+                            if (pending.size > 1) shadowRecheckCount++
+                            pending
                         }
-                        .toList()
+                    }
                     if (pendingTasks.size > 1) {
                         output.launch {
                             intelligence.compareShadow(
