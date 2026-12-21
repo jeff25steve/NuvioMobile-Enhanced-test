@@ -191,6 +191,36 @@ class LocalAdaptiveIntelligenceTest {
     }
 
     @Test
+    fun `multiworker overtake guard limits oldest task delay relative to fifo`() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        repeat(3) {
+            intelligence.record(
+                TaskObservation(LocalTaskKind.HOME_CATALOG_SERIES, 0, 30_000, TaskOutcome.SUCCESS),
+            )
+            intelligence.record(
+                TaskObservation(LocalTaskKind.HOME_CATALOG_MOVIE, 0, 25_000, TaskOutcome.SUCCESS),
+            )
+        }
+        val tasks = buildList {
+            add(ShadowTask(LocalTaskKind.HOME_CATALOG_SERIES, sequence = 0, waitingMillis = 0))
+            (1L..6L).forEach { sequence ->
+                add(ShadowTask(LocalTaskKind.HOME_CATALOG_MOVIE, sequence, waitingMillis = 0))
+            }
+        }
+
+        val comparison = intelligence.compareShadow(
+            tasks = tasks,
+            workerCount = 2,
+            maxOvertakeWorkMillis = 60_000,
+        )
+
+        assertEquals(listOf(1L, 2L, 3L, 4L, 5L, 6L, 0L), comparison.candidateOrder)
+        assertEquals(listOf(1L, 2L, 3L, 4L, 0L, 5L, 6L), comparison.guardedCandidateOrder)
+        assertEquals(75_000L, comparison.candidateEstimate.maximumExtraWaitOverFifoMillis)
+        assertEquals(50_000L, comparison.guardedEstimate.maximumExtraWaitOverFifoMillis)
+    }
+
+    @Test
     fun `shadow comparison caps each evaluation window`() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
         val tasks = List(256) { index ->
