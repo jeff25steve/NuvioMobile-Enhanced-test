@@ -906,14 +906,20 @@ internal fun List<LibraryCalendarEvent>.sortedLibraryCalendarEvents(): List<Libr
 internal fun List<LibraryCalendarEvent>.withoutSupersededFallbacks(
     targetMonthKeys: Set<String>,
 ): List<LibraryCalendarEvent> {
-    val seriesWithEpisodes = filter { it.key.startsWith("episode:") }
-        .map { it.item.librarySeriesKey() }
+    // Episode data supersedes a fallback only for the same series in the same month.
+    // A release from one month must never hide a fallback in another refreshed month.
+    val seriesMonthsWithEpisodes = asSequence()
+        .filter { event ->
+            event.key.startsWith("episode:") &&
+                event.date.iso.take(7) in targetMonthKeys
+        }
+        .map { event -> event.item.librarySeriesKey() to event.date.iso.take(7) }
         .toSet()
     return filterNot { event ->
         !event.key.startsWith("episode:") &&
             event.date.iso.take(7) in targetMonthKeys &&
             event.item.isLibrarySeries() &&
-            event.item.librarySeriesKey() in seriesWithEpisodes
+            (event.item.librarySeriesKey() to event.date.iso.take(7)) in seriesMonthsWithEpisodes
     }.sortedLibraryCalendarEvents()
 }
 
