@@ -580,6 +580,30 @@ class CloudLibraryStoreTest {
     }
 
     @Test
+    fun `WebDAV cache is reusable only within its bounded age window`() {
+        val savedAt = 1_000_000L
+
+        assertTrue(isFreshWebDavCloudLibraryCache("webdav-connection-1", savedAt, savedAt))
+        assertTrue(
+            isFreshWebDavCloudLibraryCache(
+                "webdav-connection-1",
+                savedAt,
+                savedAt + WebDavCloudLibraryCacheMaxAgeMs - 1L,
+            ),
+        )
+        assertFalse(
+            isFreshWebDavCloudLibraryCache(
+                "webdav-connection-1",
+                savedAt,
+                savedAt + WebDavCloudLibraryCacheMaxAgeMs,
+            ),
+        )
+        assertFalse(isFreshWebDavCloudLibraryCache("webdav-connection-1", savedAt, savedAt - 1L))
+        assertFalse(isFreshWebDavCloudLibraryCache("webdav-connection-1", 0L, savedAt))
+        assertFalse(isFreshWebDavCloudLibraryCache("torbox", savedAt, savedAt))
+    }
+
+    @Test
     fun `provider poster urls are mapped for cloud services`() {
         assertEquals(
             TorboxCloudLibraryPosterUrl,
