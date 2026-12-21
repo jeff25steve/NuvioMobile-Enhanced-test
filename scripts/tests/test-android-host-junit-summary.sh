@@ -77,11 +77,20 @@ mkdir -p "$REPORTS/other"
 printf '<testsuite><testcase>' > "$REPORTS/nested/malformed.xml"
 printf '<testsuite><testcase>' > "$REPORTS/other/malformed.xml"
 printf '\377\376\377' > "$REPORTS/other/invalid-encoding.xml"
+GRADLE_LOG="$TMP/gradle.log"
+cat > "$GRADLE_LOG" <<'LOG'
+> Task :composeApp:compileAndroidHostTest FAILED
+e: file:///home/runner/work/NuvioMobile-Enhanced-test/NuvioMobile-Enhanced-test/composeApp/src/androidHostTest/kotlin/com/nuvio/app/features/downloads/AndroidDownloadTransferTest.kt:107:13 Type inference failed. Specify the type parameter explicitly.
+BUILD FAILED in 4m 6s
+LOG
 OUTPUT="$TMP/summary.md"
-python3 "$SUMMARIZER" --reports-dir "$REPORTS" --output "$OUTPUT" > "$TMP/stdout"
+python3 "$SUMMARIZER" --reports-dir "$REPORTS" --gradle-log "$GRADLE_LOG" --output "$OUTPUT" > "$TMP/stdout"
 expect_contains '### Compose Android host regression tests' "$OUTPUT"
 expect_contains 'Test cases: **7**' "$OUTPUT"
 expect_contains 'Passed: **1**' "$OUTPUT"
+expect_contains 'Gradle execution diagnostics' "$OUTPUT"
+expect_contains 'AndroidDownloadTransferTest.kt:107:13' "$OUTPUT"
+expect_contains 'Type inference failed' "$OUTPUT"
 expect_contains '### Gradle build-logic tests' "$OUTPUT"
 expect_contains 'Test cases: **1**' "$OUTPUT"
 expect_contains 'Passed: **1**' "$OUTPUT"
