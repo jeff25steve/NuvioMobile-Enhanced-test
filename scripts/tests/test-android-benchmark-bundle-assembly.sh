@@ -493,7 +493,7 @@ for script in \
 done
 
 printf 'PASS: four-way matrix, signing, cache isolation, APK provenance and bundle integrity contracts are present.\n'
-grep -Eq '^[[:space:]]+install -m 0644 \.github/gradle/maven-central-mirror\.init\.gradle "\$init_dir/maven-central-mirror\.init\.gradle" || {
+grep -Fq 'install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"' "$HOST_WORKFLOW" || {
   echo "FAIL: trusted Maven Central init script must be installed with one complete shell command." >&2
   exit 1
 }
