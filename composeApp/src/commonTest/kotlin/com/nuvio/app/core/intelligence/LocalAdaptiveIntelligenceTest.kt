@@ -155,9 +155,6 @@ class LocalAdaptiveIntelligenceTest {
     @Test
     fun `work-based shadow guard bounds later-task overtaking`() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
-        intelligence.record(
-            TaskObservation(LocalTaskKind.HOME_CATALOG_SERIES, 0, 30_000, TaskOutcome.SUCCESS),
-        )
         repeat(3) {
             intelligence.record(
                 TaskObservation(LocalTaskKind.HOME_CATALOG_SERIES, 0, 30_000, TaskOutcome.SUCCESS),
