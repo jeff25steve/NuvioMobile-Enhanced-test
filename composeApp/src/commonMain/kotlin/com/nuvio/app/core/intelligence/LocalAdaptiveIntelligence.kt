@@ -53,6 +53,12 @@ data class ShadowTask(
     val waitingMillis: Long,
 )
 
+data class ShadowScheduleEstimate(
+    val meanFlowTimeMillis: Long = 0L,
+    val maximumQueueWaitMillis: Long = 0L,
+    val maximumExtraWaitOverFifoMillis: Long = 0L,
+)
+
 data class ShadowComparison(
     val baselineOrder: List<Long>,
     val candidateOrder: List<Long>,
@@ -60,6 +66,9 @@ data class ShadowComparison(
     val changedPositions: Int,
     val guardedChangedPositions: Int,
     val guardFireCount: Int,
+    val baselineEstimate: ShadowScheduleEstimate,
+    val candidateEstimate: ShadowScheduleEstimate,
+    val guardedEstimate: ShadowScheduleEstimate,
 )
 
 data class ShadowDiagnostics(
@@ -68,6 +77,9 @@ data class ShadowDiagnostics(
     val changedPositionCount: Int,
     val guardedChangedPositionCount: Int,
     val guardFireCount: Int,
+    val lastBaselineEstimate: ShadowScheduleEstimate,
+    val lastCandidateEstimate: ShadowScheduleEstimate,
+    val lastGuardedEstimate: ShadowScheduleEstimate,
 )
 
 /**
@@ -94,6 +106,9 @@ class LocalAdaptiveIntelligence {
     private var shadowChangedPositionCount = 0
     private var shadowGuardedChangedPositionCount = 0
     private var shadowGuardFireCount = 0
+    private var lastBaselineEstimate = ShadowScheduleEstimate()
+    private var lastCandidateEstimate = ShadowScheduleEstimate()
+    private var lastGuardedEstimate = ShadowScheduleEstimate()
 
     suspend fun record(observation: TaskObservation) {
         val queueWait = observation.queueWaitMillis.coerceIn(0L, MAX_QUEUE_WAIT_MILLIS)
@@ -159,6 +174,9 @@ class LocalAdaptiveIntelligence {
             changedPositionCount = shadowChangedPositionCount,
             guardedChangedPositionCount = shadowGuardedChangedPositionCount,
             guardFireCount = shadowGuardFireCount,
+            lastBaselineEstimate = lastBaselineEstimate,
+            lastCandidateEstimate = lastCandidateEstimate,
+            lastGuardedEstimate = lastGuardedEstimate,
         )
     }
 
@@ -178,6 +196,9 @@ class LocalAdaptiveIntelligence {
                 changedPositions = 0,
                 guardedChangedPositions = 0,
                 guardFireCount = 0,
+                baselineEstimate = ShadowScheduleEstimate(),
+                candidateEstimate = ShadowScheduleEstimate(),
+                guardedEstimate = ShadowScheduleEstimate(),
             )
         }
 
@@ -215,6 +236,27 @@ class LocalAdaptiveIntelligence {
             maxOvertakeWorkMillis = maxOvertakeWorkMillis,
         )
         val changedPositions = baseline.indices.count { baseline[it] != candidate[it] }
+        val baselineSimulation = simulateShadowSchedule(
+            tasks = comparisonTasks,
+            order = baseline,
+            estimates = estimates,
+            workerCount = workerCount.coerceAtMost(comparisonTasks.size),
+        )
+        val candidateSimulation = simulateShadowSchedule(
+            tasks = comparisonTasks,
+            order = candidate,
+            estimates = estimates,
+            workerCount = workerCount.coerceAtMost(comparisonTasks.size),
+        )
+        val guardedSimulation = simulateShadowSchedule(
+            tasks = comparisonTasks,
+            order = guarded.order,
+            estimates = estimates,
+            workerCount = workerCount.coerceAtMost(comparisonTasks.size),
+        )
+        val baselineEstimate = baselineSimulation.toEstimate(baselineSimulation.queueWaitBySequence)
+        val candidateEstimate = candidateSimulation.toEstimate(baselineSimulation.queueWaitBySequence)
+        val guardedEstimate = guardedSimulation.toEstimate(baselineSimulation.queueWaitBySequence)
         val guardedChangedPositions =
             baseline.indices.count { baseline[it] != guarded.order[it] }
 
@@ -228,6 +270,9 @@ class LocalAdaptiveIntelligence {
                 (shadowGuardedChangedPositionCount + guardedChangedPositions).coerceAtMost(MAX_SAMPLE_COUNT)
             shadowGuardFireCount =
                 (shadowGuardFireCount + guarded.guardFireCount).coerceAtMost(MAX_SAMPLE_COUNT)
+            lastBaselineEstimate = baselineEstimate
+            lastCandidateEstimate = candidateEstimate
+            lastGuardedEstimate = guardedEstimate
         }
 
         return ShadowComparison(
@@ -237,6 +282,9 @@ class LocalAdaptiveIntelligence {
             changedPositions = changedPositions,
             guardedChangedPositions = guardedChangedPositions,
             guardFireCount = guarded.guardFireCount,
+            baselineEstimate = baselineEstimate,
+            candidateEstimate = candidateEstimate,
+            guardedEstimate = guardedEstimate,
         )
     }
 
@@ -363,3 +411,72 @@ private fun applyShadowOvertakeGuard(
 
 private fun saturatedAdd(first: Long, second: Long): Long =
     if (second > Long.MAX_VALUE - first) Long.MAX_VALUE else first + second
+
+
+private data class ShadowScheduleSimulation(
+    val totalFlowTimeMillis: Long,
+    val maximumQueueWaitMillis: Long,
+    val queueWaitBySequence: Map<Long, Long>,
+    val taskCount: Int,
+)
+
+private fun simulateShadowSchedule(
+    tasks: List<ShadowTask>,
+    order: List<Long>,
+    estimates: Map<LocalTaskKind, Long>,
+    workerCount: Int,
+): ShadowScheduleSimulation {
+    if (tasks.isEmpty()) {
+        return ShadowScheduleSimulation(
+            totalFlowTimeMillis = 0L,
+            maximumQueueWaitMillis = 0L,
+            queueWaitBySequence = emptyMap(),
+            taskCount = 0,
+        )
+    }
+
+    val tasksBySequence = tasks.associateBy(ShadowTask::sequence)
+    val workerAvailableAtMillis = LongArray(workerCount.coerceAtLeast(1))
+    val queueWaitBySequence = mutableMapOf<Long, Long>()
+    var totalFlowTimeMillis = 0L
+    var maximumQueueWaitMillis = 0L
+
+    order.forEach { sequence ->
+        val task = tasksBySequence[sequence] ?: return@forEach
+        val workerIndex = workerAvailableAtMillis.indices.minByOrNull { index ->
+            workerAvailableAtMillis[index]
+        } ?: 0
+        val startDelayMillis = workerAvailableAtMillis[workerIndex]
+        val elapsedQueueWaitMillis = task.waitingMillis.coerceIn(0L, MAX_AGE_BONUS_MILLIS)
+        val queueWaitMillis = saturatedAdd(elapsedQueueWaitMillis, startDelayMillis)
+        val executionMillis = estimates.getValue(task.kind).coerceIn(1L, MAX_EXECUTION_MILLIS)
+        val flowTimeMillis = saturatedAdd(queueWaitMillis, executionMillis)
+
+        queueWaitBySequence[sequence] = queueWaitMillis
+        totalFlowTimeMillis = saturatedAdd(totalFlowTimeMillis, flowTimeMillis)
+        maximumQueueWaitMillis = maxOf(maximumQueueWaitMillis, queueWaitMillis)
+        workerAvailableAtMillis[workerIndex] =
+            saturatedAdd(startDelayMillis, executionMillis)
+    }
+
+    return ShadowScheduleSimulation(
+        totalFlowTimeMillis = totalFlowTimeMillis,
+        maximumQueueWaitMillis = maximumQueueWaitMillis,
+        queueWaitBySequence = queueWaitBySequence,
+        taskCount = queueWaitBySequence.size,
+    )
+}
+
+private fun ShadowScheduleSimulation.toEstimate(
+    fifoQueueWaitBySequence: Map<Long, Long>,
+): ShadowScheduleEstimate {
+    val maximumExtraWaitOverFifoMillis = queueWaitBySequence.maxOfOrNull { (sequence, queueWait) ->
+        (queueWait - (fifoQueueWaitBySequence[sequence] ?: queueWait)).coerceAtLeast(0L)
+    } ?: 0L
+
+    return ShadowScheduleEstimate(
+        meanFlowTimeMillis = if (taskCount == 0) 0L else totalFlowTimeMillis / taskCount,
+        maximumQueueWaitMillis = maximumQueueWaitMillis,
+        maximumExtraWaitOverFifoMillis = maximumExtraWaitOverFifoMillis,
+    )
+}
