@@ -580,6 +580,52 @@ class CloudLibraryStoreTest {
     }
 
     @Test
+    fun `refresh reuses supplied WebDAV items without issuing a provider request`() = runBlocking {
+        val connection = DebridProvider(
+            id = "webdav-connection-1",
+            displayName = "Home NAS",
+            shortName = "Home NAS",
+            visibleInUi = false,
+            capabilities = setOf(DebridProviderCapability.CloudLibrary),
+        )
+        val cachedItem = cloudItem(connection, "cached-movie")
+        var listCalls = 0
+        val api = object : CloudLibraryProviderApi {
+            override val provider = DebridProvider(
+                id = "webdav-provider",
+                displayName = "WebDAV",
+                shortName = "WebDAV",
+                visibleInUi = false,
+                capabilities = setOf(DebridProviderCapability.CloudLibrary),
+            )
+
+            override fun supportsProviderId(providerId: String): Boolean = isWebDavProviderId(providerId)
+
+            override suspend fun listItems(apiKey: String): Result<List<CloudLibraryItem>> {
+                listCalls += 1
+                return Result.failure(IllegalStateException("Network request should be skipped"))
+            }
+
+            override suspend fun resolvePlayback(
+                apiKey: String,
+                item: CloudLibraryItem,
+                file: CloudLibraryFile,
+            ): CloudLibraryPlaybackResult = CloudLibraryPlaybackResult.NotPlayable
+        }
+        val store = CloudLibraryStore(
+            credentialsProvider = { listOf(DebridServiceCredential(connection, "credential")) },
+            providerApis = listOf(api),
+        )
+
+        val state = store.refresh { providerId ->
+            if (providerId == connection.id) listOf(cachedItem) else null
+        }
+
+        assertEquals(0, listCalls)
+        assertEquals(listOf(cachedItem), state.items)
+    }
+
+    @Test
     fun `WebDAV cache is reusable only within its bounded age window`() {
         val savedAt = 1_000_000L
 
