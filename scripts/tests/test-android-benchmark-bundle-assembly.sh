@@ -865,10 +865,7 @@ for script in \
 done
 
 printf 'PASS: four-way matrix, signing, cache isolation, APK provenance and bundle integrity contracts are present.\n'
- "$HOST_WORKFLOW" || {
-  echo "FAIL: trusted Maven Central init script must be installed with one complete shell command." >&2
-  exit 1
-}
+# HOST_WORKFLOW is YAML, not an executable; its contents are asserted above.
 gradle_setup_line="$(grep -n -F 'uses: gradle/actions/setup-gradle@v6' "$HOST_WORKFLOW" | head -n 1 | cut -d: -f1)"
 mirror_install_line="$(grep -n -F 'Route Maven Central through the existing trusted mirror' "$HOST_WORKFLOW" | head -n 1 | cut -d: -f1)"
 [ -n "$gradle_setup_line" ] && [ -n "$mirror_install_line" ] &&
