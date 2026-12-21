@@ -1,5 +1,7 @@
 package com.nuvio.app.core.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -158,9 +160,22 @@ fun NuvioModalBottomSheet(
     contentColor: Color = MaterialTheme.nuvio.colors.textPrimary,
     showDragHandle: Boolean = true,
     fullHeight: Boolean = false,
+    scrollContent: Boolean = true,
     dismissOnBackPress: Boolean = true,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val sheetContent: @Composable ColumnScope.() -> Unit = if (scrollContent && !fullHeight) {
+        {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState()),
+                content = content,
+            )
+        }
+    } else {
+        content
+    }
     val sheetGlassEnabled = LiquidGlassSettings.enabled &&
         isLiquidGlassSupported() &&
         isLiquidGlassSurfacePreferenceEnabled(LiquidGlassSurface.BOTTOM_SHEETS)
@@ -216,7 +231,7 @@ fun NuvioModalBottomSheet(
                     }
                     val sheetContentScope = this
                     LiquidGlassTextContrastScope(enabled = sheetGlassEnabled) {
-                        content.invoke(sheetContentScope)
+                        sheetContent.invoke(sheetContentScope)
                     }
                 }
             }
