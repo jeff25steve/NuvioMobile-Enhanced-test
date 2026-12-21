@@ -23,18 +23,35 @@ import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.cloud_library_playback_disabled
 import nuvio.composeapp.generated.resources.cloud_library_provider_unavailable
 import org.jetbrains.compose.resources.getString
+import kotlin.time.Clock
+
+internal const val WebDavCloudLibraryCacheMaxAgeMs = 12L * 60L * 60L * 1000L
+
+internal fun isFreshWebDavCloudLibraryCache(
+    providerId: String,
+    savedAtEpochMs: Long,
+    nowEpochMs: Long,
+): Boolean = isWebDavProviderId(providerId) &&
+    savedAtEpochMs > 0L &&
+    nowEpochMs >= savedAtEpochMs &&
+    nowEpochMs - savedAtEpochMs < WebDavCloudLibraryCacheMaxAgeMs
 
 internal class CloudLibraryStore(
     private val credentialsProvider: suspend () -> List<DebridServiceCredential>,
     private val providerApis: List<CloudLibraryProviderApi>,
 ) {
-    suspend fun refresh(): CloudLibraryUiState {
+    suspend fun refresh(
+        reusableItems: (providerId: String) -> List<CloudLibraryItem>? = { null },
+    ): CloudLibraryUiState {
         val credentials = credentialsProvider()
             .filter { credential -> credential.provider.supports(DebridProviderCapability.CloudLibrary) }
 
         val providerStates = coroutineScope {
             credentials.map { credential ->
                 async {
+                    reusableItems(credential.provider.id)?.let { items ->
+                        return@async CloudLibraryProviderState(provider = credential.provider, items = items)
+                    }
                     val api = providerApis.firstOrNull { it.supportsProviderId(credential.provider.id) }
                     if (api == null) {
                         return@async CloudLibraryProviderState(
@@ -106,6 +123,7 @@ object CloudLibraryRepository {
     private var refreshGeneration = 0L
     private var loadedConnectionKeys: List<CloudConnectionKey> = emptyList()
     private var restoredConnectionKeys: List<CloudConnectionKey> = emptyList()
+    private var providerSavedAt: Map<String, Long> = emptyMap()
     val uiState = _uiState.asStateFlow()
 
     fun ensureLoaded() {
@@ -139,16 +157,27 @@ object CloudLibraryRepository {
         val requestedConnectionKeys = connectedCloudConnectionKeys()
         if (!markRefreshStarted(requestGeneration)) return
         scope.launch {
-            if (cachedKeys != null) {
-                restoreCachedState(cachedKeys, requestGeneration)
-            }
+            val restoredCache = cachedKeys != null && restoreCachedState(cachedKeys, requestGeneration)
             if (!isRefreshGenerationCurrent(requestGeneration)) return@launch
             val previous = _uiState.value
-            val refreshed = store.refresh().keepingItemsOnFailure(previous)
+            val now = Clock.System.now().toEpochMilliseconds()
+            val reusedProviderIds = mutableSetOf<String>()
+            val refreshed = store.refresh { providerId ->
+                if (!restoredCache || !isFreshWebDavCloudLibraryCache(
+                        providerId = providerId,
+                        savedAtEpochMs = providerSavedAt[providerId] ?: 0L,
+                        nowEpochMs = now,
+                    )
+                ) return@refresh null
+                previous.providers.firstOrNull { it.providerId == providerId && it.errorMessage == null }
+                    ?.items
+                    ?.also { reusedProviderIds += providerId }
+            }.keepingItemsOnFailure(previous)
             publishRefreshResult(
                 requestGeneration = requestGeneration,
                 requestedConnectionKeys = requestedConnectionKeys,
                 refreshed = refreshed,
+                reusedProviderIds = reusedProviderIds,
             )
         }
     }
@@ -282,12 +311,12 @@ object CloudLibraryRepository {
         return _uiState.value
     }
 
-    private suspend fun restoreCachedState(keys: List<CloudConnectionKey>, requestGeneration: Long) {
-        if (keys.isEmpty()) return
-        val cachedProviders = withContext(Dispatchers.Default) {
+    private suspend fun restoreCachedState(keys: List<CloudConnectionKey>, requestGeneration: Long): Boolean {
+        if (keys.isEmpty()) return false
+        val cached = withContext(Dispatchers.Default) {
             CloudLibraryCacheStore.load(keys.cacheSignature())
-        } ?: return
-        synchronized(refreshLock) {
+        } ?: return false
+        val applied = synchronized(refreshLock) {
             if (
                 !shouldApplyCloudLibraryCacheRestore(
                     requestGeneration = requestGeneration,
@@ -301,20 +330,21 @@ object CloudLibraryRepository {
                         .takeIf { it.isNotEmpty() }
                         ?.cacheSignature(),
                 )
-            ) {
-                return
-            }
+            ) return@synchronized false
             restoredConnectionKeys = keys
+            providerSavedAt = cached.savedAtEpochMs
             _uiState.update { current ->
                 current.copy(
                     isLoaded = true,
                     isEnabled = true,
-                    providers = cachedProviders.map { providerState ->
+                    providers = cached.providers.map { providerState ->
                         providerState.copy(isLoading = current.isRefreshing)
                     },
                 )
             }
+            true
         }
+        return applied
     }
 
     private fun beginRefreshGeneration(): Long = synchronized(refreshLock) {
@@ -342,6 +372,7 @@ object CloudLibraryRepository {
             refreshGeneration += 1
             loadedConnectionKeys = emptyList()
             restoredConnectionKeys = emptyList()
+            providerSavedAt = emptyMap()
             _uiState.value = CloudLibraryUiState(isLoaded = true, isEnabled = false)
         }
     }
@@ -350,6 +381,7 @@ object CloudLibraryRepository {
         requestGeneration: Long,
         requestedConnectionKeys: List<CloudConnectionKey>,
         refreshed: CloudLibraryUiState,
+        reusedProviderIds: Set<String> = emptySet(),
     ) {
         var currentConnectionKeys: List<CloudConnectionKey> = emptyList()
         var shouldReloadForChangedConnections = false
@@ -400,7 +432,20 @@ object CloudLibraryRepository {
                         DebridSettingsRepository.snapshot().cloudLibraryEnabled
                 }
                 if (stillCurrent) {
-                    CloudLibraryCacheStore.save(currentConnectionKeys.cacheSignature(), refreshed.providers)
+                    val now = Clock.System.now().toEpochMilliseconds()
+                    providerSavedAt = refreshed.providers.associate { provider ->
+                        val previousSavedAt = providerSavedAt[provider.providerId] ?: 0L
+                        provider.providerId to when {
+                            provider.providerId in reusedProviderIds -> previousSavedAt
+                            provider.errorMessage.isNullOrBlank() -> now
+                            else -> previousSavedAt
+                        }
+                    }
+                    CloudLibraryCacheStore.save(
+                        currentConnectionKeys.cacheSignature(),
+                        refreshed.providers,
+                        providerSavedAt,
+                    )
                 }
             } finally {
                 cacheSaveMutex.unlock()
