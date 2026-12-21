@@ -87,20 +87,6 @@ internal fun <T, R> homeCatalogFetchResults(
             )
         }
 
-    if (pendingShadowRequests.size > 1) {
-        intelligence.compareShadow(
-            pendingShadowRequests.map { pending ->
-                ShadowTask(
-                    kind = pending.taskKind,
-                    sequence = pending.sequence,
-                    waitingMillis = 0L,
-                )
-            },
-        )
-    }
-
-    val shadowMutex = Mutex()
-    val dispatchedShadowSequences = mutableSetOf<Long>()
     val shadowLock = SynchronizedObject()
     val dispatchedShadowSequences = mutableSetOf<Long>()
     val workQueue = Channel<QueuedHomeCatalogRequest<T>>(capacity = maxConcurrent)
