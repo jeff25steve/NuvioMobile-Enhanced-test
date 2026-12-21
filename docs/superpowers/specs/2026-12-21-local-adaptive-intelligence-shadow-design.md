@@ -81,3 +81,29 @@ All learning and decisions execute locally. Initial samples are in-memory only a
 3. Add deterministic replay and benchmark instrumentation.
 4. Collect representative Android device results and review policy disagreements.
 5. Only then propose a narrowly scoped active scheduling experiment for the workload where evidence demonstrates a real bottleneck.
+
+
+## 2026 research alignment and Phase 1 implementation boundary
+
+The Phase 1 implementation uses the following findings as design constraints, not as evidence that the policy is faster on Nuvio devices:
+
+- **Gradually revealed processing times.** The ESA 2026 work *Online Flow Time Minimization with Gradually Revealed Jobs* studies scheduling when job lengths are not fully known at arrival and can be revealed as work progresses. Home provider fetches currently expose a completion/failure boundary rather than a reliable progress stream, so this phase does not invent intra-request progress. It learns only from completed success/failure durations and keeps the initial estimate conservative.
+- **Starvation versus average flow time.** 2026 work on starvation mitigation reinforces that a short-job preference can improve average flow while worsening an individual job's wait. Candidate evaluation therefore reports both estimated mean flow time and each job's maximum estimated extra queue wait relative to FIFO.
+- **Work-based bounded overtaking.** The November 2026 paper *Prediction-Driven Non-Preemptive Scheduling with Bounded Overtaking: A Per-Job Wait Guarantee* derives a work budget for non-preemptive, work-conserving multi-server queues when completed work costs are known. With Home's 30-second request timeout and a 90-second target over FCFS, the paper's expression
+  `B_max = k × (G - (3 - 2/k) × L)`
+  gives a 60-second overtake-work budget for worker counts 1–6. This implementation uses that budget only in a **predicted shadow replay**, charging historical task-class mean durations. Because those are predictions rather than actual per-job completion costs, this is not the paper's formal guarantee and must not be described as one.
+
+### Concrete Phase 1 behavior
+
+- Home catalog types are reduced to three non-identifying classes: movie, series, and other. The engine receives only the class, an ephemeral sequence number, monotonic wait duration, and measured timing/outcome values.
+- Each class has its own execution and queue-wait estimate. At least three completed duration observations are required before the learned execution estimate can affect candidate ranking; cancellations do not count as completed duration samples.
+- Queue age contributes in one-second buckets, capped at 120 seconds. Shadow input is capped at 128 tasks per comparison, with at most eight queue-drain re-evaluations plus the initial comparison per Home refresh.
+- The shadow result contains FIFO, learned-candidate, and guarded-candidate orderings, predicted mean flow time, maximum queue wait, maximum extra wait over FIFO, and guard-fire count.
+- Shadow comparisons run as asynchronous diagnostics. The real bounded Channel worker pool continues to dequeue and fetch in the original FIFO order. Shadow sorting, replay and overtake guard decisions never select, delay, cancel, or reprioritize production requests.
+- Successes and failures update the injected intelligence instance. Cancellation is recorded against that same instance in a non-cancellable recording block, then cancellation is rethrown. Cancelled work does not update the duration estimator.
+
+### Explicit Phase 1 exclusions
+
+This is a process-local, Home-catalog shadow experiment. It does not persist observations, emit telemetry, call a cloud model, store media/provider/profile identifiers, add dependencies, alter the UI, or change production scheduling. It does not yet supply progress callbacks for opaque provider requests, wall-clock decay of stale estimates, dependency graphs for independent Home catalog jobs, cross-feature task classification, or device Macrobenchmark evidence. Those are separate follow-on investigations rather than silently assumed capabilities.
+
+A production scheduler change remains blocked on exact-head CI, independent review, reproducible on-device benchmarking, and a separate adoption decision. No user-visible speedup is claimed by this Phase 1 PR.
