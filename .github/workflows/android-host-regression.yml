@@ -253,6 +253,7 @@ jobs:
           set -euo pipefail
           python3 scripts/summarize-android-host-test-results.py \
             --reports-dir benchmark-diagnostics/host-tests \
+            --gradle-log benchmark-diagnostics/host-tests/gradle.log \
             --output benchmark-diagnostics/host-tests/junit-summary.md \
             >> "$GITHUB_STEP_SUMMARY"
           cat benchmark-diagnostics/host-tests/junit-summary.md
