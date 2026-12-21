@@ -13,9 +13,9 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import kotlinx.atomicfu.locks.SynchronizedObject
+import kotlinx.atomicfu.locks.synchronized
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
 
@@ -85,30 +85,42 @@ internal fun <T, R> homeCatalogFetchResults(
 
     val shadowMutex = Mutex()
     val dispatchedShadowSequences = mutableSetOf<Long>()
+    val shadowLock = SynchronizedObject()
+    val dispatchedShadowSequences = mutableSetOf<Long>()
     val workQueue = Channel<QueuedHomeCatalogRequest<T>>(capacity = maxConcurrent)
     val output = this
+
+    if (pendingShadowRequests.size > 1) {
+        val initialComparison = pendingShadowRequests.map { pending ->
+            ShadowTask(pending.taskKind, pending.sequence, waitingMillis = 0L)
+        }
+        output.launch { intelligence.compareShadow(initialComparison) }
+    }
 
     repeat(minOf(maxConcurrent, requests.size)) {
         launch {
             for (queuedRequest in workQueue) {
                 if (queuedRequest.sequence < MAX_SHADOW_TASKS_PER_COMPARISON) {
-                    val pendingTasks = shadowMutex.withLock {
+                    // This critical section is deliberately synchronous and tiny: no shadow
+                    // work may suspend or reorder a worker between FIFO dequeue and fetch start.
+                    val dispatchedSnapshot = synchronized(shadowLock) {
                         dispatchedShadowSequences += queuedRequest.sequence
-                        pendingShadowRequests
-                            .asSequence()
-                            .filterNot { pending -> pending.sequence in dispatchedShadowSequences }
-                            .map { pending ->
-                                ShadowTask(
-                                    kind = pending.taskKind,
-                                    sequence = pending.sequence,
-                                    waitingMillis = pending.enqueuedAt.elapsedNow().inWholeMilliseconds
-                                        .coerceAtLeast(0L),
-                                )
-                            }
-                            .toList()
+                        dispatchedShadowSequences.toSet()
                     }
+                    val pendingTasks = pendingShadowRequests
+                        .asSequence()
+                        .filterNot { pending -> pending.sequence in dispatchedSnapshot }
+                        .map { pending ->
+                            ShadowTask(
+                                kind = pending.taskKind,
+                                sequence = pending.sequence,
+                                waitingMillis = pending.enqueuedAt.elapsedNow().inWholeMilliseconds
+                                    .coerceAtLeast(0L),
+                            )
+                        }
+                        .toList()
                     if (pendingTasks.size > 1) {
-                        intelligence.compareShadow(pendingTasks)
+                        output.launch { intelligence.compareShadow(pendingTasks) }
                     }
                 }
 
