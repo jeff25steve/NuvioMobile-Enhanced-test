@@ -1,7 +1,7 @@
 package com.nuvio.app.core.intelligence
 
-import kotlinx.atomicfu.locks.SynchronizedObject
-import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Coarse task classes are deliberately the only identity accepted by this engine.
@@ -17,11 +17,7 @@ enum class LocalTaskKind(
     BACKGROUND_ENRICHMENT(basePriority = 10, coldStartMillis = 5_000),
 }
 
-enum class TaskOutcome {
-    SUCCESS,
-    FAILURE,
-    CANCELLED,
-}
+enum class TaskOutcome { SUCCESS, FAILURE, CANCELLED }
 
 data class TaskObservation(
     val kind: LocalTaskKind,
@@ -58,7 +54,7 @@ data class ShadowDiagnostics(
 )
 
 /**
- * Process-local adaptive statistics and a deterministic candidate scheduler.
+ * Process-local adaptive statistics and deterministic candidate scheduling.
  *
  * State is fixed-size: one aggregate slot per LocalTaskKind. No individual event is retained,
  * no disk or network API is used, and all caller-supplied durations are clamped before use.
@@ -73,17 +69,17 @@ class LocalAdaptiveIntelligence {
         var cancellationCount: Int = 0,
     )
 
-    private val lock = SynchronizedObject()
+    private val mutex = Mutex()
     private val aggregates = Array(LocalTaskKind.entries.size) { Aggregate() }
     private var shadowComparisonCount = 0
     private var shadowComparedTaskCount = 0
     private var shadowChangedPositionCount = 0
 
-    fun record(observation: TaskObservation) {
+    suspend fun record(observation: TaskObservation) {
         val queueWait = observation.queueWaitMillis.coerceIn(0L, MAX_QUEUE_WAIT_MILLIS)
         val execution = observation.executionMillis.coerceIn(1L, MAX_EXECUTION_MILLIS)
 
-        synchronized(lock) {
+        mutex.withLock {
             val aggregate = aggregates[observation.kind.ordinal]
             aggregate.sampleCount = (aggregate.sampleCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
             aggregate.queueWaitEwmaMillis = updateEwma(
@@ -93,13 +89,11 @@ class LocalAdaptiveIntelligence {
             )
 
             when (observation.outcome) {
-                TaskOutcome.SUCCESS -> {
-                    aggregate.executionEwmaMillis = updateExecutionEstimate(
-                        aggregate.executionEwmaMillis,
-                        execution,
-                        hasPrevious = aggregate.sampleCount > 1,
-                    )
-                }
+                TaskOutcome.SUCCESS -> aggregate.executionEwmaMillis = updateExecutionEstimate(
+                    aggregate.executionEwmaMillis,
+                    execution,
+                    hasPrevious = aggregate.sampleCount > 1,
+                )
                 TaskOutcome.FAILURE -> {
                     aggregate.failureCount = (aggregate.failureCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
                     aggregate.executionEwmaMillis = updateExecutionEstimate(
@@ -116,7 +110,7 @@ class LocalAdaptiveIntelligence {
         }
     }
 
-    fun estimate(kind: LocalTaskKind): TaskEstimate = synchronized(lock) {
+    suspend fun estimate(kind: LocalTaskKind): TaskEstimate = mutex.withLock {
         val aggregate = aggregates[kind.ordinal]
         TaskEstimate(
             kind = kind,
@@ -131,7 +125,7 @@ class LocalAdaptiveIntelligence {
         )
     }
 
-    fun shadowDiagnostics(): ShadowDiagnostics = synchronized(lock) {
+    suspend fun shadowDiagnostics(): ShadowDiagnostics = mutex.withLock {
         ShadowDiagnostics(
             comparisonCount = shadowComparisonCount,
             comparedTaskCount = shadowComparedTaskCount,
@@ -139,14 +133,10 @@ class LocalAdaptiveIntelligence {
         )
     }
 
-    /**
-     * Compares the caller's baseline sequence with an age-aware candidate order.
-     * The candidate uses only task class, wait age, estimated duration and an opaque sequence.
-     */
-    fun compareShadow(tasks: List<ShadowTask>): ShadowComparison {
+    suspend fun compareShadow(tasks: List<ShadowTask>): ShadowComparison {
         if (tasks.isEmpty()) return ShadowComparison(emptyList(), emptyList(), 0)
 
-        val estimates = synchronized(lock) {
+        val estimates = mutex.withLock {
             LocalTaskKind.entries.associateWith { kind ->
                 aggregates[kind.ordinal].executionEwmaMillis
                     .takeIf { it > 0.0 }
@@ -167,7 +157,7 @@ class LocalAdaptiveIntelligence {
             .map(ShadowTask::sequence)
 
         val changedPositions = baseline.indices.count { baseline[it] != candidate[it] }
-        synchronized(lock) {
+        mutex.withLock {
             shadowComparisonCount = (shadowComparisonCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
             shadowComparedTaskCount =
                 (shadowComparedTaskCount + tasks.size).coerceAtMost(MAX_SAMPLE_COUNT)
@@ -175,11 +165,7 @@ class LocalAdaptiveIntelligence {
                 (shadowChangedPositionCount + changedPositions).coerceAtMost(MAX_SAMPLE_COUNT)
         }
 
-        return ShadowComparison(
-            baselineOrder = baseline,
-            candidateOrder = candidate,
-            changedPositions = changedPositions,
-        )
+        return ShadowComparison(baseline, candidate, changedPositions)
     }
 
     private fun updateExecutionEstimate(
