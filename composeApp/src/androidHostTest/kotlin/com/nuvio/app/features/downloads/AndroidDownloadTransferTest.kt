@@ -104,7 +104,7 @@ class AndroidDownloadTransferTest {
             )
 
             assertEquals("HELLO WORLD", partial.readText())
-            assertEquals(listOf(11L to "\"version-2\""), observedHeaders)
+            assertEquals(listOf<Pair<Long?, String?>>(11L to "\"version-2\""), observedHeaders)
             assertTrue(observedProgress.any { it.first == 0L && it.second == null })
 
             val rejectedPartialRequest = server.takeRequest()
