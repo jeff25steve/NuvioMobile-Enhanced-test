@@ -294,6 +294,13 @@ class SeekPreviewPrecisionPolicyTest {
     }
 
     @Test
+    fun nativeFallbackOnlyCancelsResumeWhenItSupersedesTheDeferredTarget() {
+        assertTrue(shouldCancelSeekPreviewResume(20_000L, 20_000L))
+        assertFalse(shouldCancelSeekPreviewResume(20_000L, 25_000L))
+        assertFalse(shouldCancelSeekPreviewResume(null, 25_000L))
+    }
+
+    @Test
     fun lowPlaybackBufferReserveSuspendsOptionalPreviewWork() {
         val gate = SeekPreviewBufferReserveGate()
 
