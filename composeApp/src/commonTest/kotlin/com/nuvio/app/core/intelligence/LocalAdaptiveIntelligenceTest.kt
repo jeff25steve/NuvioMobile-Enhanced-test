@@ -98,6 +98,26 @@ class LocalAdaptiveIntelligenceTest {
     }
 
     @Test
+    fun `subsecond age jitter does not defeat a faster observed task class`() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        intelligence.record(
+            TaskObservation(LocalTaskKind.HOME_CATALOG_MOVIE, 0, 250, TaskOutcome.SUCCESS),
+        )
+        intelligence.record(
+            TaskObservation(LocalTaskKind.HOME_CATALOG_SERIES, 0, 2_500, TaskOutcome.SUCCESS),
+        )
+
+        val comparison = intelligence.compareShadow(
+            listOf(
+                ShadowTask(LocalTaskKind.HOME_CATALOG_SERIES, sequence = 1, waitingMillis = 999),
+                ShadowTask(LocalTaskKind.HOME_CATALOG_MOVIE, sequence = 2, waitingMillis = 0),
+            ),
+        )
+
+        assertEquals(listOf(2L, 1L), comparison.candidateOrder)
+    }
+
+    @Test
     fun `shadow comparison caps each evaluation window`() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
         val tasks = List(256) { index ->
