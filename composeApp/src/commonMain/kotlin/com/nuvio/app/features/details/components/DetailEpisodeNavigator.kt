@@ -534,7 +534,8 @@ internal fun EpisodeGoToSheet(
         }
     }
 
-    NuvioModalBottomSheet(onDismissRequest = { close() }, sheetState = sheetState) {
+    NuvioModalBottomSheet(
+        scrollContent = false,onDismissRequest = { close() }, sheetState = sheetState) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -663,6 +664,7 @@ internal fun EpisodeSortSheet(
     val scope = rememberCoroutineScope()
     val tokens = MaterialTheme.nuvio
     NuvioModalBottomSheet(
+        scrollContent = false,
         onDismissRequest = {
             scope.launch { dismissNuvioBottomSheet(sheetState = sheetState, onDismiss = onDismiss) }
         },
