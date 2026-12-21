@@ -27,6 +27,36 @@ class AndroidDownloadTransferTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
+    fun rejectsPartialResponseWhenNoRangeWasRequested(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes 0-6/7")
+                    .setHeader("ETag", "\"version-1\"")
+                    .setBody("partial"),
+            )
+            val partial = File(temporary.newFolder(), "video.mkv.part")
+            var headersObserved = false
+
+            assertFailsWith<InvalidDownloadRangeException> {
+                transferAndroidDownload(
+                    downloadItem(server.url("/video").toString()).copy(totalBytes = 7L),
+                    FileDownloadSink(partial),
+                    validator = null,
+                    onHeaders = { _, _ -> headersObserved = true },
+                    onProgress = { _, _ -> },
+                )
+            }
+
+            val request = server.takeRequest()
+            assertNull(request.getHeader("Range"))
+            assertFalse(headersObserved)
+            assertEquals(0L, partial.length())
+        }
+    }
+
+    @Test
     fun resumesPartialFileWithRangeAndValidator(): Unit = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 5-10/11")
