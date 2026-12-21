@@ -85,15 +85,16 @@ internal fun <T, R> homeCatalogFetchResults(
 
     // The shadow model examines a bounded prefix only. Its descriptors contain a sequence number,
     // a coarse task class, and a monotonic timestamp; request objects never enter the engine.
-    val pendingShadowRequests = requests
-        .take(MAX_SHADOW_TASKS_PER_COMPARISON)
-        .mapIndexed { index, request ->
-            PendingHomeCatalogShadowRequest(
-                sequence = index.toLong(),
-                taskKind = taskKind(request),
-                enqueuedAt = TimeSource.Monotonic.markNow(),
-            )
-        }
+    val shadowRequestCount = minOf(requests.size, MAX_SHADOW_TASKS_PER_COMPARISON)
+    val pendingShadowRequests = ArrayList<PendingHomeCatalogShadowRequest>(shadowRequestCount)
+    for (index in 0 until shadowRequestCount) {
+        val request = requests[index]
+        pendingShadowRequests += PendingHomeCatalogShadowRequest(
+            sequence = index.toLong(),
+            taskKind = classifyTaskKindSafely(intelligence, taskKind, request),
+            enqueuedAt = TimeSource.Monotonic.markNow(),
+        )
+    }
 
     val shadowLock = SynchronizedObject()
     val dispatchedShadowSequences = mutableSetOf<Long>()
@@ -205,7 +206,8 @@ internal fun <T, R> homeCatalogFetchResults(
                 QueuedHomeCatalogRequest(
                     request = request,
                     sequence = index.toLong(),
-                    taskKind = taskKind(request),
+                    taskKind = pendingShadowRequests.getOrNull(index)?.taskKind
+                        ?: classifyTaskKindSafely(intelligence, taskKind, request),
                     enqueuedAt = TimeSource.Monotonic.markNow(),
                 ),
             )
@@ -214,6 +216,20 @@ internal fun <T, R> homeCatalogFetchResults(
         workQueue.close()
     }
 }
+
+private suspend fun <T> classifyTaskKindSafely(
+    intelligence: LocalAdaptiveIntelligence,
+    taskKind: (T) -> LocalTaskKind,
+    request: T,
+): LocalTaskKind =
+    try {
+        taskKind(request)
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        recordInstrumentationFailureSafely(intelligence)
+        LocalTaskKind.HOME_CATALOG_OTHER
+    }
 
 private suspend fun runShadowDiagnosticsSafely(
     intelligence: LocalAdaptiveIntelligence,

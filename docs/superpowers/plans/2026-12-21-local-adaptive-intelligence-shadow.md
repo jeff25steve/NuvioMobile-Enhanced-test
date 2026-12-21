@@ -81,6 +81,8 @@
 - [x] Reject duplicate or out-of-order anonymous FIFO sequence values before shadow maps and counters are touched.
 - [x] Contain ordinary shadow comparator failures and count them without retaining exception content or cancelling fetch workers.
 - [x] Keep observation recording outside the provider-result classification path so diagnostic failures cannot turn a successful fetch into a failure or stop later requests.
+- [x] Evaluate each request's task-classifier callback once; reuse the bounded shadow-prefix classification for the real FIFO request.
+- [x] Isolate ordinary task-classifier exceptions with the coarse `HOME_CATALOG_OTHER` fallback and bounded instrumentation-failure count; preserve cancellation and fatal-error propagation.
 - [x] Restrict intelligence models and engine implementation to module-internal visibility.
 - [ ] Validate the exact final commit with the Android host regression suite and Full Debug build; do not infer success from planner/affected-test analysis.
 - [ ] Complete independent review and record the review outcome before any merge or production adoption.
