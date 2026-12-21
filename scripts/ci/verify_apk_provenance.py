@@ -12,13 +12,17 @@ import sys
 from typing import Any
 
 
+def reject_symlink_path(path: pathlib.Path, description: str) -> None:
+    if any(component.is_symlink() for component in (path, *path.parents)):
+        raise ValueError(f"{description} path must not traverse symlinks: {path}")
+
+
 def parse_apk_spec(spec: str) -> tuple[str, pathlib.Path]:
     variant, separator, raw_path = spec.partition("=")
     if not separator or variant not in {"full-debug", "playstore-debug"} or not raw_path:
         raise ValueError(f"Invalid APK specification {spec!r}; expected full-debug=PATH or playstore-debug=PATH.")
     path = pathlib.Path(raw_path)
-    if any(component.is_symlink() for component in (path, *path.parents)):
-        raise ValueError(f"APK path must not traverse symlinks: {path}")
+    reject_symlink_path(path, "APK")
     if not path.is_file() or path.stat().st_size <= 0:
         raise ValueError(f"APK must be a non-empty regular file: {path}")
     return variant, path
@@ -33,6 +37,7 @@ def sha256_file(path: pathlib.Path) -> str:
 
 
 def verify_manifest(manifest_path: pathlib.Path, apk_specs: list[str]) -> list[str]:
+    reject_symlink_path(manifest_path, "Provenance manifest")
     try:
         manifest: Any = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as error:
