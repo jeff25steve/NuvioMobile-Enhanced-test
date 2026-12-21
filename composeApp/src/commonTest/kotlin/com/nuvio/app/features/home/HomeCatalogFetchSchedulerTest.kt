@@ -100,6 +100,13 @@ class HomeCatalogFetchSchedulerTest {
     }
 
     @Test
+    fun homeCatalogClassificationUsesOnlyCoarseMediaType() {
+        assertEquals(LocalTaskKind.HOME_CATALOG_MOVIE, homeCatalogTaskKind(" Movie "))
+        assertEquals(LocalTaskKind.HOME_CATALOG_SERIES, homeCatalogTaskKind("series"))
+        assertEquals(LocalTaskKind.HOME_CATALOG_OTHER, homeCatalogTaskKind("custom-provider-type"))
+    }
+
+    @Test
     fun shadowOvertakeWorkBudgetMatchesTheBoundedHomeFetchModel() {
         (1..6).forEach { workerCount ->
             assertEquals(60_000L, homeCatalogShadowOvertakeBudgetMillis(workerCount))
