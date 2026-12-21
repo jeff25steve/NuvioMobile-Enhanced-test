@@ -98,14 +98,49 @@ class LocalAdaptiveIntelligenceTest {
     }
 
     @Test
+    fun `runtime estimates need three completed observations before reordering`() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        repeat(1) {
+            intelligence.record(
+                TaskObservation(LocalTaskKind.HOME_CATALOG_MOVIE, 0, 250, TaskOutcome.SUCCESS),
+            )
+            intelligence.record(
+                TaskObservation(LocalTaskKind.HOME_CATALOG_SERIES, 0, 2_500, TaskOutcome.SUCCESS),
+            )
+        }
+
+        val tasks = listOf(
+            ShadowTask(LocalTaskKind.HOME_CATALOG_SERIES, sequence = 1, waitingMillis = 0),
+            ShadowTask(LocalTaskKind.HOME_CATALOG_MOVIE, sequence = 2, waitingMillis = 0),
+        )
+        val coldStartComparison = intelligence.compareShadow(tasks)
+        assertEquals(listOf(1L, 2L), coldStartComparison.candidateOrder)
+
+        repeat(2) {
+            intelligence.record(
+                TaskObservation(LocalTaskKind.HOME_CATALOG_MOVIE, 0, 250, TaskOutcome.SUCCESS),
+            )
+            intelligence.record(
+                TaskObservation(LocalTaskKind.HOME_CATALOG_SERIES, 0, 2_500, TaskOutcome.SUCCESS),
+            )
+        }
+
+        val trainedComparison = intelligence.compareShadow(tasks)
+        assertEquals(listOf(2L, 1L), trainedComparison.candidateOrder)
+        assertEquals(3, intelligence.estimate(LocalTaskKind.HOME_CATALOG_MOVIE).durationSampleCount)
+    }
+
+    @Test
     fun `subsecond age jitter does not defeat a faster observed task class`() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
-        intelligence.record(
-            TaskObservation(LocalTaskKind.HOME_CATALOG_MOVIE, 0, 250, TaskOutcome.SUCCESS),
-        )
-        intelligence.record(
-            TaskObservation(LocalTaskKind.HOME_CATALOG_SERIES, 0, 2_500, TaskOutcome.SUCCESS),
-        )
+        repeat(3) {
+            intelligence.record(
+                TaskObservation(LocalTaskKind.HOME_CATALOG_MOVIE, 0, 250, TaskOutcome.SUCCESS),
+            )
+            intelligence.record(
+                TaskObservation(LocalTaskKind.HOME_CATALOG_SERIES, 0, 2_500, TaskOutcome.SUCCESS),
+            )
+        }
 
         val comparison = intelligence.compareShadow(
             listOf(
@@ -123,9 +158,14 @@ class LocalAdaptiveIntelligenceTest {
         intelligence.record(
             TaskObservation(LocalTaskKind.HOME_CATALOG_SERIES, 0, 30_000, TaskOutcome.SUCCESS),
         )
-        intelligence.record(
-            TaskObservation(LocalTaskKind.HOME_CATALOG_MOVIE, 0, 25_000, TaskOutcome.SUCCESS),
-        )
+        repeat(3) {
+            intelligence.record(
+                TaskObservation(LocalTaskKind.HOME_CATALOG_SERIES, 0, 30_000, TaskOutcome.SUCCESS),
+            )
+            intelligence.record(
+                TaskObservation(LocalTaskKind.HOME_CATALOG_MOVIE, 0, 25_000, TaskOutcome.SUCCESS),
+            )
+        }
         val tasks = listOf(
             ShadowTask(LocalTaskKind.HOME_CATALOG_SERIES, sequence = 0, waitingMillis = 0),
             ShadowTask(LocalTaskKind.HOME_CATALOG_MOVIE, sequence = 1, waitingMillis = 0),
