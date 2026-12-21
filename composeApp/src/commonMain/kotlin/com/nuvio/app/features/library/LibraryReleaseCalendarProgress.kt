@@ -34,18 +34,20 @@ internal fun mergeLibraryCalendarSeriesProgress(
             event.date.iso.take(7) in targetMonthKeys
     }
 
-    val seriesWithTargetEpisodes = merged.asSequence()
+    // A progressive result owns only this series. Preserve every unrelated series' rows,
+    // including its fallback, until that series itself publishes a replacement.
+    val monthsWithEpisodes = merged.asSequence()
         .filter { event ->
             event.key.startsWith("episode:") &&
+                event.item.librarySeriesKey() == seriesKey &&
                 event.date.iso.take(7) in targetMonthKeys
         }
-        .map { event -> event.item.librarySeriesKey() }
+        .map { event -> event.date.iso.take(7) }
         .toSet()
 
     return merged.filterNot { event ->
         !event.key.startsWith("episode:") &&
-            event.date.iso.take(7) in targetMonthKeys &&
-            event.item.isLibrarySeries() &&
-            event.item.librarySeriesKey() in seriesWithTargetEpisodes
+            event.item.librarySeriesKey() == seriesKey &&
+            event.date.iso.take(7) in monthsWithEpisodes
     }.sortedLibraryCalendarEvents()
 }
