@@ -27,7 +27,7 @@ class BoundedImageSourceTest {
         val writer = launch {
             channel.writeFully(bytes, 0, 3)
             kotlinx.coroutines.yield()
-            channel.writeFully(bytes, 3, bytes.size - 3)
+            channel.writeFully(bytes, 3, bytes.size)
             channel.close()
         }
 
@@ -49,7 +49,7 @@ class BoundedImageSourceTest {
         val writer = launch {
             channel.writeFully(bytes, 0, 4)
             kotlinx.coroutines.yield()
-            channel.writeFully(bytes, 4, bytes.size - 4)
+            channel.writeFully(bytes, 4, bytes.size)
             channel.close()
         }
 
