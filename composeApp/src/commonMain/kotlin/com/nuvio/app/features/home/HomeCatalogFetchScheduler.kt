@@ -106,11 +106,13 @@ internal fun <T, R> homeCatalogFetchResults(
             ShadowTask(pending.taskKind, pending.sequence, waitingMillis = 0L)
         }
         output.launch {
-            shadowCompare(
-                initialComparison,
-                maxConcurrent,
-                homeCatalogShadowOvertakeBudgetMillis(maxConcurrent),
-            )
+            runShadowDiagnosticsSafely(intelligence) {
+                shadowCompare(
+                    initialComparison,
+                    maxConcurrent,
+                    homeCatalogShadowOvertakeBudgetMillis(maxConcurrent),
+                )
+            }
         }
     }
 
@@ -131,26 +133,28 @@ internal fun <T, R> homeCatalogFetchResults(
                     }
                     if (dispatchedSnapshot != null) {
                         output.launch {
-                            val pendingTasks = pendingShadowRequests
-                                .asSequence()
-                                .filterNot { shadowRequest ->
-                                    shadowRequest.sequence in dispatchedSnapshot
-                                }
-                                .map { shadowRequest ->
-                                    ShadowTask(
-                                        kind = shadowRequest.taskKind,
-                                        sequence = shadowRequest.sequence,
-                                        waitingMillis = shadowRequest.enqueuedAt.elapsedNow().inWholeMilliseconds
-                                            .coerceAtLeast(0L),
+                            runShadowDiagnosticsSafely(intelligence) {
+                                val pendingTasks = pendingShadowRequests
+                                    .asSequence()
+                                    .filterNot { shadowRequest ->
+                                        shadowRequest.sequence in dispatchedSnapshot
+                                    }
+                                    .map { shadowRequest ->
+                                        ShadowTask(
+                                            kind = shadowRequest.taskKind,
+                                            sequence = shadowRequest.sequence,
+                                            waitingMillis = shadowRequest.enqueuedAt.elapsedNow().inWholeMilliseconds
+                                                .coerceAtLeast(0L),
+                                        )
+                                    }
+                                    .toList()
+                                if (pendingTasks.size > 1) {
+                                    shadowCompare(
+                                        pendingTasks,
+                                        maxConcurrent,
+                                        homeCatalogShadowOvertakeBudgetMillis(maxConcurrent),
                                     )
                                 }
-                                .toList()
-                            if (pendingTasks.size > 1) {
-                                shadowCompare(
-                                    pendingTasks,
-                                    maxConcurrent,
-                                    homeCatalogShadowOvertakeBudgetMillis(maxConcurrent),
-                                )
                             }
                         }
                     }
@@ -159,21 +163,14 @@ internal fun <T, R> homeCatalogFetchResults(
                 val startedAt = TimeSource.Monotonic.markNow()
                 val queueWaitMillis = queuedRequest.enqueuedAt.elapsedNow().inWholeMilliseconds
                     .coerceAtLeast(0L)
-                val result = try {
-                    val value = fetch(queuedRequest.request)
-                    recordObservation(
-                        TaskObservation(
-                            kind = queuedRequest.taskKind,
-                            queueWaitMillis = queueWaitMillis,
-                            executionMillis = startedAt.elapsedNow().inWholeMilliseconds,
-                            outcome = TaskOutcome.SUCCESS,
-                        ),
-                    )
-                    Result.success(value)
+                val result: Result<R> = try {
+                    Result.success(fetch(queuedRequest.request))
                 } catch (cancellation: CancellationException) {
                     withContext(NonCancellable) {
-                        recordObservation(
-                            TaskObservation(
+                        recordObservationSafely(
+                            intelligence = intelligence,
+                            recordObservation = recordObservation,
+                            observation = TaskObservation(
                                 kind = queuedRequest.taskKind,
                                 queueWaitMillis = queueWaitMillis,
                                 executionMillis = startedAt.elapsedNow().inWholeMilliseconds,
@@ -183,16 +180,20 @@ internal fun <T, R> homeCatalogFetchResults(
                     }
                     throw cancellation
                 } catch (error: Exception) {
-                    recordObservation(
-                        TaskObservation(
-                            kind = queuedRequest.taskKind,
-                            queueWaitMillis = queueWaitMillis,
-                            executionMillis = startedAt.elapsedNow().inWholeMilliseconds,
-                            outcome = TaskOutcome.FAILURE,
-                        ),
-                    )
                     Result.failure(error)
                 }
+
+                val outcome = if (result.isSuccess) TaskOutcome.SUCCESS else TaskOutcome.FAILURE
+                recordObservationSafely(
+                    intelligence = intelligence,
+                    recordObservation = recordObservation,
+                    observation = TaskObservation(
+                        kind = queuedRequest.taskKind,
+                        queueWaitMillis = queueWaitMillis,
+                        executionMillis = startedAt.elapsedNow().inWholeMilliseconds,
+                        outcome = outcome,
+                    ),
+                )
                 output.send(queuedRequest.request to result)
             }
         }
@@ -211,5 +212,44 @@ internal fun <T, R> homeCatalogFetchResults(
         }
     } finally {
         workQueue.close()
+    }
+}
+
+private suspend fun runShadowDiagnosticsSafely(
+    intelligence: LocalAdaptiveIntelligence,
+    diagnostics: suspend () -> Unit,
+) {
+    try {
+        diagnostics()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        recordInstrumentationFailureSafely(intelligence)
+    }
+}
+
+private suspend fun recordObservationSafely(
+    intelligence: LocalAdaptiveIntelligence,
+    recordObservation: suspend (TaskObservation) -> Unit,
+    observation: TaskObservation,
+) {
+    try {
+        recordObservation(observation)
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        recordInstrumentationFailureSafely(intelligence)
+    }
+}
+
+private suspend fun recordInstrumentationFailureSafely(
+    intelligence: LocalAdaptiveIntelligence,
+) {
+    try {
+        intelligence.recordInstrumentationFailure()
+    } catch (cancellation: CancellationException) {
+        throw cancellation
+    } catch (_: Exception) {
+        // Failure accounting is best-effort; do not make diagnostics a production dependency.
     }
 }

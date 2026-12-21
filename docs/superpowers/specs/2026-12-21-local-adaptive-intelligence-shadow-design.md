@@ -14,7 +14,7 @@ Build a local, privacy-preserving intelligence layer that can learn from task ti
 - Estimate task duration and uncertainty from recent observations, with conservative cold-start defaults.
 - Represent explicit application intent and task urgency using deterministic, testable signals.
 - Produce a candidate ordering from task age, urgency, estimated remaining duration, dependency readiness, and starvation protection.
-- Run the candidate policy in shadow mode alongside existing scheduling, recording disagreements and predicted outcomes without changing which work actually executes.
+- Run the candidate policy in shadow mode alongside existing scheduling, recording disagreements and predicted outcomes without changing which work actually executes. Ordinary diagnostic failures must be contained and must never cancel fetch workers.
 - Provide deterministic tests and benchmark/replay fixtures so the policy can be evaluated against FIFO and existing prioritisation.
 - Keep the implementation dependency-free and compatible with the repository's Kotlin Multiplatform common code.
 
@@ -72,7 +72,7 @@ Start with the Home catalogue scheduler because it already has a bounded worker 
 
 ## Security, privacy, and lifecycle
 
-All learning and decisions execute locally. Initial samples are in-memory only and are cleared with process lifetime. No external telemetry is emitted. Cancellation and ownership remain with existing repositories. Any future persistence requires a separate privacy/retention review and explicit opt-in/approval if it stores user-derived behaviour.
+All learning and decisions execute locally. Initial samples are in-memory only and are cleared with process lifetime. No external telemetry is emitted. Cancellation and ownership remain with existing repositories. Engine models are module-internal, anonymous sequence identities must be strictly increasing, and malformed descriptors are rejected before shadow replay. Diagnostic write failures retain only a bounded aggregate count; exception text, stack traces, task objects and provider data are never retained. Shadow comparison exceptions are contained so they cannot cancel sibling fetch workers, while cancellation from the owning flow still propagates. Any future persistence requires a separate privacy/retention review and explicit opt-in/approval if it stores user-derived behaviour.
 
 ## Rollout
 
@@ -98,8 +98,8 @@ The Phase 1 implementation uses the following findings as design constraints, no
 - Home catalog types are reduced to three non-identifying classes: movie, series, and other. The engine receives only the class, an ephemeral sequence number, monotonic wait duration, and measured timing/outcome values.
 - Each class has its own execution and queue-wait estimate. At least three completed duration observations are required before the learned execution estimate can affect candidate ranking; cancellations do not count as completed duration samples.
 - Queue age contributes in one-second buckets, capped at 120 seconds. Shadow input is capped at 128 tasks per comparison, with at most eight queue-drain re-evaluations plus the initial comparison per Home refresh.
-- The shadow result contains FIFO, learned-candidate, and guarded-candidate orderings, predicted mean flow time, maximum queue wait, maximum extra wait over FIFO, and guard-fire count.
-- Shadow comparisons run as asynchronous diagnostics. The real bounded Channel worker pool continues to dequeue and fetch in the original FIFO order. Shadow sorting, replay and overtake guard decisions never select, delay, cancel, or reprioritize production requests.
+- The shadow result contains FIFO, learned-candidate, and guarded-candidate orderings, predicted mean flow time, maximum queue wait, maximum extra wait over FIFO, guard-fire count, and a bounded aggregate count of instrumentation failures.
+- Shadow comparisons run as asynchronous diagnostics with ordinary failures isolated from the parent fetch flow. The real bounded Channel worker pool continues to dequeue and fetch in the original FIFO order. Shadow sorting, replay and overtake guard decisions never select, delay, cancel, or reprioritize production requests. Observation failures never change a provider success into a catalog failure or suppress later requests; cancellation is still rethrown.
 - Successes and failures update the injected intelligence instance. Cancellation is recorded against that same instance in a non-cancellable recording block, then cancellation is rethrown. Cancelled work does not update the duration estimator.
 
 ### Explicit Phase 1 exclusions

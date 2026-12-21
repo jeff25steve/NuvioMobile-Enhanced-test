@@ -224,6 +224,7 @@ class HomeCatalogFetchSchedulerTest {
         }
 
         assertEquals(listOf(1, 2), results)
+        assertEquals(1, intelligence.shadowDiagnostics().instrumentationFailureCount)
     }
 
     @Test
@@ -249,6 +250,7 @@ class HomeCatalogFetchSchedulerTest {
             assertEquals("loaded-1", result.getOrNull())
             assertTrue(result.isSuccess)
         }
+        assertEquals(1, intelligence.shadowDiagnostics().instrumentationFailureCount)
     }
 
     @Test
@@ -276,6 +278,7 @@ class HomeCatalogFetchSchedulerTest {
         assertTrue(results[0].second.isFailure)
         assertEquals("healthy", results[1].first)
         assertEquals("loaded", results[1].second.getOrNull())
+        assertEquals(1, intelligence.shadowDiagnostics().instrumentationFailureCount)
     }
 
     @Test

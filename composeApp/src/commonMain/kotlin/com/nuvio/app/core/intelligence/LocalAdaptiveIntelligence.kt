@@ -7,7 +7,7 @@ import kotlinx.coroutines.sync.withLock
  * Coarse task classes are deliberately the only identity accepted by this engine.
  * Request objects, media identifiers, URLs, addon identifiers and account data never enter it.
  */
-enum class LocalTaskKind(
+internal enum class LocalTaskKind(
     val basePriority: Int,
     val coldStartMillis: Long,
 ) {
@@ -32,16 +32,16 @@ internal const val MIN_DURATION_SAMPLES_FOR_ADAPTIVE_RANKING = 3
 private const val MAX_EXECUTION_MILLIS = 120_000L
 private const val MAX_AGE_BONUS_MILLIS = 120_000L
 
-enum class TaskOutcome { SUCCESS, FAILURE, CANCELLED }
+internal enum class TaskOutcome { SUCCESS, FAILURE, CANCELLED }
 
-data class TaskObservation(
+internal data class TaskObservation(
     val kind: LocalTaskKind,
     val queueWaitMillis: Long,
     val executionMillis: Long,
     val outcome: TaskOutcome,
 )
 
-data class TaskEstimate(
+internal data class TaskEstimate(
     val kind: LocalTaskKind,
     val sampleCount: Int,
     val durationSampleCount: Int,
@@ -51,19 +51,20 @@ data class TaskEstimate(
     val cancellationCount: Int,
 )
 
-data class ShadowTask(
+/** Anonymous descriptor for one shadow task; sequence is its stable FIFO ordinal. */
+internal data class ShadowTask(
     val kind: LocalTaskKind,
     val sequence: Long,
     val waitingMillis: Long,
 )
 
-data class ShadowScheduleEstimate(
+internal data class ShadowScheduleEstimate(
     val meanFlowTimeMillis: Long = 0L,
     val maximumQueueWaitMillis: Long = 0L,
     val maximumExtraWaitOverFifoMillis: Long = 0L,
 )
 
-data class ShadowComparison(
+internal data class ShadowComparison(
     val baselineOrder: List<Long>,
     val candidateOrder: List<Long>,
     val guardedCandidateOrder: List<Long>,
@@ -75,12 +76,13 @@ data class ShadowComparison(
     val guardedEstimate: ShadowScheduleEstimate,
 )
 
-data class ShadowDiagnostics(
+internal data class ShadowDiagnostics(
     val comparisonCount: Int,
     val comparedTaskCount: Int,
     val changedPositionCount: Int,
     val guardedChangedPositionCount: Int,
     val guardFireCount: Int,
+    val instrumentationFailureCount: Int,
     val lastBaselineEstimate: ShadowScheduleEstimate,
     val lastCandidateEstimate: ShadowScheduleEstimate,
     val lastGuardedEstimate: ShadowScheduleEstimate,
@@ -93,7 +95,7 @@ data class ShadowDiagnostics(
  * no disk or network API is used, and all caller-supplied durations are clamped before use.
  * The candidate policy is advisory only; callers must continue executing their baseline order.
  */
-class LocalAdaptiveIntelligence {
+internal class LocalAdaptiveIntelligence {
     private data class Aggregate(
         var sampleCount: Int = 0,
         var durationSampleCount: Int = 0,
@@ -110,6 +112,7 @@ class LocalAdaptiveIntelligence {
     private var shadowChangedPositionCount = 0
     private var shadowGuardedChangedPositionCount = 0
     private var shadowGuardFireCount = 0
+    private var instrumentationFailureCount = 0
     private var lastBaselineEstimate = ShadowScheduleEstimate()
     private var lastCandidateEstimate = ShadowScheduleEstimate()
     private var lastGuardedEstimate = ShadowScheduleEstimate()
@@ -178,10 +181,22 @@ class LocalAdaptiveIntelligence {
             changedPositionCount = shadowChangedPositionCount,
             guardedChangedPositionCount = shadowGuardedChangedPositionCount,
             guardFireCount = shadowGuardFireCount,
+            instrumentationFailureCount = instrumentationFailureCount,
             lastBaselineEstimate = lastBaselineEstimate,
             lastCandidateEstimate = lastCandidateEstimate,
             lastGuardedEstimate = lastGuardedEstimate,
         )
+    }
+
+    /**
+     * Records only the occurrence count of a failed best-effort diagnostic write.
+     * No exception text, stack trace, task identity, or provider data is retained.
+     */
+    suspend fun recordInstrumentationFailure() {
+        mutex.withLock {
+            instrumentationFailureCount =
+                (instrumentationFailureCount + 1).coerceAtMost(MAX_SAMPLE_COUNT)
+        }
     }
 
     suspend fun compareShadow(
@@ -204,6 +219,14 @@ class LocalAdaptiveIntelligence {
                 candidateEstimate = ShadowScheduleEstimate(),
                 guardedEstimate = ShadowScheduleEstimate(),
             )
+        }
+
+        // Sequence values are the stable FIFO identity used by all shadow replay maps.
+        // Reject malformed or reordered descriptors before building indexes or changing diagnostics.
+        for (index in 1 until comparisonTasks.size) {
+            require(comparisonTasks[index - 1].sequence < comparisonTasks[index].sequence) {
+                "Shadow task sequence values must be strictly increasing in FIFO order"
+            }
         }
 
         val estimates = mutex.withLock {

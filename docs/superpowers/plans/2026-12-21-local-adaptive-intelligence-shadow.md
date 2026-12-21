@@ -16,6 +16,7 @@
 - Bound all state and clamp untrusted timing values.
 - Preserve FIFO assignment, worker count, cancellation propagation, timeouts and progressive publication.
 - Candidate ordering is shadow-only and cannot affect production execution.
+- Shadow exceptions and observation-write exceptions must not cancel fetch workers or rewrite provider results; cancellation still propagates.
 - No new dependencies or UI/settings changes.
 
 ## Review Focus
@@ -23,6 +24,8 @@
 - Cold-start tasks remain schedulable without historical samples — test fallback estimates.
 - Aged background work eventually gains priority — test starvation protection.
 - Equal-priority work retains deterministic FIFO tie-breaking — test stable ordering.
+- Sequence identities are strictly increasing — test duplicate and reordered descriptors are rejected before diagnostics change.
+- Shadow and observation failures are isolated — test the FIFO worker pool continues and successful provider results stay successful.
 - Cancellation remains cancellation and is not converted to a failure — test worker cancellation.
 
 ---
@@ -75,6 +78,10 @@
 - [x] Replay FIFO, learned candidate, and work-budget-guarded candidate schedules over the actual worker count; report estimated mean flow time and per-job extra wait over FIFO.
 - [x] Keep comparisons off the fetch-start path and preserve FIFO production execution.
 - [x] Record success, failure, and cancellation against the injected intelligence instance; cancelled work is excluded from completed-duration sample maturity.
+- [x] Reject duplicate or out-of-order anonymous FIFO sequence values before shadow maps and counters are touched.
+- [x] Contain ordinary shadow comparator failures and count them without retaining exception content or cancelling fetch workers.
+- [x] Keep observation recording outside the provider-result classification path so diagnostic failures cannot turn a successful fetch into a failure or stop later requests.
+- [x] Restrict intelligence models and engine implementation to module-internal visibility.
 - [ ] Validate the exact final commit with the Android host regression suite and Full Debug build; do not infer success from planner/affected-test analysis.
 - [ ] Complete independent review and record the review outcome before any merge or production adoption.
 
