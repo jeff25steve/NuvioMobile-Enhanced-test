@@ -113,15 +113,21 @@ internal fun <T, R> homeCatalogFetchResults(
                 if (queuedRequest.sequence < MAX_SHADOW_TASKS_PER_COMPARISON) {
                     // This critical section is deliberately synchronous and tiny: no shadow
                     // work may suspend or reorder a worker between FIFO dequeue and fetch start.
-                    val pendingTasks = synchronized(shadowLock) {
+                    val dispatchedSnapshot = synchronized(shadowLock) {
                         dispatchedShadowSequences += queuedRequest.sequence
                         if (shadowRecheckCount >= MAX_HOME_CATALOG_SHADOW_RECHECKS_PER_BATCH) {
-                            emptyList()
+                            null
                         } else {
-                            val pending = pendingShadowRequests
+                            shadowRecheckCount++
+                            dispatchedShadowSequences.toSet()
+                        }
+                    }
+                    if (dispatchedSnapshot != null) {
+                        output.launch {
+                            val pendingTasks = pendingShadowRequests
                                 .asSequence()
                                 .filterNot { shadowRequest ->
-                                    shadowRequest.sequence in dispatchedShadowSequences
+                                    shadowRequest.sequence in dispatchedSnapshot
                                 }
                                 .map { shadowRequest ->
                                     ShadowTask(
@@ -132,17 +138,13 @@ internal fun <T, R> homeCatalogFetchResults(
                                     )
                                 }
                                 .toList()
-                            if (pending.size > 1) shadowRecheckCount++
-                            pending
-                        }
-                    }
-                    if (pendingTasks.size > 1) {
-                        output.launch {
-                            intelligence.compareShadow(
-                                tasks = pendingTasks,
-                                workerCount = maxConcurrent,
-                                maxOvertakeWorkMillis = homeCatalogShadowOvertakeBudgetMillis(maxConcurrent),
-                            )
+                            if (pendingTasks.size > 1) {
+                                intelligence.compareShadow(
+                                    tasks = pendingTasks,
+                                    workerCount = maxConcurrent,
+                                    maxOvertakeWorkMillis = homeCatalogShadowOvertakeBudgetMillis(maxConcurrent),
+                                )
+                            }
                         }
                     }
                 }
