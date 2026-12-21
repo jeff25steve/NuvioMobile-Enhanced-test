@@ -119,6 +119,44 @@ class HomeCatalogFetchSchedulerTest {
     }
 
     @Test
+    fun homeSchedulerComparesLearnedOrderButStillExecutesTheExistingFifoOrder() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        intelligence.record(
+            com.nuvio.app.core.intelligence.TaskObservation(
+                LocalTaskKind.HOME_CATALOG_MOVIE,
+                queueWaitMillis = 0,
+                executionMillis = 250,
+                outcome = com.nuvio.app.core.intelligence.TaskOutcome.SUCCESS,
+            ),
+        )
+        intelligence.record(
+            com.nuvio.app.core.intelligence.TaskObservation(
+                LocalTaskKind.HOME_CATALOG_SERIES,
+                queueWaitMillis = 0,
+                executionMillis = 2_500,
+                outcome = com.nuvio.app.core.intelligence.TaskOutcome.SUCCESS,
+            ),
+        )
+        val actualOrder = mutableListOf<String>()
+
+        homeCatalogFetchResults(
+            requests = listOf("series", "movie"),
+            maxConcurrent = 1,
+            intelligence = intelligence,
+            taskKind = ::homeCatalogTaskKind,
+        ) { request ->
+            actualOrder += request
+            request
+        }.collect { }
+
+        assertEquals(listOf("series", "movie"), actualOrder)
+        val diagnostics = intelligence.shadowDiagnostics()
+        assertEquals(1, diagnostics.comparisonCount)
+        assertEquals(2, diagnostics.comparedTaskCount)
+        assertEquals(2, diagnostics.changedPositionCount)
+    }
+
+    @Test
     fun cancelledHomeFetchIsRecordedAsCancellationAndStillPropagates() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
         val started = CompletableDeferred<Unit>()
