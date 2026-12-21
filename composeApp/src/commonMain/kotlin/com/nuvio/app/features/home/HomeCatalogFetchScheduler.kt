@@ -71,6 +71,13 @@ internal fun <T, R> homeCatalogFetchResults(
     maxConcurrent: Int,
     intelligence: LocalAdaptiveIntelligence = LocalAdaptiveIntelligenceRuntime.instance,
     taskKind: (T) -> LocalTaskKind = { LocalTaskKind.HOME_CATALOG },
+    shadowCompare: suspend (List<ShadowTask>, Int, Long) -> Unit = { tasks, workers, budget ->
+        intelligence.compareShadow(tasks, workers, budget)
+        Unit
+    },
+    recordObservation: suspend (TaskObservation) -> Unit = { observation ->
+        intelligence.record(observation)
+    },
     fetch: suspend (T) -> R,
 ): Flow<Pair<T, Result<R>>> = channelFlow {
     require(maxConcurrent > 0) { "maxConcurrent must be greater than zero" }
@@ -99,10 +106,10 @@ internal fun <T, R> homeCatalogFetchResults(
             ShadowTask(pending.taskKind, pending.sequence, waitingMillis = 0L)
         }
         output.launch {
-            intelligence.compareShadow(
-                tasks = initialComparison,
-                workerCount = maxConcurrent,
-                maxOvertakeWorkMillis = homeCatalogShadowOvertakeBudgetMillis(maxConcurrent),
+            shadowCompare(
+                initialComparison,
+                maxConcurrent,
+                homeCatalogShadowOvertakeBudgetMillis(maxConcurrent),
             )
         }
     }
@@ -139,10 +146,10 @@ internal fun <T, R> homeCatalogFetchResults(
                                 }
                                 .toList()
                             if (pendingTasks.size > 1) {
-                                intelligence.compareShadow(
-                                    tasks = pendingTasks,
-                                    workerCount = maxConcurrent,
-                                    maxOvertakeWorkMillis = homeCatalogShadowOvertakeBudgetMillis(maxConcurrent),
+                                shadowCompare(
+                                    pendingTasks,
+                                    maxConcurrent,
+                                    homeCatalogShadowOvertakeBudgetMillis(maxConcurrent),
                                 )
                             }
                         }
@@ -154,7 +161,7 @@ internal fun <T, R> homeCatalogFetchResults(
                     .coerceAtLeast(0L)
                 val result = try {
                     val value = fetch(queuedRequest.request)
-                    intelligence.record(
+                    recordObservation(
                         TaskObservation(
                             kind = queuedRequest.taskKind,
                             queueWaitMillis = queueWaitMillis,
@@ -165,7 +172,7 @@ internal fun <T, R> homeCatalogFetchResults(
                     Result.success(value)
                 } catch (cancellation: CancellationException) {
                     withContext(NonCancellable) {
-                        intelligence.record(
+                        recordObservation(
                             TaskObservation(
                                 kind = queuedRequest.taskKind,
                                 queueWaitMillis = queueWaitMillis,
@@ -176,7 +183,7 @@ internal fun <T, R> homeCatalogFetchResults(
                     }
                     throw cancellation
                 } catch (error: Exception) {
-                    intelligence.record(
+                    recordObservation(
                         TaskObservation(
                             kind = queuedRequest.taskKind,
                             queueWaitMillis = queueWaitMillis,

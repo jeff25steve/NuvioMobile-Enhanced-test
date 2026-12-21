@@ -209,6 +209,76 @@ class HomeCatalogFetchSchedulerTest {
     }
 
     @Test
+    fun shadowDiagnosticFailureDoesNotCancelFifoFetches() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        val results = mutableListOf<Int>()
+
+        homeCatalogFetchResults(
+            requests = listOf(1, 2),
+            maxConcurrent = 1,
+            intelligence = intelligence,
+            shadowCompare = { _, _, _ -> error("shadow diagnostic failed") },
+        ) { it }.collect { (request, result) ->
+            assertTrue(result.isSuccess)
+            results += request
+        }
+
+        assertEquals(listOf(1, 2), results)
+    }
+
+    @Test
+    fun observationFailureDoesNotTurnSuccessfulFetchIntoFailure() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        var failSuccessfulObservation = true
+
+        homeCatalogFetchResults(
+            requests = listOf(1),
+            maxConcurrent = 1,
+            intelligence = intelligence,
+            recordObservation = { observation ->
+                if (observation.outcome == com.nuvio.app.core.intelligence.TaskOutcome.SUCCESS &&
+                    failSuccessfulObservation
+                ) {
+                    failSuccessfulObservation = false
+                    error("observation write failed")
+                }
+                intelligence.record(observation)
+            },
+        ) { "loaded-$it" }.collect { (request, result) ->
+            assertEquals(1, request)
+            assertEquals("loaded-1", result.getOrNull())
+            assertTrue(result.isSuccess)
+        }
+    }
+
+    @Test
+    fun failedObservationDoesNotCancelLaterCatalogs() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        val results = mutableListOf<Pair<String, Result<String>>>()
+
+        homeCatalogFetchResults(
+            requests = listOf("broken", "healthy"),
+            maxConcurrent = 1,
+            intelligence = intelligence,
+            recordObservation = { observation ->
+                if (observation.outcome == com.nuvio.app.core.intelligence.TaskOutcome.FAILURE) {
+                    error("failure observation write failed")
+                }
+                intelligence.record(observation)
+            },
+        ) { request ->
+            if (request == "broken") error("provider unavailable")
+            "loaded"
+        }.collect { results += it }
+
+        assertEquals(2, results.size)
+        assertEquals("broken", results[0].first)
+        assertTrue(results[0].second.isFailure)
+        assertEquals("healthy", results[1].first)
+        assertEquals("loaded", results[1].second.getOrNull())
+    }
+
+    @Test
     fun cancelledHomeFetchIsRecordedAsCancellationAndStillPropagates() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
         val started = CompletableDeferred<Unit>()

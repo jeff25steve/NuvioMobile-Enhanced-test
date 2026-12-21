@@ -89,6 +89,28 @@ class LocalAdaptiveIntelligenceTest {
     }
 
     @Test
+    fun `out of order sequence identities are rejected without recording diagnostics`() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        var rejected = false
+
+        try {
+            intelligence.compareShadow(
+                listOf(
+                    ShadowTask(LocalTaskKind.HOME_CATALOG_MOVIE, sequence = 8, waitingMillis = 0),
+                    ShadowTask(LocalTaskKind.HOME_CATALOG_SERIES, sequence = 7, waitingMillis = 1_000),
+                ),
+            )
+        } catch (_: IllegalArgumentException) {
+            rejected = true
+        }
+
+        assertTrue(rejected)
+        val diagnostics = intelligence.shadowDiagnostics()
+        assertEquals(0, diagnostics.comparisonCount)
+        assertEquals(0, diagnostics.comparedTaskCount)
+    }
+
+    @Test
     fun `aged background work gains priority over fresh catalogue work`() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
         val comparison = intelligence.compareShadow(
