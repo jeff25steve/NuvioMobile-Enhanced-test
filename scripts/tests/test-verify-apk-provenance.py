@@ -119,5 +119,21 @@ class VerifyApkProvenanceTests(unittest.TestCase):
         self.assertIn("regular file", result.stderr)
 
 
+    def test_rejects_apk_path_inside_symlinked_parent_directory(self):
+        real_directory = self.root / "real-apks"
+        real_directory.mkdir()
+        real_apk = real_directory / "full-debug.apk"
+        real_apk.write_bytes(self.full.read_bytes())
+        redirected_directory = self.root / "redirected-apks"
+        redirected_directory.symlink_to(real_directory, target_is_directory=True)
+
+        result = self.verify(
+            f"full-debug={redirected_directory / real_apk.name}",
+            f"playstore-debug={self.store}",
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("symlink", result.stderr.lower())
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
