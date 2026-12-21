@@ -136,14 +136,24 @@ class HomeCatalogFetchSchedulerTest {
                 outcome = com.nuvio.app.core.intelligence.TaskOutcome.SUCCESS,
             ),
         )
-        intelligence.record(
-            com.nuvio.app.core.intelligence.TaskObservation(
-                LocalTaskKind.HOME_CATALOG_SERIES,
-                queueWaitMillis = 0,
-                executionMillis = 2_500,
-                outcome = com.nuvio.app.core.intelligence.TaskOutcome.SUCCESS,
-            ),
-        )
+        repeat(2) {
+            intelligence.record(
+                com.nuvio.app.core.intelligence.TaskObservation(
+                    LocalTaskKind.HOME_CATALOG_MOVIE,
+                    queueWaitMillis = 0,
+                    executionMillis = 250,
+                    outcome = com.nuvio.app.core.intelligence.TaskOutcome.SUCCESS,
+                ),
+            )
+            intelligence.record(
+                com.nuvio.app.core.intelligence.TaskObservation(
+                    LocalTaskKind.HOME_CATALOG_SERIES,
+                    queueWaitMillis = 0,
+                    executionMillis = 2_500,
+                    outcome = com.nuvio.app.core.intelligence.TaskOutcome.SUCCESS,
+                ),
+            )
+        }
         val actualOrder = mutableListOf<String>()
 
         homeCatalogFetchResults(
