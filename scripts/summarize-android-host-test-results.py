@@ -2,6 +2,7 @@
 """Create separate, failure-tolerant JUnit summaries for Android host and build logic tests."""
 import argparse
 import html
+import re
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
