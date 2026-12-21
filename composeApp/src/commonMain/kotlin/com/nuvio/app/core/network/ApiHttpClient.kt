@@ -6,7 +6,6 @@ import io.ktor.utils.io.InternalAPI
 import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.readByteArray
-import kotlinx.io.readTo
 
 /**
  * Reads a streamed body through EOF, retaining at most [maxBytes] plus one
@@ -35,10 +34,13 @@ internal suspend fun readBoundedResponseBytes(
                 continue
             }
 
-            val count = minOf(remaining, source.remaining)
+            val count = source.readAtMostTo(buffered, remaining)
             if (count > 0L) {
-                source.readTo(buffered, count)
                 remaining -= count
+            } else if (channel.isClosedForRead) {
+                break
+            } else {
+                channel.awaitContent()
             }
         }
 
