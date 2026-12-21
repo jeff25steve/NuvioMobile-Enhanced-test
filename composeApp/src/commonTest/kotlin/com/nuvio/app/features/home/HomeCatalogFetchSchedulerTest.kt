@@ -1,6 +1,10 @@
 package com.nuvio.app.features.home
 
+import com.nuvio.app.core.intelligence.LocalAdaptiveIntelligence
+import com.nuvio.app.core.intelligence.LocalTaskKind
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
@@ -31,7 +35,6 @@ class HomeCatalogFetchSchedulerTest {
         }
 
         runCurrent()
-
         assertEquals(listOf(1, 2), started)
 
         releaseFirstWave.complete(Unit)
@@ -72,5 +75,51 @@ class HomeCatalogFetchSchedulerTest {
         }
 
         assertEquals("fatal fetch failure", actual.message)
+    }
+
+    @Test
+    fun homeSchedulerRecordsAggregateTimingsWithoutChangingResultOrder() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        val results = mutableListOf<Int>()
+
+        homeCatalogFetchResults(
+            requests = listOf(1, 2, 3),
+            maxConcurrent = 1,
+            intelligence = intelligence,
+        ) { it }.collect { (request, result) ->
+            assertTrue(result.isSuccess)
+            results += request
+        }
+
+        assertEquals(listOf(1, 2, 3), results)
+        val estimate = intelligence.estimate(LocalTaskKind.HOME_CATALOG)
+        assertEquals(3, estimate.sampleCount)
+        assertEquals(0, estimate.failureCount)
+        assertEquals(0, estimate.cancellationCount)
+    }
+
+    @Test
+    fun cancelledHomeFetchIsRecordedAsCancellationAndStillPropagates() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        val started = CompletableDeferred<Unit>()
+        val collector = backgroundScope.launch {
+            homeCatalogFetchResults(
+                requests = listOf(1),
+                maxConcurrent = 1,
+                intelligence = intelligence,
+            ) {
+                started.complete(Unit)
+                awaitCancellation()
+            }.collect { }
+        }
+
+        runCurrent()
+        started.await()
+        collector.cancelAndJoin()
+
+        val estimate = intelligence.estimate(LocalTaskKind.HOME_CATALOG)
+        assertEquals(1, estimate.sampleCount)
+        assertEquals(1, estimate.cancellationCount)
+        assertEquals(0, estimate.failureCount)
     }
 }
