@@ -98,6 +98,40 @@ class LocalAdaptiveIntelligenceTest {
     }
 
     @Test
+    fun `shadow comparison caps each evaluation window`() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        val tasks = List(256) { index ->
+            ShadowTask(LocalTaskKind.HOME_CATALOG, sequence = index.toLong(), waitingMillis = 0)
+        }
+
+        val comparison = intelligence.compareShadow(tasks)
+        val diagnostics = intelligence.shadowDiagnostics()
+
+        assertEquals(128, comparison.baselineOrder.size)
+        assertEquals(128, comparison.candidateOrder.size)
+        assertEquals(128, diagnostics.comparedTaskCount)
+        assertEquals(1, diagnostics.comparisonCount)
+    }
+
+    @Test
+    fun `catalog media classes learn independent execution estimates`() = runTest {
+        val intelligence = LocalAdaptiveIntelligence()
+        intelligence.record(
+            TaskObservation(LocalTaskKind.HOME_CATALOG_MOVIE, 0, 250, TaskOutcome.SUCCESS),
+        )
+        intelligence.record(
+            TaskObservation(LocalTaskKind.HOME_CATALOG_SERIES, 0, 2_500, TaskOutcome.SUCCESS),
+        )
+
+        val movie = intelligence.estimate(LocalTaskKind.HOME_CATALOG_MOVIE)
+        val series = intelligence.estimate(LocalTaskKind.HOME_CATALOG_SERIES)
+
+        assertEquals(1, movie.sampleCount)
+        assertEquals(1, series.sampleCount)
+        assertTrue(movie.executionMillis < series.executionMillis)
+    }
+
+    @Test
     fun `concurrent observations are not lost`() = runTest {
         val intelligence = LocalAdaptiveIntelligence()
         val writers = List(8) {
