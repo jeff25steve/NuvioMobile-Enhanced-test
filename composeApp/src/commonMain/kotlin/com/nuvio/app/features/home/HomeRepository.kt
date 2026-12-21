@@ -218,6 +218,7 @@ object HomeRepository {
             homeCatalogFetchResults(
                 requests = prioritizedRequests,
                 maxConcurrent = HOME_CATALOG_MAX_CONCURRENT_FETCHES,
+                taskKind = { request -> homeCatalogTaskKind(request.type) },
             ) { request ->
                 withTimeoutOrNull(HOME_CATALOG_FETCH_TIMEOUT_MS) {
                     request.toSection(forceRefresh = force)
