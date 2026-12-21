@@ -183,7 +183,7 @@ class HomeCatalogFetchSchedulerTest {
         assertEquals(2, diagnostics.changedPositionCount)
         assertTrue(diagnostics.lastCandidateEstimate.meanFlowTimeMillis <
             diagnostics.lastBaselineEstimate.meanFlowTimeMillis)
-        assertEquals(0L, diagnostics.lastCandidateEstimate.maximumExtraWaitOverFifoMillis.let { 0L }.coerceAtMost(it))
+        assertEquals(250L, diagnostics.lastCandidateEstimate.maximumExtraWaitOverFifoMillis)
     }
 
     @Test
