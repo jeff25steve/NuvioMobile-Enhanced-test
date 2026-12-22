@@ -111,14 +111,10 @@ import com.nuvio.app.features.collection.CollectionRepository
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.home.components.HomeCollectionRowSection
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
@@ -821,7 +817,6 @@ fun HomeScreen(
 
             val todayIsoDate = CurrentDateProvider.todayIsoDate()
             val history = HomeNextUpHistory(watchProgressUiState.entries, nextUpWatchedItems)
-            val semaphore = Semaphore(NEXT_UP_RESOLUTION_CONCURRENCY)
             val freshResults = mutableMapOf<String, Pair<Long, ContinueWatchingItem>>()
             val processedFreshContentIds = mutableSetOf<String>()
 
@@ -830,34 +825,24 @@ fun HomeScreen(
             ) {
                 if (candidates.isEmpty()) return
 
-                val results = Channel<HomeNextUpCandidateResolution>(Channel.UNLIMITED)
-                candidates.forEach { completedEntry ->
-                    launch {
-                        val attempt = try {
-                            semaphore.withPermit {
-                                resolveHomeNextUpCandidate(
-                                    completedEntry = completedEntry,
-                                    watchProgressEntries = watchProgressUiState.entries,
-                                    history = history,
-                                    cachedFallbackItem = cachedNextUpItems[completedEntry.content.id]?.second,
-                                    todayIsoDate = todayIsoDate,
-                                    preferFurthestEpisode = continueWatchingPreferences.upNextFromFurthestEpisode,
-                                    showUnairedNextUp = continueWatchingPreferences.showUnairedNextUp,
-                                    dismissedNextUpKeys = continueWatchingPreferences.dismissedNextUpKeys,
-                                    providerOwnsCompletedHistory = progressProviderOwnsCompletedHistory,
-                                )
-                            }
-                        } catch (error: Throwable) {
-                            if (error is CancellationException) throw error
-                            HomeNextUpResolutionAttempt.transientFailure()
-                        }
-                        results.send(
-                            HomeNextUpCandidateResolution(
-                                candidate = completedEntry,
-                                attempt = attempt,
-                            ),
+                val results = homeNextUpResults(candidates, NEXT_UP_RESOLUTION_CONCURRENCY) { completedEntry ->
+                    val attempt = try {
+                        resolveHomeNextUpCandidate(
+                            completedEntry = completedEntry,
+                            watchProgressEntries = watchProgressUiState.entries,
+                            history = history,
+                            cachedFallbackItem = cachedNextUpItems[completedEntry.content.id]?.second,
+                            todayIsoDate = todayIsoDate,
+                            preferFurthestEpisode = continueWatchingPreferences.upNextFromFurthestEpisode,
+                            showUnairedNextUp = continueWatchingPreferences.showUnairedNextUp,
+                            dismissedNextUpKeys = continueWatchingPreferences.dismissedNextUpKeys,
+                            providerOwnsCompletedHistory = progressProviderOwnsCompletedHistory,
                         )
+                    } catch (error: Throwable) {
+                        if (error is CancellationException) throw error
+                        HomeNextUpResolutionAttempt.transientFailure()
                     }
+                    HomeNextUpCandidateResolution(candidate = completedEntry, attempt = attempt)
                 }
 
                 var remaining = candidates.size
@@ -912,7 +897,6 @@ fun HomeScreen(
                     }
                     yield()
                 }
-                results.close()
             }
 
             resolveCandidatesStreaming(candidates = resolutionCandidates)
