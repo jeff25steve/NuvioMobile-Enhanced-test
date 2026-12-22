@@ -171,7 +171,7 @@ object StreamsRepository {
 
         // Look up persisted binge group when both settings are enabled
         val persistedBingeGroup = if (
-            playerSettings.streamAutoPlayPreferBingeGroup &&
+            !manualSelection && playerSettings.streamAutoPlayPreferBingeGroup &&
             playerSettings.streamAutoPlayReuseBingeGroup
         ) {
             parentMetaId?.let { BingeGroupCacheRepository.get(it) }
@@ -354,6 +354,9 @@ object StreamsRepository {
                 pluginProviderGroups.sumOf { it.scrapers.size } +
                 serverSources.size
 
+            val expectedFilename = if (isDirectAutoPlayFlow) {
+                persistedFilename?.let { FilenameEpisodeMatcher.target(it, season, episode) }
+            } else null
             val installedAddonNames = installedAddonOrder.toSet()
             val installedAddonIds = streamAddons.map { it.addonId }.toSet()
             val autoPlayAddonIds = installedAddonIds + listOfNotNull(usenetSource?.addonId)
@@ -418,38 +421,12 @@ object StreamsRepository {
             fun updateAutoPlayAfterStreamsChanged() {
                 if (!isDirectAutoPlayFlow || autoSelectTriggered) return
 
-                // Try binge group + filename first (most precise), then infoHash
                 if (persistedBingeGroup != null && !timeoutElapsed) {
-                    val allStreams = _uiState.value.groups.flatMap { it.streams }
-                    // Filename match
-                    if (persistedFilename != null) {
-                        val nextFilename = run {
-                            val extracted = FilenameEpisodeMatcher.extractSeasonEpisode(persistedFilename)
-                            if (extracted != null) {
-                                FilenameEpisodeMatcher.buildNextFilename(
-                                    persistedFilename, extracted.first, extracted.second, season, episode ?: 0
-                                ) ?: persistedFilename
-                            } else persistedFilename
-                        }
-                        val bingeAndFilename = allStreams.firstOrNull { stream ->
-                            stream.behaviorHints.bingeGroup == persistedBingeGroup &&
-                                FilenameEpisodeMatcher.matches(stream.behaviorHints.filename, nextFilename)
-                        }
-                        if (bingeAndFilename != null) {
-                            settleAutoPlay(StreamAutoPlayEvaluation(bingeAndFilename, allStreams))
-                            return
-                        }
-                    }
-                    // InfoHash match (fallback when filename didn't match or was null)
-                    if (persistedInfoHash != null) {
-                        val bingeAndInfoHash = allStreams.firstOrNull { stream ->
-                            stream.behaviorHints.bingeGroup == persistedBingeGroup &&
-                                stream.infoHash?.equals(persistedInfoHash, ignoreCase = true) == true
-                        }
-                        if (bingeAndInfoHash != null) {
-                            settleAutoPlay(StreamAutoPlayEvaluation(bingeAndInfoHash, allStreams))
-                            return
-                        }
+                    val groups = _uiState.value.groups
+                    val match = groups.preferredEpisodeStream(persistedBingeGroup, expectedFilename, persistedInfoHash)
+                    if (match != null) {
+                        settleAutoPlay(StreamAutoPlayEvaluation(match, groups.flatMap { it.streams }))
+                        return
                     }
                 }
 
