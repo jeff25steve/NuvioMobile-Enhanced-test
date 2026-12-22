@@ -48,28 +48,7 @@ internal actual suspend fun <T> autoSyncHttpGet(
     val call = client.newCall(requestBuilder.build())
     if (timeoutMs != null) call.timeout().timeout(timeoutMs, TimeUnit.MILLISECONDS)
 
-    // OkHttp's async API lets coroutine cancellation interrupt DNS/connect/headers immediately
-    // instead of waiting for a blocking execute() to return.
-    val response = suspendCancellableCoroutine { continuation ->
-        continuation.invokeOnCancellation { call.cancel() }
-        call.enqueue(
-            object : Callback {
-                override fun onFailure(call: Call, e: IOException) {
-                    if (continuation.isActive) {
-                        continuation.resumeWith(Result.failure(cancellationIfCanceled(call, e)))
-                    }
-                }
-
-                override fun onResponse(call: Call, response: Response) {
-                    if (continuation.isActive) {
-                        continuation.resumeWith(Result.success(response))
-                    } else {
-                        response.close()
-                    }
-                }
-            },
-        )
-    }
+    val response = call.awaitAutoSyncResponse()
 
     // Cancelling the caller while the body is read cancels the call, which aborts the read.
     val cancelHandle = currentCoroutineContext().job.invokeOnCompletion { cause ->
@@ -99,6 +78,27 @@ internal actual suspend fun <T> autoSyncHttpGet(
         cancelHandle.dispose()
     }
 }
+
+internal suspend fun Call.awaitAutoSyncResponse(): Response =
+    // OkHttp's async API lets coroutine cancellation interrupt DNS/connect/headers immediately
+    // instead of waiting for a blocking execute() to return.
+    suspendCancellableCoroutine { continuation ->
+        continuation.invokeOnCancellation { cancel() }
+        enqueue(
+            object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    if (continuation.isActive) {
+                        continuation.resumeWith(Result.failure(cancellationIfCanceled(call, e)))
+                    }
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    // Cancellation can win even after resume, before the reader enters use.
+                    continuation.resume(response) { _, undelivered, _ -> undelivered.close() }
+                }
+            },
+        )
+    }
 
 private fun cancellationIfCanceled(call: Call, error: Throwable): Throwable =
     if (call.isCanceled() && error !is CancellationException) {
