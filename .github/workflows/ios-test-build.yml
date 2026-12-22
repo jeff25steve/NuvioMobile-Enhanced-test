@@ -1,30 +1,6 @@
 name: Build Test IPA
 
 on:
-  pull_request:
-    branches:
-      - main-build-testing
-    paths:
-      - '.github/workflows/ios-test-build.yml'
-      - 'composeApp/**'
-      - 'iosApp/**'
-      - 'gradle/**'
-      - 'gradle.properties'
-      - 'settings.gradle.kts'
-      - 'build.gradle.kts'
-      - 'scripts/**'
-  push:
-    branches:
-      - main-build-testing
-    paths:
-      - '.github/workflows/ios-test-build.yml'
-      - 'composeApp/**'
-      - 'iosApp/**'
-      - 'gradle/**'
-      - 'gradle.properties'
-      - 'settings.gradle.kts'
-      - 'build.gradle.kts'
-      - 'scripts/**'
   workflow_dispatch:
     inputs:
       configuration:
