@@ -319,6 +319,7 @@ internal object SmartStreamRanking {
         isEpisode: Boolean,
         preferredBingeGroup: String? = null,
         runtimeMinutes: Int? = null,
+        bestOnly: Boolean = false,
     ): SmartAutoPlayRanking {
         val bingeGroup = preferredBingeGroup?.trim()?.takeIf { it.isNotEmpty() }
         val runtime = runtimeSeconds(isEpisode, runtimeMinutes)
@@ -340,9 +341,17 @@ internal object SmartStreamRanking {
                 hasInstantOrUnknown = true
             }
             val bonus = if (bingeGroup != null && stream.behaviorHints.bingeGroup == bingeGroup) BINGE_GROUP_BONUS else 0.0
-            ranked += SmartRankedStream(stream, info, score(info, device, target, runtime) + bonus, index)
+            val value = score(info, device, target, runtime) + bonus
+            if (bestOnly && ranked.isNotEmpty()) {
+                // Earlier selectable index wins ties, as in the full comparator.
+                if (value.compareTo(ranked[0].score) <= 0) continue
+                ranked.clear()
+            }
+            ranked += SmartRankedStream(stream, info, value, index)
         }
-        ranked.sortWith(compareByDescending<SmartRankedStream> { it.score }.thenBy { it.index })
+        if (ranked.size > 1) {
+            ranked.sortWith(compareByDescending<SmartRankedStream> { it.score }.thenBy { it.index })
+        }
         val best = ranked.firstOrNull()
         val goodEnough = best != null &&
             best.info.instant == SmartInstant.YES &&

@@ -359,9 +359,13 @@ object StreamsRepository {
             val autoPlayAddonIds = installedAddonIds + listOfNotNull(usenetSource?.addonId)
             var autoSelectTriggered = false
             var timeoutElapsed = false
-            fun smartRanking(): SmartAutoPlayRanking? = smartDevice?.let { device ->
+            fun smartRanking(
+                groups: List<AddonStreamGroup> = _uiState.value.groups,
+                bestOnly: Boolean = false,
+            ): SmartAutoPlayRanking? = smartDevice?.let { device ->
                 SmartStreamRanking.rankForAutoPlay(
-                    streams = _uiState.value.groups.flatMap { it.streams },
+                    streams = groups.flatMap { it.streams },
+                    bestOnly = bestOnly,
                     settings = smartSettings,
                     device = device,
                     debridEnabled = debridSettings.canResolvePlayableLinks,
@@ -454,21 +458,24 @@ object StreamsRepository {
                 }
 
                 if (smartAutoPlay) {
-                    val ranking = smartRanking() ?: return
-                    val groups = _uiState.value.groups.filterNot { it.isLocalDownload }
+                    val snapshot = _uiState.value.groups
+                    val groups = snapshot.filterNot { it.isLocalDownload }
+                    val loaded = groups.count { !it.isLoading }
+                    val allLoaded = loaded == groups.size
+                    // Interim updates display a summary. Settlement needs every fallback.
+                    val summaryOnly = !allLoaded && !timeoutElapsed
+                    val ranking = smartRanking(snapshot, bestOnly = summaryOnly) ?: return
                     _uiState.update { current ->
                         current.copy(
                             smartAutoPlaySearch = SmartAutoPlaySearch(
-                                loadedSources = groups.count { !it.isLoading },
+                                loadedSources = loaded,
                                 totalSources = groups.size,
                                 candidateSummary = ranking.ranked.firstOrNull()?.info?.summary(instantLabel = null),
                             ),
                         )
                     }
-                    val allLoaded = groups.none { it.isLoading }
-                    when {
-                        allLoaded -> settleAutoPlay(smartEvaluation(ranking))
-                        timeoutElapsed && ranking.ranked.isNotEmpty() -> settleAutoPlay(smartEvaluation(ranking))
+                    if (!summaryOnly && (allLoaded || ranking.ranked.isNotEmpty())) {
+                        settleAutoPlay(smartEvaluation(ranking))
                     }
                     return
                 }
