@@ -90,6 +90,37 @@ class ShuffleProjectionTest {
     }
 
     @Test
+    fun homeShuffleReadsSharedProgressOnceAcrossSeries() {
+        val history = listOf(
+            progress(1, 25f, 1),
+            progress(1, 100f, 2),
+            progress(2, 100f).copy(parentMetaId = "other", videoId = "other:1:2"),
+        )
+        var progressReads = 0
+        val tracked = object : AbstractList<WatchProgressEntry>() {
+            override val size: Int = history.size
+            override fun get(index: Int): WatchProgressEntry {
+                progressReads++
+                return history[index]
+            }
+        }
+        val items = listOf(
+            item(5, true),
+            item(5, true).copy(parentMetaId = "other", videoId = "other:1:5"),
+        )
+
+        val projected = applyHomeShuffle(
+            items, 1, profile.copy(shows = mapOf("show" to settings, "other" to settings)),
+            tracked, emptySet(), EpisodeShuffle(), 0,
+        ) { id ->
+            videos.take(2).map { video -> video.copy(id = "$id:1:${video.episode}") }
+        }
+
+        assertEquals(listOf("show:1:2", "other:1:1"), projected.map { it.videoId })
+        assertEquals(history.size, progressReads)
+    }
+
+    @Test
     fun homeReplacesUnairedNextUpAndClearsReleaseAlerts() {
         val projected = home(listOf(item(5, true).copy(released = "2999-01-01", isReleaseAlert = true, isNewSeasonRelease = true)),
             (1..3).map { progress(it, 100f) }).single()

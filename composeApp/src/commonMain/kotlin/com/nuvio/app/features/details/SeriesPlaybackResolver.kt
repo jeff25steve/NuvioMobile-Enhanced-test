@@ -195,15 +195,28 @@ internal fun MetaDetails.seriesPrimaryAction(
     rewatchSeasonNumber: Int? = null,
     rewatchEpisodeNumber: Int? = null,
     rewatchMarkedAtEpochMs: Long = 0L,
-): SeriesPrimaryAction? =
-    decideSeriesPrimaryAction(
+): SeriesPrimaryAction? {
+    // Resume and rewatch accept trimmed series IDs and type aliases. Exclusions
+    // use the original ID and case-insensitive type, even for an aliased catalogue.
+    val contentId = content.id.trim()
+    val excludedSeasons = hashSetOf<Int>()
+    val progress = entries.mapNotNull { entry ->
+        if (entry.parentMetaId.trim() != contentId) return@mapNotNull null
+        if (entry.parentMetaId == content.id && entry.parentMetaType.equals(content.type, ignoreCase = true)) {
+            excludedSeasons.addAll(entry.excludedNextUpSeasons)
+        }
+        entry.toDomainProgressRecord()
+    }
+    val watched = watchedItems.mapNotNull { item ->
+        if (item.id.trim() == contentId) item.toDomainWatchedRecord() else null
+    }
+    return decideSeriesPrimaryAction(
         content = content,
-        episodes = videos.filterNot { video ->
-            entries.any { entry -> entry.parentMetaId == content.id && entry.parentMetaType.equals(content.type, true) &&
-                video.season in entry.excludedNextUpSeasons }
-        }.map(MetaVideo::toDomainReleasedEpisode),
-        progressRecords = entries.map(WatchProgressEntry::toDomainProgressRecord),
-        watchedRecords = watchedItems.map(WatchedItem::toDomainWatchedRecord),
+        episodes = videos.mapNotNull { video ->
+            if (video.season in excludedSeasons) null else video.toDomainReleasedEpisode()
+        },
+        progressRecords = progress,
+        watchedRecords = watched,
         todayIsoDate = todayIsoDate,
         preferFurthestEpisode = preferFurthestEpisode,
         showUnairedNextUp = showUnairedNextUp,
@@ -213,6 +226,7 @@ internal fun MetaDetails.seriesPrimaryAction(
         rewatchEpisodeNumber = rewatchEpisodeNumber,
         rewatchMarkedAtEpochMs = rewatchMarkedAtEpochMs,
     )?.toLegacySeriesPrimaryAction()
+}
 
 internal fun MetaVideo.playLabel(): String =
     playLabel(seasonNumber = season, episodeNumber = episode)

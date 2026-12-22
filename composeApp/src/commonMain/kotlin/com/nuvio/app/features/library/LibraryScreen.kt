@@ -857,8 +857,7 @@ fun LibraryScreen(
         networkStatusUiState.condition,
     ) {
         if (!isLibraryScreenActive || !sourceMode.showsLibrarySections) return@LaunchedEffect
-        val requestedKeys = mutableSetOf<String>()
-        snapshotFlow {
+        val visibleMetadataItems = snapshotFlow {
             val visibleSectionKeys = activeScrollState.layoutInfo.visibleItemsInfo
                 .mapNotNull { info -> info.key as? String }
                 .toSet()
@@ -871,41 +870,40 @@ fun LibraryScreen(
             } else {
                 emptyMap()
             }
-            visibleSectionKeys to visibleHorizontalItemKeys
-        }.collect { (visibleKeys, visibleHorizontalItemKeys) ->
-            val candidates = libraryVisibleMetadataItems(
+            libraryVisibleMetadataItems(
                 layoutMode = displaySettings.layoutMode,
-                visibleItemKeys = visibleKeys,
+                visibleItemKeys = visibleSectionKeys,
                 columns = libraryGridColumns,
                 sections = horizontalSectionsForDisplay,
                 projection = verticalProjection,
                 projectionEntryIndexes = verticalProjectionEntryIndexes,
                 horizontalVisibleItemKeys = visibleHorizontalItemKeys,
                 previewLimit = LIBRARY_SECTION_PREVIEW_LIMIT,
-            )
-            retainVisibleMetadataRequestKeys(requestedKeys, candidates)
-            val missingItems = candidates.filter { item ->
-                val key = item.libraryReleaseInfoKey()
-                item.releaseInfo.isNullOrBlank() && key !in hydratedReleaseInfo && requestedKeys.add(key)
+            ).filter { item ->
+                item.releaseInfo.isNullOrBlank() && item.libraryReleaseInfoKey() !in hydratedReleaseInfo
             }
-            libraryMetadataResults(missingItems) { item ->
-                val peeked = MetaDetailsRepository.peek(item.type, item.id)
+        }
+        libraryMetadataResults(
+            items = visibleMetadataItems,
+            keyOf = LibraryItem::libraryReleaseInfoKey,
+        ) { item ->
+            val peeked = MetaDetailsRepository.peek(item.type, item.id)
+                ?.releaseInfo?.trim()?.takeIf(String::isNotBlank)
+            if (peeked != null) {
+                peeked
+            } else try {
+                // Keep metadata lookups out of active playback while preserving requests
+                // for posters that remain visible as the viewport changes.
+                PlaybackActivity.awaitIdle()
+                MetaDetailsRepository.fetch(item.type, item.id)
                     ?.releaseInfo?.trim()?.takeIf(String::isNotBlank)
-                val fetched = if (peeked != null) peeked else try {
-                    // Keep metadata lookups out of active playback while allowing each
-                    // completed visible poster to update the UI independently.
-                    PlaybackActivity.awaitIdle()
-                    MetaDetailsRepository.fetch(item.type, item.id)
-                        ?.releaseInfo?.trim()?.takeIf(String::isNotBlank)
-                } catch (error: CancellationException) {
-                    throw error
-                } catch (_: Throwable) {
-                    null
-                }
-                fetched?.let { item.libraryReleaseInfoKey() to it }
-            }.collect { (key, releaseInfo) ->
-                hydratedReleaseInfo = hydratedReleaseInfo + (key to releaseInfo)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Throwable) {
+                null
             }
+        }.collect { (key, releaseInfo) ->
+            hydratedReleaseInfo = hydratedReleaseInfo + (key to releaseInfo)
         }
     }
 

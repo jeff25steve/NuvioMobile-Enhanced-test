@@ -230,22 +230,22 @@ internal object SmartStreamRanking {
         return true
     }
 
-    private fun sorted(ranked: List<SmartRankedStream>, mode: SmartSortMode): List<SmartRankedStream> = when (mode) {
+    private fun sort(ranked: MutableList<SmartRankedStream>, mode: SmartSortMode) = when (mode) {
         SmartSortMode.BEST_MATCH, SmartSortMode.ADDON_ORDER ->
-            ranked.sortedWith(compareByDescending<SmartRankedStream> { it.score }.thenBy { it.index })
-        SmartSortMode.HIGHEST_QUALITY -> ranked.sortedWith(
+            ranked.sortWith(compareByDescending<SmartRankedStream> { it.score }.thenBy { it.index })
+        SmartSortMode.HIGHEST_QUALITY -> ranked.sortWith(
             compareByDescending<SmartRankedStream> { it.info.resolution?.lines ?: 0 }
                 .thenByDescending { it.info.hdr?.rank ?: 0 }
                 .thenByDescending { it.info.source?.rank ?: 0 }
                 .thenByDescending { it.info.sizeBytes ?: 0L }
                 .thenBy { it.index },
         )
-        SmartSortMode.SMALLEST_FILE -> ranked.sortedWith(
+        SmartSortMode.SMALLEST_FILE -> ranked.sortWith(
             compareBy<SmartRankedStream> { it.info.sizeBytes ?: Long.MAX_VALUE }
                 .thenByDescending { it.score }
                 .thenBy { it.index },
         )
-        SmartSortMode.LARGEST_FILE -> ranked.sortedWith(
+        SmartSortMode.LARGEST_FILE -> ranked.sortWith(
             compareByDescending<SmartRankedStream> { it.info.sizeBytes ?: -1L }
                 .thenByDescending { it.score }
                 .thenBy { it.index },
@@ -254,12 +254,12 @@ internal object SmartStreamRanking {
 
     internal fun languageScore(languages: SmartStreamLanguages, preferred: List<String>): Double {
         val primary = preferred.firstOrNull() ?: return 0.0
-        val secondary = preferred.drop(1).toSet()
-        val codes = if (primary == "en" && languages.codes.isEmpty() && !languages.multiAudio) setOf("en") else languages.codes
+        val codes = languages.codes
         return when {
+            codes.isEmpty() && languages.multiAudio -> 8.0
+            codes.isEmpty() && primary == "en" -> 30.0
             primary in codes -> 30.0
-            codes.any { it in secondary } -> 20.0
-            languages.multiAudio && codes.isEmpty() -> 8.0
+            preferred.any { it in codes } -> 20.0
             codes.isNotEmpty() -> -25.0
             else -> 0.0
         }
@@ -323,16 +323,26 @@ internal object SmartStreamRanking {
         val bingeGroup = preferredBingeGroup?.trim()?.takeIf { it.isNotEmpty() }
         val runtime = runtimeSeconds(isEpisode, runtimeMinutes)
         val target = target(device, settings)
-        val ranked = streams
-            .filter { it.isSelectableForPlayback(debridEnabled) }
-            .mapIndexed { index, stream ->
-                val info = SmartStreamQuality.cached(stream)
-                val bingeBonus = if (bingeGroup != null && stream.behaviorHints.bingeGroup == bingeGroup) BINGE_GROUP_BONUS else 0.0
-                SmartRankedStream(stream, info, score(info, device, target, runtime) + bingeBonus, index)
+        val filters = settings.filters.copy(hideLowQuality = true)
+        val ranked = mutableListOf<SmartRankedStream>()
+        var selectableCount = 0
+        var hasInstantOrUnknown = false
+        for (stream in streams) {
+            if (!stream.isSelectableForPlayback(debridEnabled)) continue
+            val index = selectableCount++
+            val info = SmartStreamQuality.cached(stream)
+            if (!matches(info, filters)) continue
+            // Uncached streams are fallbacks only. Discard them before sorting once a match exists.
+            if (info.instant == SmartInstant.NO) {
+                if (hasInstantOrUnknown) continue
+            } else if (!hasInstantOrUnknown) {
+                ranked.clear()
+                hasInstantOrUnknown = true
             }
-            .filter { matches(it.info, settings.filters.copy(hideLowQuality = true)) }
-            .sortedWith(compareByDescending<SmartRankedStream> { it.score }.thenBy { it.index })
-            .let { all -> all.filter { it.info.instant != SmartInstant.NO }.ifEmpty { all } }
+            val bonus = if (bingeGroup != null && stream.behaviorHints.bingeGroup == bingeGroup) BINGE_GROUP_BONUS else 0.0
+            ranked += SmartRankedStream(stream, info, score(info, device, target, runtime) + bonus, index)
+        }
+        ranked.sortWith(compareByDescending<SmartRankedStream> { it.score }.thenBy { it.index })
         val best = ranked.firstOrNull()
         val goodEnough = best != null &&
             best.info.instant == SmartInstant.YES &&
@@ -351,42 +361,67 @@ internal object SmartStreamRanking {
     ): SmartStreamsResult {
         val runtime = runtimeSeconds(isEpisode, runtimeMinutes)
         val target = target(device, settings)
-        fun infoOf(stream: StreamItem): SmartStreamInfo = SmartStreamQuality.cached(stream)
-
         val filters = settings.filters
+        val ranked = if (settings.sortMode == SmartSortMode.ADDON_ORDER) null else mutableListOf<SmartRankedStream>()
+        var top: SmartRankedStream? = null
+        fun consider(candidate: SmartRankedStream) {
+            val current = top
+            // First wins ties, and low quality is only a fallback.
+            val better = when {
+                current == null -> true
+                current.info.isLowQuality != candidate.info.isLowQuality -> current.info.isLowQuality
+                else -> candidate.score.compareTo(current.score) > 0
+            }
+            if (better) top = candidate
+        }
+
+        // Without text search the list and Best Match share one quality lookup and score per row.
+        val shared = listState === allState
+        var total = 0
+        var shown = 0
+        var changed = false
         val filteredGroups = listState.groups.map { group ->
-            group.copy(streams = group.streams.filter { matches(infoOf(it), filters) })
-        }
-        val filteredState = listState.copy(groups = filteredGroups)
-
-        // Best Match follows provider and Smart Streams filters, but not the free-text list search.
-        val bestGroups = allState.groups.map { group ->
-            group.copy(streams = group.streams.filter { matches(infoOf(it), filters) })
-        }
-        val bestState = allState.copy(groups = bestGroups)
-        val bestCandidates = bestState.filteredGroups.flatMap { it.streams }
-
-        val candidates = bestCandidates
-            .filter { it.isSelectableForPlayback(debridEnabled) }
-            .mapIndexed { index, stream ->
-                val info = infoOf(stream)
-                SmartRankedStream(stream, info, score(info, device, target, runtime), index)
+            val selected = listState.selectedFilter == null || listState.selectedFilter == group.addonId
+            if (selected) total += group.streams.size
+            val kept = group.streams.filter { stream ->
+                val info = SmartStreamQuality.cached(stream)
+                if (!matches(info, filters)) return@filter false
+                if (selected) {
+                    val eligible = shared && stream.isSelectableForPlayback(debridEnabled)
+                    if (ranked != null || eligible) {
+                        val row = SmartRankedStream(stream, info, score(info, device, target, runtime), shown)
+                        ranked?.add(row)
+                        if (eligible) consider(row)
+                    }
+                    shown++
+                }
+                true
             }
-        val decent = candidates.filterNot { it.info.isLowQuality }.ifEmpty { candidates }
-        val top = decent.maxWithOrNull(compareBy<SmartRankedStream> { it.score }.thenByDescending { it.index })
+            if (kept.size == group.streams.size) {
+                group
+            } else {
+                changed = true
+                group.copy(streams = kept)
+            }
+        }
+        val filteredState = if (changed) listState.copy(groups = filteredGroups) else listState
+
+        // Free-text search narrows only the displayed list, never the provider's Best Match.
+        if (!shared) {
+            for (group in allState.filteredGroups) {
+                for ((index, stream) in group.streams.withIndex()) {
+                    if (!stream.isSelectableForPlayback(debridEnabled)) continue
+                    val info = SmartStreamQuality.cached(stream)
+                    if (matches(info, filters)) {
+                        consider(SmartRankedStream(stream, info, score(info, device, target, runtime), index))
+                    }
+                }
+            }
+        }
         val best = top?.let { SmartPick(it.stream, it.info, reasons(it.info, device, target)) }
-
-        val total = listState.filteredGroups.sumOf { it.streams.size }
-        val shown = filteredState.filteredGroups.sumOf { it.streams.size }
-
-        val sortedStreams = if (settings.sortMode == SmartSortMode.ADDON_ORDER) {
-            null
-        } else {
-            val ranked = filteredState.filteredGroups.flatMap { it.streams }.mapIndexed { index, stream ->
-                val info = infoOf(stream)
-                SmartRankedStream(stream, info, score(info, device, target, runtime), index)
-            }
-            sorted(ranked, settings.sortMode).map { it.stream }
+        val sortedStreams = ranked?.let {
+            sort(it, settings.sortMode)
+            it.map { row -> row.stream }
         }
 
         return SmartStreamsResult(

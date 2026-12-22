@@ -33,20 +33,25 @@ internal object PlayerSubtitleUtils {
         }
     }
 
-    fun sniffSubtitleMimeType(rawText: String, sourceUrl: String = ""): String {
-        val text = rawText.replace("\uFEFF", "").trimStart()
-        if (text.isEmpty()) return mimeTypeFromUrl(sourceUrl)
+    // Loaded only when a sidecar is parsed, not when matching track languages.
+    private object Signatures {
+        val dialogue = Regex("""(?im)^\s*Dialogue:""")
+        private const val TIMING = """\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->\s*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}"""
+        val numbered = Regex("""(?m)^\d+\s*\r?\n$TIMING""")
+        val unnumbered = Regex("""(?m)^$TIMING""")
+    }
 
-        if (text.startsWith("WEBVTT", ignoreCase = true)) {
-            return MimeTypes.TEXT_VTT
-        }
+    private fun sniffSubtitleMimeType(cleaned: String, fallback: String): String {
+        val start = cleaned.indexOfFirst { !it.isWhitespace() }
+        if (start < 0) return fallback
+        val head = cleaned.substring(start, start + minOf(4_000, cleaned.length - start))
+        if (head.startsWith("WEBVTT", ignoreCase = true)) return MimeTypes.TEXT_VTT
 
-        val head = text.take(4_000)
         if (
             head.startsWith("[Script Info]", ignoreCase = true) ||
             head.contains("[V4+ Styles]", ignoreCase = true) ||
             head.contains("[V4 Styles]", ignoreCase = true) ||
-            Regex("""(?im)^\s*Dialogue:""").containsMatchIn(head)
+            Signatures.dialogue.containsMatchIn(head)
         ) {
             return MimeTypes.TEXT_SSA
         }
@@ -60,22 +65,19 @@ internal object PlayerSubtitleUtils {
         }
 
         if (
-            Regex(
-                """(?m)^\d+\s*\r?\n\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->\s*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}"""
-            ).containsMatchIn(text.take(800)) ||
-            Regex(
-                """(?m)^\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}\s*-->\s*\d{1,2}:\d{2}:\d{2}[,.]\d{1,3}"""
-            ).containsMatchIn(text.take(400))
+            Signatures.numbered.containsMatchIn(head.take(800)) ||
+            Signatures.unnumbered.containsMatchIn(head.take(400))
         ) {
             return MimeTypes.APPLICATION_SUBRIP
         }
 
-        return mimeTypeFromUrl(sourceUrl)
+        return fallback
     }
 
-    fun sidecarMimeCandidates(rawText: String, sourceUrl: String): List<String> {
-        val sniffed = sniffSubtitleMimeType(rawText, sourceUrl)
+    /** Input has already had BOMs removed. The sniffed type is always the first candidate. */
+    fun sidecarMimeCandidates(cleaned: String, sourceUrl: String): List<String> {
         val fromUrl = mimeTypeFromUrl(sourceUrl)
+        val sniffed = sniffSubtitleMimeType(cleaned, fromUrl)
         return linkedSetOf(
             sniffed,
             fromUrl,

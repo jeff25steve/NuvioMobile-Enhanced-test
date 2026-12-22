@@ -38,23 +38,24 @@ fun MetaDetails.toEpisodeWatchedItem(
     )
 
 fun MetaDetails.releasedPlayableEpisodes(todayIsoDate: String): List<MetaVideo> {
+    val playable = sortedPlayableEpisodes()
     val domainEpisodes = releasedEpisodes(
-        episodes = sortedPlayableEpisodes().map(MetaVideo::toDomainReleasedEpisode),
+        episodes = playable.map(MetaVideo::toDomainReleasedEpisode),
         todayIsoDate = todayIsoDate,
     )
-    val releasedIds = domainEpisodes.mapTo(linkedSetOf()) { episode -> episode.videoId }
-    return sortedPlayableEpisodes().filter { episode -> episode.id in releasedIds }
+    val releasedIds = domainEpisodes.mapTo(hashSetOf()) { it.videoId }
+    return playable.filter { it.id in releasedIds }
 }
 
-fun MetaDetails.releasedMainSeasonEpisodes(todayIsoDate: String): List<MetaVideo> =
-    run {
-        val domainEpisodes = domainReleasedMainSeasonEpisodes(
-            episodes = sortedPlayableEpisodes().map(MetaVideo::toDomainReleasedEpisode),
-            todayIsoDate = todayIsoDate,
-        )
-        val releasedIds = domainEpisodes.mapTo(linkedSetOf()) { episode -> episode.videoId }
-        sortedPlayableEpisodes().filter { episode -> episode.id in releasedIds }
-    }
+fun MetaDetails.releasedMainSeasonEpisodes(todayIsoDate: String): List<MetaVideo> {
+    val playable = sortedPlayableEpisodes()
+    val domainEpisodes = domainReleasedMainSeasonEpisodes(
+        episodes = playable.map(MetaVideo::toDomainReleasedEpisode),
+        todayIsoDate = todayIsoDate,
+    )
+    val releasedIds = domainEpisodes.mapTo(hashSetOf()) { it.videoId }
+    return playable.filter { it.id in releasedIds }
+}
 
 fun MetaDetails.previousReleasedEpisodesBefore(
     target: MetaVideo,
@@ -77,13 +78,20 @@ fun MetaDetails.releasedEpisodesForSeason(
 fun MetaDetails.hasWatchedAllMainSeasonEpisodes(
     todayIsoDate: String,
     isEpisodeWatched: (MetaVideo) -> Boolean,
-): Boolean = domainHasWatchedAllMainSeasonEpisodes(
-    episodes = sortedPlayableEpisodes().map(MetaVideo::toDomainReleasedEpisode),
-    todayIsoDate = todayIsoDate,
-    isEpisodeWatched = { domainEpisode ->
-        sortedPlayableEpisodes().firstOrNull { episode -> episode.id == domainEpisode.videoId }?.let(isEpisodeWatched) == true
-    },
-)
+): Boolean {
+    val playable = sortedPlayableEpisodes()
+    // Addons can reuse IDs. Keep the first sorted match, as the original lookup did.
+    val firstById = HashMap<String, MetaVideo>()
+    val episodes = playable.map { video ->
+        if (video.id !in firstById) firstById[video.id] = video
+        video.toDomainReleasedEpisode()
+    }
+    return domainHasWatchedAllMainSeasonEpisodes(
+        episodes = episodes,
+        todayIsoDate = todayIsoDate,
+        isEpisodeWatched = { episode -> isEpisodeWatched(firstById.getValue(episode.videoId)) },
+    )
+}
 
 fun MetaDetails.episodePlaybackId(video: MetaVideo): String =
     buildPlaybackVideoId(
