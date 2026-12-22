@@ -101,7 +101,16 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
           # Cross-run configuration-cache reuse requires a shared GRADLE_ENCRYPTION_KEY.
           # Keep the project-local cache within this job; do not archive it with a machine-local key.
+      - name: Restore pinned Media3 UI candidate
+        id: media3-ui-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
       - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
       - name: Restore Java 17 for the Nuvio application build
