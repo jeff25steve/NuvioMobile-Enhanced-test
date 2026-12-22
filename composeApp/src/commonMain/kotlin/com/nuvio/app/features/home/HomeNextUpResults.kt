@@ -2,6 +2,7 @@ package com.nuvio.app.features.home
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.ReceiveChannel
 import kotlinx.coroutines.ensureActive
@@ -9,8 +10,11 @@ import kotlinx.coroutines.flow.buffer
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.flow.produceIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.selects.onTimeout
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.time.Duration
 
 /** Stream in completion order without creating a suspended job for every deferred title. */
 internal fun <T, R> CoroutineScope.homeNextUpResults(
@@ -43,3 +47,11 @@ internal fun <T, R> CoroutineScope.homeNextUpResults(
         }
     }.buffer(maxConcurrent).produceIn(this)
 }
+
+/** Select atomically so a publish timeout cannot consume and then discard a result. */
+@OptIn(ExperimentalCoroutinesApi::class)
+internal suspend fun <T : Any> ReceiveChannel<T>.receiveNextUpBeforePublish(remaining: Duration): T? =
+    tryReceive().getOrNull() ?: select {
+        onReceive { it }
+        onTimeout(remaining) { null }
+    }

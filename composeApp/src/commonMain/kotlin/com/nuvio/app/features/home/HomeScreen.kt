@@ -865,10 +865,7 @@ fun HomeScreen(
                         resolution = if (remaining == 0) {
                             null
                         } else {
-                            results.tryReceive().getOrNull()
-                                ?: withTimeoutOrNull(NEXT_UP_PUBLISH_INTERVAL - lastPublish.elapsedNow()) {
-                                    results.receive()
-                                }
+                            results.receiveNextUpBeforePublish(NEXT_UP_PUBLISH_INTERVAL - lastPublish.elapsedNow())
                         }
                     }
 
