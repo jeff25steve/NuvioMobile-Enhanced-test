@@ -68,6 +68,11 @@ class PrValidationWorkflowTests(unittest.TestCase):
         ):
             workflow = read(relative_path)
             self.assertIn("path: trusted", workflow, relative_path)
+            checkout = workflow.split("path: trusted", 1)[1].split("- name:", 1)[0]
+            self.assertIn("fetch-depth: 0", checkout)
+            self.assertIn("sparse-checkout: scripts/ci/pr-validation-plan.py", checkout)
+            self.assertIn("sparse-checkout-cone-mode: false", checkout)
+            self.assertIn("git fetch --filter=blob:none --no-tags origin", workflow)
             self.assertIn("ref: main-build-testing", workflow, relative_path)
             self.assertNotIn("ref: ${{ github.event.pull_request.base.sha || github.sha }}", workflow, relative_path)
             self.assertIn("refs/pull/", workflow, relative_path)
