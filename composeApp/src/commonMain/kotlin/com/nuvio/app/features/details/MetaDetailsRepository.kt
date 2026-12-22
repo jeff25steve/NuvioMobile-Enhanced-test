@@ -299,7 +299,7 @@ object MetaDetailsRepository {
 
             _uiState.value = MetaDetailsUiState(
                 isLoading = true,
-                meta = cachedBaseMeta,
+                meta = cachedBaseMeta.withUnreleasedFilter(),
             )
 
             launchActiveLoad(requestKey) { requestJob ->
@@ -1075,7 +1075,7 @@ object MetaDetailsRepository {
 
         _uiState.value = MetaDetailsUiState(
             isLoading = true,
-            meta = meta,
+            meta = meta.withUnreleasedFilter(),
         )
         val enrichedMeta = withContext(Dispatchers.Default) {
             enrichForMetaScreen(
