@@ -10,10 +10,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 object SkipIntroRepository {
 
-    private val cache = HashMap<String, List<SkipInterval>>()
-    private val imdbEntriesCache = HashMap<String, List<ArmEntry>>()
-    private val animeSkipShowIdCache = HashMap<String, String>()
-    private const val NO_ID = "__none__"
+    private val cache = SkipLookupCache<SkipInterval>(capacity = 256)
+    private val imdbEntriesCache = SkipLookupCache<ArmEntry>(capacity = 128)
+    private val animeSkipShowIdCache = SkipLookupCache<String>(capacity = 128)
     private const val INTRO_DB_TIMEOUT_MS = 5_000L
     private const val ARM_LOOKUP_TIMEOUT_MS = 3_000L
     private const val ANISKIP_TIMEOUT_MS = 3_000L
@@ -432,7 +431,7 @@ object SkipIntroRepository {
     private suspend fun resolveAnimeSkipShowIds(anilistId: String, clientId: String): List<String> {
         animeSkipShowIdCache[anilistId]?.let { cached ->
             InAppLogger.debug("Player/SkipIntro", "AnimeSkip show id cache hit anilist=$anilistId value=$cached")
-            return if (cached == NO_ID) emptyList() else listOf(cached)
+            return cached
         }
         val query = "{ findShowsByExternalId(service: ANILIST, serviceId: \"$anilistId\") { id } }"
         val showIds = withSkipProviderTimeout(
@@ -454,8 +453,7 @@ object SkipIntroRepository {
             }
         }
 
-        if (showIds.size == 1) animeSkipShowIdCache[anilistId] = showIds[0]
-        else if (showIds.isEmpty()) animeSkipShowIdCache[anilistId] = NO_ID
+        if (showIds.size <= 1) animeSkipShowIdCache[anilistId] = showIds
         return showIds
     }
 
