@@ -42,6 +42,50 @@ class NativeReadAheadDeliveryTest {
     }
 
     @Test(timeout = 15000)
+    fun closeReleasesQueuedMappingsWhileUpstreamReadIsStillBlocked() {
+        val input = ByteArrayDataSource(data)
+        val blocked = CountDownLatch(1)
+        val resume = CountDownLatch(1)
+        val returned = CountDownLatch(1)
+        val releases = AtomicInteger()
+        val upstream = object : DataSource by input {
+            var first = true
+
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                if (first) {
+                    first = false
+                    return input.read(buffer, offset, minOf(length, 1024))
+                }
+                blocked.countDown()
+                try {
+                    check(resume.await(10, TimeUnit.SECONDS))
+                    buffer[offset] = 7
+                    return 1
+                } finally {
+                    returned.countDown()
+                }
+            }
+        }
+        val budget = NativeReadAheadMemoryBudget(65536, { false })
+        val source = NativeReadAheadDataSource(upstream, budget, File(".")) { _, size ->
+            NativeBlock(ByteBuffer.allocate(size)) { releases.incrementAndGet() }
+        }
+        try {
+            source.open(spec)
+            assertTrue(blocked.await(5, TimeUnit.SECONDS))
+            assertEquals(65536L, budget.reservedBytes)
+            source.close()
+            assertEquals(0L, budget.reservedBytes)
+            assertEquals(1, releases.get())
+        } finally {
+            resume.countDown()
+            source.close()
+        }
+        assertTrue(returned.await(5, TimeUnit.SECONDS))
+        assertEquals(1, releases.get())
+    }
+
+    @Test(timeout = 15000)
     fun lateReaderDrainsWhileFirstReaderIsPausedWithAllCapacity() {
         val budget = NativeReadAheadMemoryBudget(32768, { false })
         val allocated = CountDownLatch(1)
