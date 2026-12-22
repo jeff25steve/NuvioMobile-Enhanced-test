@@ -820,6 +820,7 @@ fun HomeScreen(
             }
 
             val todayIsoDate = CurrentDateProvider.todayIsoDate()
+            val history = HomeNextUpHistory(watchProgressUiState.entries, nextUpWatchedItems)
             val semaphore = Semaphore(NEXT_UP_RESOLUTION_CONCURRENCY)
             val freshResults = mutableMapOf<String, Pair<Long, ContinueWatchingItem>>()
             val processedFreshContentIds = mutableSetOf<String>()
@@ -837,7 +838,7 @@ fun HomeScreen(
                                 resolveHomeNextUpCandidate(
                                     completedEntry = completedEntry,
                                     watchProgressEntries = watchProgressUiState.entries,
-                                    watchedItems = nextUpWatchedItems,
+                                    history = history,
                                     cachedFallbackItem = cachedNextUpItems[completedEntry.content.id]?.second,
                                     todayIsoDate = todayIsoDate,
                                     preferFurthestEpisode = continueWatchingPreferences.upNextFromFurthestEpisode,
@@ -1684,7 +1685,7 @@ internal fun classifyHomeNextUpCandidateMetadata(
 private suspend fun resolveHomeNextUpCandidate(
     completedEntry: CompletedSeriesCandidate,
     watchProgressEntries: List<WatchProgressEntry>,
-    watchedItems: List<WatchedItem>,
+    history: HomeNextUpHistory,
     cachedFallbackItem: ContinueWatchingItem?,
     todayIsoDate: String,
     preferFurthestEpisode: Boolean,
@@ -1710,31 +1711,23 @@ private suspend fun resolveHomeNextUpCandidate(
         entries = watchProgressEntries,
         contentId = contentId,
     )
-    val resolvedWatchedItems = watchedItems
-    val resolvedWatchedKeys = resolvedWatchedItems.mapTo(linkedSetOf()) { item ->
-        watchedItemKey(item.type, item.id, item.season, item.episode)
-    }
-
     if (!providerOwnsCompletedHistory) {
         WatchedRepository.reconcileFullyWatchedSeriesState(
             meta = meta,
             todayIsoDate = todayIsoDate,
             isEpisodeWatched = { episode ->
-                watchedItemKey(meta.type, meta.id, episode.season, episode.episode) in resolvedWatchedKeys
+                history.isWatched(watchedItemKey(meta.type, meta.id, episode.season, episode.episode))
             },
             isEpisodeCompleted = { episode ->
-                val playbackId = meta.episodePlaybackId(episode)
-                resolvedProgressEntries.any { entry ->
-                    entry.videoId == playbackId && entry.isEffectivelyCompleted
-                }
+                history.isCompleted(meta.episodePlaybackId(episode), resolvedProgressEntries)
             },
         )
     }
 
     val action = meta.seriesPrimaryAction(
         content = completedEntry.content,
-        entries = resolvedProgressEntries,
-        watchedItems = resolvedWatchedItems,
+        entries = history.progressFor(contentId, resolvedProgressEntries),
+        watchedItems = history.watchedFor(contentId),
         todayIsoDate = todayIsoDate,
         preferFurthestEpisode = preferFurthestEpisode,
         showUnairedNextUp = showUnairedNextUp,
