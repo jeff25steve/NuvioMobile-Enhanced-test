@@ -3,7 +3,7 @@ name: PR Full Debug Build
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    branches: [enhanced, main-build-testing]
+    branches: [enhanced, main-build-testing, 'fix/**', 'perf/**', 'quality/**']
   workflow_dispatch:
 
 permissions:
