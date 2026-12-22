@@ -1,6 +1,6 @@
 package com.nuvio.app.features.player
 
-import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
 object SubtitleForwarder {
@@ -22,38 +22,31 @@ object SubtitleForwarder {
         secondaryLanguage: String?,
         extras: SubtitleRequestExtras? = null,
         timeoutMs: Long = 10_000L,
-    ): List<SubtitleInput>? {
-        return try {
-            withTimeoutOrNull(timeoutMs) {
-                SubtitleRepository.fetchAddonSubtitles(type, videoId, extras)
+    ): List<SubtitleInput>? = loadForLaunch(preferredLanguage, secondaryLanguage, timeoutMs) {
+        // The global subtitle repository belongs to the in-app player. An external
+        // launch must only read results from its own request.
+        val requests = addonSubtitleRequests(type, videoId, extras)
+        val results = loadAddonSubtitles(requests)
+        orderAddonSubtitlesByPriority(requests.map { it.addonName }, results)
+    }
 
-                // Give the internal coroutine a chance to start and set isLoading = true
-                kotlinx.coroutines.delay(50)
-
-                // Wait for loading to complete (isLoading goes from true back to false)
-                // If it's already false (fetch completed very quickly or never started), skip waiting
-                if (SubtitleRepository.isLoading.value) {
-                    SubtitleRepository.isLoading.first { !it }
-                }
-
-                val allSubtitles = SubtitleRepository.addonSubtitles.value
-
-                val filtered = allSubtitles.filter { subtitle ->
-                    languageMatchesPreference(subtitle.language, preferredLanguage) ||
-                        (secondaryLanguage != null &&
-                            languageMatchesPreference(subtitle.language, secondaryLanguage))
-                }
-
-                filtered.map { subtitle ->
-                    SubtitleInput(
-                        url = subtitle.url,
-                        name = subtitle.display,
-                        lang = subtitle.language,
-                    )
-                }
+    internal suspend fun loadForLaunch(
+        preferredLanguage: String,
+        secondaryLanguage: String?,
+        timeoutMs: Long,
+        load: suspend () -> List<AddonSubtitle>,
+    ): List<SubtitleInput>? = try {
+        withTimeoutOrNull(timeoutMs) {
+            load().filter { subtitle ->
+                languageMatchesPreference(subtitle.language, preferredLanguage) ||
+                    (secondaryLanguage != null && languageMatchesPreference(subtitle.language, secondaryLanguage))
+            }.map { subtitle ->
+                SubtitleInput(url = subtitle.url, name = subtitle.display, lang = subtitle.language)
             }
-        } catch (_: Exception) {
-            null
         }
+    } catch (error: CancellationException) {
+        throw error
+    } catch (_: Exception) {
+        null
     }
 }
