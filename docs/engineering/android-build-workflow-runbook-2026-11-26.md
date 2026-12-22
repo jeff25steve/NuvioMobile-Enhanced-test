@@ -4,6 +4,10 @@
 
 **Read this document before starting an Android CI build.** It records the two proven successful runs (#139 on the CI/preflight branch and #138 on `main-build-testing`) and the workflow that produced them. It is not permission to start a build: only start CI when the user explicitly asks to start/build/test. Before every future run, re-check the current branch HEAD, workflow contents, wrapper, version catalog and existing Actions runs. If any of those have changed, record the difference rather than blindly replaying this historical snapshot.
 
+## Current Android host-test runtime
+
+The November runs below are historical. For current PRs and startup benchmark runs, follow the reusable [Android host regression workflow](../../.github/workflows/android-host-regression.yml). It restores Temurin 17 for application toolchain verification and switches to Temurin 21 before running `:composeApp:testAndroidHostTest`: Robolectric 4.16 requires JDK 21 for tests targeting Android SDK 36. If you rerun that host-test task locally, select JDK 21 for that invocation. Do not change the application's Java target or run the APK build on JDK 21 just to fix a host-test JVM failure. Check the workflow on the revision under test before applying this guidance.
+
 ## 1. Proven successful reference runs
 
 There are **three independently verified successful runs** of this workflow on 26 November. Runs #138 and #141 built `main-build-testing` directly; run #139 built the separate CI/preflight branch. They used different branches and commits. Do not collapse them into one branch history.

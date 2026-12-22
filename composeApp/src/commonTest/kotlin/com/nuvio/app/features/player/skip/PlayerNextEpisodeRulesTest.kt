@@ -1,5 +1,7 @@
 package com.nuvio.app.features.player.skip
 
+import com.nuvio.app.features.details.MetaVideo
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -7,6 +9,46 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PlayerNextEpisodeRulesTest {
+    @Test
+    fun duplicateCurrentEpisodeIsTheImmediateStableSuccessor() {
+        val first = MetaVideo("first", "First", season = 1, episode = 2)
+        val duplicate = first.copy(id = "duplicate")
+        var reads = 0
+        val videos = object : AbstractList<MetaVideo>() {
+            override val size = 100
+            override fun get(index: Int): MetaVideo {
+                reads++
+                return when (index) {
+                    0 -> first
+                    1 -> duplicate
+                    else -> first.copy(episode = index + 1)
+                }
+            }
+        }
+        assertEquals(duplicate, PlayerNextEpisodeRules.resolveNextEpisode(videos, 1, 2))
+        assertEquals(2, reads)
+    }
+
+    @Test
+    fun nextEpisodeMatchesStableOrderForUnsortedAndIncompleteCatalogues() {
+        val random = Random(42)
+        val catalogue = listOf(0, 1, 2, Int.MAX_VALUE, null).flatMap { season ->
+            listOf(null, 1, 2, 2, Int.MAX_VALUE).mapIndexed { index, episode ->
+                MetaVideo("$season-$index", "Video", season = season, episode = episode)
+            }
+        }
+        repeat(24) {
+            val videos = catalogue.shuffled(random).take(random.nextInt(catalogue.size + 1))
+            val ordered = videos.filter { it.season != null && it.episode != null }
+                .sortedWith(compareBy(MetaVideo::season, MetaVideo::episode))
+            for (seed in catalogue) {
+                val index = ordered.indexOfFirst { it.season == seed.season && it.episode == seed.episode }
+                val expected = if (index < 0) null else ordered.getOrNull(index + 1)
+                assertEquals(expected, PlayerNextEpisodeRules.resolveNextEpisode(videos, seed.season, seed.episode))
+            }
+        }
+    }
+
     @Test
     fun preloadPositionSaturatesInsteadOfWrappingAtLongMax() {
         assertEquals(Long.MAX_VALUE, PlayerNextEpisodeRules.preloadPositionMs(Long.MAX_VALUE - 5L, 10L))
