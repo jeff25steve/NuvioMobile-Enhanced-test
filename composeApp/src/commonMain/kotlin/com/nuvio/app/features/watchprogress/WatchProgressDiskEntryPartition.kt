@@ -5,25 +5,20 @@ internal data class WatchProgressDiskEntryPartition(
     val liveTvEntries: List<WatchProgressEntry>,
 )
 
-/** Partitions a decoded disk snapshot in one pass, allocating only the categories present. */
+/** The decoder owns the list. Reuse it when no legacy Live TV rows need removal. */
 internal fun partitionWatchProgressDiskEntries(
-    entries: Collection<WatchProgressEntry>,
+    entries: List<WatchProgressEntry>,
 ): WatchProgressDiskEntryPartition {
-    var progressEntries: ArrayList<WatchProgressEntry>? = null
-    var liveTvEntries: ArrayList<WatchProgressEntry>? = null
+    val firstLive = entries.indexOfFirst { it.isLiveTvEntry() }
+    if (firstLive < 0) return WatchProgressDiskEntryPartition(entries, emptyList())
 
-    for (entry in entries) {
-        if (entry.isLiveTvEntry()) {
-            val destination = liveTvEntries ?: ArrayList<WatchProgressEntry>().also { liveTvEntries = it }
-            destination += entry
-        } else {
-            val destination = progressEntries ?: ArrayList<WatchProgressEntry>().also { progressEntries = it }
-            destination += entry
-        }
+    val progress = ArrayList<WatchProgressEntry>(firstLive)
+    progress.addAll(entries.subList(0, firstLive))
+    val live = arrayListOf(entries[firstLive])
+    val remaining = entries.listIterator(firstLive + 1)
+    while (remaining.hasNext()) {
+        val entry = remaining.next()
+        if (entry.isLiveTvEntry()) live.add(entry) else progress.add(entry)
     }
-
-    return WatchProgressDiskEntryPartition(
-        progressEntries = progressEntries ?: emptyList(),
-        liveTvEntries = liveTvEntries ?: emptyList(),
-    )
+    return WatchProgressDiskEntryPartition(progress, live)
 }
