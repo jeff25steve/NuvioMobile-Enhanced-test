@@ -28,6 +28,17 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("cache-read-only: ${{ github.ref != 'refs/heads/main-build-testing' }}", workflow)
         self.assertIn("cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}", workflow)
 
+    def test_stacked_pr_targets_receive_full_android_validation(self):
+        expected_branches = {
+            ".github/workflows/pr-full-debug-build.yml": "branches: [enhanced, main-build-testing, 'fix/**', 'perf/**', 'quality/**']",
+            ".github/workflows/pr-playstore-debug-build.yml": "branches: [main-build-testing, 'fix/**', 'perf/**', 'quality/**']",
+            ".github/workflows/android-startup-benchmark-contract.yml": "branches: [main-build-testing, 'fix/**', 'perf/**', 'quality/**']",
+            ".github/workflows/test-media3-source-patches.yml": "branches: [main-build-testing, 'fix/**', 'perf/**', 'quality/**']",
+        }
+        for relative_path, trigger in expected_branches.items():
+            with self.subTest(workflow=relative_path):
+                self.assertIn(trigger, read(relative_path))
+
     def test_store_only_workflow_does_not_duplicate_shared_builds(self):
         workflow = read(".github/workflows/pr-playstore-debug-build.yml")
         self.assertIn("ready_for_review", workflow)
