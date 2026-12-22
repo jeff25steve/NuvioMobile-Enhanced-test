@@ -358,9 +358,7 @@ object WatchedRepository {
             lastSuccessfulPushEpochMs = storedPayload.lastSuccessfulPushEpochMs
             deltaCursorEventId = storedPayload.deltaCursorEventId
             deltaInitialized = storedPayload.deltaInitialized
-            val restoredItems = storedPayload.items
-                .map(WatchedItem::normalizedMarkedAt)
-                .associateBy { watchedItemKey(it.type, it.id, it.season, it.episode) }
+            val restoredItems = restoreWatchedItemsByKey(storedPayload.items)
             val restoredProviderPayloads = storedPayload.providerPayloads.mapNotNull { (storageId, providerPayload) ->
                 TrackingProviderId.fromStorage(storageId)?.let { providerId -> providerId to providerPayload }
             }.toMap()
@@ -368,10 +366,8 @@ object WatchedRepository {
                 nuvioItems.putAll(restoredItems)
                 dirtyNuvioKeys += storedPayload.dirtyWatchedKeys.filter { key -> key in restoredItems }
                 restoredProviderPayloads.forEach { (providerId, providerPayload) ->
-                    val providerItemsByKey = (providerPayload.items + expandProviderWatchedItems(providerPayload.itemGroups))
-                        .map(WatchedItem::normalizedMarkedAt)
-                        .associateBy { watchedItemKey(it.type, it.id, it.season, it.episode) }
-                    providerItems[providerId] = providerItemsByKey.toMutableMap()
+                    val providerItemsByKey = restoreWatchedItemsByKey(providerPayload.items, providerPayload.itemGroups)
+                    providerItems[providerId] = providerItemsByKey
                     dirtyProviderKeys[providerId] = providerPayload.dirtyWatchedKeys
                         .filterTo(mutableSetOf()) { key -> key in providerItemsByKey }
                 }
@@ -381,7 +377,7 @@ object WatchedRepository {
             restoredProviderPayloads.forEach { (providerId, providerPayload) ->
                 providerFullyWatchedSeriesKeys[providerId] = providerPayload.fullyWatchedSeriesKeys
                 providerExtraWatchedKeys[providerId] =
-                    providerPayload.extraWatchedKeys + expandExtraWatchedKeys(providerPayload.extraWatchedKeyGroups)
+                    expandExtraWatchedKeys(providerPayload.extraWatchedKeyGroups, providerPayload.extraWatchedKeys)
             }
             loadedProviders += restoredProviderPayloads.keys
         } else {
@@ -841,10 +837,12 @@ object WatchedRepository {
 
     private fun itemsForSourceSnapshot(source: WatchProgressSource): List<WatchedItem> =
         itemsStore.read { nuvioItems, providerItems, _, _ ->
-            val items = source.providerId
-                ?.let { providerId -> providerItems[providerId]?.values.orEmpty() }
-                ?: nuvioItems.values
-            items.toList()
+            // Select a live view under the lock and detach only the requested history.
+            watchedItemsForSource(
+                source = source,
+                nuvioItems = nuvioItems.values,
+                providerItems = providerItems.mapValues { it.value.values },
+            ).toList()
         }
 
     private fun fullyWatchedSeriesKeysForSource(source: WatchProgressSource): Set<String> =
@@ -1267,27 +1265,18 @@ object WatchedRepository {
     }
 
     private fun publish() {
-        val (nuvioItems, providerItems) = itemsStore.read { storedNuvioItems, storedProviderItems, _, _ ->
-            storedNuvioItems.values.toList() to storedProviderItems.mapValues { (_, itemsByKey) ->
-                itemsByKey.values.toList()
-            }
-        }
-        val items = watchedItemsForSource(
-            source = activeSource,
-            nuvioItems = nuvioItems,
-            providerItems = providerItems,
-        )
-            .normalizedAndSortedByNewestMarkedAt()
-        val fullyWatchedSeriesKeys = fullyWatchedSeriesKeysForSource(activeSource)
+        val source = activeSource
+        val items = itemsForSourceSnapshot(source).normalizedAndSortedByNewestMarkedAt()
+        val fullyWatchedSeriesKeys = fullyWatchedSeriesKeysForSource(source)
         val watchedKeys = items.mapTo(linkedSetOf()) {
             watchedItemKey(it.type, it.id, it.season, it.episode)
         }
         // Merge extra watched keys from providers (e.g. Simkl anime alternate IDs)
-        activeSource.providerId?.let { providerId ->
+        source.providerId?.let { providerId ->
             providerExtraWatchedKeys[providerId]?.let { extraKeys -> watchedKeys += extraKeys }
         }
-        val isLoaded = hasLoadedSource(activeSource)
-        val hasLoadedRemoteItems = activeSource.providerId
+        val isLoaded = hasLoadedSource(source)
+        val hasLoadedRemoteItems = source.providerId
             ?.let(providersLoadedFromRemote::contains)
             ?: nuvioHasLoadedRemote
         _fullyWatchedSeriesKeys.value = fullyWatchedSeriesKeys + expandedSiblingKeys
@@ -1298,7 +1287,7 @@ object WatchedRepository {
             hasLoadedRemoteItems = hasLoadedRemoteItems,
         )
         log.i {
-            "Watched publish source=$activeSource provider=${activeSource.providerId?.storageId ?: "nuvio"} " +
+            "Watched publish source=$source provider=${source.providerId?.storageId ?: "nuvio"} " +
                 "items=${items.size} keys=${watchedKeys.size} fullyWatchedSeries=${fullyWatchedSeriesKeys.size} " +
                 "isLoaded=$isLoaded hasLoadedRemote=$hasLoadedRemoteItems " +
                 "itemKeys=[${diagnosticItemKeySample(items)}] " +

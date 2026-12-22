@@ -8,6 +8,47 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class StoredWatchedPayloadTest {
+    @Test
+    fun restoringMixedHistoryKeepsLastRowAndFirstKeyOrder() {
+        val legacy = WatchedItem(
+            id = "tmdb:123", type = "series", name = "Old", season = 1, episode = 1,
+            markedAtEpochMs = 10L,
+        )
+        val other = legacy.copy(id = "other", markedAtEpochMs = 20260425100200L)
+        val replacement = legacy.copy(name = "New", trackingProviderId = "trakt", markedAtEpochMs = 5L)
+        val restored = restoreWatchedItemsByKey(
+            listOf(legacy, other),
+            compactProviderWatchedItems(listOf(replacement)),
+        )
+        assertEquals(listOf(replacement, other.normalizedMarkedAt()), restored.values.toList())
+        assertEquals(listOf("series:tmdb:123:1:1", "series:other:1:1"), restored.keys.toList())
+    }
+
+    @Test
+    fun restoredAliasesKeepLegacyOrderAndCollapseOverlappingGroups() {
+        val legacy = linkedSetOf("movie:123:-1:-1", "series:tmdb:1:1:1")
+        val group = StoredWatchedAliasGroup("series", listOf("tmdb:1"), mapOf(1 to listOf(1, 2)))
+        assertEquals(
+            legacy.toList() + "series:tmdb:1:1:2",
+            expandExtraWatchedKeys(listOf(group), legacy).toList(),
+        )
+    }
+
+    @Test
+    fun expandingProviderItemsDoesNotMaterializeTheWholeHistory() {
+        var reads = 0
+        val entries = object : AbstractList<StoredWatchedItemEntry>() {
+            override val size = 1_000
+            override fun get(index: Int): StoredWatchedItemEntry {
+                reads++
+                return StoredWatchedItemEntry(season = 1, episode = index + 1)
+            }
+        }
+        val group = StoredWatchedItemGroup(id = "s", type = "series", name = "Show", entries = entries)
+        assertEquals(1, expandProviderWatchedItems(listOf(group)).first().episode)
+        assertEquals(1, reads)
+    }
+
     private val json = Json {
         ignoreUnknownKeys = true
         encodeDefaults = true
