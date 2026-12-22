@@ -8,6 +8,24 @@ import kotlin.test.assertTrue
 
 class EpisodeReleaseDateParserTest {
     @Test
+    fun shortYearHintsAndInvalidPlainDatesStayUnknown() {
+        for (value in listOf("2026", "2026-03", "2026-02-29", "1900-02-29", "2026-04-31", "2026-13-01", "2026-00-01", "2026-01-00", "2026-0x-12", "2026/01/01")) {
+            assertNull(parseEpisodeReleaseEpochMs(value), value)
+            assertNull(parseEpisodeReleaseLocalDate(value), value)
+        }
+    }
+
+    @Test
+    fun plainAndEmbeddedDatesUseTheSameUtcDayIncludingLeapCenturies() {
+        for (value in listOf("0001-01-01", "1969-12-31", "1970-01-01", "2000-02-29", "2024-02-29", "9999-12-31")) {
+            val expected = requireNotNull(parseEpisodeReleaseEpochMs("${value}T00:00:00Z"))
+            assertEquals(expected, parseEpisodeReleaseEpochMs(" $value "))
+            assertEquals(expected, parseEpisodeReleaseEpochMs("Premiered $value (US)"))
+            assertEquals(value, parseEpisodeReleaseLocalDate(" $value "))
+        }
+    }
+
+    @Test
     fun zonedTimestampUsesViewerLocalCalendarDate() {
         assertEquals(
             "2026-07-15",
