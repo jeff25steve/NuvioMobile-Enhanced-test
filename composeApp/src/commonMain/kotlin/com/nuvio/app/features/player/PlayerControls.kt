@@ -1275,6 +1275,7 @@ internal fun PlayerSeekBar(
     val bufferedFraction = playerBufferedFraction(bufferedPositionMs, durationMs)
     val chapterMarks = remember(chapters, durationMs) { chapters.chapterMarkFractions(durationMs) }
     val seekDescription = stringResource(Res.string.player_seek_position)
+    var lastDragMs by remember(seekDurationMs) { mutableStateOf<Long?>(null) }
     val seekState = remember(seekDurationMs) { SliderState(trackRange = 0f..seekDurationMs.toFloat()) }
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
@@ -1322,8 +1323,16 @@ internal fun PlayerSeekBar(
                         .onSizeChanged { trackWidthPx = it.width }
                         .semantics { contentDescription = seekDescription },
                     state = seekState,
-                    onValueChange = { value -> onScrubChange(value.toLong()) },
-                    onValueChangeFinished = { onScrubFinished(framePositionMs.coerceIn(0L, seekDurationMs)) },
+                    onValueChange = { value ->
+                        val target = value.toLong().coerceIn(0L, seekDurationMs)
+                        lastDragMs = target
+                        onScrubChange(target)
+                    },
+                    onValueChangeFinished = {
+                        // The final pointer event can precede recomposition of framePositionMs.
+                        onScrubFinished((lastDragMs ?: framePositionMs).coerceIn(0L, seekDurationMs))
+                        lastDragMs = null
+                    },
                     enabled = durationMs > 0L,
                     interactionSource = interactionSource,
                     track = { sliderState -> PlayerProgressTrack(sliderState, bufferedFraction, chapterMarks) },
