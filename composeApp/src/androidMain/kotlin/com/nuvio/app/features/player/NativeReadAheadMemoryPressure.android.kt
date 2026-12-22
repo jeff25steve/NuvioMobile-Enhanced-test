@@ -109,6 +109,63 @@ internal class NativeReadAheadMemoryBudget(
         return NativeReadAheadMemorySnapshot(capacityBytes = capacity, isLowMemory = constrained)
     }
 
+    // A window participates in sharing while its producer runs. Leases outlive their
+    // producer when a reader reaches EOF with data still in the queue.
+    private val lock = Any()
+    private var producers = 0
+    private var reserved = 0L
+    val reservedBytes: Long get() = synchronized(lock) { reserved }
+
+    fun openWindow(): Window = synchronized(lock) {
+        val window = Window()
+        producers++
+        window
+    }
+
+    inner class Window internal constructor() : AutoCloseable {
+        private var closed = false
+        private var owned = 0L
+
+        private fun share(): Long = snapshot().capacityBytes / producers.coerceAtLeast(1)
+
+        fun canRecycle(): Boolean = synchronized(lock) {
+            !closed && !isMemoryConstrained && owned <= share() && reserved <= configuredCapacityBytes
+        }
+
+        fun availableBytes(): Long = synchronized(lock) {
+            if (closed) 0L else (share() - owned).coerceAtLeast(0L)
+        }
+
+        fun reserve(bytes: Int): AutoCloseable? = synchronized(lock) {
+            val capacity = snapshot().capacityBytes
+            if (closed || bytes <= 0 || bytes > capacity - reserved ||
+                bytes > capacity / producers - owned
+            ) return null
+            var returned = false
+            val lease = AutoCloseable {
+                synchronized(lock) {
+                    if (!returned) {
+                        returned = true
+                        owned -= bytes
+                        reserved -= bytes
+                    }
+                }
+            }
+            owned += bytes
+            reserved += bytes
+            lease
+        }
+
+        override fun close() {
+            synchronized(lock) {
+                if (!closed) {
+                    closed = true
+                    producers--
+                }
+            }
+        }
+    }
+
     companion object {
         const val LOW_MEMORY_READ_AHEAD_CAPACITY_BYTES = 128L * 1024L * 1024L
     }
