@@ -13,7 +13,7 @@ done
 # Every PR targeting the integration branch must receive the stable
 # contract check; the trusted planner selects the host lane by changed paths.
 grep -Fq 'pull_request:' "$CONTRACT_WORKFLOW" || { echo "FAIL: host regression gate must run on pull requests." >&2; exit 1; }
-grep -Fq 'branches: [main-build-testing]' "$CONTRACT_WORKFLOW" || { echo "FAIL: PR trigger must include main-build-testing." >&2; exit 1; }
+grep -Fq "branches: [main-build-testing, 'fix/**', 'perf/**', 'quality/**']" "$CONTRACT_WORKFLOW" || { echo "FAIL: PR trigger must include main-build-testing." >&2; exit 1; }
 grep -Fq 'ready_for_review' "$CONTRACT_WORKFLOW" || { echo "FAIL: ready-for-review must activate the validation lanes." >&2; exit 1; }
 grep -Fq 'run_host_regression' "$CONTRACT_WORKFLOW" || { echo "FAIL: trusted planner must select the host regression lane." >&2; exit 1; }
 grep -Fq 'python3 scripts/ci/pr-validation-plan.py' "$CONTRACT_WORKFLOW" || { echo "FAIL: PR workflow must use the trusted changed-file planner." >&2; exit 1; }
