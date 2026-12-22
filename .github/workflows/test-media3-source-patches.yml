@@ -4,7 +4,7 @@ name: Test Media3 1.11.1 Common, Extractor, UI and ExoPlayer Patches
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    branches: [main-build-testing]
+    branches: [main-build-testing, 'fix/**', 'perf/**', 'quality/**']
 
 permissions:
   contents: read
