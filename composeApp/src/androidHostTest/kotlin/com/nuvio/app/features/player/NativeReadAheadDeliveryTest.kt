@@ -1,0 +1,169 @@
+@file:OptIn(androidx.media3.common.util.UnstableApi::class)
+
+package com.nuvio.app.features.player
+
+import androidx.media3.common.C
+import androidx.media3.datasource.ByteArrayDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.IOException
+import java.nio.ByteBuffer
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.test.assertContentEquals
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class NativeReadAheadDeliveryTest {
+    private val data = ByteArray(100_003) { (it * 31).toByte() }
+    private val spec = DataSpec.Builder().setUri("https://example.com/video.mp4").build()
+
+    private fun drain(source: DataSource) {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(787)
+        while (true) {
+            val count = source.read(buffer, 3, 781)
+            if (count == C.RESULT_END_OF_INPUT) break
+            assertTrue(count in 1..781)
+            output.write(buffer, 3, count)
+        }
+        assertContentEquals(data, output.toByteArray())
+    }
+
+    @Test(timeout = 15000)
+    fun lateReaderDrainsWhileFirstReaderIsPausedWithAllCapacity() {
+        val budget = NativeReadAheadMemoryBudget(32768, { false })
+        val allocated = CountDownLatch(1)
+        val paused = NativeReadAheadDataSource(ByteArrayDataSource(data), budget, File(".")) { _, size ->
+            allocated.countDown()
+            NativeBlock(ByteBuffer.allocate(size)) {}
+        }
+        val active = NativeReadAheadDataSource(ByteArrayDataSource(data), budget, File(".")) { _, _ ->
+            throw AssertionError("reserved memory was already in use")
+        }
+        try {
+            paused.open(spec)
+            assertTrue(allocated.await(5, TimeUnit.SECONDS))
+            active.open(spec)
+            drain(active)
+            assertEquals(32768L, budget.reservedBytes)
+            drain(paused)
+        } finally {
+            active.close()
+            paused.close()
+        }
+        assertEquals(0L, budget.reservedBytes)
+    }
+
+    @Test(timeout = 15000)
+    fun exhaustedSiblingCannotBlockDeliveryOrCorruptShortReads() {
+        val budget = NativeReadAheadMemoryBudget(65536, { false })
+        val sibling = budget.openWindow()
+        val occupied = assertNotNull(sibling.reserve(65536))
+        val allocations = AtomicInteger()
+        val releases = AtomicInteger()
+        val source = NativeReadAheadDataSource(ByteArrayDataSource(data), budget, File(".")) { _, size ->
+            allocations.incrementAndGet()
+            NativeBlock(ByteBuffer.allocate(size)) { releases.incrementAndGet() }
+        }
+        try {
+            source.open(spec)
+            drain(source)
+        } finally {
+            source.close()
+            occupied.close()
+            sibling.close()
+        }
+        assertEquals(0, allocations.get())
+        repeat(5) {
+            try {
+                source.open(spec)
+                drain(source)
+            } finally {
+                source.close()
+            }
+            assertEquals(0L, budget.reservedBytes)
+            assertEquals(allocations.get(), releases.get())
+        }
+        assertTrue(allocations.get() > 0)
+    }
+
+    @Test(timeout = 15000)
+    fun failedMappingPreservesBytesAlreadyReadAndStopsRetrying() {
+        val budget = NativeReadAheadMemoryBudget(65536, { false })
+        val attempts = AtomicInteger()
+        val source = NativeReadAheadDataSource(ByteArrayDataSource(data), budget, File(".")) { _, _ ->
+            attempts.incrementAndGet()
+            throw IOException("mapping unavailable")
+        }
+        try {
+            source.open(spec)
+            drain(source)
+            assertEquals(1, attempts.get())
+            assertEquals(0L, budget.reservedBytes)
+        } finally {
+            source.close()
+        }
+    }
+
+    @Test(timeout = 15000)
+    fun closeWakesProducerWithFullQueueAndReturnsLease() {
+        val budget = NativeReadAheadMemoryBudget(4096, { false })
+        val allocated = CountDownLatch(1)
+        val released = CountDownLatch(1)
+        val source = NativeReadAheadDataSource(ByteArrayDataSource(data), budget, File(".")) { _, size ->
+            allocated.countDown()
+            NativeBlock(ByteBuffer.allocate(size)) { released.countDown() }
+        }
+        try {
+            source.open(spec)
+            assertTrue(allocated.await(5, TimeUnit.SECONDS))
+        } finally {
+            source.close()
+        }
+        assertTrue(released.await(5, TimeUnit.SECONDS))
+        assertEquals(0L, budget.reservedBytes)
+    }
+
+    @Test(timeout = 15000)
+    fun upstreamFailureFollowsQueuedBytes() {
+        val input = ByteArrayDataSource(data)
+        val upstream = object : DataSource by input {
+            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+                val count = input.read(buffer, offset, length)
+                if (count == C.RESULT_END_OF_INPUT) throw IOException("upstream")
+                return count
+            }
+        }
+        val budget = NativeReadAheadMemoryBudget(65536, { false })
+        val source = NativeReadAheadDataSource(upstream, budget, File(".")) { _, size ->
+            NativeBlock(ByteBuffer.allocate(size)) {}
+        }
+        try {
+            source.open(spec)
+            val actual = ByteArray(data.size)
+            var cursor = 0
+            while (cursor < actual.size) {
+                val count = source.read(actual, cursor, actual.size - cursor)
+                assertTrue(count > 0)
+                cursor += count
+            }
+            assertContentEquals(data, actual)
+            assertEquals("upstream", assertFailsWith<IOException> { source.read(actual, 0, 1) }.message)
+        } finally {
+            source.close()
+        }
+        assertEquals(0L, budget.reservedBytes)
+    }
+}
