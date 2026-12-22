@@ -111,14 +111,10 @@ import com.nuvio.app.features.collection.CollectionRepository
 import com.nuvio.app.features.profiles.ProfileRepository
 import com.nuvio.app.features.home.components.HomeCollectionRowSection
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.first
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.Semaphore
-import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.yield
@@ -820,7 +816,7 @@ fun HomeScreen(
             }
 
             val todayIsoDate = CurrentDateProvider.todayIsoDate()
-            val semaphore = Semaphore(NEXT_UP_RESOLUTION_CONCURRENCY)
+            val history = HomeNextUpHistory(watchProgressUiState.entries, nextUpWatchedItems)
             val freshResults = mutableMapOf<String, Pair<Long, ContinueWatchingItem>>()
             val processedFreshContentIds = mutableSetOf<String>()
 
@@ -829,34 +825,24 @@ fun HomeScreen(
             ) {
                 if (candidates.isEmpty()) return
 
-                val results = Channel<HomeNextUpCandidateResolution>(Channel.UNLIMITED)
-                candidates.forEach { completedEntry ->
-                    launch {
-                        val attempt = try {
-                            semaphore.withPermit {
-                                resolveHomeNextUpCandidate(
-                                    completedEntry = completedEntry,
-                                    watchProgressEntries = watchProgressUiState.entries,
-                                    watchedItems = nextUpWatchedItems,
-                                    cachedFallbackItem = cachedNextUpItems[completedEntry.content.id]?.second,
-                                    todayIsoDate = todayIsoDate,
-                                    preferFurthestEpisode = continueWatchingPreferences.upNextFromFurthestEpisode,
-                                    showUnairedNextUp = continueWatchingPreferences.showUnairedNextUp,
-                                    dismissedNextUpKeys = continueWatchingPreferences.dismissedNextUpKeys,
-                                    providerOwnsCompletedHistory = progressProviderOwnsCompletedHistory,
-                                )
-                            }
-                        } catch (error: Throwable) {
-                            if (error is CancellationException) throw error
-                            HomeNextUpResolutionAttempt.transientFailure()
-                        }
-                        results.send(
-                            HomeNextUpCandidateResolution(
-                                candidate = completedEntry,
-                                attempt = attempt,
-                            ),
+                val results = homeNextUpResults(candidates, NEXT_UP_RESOLUTION_CONCURRENCY) { completedEntry ->
+                    val attempt = try {
+                        resolveHomeNextUpCandidate(
+                            completedEntry = completedEntry,
+                            watchProgressEntries = watchProgressUiState.entries,
+                            history = history,
+                            cachedFallbackItem = cachedNextUpItems[completedEntry.content.id]?.second,
+                            todayIsoDate = todayIsoDate,
+                            preferFurthestEpisode = continueWatchingPreferences.upNextFromFurthestEpisode,
+                            showUnairedNextUp = continueWatchingPreferences.showUnairedNextUp,
+                            dismissedNextUpKeys = continueWatchingPreferences.dismissedNextUpKeys,
+                            providerOwnsCompletedHistory = progressProviderOwnsCompletedHistory,
                         )
+                    } catch (error: Throwable) {
+                        if (error is CancellationException) throw error
+                        HomeNextUpResolutionAttempt.transientFailure()
                     }
+                    HomeNextUpCandidateResolution(candidate = completedEntry, attempt = attempt)
                 }
 
                 var remaining = candidates.size
@@ -879,10 +865,7 @@ fun HomeScreen(
                         resolution = if (remaining == 0) {
                             null
                         } else {
-                            results.tryReceive().getOrNull()
-                                ?: withTimeoutOrNull(NEXT_UP_PUBLISH_INTERVAL - lastPublish.elapsedNow()) {
-                                    results.receive()
-                                }
+                            results.receiveNextUpBeforePublish(NEXT_UP_PUBLISH_INTERVAL - lastPublish.elapsedNow())
                         }
                     }
 
@@ -911,7 +894,6 @@ fun HomeScreen(
                     }
                     yield()
                 }
-                results.close()
             }
 
             resolveCandidatesStreaming(candidates = resolutionCandidates)
@@ -1684,7 +1666,7 @@ internal fun classifyHomeNextUpCandidateMetadata(
 private suspend fun resolveHomeNextUpCandidate(
     completedEntry: CompletedSeriesCandidate,
     watchProgressEntries: List<WatchProgressEntry>,
-    watchedItems: List<WatchedItem>,
+    history: HomeNextUpHistory,
     cachedFallbackItem: ContinueWatchingItem?,
     todayIsoDate: String,
     preferFurthestEpisode: Boolean,
@@ -1710,31 +1692,23 @@ private suspend fun resolveHomeNextUpCandidate(
         entries = watchProgressEntries,
         contentId = contentId,
     )
-    val resolvedWatchedItems = watchedItems
-    val resolvedWatchedKeys = resolvedWatchedItems.mapTo(linkedSetOf()) { item ->
-        watchedItemKey(item.type, item.id, item.season, item.episode)
-    }
-
     if (!providerOwnsCompletedHistory) {
         WatchedRepository.reconcileFullyWatchedSeriesState(
             meta = meta,
             todayIsoDate = todayIsoDate,
             isEpisodeWatched = { episode ->
-                watchedItemKey(meta.type, meta.id, episode.season, episode.episode) in resolvedWatchedKeys
+                history.isWatched(watchedItemKey(meta.type, meta.id, episode.season, episode.episode))
             },
             isEpisodeCompleted = { episode ->
-                val playbackId = meta.episodePlaybackId(episode)
-                resolvedProgressEntries.any { entry ->
-                    entry.videoId == playbackId && entry.isEffectivelyCompleted
-                }
+                history.isCompleted(meta.episodePlaybackId(episode), resolvedProgressEntries)
             },
         )
     }
 
     val action = meta.seriesPrimaryAction(
         content = completedEntry.content,
-        entries = resolvedProgressEntries,
-        watchedItems = resolvedWatchedItems,
+        entries = history.progressFor(contentId, resolvedProgressEntries),
+        watchedItems = history.watchedFor(contentId),
         todayIsoDate = todayIsoDate,
         preferFurthestEpisode = preferFurthestEpisode,
         showUnairedNextUp = showUnairedNextUp,

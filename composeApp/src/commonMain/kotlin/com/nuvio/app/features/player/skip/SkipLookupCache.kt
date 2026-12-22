@@ -19,6 +19,10 @@ internal class SkipLookupCache<T>(
     private val lock = SynchronizedObject()
     private val entries = LinkedHashMap<String, Entry<T>>()
 
+    fun clear() {
+        synchronized(lock) { entries.clear() }
+    }
+
     operator fun get(key: String): List<T>? = synchronized(lock) {
         val entry = entries.remove(key) ?: return@synchronized null
         if (entry.retryAt?.hasPassedNow() == true) return@synchronized null

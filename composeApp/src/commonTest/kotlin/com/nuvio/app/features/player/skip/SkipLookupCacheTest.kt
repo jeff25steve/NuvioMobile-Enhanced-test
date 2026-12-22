@@ -30,6 +30,18 @@ class SkipLookupCacheTest {
     }
 
     @Test
+    fun clearDropsBothSuccessfulAndNegativeLookups() {
+        val cache = SkipLookupCache<String>(capacity = 2)
+        cache["success"] = listOf("opening")
+        cache["miss"] = emptyList()
+
+        cache.clear()
+
+        assertNull(cache["success"])
+        assertNull(cache["miss"])
+    }
+
+    @Test
     fun lateEmptyResponseCannotDisplaceAnExistingSuccess() {
         val cache = SkipLookupCache<String>(capacity = 2)
         cache["episode"] = listOf("opening")
