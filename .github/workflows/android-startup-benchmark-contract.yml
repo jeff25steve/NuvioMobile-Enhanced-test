@@ -3,7 +3,7 @@ name: Android Startup Benchmark Contract
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
-    branches: [main-build-testing]
+    branches: [main-build-testing, 'fix/**', 'perf/**', 'quality/**']
   workflow_dispatch:
 
 permissions:
