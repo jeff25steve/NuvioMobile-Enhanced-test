@@ -3,6 +3,7 @@ package com.nuvio.app.features.library
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import kotlin.test.Test
@@ -11,6 +12,25 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class LibraryReleaseCalendarProgressTest {
+    @Test
+    fun providerTimeoutDoesNotStrandQueuedSeries() = runTest {
+        val completed = mutableListOf<Int>()
+        withTimeout(1_000) {
+            libraryCalendarSeriesFetchResults(
+                items = listOf(1, 2, 3, 4),
+                maxConcurrent = 1,
+            ) { series ->
+                if (series == 1) withTimeout(10) { awaitCancellation() }
+                series
+            }.collect { (series, result) ->
+                if (series == 1) assertTrue(result.isFailure)
+                else assertEquals(series, result.getOrThrow())
+                completed += series
+            }
+        }
+        assertEquals(listOf(1, 2, 3, 4), completed)
+    }
+
     @Test
     fun fastSeriesPublishesBeforeSlowSiblingCompletes() = runTest {
         val finishSlow = CompletableDeferred<String>()

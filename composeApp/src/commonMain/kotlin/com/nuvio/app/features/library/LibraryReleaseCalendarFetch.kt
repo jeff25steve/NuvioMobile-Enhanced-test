@@ -2,6 +2,9 @@ package com.nuvio.app.features.library
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
@@ -33,10 +36,12 @@ internal fun <T, R> libraryCalendarSeriesFetchResults(
         launch {
             for (item in workQueue) {
                 val result = try {
-                    Result.success(fetch(item))
+                    Result.success(coroutineScope { fetch(item) })
                 } catch (cancellation: CancellationException) {
-                    throw cancellation
-                } catch (error: Throwable) {
+                    // A provider timeout must not retire a worker with queued series.
+                    currentCoroutineContext().ensureActive()
+                    Result.failure(cancellation)
+                } catch (error: Exception) {
                     Result.failure(error)
                 }
                 send(item to result)
