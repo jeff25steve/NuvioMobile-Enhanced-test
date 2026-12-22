@@ -476,10 +476,8 @@ fun MetaDetailsScreen(
         uiState.isLoading,
         trackingSettingsUiState.moreLikeThisSource,
         traktAuthUiState.mode,
-        tmdbSettingsUiState.enabled,
-        tmdbSettingsUiState.useMoreLikeThis,
-        tmdbSettingsUiState.useEpisodeRatings,
-        tmdbSettingsUiState.language,
+        tmdbSettingsUiState,
+        playerSettingsUiState.privateViewingEnabled,
         mdbListSettings,
     ) {
         if (displayedMeta != null && !uiState.isLoading) {
@@ -1661,6 +1659,17 @@ fun MetaDetailsScreen(
                                                         selectedEpisodeForActions = video
                                                     },
                                                 )
+                                            }
+                                        }
+                                    }
+
+                                    if (meta.tvMazeShowId != null || meta.imageCredits.isNotEmpty()) {
+                                        item(key = "detail-sources", contentType = "detail_sources") {
+                                            DetailSectionContainer(
+                                                horizontalPadding = contentHorizontalPadding,
+                                                contentMaxWidth = contentMaxWidth,
+                                            ) {
+                                                DetailSources(meta)
                                             }
                                         }
                                     }

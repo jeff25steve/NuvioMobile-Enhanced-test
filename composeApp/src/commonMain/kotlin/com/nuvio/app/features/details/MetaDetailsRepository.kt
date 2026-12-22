@@ -309,7 +309,8 @@ object MetaDetailsRepository {
                         fallbackItemId = id,
                         fallbackItemType = type,
                         settings = mdbListSettings,
-                        settingsFingerprint = metaScreenSettingsFingerprint,
+                        requestKey = requestKey,
+                        requestJob = requestJob,
                     )
                 }
                 if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
@@ -363,9 +364,9 @@ object MetaDetailsRepository {
         }
 
         launchActiveLoad(requestKey) { requestJob ->
-            val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
+            var metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
-            val manifests = findReadyMetaManifestCandidates(
+            var manifests = findReadyMetaManifestCandidates(
                 type = type,
                 originalId = id,
                 resolvedId = metaLookupId,
@@ -373,6 +374,19 @@ object MetaDetailsRepository {
                 catalogMetaProviderKey = catalogMetaProviderKey,
             )
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+            // Keep direct providers on the fast path. Only bridge a TMDB-only catalogue
+            // when no installed metadata provider can handle its native identifier.
+            if (manifests.isEmpty() && metaLookupId == id && savedOfflineMeta == null) {
+                val mapped = OpenMetadata.resolveTitle(type, id)
+                if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                if (mapped != null) {
+                    metaLookupId = mapped
+                    manifests = findReadyMetaManifestCandidates(
+                        type, id, mapped, preferredMetaProviderKey, catalogMetaProviderKey,
+                    )
+                    if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
+                }
+            }
             InAppLogger.info("Metadata/MetaDetailsRepository", "Resolved meta lookup id=$metaLookupId manifests=${manifests.size} originalId=$id")
             val attemptedPreferredProviderKey = preferredMetaProviderKey
                 ?.trim()
@@ -1069,7 +1083,8 @@ object MetaDetailsRepository {
                 fallbackItemId = fallbackItemId,
                 fallbackItemType = fallbackItemType,
                 settings = mdbListSettings,
-                settingsFingerprint = metaScreenSettingsFingerprint,
+                requestKey = requestKey,
+                requestJob = requestJob,
             )
         }
         if (!isCurrentLoad(requestKey, requestJob)) return
@@ -1087,7 +1102,26 @@ object MetaDetailsRepository {
         fallbackItemId: String,
         fallbackItemType: String,
         settings: com.nuvio.app.features.mdblist.MdbListSettings,
-        settingsFingerprint: String,
+        requestKey: String,
+        requestJob: Job,
+    ): MetaDetails = OpenMetadata.enrich(
+        meta = meta,
+        requestId = fallbackItemId,
+        s = TmdbSettingsRepository.snapshot(),
+        preferred = { enrichPreferredSources(meta, fallbackItemId, fallbackItemType, settings) },
+    ) { partial ->
+        withContext(Dispatchers.Main) {
+            if (isCurrentLoad(requestKey, requestJob)) {
+                _uiState.value = MetaDetailsUiState(isLoading = true, meta = partial.withUnreleasedFilter())
+            }
+        }
+    }
+
+    private suspend fun enrichPreferredSources(
+        meta: MetaDetails,
+        fallbackItemId: String,
+        fallbackItemType: String,
+        settings: com.nuvio.app.features.mdblist.MdbListSettings,
     ): MetaDetails {
         val mdbListEnrichedMeta = withTimeoutOrNull(MDBLIST_ENRICH_TIMEOUT_MS) {
             MdbListMetadataService.enrichMeta(
@@ -1216,7 +1250,8 @@ object MetaDetailsRepository {
         if (shouldFetchMdbListOnMetaScreen(meta, fallbackItemId, settings)) return true
         TmdbSettingsRepository.ensureLoaded()
         if (OmdbEpisodeRatingsService.shouldApply(meta, TmdbSettingsRepository.snapshot())) return true
-        return shouldApplyMoreLikeThisSource(meta)
+        return shouldApplyMoreLikeThisSource(meta) ||
+            OpenMetadata.supports(meta, fallbackItemId, TmdbSettingsRepository.snapshot())
     }
 
     private fun shouldApplyMoreLikeThisSource(meta: MetaDetails): Boolean {
@@ -1248,6 +1283,7 @@ object MetaDetailsRepository {
             append("|mdblist_account=${settings.accountScope.takeUnless { settings.hasApiKey }}")
             append("|more_like=${trackingSettings.moreLikeThisSource}:$traktAuthMode:${shouldUseSimklMoreLikeThis(trackingSettings.moreLikeThisSource)}")
             append("|tmdb=${tmdbSettings.enabled}:${tmdbSettings.useMoreLikeThis}:${tmdbSettings.language}")
+            append("|open=${OpenMetadata.enabled(tmdbSettings)}")
             append("|omdb=${OmdbEpisodeRatingsService.hasApiKey}:${tmdbSettings.useEpisodeRatings}")
         }
     }
