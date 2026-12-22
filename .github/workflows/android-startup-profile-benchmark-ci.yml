@@ -101,7 +101,16 @@ jobs:
           cache-read-only: ${{ github.event_name == 'pull_request' }}
           # Cross-run configuration-cache reuse requires a shared GRADLE_ENCRYPTION_KEY.
           # Keep the project-local cache within this job; do not archive it with a machine-local key.
+      - name: Restore pinned Media3 UI candidate
+        id: media3-ui-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
       - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
       - name: Restore Java 17 for the Nuvio application build
@@ -436,10 +445,10 @@ jobs:
                 exit 1
               }
               manifest_xml="$("$apkanalyzer_bin" manifest print "$app_apk")"
-              grep -Fq '<profileable' <<<"$manifest_xml" && grep -Fq 'android:shell="true"' <<<"$manifest_xml" || {
+              if ! grep -Fq '<profileable' <<<"$manifest_xml" || ! grep -Fq 'android:shell="true"' <<<"$manifest_xml"; then
                 echo "$flavor/$variant app APK is missing android:profileable android:shell=true." >&2
                 exit 1
-              }
+              fi
 
               if [[ "$variant" == "benchmarkRelease" ]]; then
                 mapping_file="androidApp/build/outputs/mapping/${flavor}BenchmarkRelease/mapping.txt"
@@ -570,7 +579,8 @@ jobs:
 
           (
             cd phone-benchmark
-            find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS.txt
+            find . -type f ! -name SHA256SUMS.txt -print0 | sort -z | xargs -0 sha256sum > "$RUNNER_TEMP/phone-SHA256SUMS.txt"
+            mv "$RUNNER_TEMP/phone-SHA256SUMS.txt" SHA256SUMS.txt
             sha256sum --check SHA256SUMS.txt
           )
           test "$(find phone-benchmark -maxdepth 1 -type f | wc -l)" -eq 12 || {

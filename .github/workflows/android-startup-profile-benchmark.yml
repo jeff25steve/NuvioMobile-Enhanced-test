@@ -147,8 +147,28 @@ jobs:
           validate-wrappers: true
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
+      - name: Restore pinned Media3 UI candidate
+        id: media3-ui-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
       - name: Build and verify patched Media3 UI AAR
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
+
+      - name: Stage verified Media3 UI for the integration branch
+        if: steps.media3-ui-cache.outputs.cache-hit != 'true' && steps.media3-ui-cache.outputs.cache-primary-key != ''
+        run: install -m 0644 tools/media3/repository/androidx/media3/media3-ui/1.11.1/media3-ui-1.11.1.aar "$RUNNER_TEMP/media3-ui.aar"
+
+      - name: Save verified Media3 UI
+        if: steps.media3-ui-cache.outputs.cache-hit != 'true' && steps.media3-ui-cache.outputs.cache-primary-key != ''
+        uses: actions/cache/save@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: ${{ steps.media3-ui-cache.outputs.cache-primary-key }}
 
       - name: Upload patched Media3 UI AAR
         uses: actions/upload-artifact@v7
