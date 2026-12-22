@@ -61,6 +61,7 @@ jobs:
           set -euo pipefail
           python3 scripts/tests/test-pr-validation-plan.py
           python3 scripts/tests/test-pr-validation-workflows.py
+          python3 scripts/tests/test-pr-validation-ios.py
           python3 scripts/tests/test-pr-host-regression-wiring.py
           python3 scripts/tests/test-apk-provenance.py
           sh scripts/tests/test-media3-build-pipeline-contract.sh
