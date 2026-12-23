@@ -382,7 +382,9 @@ val rust = tasks.register<CargoNdkBuild>("buildRust") {
     cargoExecutable.set(cargoExecutablePath)
     rustToolchainFingerprint.set(rustToolchainFingerprintProvider)
     toolchainConfigurationFiles.from(cargoToolchainConfigurationFiles)
-    sources.from(fileTree(native) { exclude("target/**", "**/*.md") })
+    // The Go engine has separate inputs and verified outputs in usenet/android.gradle.kts.
+    // Downloading its ABI binaries must not invalidate the Cargo workspace.
+    sources.from(fileTree(native) { exclude("target/**", "usenet/**", "**/*.md") })
     crate = "aiostreams-native-android"
     abis = if (buildsArm64BenchmarkApks) {
         listOf("arm64-v8a")
