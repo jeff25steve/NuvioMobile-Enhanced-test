@@ -26,6 +26,7 @@ import com.nuvio.app.features.servers.message
 import com.nuvio.app.features.servers.serverFailure
 import com.nuvio.app.features.tmdb.TmdbMetadataService
 import com.nuvio.app.features.tmdb.TmdbService
+import com.nuvio.app.features.tmdb.TmdbSettings
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.features.tmdb.TMDB_RECOMMENDATIONS_PAGE_SIZE
 import com.nuvio.app.features.trakt.TraktAuthRepository
@@ -105,6 +106,7 @@ object MetaDetailsRepository {
     private val _uiState = MutableStateFlow(MetaDetailsUiState())
     val uiState: StateFlow<MetaDetailsUiState> = _uiState.asStateFlow()
     private var activeRequestKey: String? = null
+    private var activeSettingsFingerprint: String? = null
     private var activeLoadJob: Job? = null
     private val cachedMetaByRequestKey = MetaCacheLru<CachedMetaEntry>(
         maxEntries = MAX_CACHED_META_ENTRIES,
@@ -137,6 +139,8 @@ object MetaDetailsRepository {
         val currentState = _uiState.value
         val mdbListSettings = MdbListSettingsRepository.snapshot()
         val metaScreenSettingsFingerprint = buildMetaScreenSettingsFingerprint(mdbListSettings)
+        val sameRequestAndSettings = activeRequestKey == requestKey &&
+            activeSettingsFingerprint == metaScreenSettingsFingerprint
         val cachedEntryForRequest = cachedMetaByRequestKey[requestKey]
         val shouldEnrichCachedMetaForScreen = cachedEntryForRequest?.let { cachedEntry ->
             val hasCurrentEnrichment = cachedEntry.metaScreenMeta != null &&
@@ -161,8 +165,8 @@ object MetaDetailsRepository {
                 !shouldEnrichCachedMetaForScreen
             ) {
                 if (
-                    (currentState.isLoading && activeRequestKey == requestKey) ||
-                    isSameActiveMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob)
+                    (currentState.isLoading && sameRequestAndSettings) ||
+                    (sameRequestAndSettings && isSameActiveMetaDetailsLoad(activeRequestKey, requestKey, activeLoadJob))
                 ) return
 
                 val cachedDisplayMeta = cachedEntry.metaScreenMeta
@@ -170,7 +174,7 @@ object MetaDetailsRepository {
                     ?: cachedEntry.baseMeta
                 _uiState.value = MetaDetailsUiState(meta = cachedDisplayMeta.withUnreleasedFilter())
 
-                launchActiveLoad(requestKey) { requestJob ->
+                launchActiveLoad(requestKey, metaScreenSettingsFingerprint) { requestJob ->
                     val metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
                     if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
                     val manifests = findReadyMetaManifestCandidates(
@@ -291,7 +295,7 @@ object MetaDetailsRepository {
                 return
             }
 
-            if (currentState.isLoading && activeRequestKey == requestKey) {
+            if (currentState.isLoading && sameRequestAndSettings) {
                 log.d { "Meta screen enrichment already in flight — type=$type id=$id" }
                 InAppLogger.debug("Metadata/MetaDetailsRepository", "Meta enrichment already in flight type=$type id=$id")
                 return
@@ -302,7 +306,7 @@ object MetaDetailsRepository {
                 meta = cachedBaseMeta.withUnreleasedFilter(),
             )
 
-            launchActiveLoad(requestKey) { requestJob ->
+            launchActiveLoad(requestKey, metaScreenSettingsFingerprint) { requestJob ->
                 val enrichedMeta = withContext(Dispatchers.Default) {
                     enrichForMetaScreen(
                         meta = cachedBaseMeta,
@@ -353,7 +357,7 @@ object MetaDetailsRepository {
             return
         }
 
-        if (currentState.isLoading && activeRequestKey == requestKey) {
+        if (currentState.isLoading && sameRequestAndSettings) {
             log.d { "Request already in flight — type=$type id=$id" }
             InAppLogger.debug("Metadata/MetaDetailsRepository", "Request already in flight type=$type id=$id")
             return
@@ -363,7 +367,7 @@ object MetaDetailsRepository {
             _uiState.value = MetaDetailsUiState(isLoading = true)
         }
 
-        launchActiveLoad(requestKey) { requestJob ->
+        launchActiveLoad(requestKey, metaScreenSettingsFingerprint) { requestJob ->
             var metaLookupId = resolveMetaLookupId(itemId = id, itemType = type)
             if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
             var manifests = findReadyMetaManifestCandidates(
@@ -787,10 +791,12 @@ object MetaDetailsRepository {
 
     private fun launchActiveLoad(
         requestKey: String,
+        settingsFingerprint: String? = null,
         block: suspend (Job) -> Unit,
     ) {
         cancelActiveLoad()
         activeRequestKey = requestKey
+        activeSettingsFingerprint = settingsFingerprint
         val job = scope.launch(start = CoroutineStart.LAZY) {
             val requestJob = currentCoroutineContext()[Job] ?: return@launch
             block(requestJob)
@@ -802,6 +808,7 @@ object MetaDetailsRepository {
     private fun cancelActiveLoad() {
         val previousJob = activeLoadJob
         activeLoadJob = null
+        activeSettingsFingerprint = null
         previousJob?.cancel()
     }
 
@@ -1282,7 +1289,7 @@ object MetaDetailsRepository {
             append("${settings.enabled}:${settings.apiKey.trim()}:$providers")
             append("|mdblist_account=${settings.accountScope.takeUnless { settings.hasApiKey }}")
             append("|more_like=${trackingSettings.moreLikeThisSource}:$traktAuthMode:${shouldUseSimklMoreLikeThis(trackingSettings.moreLikeThisSource)}")
-            append("|tmdb=${tmdbSettings.enabled}:${tmdbSettings.useMoreLikeThis}:${tmdbSettings.language}")
+            append("|tmdb=${tmdbSettings.detailPreferencesKey()}")
             append("|open=${OpenMetadata.enabled(tmdbSettings)}")
             append("|omdb=${OmdbEpisodeRatingsService.hasApiKey}:${tmdbSettings.useEpisodeRatings}")
         }
@@ -1366,3 +1373,7 @@ internal sealed interface MetaLookupOutcome {
 
     object Failed : MetaLookupOutcome
 }
+
+internal fun TmdbSettings.detailPreferencesKey(): String =
+    "$enabled:$language:$titleLanguage:$useMoreLikeThis:$useTrailers:$useArtwork:$useBasicInfo:" +
+        "$useDetails:$useCredits:$useProductions:$useNetworks:$useEpisodes:$useSeasonPosters:$useCollections"

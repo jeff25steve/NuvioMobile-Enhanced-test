@@ -15,6 +15,25 @@ class PublicDetailsTest {
         "episodes":[{"season":1,"number":1,"name":"Pilot","rating":{"average":8.2},"runtime":60},
         {"season":1,"number":2,"name":"Different","runtime":50}],"seasons":[{"number":1,"image":{"original":"https://static.tvmaze.com/uploads/s.jpg"}}]}}"""
 
+    @Test fun detailPreferencesInvalidateCachedEnrichment() {
+        val key = settings.detailPreferencesKey()
+        listOf(
+            settings.copy(useCredits = false), settings.copy(useDetails = false),
+            settings.copy(useProductions = false), settings.copy(useNetworks = false),
+            settings.copy(useArtwork = false), settings.copy(useBasicInfo = false),
+            settings.copy(useSeasonPosters = false), settings.copy(useEpisodes = false),
+            settings.copy(useCollections = false),
+        ).forEach { assertNotEquals(key, it.detailPreferencesKey()) }
+        assertEquals(key, settings.copy(apiKey = "secret").detailPreferencesKey())
+    }
+
+    @Test fun missingNetworkAloneCanRequestWikiFacts() {
+        val networksOnly = settings.copy(useCredits = false, useDetails = false, useProductions = false)
+        assertTrue(OpenMetadata.needsWiki(base, networksOnly))
+        assertFalse(OpenMetadata.needsWiki(base, networksOnly.copy(useNetworks = false)))
+        assertFalse(OpenMetadata.needsWiki(base.copy(networks = listOf(MetaCompany("AMC"))), networksOnly))
+    }
+
     @Test fun exactIdentityOnly() {
         assertNull(base.copy(imdbId = "tt1234567").publicTitleId(base.id))
         assertNull(base.publicTitleId("tt1234567"))

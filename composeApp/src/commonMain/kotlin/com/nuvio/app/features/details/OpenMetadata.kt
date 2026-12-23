@@ -50,8 +50,8 @@ internal object OpenMetadata {
         return runCatching { mappedImdbId(response) }.getOrNull()
     }
 
-    private fun needsWiki(meta: MetaDetails, s: TmdbSettings) =
-        s.useCredits || s.useDetails || s.useProductions ||
+    fun needsWiki(meta: MetaDetails, s: TmdbSettings) =
+        s.useCredits || s.useDetails || s.useProductions || (s.useNetworks && meta.networks.isEmpty()) ||
             (meta.type == "movie" && s.useCollections && meta.collectionItems.isEmpty())
 
     private fun needsMaze(meta: MetaDetails, s: TmdbSettings) =
