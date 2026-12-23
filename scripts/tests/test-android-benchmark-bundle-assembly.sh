@@ -304,8 +304,8 @@ grep -Fq 'validate-wrappers: true' "$WORKFLOW" || {
   echo "FAIL: Gradle wrapper checksum validation must remain enabled." >&2
   exit 1
 }
-grep -Fq "MIN_GRADLE_VERSION: '9.9.3'" "$WORKFLOW" || {
-  echo "FAIL: workflow must not allow the checked-in Gradle 9.9.3 wrapper to be downgraded." >&2
+grep -Fq "MIN_GRADLE_VERSION: '9.9.4'" "$WORKFLOW" || {
+  echo "FAIL: workflow must not allow the checked-in Gradle 9.9.4 wrapper to be downgraded." >&2
   exit 1
 }
 grep -Fq 'sort -V -C' "$WORKFLOW" || {
@@ -331,7 +331,7 @@ if grep -Eq 'rustup target add .* (armv7-linux-androideabi|i686-linux-android|x8
   echo "FAIL: phone-only benchmark CI must not install unused non-arm64 Rust targets." >&2
   exit 1
 fi
-grep -Fq 'cargo install cargo-ndk --version 4.1.2 --locked' "$WORKFLOW" || {
+grep -Fq 'bash scripts/ci/ensure-cargo-ndk.sh' "$WORKFLOW" || {
   echo "FAIL: cargo-ndk must be version-pinned and installed only on a cache miss." >&2
   exit 1
 }

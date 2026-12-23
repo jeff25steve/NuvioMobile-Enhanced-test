@@ -1,7 +1,6 @@
 package com.nuvio.app.features.home
 
 import com.nuvio.app.core.intelligence.LocalAdaptiveIntelligence
-import com.nuvio.app.core.intelligence.LocalAdaptiveIntelligenceRuntime
 import com.nuvio.app.core.intelligence.LocalTaskKind
 import com.nuvio.app.core.intelligence.MAX_SHADOW_TASKS_PER_COMPARISON
 import com.nuvio.app.core.intelligence.TaskObservation
@@ -11,6 +10,7 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.isActive
@@ -36,6 +36,48 @@ internal fun homeCatalogTaskKind(type: String): LocalTaskKind =
         else -> LocalTaskKind.HOME_CATALOG_OTHER
     }
 
+// Search and other callers retain the uninstrumented FIFO path.
+/**
+ * Runs Home catalog requests through a fixed worker pool.
+ *
+ * The single FIFO work queue assigns the next prioritized request to the next free worker.
+ * Results are emitted as requests finish, while the number of active fetches stays bounded.
+ */
+internal fun <T, R> homeCatalogFetchResults(
+    requests: List<T>,
+    maxConcurrent: Int,
+    fetch: suspend (T) -> R,
+): Flow<Pair<T, Result<R>>> = channelFlow {
+    require(maxConcurrent > 0) { "maxConcurrent must be greater than zero" }
+    if (requests.isEmpty()) return@channelFlow
+
+    val workQueue = Channel<T>(capacity = maxConcurrent)
+    val output = this
+    repeat(minOf(maxConcurrent, requests.size)) {
+        launch {
+            for (request in workQueue) {
+                val result = try {
+                    Result.success(coroutineScope { fetch(request) })
+                } catch (cancellation: CancellationException) {
+                    // A provider can cancel its own request without cancelling the pool.
+                    // Keep the worker alive for queued requests, but never swallow caller cancellation.
+                    currentCoroutineContext().ensureActive()
+                    Result.failure(cancellation)
+                } catch (error: Exception) {
+                    Result.failure(error)
+                }
+                output.send(request to result)
+            }
+        }
+    }
+
+    try {
+        requests.forEach { request -> workQueue.send(request) }
+    } finally {
+        workQueue.close()
+    }
+}
+
 /**
  * Runs Home catalog requests through a fixed FIFO worker pool.
  *
@@ -46,7 +88,7 @@ internal fun homeCatalogTaskKind(type: String): LocalTaskKind =
 internal fun <T, R> homeCatalogFetchResults(
     requests: List<T>,
     maxConcurrent: Int,
-    intelligence: LocalAdaptiveIntelligence = LocalAdaptiveIntelligenceRuntime.instance,
+    intelligence: LocalAdaptiveIntelligence,
     taskKind: (T) -> LocalTaskKind = { LocalTaskKind.HOME_CATALOG_OTHER },
     timeSource: TimeSource = TimeSource.Monotonic,
     fetch: suspend (T) -> R,
@@ -82,17 +124,15 @@ internal fun <T, R> homeCatalogFetchResults(
                     }
 
                     val result: Result<R> = try {
-                        Result.success(fetch(request))
+                        Result.success(coroutineScope { fetch(request) })
                     } catch (cancellation: CancellationException) {
                         if (!currentCoroutineContext().isActive) {
                             withContext(NonCancellable) { observe(TaskOutcome.CANCELLED) }
                             throw cancellation
                         }
-                        // The fetch cancelled itself (e.g. an inner timeout). Rethrowing
-                        // would silently kill this worker and could stall the queue.
-                        Result.failure(
-                            IllegalStateException("Catalog request cancelled itself", cancellation),
-                        )
+                        // A request owns a child scope, so a request-local cancellation
+                        // cannot cancel the worker. Preserve the existing failure result.
+                        Result.failure(cancellation)
                     } catch (error: Exception) {
                         Result.failure(error)
                     }

@@ -81,25 +81,20 @@ object PlayerSubtitleCueParser {
     }
 
     private fun parseSrt(text: String): List<SubtitleSyncCue> {
-        val blocks = text.split(srtBlockSeparatorRegex)
         val cues = mutableListOf<SubtitleSyncCue>()
-        for (block in blocks) {
-            val lines = block
-                .lines()
-                .map { it.trim() }
-                .filter { it.isNotEmpty() }
-            if (lines.isEmpty()) continue
-
-            var index = 0
-            if (lines[index].all { it.isDigit() } && index + 1 < lines.size) {
-                index++
-            }
-            val timing = lines.getOrNull(index) ?: continue
-            if (!timing.contains("-->")) continue
+        for (block in srtBlockSeparatorRegex.splitToSequence(text)) {
+            val lines = block.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.iterator()
+            if (!lines.hasNext()) continue
+            var timing = lines.next()
+            if (timing.all { it.isDigit() } && lines.hasNext()) timing = lines.next()
             val (startTimeMs, endTimeMs) = parseStartEndTimeMs(timing) ?: continue
-            if (endTimeMs - startTimeMs <= 0) continue
-            val textLines = lines.drop(index + 1)
-            val cueText = normalizeCueText(textLines.joinToString("\n"))
+            if (endTimeMs - startTimeMs <= 0 || !lines.hasNext()) continue
+            val first = lines.next()
+            val body = if (lines.hasNext()) buildString {
+                append(first)
+                while (lines.hasNext()) append('\n').append(lines.next())
+            } else first
+            val cueText = normalizeCueText(body)
             if (cueText.isBlank()) continue
             cues += SubtitleSyncCue(startTimeMs = startTimeMs, endTimeMs = endTimeMs, text = cueText)
         }
@@ -336,6 +331,10 @@ object PlayerSubtitleCueParser {
             ?.takeIf { it.isNotBlank() }
 
     private fun normalizeCueText(text: String): String {
+        // Ordinary single-line dialogue needs neither markup decoding nor line rebuilding.
+        if ('<' !in text && '&' !in text && '\n' !in text && '\r' !in text && '\t' !in text && "  " !in text) {
+            return text.trim()
+        }
         return text
             .replace(subtitleTimestampTagRegex, "")
             .replace(subtitleMarkupTagRegex, "")

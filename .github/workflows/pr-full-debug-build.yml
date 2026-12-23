@@ -37,6 +37,9 @@ jobs:
           # against the exact enhanced base SHA supplied to the planner.
           ref: main-build-testing
           path: trusted
+          # Keep merge-base history and trees. The no-renames path diff needs no source blobs.
+          sparse-checkout: scripts/ci/pr-validation-plan.py
+          sparse-checkout-cone-mode: false
           fetch-depth: 0
           persist-credentials: false
 
@@ -47,7 +50,7 @@ jobs:
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr-head/${PR_NUMBER}" || {
+          git fetch --filter=blob:none --no-tags origin "+refs/pull/${PR_NUMBER}/head:refs/remotes/pr-head/${PR_NUMBER}" || {
             echo "::warning::Could not fetch the current PR head ref; the trusted planner will fail open if the event SHA is unavailable."
           }
 
@@ -78,13 +81,16 @@ jobs:
             --draft "$DRAFT" \
             --event-name "$EVENT_NAME"
 
+  # The startup contract runs this same reusable suite for main-build-testing PRs.
+  # Keep the independent dispatch and the host gate for enhanced PRs here.
   android-host-regression:
     name: Android host regression suite
     needs: plan
     if: >-
       needs.plan.result == 'success' &&
-      (needs.plan.outputs.run_host_regression == 'true' ||
-       github.event_name == 'workflow_dispatch')
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.base.ref != 'main-build-testing' &&
+        needs.plan.outputs.run_host_regression == 'true'))
     uses: ./.github/workflows/android-host-regression.yml
     secrets: inherit
 
@@ -194,16 +200,26 @@ jobs:
           cache-read-only: ${{ github.ref != 'refs/heads/main-build-testing' }}
           cache-encryption-key: ${{ secrets.GRADLE_ENCRYPTION_KEY }}
 
+      - name: Restore pinned Media3 UI candidate
+        if: needs.plan.result == 'success'
+        id: media3-ui-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
       - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
         if: needs.plan.result == 'success'
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
-      - name: Restore Java 17 for the Nuvio application build
+      - name: Set up Java 27 for the Nuvio application build
         if: needs.plan.result == 'success'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '27'
 
       - name: Prepare runtime properties
         if: needs.plan.result == 'success'
@@ -242,10 +258,7 @@ jobs:
 
       - name: Set up Rust
         if: needs.plan.result == 'success'
-        run: |
-          set -euo pipefail
-          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
-          cargo install cargo-ndk --version 4.1.2 --locked
+        uses: ./.github/actions/android-rust
 
       # Shared-source PRs build both distributions on this runner. Keep each
       # distribution in its own Gradle invocation: composeApp enforces one
@@ -386,6 +399,22 @@ jobs:
             args+=(--apk "playstore-debug=$playstore_apk")
           fi
           python3 scripts/ci/apk_provenance.py --output "$manifest_dir/provenance.json" "${args[@]}"
+
+      - name: Verify generated APK provenance against built files
+        if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')
+        shell: bash
+        run: |
+          set -euo pipefail
+          args=()
+          full_apk="androidApp/build/outputs/apk/full/debug/androidApp-full-debug.apk"
+          playstore_apk="androidApp/build/outputs/apk/playstore/debug/androidApp-playstore-debug.apk"
+          if [[ -s "$full_apk" ]]; then
+            args+=(--apk "full-debug=$full_apk")
+          fi
+          if [[ -s "$playstore_apk" ]]; then
+            args+=(--apk "playstore-debug=$playstore_apk")
+          fi
+          python3 scripts/ci/verify_apk_provenance.py --manifest "$RUNNER_TEMP/nuvio-apk-provenance/provenance.json" "${args[@]}"
 
       - name: Upload APK provenance manifest
         if: needs.plan.result == 'success' && (needs.plan.outputs.run_full_debug == 'true' || needs.plan.outputs.run_playstore_debug == 'true' || github.event_name == 'workflow_dispatch')

@@ -38,6 +38,25 @@ if [ -s "$AAR" ]; then
     exit 0
 fi
 
+# Use the same reviewed Maven Central mirror as the native Media3 qualification
+# jobs so source bootstrap does not depend on direct Central availability.
+GRADLE_USER_HOME_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}"
+INIT_DIR="$GRADLE_USER_HOME_DIR/init.d"
+mkdir -p "$INIT_DIR"
+install -m 0644 "$REPO_ROOT/.github/gradle/maven-central-mirror.init.gradle" \
+    "$INIT_DIR/00-maven-central-mirror.init.gradle"
+
+# The cache is a transport only. Treat it as untrusted, independently of the key.
+if [ -n "${MEDIA3_UI_CACHE_FILE:-}" ] && [ -f "$MEDIA3_UI_CACHE_FILE" ]; then
+    if (verify_aar "$MEDIA3_UI_CACHE_FILE"); then
+        install -m 0644 "$MEDIA3_UI_CACHE_FILE" "$AAR"
+        verify_aar "$AAR"
+        printf 'PASS: verified cached Media3 UI AAR.\n'
+        exit 0
+    fi
+    printf 'Warning: ignoring invalid cache and rebuilding pinned Media3 UI.\n' >&2
+fi
+
 for command_name in git java sha256sum awk grep; do
     command -v "$command_name" >/dev/null 2>&1 || fail "Required command is missing: $command_name"
 done
@@ -76,14 +95,6 @@ grep -Eq '^releaseVersion = "1\.11\.1"$' "$SOURCE_ROOT/gradle/libs.versions.toml
 # This applies the ordered, reviewed 1.11.1 patch set, including patch 0030
 # (the upstream BidiUtils RTL-locale/span fix), without changing Maven versions.
 sh "$REPO_ROOT/tools/media3/apply-patches.sh" "$SOURCE_ROOT"
-
-# Use the same reviewed Maven Central mirror as the native Media3 qualification
-# jobs so source bootstrap does not depend on direct Central availability.
-GRADLE_USER_HOME_DIR="${GRADLE_USER_HOME:-$HOME/.gradle}"
-INIT_DIR="$GRADLE_USER_HOME_DIR/init.d"
-mkdir -p "$INIT_DIR"
-install -m 0644 "$REPO_ROOT/.github/gradle/maven-central-mirror.init.gradle" \
-    "$INIT_DIR/00-maven-central-mirror.init.gradle"
 
 (
     cd "$SOURCE_ROOT"

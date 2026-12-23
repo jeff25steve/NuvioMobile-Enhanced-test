@@ -2,6 +2,7 @@ package com.nuvio.app.features.watchprogress
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class WatchProgressDiskEntryPartitionTest {
@@ -27,6 +28,7 @@ class WatchProgressDiskEntryPartitionTest {
         val result = partitionWatchProgressDiskEntries(entries)
 
         assertEquals(entries, result.progressEntries)
+        assertSame(entries, result.progressEntries)
         assertTrue(result.liveTvEntries.isEmpty())
     }
 

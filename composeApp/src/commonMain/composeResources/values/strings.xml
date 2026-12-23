@@ -1654,10 +1654,10 @@
     <string name="settings_playback_downmix_maintain_volume">Maintain Original Audio on Downmix</string>
     <string name="settings_playback_downmix_maintain_volume_description">When off, downmix normalization can lower the overall volume.</string>
     <string name="settings_tmdb_api_key_label">API key</string>
-    <string name="settings_tmdb_api_key_override_description">Use your own TMDB API key, or leave blank to use the default.</string>
+    <string name="settings_tmdb_api_key_override_description">Optional. Leave blank for the app default or public metadata when no key is available.</string>
     <string name="settings_tmdb_personal_api_key">Personal API key</string>
     <string name="settings_tmdb_enable_enrichment">Enable TMDB Enrichment</string>
-    <string name="settings_tmdb_enable_enrichment_description">Use TMDB as a metadata source to enhance addon data</string>
+    <string name="settings_tmdb_enable_enrichment_description">Enhance addon details with TMDB. Without a key, public title IDs can be sent to Wikidata and TVmaze, and image names to Wikimedia Commons. Private viewing disables these lookups.</string>
     <string name="settings_tmdb_language_code_label">Language code</string>
     <string name="settings_tmdb_module_artwork">Artwork</string>
     <string name="settings_tmdb_module_artwork_description">Logo and backdrop images from TMDB</string>

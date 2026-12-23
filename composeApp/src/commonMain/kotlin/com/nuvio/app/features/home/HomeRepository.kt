@@ -1,5 +1,6 @@
 package com.nuvio.app.features.home
 
+import com.nuvio.app.core.intelligence.LocalAdaptiveIntelligenceRuntime
 import com.nuvio.app.features.addons.ManagedAddon
 import com.nuvio.app.features.addons.AddonRepository
 import com.nuvio.app.features.addons.enabledAddons
@@ -37,7 +38,7 @@ import kotlinx.atomicfu.locks.synchronized
 import kotlin.math.absoluteValue
 import kotlin.random.Random
 import kotlin.time.Clock
-import kotlin.time.TimeSource
+import kotlin.time.Duration.Companion.milliseconds
 
 
 /**
@@ -204,51 +205,52 @@ object HomeRepository {
             val loadedSections = linkedMapOf<String, HomeCatalogSection>().apply {
                 putAll(cachedSections)
             }
-            val heroSourceKeys = prioritizedRequests
+            val pendingHeroKeys = prioritizedRequests
                 .filter { definition ->
                     settingsSnapshot.heroEnabled &&
                         settingsSnapshot.preferences[definition.key]?.heroSourceEnabled != false
                 }
                 .mapTo(mutableSetOf(), HomeCatalogDefinition::cacheKey)
-            val attemptedKeys = mutableSetOf<String>()
-            var heroSourcesPublished = false
             var firstErrorMessage: String? = null
-            var publishedOnce = false
-            var lastPublishMark = TimeSource.Monotonic.markNow()
             homeCatalogFetchResults(
                 requests = prioritizedRequests,
                 maxConcurrent = HOME_CATALOG_MAX_CONCURRENT_FETCHES,
+                intelligence = LocalAdaptiveIntelligenceRuntime.instance,
                 taskKind = { request -> homeCatalogTaskKind(request.type) },
             ) { request ->
                 withTimeoutOrNull(HOME_CATALOG_FETCH_TIMEOUT_MILLIS) {
                     request.toSection(forceRefresh = force)
                 } ?: throw IllegalStateException("Catalog request timed out: ${request.defaultTitle}")
-            }.collect { (request, result) ->
-                if (activeRequestKey != requestKey) return@collect
-
-                result.getOrNull()?.let { section -> loadedSections[request.cacheKey] = section }
-                if (firstErrorMessage == null) {
-                    firstErrorMessage = result.exceptionOrNull()?.message
-                }
-                attemptedKeys += request.cacheKey
-                val heroSourcesResolved = attemptedKeys.containsAll(heroSourceKeys)
-                cachedSections = loadedSections.toMap()
-                lastErrorMessage = firstErrorMessage
-                if (
-                    !publishedOnce ||
-                    lastPublishMark.elapsedNow().inWholeMilliseconds >= HOME_CATALOG_PUBLISH_THROTTLE_MS ||
-                    (heroSourcesResolved && !heroSourcesPublished)
-                ) {
-                    publishedOnce = true
-                    lastPublishMark = TimeSource.Monotonic.markNow()
-                    publishCurrentState(
-                        isLoading = true,
-                        requestKey = requestKey,
-                        heroSourcesResolved = heroSourcesResolved,
-                    )
-                    heroSourcesPublished = heroSourcesResolved
-                }
-            }
+            }.collectHomeCatalogUpdates(
+                interval = HOME_CATALOG_PUBLISH_THROTTLE_MS.milliseconds,
+                record = { (request, result) ->
+                    if (activeRequestKey != requestKey) return@collectHomeCatalogUpdates false
+                    val key = request.cacheKey
+                    val section = result.getOrNull()
+                    if (section != null) {
+                        loadedSections[key] = section
+                        cachedSections = loadedSections.toMap()
+                    }
+                    if (firstErrorMessage == null) {
+                        firstErrorMessage = result.exceptionOrNull()?.message
+                    }
+                    lastErrorMessage = firstErrorMessage
+                    val heroReady = pendingHeroKeys.remove(key) && pendingHeroKeys.isEmpty()
+                    // An empty or failed provider must not spend the first useful row's turn.
+                    heroReady || (_uiState.value.sections.isEmpty() &&
+                        !section?.items.isNullOrEmpty() &&
+                        settingsSnapshot.preferences[request.key]?.enabled != false)
+                },
+                publish = {
+                    if (activeRequestKey == requestKey) {
+                        publishCurrentState(
+                            isLoading = true,
+                            requestKey = requestKey,
+                            heroSourcesResolved = pendingHeroKeys.isEmpty(),
+                        )
+                    }
+                },
+            )
 
             if (activeRequestKey != requestKey) return@launch
 

@@ -66,3 +66,18 @@ class DetailArtworkHandoffTest {
         )
     }
 }
+
+class DetailHeroRecoveryTest {
+    @Test fun prefersLandscapeUntilFailure() {
+        assertEquals("wide", detailHeroSource("wide","poster",null,false))
+        assertEquals("poster", detailHeroSource("wide","poster",null,true))
+        assertEquals("poster", detailHeroSource("  ","poster",null,false))
+    }
+
+    @Test fun preservesExistingHandoffAndNeverRetriesTheSameUrl() {
+        assertEquals(null, detailHeroSource("wide","poster","handoff",true))
+        assertEquals(null, detailHeroSource("wide","wide",null,true))
+        assertEquals(null, detailHeroSource("wide",null,null,true))
+        assertEquals("poster", detailHeroSource(null,"poster",null,false))
+    }
+}

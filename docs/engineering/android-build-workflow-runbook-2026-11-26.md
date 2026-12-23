@@ -4,6 +4,15 @@
 
 **Read this document before starting an Android CI build.** It records the two proven successful runs (#139 on the CI/preflight branch and #138 on `main-build-testing`) and the workflow that produced them. It is not permission to start a build: only start CI when the user explicitly asks to start/build/test. Before every future run, re-check the current branch HEAD, workflow contents, wrapper, version catalog and existing Actions runs. If any of those have changed, record the difference rather than blindly replaying this historical snapshot.
 
+## Current Android toolchains
+
+The November runs below are historical. Follow the [host workflow](../../.github/workflows/android-host-regression.yml) and the [debug workflow](../../.github/workflows/pr-full-debug-build.yml) on the revision under test.
+
+- Prepare the pinned Media3 UI AAR with Temurin 21, Android SDK 36 and `sh tools/media3/prepare-patched-ui-for-app-build.sh`. The script verifies both restored and locally built artifacts.
+- Switch to Temurin 27 for the Gradle 9.9.4 wrapper, build logic, debug builds, benchmark builds and host tests. Set both `JAVA_HOME` and `PATH`. The app targets Java 11 and shared build logic targets Java 17. Production signing stays on the separately qualified JDK 17 release workflow.
+- Use `bash scripts/ci/ensure-cargo-ndk.sh` after installing the required Rust targets. Debug builds use all four ABIs. The benchmark matrix uses ARM64 only.
+- Robolectric 4.18.1 supports Java 27 class files. Run `./gradlew :composeApp:testAndroidHostTest --init-script scripts/gradle/host-test-outcome.init.gradle --console=plain` and capture the full output. Preserve the Gradle result and run `python3 scripts/tests/check-host-test-baseline.py composeApp/build/test-results/testAndroidHostTest path/to/gradle.log` separately. The outcome script forces fresh test execution while allowing compiled inputs to be reused.
+
 ## 1. Proven successful reference runs
 
 There are **three independently verified successful runs** of this workflow on 26 November. Runs #138 and #141 built `main-build-testing` directly; run #139 built the separate CI/preflight branch. They used different branches and commits. Do not collapse them into one branch history.

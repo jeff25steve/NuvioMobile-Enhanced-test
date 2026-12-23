@@ -175,7 +175,6 @@ internal class SidecarSubtitleController(
                 }
                 if (!isCurrent()) return@launch
 
-                val resolvedMime = PlayerSubtitleUtils.sniffSubtitleMimeType(rawBody, url)
                 val parseResult = withContext(Dispatchers.Default) {
                     parseSidecarTimedCuesRobust(rawBody, url)
                 }
@@ -184,7 +183,7 @@ internal class SidecarSubtitleController(
                 if (parseResult.cues.isEmpty()) {
                     Log.w(
                         SIDECAR_TAG,
-                        "Sidecar subtitle parse empty for url=$url urlMime=$urlMimeHint sniffed=$resolvedMime (buffer preserved; no media reload)"
+                        "Sidecar subtitle parse empty for url=$url urlMime=$urlMimeHint sniffed=${parseResult.effectiveMime} (buffer preserved; no media reload)"
                     )
                     activeSidecarSubtitleKey = null
                     activeSidecarGeneration = 0L
@@ -405,7 +404,7 @@ internal fun parseSidecarTimedCuesRobust(rawText: String, sourceUrl: String): Si
         }
     }
 
-    val sniffedMime = PlayerSubtitleUtils.sniffSubtitleMimeType(cleaned, sourceUrl)
+    val sniffedMime = candidates.first()
     val lenient = if (sniffedMime == MimeTypes.TEXT_SSA || sniffedMime == MimeTypes.APPLICATION_TTML) {
         emptyList()
     } else {
@@ -423,7 +422,7 @@ internal fun parseSidecarTimedCuesRobust(rawText: String, sourceUrl: String): Si
 
     return SidecarParseResult(
         cues = emptyList(),
-        effectiveMime = candidates.firstOrNull() ?: MimeTypes.APPLICATION_SUBRIP,
+        effectiveMime = sniffedMime,
         source = "none"
     )
 }

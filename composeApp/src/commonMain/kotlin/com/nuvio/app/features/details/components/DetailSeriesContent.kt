@@ -70,7 +70,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
-import co.touchlab.kermit.Logger
 import com.nuvio.app.core.build.AppFeaturePolicy
 import com.nuvio.app.core.format.formatReleaseDateForDisplay
 import com.nuvio.app.core.i18n.localizedSeasonEpisodeCode
@@ -127,8 +126,6 @@ import com.nuvio.app.features.downloads.animatedDownloadProgress
 import com.nuvio.app.features.downloads.formatDownloadBadgeProgress
 import com.nuvio.app.features.downloads.knownProgress
 
-private val log = Logger.withTag("SeriesContent")
-
 private const val VerticalEpisodesInitialVisibleCount = 15
 
 @Composable
@@ -176,13 +173,7 @@ fun DetailSeriesContent(
         return
     }
 
-    val groupedEpisodes = remember(meta.videos) {
-        log.d { "videos count=${meta.videos.size}, type=${meta.type}" }
-        val withSeasonOrEp = meta.videos.filter { it.season != null || it.episode != null }
-        log.d { "videos with season/episode=${withSeasonOrEp.size}" }
-        if (meta.videos.isNotEmpty() && withSeasonOrEp.isEmpty()) {
-            log.w { "All videos lack season/episode fields! First: ${meta.videos.first()}" }
-        }
+    val groupedEpisodes = remember(meta.type, meta.videos) {
         meta.groupedEpisodesForDisplay()
     }
 
@@ -203,7 +194,7 @@ fun DetailSeriesContent(
         return
     }
 
-    val seasons = groupedEpisodes.keys.sortedBy(::seasonSortKey)
+    val seasons = remember(groupedEpisodes) { groupedEpisodes.keys.sortedBy(::seasonSortKey) }
     val defaultSeason = preferredSeasonNumber
         ?.takeIf { it in groupedEpisodes }
         ?: seasons.first()

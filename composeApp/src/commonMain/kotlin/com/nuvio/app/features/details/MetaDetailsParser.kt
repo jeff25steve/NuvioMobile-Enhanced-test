@@ -33,7 +33,8 @@ internal object MetaDetailsParser {
             id = meta.requiredString("id"),
             type = meta.requiredString("type"),
             name = meta.requiredString("name"),
-            imdbId = meta.string("imdb_id"),
+            imdbId = meta.string("imdb_id")
+                ?: meta.string("imdbId")?.trim()?.takeIf(IMDB_ID::matches),
             tvdbId = listOf("_tvdbId", "tvdb_id").firstNotNullOfOrNull { key ->
                 (meta[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf(String::isNotBlank)
             },
@@ -44,13 +45,15 @@ internal object MetaDetailsParser {
             releaseInfo = meta.string("releaseInfo"),
             lastAirDate = meta.string("lastAirDate"),
             status = meta.string("status"),
-            imdbRating = meta.string("imdbRating"),
+            imdbRating = meta.string("imdbRating") ?: meta.numericRating("imdbRating")?.toString(),
             ageRating = meta.ageRating(),
             runtime = meta.string("runtime"),
-            genres = meta.stringList("genres"),
+            genres = meta.stringList("genres").ifEmpty { meta.stringListOrCsv("genre") },
             director = meta.directors(links),
             writer = meta.writers(links),
             cast = meta.cast(links),
+            productionCompanies = meta.companies("productionCompanies", "production_companies"),
+            networks = meta.companies("networks"),
             country = meta.string("country"),
             awards = meta.string("awards"),
             language = meta.string("language"),
@@ -59,7 +62,11 @@ internal object MetaDetailsParser {
             defaultVideoId = meta.behaviorHints().string("defaultVideoId"),
             trailers = meta.trailers(),
             links = links,
-            seasonPosters = meta.seasonPosters(videos),
+            seasonPosters = meta.seasonPosters(videos).ifEmpty {
+                parseKeyedSeasonPosters(meta["seasonPosters"]).filterValues { url ->
+                    url.startsWith("https://", ignoreCase = true) && normalizeHttpUrl(url) != null
+                }
+            },
             videos = videos,
         )
     }
@@ -104,6 +111,35 @@ internal object MetaDetailsParser {
                 .orEmpty()
             else -> emptyList()
         }
+    }
+
+    private fun JsonObject.numericRating(key: String): Double? =
+        (this[key] as? JsonPrimitive)?.takeUnless { it.isString }?.contentOrNull
+            ?.toDoubleOrNull()?.takeIf { it > 0.0 && it <= 10.0 }
+
+    private fun JsonObject.imageAlias(key: String): String? =
+        normalizeHttpUrl(string(key))?.takeIf { it.startsWith("https://", ignoreCase = true) }
+
+    private fun JsonObject.companies(vararg keys: String): List<MetaCompany> {
+        val companies = linkedMapOf<String, MetaCompany>()
+        for (source in listOfNotNull(this, objectValue("app_extras"))) {
+            for (key in keys) {
+                for (entry in source.array(key)) {
+                    val obj = entry as? JsonObject
+                    val name = (obj?.string("name") ?: (entry as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull)
+                        ?.trim()?.takeIf(String::isNotBlank) ?: continue
+                    val normalized = name.lowercase()
+                    val prior = companies[normalized]
+                    // Generic addon IDs are not necessarily TMDB entity IDs.
+                    companies[normalized] = MetaCompany(
+                        name = prior?.name ?: name,
+                        logo = prior?.logo ?: obj?.imageAlias("logo") ?: obj?.imageAlias("logoUrl"),
+                        tmdbId = prior?.tmdbId ?: obj?.int("tmdbId")?.takeIf { it > 0 },
+                    )
+                }
+            }
+        }
+        return companies.values.toList()
     }
 
     private fun JsonObject.links(): List<MetaLink> =
@@ -209,8 +245,10 @@ internal object MetaDetailsParser {
                             ?: return@mapNotNull null
                         MetaPerson(
                             name = personName,
-                            role = element.string("character")?.trim()?.takeIf(String::isNotBlank),
-                            photo = element.string("photo")?.trim()?.takeIf(String::isNotBlank),
+                            role = element.string("character")?.trim()?.takeIf(String::isNotBlank)
+                                ?: element.string("role")?.trim()?.takeIf(String::isNotBlank),
+                            photo = element.string("photo")?.trim()?.takeIf(String::isNotBlank)
+                                ?: element.imageAlias("image"),
                             tmdbId = (element["tmdbId"] as? JsonPrimitive)?.intOrNull?.takeIf { it > 0 },
                         )
                     }
@@ -265,15 +303,16 @@ internal object MetaDetailsParser {
             MetaVideo(
                 id = id,
                 title = title,
-                released = video.string("released"),
+                released = video.string("released") ?: video.string("firstAired"),
                 available = video.boolean("available") ?: true,
                 thumbnail = video.string("thumbnail"),
                 seasonPoster = video.string("seasonPoster") ?: video.string("season_poster_path"),
                 season = video.int("season"),
-                episode = video.int("episode"),
+                episode = video.int("episode") ?: video.wholeNumber("number").takeIf { video.int("season") != null },
                 overview = video.string("overview") ?: video.string("description"),
                 runtime = parseRuntimeMinutes((video["runtime"] as? JsonPrimitive)?.contentOrNull),
-                rating = video.string("rating")?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 },
+                rating = video.string("rating")?.trim()?.toDoubleOrNull()?.takeIf { it > 0.0 }
+                    ?: video.numericRating("rating"),
                 streams = video.embeddedStreams(),
                 imdbId = ((video["imdb_id"] ?: video["imdbId"]) as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()
                     ?.takeIf { IMDB_ID.matches(it) },

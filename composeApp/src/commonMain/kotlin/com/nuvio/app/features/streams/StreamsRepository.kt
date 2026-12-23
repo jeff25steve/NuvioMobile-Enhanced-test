@@ -171,7 +171,7 @@ object StreamsRepository {
 
         // Look up persisted binge group when both settings are enabled
         val persistedBingeGroup = if (
-            playerSettings.streamAutoPlayPreferBingeGroup &&
+            !manualSelection && playerSettings.streamAutoPlayPreferBingeGroup &&
             playerSettings.streamAutoPlayReuseBingeGroup
         ) {
             parentMetaId?.let { BingeGroupCacheRepository.get(it) }
@@ -354,14 +354,21 @@ object StreamsRepository {
                 pluginProviderGroups.sumOf { it.scrapers.size } +
                 serverSources.size
 
+            val expectedFilename = if (isDirectAutoPlayFlow) {
+                persistedFilename?.let { FilenameEpisodeMatcher.target(it, season, episode) }
+            } else null
             val installedAddonNames = installedAddonOrder.toSet()
             val installedAddonIds = streamAddons.map { it.addonId }.toSet()
             val autoPlayAddonIds = installedAddonIds + listOfNotNull(usenetSource?.addonId)
             var autoSelectTriggered = false
             var timeoutElapsed = false
-            fun smartRanking(): SmartAutoPlayRanking? = smartDevice?.let { device ->
+            fun smartRanking(
+                groups: List<AddonStreamGroup> = _uiState.value.groups,
+                bestOnly: Boolean = false,
+            ): SmartAutoPlayRanking? = smartDevice?.let { device ->
                 SmartStreamRanking.rankForAutoPlay(
-                    streams = _uiState.value.groups.flatMap { it.streams },
+                    streams = groups.flatMap { it.streams },
+                    bestOnly = bestOnly,
                     settings = smartSettings,
                     device = device,
                     debridEnabled = debridSettings.canResolvePlayableLinks,
@@ -418,57 +425,34 @@ object StreamsRepository {
             fun updateAutoPlayAfterStreamsChanged() {
                 if (!isDirectAutoPlayFlow || autoSelectTriggered) return
 
-                // Try binge group + filename first (most precise), then infoHash
                 if (persistedBingeGroup != null && !timeoutElapsed) {
-                    val allStreams = _uiState.value.groups.flatMap { it.streams }
-                    // Filename match
-                    if (persistedFilename != null) {
-                        val nextFilename = run {
-                            val extracted = FilenameEpisodeMatcher.extractSeasonEpisode(persistedFilename)
-                            if (extracted != null) {
-                                FilenameEpisodeMatcher.buildNextFilename(
-                                    persistedFilename, extracted.first, extracted.second, season, episode ?: 0
-                                ) ?: persistedFilename
-                            } else persistedFilename
-                        }
-                        val bingeAndFilename = allStreams.firstOrNull { stream ->
-                            stream.behaviorHints.bingeGroup == persistedBingeGroup &&
-                                FilenameEpisodeMatcher.matches(stream.behaviorHints.filename, nextFilename)
-                        }
-                        if (bingeAndFilename != null) {
-                            settleAutoPlay(StreamAutoPlayEvaluation(bingeAndFilename, allStreams))
-                            return
-                        }
-                    }
-                    // InfoHash match (fallback when filename didn't match or was null)
-                    if (persistedInfoHash != null) {
-                        val bingeAndInfoHash = allStreams.firstOrNull { stream ->
-                            stream.behaviorHints.bingeGroup == persistedBingeGroup &&
-                                stream.infoHash?.equals(persistedInfoHash, ignoreCase = true) == true
-                        }
-                        if (bingeAndInfoHash != null) {
-                            settleAutoPlay(StreamAutoPlayEvaluation(bingeAndInfoHash, allStreams))
-                            return
-                        }
+                    val groups = _uiState.value.groups
+                    val match = groups.preferredEpisodeStream(persistedBingeGroup, expectedFilename, persistedInfoHash)
+                    if (match != null) {
+                        settleAutoPlay(StreamAutoPlayEvaluation(match, groups.flatMap { it.streams }))
+                        return
                     }
                 }
 
                 if (smartAutoPlay) {
-                    val ranking = smartRanking() ?: return
-                    val groups = _uiState.value.groups.filterNot { it.isLocalDownload }
+                    val snapshot = _uiState.value.groups
+                    val groups = snapshot.filterNot { it.isLocalDownload }
+                    val loaded = groups.count { !it.isLoading }
+                    val allLoaded = loaded == groups.size
+                    // Interim updates display a summary. Settlement needs every fallback.
+                    val summaryOnly = !allLoaded && !timeoutElapsed
+                    val ranking = smartRanking(snapshot, bestOnly = summaryOnly) ?: return
                     _uiState.update { current ->
                         current.copy(
                             smartAutoPlaySearch = SmartAutoPlaySearch(
-                                loadedSources = groups.count { !it.isLoading },
+                                loadedSources = loaded,
                                 totalSources = groups.size,
                                 candidateSummary = ranking.ranked.firstOrNull()?.info?.summary(instantLabel = null),
                             ),
                         )
                     }
-                    val allLoaded = groups.none { it.isLoading }
-                    when {
-                        allLoaded -> settleAutoPlay(smartEvaluation(ranking))
-                        timeoutElapsed && ranking.ranked.isNotEmpty() -> settleAutoPlay(smartEvaluation(ranking))
+                    if (!summaryOnly && (allLoaded || ranking.ranked.isNotEmpty())) {
+                        settleAutoPlay(smartEvaluation(ranking))
                     }
                     return
                 }
@@ -603,12 +587,9 @@ object StreamsRepository {
                                     if (group.addonId != completion.addonId) {
                                         group
                                     } else {
-                                        val mergedStreams = if (completion.streams.isEmpty()) {
-                                            group.streams
-                                        } else {
-                                            (group.streams + StreamBadgePresentation.applyToStreams(completion.streams, streamBadgeRules))
-                                                .sortedForGroupedDisplay()
-                                        }
+                                        val mergedStreams = group.streams.mergeScraperStreams(
+                                            StreamBadgePresentation.applyToStreams(completion.streams, streamBadgeRules),
+                                        )
                                         val stillLoading = remaining > 0
                                         val finalError = if (mergedStreams.isEmpty() && !stillLoading) {
                                             pluginFirstErrorByAddonId[completion.addonId]

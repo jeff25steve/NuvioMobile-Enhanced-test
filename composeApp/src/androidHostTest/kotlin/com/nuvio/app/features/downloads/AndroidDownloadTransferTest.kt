@@ -1,6 +1,7 @@
 package com.nuvio.app.features.downloads
 
 import java.io.File
+import java.io.FileOutputStream
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
@@ -26,6 +27,36 @@ class AndroidDownloadTransferTest {
     @get:Rule val temporary = TemporaryFolder()
 
     @Test
+    fun rejectsPartialResponseWhenNoRangeWasRequested(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes 0-6/7")
+                    .setHeader("ETag", "\"version-1\"")
+                    .setBody("partial"),
+            )
+            val partial = File(temporary.newFolder(), "video.mkv.part")
+            var headersObserved = false
+
+            assertFailsWith<InvalidDownloadRangeException> {
+                transferAndroidDownload(
+                    downloadItem(server.url("/video").toString()).copy(totalBytes = 7L),
+                    FileDownloadSink(partial),
+                    validator = null,
+                    onHeaders = { _, _ -> headersObserved = true },
+                    onProgress = { _, _ -> },
+                )
+            }
+
+            val request = server.takeRequest()
+            assertNull(request.getHeader("Range"))
+            assertFalse(headersObserved)
+            assertEquals(0L, partial.length())
+        }
+    }
+
+    @Test
     fun resumesPartialFileWithRangeAndValidator(): Unit = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(206).setHeader("Content-Range", "bytes 5-10/11")
@@ -43,6 +74,217 @@ class AndroidDownloadTransferTest {
             assertEquals("identity", request.getHeader("Accept-Encoding"))
             assertEquals("Bearer test", request.getHeader("Authorization"))
         }
+    }
+
+    @Test
+    fun changedStrongEtagOnPartialResponseRestartsBeforeAppending(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes 5-10/11")
+                    .setHeader("ETag", "\"version-2\"")
+                    .setBody(" WORLD"),
+            )
+            server.enqueue(
+                MockResponse()
+                    .setHeader("ETag", "\"version-2\"")
+                    .setBody("HELLO WORLD"),
+            )
+            val partial = File(temporary.newFolder(), "video.mkv.part").apply { writeText("hello") }
+            val observedHeaders = mutableListOf<Pair<Long?, String?>>()
+            val observedProgress = mutableListOf<Pair<Long, Long?>>()
+
+            transferAndroidDownload(
+                downloadItem(server.url("/video").toString()).copy(totalBytes = 11L),
+                FileDownloadSink(partial),
+                "\"version-1\"",
+                onHeaders = { total, etag -> observedHeaders += total to etag },
+                onProgress = { bytes, total -> observedProgress += bytes to total },
+            )
+
+            assertEquals("HELLO WORLD", partial.readText())
+            assertEquals(listOf<Pair<Long?, String?>>(11L to "\"version-2\""), observedHeaders)
+            assertTrue(observedProgress.any { it.first == 0L && it.second == null })
+
+            val rejectedPartialRequest = server.takeRequest()
+            assertEquals("bytes=5-", rejectedPartialRequest.getHeader("Range"))
+            assertEquals("\"version-1\"", rejectedPartialRequest.getHeader("If-Range"))
+
+            val cleanRestartRequest = server.takeRequest()
+            assertNull(cleanRestartRequest.getHeader("Range"))
+            assertNull(cleanRestartRequest.getHeader("If-Range"))
+        }
+    }
+
+    @Test
+    fun changedCompleteLengthOnPartialResponseRestartsBeforeAppending(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes 5-9/10")
+                    .setHeader("ETag", "\"version-1\"")
+                    .setBody("WORLD"),
+            )
+            server.enqueue(
+                MockResponse()
+                    .setHeader("ETag", "\"version-1\"")
+                    .setBody("HELLOWORLD"),
+            )
+            val partial = File(temporary.newFolder(), "video.mkv.part").apply { writeText("hello") }
+
+            transferAndroidDownload(
+                downloadItem(server.url("/video").toString()).copy(totalBytes = 11L),
+                FileDownloadSink(partial),
+                "\"version-1\"",
+                onHeaders = { _, _ -> },
+                onProgress = { _, _ -> },
+            )
+
+            assertEquals("HELLOWORLD", partial.readText())
+            assertEquals("bytes=5-", server.takeRequest().getHeader("Range"))
+            val restart = server.takeRequest()
+            assertNull(restart.getHeader("Range"))
+            assertNull(restart.getHeader("If-Range"))
+        }
+    }
+
+    @Test
+    fun missingResponseEtagRestartsBeforeAppending(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes 5-10/11")
+                    .setBody(" world"),
+            )
+            server.enqueue(
+                MockResponse()
+                    .setHeader("ETag", "\"version-1\"")
+                    .setBody("HELLO WORLD"),
+            )
+            val partial = File(temporary.newFolder(), "video.mkv.part").apply { writeText("hello") }
+
+            transferAndroidDownload(
+                downloadItem(server.url("/video").toString()).copy(totalBytes = 11L),
+                FileDownloadSink(partial),
+                "\"version-1\"",
+                onHeaders = { _, _ -> },
+                onProgress = { _, _ -> },
+            )
+
+            assertEquals("HELLO WORLD", partial.readText())
+            assertEquals(2, server.requestCount)
+            val rejectedPartialRequest = server.takeRequest()
+            assertEquals("bytes=5-", rejectedPartialRequest.getHeader("Range"))
+            assertEquals("\"version-1\"", rejectedPartialRequest.getHeader("If-Range"))
+            val cleanRestartRequest = server.takeRequest()
+            assertNull(cleanRestartRequest.getHeader("Range"))
+            assertNull(cleanRestartRequest.getHeader("If-Range"))
+        }
+    }
+
+    @Test
+    fun failedRestartTruncationNeverOpensThePartialSinkForAppend(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(206)
+                    .setHeader("Content-Range", "bytes 5-10/11")
+                    .setHeader("ETag", "\"version-2\"")
+                    .setBody(" WORLD"),
+            )
+            val sink = object : DownloadSink {
+                override fun length(): Long = 5L
+
+                override fun open(append: Boolean): FileOutputStream =
+                    throw AssertionError("The downloader must not open a mismatched partial response")
+
+                override fun truncate(length: Long) {
+                    throw IOException("Unable to clear the old partial file")
+                }
+            }
+
+            assertFailsWith<InvalidDownloadRangeException> {
+                transferAndroidDownload(
+                    downloadItem(server.url("/video").toString()).copy(totalBytes = 11L),
+                    sink,
+                    "\"version-1\"",
+                    onHeaders = { _, _ -> },
+                    onProgress = { _, _ -> },
+                )
+            }
+            assertEquals(1, server.requestCount)
+        }
+    }
+
+    @Test
+    fun resumedResponseCompatibilityRequiresAnExactSingleEtagAndStableKnownLength() {
+        assertTrue(
+            isCompatibleResumedDownloadResponse(
+                savedStrongEtag = "\"version-1\"",
+                responseEtags = listOf("\"version-1\""),
+                savedTotalBytes = 11L,
+                responseTotalBytes = 11L,
+            ),
+        )
+        assertFalse(
+            isCompatibleResumedDownloadResponse(
+                savedStrongEtag = "\"version-1\"",
+                responseEtags = listOf("\"version-2\""),
+                savedTotalBytes = 11L,
+                responseTotalBytes = 11L,
+            ),
+        )
+        assertFalse(
+            isCompatibleResumedDownloadResponse(
+                savedStrongEtag = "\"version-1\"",
+                responseEtags = listOf("\"version-1\"", "\"version-1\""),
+                savedTotalBytes = 11L,
+                responseTotalBytes = 11L,
+            ),
+        )
+        assertFalse(
+            isCompatibleResumedDownloadResponse(
+                savedStrongEtag = "\"version-1\"",
+                responseEtags = listOf("W/\"version-1\""),
+                savedTotalBytes = 11L,
+                responseTotalBytes = 11L,
+            ),
+        )
+        assertFalse(
+            isCompatibleResumedDownloadResponse(
+                savedStrongEtag = "\"version-1\"",
+                responseEtags = listOf("\"version-1\""),
+                savedTotalBytes = 11L,
+                responseTotalBytes = 10L,
+            ),
+        )
+        assertFalse(
+            isCompatibleResumedDownloadResponse(
+                savedStrongEtag = "\"version-1\"",
+                responseEtags = emptyList(),
+                savedTotalBytes = 11L,
+                responseTotalBytes = 11L,
+            ),
+        )
+        assertTrue(
+            isCompatibleResumedDownloadResponse(
+                savedStrongEtag = "\"version-1\"",
+                responseEtags = listOf("\"version-1\""),
+                savedTotalBytes = null,
+                responseTotalBytes = 10L,
+            ),
+        )
+        assertTrue(
+            isCompatibleResumedDownloadResponse(
+                savedStrongEtag = "\"version-1\"",
+                responseEtags = listOf("\"version-1\""),
+                savedTotalBytes = 11L,
+                responseTotalBytes = null,
+            ),
+        )
     }
 
     @Test

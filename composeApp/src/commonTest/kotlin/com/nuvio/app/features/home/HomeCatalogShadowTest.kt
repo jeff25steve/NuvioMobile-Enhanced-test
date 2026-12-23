@@ -2,11 +2,15 @@ package com.nuvio.app.features.home
 
 import com.nuvio.app.core.intelligence.LocalAdaptiveIntelligence
 import com.nuvio.app.core.intelligence.LocalTaskKind
+import com.nuvio.app.core.intelligence.LocalAdaptiveIntelligenceRuntime
+import com.nuvio.app.features.search.searchCatalogFetchResults
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
@@ -62,8 +66,35 @@ class HomeCatalogShadowTest {
 
         assertEquals(listOf(1, 2, 3, 4), results.map { it.first })
         assertTrue(results.first().second.isFailure)
-        assertTrue(results.first().second.exceptionOrNull()?.cause is TimeoutCancellationException)
+        assertTrue(results.first().second.exceptionOrNull() is TimeoutCancellationException)
         assertTrue(results.drop(1).all { it.second.isSuccess })
+    }
+
+    @Test
+    fun directlyCancelledRequestDoesNotRemoveShadowWorker() = runTest {
+        val engine = LocalAdaptiveIntelligence()
+        val results = withTimeout(1_000) {
+            homeCatalogFetchResults(listOf(1, 2, 3), 1, engine) { request ->
+                if (request == 1) {
+                    currentCoroutineContext().cancel()
+                    awaitCancellation()
+                }
+                request
+            }.toList()
+        }
+        assertTrue(results.first().second.isFailure)
+        assertEquals(listOf(2, 3), results.drop(1).map { it.second.getOrThrow() })
+    }
+
+    @Test
+    fun searchCatalogsDoNotTrainHomeShadowEngine() = runTest {
+        val engine = LocalAdaptiveIntelligenceRuntime.instance
+        val before = engine.estimate(LocalTaskKind.HOME_CATALOG_OTHER)
+        val diagnostics = engine.shadowDiagnostics()
+        val results = searchCatalogFetchResults(listOf({ 1 }, { 2 })).toList()
+        assertEquals(listOf(1, 2), results.map { it.second.getOrThrow() }.sorted())
+        assertEquals(before, engine.estimate(LocalTaskKind.HOME_CATALOG_OTHER))
+        assertEquals(diagnostics, engine.shadowDiagnostics())
     }
 
     @Test

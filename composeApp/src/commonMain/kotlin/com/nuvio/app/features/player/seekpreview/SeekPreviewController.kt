@@ -218,6 +218,10 @@ internal class SeekPreviewController(
         warmJob = scope.launch {
             delay(WarmUpDelayMs)
             if (scrubbing || isUnavailable) return@launch
+            if (playbackBuffering || !speculationAllowed) {
+                scheduleRelease()
+                return@launch
+            }
             val bucket = bucketFor(positionMs.coerceIn(0L, durationMs), durationMs)
             cache[bucket]?.let { frame = SeekPreviewFrame(bucket, it) }
             requests.value = bucket
@@ -265,7 +269,8 @@ internal class SeekPreviewController(
         // Keep the closest decoded keyframe visible while a more precise one is requested.
         // Native thumbnails resolve to the keyframe at-or-before the target, so this fallback
         // can legitimately be more than two seconds away on long-GOP sources.
-        val cached = nearestFeed(positionMs, maxDistanceMs = Long.MAX_VALUE)
+        val cached = precisionCacheFrame?.takeIf { it.positionMs == positionMs }
+            ?: nearestFeed(positionMs, maxDistanceMs = Long.MAX_VALUE)
         if (cached != null && isCloser(cached.positionMs, positionMs)) frame = cached
         if (isSeekPreviewCacheHitUsable(cached?.positionMs, positionMs, MaxCachedPreviewDistanceMs)) {
             // A frame inside the display tolerance is already useful for this bubble.
@@ -300,7 +305,9 @@ internal class SeekPreviewController(
 
     private fun onFeedThumbnail(positionMs: Long, bitmap: ImageBitmap?, error: String?) {
         if (disposed || feed == null) return
-        if (bitmap == null) {
+        // A decoded black keyframe is a successful feed response, not a source failure.
+        val blank = bitmap == null && positionMs >= 0L && error == null
+        if (bitmap == null && !blank) {
             InAppLogger.info(LogTag, "no native thumbnails: $error")
             feedFailed = true
             feed?.close()
@@ -325,20 +332,31 @@ internal class SeekPreviewController(
         }
         hasSucceeded = true
         feedFallbackJob?.cancel()
-        feedCache.remove(positionMs)
-        feedCache[positionMs] = bitmap
+        if (bitmap != null) {
+            feedCache.remove(positionMs)
+            feedCache[positionMs] = bitmap
+        }
         val pendingTarget = feedArrivedTargetMs
         val pendingArrival = feedArrived
         if (
             pendingTarget != null &&
             pendingArrival != null &&
-            isSeekPreviewPrefetchResultForTarget(positionMs, pendingTarget, feedCache.keys)
+            isSeekPreviewPrefetchResultForTarget(
+                positionMs,
+                pendingTarget,
+                // A blank response can complete a pending request without entering the cache.
+                if (blank) feedCache.keys + positionMs else feedCache.keys,
+            )
         ) {
             pendingArrival.complete(Unit)
             if (feedArrived === pendingArrival) {
                 feedArrived = null
                 feedArrivedTargetMs = null
             }
+        }
+        if (bitmap == null) {
+            if (!scrubbing) startPrefetch()
+            return
         }
         trimSeekPreviewCache(feedCache, MaxCachedFrames, MaxCachedPreviewBytes) { it.estimatedRgbaBytes() }
         val wanted = feedWanted
@@ -489,7 +507,8 @@ internal class SeekPreviewController(
                 activeSource.setScrubbingModeEnabled(scrubbing)
                 val result = withContext(decodeDispatcher) {
                     activeSource.frameAt(positionMs, FrameMaxWidthPx, generation)
-                }
+                        .takeIf { it.bitmap.hasPreviewContent() }
+                } ?: return@launch
                 if (
                     !canPublishSeekPreviewPrecisionResult(
                         generation,
@@ -608,11 +627,20 @@ internal class SeekPreviewController(
 
     private suspend fun decodeRequests() {
         requests.filterNotNull().collect { bucket ->
-            if (cache.containsKey(bucket) && source != null) return@collect
+            if (requests.value != bucket || !shouldDecodeSeekPreview(
+                    cached = cache.containsKey(bucket),
+                    scrubbing = scrubbing,
+                    buffering = playbackBuffering,
+                    speculationAllowed = speculationAllowed,
+                )
+            ) return@collect
             val started = TimeSource.Monotonic.markNow()
             val generation = connectionGeneration
+            var blank = false
             val bitmap = try {
-                withContext(decodeDispatcher) { decodeFrame(bucket, generation) }
+                withContext(decodeDispatcher) {
+                    decodeFrame(bucket, generation)?.also { blank = !it.hasPreviewContent() }
+                }
             } catch (cancellation: CancellationException) {
                 currentCoroutineContext().ensureActive()
                 if (isSeekPreviewSourceCancellationStale(generation, connectionGeneration)) return@collect
@@ -631,6 +659,7 @@ internal class SeekPreviewController(
             InAppLogger.debug(LogTag, "frame at ${bucket}ms ${bitmap.width}x${bitmap.height} in ${elapsedMs}ms")
             hasSucceeded = true
             consecutiveFailures = 0
+            if (blank) return@collect
             cache[bucket] = bitmap
             trimSeekPreviewCache(cache, MaxCachedFrames, MaxCachedPreviewBytes) { it.estimatedRgbaBytes() }
             val latest = requests.value
