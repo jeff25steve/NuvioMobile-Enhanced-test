@@ -1,0 +1,118 @@
+package com.nuvio.app.features.details
+
+import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.tmdb.TmdbSettings
+import kotlin.test.*
+
+class PublicDetailsTest {
+    private val settings = TmdbSettings()
+    private val base = MetaDetails("tt0903747", "series", "Breaking Bad", videos = listOf(
+        MetaVideo("addon:pilot", "Pilot", season = 1, episode = 1, available = false),
+        MetaVideo("addon:other", "Other", season = 1, episode = 2, rating = 9.0),
+    ))
+    private val maze = """{"id":169,"externals":{"imdb":"tt0903747"},"network":{"name":"AMC"},
+        "_embedded":{"cast":[{"person":{"name":"Bryan Cranston","image":{"medium":"https://static.tvmaze.com/uploads/a.jpg"}},"character":{"name":"Walter White"}}],
+        "episodes":[{"season":1,"number":1,"name":"Pilot","rating":{"average":8.2},"runtime":60},
+        {"season":1,"number":2,"name":"Different","runtime":50}],"seasons":[{"number":1,"image":{"original":"https://static.tvmaze.com/uploads/s.jpg"}}]}}"""
+
+    @Test fun detailPreferencesInvalidateCachedEnrichment() {
+        val key = settings.detailPreferencesKey()
+        listOf(
+            settings.copy(useCredits = false), settings.copy(useDetails = false),
+            settings.copy(useProductions = false), settings.copy(useNetworks = false),
+            settings.copy(useArtwork = false), settings.copy(useBasicInfo = false),
+            settings.copy(useSeasonPosters = false), settings.copy(useEpisodes = false),
+            settings.copy(useCollections = false),
+        ).forEach { assertNotEquals(key, it.detailPreferencesKey()) }
+        assertEquals(key, settings.copy(apiKey = "secret").detailPreferencesKey())
+    }
+
+    @Test fun missingNetworkAloneCanRequestWikiFacts() {
+        val networksOnly = settings.copy(useCredits = false, useDetails = false, useProductions = false)
+        assertTrue(OpenMetadata.needsWiki(base, networksOnly))
+        assertFalse(OpenMetadata.needsWiki(base, networksOnly.copy(useNetworks = false)))
+        assertFalse(OpenMetadata.needsWiki(base.copy(networks = listOf(MetaCompany("AMC"))), networksOnly))
+    }
+
+    @Test fun exactIdentityOnly() {
+        assertNull(base.copy(imdbId = "tt1234567").publicTitleId(base.id))
+        assertNull(base.publicTitleId("tt1234567"))
+        assertNull(base.copy(id = "tt1234567/evil").publicTitleId("addon"))
+        assertEquals(base, base.withMazeDetails(maze, "tt1234567", settings))
+    }
+
+    @Test fun mappingIsTypeSpecificAndRejectsAmbiguousTitles() {
+        assertEquals("P4947", publicTmdbProperty("movie", "tmdb:603"))
+        assertEquals("P4983", publicTmdbProperty("series", "tmdb:1396"))
+        assertNull(publicTmdbProperty("series", "tmdb:1396:1:1"))
+        assertNull(publicTmdbProperty("movie", "tmdb:3}"))
+        val row = """{"code":{"value":"tt0133093"}}"""
+        assertEquals("tt0133093", mappedImdbId("""{"results":{"bindings":[$row]}}"""))
+        assertNull(mappedImdbId("""{"results":{"bindings":[$row,{"code":{"value":"tt1234567"}}]}}"""))
+    }
+
+    @Test fun fillsGapsWithoutReplacingPlaybackIdentityOrMismatchedEpisodes() {
+        val result = base.withMazeDetails(maze, base.id, settings)
+        assertEquals(169, result.tvMazeShowId)
+        assertEquals("Walter White", result.cast.single().role)
+        assertEquals("AMC", result.networks.single().name)
+        assertEquals("https://static.tvmaze.com/uploads/s.jpg", result.seasonPosters[1])
+        assertEquals(base.videos.first().copy(runtime = 60, rating = 8.2), result.videos.first())
+        assertEquals(base.videos.last(), result.videos.last())
+    }
+
+    @Test fun optOutAndUnsafeImageAreRespected() {
+        val off = settings.copy(useCredits=false, useNetworks=false, useEpisodes=false, useSeasonPosters=false, useEpisodeRatings=false)
+        assertEquals(base, base.withMazeDetails(maze, base.id, off))
+        val bad = base.withMazeDetails(maze.replace("static.tvmaze.com", "static.tvmaze.com.evil"), base.id, settings)
+        assertNull(bad.cast.single().photo)
+        assertTrue(bad.seasonPosters.isEmpty())
+    }
+
+    @Test fun fillsShowAndEpisodeDescriptionsOnlyWhenMissing() {
+        val raw = maze.replace("\"id\":169", "\"id\":169,\"summary\":\"<p>Series &amp; cast.</p>\"")
+            .replace("\"runtime\":60", "\"runtime\":60,\"summary\":\"<p>Pilot.</p>\"")
+        val show = base.withMazeDetails(raw, base.id, settings)
+        assertEquals("Series & cast.", show.description)
+        assertEquals("Pilot.", show.videos.first().overview)
+        val preserved = base.copy(description = "Existing").withMazeDetails(raw, base.id, settings.copy(useEpisodes = false))
+        assertEquals("Existing", preserved.description)
+        assertNull(preserved.videos.first().overview)
+    }
+
+    @Test fun collectionsRequireCurrentMemberAndUseEarliestReleasePerFilm() {
+        fun row(code: String, date: String) = """{"item":{"value":"Q1"},"kind":{"value":"film"},"series":{"value":"Q2"},"seriesLabel":{"value":"Films"},"code":{"value":"$code"},"release":{"value":"$date"},"entityLabel":{"value":"Film $code"}}"""
+        val data = """{"results":{"bindings":[${row("tt1234568","2002-01-01")},${row("tt1234567","2003-01-01")},${row("tt1234567","2001-01-01")}]}}"""
+        val movie = MetaDetails("tt1234567", "movie", "Film")
+        val result = movie.withWikiDetails(data, movie.id, settings)
+        assertEquals(listOf("tt1234567","tt1234568"), result.collectionItems.map { it.id })
+        assertEquals("2001", result.collectionItems.first().releaseInfo)
+        assertEquals(movie, movie.withWikiDetails(data, "tt0000000", settings))
+        assertEquals(movie, movie.withWikiDetails(data, movie.id, settings.copy(useCollections=false)))
+    }
+
+    @Test fun relatedFromCatalogPreservesOriginAndRejectsSelfAndUnrelatedTitles() {
+        val item = MetaPreview("tt1234567","series","Similar",poster="a",genres=listOf("Drama"),catalogMetaProviderKey="source")
+        val meta = base.copy(genres=listOf("drama"))
+        val result = meta.withLocalRelated(sequenceOf(item.copy(id=base.id), item.copy(genres=listOf("Comedy")), item, item))
+        assertEquals(listOf(item), result.moreLikeThis)
+        assertNull(result.moreLikeThisSource)
+    }
+
+    @Test fun licensedPortraitRequiresAuthorAndSafeSourceAndLeavesExistingPhotosAlone() {
+        val body = """{"query":{"pages":[{"title":"File:Actor.jpg","imageinfo":[{
+          "thumburl":"https://upload.wikimedia.org/wikipedia/commons/thumb/f/file.jpg?utm_source=api",
+          "descriptionurl":"https://commons.wikimedia.org/wiki/File:Actor.jpg",
+          "extmetadata":{"Artist":{"value":"<b>Artist</b>"},"LicenseShortName":{"value":"CC BY 4.0"},
+          "LicenseUrl":{"value":"https://creativecommons.org/licenses/by/4.0/"}}}]}]}}"""
+        val original = base.copy(cast = listOf(MetaPerson("Actor")))
+        val candidates = mapOf(("cast" to "Actor") to "Actor.jpg")
+        val result = original.withCommons(body, candidates)
+        assertEquals("Artist", result.imageCredits.single().author)
+        assertEquals("https://upload.wikimedia.org/wikipedia/commons/thumb/f/file.jpg", result.cast.single().photo)
+        assertEquals(original, original.withCommons(body.replace("<b>Artist</b>", ""), candidates))
+        assertEquals(original, original.withCommons(body.replace("upload.wikimedia.org","other.example"), candidates))
+        val existing = original.copy(cast = listOf(MetaPerson("Actor", photo = "original")))
+        assertEquals(existing, existing.withCommons(body, candidates))
+    }
+}
