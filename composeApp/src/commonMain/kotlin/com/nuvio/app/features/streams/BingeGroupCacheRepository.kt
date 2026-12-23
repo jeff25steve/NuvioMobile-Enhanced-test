@@ -3,19 +3,13 @@ package com.nuvio.app.features.streams
 object BingeGroupCacheRepository {
 
     fun save(contentId: String, bingeGroup: String, filename: String? = null, infoHash: String? = null) {
-        BingeGroupCacheStorage.save(hashedKey(contentId), bingeGroup)
-        val fn = filename?.takeIf { it.isNotBlank() }
-        if (fn != null) {
-            BingeGroupCacheStorage.save(filenameHashedKey(contentId), fn)
-        } else {
-            BingeGroupCacheStorage.remove(filenameHashedKey(contentId))
-        }
-        val ih = infoHash?.takeIf { it.isNotBlank() }
-        if (ih != null) {
-            BingeGroupCacheStorage.save(infoHashHashedKey(contentId), ih)
-        } else {
-            BingeGroupCacheStorage.remove(infoHashHashedKey(contentId))
-        }
+        BingeGroupCacheStorage.update(
+            mapOf(
+                hashedKey(contentId) to bingeGroup,
+                filenameHashedKey(contentId) to filename?.takeIf { it.isNotBlank() },
+                infoHashHashedKey(contentId) to infoHash?.takeIf { it.isNotBlank() },
+            ),
+        )
     }
 
     fun get(contentId: String): String? {
@@ -31,9 +25,13 @@ object BingeGroupCacheRepository {
     }
 
     fun remove(contentId: String) {
-        BingeGroupCacheStorage.remove(hashedKey(contentId))
-        BingeGroupCacheStorage.remove(filenameHashedKey(contentId))
-        BingeGroupCacheStorage.remove(infoHashHashedKey(contentId))
+        BingeGroupCacheStorage.update(
+            mapOf(
+                hashedKey(contentId) to null,
+                filenameHashedKey(contentId) to null,
+                infoHashHashedKey(contentId) to null,
+            ),
+        )
     }
 
     private fun hashedKey(contentId: String): String {
