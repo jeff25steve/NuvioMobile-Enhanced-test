@@ -181,3 +181,35 @@ internal fun shouldRunSeekPreviewSpeculation(
     scrubbing: Boolean,
     hasFeed: Boolean,
 ): Boolean = enabled && controlsVisible && !playbackBuffering && !scrubbing && hasFeed
+
+/** Probe the center first, but check every pixel before discarding a dark scene. */
+internal inline fun hasSeekPreviewContent(
+    width: Int,
+    height: Int,
+    readRows: (pixels: IntArray, start: Int, count: Int) -> Unit,
+): Boolean {
+    if (width <= 0 || height <= 0) return false
+    val rows = minOf(4, height)
+    val pixels = IntArray(width * rows)
+    val center = (height / 2) / rows * rows
+    var start = center
+    do {
+        val count = minOf(rows, height - start)
+        readRows(pixels, start, count)
+        for (index in 0 until count * width) {
+            val argb = pixels[index]
+            // Ignore fully transparent pixels and the lowest two bits of JPEG noise.
+            if (argb ushr 24 != 0 && (argb and 0x00fcfcfc) != 0) return true
+        }
+        start += count
+        if (start == height) start = 0
+    } while (start != center)
+    return false
+}
+
+internal fun shouldDecodeSeekPreview(
+    cached: Boolean,
+    scrubbing: Boolean,
+    buffering: Boolean,
+    speculationAllowed: Boolean,
+): Boolean = !cached && (scrubbing || (!buffering && speculationAllowed))

@@ -274,6 +274,44 @@ class ValidationPlanTests(unittest.TestCase):
                 self.assertFalse(plan["run_profile_variants"])
                 self.assertFalse(plan["run_media3_source_tests"])
 
+    def test_known_contract_tests_select_only_the_workflow_checks(self):
+        for name in (
+            "test-cargo-ndk-setup.sh",
+            "test-pr-host-regression-wiring.py",
+            "test-pr-validation-media-cache.py",
+            "test-pr-validation-ios.py",
+            "test-apk-provenance.py",
+        ):
+            with self.subTest(name=name):
+                plan = planner.classify_paths([
+                    ".github/workflows/pr-full-debug-build.yml",
+                    f"scripts/tests/{name}",
+                ], base_ref="main-build-testing")
+                self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
+                                 {"run_benchmark_contracts"})
+
+    def test_contract_files_cannot_mask_native_inputs_or_unknown_tests(self):
+        for other in ("native/Cargo.lock", "scripts/tests/test-pr-validation-unknown.py"):
+            with self.subTest(other=other):
+                plan = planner.classify_paths(["scripts/tests/test-pr-host-regression-wiring.py", other], base_ref="main-build-testing")
+                self.assertTrue(all(plan[key] for key in planner.LANE_KEYS))
+
+    def test_contract_files_preserve_distribution_selection(self):
+        plan = planner.classify_paths([
+            "scripts/tests/test-pr-host-regression-wiring.py",
+            "composeApp/src/androidFull/kotlin/com/nuvio/app/Feature.kt",
+        ], base_ref="main-build-testing")
+        self.assertEqual({key for key in planner.LANE_KEYS if plan[key]},
+                         {"run_benchmark_contracts", "run_full_debug"})
+
+    def test_contract_optimization_requires_the_integration_target(self):
+        for base_ref in ("enhanced", "", "another-branch"):
+            with self.subTest(base_ref=base_ref):
+                plan = planner.classify_paths(
+                    ["scripts/tests/test-pr-host-regression-wiring.py"], base_ref=base_ref
+                )
+                self.assertTrue(all(plan[key] for key in planner.LANE_KEYS))
+
     def test_validation_planner_change_runs_contract_validation_without_android_builds(self):
         plan = planner.classify_paths([
             "scripts/ci/pr-validation-plan.py",

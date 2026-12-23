@@ -81,13 +81,16 @@ jobs:
             --draft "$DRAFT" \
             --event-name "$EVENT_NAME"
 
+  # The startup contract runs this same reusable suite for main-build-testing PRs.
+  # Keep the independent dispatch and the host gate for enhanced PRs here.
   android-host-regression:
     name: Android host regression suite
     needs: plan
     if: >-
       needs.plan.result == 'success' &&
-      (needs.plan.outputs.run_host_regression == 'true' ||
-       github.event_name == 'workflow_dispatch')
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.pull_request.base.ref != 'main-build-testing' &&
+        needs.plan.outputs.run_host_regression == 'true'))
     uses: ./.github/workflows/android-host-regression.yml
     secrets: inherit
 
@@ -211,12 +214,12 @@ jobs:
           MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
-      - name: Restore Java 17 for the Nuvio application build
+      - name: Set up Java 27 for the Nuvio application build
         if: needs.plan.result == 'success'
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '27'
 
       - name: Prepare runtime properties
         if: needs.plan.result == 'success'
@@ -255,10 +258,7 @@ jobs:
 
       - name: Set up Rust
         if: needs.plan.result == 'success'
-        run: |
-          set -euo pipefail
-          rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
-          cargo install cargo-ndk --version 4.1.2 --locked
+        uses: ./.github/actions/android-rust
 
       # Shared-source PRs build both distributions on this runner. Keep each
       # distribution in its own Gradle invocation: composeApp enforces one

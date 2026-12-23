@@ -465,22 +465,32 @@ private fun firstReleasedEpisode(
     todayIsoDate: String,
     defaultVideoId: String?,
 ): WatchingReleasedEpisode? {
-    val sorted = episodes.sortedWith(
-        compareBy<WatchingReleasedEpisode>(
-            { normalizeSeasonNumber(it.seasonNumber) },
-            { it.episodeNumber ?: 0 },
-        ),
-    )
-    val released = sorted.filter { episode ->
-        isReleasedBy(
-            todayIsoDate = todayIsoDate,
-            releasedDate = episode.releasedDate,
-            available = episode.available,
-        )
+    // A provider default outranks regular episodes, which in turn outrank specials.
+    // Only check release dates for candidates that could replace the current winner.
+    var best: WatchingReleasedEpisode? = null
+    var bestPriority = Int.MAX_VALUE
+    var bestSeason = 0
+    var bestNumber = 0
+    for (episode in episodes) {
+        if (!episode.available) continue
+        val season = normalizeSeasonNumber(episode.seasonNumber)
+        val number = episode.episodeNumber ?: 0
+        val priority = when {
+            episode.videoId == defaultVideoId -> 0
+            season > 0 -> 1
+            else -> 2
+        }
+        if (priority > bestPriority) continue
+        if (priority == bestPriority && (season > bestSeason || (season == bestSeason && number >= bestNumber))) {
+            continue
+        }
+        if (!isReleasedBy(todayIsoDate, episode.releasedDate, episode.available)) continue
+        best = episode
+        bestPriority = priority
+        bestSeason = season
+        bestNumber = number
     }
-    return defaultVideoId?.let { videoId -> released.firstOrNull { it.videoId == videoId } }
-        ?: released.firstOrNull { normalizeSeasonNumber(it.seasonNumber) > 0 }
-        ?: released.firstOrNull()
+    return best
 }
 
 fun buildPlaybackVideoId(

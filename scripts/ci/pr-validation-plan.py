@@ -183,6 +183,7 @@ def _all_lanes() -> dict[str, bool]:
 def classify_paths(
     paths: Iterable[str],
     *,
+    base_ref: str = "",
     draft: bool = False,
     force_all: bool = False,
     diff_error: str | None = None,
@@ -271,7 +272,16 @@ def classify_paths(
                 paths=normalized,
             )
 
-        if path.startswith("scripts/ci/") or path in {
+        # Only main-build-testing has a workflow running these exact contracts.
+        # Missing branch metadata and unrecognized tests retain the broad fallback.
+        integration_contract = base_ref == "main-build-testing" and path in {
+            "scripts/tests/test-apk-provenance.py",
+            "scripts/tests/test-cargo-ndk-setup.sh",
+            "scripts/tests/test-pr-host-regression-wiring.py",
+            "scripts/tests/test-pr-validation-ios.py",
+            "scripts/tests/test-pr-validation-media-cache.py",
+        }
+        if integration_contract or path.startswith("scripts/ci/") or path in {
             "scripts/tests/test-pr-validation-plan.py",
             "scripts/tests/test-pr-validation-workflows.py",
         }:
@@ -514,7 +524,7 @@ def main(argv: list[str] | None = None) -> int:
     else:
         try:
             paths = changed_paths(args.base_sha, args.head_sha)
-            plan = classify_paths(paths)
+            plan = classify_paths(paths, base_ref=os.environ.get("GITHUB_BASE_REF", ""))
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             plan = classify_paths([], diff_error=str(error))
 

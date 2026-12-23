@@ -44,7 +44,7 @@ internal suspend fun <T> resolveMetaFromManifests(
             meta.copy(type = "series")
         }
 
-        if (seriesMeta.groupedEpisodesForDisplay().isEmpty()) {
+        if (!seriesMeta.hasDisplayableEpisodes()) {
             if (preferred == null) preferred = ResolvedMeta(manifest, meta)
             continue
         }
@@ -74,10 +74,10 @@ internal fun mergePreferredSeriesMeta(
     preferred: MetaDetails,
     episodeSource: MetaDetails,
 ): MetaDetails {
-    val episodeIds = episodeSource.videos.mapTo(mutableSetOf()) { it.id }
+    fun hasVideo(id: String): Boolean = id.isNotBlank() && episodeSource.videos.any { it.id == id }
     val defaultVideoId = preferred.defaultVideoId
-        ?.takeIf { it.isNotBlank() && it in episodeIds }
-        ?: episodeSource.defaultVideoId?.takeIf { it.isNotBlank() && it in episodeIds }
+        ?.takeIf(::hasVideo)
+        ?: episodeSource.defaultVideoId?.takeIf(::hasVideo)
 
     return preferred.copy(
         type = "series",
