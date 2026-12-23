@@ -59,6 +59,7 @@ import com.nuvio.app.core.ui.platformPhysicalTopInset
 import com.nuvio.app.core.ui.systemReduceMotionEnabled
 import com.nuvio.app.features.details.MetaDetails
 import com.nuvio.app.features.details.detailInitialArtworkAlpha
+import com.nuvio.app.features.details.detailHeroSource
 import com.nuvio.app.features.player.MiniPlayerController
 import nuvio.composeapp.generated.resources.*
 import org.jetbrains.compose.resources.stringResource
@@ -115,7 +116,8 @@ fun DetailHero(
             mutableStateOf(false)
         }
         val logoUrl = meta.logo?.takeIf { it.isNotBlank() }
-        val imageUrl = meta.background ?: meta.poster
+        var backdropFailed by remember(meta.id, meta.background) { mutableStateOf(false) }
+        val imageUrl = detailHeroSource(meta.background, meta.poster, initialArtworkUrl, backdropFailed)
         val reduceMotion = systemReduceMotionEnabled
         var heroContentRevealed by remember(meta.id, initialArtworkUrl, imageUrl) {
             mutableStateOf(initialArtworkUrl.isNullOrBlank() || imageUrl.isNullOrBlank())
@@ -201,6 +203,7 @@ fun DetailHero(
                             onError = {
                                 heroContentRevealed = true
                                 backdropFocus.onImageFailed()
+                                if (imageUrl == meta.background?.trim()) backdropFailed = true
                             },
                         )
                     } else if (!initialArtworkUrl.isNullOrBlank()) {
