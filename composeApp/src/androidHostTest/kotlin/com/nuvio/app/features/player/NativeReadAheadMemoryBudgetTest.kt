@@ -10,6 +10,51 @@ class NativeReadAheadMemoryBudgetTest {
     private val mb = 1024L * 1024L
 
     @Test
+    fun newPressureDuringAnExpiryCheckIsVisibleToThatCheck() {
+        var now = 0L
+        var renew = false
+        lateinit var state: NativeReadAheadMemoryPressureState
+        state = NativeReadAheadMemoryPressureState(
+            nowMs = {
+                if (renew) {
+                    renew = false
+                    state.onLowMemory()
+                }
+                now
+            },
+            runningPressureGraceMs = 10L,
+        )
+        state.onLowMemory()
+        now = 10L
+        renew = true
+        assertTrue(state.isMemoryConstrained)
+        now = 19L
+        assertTrue(state.isMemoryConstrained)
+        now = 20L
+        assertFalse(state.isMemoryConstrained)
+    }
+
+    @Test
+    fun backgroundTrimDuringAnExpiryCheckPersistsUntilForeground() {
+        var now = 0L
+        lateinit var state: NativeReadAheadMemoryPressureState
+        state = NativeReadAheadMemoryPressureState(
+            nowMs = {
+                if (now == 10L) state.onTrimMemory(ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+                now
+            },
+            runningPressureGraceMs = 10L,
+        )
+        state.onLowMemory()
+        now = 10L
+        assertTrue(state.isMemoryConstrained)
+        now = 100L
+        assertTrue(state.isMemoryConstrained)
+        state.onAppForegrounded()
+        assertFalse(state.isMemoryConstrained)
+    }
+
+    @Test
     fun healthyForegroundPreservesTheExistingConfiguredCapacity() {
         val pressure = NativeReadAheadMemoryPressureState(nowMs = { 0L })
         val budget = NativeReadAheadMemoryBudget(

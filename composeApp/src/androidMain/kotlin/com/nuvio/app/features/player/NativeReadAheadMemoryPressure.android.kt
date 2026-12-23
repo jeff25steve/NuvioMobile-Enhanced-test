@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Android trim callbacks are ordered so the old running-low levels are below UI-hidden/background
@@ -17,11 +18,8 @@ internal class NativeReadAheadMemoryPressureState(
     private val nowMs: () -> Long = SystemClock::elapsedRealtime,
     private val runningPressureGraceMs: Long = RUNNING_PRESSURE_GRACE_MS,
 ) {
-    @Volatile
-    private var backgroundTrimActive = false
-
-    @Volatile
-    private var temporaryPressureUntilMs = 0L
+    // One atomic value prevents an expiring reader from clearing a newer trim.
+    private val pressureUntilMs = AtomicLong(0L)
 
     init {
         require(runningPressureGraceMs > 0L)
@@ -29,17 +27,18 @@ internal class NativeReadAheadMemoryPressureState(
 
     val isMemoryConstrained: Boolean
         get() {
-            if (backgroundTrimActive) return true
-            val deadline = temporaryPressureUntilMs
-            if (deadline == 0L) return false
-            if (nowMs() < deadline) return true
-            if (temporaryPressureUntilMs == deadline) temporaryPressureUntilMs = 0L
-            return false
+            while (true) {
+                val deadline = pressureUntilMs.get()
+                if (deadline == 0L) return false
+                if (deadline == BACKGROUND || nowMs() < deadline) return true
+                if (pressureUntilMs.compareAndSet(deadline, 0L)) return false
+                // A concurrent callback replaced the expired deadline. Honor its state.
+            }
         }
 
     fun onTrimMemory(level: Int) {
         when {
-            level >= NativeReadAheadBackgroundTrimThreshold -> backgroundTrimActive = true
+            level >= NativeReadAheadBackgroundTrimThreshold -> pressureUntilMs.set(BACKGROUND)
             shouldConstrainNativeReadAheadForTrimLevel(level) -> applyTemporaryPressure()
         }
     }
@@ -49,18 +48,19 @@ internal class NativeReadAheadMemoryPressureState(
     }
 
     fun onAppForegrounded() {
-        backgroundTrimActive = false
-        temporaryPressureUntilMs = 0L
+        pressureUntilMs.set(0L)
     }
 
     private fun applyTemporaryPressure() {
         val deadline = nowMs() + runningPressureGraceMs
-        if (deadline > temporaryPressureUntilMs) {
-            temporaryPressureUntilMs = deadline
+        while (true) {
+            val previous = pressureUntilMs.get()
+            if (previous >= deadline || pressureUntilMs.compareAndSet(previous, deadline)) return
         }
     }
 
     companion object {
+        private const val BACKGROUND = Long.MAX_VALUE
         const val RUNNING_PRESSURE_GRACE_MS = 30_000L
     }
 }
