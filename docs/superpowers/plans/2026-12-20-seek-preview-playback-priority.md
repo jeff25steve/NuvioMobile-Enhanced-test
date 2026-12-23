@@ -116,3 +116,10 @@
   - Record the standing owner authorization.
   - Explain the source-code hypothesis, safety boundaries, test evidence and absence of physical-device performance measurements.
   - Do not merge without independent review.
+
+### Integration reconciliation — 23 December 2026
+
+- Reconcile with `main-build-testing` at `0871c81027c08ccadf4879acf694b52cc4707d35`, preserving #460's blank-frame filter, cache and warmup fixes. Include the already-stacked #422 matching-target correction; the child ref and history are retained.
+- The previous Android host compilation failed because five branch-only tests referred to `SeekPreviewBufferReserveGate`, an unimplemented buffer-reserve design outside this PR's approved buffering-transition scope. Remove only those orphan tests, not any target test, and retain every new buffering, identity and fallback regression test. Do not invent a separate reserve algorithm to compile abandoned tests.
+- A completed blank precision result must resolve only the current pending intent, just as a successful result does. A stale/invalidated generation cannot clear newer work. The native fallback is retained; later buffering transitions must not re-open the decoder for an already completed blank attempt.
+- Verified with Kotlin 2.5.0/JUnit: 44 actual policy/cache/content/scheduling/request-gate tests passed, including every current target precision-policy test. An isolated JVM harness compiling the real controller with fake platform bitmap/feed/source boundaries reproduced a repeated decoder open after a blank result (2 opens instead of 1); the corrected controller passed that scenario and the buffering-settle admission scenario (2/2). These are not physical-device measurements or a substitute for exact-head Android CI and independent review.

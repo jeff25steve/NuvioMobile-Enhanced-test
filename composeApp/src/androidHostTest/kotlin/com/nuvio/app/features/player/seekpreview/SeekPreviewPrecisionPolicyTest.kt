@@ -294,47 +294,9 @@ class SeekPreviewPrecisionPolicyTest {
     }
 
     @Test
-    fun lowPlaybackBufferReserveSuspendsOptionalPreviewWork() {
-        val gate = SeekPreviewBufferReserveGate()
-
-        assertFalse(gate.update(isPlaying = true, bufferedAheadMs = 4_000L, playbackSpeed = 1f))
-        assertTrue(gate.update(isPlaying = true, bufferedAheadMs = 2_000L, playbackSpeed = 1f))
+    fun nativeFallbackOnlyCancelsResumeWhenItSupersedesTheDeferredTarget() {
+        assertTrue(shouldCancelSeekPreviewResume(20_000L, 20_000L))
+        assertFalse(shouldCancelSeekPreviewResume(20_000L, 25_000L))
+        assertFalse(shouldCancelSeekPreviewResume(null, 25_000L))
     }
-
-    @Test
-    fun bufferReserveIsMeasuredInPlaybackWallClockAtAcceleratedSpeeds() {
-        val gate = SeekPreviewBufferReserveGate()
-
-        // Five seconds of media lasts only 2.5 seconds at 2x playback speed.
-        assertTrue(gate.update(isPlaying = true, bufferedAheadMs = 5_000L, playbackSpeed = 2f))
-    }
-
-    @Test
-    fun bufferReserveUsesHysteresisBeforeResumingSpeculation() {
-        val gate = SeekPreviewBufferReserveGate()
-
-        assertTrue(gate.update(isPlaying = true, bufferedAheadMs = 2_000L, playbackSpeed = 1f))
-        assertTrue(gate.update(isPlaying = true, bufferedAheadMs = 5_000L, playbackSpeed = 1f))
-        assertFalse(gate.update(isPlaying = true, bufferedAheadMs = 8_000L, playbackSpeed = 1f))
-        assertFalse(gate.update(isPlaying = true, bufferedAheadMs = 6_000L, playbackSpeed = 1f))
-        assertTrue(gate.update(isPlaying = true, bufferedAheadMs = 2_000L, playbackSpeed = 1f))
-    }
-
-    @Test
-    fun pausedPlaybackDoesNotReserveBandwidthForThePlayingBuffer() {
-        val gate = SeekPreviewBufferReserveGate()
-
-        assertTrue(gate.update(isPlaying = true, bufferedAheadMs = 1_000L, playbackSpeed = 1f))
-        assertFalse(gate.update(isPlaying = false, bufferedAheadMs = 0L, playbackSpeed = 1f))
-    }
-
-    @Test
-    fun invalidPlaybackSpeedFallsBackToNormalSpeedForReserveCalculation() {
-        val gate = SeekPreviewBufferReserveGate()
-
-        assertFalse(gate.update(isPlaying = true, bufferedAheadMs = 5_000L, playbackSpeed = Float.NaN))
-        assertFalse(gate.update(isPlaying = true, bufferedAheadMs = 5_000L, playbackSpeed = 0f))
-        assertTrue(gate.update(isPlaying = true, bufferedAheadMs = -1L, playbackSpeed = Float.POSITIVE_INFINITY))
-    }
-
 }

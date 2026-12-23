@@ -15,7 +15,6 @@ import com.nuvio.app.features.shuffle.EpisodeShuffle
 import com.nuvio.app.features.shuffle.EpisodeShuffleProfile
 import com.nuvio.app.features.shuffle.EpisodeShuffleRepository
 import com.nuvio.app.features.shuffle.ShuffleSurface
-import com.nuvio.app.features.shuffle.shuffleEpisodeProgress
 import com.nuvio.app.features.shuffle.watchedShuffleEpisodes
 import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import com.nuvio.app.features.watchprogress.WatchProgressEntry
@@ -93,19 +92,40 @@ internal fun applyHomeShuffle(
     visit: Long,
     videos: (String) -> List<MetaVideo>?,
 ): List<ContinueWatchingItem> {
-    val latestProgressByEpisode = mutableMapOf<Triple<String, Int?, Int?>, Long>()
-    for (entry in progress) {
-        val key = Triple(entry.parentMetaId, entry.seasonNumber, entry.episodeNumber)
-        val latestUpdated = latestProgressByEpisode[key]
-        if (latestUpdated == null || entry.lastUpdatedEpochMs > latestUpdated) {
-            latestProgressByEpisode[key] = entry.lastUpdatedEpochMs
+    val resumeCandidates = items.filter {
+        !it.isNextUp && profile.settings(it.parentMetaId, it.parentMetaType).enabled
+    }.groupBy { it.parentMetaId }
+    val shuffleSeries = items.asSequence()
+        .filter { it.isNextUp && it.parentMetaId !in resumeCandidates }
+        .filter { profile.settings(it.parentMetaId, it.parentMetaType).enabled }
+        .map { it.parentMetaId }
+        .toSet()
+    val latestResumeProgress = mutableMapOf<Triple<String, Int?, Int?>, Long>()
+    val shuffleProgressBySeries = mutableMapOf<String, MutableMap<Pair<Int, Int>, WatchProgressEntry>>()
+    if (resumeCandidates.isNotEmpty() || shuffleSeries.isNotEmpty()) {
+        for (entry in progress) {
+            val id = entry.parentMetaId
+            val season = entry.seasonNumber
+            val episode = entry.episodeNumber
+            if (id in resumeCandidates) {
+                val key = Triple(id, season, episode)
+                val latest = latestResumeProgress[key]
+                if (latest == null || entry.lastUpdatedEpochMs > latest) {
+                    latestResumeProgress[key] = entry.lastUpdatedEpochMs
+                }
+            } else if (id in shuffleSeries && season != null && episode != null) {
+                val byEpisode = shuffleProgressBySeries.getOrPut(id) { mutableMapOf() }
+                val key = season to episode
+                val latest = byEpisode[key]
+                if (latest == null || entry.lastUpdatedEpochMs > latest.lastUpdatedEpochMs) {
+                    byEpisode[key] = entry
+                }
+            }
         }
     }
-    val resumable = items.filter {
-        !it.isNextUp && profile.settings(it.parentMetaId, it.parentMetaType).enabled
-    }.groupBy { it.parentMetaId }.mapValues { (_, entries) ->
+    val resumable = resumeCandidates.mapValues { (_, entries) ->
         entries.maxBy { item ->
-            latestProgressByEpisode[Triple(item.parentMetaId, item.seasonNumber, item.episodeNumber)] ?: 0L
+            latestResumeProgress[Triple(item.parentMetaId, item.seasonNumber, item.episodeNumber)] ?: 0L
         }
     }
     return items.mapNotNull { item ->
@@ -115,7 +135,7 @@ internal fun applyHomeShuffle(
         if (resume != null) return@mapNotNull item.takeIf { it == resume }?.copy(shufflePlayback = true)
         val catalogue = videos(item.parentMetaId) ?: return@mapNotNull null
         val watched = watchedShuffleEpisodes(item.parentMetaId, item.parentMetaType, catalogue, watchedKeys)
-        val episodeProgress = shuffleEpisodeProgress(item.parentMetaId, progress)
+        val episodeProgress = shuffleProgressBySeries[item.parentMetaId].orEmpty()
         val selected = shuffle.select(
             profileId, item.parentMetaId, catalogue, settings.includeWatched,
             watched, episodeProgress, ShuffleSurface.HOME, visit = visit,

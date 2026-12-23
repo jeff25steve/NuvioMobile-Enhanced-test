@@ -16,6 +16,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -86,12 +89,9 @@ fun DetailProductionSection(
         groups.forEach { group ->
             val isNetworkGroup = group.kind == DetailProductionKind.NETWORKS
             val entityKind = if (isNetworkGroup) "network" else "company"
-            val displayItems = if (meta.type == "series" || meta.videos.any { it.season != null || it.episode != null }) {
-                group.items.take(6)
-            } else {
-                val logosOnly = group.items.filter { !it.logo.isNullOrBlank() }
-                (if (logosOnly.isNotEmpty()) logosOnly else group.items).take(6)
-            }
+            val displayItems = if (meta.type == "movie") {
+                group.items.sortedBy { it.logo.isNullOrBlank() }.take(6)
+            } else group.items.take(6)
             if (displayItems.isNotEmpty()) {
                 DetailSection(
                     title = if (isNetworkGroup) {
@@ -149,18 +149,20 @@ private fun ProductionChip(
     logoHeight: androidx.compose.ui.unit.Dp,
     onClick: (() -> Unit)? = null,
 ) {
+    val failed = remember(item.logo) { mutableStateOf(false) }
+    val showLogo = !item.logo.isNullOrBlank() && !failed.value
     Box(
         modifier = Modifier
             .clip(RoundedCornerShape(12.dp))
-            .background(color = ProductionChipBackground)
+            .background(if (showLogo) ProductionChipBackground else MaterialTheme.colorScheme.surfaceVariant)
             .then(
                 if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier
             )
             .padding(horizontal = 12.dp, vertical = 8.dp)
-            .height(chipHeight),
+            .heightIn(min = chipHeight),
         contentAlignment = Alignment.Center,
     ) {
-        if (!item.logo.isNullOrBlank()) {
+        if (showLogo) {
             AsyncImage(
                 model = item.logo,
                 contentDescription = item.name,
@@ -168,6 +170,7 @@ private fun ProductionChip(
                     .width(logoWidth)
                     .height(logoHeight),
                 contentScale = ContentScale.Fit,
+                onError = { failed.value = true },
             )
         } else {
             Text(
@@ -176,11 +179,10 @@ private fun ProductionChip(
                     fontSize = 12.sp,
                     fontWeight = FontWeight.SemiBold,
                 ),
-                color = ProductionTextColor,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }
 }
 
 private val ProductionChipBackground = androidx.compose.ui.graphics.Color(0xE6F5F5F5)
-private val ProductionTextColor = androidx.compose.ui.graphics.Color(0xFF333333)

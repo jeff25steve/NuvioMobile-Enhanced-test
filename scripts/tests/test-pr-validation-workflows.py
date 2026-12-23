@@ -68,6 +68,11 @@ class PrValidationWorkflowTests(unittest.TestCase):
         ):
             workflow = read(relative_path)
             self.assertIn("path: trusted", workflow, relative_path)
+            checkout = workflow.split("path: trusted", 1)[1].split("- name:", 1)[0]
+            self.assertIn("fetch-depth: 0", checkout)
+            self.assertIn("sparse-checkout: scripts/ci/pr-validation-plan.py", checkout)
+            self.assertIn("sparse-checkout-cone-mode: false", checkout)
+            self.assertIn("git fetch --filter=blob:none --no-tags origin", workflow)
             self.assertIn("ref: main-build-testing", workflow, relative_path)
             self.assertNotIn("ref: ${{ github.event.pull_request.base.sha || github.sha }}", workflow, relative_path)
             self.assertIn("refs/pull/", workflow, relative_path)
@@ -248,18 +253,49 @@ class PrValidationWorkflowTests(unittest.TestCase):
         self.assertIn("Upload the complete verified custom AAR family and provenance", workflow)
 
 
-    def test_android_host_regression_uses_java21_for_robolectric_sdk36(self):
-        workflow = read(".github/workflows/android-host-regression.yml")
-        java21_step = workflow.index("Set up Java 21 for Robolectric SDK 36 host tests")
-        host_test_step = workflow.index("name: Run Android host regression tests")
-        self.assertLess(java21_step, host_test_step)
-        self.assertIn("java-version: '21'", workflow[java21_step:host_test_step])
-        # Application build/toolchain verification remains on Java 17 before the test-only switch.
-        java17_step = workflow.index("Restore Java 17 for the Nuvio application build")
-        toolchain_check = workflow.index("Verify Java and Gradle toolchains")
-        self.assertLess(java17_step, toolchain_check)
-        self.assertLess(toolchain_check, java21_step)
-        self.assertIn("java.specification.version = 17", workflow)
+    def test_android_gradle_launcher_and_media3_are_separate(self):
+        for workflow_name in ("pr-full-debug-build", "pr-playstore-debug-build",
+                              "android-startup-profile-benchmark", "android-startup-profile-benchmark-ci",
+                              "android-host-regression"):
+            with self.subTest(workflow=workflow_name):
+                workflow = read(f".github/workflows/{workflow_name}.yml")
+                before, after = workflow.split("run: sh tools/media3/prepare-patched-ui-for-app-build.sh", 1)
+                self.assertIn("java-version: '21'", before)
+                self.assertIn("java-version: '27'", after)
+                self.assertNotIn("java-version: '17'", after)
+                self.assertNotIn("java-version: '21'", after)
+                self.assertNotIn("Gradle 9.9.3", after)
+                if workflow_name == "android-host-regression":
+                    self.assertLess(after.index("java-version: '27'"), after.index(":composeApp:testAndroidHostTest"))
+                if "Verify Java and Gradle toolchains" in after:
+                    self.assertIn("java.specification.version = 27", after)
+                    self.assertIn("Launcher JVM:[[:space:]]+27", after)
+
+    def test_debug_jobs_reuse_native_tools_without_writing_pr_caches(self):
+        for flavor in ("full", "playstore"):
+            workflow = read(f".github/workflows/pr-{flavor}-debug-build.yml")
+            self.assertIn("uses: ./.github/actions/android-rust", workflow)
+        action = read(".github/actions/android-rust/action.yml")
+        self.assertEqual(action.count("uses: actions/cache/restore@v6"), 2)
+        self.assertNotIn("actions/cache/save", action)
+        self.assertNotIn("native/target", action)
+        self.assertIn("hashFiles('native/Cargo.lock')", action)
+        producer = read(".github/workflows/android-startup-profile-benchmark.yml")
+        self.assertIn("- id: full-profile-capture", producer)
+        for key in re.findall(r"^ +key: (.+)$", action, re.MULTILINE):
+            self.assertIn("key: " + key, producer.replace("${{ matrix.id }}", "full-profile-capture"))
+        self.assertIn("rustup target add aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android", action)
+        self.assertIn("bash scripts/ci/ensure-cargo-ndk.sh", action)
+
+    def test_full_debug_build_verifies_provenance_before_upload(self):
+        workflow = read(".github/workflows/pr-full-debug-build.yml")
+        self.assertIn("name: Verify generated APK provenance against built files", workflow)
+        self.assertIn("scripts/ci/verify_apk_provenance.py", workflow)
+        self.assertIn('--manifest "$RUNNER_TEMP/nuvio-apk-provenance/provenance.json"', workflow)
+        self.assertLess(
+            workflow.index("Verify generated APK provenance against built files"),
+            workflow.index("Upload APK provenance manifest"),
+        )
 
     def test_full_debug_build_uploads_a_separate_exact_build_apk_provenance_manifest(self):
         workflow = read(".github/workflows/pr-full-debug-build.yml")
@@ -276,9 +312,9 @@ class PrValidationWorkflowTests(unittest.TestCase):
 
     def test_startup_profile_benchmark_reuses_or_repairs_restored_cargo_ndk(self):
         workflow = read(".github/workflows/android-startup-profile-benchmark.yml")
-        install_step = workflow[workflow.index("name: Ensure cargo-ndk 4.1.2 is installed"):]
-        self.assertIn('cargo_ndk="$HOME/.cargo/bin/cargo-ndk"', install_step)
-        self.assertIn('[[ "$("$cargo_ndk" --version)" == "cargo-ndk 4.1.2" ]]', install_step)
+        self.assertIn("run: bash scripts/ci/ensure-cargo-ndk.sh", workflow)
+        install_step = read("scripts/ci/ensure-cargo-ndk.sh")
+        self.assertIn('version=$(cargo ndk --version)', install_step)
         self.assertIn("cargo install cargo-ndk --version 4.1.2 --locked --force", install_step)
         self.assertIn("cargo install cargo-ndk --version 4.1.2 --locked", install_step)
         self.assertNotIn("steps.cargo-ndk.outputs.cache-hit", install_step)

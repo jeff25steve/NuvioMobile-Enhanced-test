@@ -48,7 +48,11 @@ internal fun SubtitleFontPicker(selectedId: String, onSelect: (String) -> Unit, 
             onSelect(it.id)
         }
     }
-    DialogSurface(onDismissRequest = onDismiss, title = stringResource(Res.string.subtitle_font)) {
+    DialogSurface(
+        onDismissRequest = onDismiss,
+        title = stringResource(Res.string.subtitle_font),
+        scrollContent = false,
+    ) {
         Column(
             Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(8.dp),

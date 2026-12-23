@@ -5,6 +5,20 @@ import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class PlayerSubtitleUtilsTest {
+    @Test
+    fun srtPreservesTextAndOrderAcrossMixedLineEndingsAndInvalidBlocks() {
+        val input = "\uFEFF1\r\n00:01,00 --> 00:02,500\r\n Hello   world! \r\n  \r\n" +
+            "unusable\n\n00:03,000 --> 00:04,000\n <i>One</i>\t&amp;  two \n<00:03.200> &lt;three&gt;\n\n" +
+            "3\r00:04,000 --> 00:05,000\r  日本語  \r\r"
+        val expected = listOf(
+            SubtitleSyncCue(1000L, 2500L, "Hello world!"),
+            SubtitleSyncCue(3000L, 4000L, "One & two\n<three>"),
+            SubtitleSyncCue(4000L, 5000L, "日本語"),
+        )
+        assertEquals(expected, PlayerSubtitleCueParser.parseFromText(input, "test.srt"))
+        assertEquals(expected, PlayerSubtitleCueParser.parse(input))
+    }
+
 
     @Test
     fun testParseFromTextSrtWithEndTimes() {

@@ -28,7 +28,7 @@ import com.nuvio.app.features.streams.StreamSearchTargets
 import com.nuvio.app.features.streams.withoutPendingGroups
 import com.nuvio.app.features.streams.StreamsUiState
 import com.nuvio.app.features.streams.StreamItem
-import com.nuvio.app.features.streams.sortedForGroupedDisplay
+import com.nuvio.app.features.streams.mergeScraperStreams
 import com.nuvio.app.features.streams.streamAddonInstanceId
 import com.nuvio.app.features.streams.supportsStream
 import com.nuvio.app.features.streams.toEmptyStateReason
@@ -515,12 +515,9 @@ object PlayerStreamsRepository {
                                     if (group.addonId != completion.addonId) {
                                         group
                                     } else {
-                                        val mergedStreams = if (completion.streams.isEmpty()) {
-                                            group.streams
-                                        } else {
-                                            (group.streams + StreamBadgePresentation.applyToStreams(completion.streams, streamBadgeRules))
-                                                .sortedForGroupedDisplay()
-                                        }
+                                        val mergedStreams = group.streams.mergeScraperStreams(
+                                            StreamBadgePresentation.applyToStreams(completion.streams, streamBadgeRules),
+                                        )
                                         val stillLoading = remaining > 0
                                         val finalError = if (mergedStreams.isEmpty() && !stillLoading) {
                                             pluginFirstErrorByAddonId[completion.addonId]

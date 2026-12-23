@@ -1,0 +1,243 @@
+package com.nuvio.app.features.details
+
+import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.tmdb.TmdbSettings
+import io.ktor.http.decodeURLPart
+import kotlinx.serialization.json.*
+
+private val publicId = Regex("tt[0-9]{7,10}")
+private val entityId = Regex("Q[0-9]+")
+
+// Never guess from a title, an episode suffix, or inconsistent catalogue and provider identities.
+internal fun MetaDetails.publicTitleId(requestId: String): String? =
+    listOfNotNull(id, imdbId, requestId).filter(publicId::matches).distinct().singleOrNull()
+
+private fun JsonObject.text(key: String) =
+    (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() && it.length <= 512 }
+
+private fun JsonObject.obj(key: String) = this[key] as? JsonObject
+private fun JsonObject.rows(key: String) = (this[key] as? JsonArray).orEmpty().filterIsInstance<JsonObject>()
+private fun JsonObject.number(key: String) = text(key)?.toIntOrNull()?.takeIf { it > 0 }
+
+private fun JsonObject.summary() = (this["summary"] as? JsonPrimitive)?.contentOrNull
+    ?.takeIf { it.length <= 8_192 }
+    ?.replace("</p>", " ")?.replace(markup, "")?.replace("&amp;", "&")
+    ?.replace("&quot;", "\"")?.replace("&#39;", "'")?.trim()?.takeIf(String::isNotBlank)
+
+private fun JsonObject.image(size: String = "original"): String? {
+    val image = obj("image") ?: return null
+    return listOf(size, "medium", "original").firstNotNullOfOrNull { key ->
+        image.text(key)?.takeIf { it.startsWith("https://static.tvmaze.com/uploads/") }
+    }
+}
+
+private fun List<MetaPerson>.fillCast(people: List<MetaPerson>): List<MetaPerson> {
+    if (people.isEmpty()) return this
+    val known = mapTo(mutableSetOf()) { it.name.trim().lowercase() }
+    val byName = people.asReversed().associateBy { it.name.lowercase() }
+    val result = map { person ->
+        val other = byName[person.name.trim().lowercase()]
+        if (other == null) person else person.copy(role = person.role ?: other.role, photo = person.photo ?: other.photo)
+    }.toMutableList()
+    for (person in people) {
+        if (result.size >= 40) break
+        val key = person.name.lowercase()
+        if (known.add(key)) result.add(person)
+    }
+    return result
+}
+
+internal fun MetaDetails.withMazeDetails(body: String, expected: String, s: TmdbSettings): MetaDetails {
+    val show = Json.parseToJsonElement(body) as? JsonObject ?: return this
+    val showId = show.number("id") ?: return this
+    if (show.obj("externals")?.text("imdb") != expected || !s.enabled) return this
+    val data = show.obj("_embedded") ?: return this
+    val people = if (!s.useCredits) emptyList() else data.rows("cast").take(40).mapNotNull { credit ->
+        val person = credit.obj("person") ?: return@mapNotNull null
+        MetaPerson(person.text("name") ?: return@mapNotNull null, credit.obj("character")?.text("name"), person.image("medium"))
+    }
+    val service = show.obj("network") ?: show.obj("webChannel")
+    val posters = if (!s.useSeasonPosters) seasonPosters else data.rows("seasons").mapNotNull { season ->
+        val n = season.number("number") ?: return@mapNotNull null
+        season.image()?.let { n to it }
+    }.toMap() + seasonPosters
+    val episodes = if (!s.useEpisodes && !s.useEpisodeRatings) emptyMap() else
+        data.rows("episodes").associateBy { it.number("season") to it.number("number") }
+    val updated = copy(
+        description = description ?: if (s.useBasicInfo) show.summary() else null,
+        poster = poster ?: show.image().takeIf { s.useArtwork },
+        status = status ?: show.text("status").takeIf { s.useDetails },
+        language = language ?: show.text("language").takeIf { s.useDetails },
+        runtime = runtime ?: show.number("averageRuntime")?.let { "$it min" }.takeIf { s.useBasicInfo },
+        genres = genres.ifEmpty {
+            if (s.useBasicInfo) (show["genres"] as? JsonArray).orEmpty().mapNotNull {
+                (it as? JsonPrimitive)?.contentOrNull
+            } else emptyList()
+        },
+        cast = cast.fillCast(people),
+        networks = networks.ifEmpty {
+            listOfNotNull(service?.text("name")?.takeIf { s.useNetworks }?.let { MetaCompany(it) })
+        },
+        seasonPosters = posters,
+        videos = if (episodes.isEmpty()) videos else videos.map { video ->
+            if (video.season == null || video.episode == null) return@map video
+            val episode = episodes[video.season to video.episode] ?: return@map video
+            // Alternate cuts and localized orders can assign different stories to the same number.
+            if (!video.title.trim().equals(episode.text("name"), ignoreCase = true)) return@map video
+            video.copy(
+                overview = video.overview ?: if (s.useEpisodes) episode.summary() else null,
+                runtime = video.runtime ?: episode.number("runtime").takeIf { s.useEpisodes },
+                thumbnail = video.thumbnail ?: episode.image().takeIf { s.useEpisodes },
+                rating = video.rating ?: episode.obj("rating")?.text("average")?.toDoubleOrNull()
+                    ?.takeIf { s.useEpisodeRatings && it > 0 && it <= 10 },
+            )
+        },
+    )
+    return if (updated == this) this else updated.copy(tvMazeShowId = showId)
+}
+
+private fun JsonObject.value(key: String) = obj(key)?.text("value")
+private fun JsonObject.label(key: String) = value(key)?.takeUnless(entityId::matches)
+
+internal fun MetaDetails.withWikiDetails(
+    body: String,
+    expected: String,
+    s: TmdbSettings,
+    pictures: MutableMap<Pair<String, String>, String> = mutableMapOf(),
+): MetaDetails {
+    val rows = (Json.parseToJsonElement(body) as? JsonObject)?.obj("results")?.rows("bindings") ?: return this
+    if (!s.enabled || rows.mapNotNull { it.value("item") }.distinct().size != 1) return this
+    val groups = rows.groupBy { it.value("kind") }
+    // Match by entity kind as well as name. Never treat a SPARQL URI as a fetch destination.
+    for (row in rows) {
+        val kind = row.value("kind") ?: continue
+        if (kind != "cast" && kind != "network" && kind != "studio") continue
+        val label = row.label("entityLabel") ?: continue
+        val picture = row.value("picture") ?: continue
+        val file = picture.substringAfter("commons.wikimedia.org/wiki/Special:FilePath/", "").decodeURLPart()
+            .replace('_', ' ').takeIf { it.length in 1..160 && '|' !in it && '/' !in it } ?: continue
+        val key = kind to label
+        if (key !in pictures) pictures[key] = file
+    }
+    fun names(key: String) = groups[key].orEmpty().mapNotNull { it.label("entityLabel") }.distinct().take(12)
+    val people = if (!s.useCredits) emptyList() else groups["cast"].orEmpty().mapNotNull { row ->
+        row.label("entityLabel")?.let { MetaPerson(it, row.value("character") ?: row.label("roleLabel")) }
+    }
+    val series = if (!s.useCollections || collectionItems.isNotEmpty() || type != "movie") null else
+        groups["film"].orEmpty().groupBy { it.value("series") }.mapNotNull { (seriesId, films) ->
+            if (seriesId == null) return@mapNotNull null
+            val title = films.first().label("seriesLabel") ?: return@mapNotNull null
+            val items = films.sortedBy { it.value("release") }.mapNotNull film@{ row ->
+                val code = row.value("code")?.takeIf(publicId::matches) ?: return@film null
+                val date = row.value("release")?.take(10)?.takeIf { it.length == 10 } ?: return@film null
+                val name = row.label("entityLabel") ?: return@film null
+                MetaPreview(code, "movie", name, poster = "https://images.metahub.space/poster/medium/$code/img",
+                    releaseInfo = date.take(4), rawReleaseDate = date)
+            }.distinctBy { it.id }
+            if (items.size < 2 || items.none { it.id == expected }) return@mapNotNull null
+            title to items
+        }.minByOrNull { it.second.size }
+    return copy(
+        director = if (s.useCredits && director.isEmpty()) names("director") else director,
+        writer = if (s.useCredits && writer.isEmpty()) names("writer") else writer,
+        cast = cast.fillCast(people),
+        productionCompanies = if (s.useProductions && productionCompanies.isEmpty())
+            names("studio").map { MetaCompany(it) } else productionCompanies,
+        networks = if (s.useNetworks && networks.isEmpty()) names("network").map { MetaCompany(it) } else networks,
+        language = language ?: names("language").joinToString().takeIf { s.useDetails && it.isNotEmpty() },
+        country = country ?: names("country").joinToString().takeIf { s.useDetails && it.isNotEmpty() },
+        collectionName = series?.first ?: collectionName,
+        collectionItems = series?.second ?: collectionItems,
+    )
+}
+
+// Keep addon routing and custom posters intact. Only use catalogues already loaded for this profile.
+internal fun MetaDetails.withLocalRelated(candidates: Sequence<MetaPreview>): MetaDetails {
+    if (genres.isEmpty() || moreLikeThis.isNotEmpty()) return this
+    val excluded = collectionItems.mapTo(mutableSetOf(id, imdbId)) { it.id }
+    val wanted = genres.mapTo(mutableSetOf()) { it.lowercase() }
+    val related = candidates.take(1500).filter {
+        it.type == type && it.id !in excluded && !it.poster.isNullOrBlank() && !it.name.equals(name, true)
+    }.mapNotNull { item ->
+        val score = item.genres.count { it.lowercase() in wanted }
+        if (score == 0) null else item to score
+    }.distinctBy { it.first.id }.sortedByDescending { it.second }.take(12).map { it.first }.toList()
+    return if (related.isEmpty()) this else copy(moreLikeThis = related, moreLikeThisSource = null, moreLikeThisHasMore = false)
+}
+
+internal fun MetaDetails.missingPictures(
+    settings: TmdbSettings,
+    pictures: Map<Pair<String, String>, String>,
+): Map<Pair<String, String>, String> = buildMap {
+    if (!settings.useArtwork) return@buildMap
+    var remaining = 4300
+    fun add(kind: String, name: String) {
+        val key = kind to name
+        val file = pictures[key] ?: return
+        val cost = file.encodeToByteArray().size * 3 + 12
+        if (size < 20 && cost <= remaining) {
+            put(key, file)
+            remaining -= cost
+        }
+    }
+    if (settings.useNetworks) networks.take(6).forEach { if (it.logo == null) add("network", it.name) }
+    if (settings.useProductions) productionCompanies.take(6).forEach { if (it.logo == null) add("studio", it.name) }
+    if (settings.useCredits) cast.take(20).forEach { if (it.photo == null) add("cast", it.name) }
+}
+
+private val freeLicense = Regex("CC BY(-SA)? (2[.]0|2[.]5|3[.]0|4[.]0)")
+private val markup = Regex("<[^>]+>")
+
+// Wikimedia Commons files have individual licenses. Omit files without verifiable reuse terms.
+internal fun MetaDetails.withCommons(body: String, files: Map<Pair<String, String>, String>): MetaDetails {
+    val pages = (Json.parseToJsonElement(body) as? JsonObject)?.obj("query")?.rows("pages") ?: return this
+    val byTitle = pages.associateBy { it.text("title")?.removePrefix("File:") }
+    val credits = mutableSetOf<DetailImageCredit>()
+    fun picture(kind: String, name: String): String? {
+        val title = files[kind to name] ?: return null
+        val info = byTitle[title]?.rows("imageinfo")?.firstOrNull() ?: return null
+        val thumb = info.text("thumburl")?.substringBefore('?')?.takeIf {
+            it.startsWith("https://thumb.wikimedia.org/wikipedia/commons/thumb/") ||
+                it.startsWith("https://upload.wikimedia.org/wikipedia/commons/thumb/")
+        } ?: return null
+        val source = info.text("descriptionurl")?.takeIf { it.startsWith("https://commons.wikimedia.org/wiki/File:") }
+            ?: return null
+        val metadata = info.obj("extmetadata") ?: return null
+        val license = metadata.value("LicenseShortName") ?: return null
+        val artist = metadata.value("Artist")?.replace(markup, "")?.replace("&amp;", "&")?.trim().orEmpty()
+        val licenseUrl = when {
+            license == "Public domain" || license == "CC0" -> {
+                if (metadata.value("AttributionRequired") != "false") return null
+                null
+            }
+            freeLicense.matches(license) && artist.isNotBlank() -> metadata.value("LicenseUrl")
+                ?.takeIf { it.startsWith("https://creativecommons.org/licenses/") } ?: return null
+            else -> return null
+        }
+        credits += DetailImageCredit(title, artist, source, license, licenseUrl)
+        return thumb
+    }
+    val updated = copy(
+        cast = cast.map { person ->
+            if (person.photo != null) person else picture("cast", person.name)?.let { person.copy(photo = it) } ?: person
+        },
+        productionCompanies = productionCompanies.map { it.copy(logo = it.logo ?: picture("studio", it.name)) },
+        networks = networks.map { it.copy(logo = it.logo ?: picture("network", it.name)) },
+    )
+    return if (credits.isEmpty()) this else updated.copy(imageCredits = credits.toList())
+}
+
+private val tmdbTitle = Regex("tmdb:[1-9][0-9]{0,9}")
+
+internal fun publicTmdbProperty(type: String, id: String): String? {
+    if (!tmdbTitle.matches(id)) return null
+    return when (type) {
+        "movie" -> "P4947"
+        "series" -> "P4983"
+        else -> null
+    }
+}
+
+internal fun mappedImdbId(body: String): String? =
+    (Json.parseToJsonElement(body) as? JsonObject)?.obj("results")?.rows("bindings")
+        ?.singleOrNull()?.value("code")?.takeIf(publicId::matches)

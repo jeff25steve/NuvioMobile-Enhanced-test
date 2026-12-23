@@ -1,6 +1,7 @@
 package com.nuvio.app.features.player
 
 import android.os.SystemClock
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Android trim callbacks are ordered so the old running-low levels are below UI-hidden/background
@@ -17,11 +18,8 @@ internal class NativeReadAheadMemoryPressureState(
     private val nowMs: () -> Long = SystemClock::elapsedRealtime,
     private val runningPressureGraceMs: Long = RUNNING_PRESSURE_GRACE_MS,
 ) {
-    @Volatile
-    private var backgroundTrimActive = false
-
-    @Volatile
-    private var temporaryPressureUntilMs = 0L
+    // One atomic value prevents an expiring reader from clearing a newer trim.
+    private val pressureUntilMs = AtomicLong(0L)
 
     init {
         require(runningPressureGraceMs > 0L)
@@ -29,17 +27,18 @@ internal class NativeReadAheadMemoryPressureState(
 
     val isMemoryConstrained: Boolean
         get() {
-            if (backgroundTrimActive) return true
-            val deadline = temporaryPressureUntilMs
-            if (deadline == 0L) return false
-            if (nowMs() < deadline) return true
-            if (temporaryPressureUntilMs == deadline) temporaryPressureUntilMs = 0L
-            return false
+            while (true) {
+                val deadline = pressureUntilMs.get()
+                if (deadline == 0L) return false
+                if (deadline == BACKGROUND || nowMs() < deadline) return true
+                if (pressureUntilMs.compareAndSet(deadline, 0L)) return false
+                // A concurrent callback replaced the expired deadline. Honor its state.
+            }
         }
 
     fun onTrimMemory(level: Int) {
         when {
-            level >= NativeReadAheadBackgroundTrimThreshold -> backgroundTrimActive = true
+            level >= NativeReadAheadBackgroundTrimThreshold -> pressureUntilMs.set(BACKGROUND)
             shouldConstrainNativeReadAheadForTrimLevel(level) -> applyTemporaryPressure()
         }
     }
@@ -49,18 +48,19 @@ internal class NativeReadAheadMemoryPressureState(
     }
 
     fun onAppForegrounded() {
-        backgroundTrimActive = false
-        temporaryPressureUntilMs = 0L
+        pressureUntilMs.set(0L)
     }
 
     private fun applyTemporaryPressure() {
         val deadline = nowMs() + runningPressureGraceMs
-        if (deadline > temporaryPressureUntilMs) {
-            temporaryPressureUntilMs = deadline
+        while (true) {
+            val previous = pressureUntilMs.get()
+            if (previous >= deadline || pressureUntilMs.compareAndSet(previous, deadline)) return
         }
     }
 
     companion object {
+        private const val BACKGROUND = Long.MAX_VALUE
         const val RUNNING_PRESSURE_GRACE_MS = 30_000L
     }
 }
@@ -107,6 +107,63 @@ internal class NativeReadAheadMemoryBudget(
             configuredCapacityBytes
         }
         return NativeReadAheadMemorySnapshot(capacityBytes = capacity, isLowMemory = constrained)
+    }
+
+    // A window participates in sharing while its producer runs. Leases outlive their
+    // producer when a reader reaches EOF with data still in the queue.
+    private val lock = Any()
+    private var producers = 0
+    private var reserved = 0L
+    val reservedBytes: Long get() = synchronized(lock) { reserved }
+
+    fun openWindow(): Window = synchronized(lock) {
+        val window = Window()
+        producers++
+        window
+    }
+
+    inner class Window internal constructor() : AutoCloseable {
+        private var closed = false
+        private var owned = 0L
+
+        private fun share(): Long = snapshot().capacityBytes / producers.coerceAtLeast(1)
+
+        fun canRecycle(): Boolean = synchronized(lock) {
+            !closed && !isMemoryConstrained && owned <= share() && reserved <= configuredCapacityBytes
+        }
+
+        fun availableBytes(): Long = synchronized(lock) {
+            if (closed) 0L else (share() - owned).coerceAtLeast(0L)
+        }
+
+        fun reserve(bytes: Int): AutoCloseable? = synchronized(lock) {
+            val capacity = snapshot().capacityBytes
+            if (closed || bytes <= 0 || bytes > capacity - reserved ||
+                bytes > capacity / producers - owned
+            ) return null
+            var returned = false
+            val lease = AutoCloseable {
+                synchronized(lock) {
+                    if (!returned) {
+                        returned = true
+                        owned -= bytes
+                        reserved -= bytes
+                    }
+                }
+            }
+            owned += bytes
+            reserved += bytes
+            lease
+        }
+
+        override fun close() {
+            synchronized(lock) {
+                if (!closed) {
+                    closed = true
+                    producers--
+                }
+            }
+        }
     }
 
     companion object {
