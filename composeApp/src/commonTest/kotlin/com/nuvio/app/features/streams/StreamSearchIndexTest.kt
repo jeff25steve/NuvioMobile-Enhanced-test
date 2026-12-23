@@ -284,4 +284,47 @@ class StreamSearchIndexTest {
         assertNotSame(first, afterBlank)
         assertEquals(first, afterBlank)
     }
+
+    @Test
+    fun narrowingSearchChecksOnlyPreviousMatches() {
+        val streams = List(1000) { index ->
+            StreamItem(name = if (index % 100 == 0) "1080p HDR" else "720p", addonName = "A", addonId = "a")
+        }
+        val index = StreamSearchIndex(listOf(AddonStreamGroup("A", "a", streams)))
+        val previous = index.filter(listOf("1080")).single().streams
+        var checked = 0
+        val narrowed = filterIndexedStreamItems(index.indexedGroups.single().indexedStreams, previous) { indexed ->
+            checked++
+            indexed.searchableText.contains("hdr")
+        }
+        assertEquals(10, checked)
+        assertEquals(previous, narrowed)
+    }
+
+    @Test
+    fun progressiveTypingAlwaysMatchesAFullSearchIncludingBackspaceAndProviderChanges() {
+        val repeated = StreamItem(name = "1080p HDR", addonName = "A", addonId = "a")
+        val first = AddonStreamGroup(
+            "A", "a", listOf(
+                repeated,
+                StreamItem(name = "720p HDR", addonName = "A", addonId = "a"),
+                repeated,
+                StreamItem(name = "720p SDR", addonName = "A", addonId = "a"),
+                StreamItem(name = "480p SDR", addonName = "A", addonId = "a"),
+            ),
+        )
+        val second = AddonStreamGroup("B", "b", listOf(StreamItem(name = "1080p SDR", addonName = "B", addonId = "b")))
+        val initial = listOf(first, second)
+        val changed = initial + AddonStreamGroup("C", "c", listOf(StreamItem(name = "1080p HDR", addonName = "C", addonId = "c")))
+        val cache = StreamSearchIndexCache()
+        for ((groups, terms) in listOf(
+            initial to listOf("1"), initial to listOf("1080"), initial to listOf("1080", "h"),
+            initial to listOf("1080", "hdr"), changed to listOf("1080", "hdr"),
+            changed to listOf("1080"), changed to listOf("720"), changed to listOf("hdr"),
+            initial to listOf("hdr", "1080"), initial to listOf("1080", "hdr"),
+        )) {
+            assertEquals(StreamSearchIndex(groups).filter(terms), cache.filter(groups, terms))
+        }
+    }
+
 }
