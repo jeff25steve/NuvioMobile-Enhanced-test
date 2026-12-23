@@ -97,9 +97,23 @@ internal fun compactProviderWatchedItems(items: Collection<WatchedItem>): List<S
         }
         .sortedWith(compareBy(StoredWatchedItemGroup::type, StoredWatchedItemGroup::id, StoredWatchedItemGroup::name))
 
-internal fun expandProviderWatchedItems(groups: Collection<StoredWatchedItemGroup>): List<WatchedItem> =
-    groups.flatMap { group ->
-        group.entries.map { entry ->
+/** Legacy rows precede grouped rows. Last value wins without changing first insertion order. */
+internal fun restoreWatchedItemsByKey(
+    items: List<WatchedItem>,
+    groups: List<StoredWatchedItemGroup> = emptyList(),
+): MutableMap<String, WatchedItem> {
+    val result = LinkedHashMap<String, WatchedItem>(items.size)
+    val rows = items.asSequence() + expandProviderWatchedItems(groups)
+    return rows.associateByTo(
+        destination = result,
+        keySelector = { watchedItemKey(it.type, it.id, it.season, it.episode) },
+        valueTransform = WatchedItem::normalizedMarkedAt,
+    )
+}
+
+internal fun expandProviderWatchedItems(groups: Collection<StoredWatchedItemGroup>): Sequence<WatchedItem> =
+    groups.asSequence().flatMap { group ->
+        group.entries.asSequence().map { entry ->
             WatchedItem(
                 id = group.id,
                 type = group.type,
@@ -157,7 +171,11 @@ internal fun compactExtraWatchedKeys(keys: Collection<String>): List<StoredWatch
         )
 }
 
-internal fun expandExtraWatchedKeys(groups: Collection<StoredWatchedAliasGroup>): Set<String> = buildSet {
+internal fun expandExtraWatchedKeys(
+    groups: Collection<StoredWatchedAliasGroup>,
+    legacyKeys: Set<String> = emptySet(),
+): Set<String> = buildSet {
+    addAll(legacyKeys)
     groups.forEach { group ->
         group.ids.forEach { id ->
             group.seasons.forEach { (season, episodes) ->

@@ -228,8 +228,14 @@ internal fun sortLibraryItems(
     sourceMode: LibrarySourceMode,
     listKey: String? = null,
     providerOrder: Map<String, Int>? = null,
-): List<LibraryItem> =
-    when (effectiveLibrarySortOption(selected, sourceMode)) {
+): List<LibraryItem> {
+    val option = effectiveLibrarySortOption(selected, sourceMode)
+    val usesProviderOrder = option == LibrarySortOption.ADDED_ASC ||
+        option == LibrarySortOption.ADDED_DESC || option in ReleaseSortOptions
+    if (providerOrder != null && usesProviderOrder) {
+        return items.sortedByLibraryKey(naturalOrder()) { providerOrder[libraryDisplayItemKey(it)] ?: Int.MAX_VALUE }
+    }
+    return when (option) {
         LibrarySortOption.DEFAULT -> items.sortedWith(
             compareBy<LibraryItem> { it.listRanks[listKey] ?: it.traktRank ?: Int.MAX_VALUE }
                 .thenByDescending { it.savedAtEpochMs }
@@ -237,35 +243,38 @@ internal fun sortLibraryItems(
                 .thenBy { it.id },
         )
         LibrarySortOption.ADDED_DESC -> items.sortedWith(
-            providerOrder?.let(::libraryProviderOrderComparator) ?: compareByDescending<LibraryItem> { it.savedAtEpochMs }
+            compareByDescending<LibraryItem> { it.savedAtEpochMs }
                 .thenBy { libraryTitleTieBreakKey(it) }
                 .thenBy { it.id },
         )
         LibrarySortOption.ADDED_ASC -> items.sortedWith(
-            providerOrder?.let(::libraryProviderOrderComparator) ?: compareBy<LibraryItem> { it.savedAtEpochMs }
+            compareBy<LibraryItem> { it.savedAtEpochMs }
                 .thenBy { libraryTitleTieBreakKey(it) }
                 .thenBy { it.id },
         )
-        LibrarySortOption.RELEASED_DESC -> items.sortedWith(
-            providerOrder?.let(::libraryProviderOrderComparator) ?: compareByDescending<LibraryItem> { libraryReleaseYear(it) }
-                .thenBy { libraryTitleTieBreakKey(it) }
-                .thenBy { it.id },
-        )
-        LibrarySortOption.RELEASED_ASC -> items.sortedWith(
-            providerOrder?.let(::libraryProviderOrderComparator)
-                ?: compareBy<LibraryItem, Int?>(nullsLast()) { libraryReleaseYear(it) }
-                    .thenBy { libraryTitleTieBreakKey(it) }
-                    .thenBy { it.id },
-        )
-        LibrarySortOption.TITLE_ASC -> items.sortedWith(
-            compareBy<LibraryItem> { libraryTitleSortKey(it) }
-                .thenBy { it.id },
-        )
-        LibrarySortOption.TITLE_DESC -> items.sortedWith(
-            compareByDescending<LibraryItem> { libraryTitleSortKey(it) }
-                .thenBy { it.id },
-        )
+        LibrarySortOption.RELEASED_DESC, LibrarySortOption.RELEASED_ASC -> {
+            val order = if (option == LibrarySortOption.RELEASED_DESC) reverseOrder<Int>() else naturalOrder()
+            items.sortedByLibraryKey(nullsLast(order), breakTiesByTitle = true, key = ::libraryReleaseYear)
+        }
+        LibrarySortOption.TITLE_ASC -> items.sortedByLibraryKey(naturalOrder(), key = ::libraryTitleSortKey)
+        LibrarySortOption.TITLE_DESC -> items.sortedByLibraryKey(reverseOrder(), key = ::libraryTitleSortKey)
     }
+}
+
+// Parse release dates, normalize titles or look up provider ranks once per row.
+// Keep keys local to this sort so duplicate IDs and different lists stay independent.
+private inline fun <K> List<LibraryItem>.sortedByLibraryKey(
+    order: Comparator<K>,
+    breakTiesByTitle: Boolean = false,
+    key: (LibraryItem) -> K,
+): List<LibraryItem> {
+    if (size < 2) return toList()
+    val keyed = mapTo(ArrayList(size)) { item -> item to key(item) }
+    val byKey = compareBy<Pair<LibraryItem, K>, K>(order) { it.second }
+    val byKeyAndTitle = if (breakTiesByTitle) byKey.thenBy { libraryTitleTieBreakKey(it.first) } else byKey
+    keyed.sortWith(byKeyAndTitle.thenBy { it.first.id })
+    return keyed.map { it.first }
+}
 
 internal fun sortLibrarySections(
     sections: List<LibrarySection>,
@@ -379,14 +388,13 @@ internal fun buildLibraryVerticalProjection(
                 LibraryWatchedFilter.UNWATCHED -> !isWatched(entry.item)
             }
     }
-    val entryByKey = filteredEntries.associateBy { entry -> libraryDisplayItemKey(entry.item) }
     val sortedEntries = sortLibraryItems(
         items = filteredEntries.map { entry -> entry.item },
         selected = sortOption,
         sourceMode = sourceMode,
         listKey = selectedSection?.type,
         providerOrder = providerOrders[selectedSection?.type],
-    ).mapNotNull { item -> entryByKey[libraryDisplayItemKey(item)] }
+    ).mapNotNull { item -> deduplicatedEntries[libraryDisplayItemKey(item)] }
 
     return LibraryVerticalProjection(
         availableSections = availableSections,
@@ -490,6 +498,3 @@ private data class StoredLibraryDisplaySettings(
     @SerialName("list_density") val listDensity: String? = null,
     @SerialName("grid_density") val gridDensity: String? = null,
 )
-
-private fun libraryProviderOrderComparator(ranks: Map<String, Int>): Comparator<LibraryItem> =
-    compareBy<LibraryItem> { ranks[libraryDisplayItemKey(it)] ?: Int.MAX_VALUE }.thenBy { it.id }

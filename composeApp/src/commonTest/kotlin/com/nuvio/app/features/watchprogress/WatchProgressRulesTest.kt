@@ -10,6 +10,21 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class WatchProgressRulesTest {
+    @Test
+    fun `codec normalizes before resolving duplicates and filters dirty aliases in source order`() {
+        val older = entry(videoId = "shared", parentMetaId = "one", progressKey = "opaque", lastUpdatedEpochMs = 1L)
+        val newer = older.copy(lastUpdatedEpochMs = 3L, lastPositionMs = -1L, progressPercent = 100f)
+        val alias = older.copy(parentMetaId = "two", progressKey = null, lastUpdatedEpochMs = 2L)
+        val stored = StoredWatchProgressPayload(
+            entries = listOf(older, alias, newer),
+            dirtyProgressKeys = linkedSetOf("two", "deleted", "opaque"),
+        )
+        val payload = kotlinx.serialization.json.Json.encodeToString(StoredWatchProgressPayload.serializer(), stored)
+        val decoded = WatchProgressCodec.decodePayload(payload)
+        assertEquals(listOf(newer.normalizedCompletion(), alias.copy(progressKey = "two")), decoded.entries)
+        assertEquals(listOf("two", "opaque"), decoded.dirtyProgressKeys.toList())
+    }
+
 
     @Test
     fun `codec round trips entries in descending updated order`() {

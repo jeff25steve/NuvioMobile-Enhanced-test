@@ -37,16 +37,10 @@ internal object WatchProgressCodec {
     fun decodePayload(payload: String): StoredWatchProgressPayload =
         runCatching {
             json.decodeFromString<StoredWatchProgressPayload>(payload).let { storedPayload ->
-                val migratedEntries = storedPayload.entries
-                    .map { entry -> entry.normalizedCompletion().withResolvedProgressKey() }
-                    .newestByProgressKey()
-                    .values
-                    .sortedWith(watchProgressEntryFreshnessComparator.reversed())
+                val byKey = storedPayload.entries.newestByProgressKey(WatchProgressEntry::normalizedCompletion)
                 storedPayload.copy(
-                    entries = migratedEntries,
-                    dirtyProgressKeys = storedPayload.dirtyProgressKeys.intersect(
-                        migratedEntries.mapTo(mutableSetOf()) { entry -> entry.resolvedProgressKey() },
-                    ),
+                    entries = byKey.values.sortedWith(watchProgressEntryFreshnessComparator.reversed()),
+                    dirtyProgressKeys = storedPayload.dirtyProgressKeys.filterTo(linkedSetOf()) { it in byKey },
                 )
             }
         }.getOrDefault(StoredWatchProgressPayload())

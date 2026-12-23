@@ -102,14 +102,23 @@ jobs:
           install -m 0644 .github/gradle/maven-central-mirror.init.gradle "$init_dir/maven-central-mirror.init.gradle"
           test -s "$init_dir/maven-central-mirror.init.gradle"
 
+      - name: Restore pinned Media3 UI candidate
+        id: media3-ui-cache
+        uses: actions/cache/restore@v6
+        with:
+          path: ${{ runner.temp }}/media3-ui.aar
+          key: media3-ui-v1-${{ hashFiles('tools/media3/prepare-patched-ui-for-app-build.sh', 'tools/media3/apply-patches.sh', 'tools/media3/patches/**', 'tools/media3/resolve-aar-output-dir.sh') }}
+
       - name: Prepare patched Media3 UI 1.11.1 for the app dependency graph
+        env:
+          MEDIA3_UI_CACHE_FILE: ${{ runner.temp }}/media3-ui.aar
         run: sh tools/media3/prepare-patched-ui-for-app-build.sh
 
-      - name: Restore Java 17 for the Nuvio application build
+      - name: Set up Java 27 for the Nuvio application build
         uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '27'
 
       - name: Verify host outcome instrumentation on configuration-cache miss and hit
         run: bash scripts/tests/test-host-task-outcome-init.sh
@@ -119,7 +128,7 @@ jobs:
           set -euo pipefail
           java_properties="$(java -XshowSettings:properties -version 2>&1)"
           printf '%s\n' "$java_properties"
-          grep -Fq 'java.specification.version = 17' <<< "$java_properties"
+          grep -Fq 'java.specification.version = 27' <<< "$java_properties"
           grep -Fq 'java.vendor = Eclipse Adoptium' <<< "$java_properties"
 
           gradle_output="$(./gradlew --version)"
@@ -130,8 +139,8 @@ jobs:
             echo "Gradle $actual_gradle is older than minimum $MIN_GRADLE_VERSION." >&2
             exit 1
           }
-          grep -Eq '^Launcher JVM:[[:space:]]+17([.]|[[:space:]])' <<< "$gradle_output"
-          echo "Temurin 17 and Gradle $actual_gradle (>= $MIN_GRADLE_VERSION) verified."
+          grep -Eq '^Launcher JVM:[[:space:]]+27([.]|[[:space:]])' <<< "$gradle_output"
+          echo "Temurin 27 and Gradle $actual_gradle (>= $MIN_GRADLE_VERSION) verified."
 
       - name: Prepare runtime properties
         env:
@@ -185,15 +194,6 @@ jobs:
           status=${PIPESTATUS[0]}
           set -e
           exit "$status"
-
-      # Robolectric 4.16 requires JDK 21 when a test explicitly targets Android SDK 36.
-      # Keep the application build/toolchain verification on Java 17 above; only the host-test
-      # Gradle invocation switches to Java 21.
-      - name: Set up Java 21 for Robolectric SDK 36 host tests
-        uses: actions/setup-java@v6
-        with:
-          distribution: temurin
-          java-version: '21'
 
       - name: Run Android host regression tests
         id: host-tests

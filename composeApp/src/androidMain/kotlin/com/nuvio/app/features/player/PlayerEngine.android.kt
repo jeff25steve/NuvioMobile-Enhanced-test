@@ -1571,6 +1571,16 @@ private fun ExoPlayerSurface(
         }
 
         val listener = object : Player.Listener {
+            // Media3 delivers onEvents after the individual callbacks in this looper turn.
+            // Keep their side effects immediate, then read the combined player state once.
+            private var snapshotPending = false
+
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (!snapshotPending) return
+                snapshotPending = false
+                if (!exoPlayerReleased.get()) dispatchExoPlayerSnapshot()
+            }
+
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo,
                 newPosition: Player.PositionInfo,
@@ -1592,12 +1602,12 @@ private fun ExoPlayerSurface(
                         )
                     }
                 }
-                dispatchExoPlayerSnapshot()
+                snapshotPending = true
             }
 
             override fun onTimelineChanged(timeline: androidx.media3.common.Timeline, reason: Int) {
                 updateAlwaysFrameRateState()
-                dispatchExoPlayerSnapshot()
+                snapshotPending = true
             }
 
             override fun onPlayerError(error: PlaybackException) {
@@ -1780,7 +1790,7 @@ private fun ExoPlayerSurface(
                     exoPlayer.logSelectedPlaybackDetails("STATE_READY")
                 }
                 syncPlayerViewKeepScreenOn()
-                dispatchExoPlayerSnapshot()
+                snapshotPending = true
             }
 
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
@@ -1799,7 +1809,7 @@ private fun ExoPlayerSurface(
                         "positionMs=${exoPlayer.currentPosition.coerceAtLeast(0L)}",
                 )
                 syncPlayerViewKeepScreenOn()
-                dispatchExoPlayerSnapshot()
+                snapshotPending = true
             }
 
             override fun onRenderedFirstFrame() {
@@ -1824,7 +1834,7 @@ private fun ExoPlayerSurface(
                     "ExoPlayer/Android",
                     "playbackSpeed=${playbackParameters.speed} pitch=${playbackParameters.pitch}",
                 )
-                dispatchExoPlayerSnapshot()
+                snapshotPending = true
             }
 
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -1843,7 +1853,7 @@ private fun ExoPlayerSurface(
                         exoPlayer.getAssHandlerCompat()?.setVideoSize(sourceFormat.width, sourceFormat.height)
                     }
                 }
-                dispatchExoPlayerSnapshot()
+                snapshotPending = true
                 playerViewRef?.post {
                     playerViewRef?.syncLibassOverlayGeometry()
                 }
@@ -1934,7 +1944,7 @@ private fun ExoPlayerSurface(
                         videoEffectsNeeded = true
                     }
                 }
-                dispatchExoPlayerSnapshot()
+                snapshotPending = true
             }
         }
 
