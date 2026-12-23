@@ -225,6 +225,7 @@ jobs:
       RELEASE_PROPERTIES_BASE64: ${{ secrets.NUVIO_LOCAL_PROPERTIES_BASE64 }}
       RELEASE_KEYSTORE_BASE64: ${{ secrets.NUVIO_RELEASE_KEYSTORE_BASE64 }}
       CONTRIBUTIONS_URL: https://api.github.com/repos/luqmanfadlli/NuvioMobile-Enhanced/contributors?per_page=100
+      TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
 
     steps:
       - name: Check out source
@@ -292,6 +293,9 @@ jobs:
               exit 1
             fi
           done
+
+      - name: Require shared TMDB application credential
+        run: bash scripts/require-tmdb-app-credential.sh local.properties --verify
 
       - name: Set up Rust
         run: |

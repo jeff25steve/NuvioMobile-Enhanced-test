@@ -19,6 +19,46 @@ import kotlin.test.assertTrue
 
 class TmdbMetadataServiceTest {
     @Test
+    fun `disabled TMDB enrichment is complete without network access`() = runTest {
+        val base = MetaDetails(id = "tmdb:123", type = "movie", name = "Movie")
+        val result = TmdbMetadataService.enrichMetaWithOutcome(
+            meta = base,
+            fallbackItemId = "tmdb:123",
+            settings = TmdbSettings(enabled = false),
+        )
+
+        assertEquals(base, result.meta)
+        assertTrue(result.isComplete)
+    }
+
+    @Test
+    fun `TMDB enrichment settings correctly identify whether any data module is enabled`() {
+        val noModules = TmdbSettings(
+            enabled = true,
+            useTrailers = false,
+            useArtwork = false,
+            useBasicInfo = false,
+            useDetails = false,
+            useCredits = false,
+            useProductions = false,
+            useNetworks = false,
+            useEpisodes = false,
+            useEpisodeRatings = false,
+            useSeasonPosters = false,
+            useMoreLikeThis = false,
+            useCollections = false,
+        )
+
+        assertFalse(hasTmdbMetaEnrichmentEnabled(noModules))
+        assertTrue(hasTmdbMetaEnrichmentEnabled(noModules.copy(useArtwork = true)))
+        assertTrue(
+            hasTmdbMetaEnrichmentEnabled(
+                noModules.copy(titleLanguage = TmdbTitleLanguage.ORIGINAL),
+            ),
+        )
+    }
+
+    @Test
     fun `buildStandaloneMeta maps tmdb enrichment without addon meta`() {
         val enrichment = TmdbEnrichment(
             localizedTitle = "TMDB Movie",

@@ -85,6 +85,8 @@ jobs:
         needs.plan.outputs.run_full_debug != 'true'))
     runs-on: ubuntu-latest
     timeout-minutes: 60
+    env:
+      TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
 
     steps:
       - name: Reject an invalid validation plan
@@ -180,6 +182,10 @@ jobs:
 
           grep -Eq '^NUVIO_SUPABASE_URL=https://.+' local.properties
           grep -Eq '^NUVIO_SUPABASE_ANON_KEY=.+' local.properties
+
+      - name: Require shared TMDB application credential
+        if: needs.plan.result == 'success'
+        run: bash scripts/require-tmdb-app-credential.sh local.properties --verify
 
       - name: Set up Rust
         if: needs.plan.result == 'success'

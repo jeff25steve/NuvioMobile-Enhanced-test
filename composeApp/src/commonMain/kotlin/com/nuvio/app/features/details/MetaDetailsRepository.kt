@@ -80,11 +80,50 @@ internal fun metaDetailsRequestKey(
     catalogMetaProviderKey?.trim()?.takeIf(String::isNotEmpty)?.let { append(":catalog-provider:$it") }
 }
 
-internal fun tmdbEnrichmentFallbackItemId(originalItemId: String, resolvedLookupId: String): String =
+
+internal fun resolveTmdbEnrichmentItemId(originalItemId: String, resolvedLookupId: String): String =
     originalItemId.takeIf { it.startsWith("tmdb:", ignoreCase = true) } ?: resolvedLookupId
 
 internal fun isMetaForRequestedItem(meta: MetaDetails, type: String, id: String): Boolean =
     meta.id == id && meta.type.equals(type, ignoreCase = true)
+
+/**
+ * Limits the provider network/parse stage without also consuming the later enrichment budget.
+ * The enrichment stage owns its own timeout and remains cancellable by the caller.
+ */
+internal suspend fun <T : Any> fetchMetaWithTimeoutThenEnrich(
+    fetchTimeoutMs: Long,
+    fetch: suspend () -> T?,
+    enrich: suspend (T) -> T,
+): T? {
+    val fetchedMeta = withTimeoutOrNull(fetchTimeoutMs) { fetch() } ?: return null
+    return enrich(fetchedMeta)
+}
+
+/**
+ * Canonicalizes a provider response that uses a catalogue ID even though the
+ * request was made with an IMDb ID. The alias is trusted only when the payload
+ * explicitly declares the same IMDb ID and media type.
+ */
+internal fun canonicalizeAddonMetaIdentity(
+    meta: MetaDetails,
+    type: String,
+    requestedId: String,
+): MetaDetails? {
+    if (!meta.type.equals(type, ignoreCase = true)) return null
+    if (meta.id == requestedId) return meta
+
+    val requestedImdbId = requestedId.trim().takeIf(::isValidImdbId) ?: return null
+    val returnedImdbId = meta.imdbId?.trim() ?: return null
+    if (!returnedImdbId.equals(requestedImdbId, ignoreCase = true)) return null
+
+    return meta.copy(id = requestedId)
+}
+
+private fun isValidImdbId(value: String): Boolean =
+    value.length > 2 &&
+        value.startsWith("tt", ignoreCase = true) &&
+        value.substring(2).all(Char::isDigit)
 
 object MetaDetailsRepository {
     private data class CachedMetaEntry(
@@ -93,11 +132,18 @@ object MetaDetailsRepository {
         val preferredProviderRefresh: PreferredProviderRefreshState? = null,
         val metaScreenMeta: MetaDetails? = null,
         val metaScreenSettingsFingerprint: String? = null,
+        val tmdbEnrichmentComplete: Boolean = false,
+    )
+
+    private data class MetaScreenEnrichmentResult(
+        val meta: MetaDetails,
+        val tmdbEnrichmentComplete: Boolean,
     )
 
     private data class FetchedMetaDetails(
         val meta: MetaDetails,
         val source: MetaDetailsSource,
+        val tmdbEnrichmentComplete: Boolean,
     )
 
     private val log = Logger.withTag("MetaDetailsRepo")
@@ -140,9 +186,12 @@ object MetaDetailsRepository {
         val cachedEntryForRequest = cachedMetaByRequestKey[requestKey]
         val shouldEnrichCachedMetaForScreen = cachedEntryForRequest?.let { cachedEntry ->
             val hasCurrentEnrichment = cachedEntry.metaScreenMeta != null &&
-                cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint
-            !hasCurrentEnrichment &&
-                shouldEnrichForMetaScreen(cachedEntry.baseMeta, id, mdbListSettings)
+                cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint &&
+                cachedEntry.tmdbEnrichmentComplete
+            !hasCurrentEnrichment && (
+                !cachedEntry.tmdbEnrichmentComplete ||
+                    shouldEnrichForMetaScreen(cachedEntry.baseMeta, id, mdbListSettings)
+                )
         } ?: false
 
         cachedEntryForRequest?.let { cachedEntry ->
@@ -210,7 +259,7 @@ object MetaDetailsRepository {
                             fetchFirstAvailableMeta(
                                 manifests,
                                 type,
-                                tmdbEnrichmentFallbackItemId(id, metaLookupId),
+                                resolveTmdbEnrichmentItemId(id, metaLookupId),
                             )
                         }.getOrNull()
                     }
@@ -261,6 +310,8 @@ object MetaDetailsRepository {
                         source = refreshedMetaWithEpisodes.source,
                         preferredProviderRefresh = preferredRefreshState,
                         fallbackItemId = metaLookupId,
+                        tmdbEnrichmentItemId = resolveTmdbEnrichmentItemId(id, metaLookupId),
+                        tmdbEnrichmentComplete = refreshedMetaWithEpisodes.tmdbEnrichmentComplete,
                         fallbackItemType = type,
                         mdbListSettings = mdbListSettings,
                         metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
@@ -273,7 +324,10 @@ object MetaDetailsRepository {
 
         cachedEntryForRequest?.let { cachedEntry ->
             cachedEntry.metaScreenMeta
-                ?.takeIf { cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint }
+                ?.takeIf {
+                    cachedEntry.tmdbEnrichmentComplete &&
+                        cachedEntry.metaScreenSettingsFingerprint == metaScreenSettingsFingerprint
+                }
                 ?.let { cachedMeta ->
                     InAppLogger.debug("Metadata/MetaDetailsRepository", "Using cached enriched meta type=$type id=$id")
                     cancelActiveLoad()
@@ -299,7 +353,7 @@ object MetaDetailsRepository {
 
             _uiState.value = MetaDetailsUiState(
                 isLoading = true,
-                meta = cachedBaseMeta,
+                meta = cachedBaseMeta.withUnreleasedFilter(),
             )
 
             launchActiveLoad(requestKey) { requestJob ->
@@ -310,19 +364,23 @@ object MetaDetailsRepository {
                         fallbackItemType = type,
                         settings = mdbListSettings,
                         settingsFingerprint = metaScreenSettingsFingerprint,
+                        tmdbEnrichmentComplete = cachedEntry.tmdbEnrichmentComplete,
+                        tmdbEnrichmentItemId = id,
                     )
                 }
                 if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
                 cachedMetaByRequestKey[requestKey] = cachedMetaByRequestKey[requestKey]
                     ?.copy(
-                        metaScreenMeta = enrichedMeta,
+                        metaScreenMeta = enrichedMeta.meta,
                         metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
+                        tmdbEnrichmentComplete = enrichedMeta.tmdbEnrichmentComplete,
                     )
                     ?: cachedEntry.copy(
-                        metaScreenMeta = enrichedMeta,
+                        metaScreenMeta = enrichedMeta.meta,
                         metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
+                        tmdbEnrichmentComplete = enrichedMeta.tmdbEnrichmentComplete,
                     )
-                val displayMeta = enrichedMeta.withUnreleasedFilter()
+                val displayMeta = enrichedMeta.meta.withUnreleasedFilter()
                 if (!isCurrentLoad(requestKey, requestJob)) return@launchActiveLoad
                 _uiState.value = MetaDetailsUiState(meta = displayMeta)
             }
@@ -406,7 +464,7 @@ object MetaDetailsRepository {
                 return@launchActiveLoad
             }
 
-            val enrichmentItemId = tmdbEnrichmentFallbackItemId(id, metaLookupId)
+            val enrichmentItemId = resolveTmdbEnrichmentItemId(id, metaLookupId)
             val result = withContext(Dispatchers.Default) {
                 fetchFirstAvailableMeta(
                     manifests,
@@ -434,6 +492,8 @@ object MetaDetailsRepository {
                     source = result.source,
                     preferredProviderRefresh = preferredRefreshState,
                     fallbackItemId = metaLookupId,
+                    tmdbEnrichmentItemId = resolveTmdbEnrichmentItemId(id, metaLookupId),
+                    tmdbEnrichmentComplete = result.tmdbEnrichmentComplete,
                     fallbackItemType = type,
                     mdbListSettings = mdbListSettings,
                     metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
@@ -499,6 +559,7 @@ object MetaDetailsRepository {
             baseMeta = matchingSavedMeta,
             source = MetaDetailsSource.Offline,
             preferredProviderRefresh = preferredProviderRefresh,
+            tmdbEnrichmentComplete = true,
         )
         _uiState.value = MetaDetailsUiState(meta = matchingSavedMeta.withUnreleasedFilter())
         activeRequestKey = requestKey
@@ -585,6 +646,7 @@ object MetaDetailsRepository {
                         cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
                             baseMeta = it,
                             source = MetaDetailsSource.Server,
+                            tmdbEnrichmentComplete = true,
                         )
                     }
                 }
@@ -598,22 +660,31 @@ object MetaDetailsRepository {
             preferredProviderKey = null,
         )
 
-        val resolved = resolveMetaFromManifests(type, manifests) { candidate ->
-            withTimeoutOrNull(FETCH_TIMEOUT_MS) {
-                tryFetchMeta(
-                    candidate.manifest,
-                    type,
-                    candidate.requestedId,
+        var tmdbEnrichmentComplete = false
+        val resolved = fetchMetaWithTimeoutThenEnrich(
+            fetchTimeoutMs = FETCH_TIMEOUT_MS,
+            fetch = {
+                resolveMetaFromManifests(type, manifests) { candidate ->
+                    fetchAddonMeta(candidate.manifest, type, candidate.requestedId)
+                }
+            },
+            enrich = { selected ->
+                val enriched = enrichFetchedMeta(
+                    manifest = selected.manifest.manifest,
+                    result = selected.meta,
+                    id = resolveTmdbEnrichmentItemId(id, metaLookupId),
                     includeMdbList = false,
-                    enrichmentId = metaLookupId,
+                    onTmdbEnrichmentComplete = { tmdbEnrichmentComplete = it },
                 )
-            }
-        }
+                selected.copy(meta = enriched)
+            },
+        )
         if (resolved != null) {
             if (cacheResult) {
                 cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
                     baseMeta = resolved.meta,
                     source = MetaDetailsSource.Addon(resolved.manifest.manifest.voiceSearchProviderKey()),
+                    tmdbEnrichmentComplete = tmdbEnrichmentComplete,
                 )
             }
             return resolved.meta
@@ -624,6 +695,7 @@ object MetaDetailsRepository {
                 cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
                     baseMeta = result,
                     source = MetaDetailsSource.Tmdb,
+                    tmdbEnrichmentComplete = true,
                 )
             }
         }
@@ -701,8 +773,20 @@ object MetaDetailsRepository {
                 null
             }
             if (meta != null) {
-                if (isMetaForRequestedItem(meta, type, requestId)) {
-                    return MetaLookupOutcome.Loaded(meta)
+                val canonicalMeta = canonicalizeAddonMetaIdentity(meta, type, requestId)
+                if (canonicalMeta != null) {
+                    if (canonicalMeta.id != meta.id) {
+                        log.d {
+                            "Accepted lightweight metadata identity alias from ${manifest.name}: " +
+                                "requested $type/$requestId, received ${meta.type}/${meta.id}"
+                        }
+                        InAppLogger.info(
+                            "Metadata/AddonFetch",
+                            "Accepted lightweight metadata identity alias source=${manifest.name} " +
+                                "requested=$type/$requestId received=${meta.type}/${meta.id}",
+                        )
+                    }
+                    return MetaLookupOutcome.Loaded(canonicalMeta)
                 }
                 log.w {
                     "Ignoring mismatched lightweight meta from ${manifest.name}: " +
@@ -750,6 +834,7 @@ object MetaDetailsRepository {
                     cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
                         baseMeta = meta,
                         source = MetaDetailsSource.Server,
+                        tmdbEnrichmentComplete = true,
                     )
                     OfflineMetadataRepository.onMetaLoaded(meta)
                     _uiState.value = MetaDetailsUiState(meta = meta)
@@ -842,29 +927,21 @@ object MetaDetailsRepository {
             return@coroutineScope null
         }
         val manifest = manifests[selected.manifest].manifest
+        var tmdbEnrichmentComplete = false
         val enriched = enrichFetchedMeta(
             manifest,
             selected.meta,
             enrichmentItemId,
             includeMdbList = false,
             tmdbWarmup = tmdbWarmup,
+            onTmdbEnrichmentComplete = { tmdbEnrichmentComplete = it },
         )
         tmdbWarmup.cancel()
         FetchedMetaDetails(
             meta = enriched,
             source = MetaDetailsSource.Addon(manifest.voiceSearchProviderKey()),
+            tmdbEnrichmentComplete = tmdbEnrichmentComplete,
         )
-    }
-
-    private suspend fun tryFetchMeta(
-        manifest: AddonManifest,
-        type: String,
-        id: String,
-        includeMdbList: Boolean,
-        enrichmentId: String = id,
-    ): MetaDetails? {
-        val meta = fetchAddonMeta(manifest, type, id) ?: return null
-        return enrichFetchedMeta(manifest, meta, enrichmentId, includeMdbList)
     }
 
     private suspend fun fetchAddonMeta(
@@ -886,18 +963,27 @@ object MetaDetailsRepository {
             log.d { "Raw payload length=${payload.length}, first 500 chars: ${payload.take(500)}" }
             InAppLogger.debug("Metadata/AddonFetch", "Meta payload length=${payload.length} type=$type id=$id")
             val parsedMeta = withContext(Dispatchers.Default) { MetaDetailsParser.parse(payload) }
-            if (!isMetaForRequestedItem(parsedMeta, type, id)) {
+            val canonicalMeta = canonicalizeAddonMetaIdentity(parsedMeta, type, id)
+            if (canonicalMeta == null) {
                 log.w {
                     "Ignoring mismatched meta from ${manifest.name}: requested $type/$id, " +
-                        "received ${parsedMeta.type}/${parsedMeta.id}"
+                        "received ${parsedMeta.type}/${parsedMeta.id} imdb=${parsedMeta.imdbId}"
                 }
                 InAppLogger.warn(
                     "Metadata/AddonFetch",
-                    "Rejected mismatched meta source=${manifest.name} requested=$type/$id received=${parsedMeta.type}/${parsedMeta.id}",
+                    "Rejected mismatched meta source=${manifest.name} requested=$type/$id " +
+                        "received=${parsedMeta.type}/${parsedMeta.id}",
                 )
                 null
             } else {
-                parsedMeta
+                if (canonicalMeta.id != parsedMeta.id) {
+                    InAppLogger.info(
+                        "Metadata/AddonFetch",
+                        "Accepted metadata identity alias source=${manifest.name} requested=$type/$id " +
+                            "returned=${parsedMeta.type}/${parsedMeta.id} matchedImdb=true",
+                    )
+                }
+                canonicalMeta
             }
         } catch (e: Throwable) {
             if (e is CancellationException) throw e
@@ -913,18 +999,21 @@ object MetaDetailsRepository {
         id: String,
         includeMdbList: Boolean,
         tmdbWarmup: Deferred<*>? = null,
+        onTmdbEnrichmentComplete: (Boolean) -> Unit = {},
     ): MetaDetails {
         TmdbSettingsRepository.ensureLoaded()
-        val tmdbEnriched = runCatching {
+        val tmdbOutcome = runCatching {
             withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {
                 tmdbWarmup?.await()
-                TmdbMetadataService.enrichMeta(
+                TmdbMetadataService.enrichMetaWithOutcome(
                     meta = result,
                     fallbackItemId = id,
                     settings = TmdbSettingsRepository.snapshot(),
                 )
             }
-        }.onFailure { if (it is CancellationException) throw it }.getOrNull() ?: result
+        }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+        val tmdbEnriched = tmdbOutcome?.meta ?: result
+        onTmdbEnrichmentComplete(tmdbOutcome?.isComplete == true)
         val enriched = if (includeMdbList) {
             MdbListSettingsRepository.ensureLoaded()
             runCatching {
@@ -1038,6 +1127,8 @@ object MetaDetailsRepository {
         source: MetaDetailsSource,
         preferredProviderRefresh: PreferredProviderRefreshState? = null,
         fallbackItemId: String,
+        tmdbEnrichmentItemId: String = fallbackItemId,
+        tmdbEnrichmentComplete: Boolean = source !is MetaDetailsSource.Addon,
         fallbackItemType: String,
         mdbListSettings: com.nuvio.app.features.mdblist.MdbListSettings,
         metaScreenSettingsFingerprint: String,
@@ -1048,11 +1139,12 @@ object MetaDetailsRepository {
             baseMeta = meta,
             source = source,
             preferredProviderRefresh = preferredProviderRefresh,
+            tmdbEnrichmentComplete = tmdbEnrichmentComplete,
         )
         cachedMetaByRequestKey[requestKey] = cachedEntry
         OfflineMetadataRepository.onMetaLoaded(meta)
 
-        if (!shouldEnrichForMetaScreen(meta, fallbackItemId, mdbListSettings)) {
+        if (tmdbEnrichmentComplete && !shouldEnrichForMetaScreen(meta, fallbackItemId, mdbListSettings)) {
             val displayMeta = meta.withUnreleasedFilter()
             if (!isCurrentLoad(requestKey, requestJob)) return
             _uiState.value = MetaDetailsUiState(meta = displayMeta)
@@ -1070,14 +1162,17 @@ object MetaDetailsRepository {
                 fallbackItemType = fallbackItemType,
                 settings = mdbListSettings,
                 settingsFingerprint = metaScreenSettingsFingerprint,
+                tmdbEnrichmentComplete = tmdbEnrichmentComplete,
+                tmdbEnrichmentItemId = tmdbEnrichmentItemId,
             )
         }
         if (!isCurrentLoad(requestKey, requestJob)) return
         cachedMetaByRequestKey[requestKey] = cachedEntry.copy(
-            metaScreenMeta = enrichedMeta,
+            metaScreenMeta = enrichedMeta.meta,
             metaScreenSettingsFingerprint = metaScreenSettingsFingerprint,
+            tmdbEnrichmentComplete = enrichedMeta.tmdbEnrichmentComplete,
         )
-        val displayMeta = enrichedMeta.withUnreleasedFilter()
+        val displayMeta = enrichedMeta.meta.withUnreleasedFilter()
         if (!isCurrentLoad(requestKey, requestJob)) return
         _uiState.value = MetaDetailsUiState(meta = displayMeta)
     }
@@ -1088,18 +1183,37 @@ object MetaDetailsRepository {
         fallbackItemType: String,
         settings: com.nuvio.app.features.mdblist.MdbListSettings,
         settingsFingerprint: String,
-    ): MetaDetails {
+        tmdbEnrichmentComplete: Boolean,
+        tmdbEnrichmentItemId: String = fallbackItemId,
+    ): MetaScreenEnrichmentResult {
+        TmdbSettingsRepository.ensureLoaded()
+        val tmdbSettings = TmdbSettingsRepository.snapshot()
+        val tmdbOutcome = if (tmdbEnrichmentComplete) {
+            null
+        } else {
+            runCatching {
+                withTimeoutOrNull(TMDB_ENRICH_TIMEOUT_MS) {
+                    TmdbMetadataService.enrichMetaWithOutcome(
+                        meta = meta,
+                        fallbackItemId = tmdbEnrichmentItemId,
+                        settings = tmdbSettings,
+                    )
+                }
+            }.onFailure { if (it is CancellationException) throw it }.getOrNull()
+        }
+        val tmdbEnrichedMeta = tmdbOutcome?.meta ?: meta
+        val updatedTmdbEnrichmentComplete = tmdbOutcome?.isComplete ?: tmdbEnrichmentComplete
         val mdbListEnrichedMeta = withTimeoutOrNull(MDBLIST_ENRICH_TIMEOUT_MS) {
             MdbListMetadataService.enrichMeta(
-                meta = meta,
+                meta = tmdbEnrichedMeta,
                 fallbackItemId = fallbackItemId,
                 settings = settings,
             )
-        } ?: meta
+        } ?: tmdbEnrichedMeta
         val imdbRatedMeta = OmdbEpisodeRatingsService.applyTo(
             meta = mdbListEnrichedMeta,
             fallbackItemId = fallbackItemId,
-            settings = TmdbSettingsRepository.snapshot(),
+            settings = tmdbSettings,
         )
         val enrichedMeta = applyMoreLikeThisSource(
             meta = imdbRatedMeta,
@@ -1107,7 +1221,10 @@ object MetaDetailsRepository {
             fallbackItemType = fallbackItemType,
         )
 
-        return enrichedMeta
+        return MetaScreenEnrichmentResult(
+            meta = enrichedMeta,
+            tmdbEnrichmentComplete = updatedTmdbEnrichmentComplete,
+        )
     }
 
     private suspend fun applyMoreLikeThisSource(

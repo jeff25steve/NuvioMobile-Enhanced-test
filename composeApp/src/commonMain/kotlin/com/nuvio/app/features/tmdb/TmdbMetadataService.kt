@@ -713,15 +713,23 @@ object TmdbMetadataService {
         meta: MetaDetails,
         fallbackItemId: String,
         settings: TmdbSettings,
-    ): MetaDetails {
-        if (!settings.enabled) return meta
+    ): MetaDetails = enrichMetaWithOutcome(meta, fallbackItemId, settings).meta
+
+    internal suspend fun enrichMetaWithOutcome(
+        meta: MetaDetails,
+        fallbackItemId: String,
+        settings: TmdbSettings,
+    ): TmdbMetaEnrichmentResult {
+        if (!settings.enabled || !hasTmdbMetaEnrichmentEnabled(settings)) {
+            return TmdbMetaEnrichmentResult(meta = meta, isComplete = true)
+        }
 
         val tmdbType = normalizeMetaType(meta.type)
         // The clicked catalogue ID is authoritative for enrichment. Provider metadata may use
         // a resolved IMDb ID, which would otherwise force an unnecessary reverse TMDB lookup.
         val tmdbId = TmdbService.ensureTmdbId(fallbackItemId, tmdbType, fallbackImdbId = meta.imdbId)
             ?: TmdbService.ensureTmdbId(meta.id, tmdbType, fallbackImdbId = meta.imdbId)
-            ?: return meta
+            ?: return TmdbMetaEnrichmentResult(meta = meta, isComplete = false)
 
         val needsEpisodes = (
             settings.useEpisodes || settings.useEpisodeRatings || settings.useSeasonPosters
@@ -749,12 +757,16 @@ object TmdbMetadataService {
             }
             enrichmentDeferred.await() to episodeDeferred?.await()
         }
+        val hasEnrichment = enrichment != null || !episodeMap.isNullOrEmpty()
 
-        return applyEnrichment(
-            meta = meta,
-            enrichment = enrichment,
-            episodeMap = episodeMap.orEmpty(),
-            settings = settings,
+        return TmdbMetaEnrichmentResult(
+            meta = applyEnrichment(
+                meta = meta,
+                enrichment = enrichment,
+                episodeMap = episodeMap.orEmpty(),
+                settings = settings,
+            ),
+            isComplete = hasEnrichment,
         )
     }
 
@@ -1560,6 +1572,26 @@ object TmdbMetadataService {
         return response?.results.orEmpty()
     }
 }
+
+internal data class TmdbMetaEnrichmentResult(
+    val meta: MetaDetails,
+    val isComplete: Boolean,
+)
+
+internal fun hasTmdbMetaEnrichmentEnabled(settings: TmdbSettings): Boolean =
+    settings.useTrailers ||
+        settings.useArtwork ||
+        settings.useBasicInfo ||
+        settings.useDetails ||
+        settings.useCredits ||
+        settings.useProductions ||
+        settings.useNetworks ||
+        settings.useEpisodes ||
+        settings.useEpisodeRatings ||
+        settings.useSeasonPosters ||
+        settings.useMoreLikeThis ||
+        settings.useCollections ||
+        settings.titleLanguage == TmdbTitleLanguage.ORIGINAL
 
 internal data class TmdbEnrichment(
     val originalTitle: String? = null,

@@ -67,4 +67,41 @@ class TmdbServiceTest {
         assertFalse(isTmdbReadAccessToken("header.payload"))
         assertFalse(isTmdbReadAccessToken("header..signature"))
     }
+
+    @Test
+    fun catalogueIdPrefixNormalizationIsCaseInsensitive() {
+        assertEquals("603", normalizeTmdbInputId("TMDB:603"))
+        assertEquals("603", normalizeTmdbInputId("Movie:603"))
+        assertEquals("603", normalizeTmdbInputId("SERIES:603:1:2"))
+        assertEquals("603", normalizeTmdbInputId("tmdb:603/extra"))
+    }
+
+    @Test
+    fun restoringPersistedTmdbToImdbMappingAlsoRestoresReverseLookupKey() {
+        assertEquals(
+            "tt0133093:movie",
+            restoredImdbToTmdbCacheKey(
+                tmdbToImdbCacheKey = "603:movie",
+                imdbId = "tt0133093",
+            ),
+        )
+    }
+
+    @Test
+    fun reverseLookupRestoreRejectsMalformedPersistedIdentifiers() {
+        assertNull(restoredImdbToTmdbCacheKey("not-a-cache-key", "tt0133093"))
+        assertNull(restoredImdbToTmdbCacheKey("603:movie", "not-an-imdb-id"))
+        assertNull(restoredImdbToTmdbCacheKey("603:unknown", "tt0133093"))
+    }
+
+    @Test
+    fun reverseLookupRestoreNormalizesUppercaseImdbIdentifiers() {
+        assertEquals(
+            "tt0133093:movie",
+            restoredImdbToTmdbCacheKey(
+                tmdbToImdbCacheKey = "603:movie",
+                imdbId = "TT0133093",
+            ),
+        )
+    }
 }
