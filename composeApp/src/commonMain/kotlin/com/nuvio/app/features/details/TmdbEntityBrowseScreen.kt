@@ -63,6 +63,7 @@ import com.nuvio.app.features.tmdb.TmdbEntityKind
 import com.nuvio.app.features.tmdb.TmdbEntityMediaType
 import com.nuvio.app.features.tmdb.TmdbEntityRailType
 import com.nuvio.app.features.tmdb.TmdbMetadataService
+import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import com.nuvio.app.core.poster.withCustomPosterUrls
 import com.nuvio.app.features.watched.WatchedRepository
 import com.nuvio.app.navigation.LocalUseNativeNavigation
@@ -85,8 +86,10 @@ fun TmdbEntityBrowseScreen(
     onBack: () -> Unit,
     onOpenMeta: (MetaPreview) -> Unit,
     modifier: Modifier = Modifier,
+    creditSource: CreditSource? = null,
 ) {
-    var uiState by remember(entityKind, entityId) {
+    var retry by remember { mutableStateOf(0) }
+    var uiState by remember(entityKind, entityId, creditSource) {
         mutableStateOf<EntityBrowseUiState>(EntityBrowseUiState.Loading)
     }
     val watchedUiState by remember {
@@ -96,9 +99,12 @@ fun TmdbEntityBrowseScreen(
     val fullyWatchedSeriesKeys by WatchedRepository.fullyWatchedSeriesKeys.collectAsStateWithLifecycle()
     val loadFailedMessage = stringResource(Res.string.details_browse_load_failed, entityName)
 
-    LaunchedEffect(entityKind, entityId) {
+    LaunchedEffect(entityKind, entityId, creditSource, retry) {
         uiState = EntityBrowseUiState.Loading
-        val data = TmdbMetadataService.fetchEntityBrowse(
+        val data = if (creditSource != null && (entityId <= 0 || TmdbSettingsRepository.effectiveApiKey().isBlank())) {
+            val kind = if (entityKind == TmdbEntityKind.COMPANY) CreditKind.COMPANY else CreditKind.NETWORK
+            OpenMetadata.credits(creditSource, kind).company(creditSource, entityName, entityKind)
+        } else TmdbMetadataService.fetchEntityBrowse(
             entityKind = entityKind,
             entityId = entityId,
             sourceType = sourceType,
@@ -124,7 +130,7 @@ fun TmdbEntityBrowseScreen(
                 is EntityBrowseUiState.Loading -> EntityBrowseSkeleton()
                 is EntityBrowseUiState.Error -> EntityBrowseError(
                     message = state.message,
-                    onRetry = { uiState = EntityBrowseUiState.Loading },
+                    onRetry = { retry++ },
                 )
                 is EntityBrowseUiState.Success -> EntityBrowseContent(
                     data = state.data,
@@ -233,7 +239,7 @@ private fun EntityBrowseContent(
 
                     data.rails.forEach { rail ->
                         DetailPosterRailSection(
-                            title = entityRailTitle(rail),
+                            title = entityRailTitle(rail, data.header.id == 0),
                             items = rail.items,
                             watchedKeys = watchedKeys,
                             fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
@@ -302,7 +308,7 @@ private fun WideEntityBrowseContent(
             ) {
                 data.rails.forEach { rail ->
                     DetailPosterRailSection(
-                        title = entityRailTitle(rail),
+                        title = entityRailTitle(rail, data.header.id == 0),
                         items = rail.items,
                         watchedKeys = watchedKeys,
                         fullyWatchedSeriesKeys = fullyWatchedSeriesKeys,
@@ -488,11 +494,12 @@ private fun EntitySidebarLabel(text: String) {
 }
 
 @Composable
-private fun entityRailTitle(rail: com.nuvio.app.features.tmdb.TmdbEntityRail): String {
+private fun entityRailTitle(rail: com.nuvio.app.features.tmdb.TmdbEntityRail, publicCredits: Boolean): String {
     val mediaLabel = when (rail.mediaType) {
         TmdbEntityMediaType.MOVIE -> stringResource(Res.string.media_movies)
         TmdbEntityMediaType.TV -> stringResource(Res.string.media_series)
     }
+    if (publicCredits) return mediaLabel
     val railLabel = when (rail.railType) {
         TmdbEntityRailType.POPULAR -> stringResource(Res.string.details_browse_rail_popular)
         TmdbEntityRailType.TOP_RATED -> stringResource(Res.string.details_browse_rail_top_rated)

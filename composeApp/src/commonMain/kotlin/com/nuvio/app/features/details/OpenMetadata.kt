@@ -13,6 +13,8 @@ import io.ktor.client.request.prepareRequest
 import io.ktor.client.statement.bodyAsChannel
 import io.ktor.http.contentLength
 import io.ktor.http.encodeURLParameter
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
@@ -105,6 +107,29 @@ internal object OpenMetadata {
         val response = commons.fetch(url) ?: return@coroutineScope details
         runCatching { details.withCommons(response, files) }.getOrDefault(details)
     }
+
+    suspend fun credits(source: CreditSource, kind: CreditKind): PublicCredits =
+        withContext(Dispatchers.Default) {
+            val settings = TmdbSettingsRepository.snapshot()
+            val allowed = when (kind) {
+                CreditKind.COMPANY -> settings.useProductions
+                CreditKind.NETWORK -> settings.useNetworks
+                CreditKind.PERSON -> settings.useCredits
+            }
+            if (!allowed || !enabled(settings)) return@withContext PublicCredits()
+            val query = source.wikiId?.let { creditQuery(it, kind, settings.language) }
+            val result = if (query == null) null else {
+                wiki.fetch("https://query.wikidata.org/sparql?format=json&query=" + query.encodeURLParameter())
+                    ?.let { runCatching { parseCredits(it, source.wikiId) }.getOrNull() }
+            }
+            val data = result ?: PublicCredits()
+            val person = source.mazeId
+            if (kind != CreditKind.PERSON || person == null || person <= 0 ||
+                data.titles.any { it.type == "series" }) return@withContext data
+            val shows = maze.fetch("$MazeHost/people/$person/castcredits?embed=show")
+                ?.let { runCatching { mazeCredits(it, person) }.getOrNull() }.orEmpty()
+            data.copy(titles = (data.titles + shows).distinctBy { it.id })
+        }
 
     // One in-flight request per service. Space starts below TVmaze's 20 calls/10s and
     // back off on throttling. Cancellation includes queue time and the streamed read.

@@ -34,12 +34,19 @@ private fun JsonObject.image(size: String = "original"): String? {
 private fun List<MetaPerson>.fillCast(people: List<MetaPerson>): List<MetaPerson> {
     if (people.isEmpty()) return this
     val known = mapTo(mutableSetOf()) { it.name.trim().lowercase() }
-    val byName = people.asReversed().associateBy { it.name.lowercase() }
+    val byName = people.groupBy { it.name.trim().lowercase() }.mapValues { (_, matches) ->
+        val ids = matches.mapNotNull { it.mazeId }.distinct()
+        matches.first().takeIf { ids.size <= 1 }
+    }
     val result = map { person ->
         val other = byName[person.name.trim().lowercase()]
-        if (other == null) person else person.copy(role = person.role ?: other.role, photo = person.photo ?: other.photo)
+        if (other == null) person else person.copy(
+            role = person.role ?: other.role,
+            photo = person.photo ?: other.photo,
+            mazeId = person.mazeId ?: other.mazeId,
+        )
     }.toMutableList()
-    for (person in people) {
+    for (person in byName.values.filterNotNull()) {
         if (result.size >= 40) break
         val key = person.name.lowercase()
         if (known.add(key)) result.add(person)
@@ -54,7 +61,12 @@ internal fun MetaDetails.withMazeDetails(body: String, expected: String, s: Tmdb
     val data = show.obj("_embedded") ?: return this
     val people = if (!s.useCredits) emptyList() else data.rows("cast").take(40).mapNotNull { credit ->
         val person = credit.obj("person") ?: return@mapNotNull null
-        MetaPerson(person.text("name") ?: return@mapNotNull null, credit.obj("character")?.text("name"), person.image("medium"))
+        MetaPerson(
+            person.text("name") ?: return@mapNotNull null,
+            credit.obj("character")?.text("name"),
+            person.image("medium"),
+            mazeId = person.number("id"),
+        )
     }
     val service = show.obj("network") ?: show.obj("webChannel")
     val posters = if (!s.useSeasonPosters) seasonPosters else data.rows("seasons").mapNotNull { season ->
@@ -123,6 +135,14 @@ internal fun MetaDetails.withWikiDetails(
     val people = if (!s.useCredits) emptyList() else groups["cast"].orEmpty().mapNotNull { row ->
         row.label("entityLabel")?.let { MetaPerson(it, row.value("character") ?: row.label("roleLabel")) }
     }
+    val actors = rows.creditIdentities("cast")
+    fun companies(items: List<MetaCompany>, kind: String, enabled: Boolean): List<MetaCompany> {
+        if (!enabled) return items
+        val ids = rows.creditIdentities(kind)
+        return items.ifEmpty { names(kind).map { MetaCompany(it) } }.map { company ->
+            company.copy(wikiId = company.wikiId ?: ids[company.name.trim().lowercase()])
+        }
+    }
     val series = if (!s.useCollections || collectionItems.isNotEmpty() || type != "movie") null else
         groups["film"].orEmpty().groupBy { it.value("series") }.mapNotNull { (seriesId, films) ->
             if (seriesId == null) return@mapNotNull null
@@ -140,10 +160,11 @@ internal fun MetaDetails.withWikiDetails(
     return copy(
         director = if (s.useCredits && director.isEmpty()) names("director") else director,
         writer = if (s.useCredits && writer.isEmpty()) names("writer") else writer,
-        cast = cast.fillCast(people),
-        productionCompanies = if (s.useProductions && productionCompanies.isEmpty())
-            names("studio").map { MetaCompany(it) } else productionCompanies,
-        networks = if (s.useNetworks && networks.isEmpty()) names("network").map { MetaCompany(it) } else networks,
+        cast = if (!s.useCredits) cast else cast.fillCast(people).map { person ->
+            person.copy(wikiId = person.wikiId ?: actors[person.name.trim().lowercase()])
+        },
+        productionCompanies = companies(productionCompanies, "studio", s.useProductions),
+        networks = companies(networks, "network", s.useNetworks),
         language = language ?: names("language").joinToString().takeIf { s.useDetails && it.isNotEmpty() },
         country = country ?: names("country").joinToString().takeIf { s.useDetails && it.isNotEmpty() },
         collectionName = series?.first ?: collectionName,

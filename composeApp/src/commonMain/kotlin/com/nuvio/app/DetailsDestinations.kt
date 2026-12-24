@@ -9,6 +9,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import com.nuvio.app.features.catalog.CatalogTarget
 import com.nuvio.app.features.details.MetaDetailsScreen
+import com.nuvio.app.features.details.MetaDetailsRepository
+import com.nuvio.app.features.details.creditSource
 import com.nuvio.app.features.details.PersonDetailScreen
 import com.nuvio.app.features.details.TmdbEntityBrowseScreen
 import com.nuvio.app.features.home.MetaPreview
@@ -108,11 +110,13 @@ internal fun DetailsDestination(
             }
         },
         onCastClick = { person, avatarTransitionKey ->
-            val tmdbId = person.tmdbId
-            if (tmdbId != null && tmdbId > 0) {
+            val tmdbId = person.tmdbId?.takeIf { it > 0 } ?: 0
+            val source = MetaDetailsRepository.uiState.value.meta?.takeIf { it.cast.contains(person) }
+            if (tmdbId > 0 || source != null || person.wikiId != null) {
                 navController.navigate(
                     PersonDetailRoute(
                         personId = tmdbId,
+                        creditSource = source.creditSource(person.wikiId, person.mazeId, person.photo, person.role),
                         personName = person.name,
                         personPhoto = person.photo,
                         castAvatarTransitionKey = avatarTransitionKey,
@@ -129,12 +133,14 @@ internal fun DetailsDestination(
             }
         },
         onCompanyClick = { company, entityKind ->
-            val tmdbId = company.tmdbId
-            if (tmdbId != null && tmdbId > 0) {
+            val tmdbId = company.tmdbId?.takeIf { it > 0 } ?: 0
+            val source = MetaDetailsRepository.uiState.value.meta?.takeIf { company in it.productionCompanies || company in it.networks }
+            if (tmdbId > 0 || source != null || company.wikiId != null) {
                 navController.navigate(
                     EntityBrowseRoute(
                         entityKind = entityKind,
                         entityId = tmdbId,
+                        creditSource = source.creditSource(company.wikiId, null, company.logo),
                         entityName = company.name,
                         sourceType = route.type,
                     ),
@@ -158,6 +164,7 @@ internal fun PersonDestination(
     val onBack = rememberGuardedPopBackStack(navController, route)
     PersonDetailScreen(
         personId = route.personId,
+        creditSource = route.creditSource,
         personName = route.personName,
         initialProfilePhoto = route.personPhoto,
         avatarTransitionKey = route.castAvatarTransitionKey,
@@ -179,6 +186,7 @@ internal fun EntityDestination(
     TmdbEntityBrowseScreen(
         entityKind = TmdbEntityKind.fromRouteValue(route.entityKind),
         entityId = route.entityId,
+        creditSource = route.creditSource,
         entityName = route.entityName,
         sourceType = route.sourceType,
         onBack = onBack,
