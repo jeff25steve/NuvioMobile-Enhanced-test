@@ -15,7 +15,6 @@ import io.ktor.http.contentLength
 import io.ktor.http.encodeURLParameter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.sync.Mutex
@@ -87,36 +86,34 @@ internal object OpenMetadata {
         onProgress: suspend (MetaDetails) -> Unit,
     ): MetaDetails = coroutineScope {
         if (!supports(meta, requestId, s)) return@coroutineScope preferred()
-        val id = meta.publicTitleId(requestId) ?: meta.publicTvdbTitle(requestId)
-            ?: resolveTitle(meta.type, requestId)
-            ?: return@coroutineScope preferred()
-        val facts = async {
-            if (!id.startsWith("tvdb:") && needsWiki(meta, s)) wiki.fetch(wikiUrl(id, s.language)) else null
-        }
-        val show = async {
-            val lookup = mazeLookupParameter(id) ?: return@async null
-            val query = mazeQuery(meta, s) ?: return@async null
-            withTimeoutOrNull(5_500L) {
-                val location = maze.fetch("$MazeHost/lookup/shows?$lookup", locationOnly = true)
-                    ?: return@withTimeoutOrNull null
-                if (!location.startsWith("$MazeHost/shows/")) return@withTimeoutOrNull null
-                val number = location.removePrefix("$MazeHost/shows/").toIntOrNull()
-                    ?.takeIf { it > 0 } ?: return@withTimeoutOrNull null
-                maze.fetch("$MazeHost/shows/$number$query")?.let { number to it }
-            }
-        }
-        val base = preferred()
-        if (base != meta && (!show.isCompleted || !facts.isCompleted)) onProgress(base)
-        val withShow = show.await()?.let { (number, body) ->
-            runCatching { base.withMazeDetails(body, id, s, number) }.getOrNull()
-        } ?: base
-        if (withShow !== base && !facts.isCompleted) onProgress(withShow)
         val pictures = mutableMapOf<Pair<String, String>, String>()
-        val result = facts.await()?.let { body ->
-            runCatching { withShow.withWikiDetails(body, id, s, pictures) }.getOrNull()
-        } ?: withShow
         val catalog = HomeRepository.uiState.value.sections.asSequence().flatMap { it.items }
-        val filled = result.withCatalogGaps(catalog, id, s)
+        val query = mazeQuery(meta, s)
+        val needFacts = needsWiki(meta, s)
+        val filled = progressiveMetadata(
+            meta, s, catalog,
+            resolve = {
+                meta.publicTitleId(requestId) ?: meta.publicTvdbTitle(requestId)
+                    ?: if (needFacts || query != null) resolveTitle(meta.type, requestId) else null
+            },
+            preferred = preferred,
+            show = { id ->
+                val lookup = mazeLookupParameter(id)
+                if (query == null || lookup == null) null else withTimeoutOrNull(5_500L) {
+                    val location = maze.fetch("$MazeHost/lookup/shows?$lookup", locationOnly = true)
+                        ?: return@withTimeoutOrNull null
+                    if (!location.startsWith("$MazeHost/shows/")) return@withTimeoutOrNull null
+                    val number = location.removePrefix("$MazeHost/shows/").toIntOrNull()
+                        ?.takeIf { it > 0 } ?: return@withTimeoutOrNull null
+                    maze.fetch("$MazeHost/shows/$number$query")?.let { number to it }
+                }
+            },
+            facts = { id ->
+                if (needFacts && !id.startsWith("tvdb:")) wiki.fetch(wikiUrl(id, s.language)) else null
+            },
+            pictures = pictures,
+            onProgress = onProgress,
+        )
         val details = if (s.useMoreLikeThis && filled.moreLikeThis.isEmpty()) {
             filled.withLocalRelated(catalog)
         } else filled

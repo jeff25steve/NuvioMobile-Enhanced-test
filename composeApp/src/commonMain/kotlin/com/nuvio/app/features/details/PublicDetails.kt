@@ -99,6 +99,15 @@ internal fun MetaDetails.withMazeDetails(
     expectedShowId: Int? = null,
 ): MetaDetails {
     val show = Json.parseToJsonElement(body) as? JsonObject ?: return this
+    return withMazeDetails(show, expected, s, expectedShowId)
+}
+
+internal fun MetaDetails.withMazeDetails(
+    show: JsonObject,
+    expected: String,
+    s: TmdbSettings,
+    expectedShowId: Int?,
+): MetaDetails {
     val showId = show.number("id") ?: return this
     if (!s.enabled || type != "series" || (expectedShowId != null && expectedShowId != showId)) return this
     val external = show.obj("externals") ?: return this
@@ -169,7 +178,17 @@ internal fun MetaDetails.withWikiDetails(
     s: TmdbSettings,
     pictures: MutableMap<Pair<String, String>, String> = mutableMapOf(),
 ): MetaDetails {
-    val rows = (Json.parseToJsonElement(body) as? JsonObject)?.obj("results")?.rows("bindings") ?: return this
+    val data = Json.parseToJsonElement(body) as? JsonObject ?: return this
+    return withWikiDetails(data, expected, s, pictures)
+}
+
+internal fun MetaDetails.withWikiDetails(
+    data: JsonObject,
+    expected: String,
+    s: TmdbSettings,
+    pictures: MutableMap<Pair<String, String>, String>,
+): MetaDetails {
+    val rows = data.obj("results")?.rows("bindings") ?: return this
     if (!s.enabled || rows.mapNotNull { it.value("item") }.distinct().size != 1) return this
     val groups = rows.groupBy { it.value("kind") }
     // Match by entity kind as well as name. Never treat a SPARQL URI as a fetch destination.
@@ -361,11 +380,18 @@ internal fun MetaDetails.withCatalogGaps(
     s: TmdbSettings,
 ): MetaDetails {
     if (!hasCatalogGaps(s)) return this
-    val code = publicTitleId(requestId) ?: return this
-    val matches = candidates.take(1500)
+    return fillPreviewGaps(matchingPreviews(candidates, requestId), s)
+}
+
+internal fun MetaDetails.matchingPreviews(candidates: Sequence<MetaPreview>, requestId: String): List<MetaPreview> {
+    val code = publicTitleId(requestId) ?: return emptyList()
+    return candidates.take(1500)
         .filter { it.type == type && it.id.exactImdbTitle() == code }
         .map { it.reapplyCustomPosterUrl("") }.toList()
-    if (matches.isEmpty()) return this
+}
+
+internal fun MetaDetails.fillPreviewGaps(matches: List<MetaPreview>, s: TmdbSettings): MetaDetails {
+    if (matches.isEmpty() || !hasCatalogGaps(s)) return this
 
     fun art(current: String?, select: (MetaPreview) -> String?): String? {
         if (!s.useArtwork || !current.isNullOrBlank()) return current
