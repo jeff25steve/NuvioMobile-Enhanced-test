@@ -186,25 +186,33 @@ internal fun MetaDetails.withWikiDetails(
 // Keep addon routing and custom posters intact. Only use catalogues already loaded for this profile.
 internal fun MetaDetails.withLocalRelated(candidates: Sequence<MetaPreview>): MetaDetails {
     if (genres.isEmpty() || moreLikeThis.isNotEmpty()) return this
-    val excluded = buildSet {
-        fun exclude(value: String) {
-            add(value)
-            value.exactImdbTitle()?.let { code ->
-                add(code)
-                add("imdb:$code")
-            }
-        }
-        exclude(id)
-        imdbId?.let { exclude(it) }
-        collectionItems.forEach { exclude(it.id) }
+    fun identity(value: String) = value.exactImdbTitle() ?: value.trim()
+    val excluded = collectionItems.mapTo(mutableSetOf(identity(id))) { identity(it.id) }
+    imdbId?.let { excluded.add(identity(it)) }
+
+    // Count each genre once. For equal overlap prefer a more specific match,
+    // preserving catalog order on ties and the winning provider's entire card.
+    val wanted = genres.mapTo(mutableSetOf()) { it.trim().lowercase() }
+    wanted.remove("")
+    if (wanted.isEmpty()) return this
+    class Match(val item: MetaPreview, val overlap: Int, val breadth: Int)
+    val ranking = compareByDescending<Match> { it.overlap }.thenBy { it.breadth }
+    val best = linkedMapOf<String, Match>()
+    val tags = mutableSetOf<String>()
+    for (item in candidates.take(1500)) {
+        if (item.type != type || item.poster.isNullOrBlank() || item.name.trim().equals(name.trim(), true)) continue
+        val key = identity(item.id)
+        if (key.isEmpty() || key in excluded) continue
+        tags.clear()
+        item.genres.mapTo(tags) { it.trim().lowercase() }
+        tags.remove("")
+        val shared = tags.count { it in wanted }
+        if (shared == 0) continue
+        val match = Match(item, shared, tags.size)
+        val previous = best[key]
+        if (previous == null || ranking.compare(match, previous) < 0) best[key] = match
     }
-    val wanted = genres.mapTo(mutableSetOf()) { it.lowercase() }
-    val related = candidates.take(1500).filter {
-        it.type == type && it.id !in excluded && !it.poster.isNullOrBlank() && !it.name.equals(name, true)
-    }.mapNotNull { item ->
-        val score = item.genres.count { it.lowercase() in wanted }
-        if (score == 0) null else item to score
-    }.distinctBy { it.first.id }.sortedByDescending { it.second }.take(12).map { it.first }.toList()
+    val related = best.values.sortedWith(ranking).take(12).map { it.item }
     return if (related.isEmpty()) this else copy(moreLikeThis = related, moreLikeThisSource = null, moreLikeThisHasMore = false)
 }
 

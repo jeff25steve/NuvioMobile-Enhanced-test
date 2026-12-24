@@ -135,6 +135,26 @@ class PublicDetailsTest {
         assertEquals(movie, movie.withWikiDetails(data, movie.id, settings.copy(useCollections=false)))
     }
 
+    @Test fun recommendationsPreferDistinctCoverageAndKeepTheBestProviderEntry() {
+        val series = base.copy(genres = listOf(" Crime ", "Drama"))
+        val noisy = MetaPreview("tt0000001", "series", "Noisy", poster = "p", genres = List(6) { "Drama" })
+        val broad = noisy.copy(id = "tt0000002", name = "Broad", genres = listOf("crime", "DRAMA", "Comedy"))
+        val exact = broad.copy(id = "imdb:tt0000002", genres = listOf(" Crime", "Drama"), catalogMetaProviderKey = "best")
+        val related = series.withLocalRelated(sequenceOf(noisy, broad, exact, noisy.copy(id = "tt0000003", genres = listOf(" "))))
+        assertEquals(listOf(exact, noisy), related.moreLikeThis)
+        assertSame(related, related.withLocalRelated(sequenceOf(broad)))
+    }
+
+    @Test fun suggestionsRespectTheScanLimitAndRejectWhitespaceSelfAliases() {
+        val series = base.copy(genres = listOf("Drama"))
+        val item = MetaPreview("tt0000001", "series", "Other", poster = "p", genres = listOf("Drama"))
+        val candidates = sequence {
+            repeat(1500) { yield(item.copy(id = " imdb:${series.id} ")) }
+            error("Read beyond the home catalog budget")
+        }
+        assertSame(series, series.withLocalRelated(candidates))
+    }
+
     @Test fun relatedFromCatalogPreservesOriginAndRejectsSelfAndUnrelatedTitles() {
         val item = MetaPreview("tt1234567","series","Similar",poster="a",genres=listOf("Drama"),catalogMetaProviderKey="source")
         val meta = base.copy(genres=listOf("drama"))
