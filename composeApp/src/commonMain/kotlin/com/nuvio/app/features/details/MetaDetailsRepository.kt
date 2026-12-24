@@ -50,6 +50,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -105,6 +106,9 @@ object MetaDetailsRepository {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private val _uiState = MutableStateFlow(MetaDetailsUiState())
     val uiState: StateFlow<MetaDetailsUiState> = _uiState.asStateFlow()
+    // Explicit invalidation (settings/account/cache clear), not memory-pressure trimming.
+    private val _metadataRevision = MutableStateFlow(0L)
+    internal val metadataRevision: StateFlow<Long> = _metadataRevision.asStateFlow()
     private var activeRequestKey: String? = null
     private var activeSettingsFingerprint: String? = null
     private var activeLoadJob: Job? = null
@@ -571,6 +575,7 @@ object MetaDetailsRepository {
     fun clearCachedMetadata() {
         OpenMetadata.clearResponses()
         cachedMetaByRequestKey.clear()
+        _metadataRevision.update { it + 1L }
     }
 
     /** Retains only the metadata associated with the currently displayed detail request. */
@@ -585,6 +590,7 @@ object MetaDetailsRepository {
         OpenMetadata.clearResponses()
         cachedMetaByRequestKey.clear()
         _uiState.value = MetaDetailsUiState()
+        _metadataRevision.update { it + 1L }
     }
 
     suspend fun fetch(
