@@ -58,6 +58,10 @@ internal object AutoSyncTimelineRetimer {
     private const val ACTIVITY_COARSE_BIN_MS = 500L
     private const val ACTIVITY_FINE_BIN_MS = 100L
     private const val ACTIVITY_MAX_OFFSET_MS = 180_000L
+    // A comparable full-length timeline can start/end several minutes apart (recaps,
+    // preroll, joined releases). Search bounded neighborhoods of its distant endpoints
+    // rather than every intervening offset. Normal offsets retain their existing sweep.
+    private const val ACTIVITY_WIDE_ENDPOINT_RADIUS_MS = 60_000L
     private const val ACTIVITY_FINE_RADIUS_MS = 750L
     // Dense dialogue saturates 500 ms coarse bins, so neighbouring offsets can score within a
     // hair of each other and the coarse argmax lands on a plateau edge. Fine refinement then
@@ -837,23 +841,28 @@ internal object AutoSyncTimelineRetimer {
         targetActivity: PreparedActivity,
         cancellationCheck: (() -> Unit)? = null,
     ): DelayOnlySearchEvidence? {
-        val offsetRange = coarseOffsetRange(referenceActivity.coarse, targetActivity.coarse)
-        val scores = DoubleArray(offsetRange.last - offsetRange.first + 1) { Double.NaN }
-        val candidates = ArrayList<ActivityCandidate>(scores.size)
+        val offsetRanges = coarseOffsetRanges(referenceActivity.coarse, targetActivity.coarse)
+        val firstOffset = offsetRanges.first().first
+        val lastOffset = offsetRanges.last().last
+        // Sparse distant windows leave NaN gaps in the reusable, offset-addressed evidence.
+        val scores = DoubleArray(lastOffset - firstOffset + 1) { Double.NaN }
+        val candidates = ArrayList<ActivityCandidate>(offsetRanges.sumOf { it.last - it.first + 1 })
 
-        for (offsetBins in offsetRange) {
-            if ((offsetBins - offsetRange.first) % 64 == 0) cancellationCheck?.invoke()
-            val score = scoreActivityOffset(
-                referenceActivity.coarse,
-                targetActivity.coarse,
-                offsetBins,
-            ) ?: continue
-            scores[offsetBins - offsetRange.first] = score
-            candidates += ActivityCandidate(
-                scale = 1.0,
-                interceptMs = offsetBins * ACTIVITY_COARSE_BIN_MS,
-                score = score,
-            )
+        for (offsetRange in offsetRanges) {
+            for (offsetBins in offsetRange) {
+                if ((offsetBins - offsetRange.first) % 64 == 0) cancellationCheck?.invoke()
+                val score = scoreActivityOffset(
+                    referenceActivity.coarse,
+                    targetActivity.coarse,
+                    offsetBins,
+                ) ?: continue
+                scores[offsetBins - firstOffset] = score
+                candidates += ActivityCandidate(
+                    scale = 1.0,
+                    interceptMs = offsetBins * ACTIVITY_COARSE_BIN_MS,
+                    score = score,
+                )
+            }
         }
 
         val seed = buildDelayOnlySearchSeed(candidates) ?: return null
@@ -865,7 +874,7 @@ internal object AutoSyncTimelineRetimer {
         )
         return DelayOnlySearchEvidence(
             coarseScores = scores,
-            firstOffsetBins = offsetRange.first,
+            firstOffsetBins = firstOffset,
             seed = refined,
         )
     }
@@ -1190,18 +1199,19 @@ internal object AutoSyncTimelineRetimer {
             } else {
                 buildActivityTimeline(target, scale, ACTIVITY_COARSE_BIN_MS) ?: continue
             }
-            val offsetRange = coarseOffsetRange(referenceCoarse, targetCoarse)
-            for (offsetBins in offsetRange) {
-                if ((offsetBins - offsetRange.first) % 64 == 0) cancellationCheck?.invoke()
-                val score = scoreActivityOffset(referenceCoarse, targetCoarse, offsetBins)
-                    ?: continue
-                val candidate = ActivityCandidate(
-                    scale = scale,
-                    interceptMs = offsetBins * ACTIVITY_COARSE_BIN_MS,
-                    score = score,
-                )
-                coarseCandidates += candidate
-                if (scale == 1.0) unitScaleCandidates += candidate
+            for (offsetRange in coarseOffsetRanges(referenceCoarse, targetCoarse)) {
+                for (offsetBins in offsetRange) {
+                    if ((offsetBins - offsetRange.first) % 64 == 0) cancellationCheck?.invoke()
+                    val score = scoreActivityOffset(referenceCoarse, targetCoarse, offsetBins)
+                        ?: continue
+                    val candidate = ActivityCandidate(
+                        scale = scale,
+                        interceptMs = offsetBins * ACTIVITY_COARSE_BIN_MS,
+                        score = score,
+                    )
+                    coarseCandidates += candidate
+                    if (scale == 1.0) unitScaleCandidates += candidate
+                }
             }
         }
 
@@ -1628,20 +1638,47 @@ internal object AutoSyncTimelineRetimer {
     }
 
     /**
-     * Coarse offsets searched for one pair: ±[ACTIVITY_MAX_OFFSET_MS] normally, widened to every
-     * placement inside the reference when the target covers only part of it (CD1/CD2 subtitles).
+     * Coarse offsets searched in increasing order: the established ±180s range, the original
+     * contiguous range for partial subtitles, or extra bounded endpoint windows when comparable
+     * full-length timelines have distant starts/ends. No confidence gates change.
      */
-    private fun coarseOffsetRange(
+    private fun coarseOffsetRanges(
         reference: ActivityTimeline,
         target: ActivityTimeline,
-    ): IntRange {
+    ): List<IntRange> {
         val baseBins = (ACTIVITY_MAX_OFFSET_MS / ACTIVITY_COARSE_BIN_MS).toInt()
+        val normal = -baseBins..baseBins
         val referenceSpan = reference.lastActive - reference.firstActive
         val targetSpan = target.lastActive - target.firstActive
-        if (targetSpan >= referenceSpan * PARTIAL_TARGET_SPAN_RATIO) return -baseBins..baseBins
+        if (targetSpan < referenceSpan * PARTIAL_TARGET_SPAN_RATIO) {
+            return listOf(
+                min(-baseBins, reference.firstActive - target.firstActive - baseBins)..
+                    max(baseBins, reference.lastActive - target.lastActive + baseBins),
+            )
+        }
+        // A far longer target is not a comparable full-length timeline. Preserve its normal search.
+        if (referenceSpan < targetSpan * PARTIAL_TARGET_SPAN_RATIO) return listOf(normal)
 
-        return min(-baseBins, reference.firstActive - target.firstActive - baseBins)..
-            max(baseBins, reference.lastActive - target.lastActive + baseBins)
+        val startShift = reference.firstActive - target.firstActive
+        val endShift = reference.lastActive - target.lastActive
+        if (startShift in normal && endShift in normal) return listOf(normal)
+
+        val radius = (ACTIVITY_WIDE_ENDPOINT_RADIUS_MS / ACTIVITY_COARSE_BIN_MS).toInt()
+        val ranges = mutableListOf(normal)
+        for (offset in intArrayOf(startShift, endShift)) {
+            if (offset !in normal) ranges += (offset - radius)..(offset + radius)
+        }
+        ranges.sortBy { it.first }
+        val merged = ArrayList<IntRange>(ranges.size)
+        for (range in ranges) {
+            val previous = merged.lastOrNull()
+            if (previous != null && range.first <= previous.last + 1) {
+                merged[merged.lastIndex] = previous.first..max(previous.last, range.last)
+            } else {
+                merged += range
+            }
+        }
+        return merged
     }
 
     private fun isDistinctActivityTransform(
