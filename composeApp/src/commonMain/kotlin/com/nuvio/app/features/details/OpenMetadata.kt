@@ -6,6 +6,8 @@ import com.nuvio.app.core.network.createApiHttpClient
 import com.nuvio.app.core.network.readBoundedResponseBody
 import com.nuvio.app.features.home.HomeRepository
 import com.nuvio.app.features.player.PlayerSettingsRepository
+import com.nuvio.app.features.profiles.ProfileRepository
+import io.ktor.util.date.GMTDate
 import com.nuvio.app.features.tmdb.TmdbSettings
 import com.nuvio.app.features.tmdb.TmdbSettingsRepository
 import io.ktor.client.request.header
@@ -25,6 +27,10 @@ import kotlin.time.TimeSource
 /** Visible detail requests only. No addon URLs, headers, title searches or account identifiers. */
 internal object OpenMetadata {
     private val client by lazy { createApiHttpClient() }
+    private val responses = PublicResponseCache()
+
+    fun clearResponses() = responses.clear()
+
     private val wiki = Origin()
     private val maze = Origin()
     private val commons = Origin()
@@ -162,23 +168,32 @@ internal object OpenMetadata {
         private var intervalMs = 600L
 
         suspend fun fetch(url: String, locationOnly: Boolean = false): String? = withTimeoutOrNull(5_500L) {
+            if (!enabled(TmdbSettingsRepository.snapshot())) return@withTimeoutOrNull null
+            val profile = ProfileRepository.activeProfileId
+            val scope = responses.scope(profile)
+            val key = if (locationOnly) "location:$url" else url
+            responses.get(scope, key)?.let { return@withTimeoutOrNull it }
             lock.withLock {
+                // A concurrent request may have populated the cache while we waited.
+                if (profile != ProfileRepository.activeProfileId || !enabled(TmdbSettingsRepository.snapshot())) return@withLock null
+                responses.get(scope, key)?.let { return@withLock it }
                 lastStart?.let {
                     val wait = intervalMs - it.elapsedNow().inWholeMilliseconds
                     if (wait > 600L) return@withLock null
                     if (wait > 0L) delay(wait)
                 }
-                if (NetworkStatusRepository.uiState.value.isOfflineLike ||
+                if (profile != ProfileRepository.activeProfileId || NetworkStatusRepository.uiState.value.isOfflineLike ||
                     !enabled(TmdbSettingsRepository.snapshot())
                 ) return@withLock null
-                lastStart = TimeSource.Monotonic.markNow()
+                val started = TimeSource.Monotonic.markNow()
+                lastStart = started
                 intervalMs = 600L
                 runCatchingUnlessCancelled {
                     client.prepareRequest(url) {
                         header("User-Agent", "NuvioMobileEnhanced/1.0 (https://github.com/jeff25steve/NuvioMobile-Enhanced-test)")
                         header("Accept", "application/json")
                     }.execute { response ->
-                        when {
+                        val value = when {
                             response.status.value == 429 || response.status.value == 503 -> {
                                 lastStart = TimeSource.Monotonic.markNow()
                                 intervalMs = (response.headers["Retry-After"]?.toLongOrNull() ?: 60L)
@@ -189,7 +204,17 @@ internal object OpenMetadata {
                             !locationOnly && response.status.value == 200 ->
                                 readBoundedResponseBody(response.bodyAsChannel(), response.contentLength(), 2_097_152)
                             else -> null
+                        } ?: return@execute null
+                        if (profile != ProfileRepository.activeProfileId || !enabled(TmdbSettingsRepository.snapshot())) {
+                            return@execute null
                         }
+                        val reusable = if (locationOnly) value.startsWith("$MazeHost/shows/") else
+                            response.headers["Content-Type"]?.substringBefore(';')?.trim() == "application/json"
+                        if (reusable) {
+                            val ttl = reuseMillis(response.headers, GMTDate().timestamp, started.elapsedNow().inWholeMilliseconds)
+                            responses.put(scope, key, value, ttl)
+                        }
+                        value
                     }
                 }.getOrNull()
             }
