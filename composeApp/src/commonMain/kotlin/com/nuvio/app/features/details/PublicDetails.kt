@@ -47,6 +47,20 @@ private fun List<MetaPerson>.fillCast(people: List<MetaPerson>): List<MetaPerson
     return result
 }
 
+private val episodeSpaces = Regex("[\\s\u00a0]+")
+
+private fun String.episodeKey() = trim().replace('’', '\'').replace(episodeSpaces, " ")
+
+private fun JsonObject.uniqueEpisodes(): Map<Pair<Int, Int>, JsonObject?> = buildMap {
+    for (row in rows("episodes")) {
+        val season = row.number("season") ?: continue
+        val number = row.number("number") ?: continue
+        val slot = season to number
+        // Conflicting records are ambiguous even if the last title happens to match.
+        put(slot, if (containsKey(slot) && get(slot) != row) null else row)
+    }
+}
+
 internal fun MetaDetails.withMazeDetails(body: String, expected: String, s: TmdbSettings): MetaDetails {
     val show = Json.parseToJsonElement(body) as? JsonObject ?: return this
     val showId = show.number("id") ?: return this
@@ -62,7 +76,7 @@ internal fun MetaDetails.withMazeDetails(body: String, expected: String, s: Tmdb
         season.image()?.let { n to it }
     }.toMap() + seasonPosters
     val episodes = if (!s.useEpisodes && !s.useEpisodeRatings) emptyMap() else
-        data.rows("episodes").associateBy { it.number("season") to it.number("number") }
+        data.uniqueEpisodes()
     val updated = copy(
         description = description ?: if (s.useBasicInfo) show.summary() else null,
         poster = poster ?: show.image().takeIf { s.useArtwork },
@@ -83,11 +97,11 @@ internal fun MetaDetails.withMazeDetails(body: String, expected: String, s: Tmdb
             if (video.season == null || video.episode == null) return@map video
             val episode = episodes[video.season to video.episode] ?: return@map video
             // Alternate cuts and localized orders can assign different stories to the same number.
-            if (!video.title.trim().equals(episode.text("name"), ignoreCase = true)) return@map video
+            if (!video.title.episodeKey().equals(episode.text("name")?.episodeKey(), ignoreCase = true)) return@map video
             video.copy(
-                overview = video.overview ?: if (s.useEpisodes) episode.summary() else null,
+                overview = if (s.useEpisodes && video.overview.isNullOrBlank()) episode.summary() ?: video.overview else video.overview,
                 runtime = video.runtime ?: episode.number("runtime").takeIf { s.useEpisodes },
-                thumbnail = video.thumbnail ?: episode.image().takeIf { s.useEpisodes },
+                thumbnail = if (s.useEpisodes && video.thumbnail.isNullOrBlank()) episode.image() ?: video.thumbnail else video.thumbnail,
                 rating = video.rating ?: episode.obj("rating")?.text("average")?.toDoubleOrNull()
                     ?.takeIf { s.useEpisodeRatings && it > 0 && it <= 10 },
             )

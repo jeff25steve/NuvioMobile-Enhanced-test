@@ -5,6 +5,31 @@ import com.nuvio.app.features.tmdb.TmdbSettings
 import kotlin.test.*
 
 class PublicDetailsTest {
+    @Test fun typographyCanDifferButEpisodeNumbersAndWordsMustAgree() {
+        val show = base.copy(id = "tt4574334", name = "Stranger Things")
+        val episode = show.videos.first().copy(title = "Chapter One:  The Vanishing of Will Byers", overview = "  ")
+        val raw = maze.replace(base.id, show.id).replace("Pilot", "Chapter One: The Vanishing of Will Byers")
+            .replace("\"runtime\":60", "\"runtime\":60,\"summary\":\"<p>Synopsis</p>\"")
+        fun merge(title: String) = show.copy(videos = listOf(episode.copy(title = title)))
+            .withMazeDetails(raw, show.id, settings).videos.single()
+        assertEquals("Synopsis", merge(episode.title).overview)
+        assertNull(merge(episode.title.replace("One", "Two")).runtime)
+        assertNull(merge(episode.title.replace("Byers", "Byers!")).runtime)
+    }
+
+    @Test fun conflictingEpisodeRowsNeverDependOnResponseOrder() {
+        val conflict = maze.replace("\"number\":2,\"name\":\"Different\"", "\"number\":1,\"name\":\"Pilot\"")
+        assertEquals(base.videos, base.withMazeDetails(conflict, base.id, settings).videos)
+    }
+
+    @Test fun curlyApostrophesAndBlankStillsAreRecoverable() {
+        val video = base.videos.first().copy(title = "Cat’s in the Bag...", thumbnail = " ", episode = 2)
+        val raw = maze.replace("Different", "Cat's in the Bag...")
+            .replace("\"runtime\":50", "\"runtime\":50,\"image\":{\"original\":\"https://static.tvmaze.com/uploads/frame.jpg\"}")
+        val result = base.copy(videos = listOf(video)).withMazeDetails(raw, base.id, settings)
+        assertEquals(video.copy(runtime = 50, thumbnail = "https://static.tvmaze.com/uploads/frame.jpg"), result.videos.single())
+    }
+
     private val settings = TmdbSettings()
     private val base = MetaDetails("tt0903747", "series", "Breaking Bad", videos = listOf(
         MetaVideo("addon:pilot", "Pilot", season = 1, episode = 1, available = false),
