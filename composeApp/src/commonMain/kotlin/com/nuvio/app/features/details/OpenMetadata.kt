@@ -39,7 +39,7 @@ internal object OpenMetadata {
         (meta.type == "movie" || meta.type == "series") &&
             (meta.publicTitleId(requestId) != null ||
                 (meta.id == requestId && meta.imdbId.isNullOrBlank() && publicTmdbProperty(meta.type, requestId) != null)) &&
-            enabled(s) && (s.useMoreLikeThis || needsWiki(meta, s) || needsMaze(meta, s))
+            enabled(s) && (s.useMoreLikeThis || needsWiki(meta, s) || mazeQuery(meta, s) != null)
 
     suspend fun resolveTitle(type: String, id: String): String? {
         val property = publicTmdbProperty(type, id) ?: return null
@@ -54,9 +54,26 @@ internal object OpenMetadata {
         s.useCredits || s.useDetails || s.useProductions || (s.useNetworks && meta.networks.isEmpty()) ||
             (meta.type == "movie" && s.useCollections && meta.collectionItems.isEmpty())
 
-    private fun needsMaze(meta: MetaDetails, s: TmdbSettings) =
-        meta.type == "series" && (s.useCredits || s.useDetails || s.useNetworks || s.useArtwork ||
-            s.useBasicInfo || s.useSeasonPosters || s.useEpisodes || s.useEpisodeRatings)
+    // null skips both requests. An empty query requests only the show itself.
+    fun mazeQuery(meta: MetaDetails, s: TmdbSettings): String? {
+        if (!s.enabled || meta.type != "series") return null
+        val embeds = buildList {
+            if (s.useCredits) add("cast")
+            if (s.useSeasonPosters) add("seasons")
+            if ((s.useEpisodes || s.useEpisodeRatings) && meta.videos.any { video ->
+                    video.season != null && video.episode != null &&
+                        ((s.useEpisodeRatings && video.rating == null) ||
+                            (s.useEpisodes && (video.runtime == null || video.overview.isNullOrBlank() ||
+                                video.thumbnail.isNullOrBlank())))
+                }) add("episodes")
+        }
+        if (embeds.isNotEmpty()) return embeds.joinToString("&", prefix = "?") { "embed[]=$it" }
+        val needsShow = (s.useNetworks && meta.networks.isEmpty()) ||
+            (s.useArtwork && meta.poster.isNullOrBlank()) ||
+            (s.useDetails && (meta.status == null || meta.language == null)) ||
+            (s.useBasicInfo && (meta.description == null || meta.runtime == null || meta.genres.isEmpty()))
+        return if (needsShow) "" else null
+    }
 
     suspend fun enrich(
         meta: MetaDetails,
@@ -72,14 +89,14 @@ internal object OpenMetadata {
             if (needsWiki(meta, s)) wiki.fetch(wikiUrl(id, s.language)) else null
         }
         val show = async {
-            if (!needsMaze(meta, s)) return@async null
+            val query = mazeQuery(meta, s) ?: return@async null
             withTimeoutOrNull(5_500L) {
                 val location = maze.fetch("$MazeHost/lookup/shows?imdb=$id", locationOnly = true)
                     ?: return@withTimeoutOrNull null
                 if (!location.startsWith("$MazeHost/shows/")) return@withTimeoutOrNull null
                 val number = location.removePrefix("$MazeHost/shows/").toIntOrNull()
                     ?.takeIf { it > 0 } ?: return@withTimeoutOrNull null
-                maze.fetch("$MazeHost/shows/$number?embed[]=cast&embed[]=seasons&embed[]=episodes")
+                maze.fetch("$MazeHost/shows/$number$query")
             }
         }
         val base = preferred()

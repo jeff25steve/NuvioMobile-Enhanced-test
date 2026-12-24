@@ -116,3 +116,32 @@ class PublicDetailsTest {
         assertEquals(existing, existing.withCommons(body, candidates))
     }
 }
+
+class MazeRequestTest {
+    private val show = MetaDetails("tt5753856", "series", "Dark")
+    private val artOnly = TmdbSettings(
+        useCredits = false, useDetails = false, useNetworks = false, useBasicInfo = false,
+        useSeasonPosters = false, useEpisodes = false, useEpisodeRatings = false,
+    )
+
+    @Test fun bareShowCanSupplyMissingPosterWithoutEmbeddedData() {
+        val poster = "https://static.tvmaze.com/uploads/show.jpg"
+        val body = """{"id":123,"externals":{"imdb":"tt5753856"},"image":{"original":"$poster"}}"""
+        assertEquals(poster, show.withMazeDetails(body, show.id, artOnly).poster)
+        assertEquals(show, show.withMazeDetails(body, "tt0903747", artOnly))
+        assertEquals(show, show.withMazeDetails(body, show.id, artOnly.copy(useArtwork = false)))
+    }
+
+    @Test fun onlyRequestUsefulEmbeds() {
+        assertEquals("", OpenMetadata.mazeQuery(show, artOnly))
+        assertNull(OpenMetadata.mazeQuery(show.copy(poster = "existing"), artOnly))
+        val ratings = artOnly.copy(useArtwork = false, useEpisodeRatings = true)
+        assertNull(OpenMetadata.mazeQuery(show, ratings))
+        val video = MetaVideo("one", "Geheimnisse", season = 1, episode = 1)
+        val series = show.copy(videos = listOf(video))
+        assertEquals("?embed[]=episodes", OpenMetadata.mazeQuery(series, ratings))
+        assertNull(OpenMetadata.mazeQuery(series.copy(videos = listOf(video.copy(rating = 8.0))), ratings))
+        assertEquals("?embed[]=cast&embed[]=seasons&embed[]=episodes", OpenMetadata.mazeQuery(series, TmdbSettings()))
+        assertNull(OpenMetadata.mazeQuery(series.copy(type = "movie"), TmdbSettings()))
+    }
+}
