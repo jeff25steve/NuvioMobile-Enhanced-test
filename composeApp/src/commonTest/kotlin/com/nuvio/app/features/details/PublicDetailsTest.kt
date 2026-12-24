@@ -5,6 +5,26 @@ import com.nuvio.app.features.tmdb.TmdbSettings
 import kotlin.test.*
 
 class PublicDetailsTest {
+    @Test fun exactCatalogMatchesRecoverArtAndTextWithoutChangingPlaybackOrHomeOverlays() {
+        val movie = MetaDetails("tmdb:603", "movie", "The Matrix", imdbId = "tt0133093", logo = "existing")
+        val item = MetaPreview("imdb:tt0133093", "movie", "Matrix",
+            poster = "https://home.example/custom", rawPosterUrl = "https://images.example/matrix",
+            customPosterOverlayApplied = true, banner = "https://images.example/wide", logo = "https://images.example/logo",
+            description = "Summary", genres = listOf("Action"))
+        val result = movie.withCatalogGaps(sequenceOf(item.copy(type = "series", description = "Wrong"), item), movie.id, settings)
+        assertEquals(movie.copy(poster = item.rawPosterUrl, background = item.banner, description = item.description,
+            genres = item.genres), result)
+        assertEquals(movie, movie.withCatalogGaps(sequenceOf(item), "tt0000001", settings))
+        assertEquals(movie, movie.withCatalogGaps(sequenceOf(item), movie.id, settings.copy(useArtwork = false, useBasicInfo = false)))
+    }
+
+    @Test fun catalogRejectsUnsafeArtAndConflictingSummaries() {
+        val first = MetaPreview(base.id, base.type, base.name, poster = "file:///tmp/x", description = "One")
+        val second = first.copy(poster = "https://user:password@images.example/a", description = "Two")
+        assertEquals(base, base.withCatalogGaps(sequenceOf(first, second), base.id, settings))
+        assertEquals(base, base.withCatalogGaps(sequenceOf(first.copy(id = "tt0000001")), base.id, settings))
+    }
+
     @Test fun typographyCanDifferButEpisodeNumbersAndWordsMustAgree() {
         val show = base.copy(id = "tt4574334", name = "Stranger Things")
         val episode = show.videos.first().copy(title = "Chapter One:  The Vanishing of Will Byers", overview = "  ")

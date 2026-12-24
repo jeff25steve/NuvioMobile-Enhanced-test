@@ -39,7 +39,8 @@ internal object OpenMetadata {
         (meta.type == "movie" || meta.type == "series") &&
             (meta.publicTitleId(requestId) != null ||
                 (meta.id == requestId && meta.imdbId.isNullOrBlank() && publicTmdbProperty(meta.type, requestId) != null)) &&
-            enabled(s) && (s.useMoreLikeThis || needsWiki(meta, s) || mazeQuery(meta, s) != null)
+            enabled(s) && (s.useMoreLikeThis || needsWiki(meta, s) || mazeQuery(meta, s) != null ||
+                (meta.publicTitleId(requestId) != null && meta.hasCatalogGaps(s)))
 
     suspend fun resolveTitle(type: String, id: String): String? {
         val property = publicTmdbProperty(type, id) ?: return null
@@ -109,9 +110,11 @@ internal object OpenMetadata {
         val result = facts.await()?.let { body ->
             runCatching { withShow.withWikiDetails(body, id, s, pictures) }.getOrNull()
         } ?: withShow
-        val details = if (s.useMoreLikeThis && result.moreLikeThis.isEmpty()) {
-            result.withLocalRelated(HomeRepository.uiState.value.sections.asSequence().flatMap { it.items })
-        } else result
+        val catalog = HomeRepository.uiState.value.sections.asSequence().flatMap { it.items }
+        val filled = result.withCatalogGaps(catalog, id, s)
+        val details = if (s.useMoreLikeThis && filled.moreLikeThis.isEmpty()) {
+            filled.withLocalRelated(catalog)
+        } else filled
         val files = details.missingPictures(s, pictures)
         if (files.isEmpty()) return@coroutineScope details
         onProgress(details)
