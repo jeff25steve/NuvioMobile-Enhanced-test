@@ -6,6 +6,7 @@ import com.nuvio.app.features.tracking.WatchProgressSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class WatchProgressMetadataProjectionTest {
     @Test
@@ -81,6 +82,57 @@ class WatchProgressMetadataProjectionTest {
 
         assertEquals(listOf(raw.progressKey), projected.map { it.progressKey })
         assertEquals("Addon title", projected.single().title)
+    }
+
+    @Test
+    fun `large progress history scans metadata episodes at most once`() {
+        val raw = entry(source = WatchProgressSourceSimklPlayback)
+        val rows = (1..300).map { episode ->
+            raw.copy(episodeNumber = episode, progressKey = "row:$episode")
+        }
+        val ordered = (1..1_000).map { episode ->
+            MetaVideo(id = "video:$episode", title = "Episode $episode", season = 1, episode = episode)
+        }.reversed()
+        val videos = CountingVideos(ordered)
+        val overlay = ProviderProgressMetadataOverlay()
+        overlay.put(WatchProgressSource.SIMKL, raw.metadataKey(), metadata().copy(videos = videos))
+        videos.reads = 0
+
+        val projected = overlay.project(WatchProgressSource.SIMKL, rows)
+
+        assertEquals(rows.map { "Episode ${it.episodeNumber}" }, projected.map { it.episodeTitle })
+        assertEquals(rows.map { it.progressKey }, projected.map { it.progressKey })
+        assertTrue(videos.reads <= ordered.size, "Repeated episode scans: ${videos.reads} for ${ordered.size} rows")
+    }
+
+    @Test
+    fun `projection retains first matching duplicate and absent episode fallback`() {
+        val raw = entry(source = WatchProgressSourceSimklPlayback)
+        val missing = raw.copy(episodeNumber = 99, episodeTitle = "Saved title", videoId = "saved-video")
+        val film = raw.copy(seasonNumber = null, episodeNumber = null, episodeTitle = "Existing", videoId = "film-video")
+        val first = metadata().videos.single()
+        val overlay = ProviderProgressMetadataOverlay()
+        overlay.put(WatchProgressSource.SIMKL, raw.metadataKey(), metadata().copy(
+            videos = listOf(first, first.copy(id = "duplicate", title = "Wrong duplicate")),
+        ))
+
+        val projected = overlay.project(WatchProgressSource.SIMKL, listOf(raw, missing, film))
+
+        assertEquals(first.id, projected[0].videoId)
+        assertEquals(first.title, projected[0].episodeTitle)
+        assertEquals("saved-video", projected[1].videoId)
+        assertEquals("Saved title", projected[1].episodeTitle)
+        assertEquals("film-video", projected[2].videoId)
+        assertEquals("Existing", projected[2].episodeTitle)
+    }
+
+    private class CountingVideos(private val delegate: List<MetaVideo>) : AbstractList<MetaVideo>() {
+        var reads = 0
+        override val size: Int get() = delegate.size
+        override fun get(index: Int): MetaVideo {
+            reads++
+            return delegate[index]
+        }
     }
 
     private fun entry(source: String): WatchProgressEntry = WatchProgressEntry(
