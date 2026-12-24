@@ -8,9 +8,12 @@ import kotlinx.serialization.json.*
 private val publicId = Regex("tt[0-9]{7,10}")
 private val entityId = Regex("Q[0-9]+")
 
+private fun String.exactImdbTitle(): String? =
+    trim().removePrefix("imdb:").takeIf(publicId::matches)
+
 // Never guess from a title, an episode suffix, or inconsistent catalogue and provider identities.
 internal fun MetaDetails.publicTitleId(requestId: String): String? =
-    listOfNotNull(id, imdbId, requestId).filter(publicId::matches).distinct().singleOrNull()
+    listOfNotNull(id, imdbId, requestId).mapNotNull { it.exactImdbTitle() }.distinct().singleOrNull()
 
 private fun JsonObject.text(key: String) =
     (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() && it.length <= 512 }
@@ -154,7 +157,18 @@ internal fun MetaDetails.withWikiDetails(
 // Keep addon routing and custom posters intact. Only use catalogues already loaded for this profile.
 internal fun MetaDetails.withLocalRelated(candidates: Sequence<MetaPreview>): MetaDetails {
     if (genres.isEmpty() || moreLikeThis.isNotEmpty()) return this
-    val excluded = collectionItems.mapTo(mutableSetOf(id, imdbId)) { it.id }
+    val excluded = buildSet {
+        fun exclude(value: String) {
+            add(value)
+            value.exactImdbTitle()?.let { code ->
+                add(code)
+                add("imdb:$code")
+            }
+        }
+        exclude(id)
+        imdbId?.let { exclude(it) }
+        collectionItems.forEach { exclude(it.id) }
+    }
     val wanted = genres.mapTo(mutableSetOf()) { it.lowercase() }
     val related = candidates.take(1500).filter {
         it.type == type && it.id !in excluded && !it.poster.isNullOrBlank() && !it.name.equals(name, true)
