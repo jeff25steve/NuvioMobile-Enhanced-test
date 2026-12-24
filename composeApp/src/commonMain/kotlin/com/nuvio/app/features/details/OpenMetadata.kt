@@ -37,7 +37,8 @@ internal object OpenMetadata {
 
     fun supports(meta: MetaDetails, requestId: String, s: TmdbSettings): Boolean =
         (meta.type == "movie" || meta.type == "series") &&
-            (meta.publicTitleId(requestId) != null ||
+            ((meta.publicTvdbTitle(requestId) != null && mazeQuery(meta, s) != null) ||
+                meta.publicTitleId(requestId) != null ||
                 (meta.id == requestId && meta.imdbId.isNullOrBlank() && publicTmdbProperty(meta.type, requestId) != null)) &&
             enabled(s) && (s.useMoreLikeThis || needsWiki(meta, s) || mazeQuery(meta, s) != null)
 
@@ -83,26 +84,28 @@ internal object OpenMetadata {
         onProgress: suspend (MetaDetails) -> Unit,
     ): MetaDetails = coroutineScope {
         if (!supports(meta, requestId, s)) return@coroutineScope preferred()
-        val id = meta.publicTitleId(requestId) ?: resolveTitle(meta.type, requestId)
+        val id = meta.publicTitleId(requestId) ?: meta.publicTvdbTitle(requestId)
+            ?: resolveTitle(meta.type, requestId)
             ?: return@coroutineScope preferred()
         val facts = async {
-            if (needsWiki(meta, s)) wiki.fetch(wikiUrl(id, s.language)) else null
+            if (!id.startsWith("tvdb:") && needsWiki(meta, s)) wiki.fetch(wikiUrl(id, s.language)) else null
         }
         val show = async {
+            val lookup = mazeLookupParameter(id) ?: return@async null
             val query = mazeQuery(meta, s) ?: return@async null
             withTimeoutOrNull(5_500L) {
-                val location = maze.fetch("$MazeHost/lookup/shows?imdb=$id", locationOnly = true)
+                val location = maze.fetch("$MazeHost/lookup/shows?$lookup", locationOnly = true)
                     ?: return@withTimeoutOrNull null
                 if (!location.startsWith("$MazeHost/shows/")) return@withTimeoutOrNull null
                 val number = location.removePrefix("$MazeHost/shows/").toIntOrNull()
                     ?.takeIf { it > 0 } ?: return@withTimeoutOrNull null
-                maze.fetch("$MazeHost/shows/$number$query")
+                maze.fetch("$MazeHost/shows/$number$query")?.let { number to it }
             }
         }
         val base = preferred()
         if (base != meta && (!show.isCompleted || !facts.isCompleted)) onProgress(base)
-        val withShow = show.await()?.let { body ->
-            runCatching { base.withMazeDetails(body, id, s) }.getOrNull()
+        val withShow = show.await()?.let { (number, body) ->
+            runCatching { base.withMazeDetails(body, id, s, number) }.getOrNull()
         } ?: base
         if (withShow !== base && !facts.isCompleted) onProgress(withShow)
         val pictures = mutableMapOf<Pair<String, String>, String>()
