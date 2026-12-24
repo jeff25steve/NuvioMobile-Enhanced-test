@@ -290,6 +290,16 @@ class AutoSyncSubtitleTextRetimerTest {
     }
 
     @Test
+    fun webVttWhitespaceOnlyPayloadLinesDoNotEndCueOrDisappear() {
+        val body = "WEBVTT\n\n00:01.000 --> 00:02.000\nFirst\n \n<00:01.500>second\n\n"
+        val timeline = timeline(cues = listOf(AutoSyncRetimedCue(1_000L, 2_000L, 2_000L, 3_000L)))
+        assertEquals(
+            "WEBVTT\n\n00:02.000 --> 00:03.000\nFirst\n \n<00:02.500>second\n\n",
+            AutoSyncSubtitleTextRetimer.retime(body, timeline),
+        )
+    }
+
+    @Test
     fun webVttInlineTimesUseFinalClampedCueEnd() {
         val body = """
             WEBVTT

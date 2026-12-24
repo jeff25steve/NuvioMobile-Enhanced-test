@@ -96,7 +96,8 @@ internal object AutoSyncSubtitleTextRetimer {
     ) {
         val firstLine = entry.lineIndex + 1
         var endLine = firstLine
-        while (endLine < nextTimingLine && lines[endLine].isNotBlank()) endLine++
+        // Only an empty line terminates a WebVTT cue; whitespace is valid payload.
+        while (endLine < nextTimingLine && lines[endLine].isNotEmpty()) endLine++
         if ((firstLine until endLine).none { '<' in lines[it] }) return
         val payload = lines.subList(firstLine, endLine).joinToString("\n")
         val tags = ArrayList<InlineTimestamp>()
@@ -148,7 +149,7 @@ internal object AutoSyncSubtitleTextRetimer {
             val lineIndex = firstLine + index
             // Removing an entire timestamp-only line must not insert a blank cue
             // separator that hides the remainder of the caption.
-            if (line.isBlank()) removedPayloadLines.add(lineIndex) else lines[lineIndex] = line
+            if (line.isEmpty()) removedPayloadLines.add(lineIndex) else lines[lineIndex] = line
         }
     }
 
