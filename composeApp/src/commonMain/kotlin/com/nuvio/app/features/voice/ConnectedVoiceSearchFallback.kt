@@ -11,12 +11,8 @@ import com.nuvio.app.features.servers.ServerCatalog
 import com.nuvio.app.features.servers.ServerMediaKind
 import com.nuvio.app.features.servers.ServerSearchRef
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
-import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
-import kotlinx.coroutines.withTimeoutOrNull
 
 private const val CONNECTED_SEARCH_TIMEOUT_MS = 8_000L
 private const val CONNECTED_SEARCH_CONCURRENCY = 4
@@ -109,33 +105,31 @@ internal object ConnectedVoiceSearchFallback {
         if (addonRequests.isEmpty() && serverRequests.isEmpty()) return emptyList()
 
         val semaphore = Semaphore(CONNECTED_SEARCH_CONCURRENCY)
-        val completed = withTimeoutOrNull(CONNECTED_SEARCH_TIMEOUT_MS) {
-            coroutineScope {
-                val addonJobs = addonRequests.map { (query, confidence, request) ->
-                    async {
-                        semaphore.withPermit {
-                            loadAddon(request, query, includeMovies, includeTvShows)
-                        }.let { candidates ->
-                            scoreConnectedVoiceSearchCandidates(query, confidence, candidates)
-                        }.also { scored ->
-                            if (scored.isNotEmpty()) onCandidates(scored)
-                        }
+        val requests = buildList<suspend () -> List<VoiceSearchCandidate>> {
+            addonRequests.forEach { (query, confidence, request) ->
+                add {
+                    semaphore.withPermit {
+                        loadAddon(request, query, includeMovies, includeTvShows)
+                    }.let { candidates ->
+                        scoreConnectedVoiceSearchCandidates(query, confidence, candidates)
                     }
                 }
-                val serverJobs = serverRequests.map { (query, confidence, request) ->
-                    async {
-                        semaphore.withPermit {
-                            loadServer(request, query, includeMovies, includeTvShows)
-                        }.let { candidates ->
-                            scoreConnectedVoiceSearchCandidates(query, confidence, candidates)
-                        }.also { scored ->
-                            if (scored.isNotEmpty()) onCandidates(scored)
-                        }
-                    }
-                }
-                (addonJobs + serverJobs).awaitAll().flatten()
             }
-        } ?: emptyList()
+            serverRequests.forEach { (query, confidence, request) ->
+                add {
+                    semaphore.withPermit {
+                        loadServer(request, query, includeMovies, includeTvShows)
+                    }.let { candidates ->
+                        scoreConnectedVoiceSearchCandidates(query, confidence, candidates)
+                    }
+                }
+            }
+        }
+        val completed = collectCompletedVoiceSearchResults(
+            requests = requests,
+            timeoutMs = CONNECTED_SEARCH_TIMEOUT_MS,
+            onCandidates = onCandidates,
+        )
 
         return rankVoiceSearchCandidates(
             sources = listOf(completed),
