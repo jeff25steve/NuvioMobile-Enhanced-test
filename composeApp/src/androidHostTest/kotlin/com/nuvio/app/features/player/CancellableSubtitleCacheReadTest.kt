@@ -59,7 +59,10 @@ class CancellableSubtitleCacheReadTest {
         val thrown = assertFailsWith<IOException> {
             cancellableSubtitleCacheRead(cancelRead = { cancelled.set(true) }) { throw failure }
         }
-        assertEquals(failure, thrown)
+        // Coroutine stack-trace recovery may return an IOException copy with the
+        // original as its cause when JVM assertions/debugging are enabled.
+        assertEquals(failure.message, thrown.message)
+        assertTrue(generateSequence<Throwable>(thrown) { it.cause }.take(8).any { it === failure })
         assertFalse(cancelled.get())
     }
 }
