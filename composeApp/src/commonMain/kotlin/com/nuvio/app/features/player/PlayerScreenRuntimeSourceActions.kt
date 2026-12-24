@@ -813,6 +813,7 @@ internal fun PlayerScreenRuntime.openEpisodesPanel() {
     }
     showDiscTitlesPanel = false
     showEpisodesPanel = true
+    cancelNextEpisodeAutoPlay()
     showSourcesPanel = false
     showLiveChannelsPanel = false
     showChaptersPanel = false

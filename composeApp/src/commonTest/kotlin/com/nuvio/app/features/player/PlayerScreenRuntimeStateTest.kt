@@ -2,6 +2,7 @@ package com.nuvio.app.features.player
 
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.ui.Modifier
+import com.nuvio.app.features.details.MetaVideo
 import com.nuvio.app.features.streams.StreamBehaviorHints
 import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.StreamsUiState
@@ -82,6 +83,42 @@ class PlayerScreenRuntimeStateTest {
         runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(durationMs = 121_000L))
         runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(isLoading = false, isEnded = true))
         assertTrue(runtime.isAtNextEpisodeThreshold())
+    }
+
+    @Test
+    fun manualEpisodeChooserDefersAutomaticThresholdUntilClosed() = runTest {
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply { scope = backgroundScope }
+        runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(durationMs = 600_000L))
+        runtime.updatePlaybackSnapshot(PlayerPlaybackSnapshot(isLoading = false, isEnded = true))
+        assertTrue(runtime.isAtNextEpisodeThreshold())
+
+        runtime.showEpisodesPanel = true
+        assertFalse(runtime.isAtNextEpisodeThreshold())
+
+        runtime.showEpisodesPanel = false
+        assertTrue(runtime.isAtNextEpisodeThreshold())
+    }
+
+    @Test
+    fun openingEpisodeChooserCancelsInFlightAutomaticAdvance() = runTest {
+        val advance = Job()
+        val runtime = PlayerScreenRuntime(testPlayerScreenArgs()).apply {
+            scope = backgroundScope
+            playerMetaVideos = listOf(MetaVideo(id = "next", title = "Next"))
+            nextEpisodeAutoPlayJob = advance
+            nextEpisodeAutoPlayAutomatic = true
+            nextEpisodeAutoPlayCountdown = 2
+            nextEpisodeAutoPlaySourceName = "automatic"
+        }
+
+        runtime.openEpisodesPanel()
+
+        assertTrue(runtime.showEpisodesPanel)
+        assertTrue(advance.isCancelled)
+        assertNull(runtime.nextEpisodeAutoPlayJob)
+        assertNull(runtime.nextEpisodeAutoPlayCountdown)
+        assertNull(runtime.nextEpisodeAutoPlaySourceName)
+        assertFalse(runtime.nextEpisodeAutoPlayAutomatic)
     }
 
     @Test

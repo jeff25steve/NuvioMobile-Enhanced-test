@@ -934,6 +934,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
         playerSettingsUiState.stillWatchingEnabled,
         playerSettingsUiState.stillWatchingEpisodeThreshold,
         nextEpisodeCardDismissed,
+        showEpisodesPanel,
     ) {
         val shouldShow = nextEpisodeInfo != null &&
             !nextEpisodeCardDismissed &&
