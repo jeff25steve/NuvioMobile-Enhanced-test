@@ -1,0 +1,169 @@
+package com.nuvio.app.features.details
+
+import com.nuvio.app.core.poster.reapplyCustomPosterUrl
+import com.nuvio.app.features.home.MetaPreview
+import com.nuvio.app.features.tmdb.TmdbEntityBrowseData
+import com.nuvio.app.features.tmdb.TmdbEntityHeader
+import com.nuvio.app.features.tmdb.TmdbEntityKind
+import com.nuvio.app.features.tmdb.TmdbEntityMediaType
+import com.nuvio.app.features.tmdb.TmdbEntityRail
+import com.nuvio.app.features.tmdb.TmdbEntityRailType
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+
+// Only IDs cross the provider boundary. Names, role, artwork and the originating
+// title are local presentation data and never become search terms.
+@Serializable
+data class CreditSource(
+    val wikiId: String? = null,
+    val mazeId: Int? = null,
+    val artwork: String? = null,
+    val role: String? = null,
+    val titleId: String? = null,
+    val titleType: String? = null,
+    val titleName: String? = null,
+    val titlePoster: String? = null,
+)
+
+internal fun MetaDetails?.creditSource(wiki: String?, maze: Int?, image: String?, role: String? = null) =
+    CreditSource(wiki, maze, image, role, this?.id, this?.type, this?.name, this?.poster)
+
+internal enum class CreditKind(val relation: String) {
+    PERSON("(wdt:P161|wdt:P57|wdt:P58)"), COMPANY("wdt:P272"), NETWORK("wdt:P449")
+}
+
+internal data class PublicCredits(
+    val titles: List<MetaPreview> = emptyList(),
+    val description: String? = null,
+    val born: String? = null,
+    val died: String? = null,
+    val place: String? = null,
+)
+
+private val qid = Regex("Q[1-9][0-9]{0,11}")
+private val imdb = Regex("tt[0-9]{7,10}")
+private fun JsonObject.field(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
+    ?.trim()?.takeIf { it.isNotEmpty() && it.length <= 512 }
+private fun JsonObject.binding(key: String) = (get(key) as? JsonObject)?.field("value")
+private fun JsonObject.label(key: String) = binding(key)?.takeUnless(qid::matches)
+private fun JsonObject.entity(key: String) = binding(key)?.removePrefix("http://www.wikidata.org/entity/")
+    ?.removePrefix("https://www.wikidata.org/entity/")?.takeIf(qid::matches)
+
+internal fun List<JsonObject>.creditIdentities(kind: String): Map<String, String> =
+    filter { it.binding("kind") == kind }.groupBy { it.label("entityLabel")?.lowercase() }
+        .mapNotNull { (name, rows) ->
+            val id = rows.map { it.entity("entity") }.distinct().singleOrNull()
+            if (name != null && id != null) name to id else null
+        }.toMap()
+
+internal fun creditQuery(id: String, kind: CreditKind, language: String): String? {
+    if (!qid.matches(id)) return null
+    val lang = language.substringBefore('-').lowercase().takeIf { it.matches(Regex("[a-z]{2,3}")) } ?: "en"
+    val facts = if (kind == CreditKind.PERSON) """
+        OPTIONAL { ?subject p:P569/psv:P569 ?b. ?b wikibase:timePrecision 11; wikibase:timeValue ?born. }
+        OPTIONAL { ?subject p:P570/psv:P570 ?d. ?d wikibase:timePrecision 11; wikibase:timeValue ?died. }
+        OPTIONAL { ?subject wdt:P19 ?place. }
+    """ else "OPTIONAL { ?subject wdt:P17 ?place. }"
+    return """
+        SELECT DISTINCT ?subject ?subjectDescription ?born ?died ?placeLabel ?work ?workLabel ?type ?code ?release ?precision WHERE {
+          VALUES ?subject { wd:$id }
+          $facts
+          OPTIONAL {
+            VALUES (?class ?type) { (wd:Q11424 "movie") (wd:Q5398426 "series") (wd:Q1259759 "series") }
+            ?work ${kind.relation} ?subject; wdt:P31 ?class; wdt:P345 ?code.
+            OPTIONAL { ?work p:P577 ?statement. ?statement a wikibase:BestRank; psv:P577 ?date.
+                       ?date wikibase:timeValue ?release; wikibase:timePrecision ?precision. }
+          }
+          SERVICE wikibase:label { bd:serviceParam wikibase:language "$lang,en,mul". }
+        } LIMIT 300
+    """.trimIndent()
+}
+
+private fun String.day() = take(10).takeIf { runCatching { kotlinx.datetime.LocalDate.parse(it) }.isSuccess }
+private fun title(code: String, type: String, name: String, year: String?, date: String?) =
+    MetaPreview(code, type, name, poster = "https://images.metahub.space/poster/medium/$code/img",
+        releaseInfo = year, rawReleaseDate = date)
+
+internal fun parseCredits(body: String, id: String): PublicCredits {
+    val rows = Json.parseToJsonElement(body).jsonObject["results"]?.jsonObject?.get("bindings")
+        ?.jsonArray.orEmpty().filterIsInstance<JsonObject>().filter { it.entity("subject") == id }
+    fun unique(key: String) = rows.mapNotNull { it.label(key) }.distinct().singleOrNull()
+    val ambiguous = rows.groupBy { it.entity("work") }.filterValues { records ->
+        records.mapNotNull { it.binding("code") }.distinct().size > 1
+    }.keys
+    val titles = rows.groupBy { it.binding("code") }.mapNotNull { (code, group) ->
+        if (code == null || !imdb.matches(code)) return@mapNotNull null
+        val row = group.first()
+        val work = row.entity("work") ?: return@mapNotNull null
+        if (work in ambiguous) return@mapNotNull null
+        if (group.any { it.entity("work") != work || it.binding("type") != row.binding("type") }) return@mapNotNull null
+        val type = row.binding("type")?.takeIf { it == "movie" || it == "series" } ?: return@mapNotNull null
+        val name = row.label("workLabel") ?: return@mapNotNull null
+        val year = group.mapNotNull { item ->
+            item.binding("release")?.take(4)?.takeIf { it.toIntOrNull() != null && (item.binding("precision")?.toIntOrNull() ?: 0) >= 9 }
+        }.minOrNull()
+        val date = group.filter { it.binding("precision") == "11" }.mapNotNull { it.binding("release")?.day() }
+            .minOrNull()?.takeIf { it.take(4) == year }
+        title(code, type, name, year, date)
+    }.sortedByDescending { it.rawReleaseDate ?: it.releaseInfo }
+    return PublicCredits(titles, unique("subjectDescription"), unique("born")?.day(), unique("died")?.day(), unique("placeLabel"))
+}
+
+internal fun mazeCredits(body: String, id: Int): List<MetaPreview> =
+    Json.parseToJsonElement(body).jsonArray.filterIsInstance<JsonObject>().mapNotNull { row ->
+        val person = row["_links"]?.jsonObject?.get("person")?.jsonObject?.field("href")
+        if (person != null && person != "https://api.tvmaze.com/people/$id") return@mapNotNull null
+        val show = row["_embedded"]?.jsonObject?.get("show") as? JsonObject ?: return@mapNotNull null
+        val code = (show["externals"] as? JsonObject)?.field("imdb")?.takeIf(imdb::matches) ?: return@mapNotNull null
+        val date = show.field("premiered")?.day()
+        title(code, "series", show.field("name") ?: return@mapNotNull null, date?.take(4), date)
+    }.distinctBy { it.id }
+
+// Only decorate confirmed works. Matching title text alone is never sufficient.
+internal fun PublicCredits.withCatalog(candidates: Sequence<MetaPreview>): PublicCredits {
+    if (titles.isEmpty()) return this
+    val known = titles.associateBy { it.id }
+    val matches = mutableMapOf<String, MetaPreview>()
+    for (item in candidates.take(1500)) {
+        val work = known[item.id] ?: continue
+        if (item.type != work.type) continue
+        val current = matches[item.id] ?: work
+        matches[item.id] = current.copy(
+            poster = item.reapplyCustomPosterUrl("").poster?.takeIf { it.isNotBlank() } ?: current.poster,
+            popularity = current.popularity ?: item.popularity?.takeIf { it.isFinite() && it > 0 },
+            imdbRating = current.imdbRating ?: item.imdbRating?.takeIf {
+                val score = it.toDoubleOrNull()
+                score != null && score > 0 && score <= 10
+            },
+            preferredMetaProviderKey = current.preferredMetaProviderKey ?: item.preferredMetaProviderKey,
+            catalogMetaProviderKey = current.catalogMetaProviderKey ?: item.catalogMetaProviderKey,
+        )
+    }
+    return if (matches.isEmpty()) this else copy(titles = titles.map { matches[it.id] ?: it })
+}
+
+private fun PublicCredits.items(source: CreditSource): List<MetaPreview> {
+    if (source.titleId == null || source.titleType == null || source.titleName == null) return titles
+    if (titles.any { it.id == source.titleId } || titles.isNotEmpty() && !imdb.matches(source.titleId)) return titles
+    return titles + MetaPreview(source.titleId, source.titleType, source.titleName, poster = source.titlePoster)
+}
+
+internal fun PublicCredits.person(source: CreditSource, name: String): PersonDetail {
+    val works = items(source)
+    return PersonDetail(0, name, description, born, died, place, source.artwork, source.role,
+        works.filter { it.type == "movie" }, works.filter { it.type == "series" })
+}
+
+internal fun PublicCredits.company(source: CreditSource, name: String, kind: TmdbEntityKind): TmdbEntityBrowseData {
+    val rails = items(source).groupBy { it.type }.flatMap { (type, works) ->
+        val media = if (type == "movie") TmdbEntityMediaType.MOVIE else TmdbEntityMediaType.TV
+        buildList {
+            val popular = works.filter { it.popularity != null }.sortedByDescending { it.popularity }
+            val rated = works.filter { it.imdbRating != null }.sortedByDescending { it.imdbRating?.toDoubleOrNull() }
+            if (popular.size > 1) add(TmdbEntityRail(media, TmdbEntityRailType.POPULAR, popular))
+            if (rated.size > 1) add(TmdbEntityRail(media, TmdbEntityRailType.TOP_RATED, rated))
+            add(TmdbEntityRail(media, TmdbEntityRailType.RECENT, works.sortedByDescending { it.rawReleaseDate ?: it.releaseInfo }))
+        }
+    }
+    return TmdbEntityBrowseData(TmdbEntityHeader(0, kind, name, source.artwork, place, null, description), rails)
+}
