@@ -7,7 +7,7 @@ import androidx.compose.runtime.remember
 
 @Composable
 internal fun rememberDownloadSpeeds(items: List<DownloadItem>): Map<String, Long> {
-    val tracker = remember { DownloadSpeedTracker() }
+    val tracker = remember { DownloadSpeedTracker(mutableStateMapOf()) }
     LaunchedEffect(items) {
         tracker.update(items)
     }
@@ -16,9 +16,10 @@ internal fun rememberDownloadSpeeds(items: List<DownloadItem>): Map<String, Long
 
 private const val MIN_SAMPLE_INTERVAL_MS = 500L
 
-private class DownloadSpeedTracker {
+internal class DownloadSpeedTracker(
+    val speeds: MutableMap<String, Long> = mutableMapOf(),
+) {
     private val samples = mutableMapOf<String, Sample>()
-    val speeds = mutableStateMapOf<String, Long>()
 
     fun update(items: List<DownloadItem>) {
         val downloading = items.filter { it.status == DownloadStatus.Downloading }
@@ -30,7 +31,10 @@ private class DownloadSpeedTracker {
             }
             val elapsedMs = item.updatedAtEpochMs - previous.atEpochMs
             val receivedBytes = item.downloadedBytes - previous.bytes
-            if (receivedBytes < 0L) {
+            if (receivedBytes < 0L || elapsedMs < 0L) {
+                // A restarted transfer or wall-clock correction breaks the sample history.
+                // Do not display or smooth the previous transfer's rate into the new one.
+                speeds.remove(item.id)
                 samples[item.id] = Sample(item.downloadedBytes, item.updatedAtEpochMs)
                 return@forEach
             }
