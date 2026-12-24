@@ -1,12 +1,19 @@
 package com.nuvio.app.features.player
 
 import co.touchlab.kermit.Logger
+import com.nuvio.app.features.addons.RawHttpResponse
 import com.nuvio.app.features.addons.httpRequestRaw
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeMark
+import kotlin.time.TimeSource
 
 private const val PARENTAL_GUIDE_BASE_URL = "https://api.tiffara.com"
 private val imdbIdPattern = Regex("tt\\d+")
@@ -36,41 +43,67 @@ internal data class ParentalGuideLabels(
 )
 
 internal object ParentalGuideRepository {
+    private val lookup = ParentalGuideLookup { normalizedImdbId ->
+        httpRequestRaw(
+            method = "GET",
+            url = "$PARENTAL_GUIDE_BASE_URL/titles/$normalizedImdbId/parentsGuide",
+            headers = mapOf("Accept" to "application/json"),
+            body = "",
+        )
+    }
+
+    suspend fun getParentalGuide(imdbId: String): ParentalGuideResult? =
+        lookup.getParentalGuide(imdbId)
+}
+
+internal class ParentalGuideLookup(
+    private val timeSource: TimeSource = TimeSource.Monotonic,
+    private val capacity: Int = 128,
+    private val request: suspend (String) -> RawHttpResponse,
+) {
     private val log = Logger.withTag("ParentalGuide")
     private val json = Json { ignoreUnknownKeys = true }
-    private val cache = mutableMapOf<String, ParentalGuideResult?>()
+    private data class Entry(val guide: ParentalGuideResult?, val retryAt: TimeMark?)
+    private val cache = LinkedHashMap<String, Entry>()
     private val cacheMutex = Mutex()
 
     suspend fun getParentalGuide(imdbId: String): ParentalGuideResult? {
         val normalizedImdbId = extractParentalGuideImdbId(imdbId) ?: return null
 
+        currentCoroutineContext().ensureActive()
         cacheMutex.withLock {
-            if (cache.containsKey(normalizedImdbId)) {
-                return cache[normalizedImdbId]
+            val entry = cache.remove(normalizedImdbId)
+            if (entry != null && entry.retryAt?.hasPassedNow() != true) {
+                cache[normalizedImdbId] = entry
+                return entry.guide
             }
         }
 
-        val result = runCatching {
-            val response = httpRequestRaw(
-                method = "GET",
-                url = "$PARENTAL_GUIDE_BASE_URL/titles/$normalizedImdbId/parentsGuide",
-                headers = mapOf("Accept" to "application/json"),
-                body = "",
-            )
+        val result = try {
+            val response = request(normalizedImdbId)
             if (response.status !in 200..299 || response.body.isBlank()) {
-                return@runCatching null
+                null
+            } else {
+                val categories = json.decodeFromString<ImdbApiParentsGuideResponse>(response.body).parentsGuide
+                if (categories.isEmpty()) null else mapParentalGuideCategoriesToResult(categories)
             }
-            val body = json.decodeFromString<ImdbApiParentsGuideResponse>(response.body)
-            val categories = body.parentsGuide
-            if (categories.isEmpty()) null else mapParentalGuideCategoriesToResult(categories)
-        }.onFailure { error ->
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Exception) {
             log.w(error) { "Failed to fetch parental guide for $normalizedImdbId" }
-        }.getOrNull()
-
-        cacheMutex.withLock {
-            cache[normalizedImdbId] = result
+            null
         }
-        return result
+
+        return cacheMutex.withLock {
+            currentCoroutineContext().ensureActive()
+            // An overlapping successful lookup is more useful than a delayed failure.
+            val guide = result ?: cache[normalizedImdbId]?.guide
+            val retryAt = if (guide == null) timeSource.markNow() + 60.seconds else null
+            cache.remove(normalizedImdbId)
+            cache[normalizedImdbId] = Entry(guide, retryAt)
+            if (cache.size > capacity) cache.remove(cache.keys.first())
+            guide
+        }
     }
 }
 
