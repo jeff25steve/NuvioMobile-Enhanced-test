@@ -892,6 +892,7 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 metaId = parentMetaId,
                 episode = nextVideo,
             )
+            val hasAired = PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released)
             NextEpisodeInfo(
                 videoId = nextVideo.id,
                 season = nextSeason,
@@ -900,9 +901,9 @@ private fun PlayerScreenRuntime.BindPlayerMetadataAndSkipEffects() {
                 thumbnail = nextVideo.thumbnail,
                 overview = nextVideo.overview,
                 released = nextVideo.released,
-                hasAired = PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released),
+                hasAired = hasAired,
                 isWatched = isWatched,
-                unairedMessage = if (!PlayerNextEpisodeRules.hasEpisodeAired(nextVideo.released)) {
+                unairedMessage = if (!hasAired) {
                     "$airsPrefix ${nextVideo.released ?: tbaLabel}"
                 } else null,
             )
