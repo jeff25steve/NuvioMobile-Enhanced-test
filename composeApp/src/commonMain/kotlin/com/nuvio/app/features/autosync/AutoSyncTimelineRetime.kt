@@ -951,6 +951,32 @@ internal object AutoSyncTimelineRetimer {
 
         if (best.score < DELAY_ONLY_MIN_SCORE) return null
 
+        if (!marginAccepted && allowStableSegmentMarginOverride) {
+            // Agreement in small windows around one offset cannot distinguish a repeated
+            // cadence from another equally plausible offset farther away. Compare the
+            // strongest distinct coarse competitor at fine resolution before overriding.
+            val rival = coarseSeed.distinctPlateauMs?.let { plateau ->
+                fineActivityBest(
+                    referenceFine = referenceFine,
+                    targetFine = targetFine,
+                    referenceStarts = referenceActivity.starts,
+                    targetStarts = targetActivity.starts,
+                    scale = 1.0,
+                    plateauStartMs = plateau.first,
+                    plateauEndMs = plateau.last,
+                    cancellationCheck = cancellationCheck,
+                )
+            }
+            if (rival != null &&
+                abs(rival.interceptMs - best.interceptMs) >= DELAY_ONLY_DISTINCT_OFFSET_MS &&
+                rival.score >= best.score - ACTIVITY_FINE_TIE_SCORE_EPSILON
+            ) {
+                val bestStarts = startAgreement(referenceActivity.starts, targetActivity.starts, 1.0, best.interceptMs)
+                val rivalStarts = startAgreement(referenceActivity.starts, targetActivity.starts, 1.0, rival.interceptMs)
+                if (bestStarts - rivalStarts < DELAY_ONLY_MIN_MARGIN) return null
+            }
+        }
+
         val globalOffsetBins =
             (best.interceptMs.toDouble() / ACTIVITY_FINE_BIN_MS.toDouble()).roundToInt()
         val localRadiusBins =
@@ -1444,12 +1470,16 @@ internal object AutoSyncTimelineRetimer {
             }
             .maxByOrNull { it.score }
         val plateau = coarsePlateauMs(candidates, coarse)
+        val margin = coarse.score - (secondDistinct?.score ?: 0.0)
         return DelayOnlySearchSeed(
             coarse = coarse,
-            margin = coarse.score - (secondDistinct?.score ?: 0.0),
+            margin = margin,
             fine = null,
             plateauStartMs = plateau.first,
             plateauEndMs = plateau.last,
+            distinctPlateauMs = secondDistinct
+                ?.takeIf { margin < DELAY_ONLY_MIN_MARGIN }
+                ?.let { coarsePlateauMs(candidates, it) },
         )
     }
 
@@ -1765,6 +1795,8 @@ internal object AutoSyncTimelineRetimer {
         /** Coarse score plateau around [coarse]; fine refinement covers all of it. */
         val plateauStartMs: Long = coarse.interceptMs,
         val plateauEndMs: Long = coarse.interceptMs,
+        /** Strongest separated coarse peak, retained for ambiguous-delay validation. */
+        val distinctPlateauMs: LongRange? = null,
     )
 
     internal data class DelayOnlySearchEvidence(
