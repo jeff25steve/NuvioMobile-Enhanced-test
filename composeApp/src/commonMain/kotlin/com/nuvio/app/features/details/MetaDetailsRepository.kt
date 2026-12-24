@@ -569,17 +569,20 @@ object MetaDetailsRepository {
     }
 
     fun clearCachedMetadata() {
+        OpenMetadata.clearResponses()
         cachedMetaByRequestKey.clear()
     }
 
     /** Retains only the metadata associated with the currently displayed detail request. */
     fun trimCachedMetadata() {
+        OpenMetadata.clearResponses()
         cachedMetaByRequestKey.retainOnly(activeRequestKey)
     }
 
     fun clear() {
         cancelActiveLoad()
         activeRequestKey = null
+        OpenMetadata.clearResponses()
         cachedMetaByRequestKey.clear()
         _uiState.value = MetaDetailsUiState()
     }
