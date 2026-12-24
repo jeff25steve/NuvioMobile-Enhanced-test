@@ -257,6 +257,106 @@ class AutoSyncSubtitleTextRetimerTest {
         assertFalse(EmbeddedSubtitleTimelineLoader.isMatroskaAssCodec(null))
     }
 
+    @Test
+    fun webVttInlineTimesFollowRetimedCueAndPreserveMarkup() {
+        val body = """
+            WEBVTT
+
+            NOTE Do not change <00:01.500>
+
+            identifier
+            00:01.000 --> 00:03.000 align:start
+            Hello <00:01.500><b>there</b>
+            <00:02.500> again &lt;00:02.700&gt;
+        """.trimIndent()
+        val timeline = timeline(
+            cues = listOf(AutoSyncRetimedCue(1_000L, 3_000L, 3_000L, 7_000L)),
+            scale = 2.0,
+            interceptMs = 1_000.0,
+        )
+        assertEquals(
+            """
+                WEBVTT
+
+                NOTE Do not change <00:01.500>
+
+                identifier
+                00:03.000 --> 00:07.000 align:start
+                Hello <00:04.000><b>there</b>
+                <00:06.000> again &lt;00:02.700&gt;
+            """.trimIndent(),
+            AutoSyncSubtitleTextRetimer.retime(body, timeline),
+        )
+    }
+
+    @Test
+    fun webVttInlineTimesUseFinalClampedCueEnd() {
+        val body = """
+            WEBVTT
+
+            00:01.000 --> 00:03.000
+            First <00:01.500> part <00:02.500> last
+
+            00:03.000 --> 00:04.000
+            Next
+        """.trimIndent()
+        val timeline = timeline(cues = listOf(
+            AutoSyncRetimedCue(1_000L, 3_000L, 2_000L, 5_000L),
+            AutoSyncRetimedCue(3_000L, 4_000L, 4_000L, 6_000L),
+        ))
+        val retimed = assertNotNull(AutoSyncSubtitleTextRetimer.retime(body, timeline))
+        assertTrue(retimed.contains("00:02.000 --> 00:04.000"))
+        assertTrue(retimed.contains("First <00:02.500> part <00:03.500> last"))
+    }
+
+    @Test
+    fun compressedWebVttCueKeepsTextAndOnlyTimestampTagsThatFit() {
+        val body = """
+            WEBVTT
+
+            00:01.000 --> 00:01.003
+            First <00:01.001> second
+            <00:01.002>
+            Third
+        """.trimIndent()
+        val timeline = timeline(cues = listOf(AutoSyncRetimedCue(1_000L, 1_003L, 0L, 2L)))
+        assertEquals(
+            """
+                WEBVTT
+
+                00:00.000 --> 00:00.002
+                First <00:00.001> second
+                Third
+            """.trimIndent(),
+            AutoSyncSubtitleTextRetimer.retime(body, timeline),
+        )
+    }
+
+    @Test
+    fun explicitWebVttHeaderTakesPriorityOverAssLikeCueText() {
+        val body = """
+            WEBVTT
+
+            00:01.000 --> 00:02.000
+            [Events]
+            <00:01.500> line
+        """.trimIndent()
+        val timeline = timeline(cues = listOf(AutoSyncRetimedCue(1_000L, 2_000L, 2_000L, 3_000L)))
+        assertEquals(
+            body.replace("00:01.000 --> 00:02.000", "00:02.000 --> 00:03.000")
+                .replace("<00:01.500>", "<00:02.500>"),
+            AutoSyncSubtitleTextRetimer.retime(body, timeline),
+        )
+    }
+
+    @Test
+    fun srtPayloadIsNotInterpretedAsWebVttTimeMarkup() {
+        val body = "1\n00:00:01,000 --> 00:00:02,000\nLiteral <00:01.500>"
+        val timeline = timeline(cues = listOf(AutoSyncRetimedCue(1_000L, 2_000L, 2_000L, 3_000L)))
+        assertEquals("1\n00:00:02,000 --> 00:00:03,000\nLiteral <00:01.500>",
+            AutoSyncSubtitleTextRetimer.retime(body, timeline))
+    }
+
     private fun shifted(srtOrVtt: String, offsetMs: Long): AutoSyncTimelineRetimeResult =
         timeline(
             cues = AutoSyncSubtitleCueParser.parse(srtOrVtt).map { cue ->
