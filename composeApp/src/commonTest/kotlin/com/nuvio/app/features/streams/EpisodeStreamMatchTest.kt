@@ -53,4 +53,22 @@ class EpisodeStreamMatchTest {
         assertEquals("EP.003.mkv", FilenameEpisodeMatcher.target("EP.012.mkv", null, 3))
         assertEquals("Movie.mkv", FilenameEpisodeMatcher.target("Movie.mkv", null, null))
     }
+
+    @Test
+    fun spacedEpisodeMarkerPreservesPreciseFilenameMatch() {
+        val expected = FilenameEpisodeMatcher.target("Show.s 01 E 09.mkv", 2, 3)
+        assertEquals("Show.s 02 E 03.mkv", expected)
+        val earlierHash = stream("Show.s 02 E 02.mkv", "ABC")
+        val precise = stream("Show.s 02 E 03.mkv", null)
+        val rows = listOf(AddonStreamGroup("A", "A", listOf(earlierHash, precise)))
+        assertSame(precise, rows.preferredEpisodeStream("group", expected, "abc"))
+    }
+
+    @Test
+    fun missingTargetEpisodeDoesNotInventEpisodeZero() {
+        val filename = "Show.S01E12.mkv"
+        assertEquals(filename, FilenameEpisodeMatcher.target(filename, 2, null))
+        assertEquals(filename, FilenameEpisodeMatcher.target(filename, null, null))
+        assertEquals("Show.S01E00.mkv", FilenameEpisodeMatcher.target(filename, 1, 0))
+    }
 }
