@@ -19,7 +19,6 @@ internal fun libraryPremiereItems(
     showUnairedNextUp: Boolean,
 ): Map<String, Pair<Long, ContinueWatchingItem>> = events.asSequence()
     .filter { it.seasonNumber == 1 && it.episodeNumber == 1 }
-    .distinctBy { it.item.id }
     .mapNotNull { event ->
         val releasedAt = parseEpisodeReleaseEpochMs(event.rawReleaseInfo) ?: return@mapNotNull null
         val hasAired = releasedAt <= nowMs
@@ -62,6 +61,9 @@ internal fun libraryPremiereItems(
         )
         event.item.id to ((if (hasAired) releasedAt else 0L) to item)
     }
+    // A duplicate provider row that is expired or unplayable must not reserve the show ID.
+    // Preserve the first eligible row, as before when every row is valid.
+    .distinctBy { it.first }
     .toMap()
 
 internal fun Map<String, Pair<Long, ContinueWatchingItem>>.withLibraryPremieres(
