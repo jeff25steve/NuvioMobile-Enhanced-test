@@ -79,6 +79,34 @@ class PublicDetailsTest {
         assertFalse(OpenMetadata.needsWiki(base.copy(networks = listOf(MetaCompany("AMC"))), networksOnly))
     }
 
+    @Test fun tvdbOnlySeriesCanRecoverShowAndEpisodeDetailsWithoutInventingImdbIds() {
+        val series = base.copy(id = "tvdb:81189", tvdbId = "81189")
+        val raw = maze.replace("\"imdb\":\"tt0903747\"", "\"thetvdb\":81189,\"imdb\":null")
+        assertEquals("tvdb:81189", series.publicTvdbTitle(series.id))
+        assertEquals("thetvdb=81189", mazeLookupParameter(series.id))
+        assertEquals("imdb=tt0903747", mazeLookupParameter(base.id))
+        val result = series.withMazeDetails(raw, series.id, settings)
+        assertEquals("AMC", result.networks.single().name)
+        assertEquals(60, result.videos.first().runtime)
+        assertEquals(series.id, result.id)
+        assertNull(result.imdbId)
+        assertEquals(series, series.withMazeDetails(raw.replace("81189", "999"), series.id, settings))
+        assertEquals(series, series.withMazeDetails(maze, series.id, settings))
+        assertEquals(series, series.withMazeDetails(raw, series.id, settings, expectedShowId = 999))
+    }
+
+    @Test fun tvdbCannotOverrideAnImdbConflictOrAnEpisodeSuffix() {
+        val series = base.copy(id = "tvdb:81189", tvdbId = "81189")
+        assertNull(series.copy(type = "movie").publicTvdbTitle(series.id))
+        assertNull(series.copy(tvdbId = "123").publicTvdbTitle(series.id))
+        assertNull(series.publicTvdbTitle("tvdb:81189:1:1"))
+        assertNull(series.copy(imdbId = base.id).publicTvdbTitle("tt1234567"))
+        assertNull(series.copy(id = "tmdb:1396").publicTvdbTitle("tmdb:1396"))
+        assertNull(mazeLookupParameter("tvdb:81189&imdb=tt1234567"))
+        assertNull(mazeLookupParameter("tvdb:0"))
+        assertNull(mazeLookupParameter("tvdb:81189:2"))
+    }
+
     @Test fun exactIdentityOnly() {
         assertNull(base.copy(imdbId = "tt1234567").publicTitleId(base.id))
         assertNull(base.publicTitleId("tt1234567"))

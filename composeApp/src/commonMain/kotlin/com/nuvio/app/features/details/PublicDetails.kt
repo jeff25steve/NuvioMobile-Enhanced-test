@@ -8,6 +8,7 @@ import io.ktor.http.decodeURLPart
 import kotlinx.serialization.json.*
 
 private val publicId = Regex("tt[0-9]{7,10}")
+private val tvdbSeries = Regex("tvdb:[1-9][0-9]{0,9}")
 private val entityId = Regex("Q[0-9]+")
 
 private fun String.exactImdbTitle(): String? =
@@ -16,6 +17,24 @@ private fun String.exactImdbTitle(): String? =
 // Never guess from a title, an episode suffix, or inconsistent catalogue and provider identities.
 internal fun MetaDetails.publicTitleId(requestId: String): String? =
     listOfNotNull(id, imdbId, requestId).mapNotNull { it.exactImdbTitle() }.distinct().singleOrNull()
+
+// Only bridge a series when both sides agree. Do not recover from an IMDb
+// disagreement by silently switching namespaces or stripping episode suffixes.
+internal fun MetaDetails.publicTvdbTitle(requestId: String): String? {
+    if (type != "series" || !imdbId.isNullOrBlank()) return null
+    val ids = listOf(id.trim(), requestId.trim())
+    if (ids.any { it.startsWith("tt") || it.startsWith("imdb:") || it.startsWith("tmdb:") }) return null
+    val explicit = ids.filter { it.startsWith("tvdb:") }
+    if (explicit.isEmpty() && (id != requestId || ':' in id)) return null
+    return (explicit + listOfNotNull(tvdbId?.trim()?.let { "tvdb:$it" }))
+        .distinct().singleOrNull()?.takeIf(tvdbSeries::matches)
+}
+
+internal fun mazeLookupParameter(id: String): String? = when {
+    publicId.matches(id) -> "imdb=$id"
+    tvdbSeries.matches(id) -> "thetvdb=${id.substringAfter(':')}"
+    else -> null
+}
 
 private fun JsonObject.text(key: String) =
     (this[key] as? JsonPrimitive)?.contentOrNull?.trim()?.takeIf { it.isNotBlank() && it.length <= 512 }
@@ -73,10 +92,19 @@ private fun JsonObject.uniqueEpisodes(): Map<Pair<Int, Int>, JsonObject?> = buil
     }
 }
 
-internal fun MetaDetails.withMazeDetails(body: String, expected: String, s: TmdbSettings): MetaDetails {
+internal fun MetaDetails.withMazeDetails(
+    body: String,
+    expected: String,
+    s: TmdbSettings,
+    expectedShowId: Int? = null,
+): MetaDetails {
     val show = Json.parseToJsonElement(body) as? JsonObject ?: return this
     val showId = show.number("id") ?: return this
-    if (show.obj("externals")?.text("imdb") != expected || !s.enabled) return this
+    if (!s.enabled || type != "series" || (expectedShowId != null && expectedShowId != showId)) return this
+    val external = show.obj("externals") ?: return this
+    if (tvdbSeries.matches(expected)) {
+        if (external.text("thetvdb") != expected.substringAfter(':') || publicTvdbTitle(expected) != expected) return this
+    } else if (!publicId.matches(expected) || external.text("imdb") != expected) return this
     val data = show.obj("_embedded") ?: JsonObject(emptyMap())
     val people = if (!s.useCredits) emptyList() else data.rows("cast").take(40).mapNotNull { credit ->
         val person = credit.obj("person") ?: return@mapNotNull null
