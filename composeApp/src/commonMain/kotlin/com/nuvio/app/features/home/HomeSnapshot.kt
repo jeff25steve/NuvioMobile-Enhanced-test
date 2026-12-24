@@ -2,6 +2,7 @@ package com.nuvio.app.features.home
 
 import com.nuvio.app.core.storage.AppFileCache
 import com.nuvio.app.features.catalog.CatalogTarget
+import com.nuvio.app.features.details.MetaExternalRating
 import com.nuvio.app.features.profiles.ProfileRepository
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
@@ -41,6 +42,19 @@ internal data class SnapshotMeta(
     val preferredMetaProviderKey: String? = null,
     val detailArtworkUrl: String? = null,
     val detailArtworkFallbackUrls: List<String> = emptyList(),
+    val runtime: String? = null,
+    val status: String? = null,
+    val ageRating: String? = null,
+    val language: String? = null,
+    val externalRatings: List<SnapshotExternalRating> = emptyList(),
+    val catalogMetaProviderKey: String? = null,
+)
+
+@Serializable
+internal data class SnapshotExternalRating(
+    val source: String,
+    val value: Double,
+    val isCertified: Boolean = false,
 )
 
 @Serializable
@@ -201,6 +215,16 @@ internal fun MetaPreview.toSnapshotMeta(): SnapshotMeta = SnapshotMeta(
     preferredMetaProviderKey = preferredMetaProviderKey,
     detailArtworkUrl = detailArtworkUrl,
     detailArtworkFallbackUrls = detailArtworkFallbackUrls,
+    runtime = runtime,
+    status = status,
+    ageRating = ageRating,
+    language = language,
+    externalRatings = externalRatings.mapNotNull { rating ->
+        rating.value.takeIf(Double::isFinite)?.let { value ->
+            SnapshotExternalRating(rating.source, value, rating.isCertified)
+        }
+    },
+    catalogMetaProviderKey = catalogMetaProviderKey,
 )
 
 internal fun SnapshotMeta.toMetaPreview(): MetaPreview = MetaPreview(
@@ -226,6 +250,14 @@ internal fun SnapshotMeta.toMetaPreview(): MetaPreview = MetaPreview(
     preferredMetaProviderKey = preferredMetaProviderKey,
     detailArtworkUrl = detailArtworkUrl,
     detailArtworkFallbackUrls = detailArtworkFallbackUrls,
+    runtime = runtime,
+    status = status,
+    ageRating = ageRating,
+    language = language,
+    externalRatings = externalRatings.map { rating ->
+        MetaExternalRating(rating.source, rating.value, rating.isCertified)
+    },
+    catalogMetaProviderKey = catalogMetaProviderKey,
 )
 
 private fun CatalogTarget.toSnapshotTarget(): SnapshotTarget? = when (this) {
