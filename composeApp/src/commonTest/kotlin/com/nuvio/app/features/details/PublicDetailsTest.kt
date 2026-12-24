@@ -99,6 +99,19 @@ class PublicDetailsTest {
         assertNull(result.moreLikeThisSource)
     }
 
+    @Test fun logosMatchByKindAndSpacingButRejectDifferentEntitiesWithTheSameLabel() {
+        val series = base.copy(networks = listOf(MetaCompany("  BBC   One ", logo = " ")))
+        fun logo(entity: String) = """{"item":{"value":"Q1"},"entity":{"value":"$entity"},"kind":{"value":"network"},
+            "entityLabel":{"value":"BBC One"},"picture":{"value":"https://commons.wikimedia.org/wiki/Special:FilePath/BBC_One.svg"}}"""
+        fun files(vararg rows: String): Map<Pair<String, String>, String> {
+            val pictures = mutableMapOf<Pair<String, String>, String>()
+            series.withWikiDetails("""{"results":{"bindings":[${rows.joinToString()}]}}""", series.id, settings, pictures)
+            return series.missingPictures(settings, pictures)
+        }
+        assertEquals("BBC One.svg", files(logo("Q1"), logo("Q1"))["network" to "  BBC   One "])
+        assertTrue(files(logo("Q1"), logo("Q2")).isEmpty())
+    }
+
     @Test fun licensedPortraitRequiresAuthorAndSafeSourceAndLeavesExistingPhotosAlone() {
         val body = """{"query":{"pages":[{"title":"File:Actor.jpg","imageinfo":[{
           "thumburl":"https://upload.wikimedia.org/wikipedia/commons/thumb/f/file.jpg?utm_source=api",
@@ -108,6 +121,10 @@ class PublicDetailsTest {
         val original = base.copy(cast = listOf(MetaPerson("Actor")))
         val candidates = mapOf(("cast" to "Actor") to "Actor.jpg")
         val result = original.withCommons(body, candidates)
+        val blank = original.copy(cast = listOf(MetaPerson("Actor", photo = " ")))
+        assertEquals(result, blank.withCommons(body, candidates))
+        val prior = result.imageCredits.single().copy(title = "Other.jpg")
+        assertEquals(listOf(prior) + result.imageCredits, original.copy(imageCredits = listOf(prior)).withCommons(body, candidates).imageCredits)
         assertEquals("Artist", result.imageCredits.single().author)
         assertEquals("https://upload.wikimedia.org/wikipedia/commons/thumb/f/file.jpg", result.cast.single().photo)
         assertEquals(original, original.withCommons(body.replace("<b>Artist</b>", ""), candidates))

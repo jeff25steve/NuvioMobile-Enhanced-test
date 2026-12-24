@@ -99,6 +99,11 @@ internal fun MetaDetails.withMazeDetails(body: String, expected: String, s: Tmdb
 private fun JsonObject.value(key: String) = obj(key)?.text("value")
 private fun JsonObject.label(key: String) = value(key)?.takeUnless(entityId::matches)
 
+private val labelSpaces = Regex("[\\s\u00a0]+")
+
+private fun artworkKey(kind: String, label: String) =
+    kind to label.trim().lowercase().replace(labelSpaces, " ")
+
 internal fun MetaDetails.withWikiDetails(
     body: String,
     expected: String,
@@ -109,14 +114,24 @@ internal fun MetaDetails.withWikiDetails(
     if (!s.enabled || rows.mapNotNull { it.value("item") }.distinct().size != 1) return this
     val groups = rows.groupBy { it.value("kind") }
     // Match by entity kind as well as name. Never treat a SPARQL URI as a fetch destination.
+    val identities = mutableMapOf<Pair<String, String>, String>()
     for (row in rows) {
         val kind = row.value("kind") ?: continue
         if (kind != "cast" && kind != "network" && kind != "studio") continue
         val label = row.label("entityLabel") ?: continue
+        val key = artworkKey(kind, label)
+        val entity = row.value("entity") ?: continue
+        if (identities.getOrPut(key) { entity } != entity) {
+            // Remember ambiguity even if a later row repeats the first entity.
+            identities[key] = ""
+            pictures.remove(key)
+            continue
+        }
         val picture = row.value("picture") ?: continue
+        if (!picture.startsWith("https://commons.wikimedia.org/wiki/Special:FilePath/") &&
+            !picture.startsWith("http://commons.wikimedia.org/wiki/Special:FilePath/")) continue
         val file = picture.substringAfter("commons.wikimedia.org/wiki/Special:FilePath/", "").decodeURLPart()
             .replace('_', ' ').takeIf { it.length in 1..160 && '|' !in it && '/' !in it } ?: continue
-        val key = kind to label
         if (key !in pictures) pictures[key] = file
     }
     fun names(key: String) = groups[key].orEmpty().mapNotNull { it.label("entityLabel") }.distinct().take(12)
@@ -173,16 +188,16 @@ internal fun MetaDetails.missingPictures(
     var remaining = 4300
     fun add(kind: String, name: String) {
         val key = kind to name
-        val file = pictures[key] ?: return
+        val file = pictures[artworkKey(kind, name)] ?: return
         val cost = file.encodeToByteArray().size * 3 + 12
         if (size < 20 && cost <= remaining) {
             put(key, file)
             remaining -= cost
         }
     }
-    if (settings.useNetworks) networks.take(6).forEach { if (it.logo == null) add("network", it.name) }
-    if (settings.useProductions) productionCompanies.take(6).forEach { if (it.logo == null) add("studio", it.name) }
-    if (settings.useCredits) cast.take(20).forEach { if (it.photo == null) add("cast", it.name) }
+    if (settings.useNetworks) networks.take(6).forEach { if (it.logo.isNullOrBlank()) add("network", it.name) }
+    if (settings.useProductions) productionCompanies.take(6).forEach { if (it.logo.isNullOrBlank()) add("studio", it.name) }
+    if (settings.useCredits) cast.take(20).forEach { if (it.photo.isNullOrBlank()) add("cast", it.name) }
 }
 
 private val freeLicense = Regex("CC BY(-SA)? (2[.]0|2[.]5|3[.]0|4[.]0)")
@@ -219,12 +234,18 @@ internal fun MetaDetails.withCommons(body: String, files: Map<Pair<String, Strin
     }
     val updated = copy(
         cast = cast.map { person ->
-            if (person.photo != null) person else picture("cast", person.name)?.let { person.copy(photo = it) } ?: person
+            if (!person.photo.isNullOrBlank()) person else picture("cast", person.name)?.let { person.copy(photo = it) } ?: person
         },
-        productionCompanies = productionCompanies.map { it.copy(logo = it.logo ?: picture("studio", it.name)) },
-        networks = networks.map { it.copy(logo = it.logo ?: picture("network", it.name)) },
+        productionCompanies = productionCompanies.map { company ->
+            if (!company.logo.isNullOrBlank()) company
+            else picture("studio", company.name)?.let { company.copy(logo = it) } ?: company
+        },
+        networks = networks.map { company ->
+            if (!company.logo.isNullOrBlank()) company
+            else picture("network", company.name)?.let { company.copy(logo = it) } ?: company
+        },
     )
-    return if (credits.isEmpty()) this else updated.copy(imageCredits = credits.toList())
+    return if (credits.isEmpty()) this else updated.copy(imageCredits = (imageCredits + credits).distinct())
 }
 
 private val tmdbTitle = Regex("tmdb:[1-9][0-9]{0,9}")
