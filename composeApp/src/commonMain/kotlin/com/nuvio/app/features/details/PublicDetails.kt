@@ -1,5 +1,7 @@
 package com.nuvio.app.features.details
 
+import com.nuvio.app.core.poster.reapplyCustomPosterUrl
+import com.nuvio.app.features.home.PosterShape
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tmdb.TmdbSettings
 import io.ktor.http.decodeURLPart
@@ -311,3 +313,41 @@ internal fun publicTmdbProperty(type: String, id: String): String? {
 internal fun mappedImdbId(body: String): String? =
     (Json.parseToJsonElement(body) as? JsonObject)?.obj("results")?.rows("bindings")
         ?.singleOrNull()?.value("code")?.takeIf(publicId::matches)
+
+internal fun MetaDetails.hasCatalogGaps(s: TmdbSettings): Boolean =
+    s.enabled && ((s.useArtwork && (poster.isNullOrBlank() || background.isNullOrBlank() || logo.isNullOrBlank())) ||
+        (s.useBasicInfo && (description.isNullOrBlank() || genres.isEmpty())))
+
+// Use only the active profile's in-memory previews. Never match by translated name or year.
+internal fun MetaDetails.withCatalogGaps(
+    candidates: Sequence<MetaPreview>,
+    requestId: String,
+    s: TmdbSettings,
+): MetaDetails {
+    if (!hasCatalogGaps(s)) return this
+    val code = publicTitleId(requestId) ?: return this
+    val matches = candidates.take(1500)
+        .filter { it.type == type && it.id.exactImdbTitle() == code }
+        .map { it.reapplyCustomPosterUrl("") }.toList()
+    if (matches.isEmpty()) return this
+
+    fun art(current: String?, select: (MetaPreview) -> String?): String? {
+        if (!s.useArtwork || !current.isNullOrBlank()) return current
+        return matches.firstNotNullOfOrNull { item ->
+            normalizeHttpUrl(select(item))?.takeIf { it.startsWith("https://", ignoreCase = true) }
+        } ?: current
+    }
+
+    return copy(
+        poster = art(poster) { item -> item.poster.takeIf { item.posterShape == PosterShape.Poster } },
+        background = art(background) { it.banner }?.takeIf(String::isNotBlank) ?: art(background) { it.landscapePoster },
+        logo = art(logo) { it.logo },
+        description = if (s.useBasicInfo && description.isNullOrBlank()) {
+            matches.mapNotNull { it.description?.trim()?.takeIf { text -> text.length in 1..8192 } }
+                .distinct().singleOrNull() ?: description
+        } else description,
+        genres = if (s.useBasicInfo && genres.isEmpty()) {
+            matches.flatMap { it.genres }.map(String::trim).filter(String::isNotBlank).distinctBy { it.lowercase() }.take(20)
+        } else genres,
+    )
+}
