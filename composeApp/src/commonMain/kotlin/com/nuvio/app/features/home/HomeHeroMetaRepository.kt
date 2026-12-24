@@ -20,10 +20,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
@@ -49,22 +45,24 @@ internal fun needsHomeHeroDetailsFetch(
 
 internal object HomeHeroMetaRepository {
     private val dispatcher = Dispatchers.Default.limitedParallelism(1)
-    private val _metas = MutableStateFlow<Map<String, HomeHeroMeta>>(emptyMap())
-    val metas: StateFlow<Map<String, HomeHeroMeta>> = _metas.asStateFlow()
+    private val cache = HomeHeroMetaCache()
+    val metas = cache.snapshot
 
     suspend fun load(
         items: List<MetaPreview>,
         ratingSettings: MdbListSettings?,
         retainedItems: List<MetaPreview> = items,
+        metadataRevision: Long = MetaDetailsRepository.metadataRevision.value,
     ) {
+        if (metadataRevision != MetaDetailsRepository.metadataRevision.value) return
         // Keep loaded metadata for every item in the carousel, but only fetch the
         // small visible window supplied by HomeHeroSection.
         val keys = retainedItems.mapTo(mutableSetOf(), MetaPreview::stableKey)
-        _metas.update { metas -> metas.filterKeys(keys::contains) }
+        cache.retain(metadataRevision, keys)
         val permits = Semaphore(DETAILS_FETCH_CONCURRENCY)
         withContext(dispatcher) {
             items.forEach { item ->
-                launch { loadItem(item, ratingSettings, permits) }
+                launch { loadItem(item, ratingSettings, permits, metadataRevision) }
             }
         }
     }
@@ -73,9 +71,10 @@ internal object HomeHeroMetaRepository {
         item: MetaPreview,
         ratingSettings: MdbListSettings?,
         permits: Semaphore,
+        metadataRevision: Long,
     ) {
         val key = item.stableKey()
-        val cachedMeta = _metas.value[key]
+        val cachedMeta = cache.snapshot.value.metasFor(metadataRevision)[key]
         // Other app surfaces may already have populated the shared details cache.
         // Reuse it instead of issuing a second provider lookup for a Home card.
         val repositoryCachedDetails = cachedMeta?.details
@@ -92,15 +91,11 @@ internal object HomeHeroMetaRepository {
                 val ratings = ratingSettings
                     ?.let { settings -> fetchRatings(item, settings) { details.await() } }
                     .orEmpty()
-                update(key) { meta -> meta.copy(ratings = ratings) }
+                cache.update(metadataRevision, key) { meta -> meta.copy(ratings = ratings) }
             }
             val resolved = details.await() ?: return@coroutineScope
-            update(key) { meta -> meta.copy(details = resolved) }
+            cache.update(metadataRevision, key) { meta -> meta.copy(details = resolved) }
         }
-    }
-
-    private fun update(key: String, transform: (HomeHeroMeta) -> HomeHeroMeta) {
-        _metas.update { metas -> metas + (key to transform(metas[key] ?: HomeHeroMeta())) }
     }
 
     private suspend fun fetchDetails(item: MetaPreview): MetaDetails? =
@@ -168,19 +163,22 @@ internal fun HomeHeroMetaLoadEffect(
         MdbListSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
     val ratingSettings = mdbListSettings.takeIf { it.isActive && it.showOnHero }
+    val metadataRevision by MetaDetailsRepository.metadataRevision.collectAsStateWithLifecycle()
     val itemKeys = items.map(MetaPreview::stableKey)
     val retainedItemKeys = retainedItems.map(MetaPreview::stableKey)
     val latestItems = rememberUpdatedState(items)
     val latestRetainedItems = rememberUpdatedState(retainedItems)
 
     // Metadata hydration changes MetaPreview values, not item identity. Keep
-    // the in-flight loader alive for those updates and load only on page changes.
-    LaunchedEffect(itemKeys, retainedItemKeys, ratingSettings) {
+    // the in-flight loader alive for those updates. Reload when explicit metadata
+    // invalidation changes the shared cache lifetime, even on the same page.
+    LaunchedEffect(itemKeys, retainedItemKeys, ratingSettings, metadataRevision) {
         delay(LOAD_DEBOUNCE_MS)
         HomeHeroMetaRepository.load(
             items = latestItems.value,
             ratingSettings = ratingSettings,
             retainedItems = latestRetainedItems.value,
+            metadataRevision = metadataRevision,
         )
     }
 }
@@ -199,7 +197,9 @@ internal fun rememberHomeHeroState(items: List<MetaPreview>): HomeHeroState {
         TmdbSettingsRepository.ensureLoaded()
         TmdbSettingsRepository.uiState
     }.collectAsStateWithLifecycle()
-    val metas by HomeHeroMetaRepository.metas.collectAsStateWithLifecycle()
+    val snapshot by HomeHeroMetaRepository.metas.collectAsStateWithLifecycle()
+    val metadataRevision by MetaDetailsRepository.metadataRevision.collectAsStateWithLifecycle()
+    val metas = snapshot.metasFor(metadataRevision)
     val showMdbListRatings = mdbListSettings.isActive && mdbListSettings.showOnHero
     val useOriginalTitle = tmdbSettings.enabled &&
         tmdbSettings.titleLanguage == TmdbTitleLanguage.ORIGINAL

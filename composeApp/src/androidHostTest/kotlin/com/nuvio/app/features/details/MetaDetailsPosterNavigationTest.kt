@@ -68,6 +68,19 @@ class MetaDetailsPosterNavigationTest {
     }
 
     @Test
+    fun explicitMetadataClearsAdvanceRevisionButMemoryTrimDoesNot() {
+        val revision = MetaDetailsRepository.metadataRevision.value
+        MetaDetailsRepository.trimCachedMetadata()
+        assertEquals(revision, MetaDetailsRepository.metadataRevision.value)
+
+        MetaDetailsRepository.clearCachedMetadata()
+        assertEquals(revision + 1L, MetaDetailsRepository.metadataRevision.value)
+
+        MetaDetailsRepository.clear()
+        assertEquals(revision + 2L, MetaDetailsRepository.metadataRevision.value)
+    }
+
+    @Test
     fun activeDetailsKeepCustomRecommendationPosters() {
         cache(parent)
         MetaDetailsRepository.load(parent.type, parent.id)
