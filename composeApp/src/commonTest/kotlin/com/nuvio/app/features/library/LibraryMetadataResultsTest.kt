@@ -237,6 +237,80 @@ class LibraryMetadataResultsTest {
     }
 
     @Test
+    fun cancelledViewportRequestCannotPublishObsoleteResult() = runTest {
+        val visibleItems = MutableStateFlow(listOf("same"))
+        val collected = mutableListOf<String>()
+        var attempts = 0
+
+        val collector = backgroundScope.launch {
+            libraryMetadataResults(
+                items = visibleItems,
+                keyOf = { it },
+                maxConcurrent = 1,
+            ) {
+                if (++attempts == 1) {
+                    // A provider adapter may return a fallback while unwinding cancellation.
+                    try {
+                        awaitCancellation()
+                    } catch (_: kotlinx.coroutines.CancellationException) {
+                        "obsolete"
+                    }
+                } else {
+                    "fresh"
+                }
+            }.collect { (_, result) -> collected += result }
+        }
+
+        runCurrent()
+        visibleItems.value = emptyList()
+        runCurrent()
+        assertTrue(collected.isEmpty(), "A cancelled request cannot hydrate the removed poster")
+        visibleItems.value = listOf("same")
+        runCurrent()
+        assertEquals(listOf("fresh"), collected)
+        collector.cancel()
+        runCurrent()
+    }
+
+    @Test
+    fun lateCompletionAfterReentryCannotReplaceFreshMetadata() = runTest {
+        val visibleItems = MutableStateFlow(listOf("same"))
+        val collected = mutableListOf<String>()
+        var attempts = 0
+        var lateCallback: kotlin.coroutines.Continuation<String>? = null
+
+        val collector = backgroundScope.launch {
+            libraryMetadataResults(
+                items = visibleItems,
+                keyOf = { it },
+                maxConcurrent = 2,
+            ) {
+                if (++attempts == 1) {
+                    // Simulate an adapter whose callback cannot be cancelled.
+                    kotlin.coroutines.suspendCoroutine { lateCallback = it }
+                } else {
+                    "fresh"
+                }
+            }.collect { (_, result) -> collected += result }
+        }
+
+        runCurrent()
+        val callback = checkNotNull(lateCallback)
+        visibleItems.value = emptyList()
+        runCurrent()
+        visibleItems.value = listOf("same")
+        runCurrent()
+        val beforeLateCompletion = collected.toList()
+        // Always release the simulated non-cancellable callback before asserting.
+        callback.resumeWith(Result.success("obsolete"))
+        runCurrent()
+        assertEquals(listOf("fresh"), beforeLateCompletion)
+        assertEquals(listOf("fresh"), collected)
+        collector.cancel()
+        runCurrent()
+    }
+
+    @Test
     fun cancellingTheViewportCollectorCancelsAllOwnedMetadataJobs() = runTest {
         val visibleItems = MutableStateFlow(listOf("one", "two"))
         val cancelled = mutableSetOf<String>()
