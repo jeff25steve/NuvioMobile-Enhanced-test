@@ -66,6 +66,25 @@ class PublicDetailsTest {
         assertEquals(base, base.withMazeDetails(maze, "tt1234567", settings))
     }
 
+    @Test fun explicitImdbAliasesAreExactAndMustAgreeWithProviderIds() {
+        for (code in listOf("tt0133093", "tt5753856", "tt1517268", "tt15239678")) {
+            val alias = "imdb:$code"
+            val item = base.copy(id = alias)
+            assertEquals(code, item.publicTitleId(alias))
+            assertEquals(code, item.copy(imdbId = " $code ").publicTitleId(code))
+            assertNull(item.publicTitleId("tt0903747"))
+            assertNull(item.copy(id = "imdb:$code:1:1").publicTitleId("addon"))
+            assertNull(item.copy(id = "https://example.org/$code").publicTitleId("addon"))
+        }
+    }
+
+    @Test fun localAlternativesExcludeTheSameTitleUnderAnImdbAlias() {
+        val series = base.copy(id = "imdb:tt5753856", name = "Dark", genres = listOf("Drama"))
+        val self = MetaPreview("tt5753856", "series", "DARK (2017)", poster = "p", genres = listOf("Drama"))
+        val other = self.copy(id = "tt0903747", name = "Breaking Bad")
+        assertEquals(listOf(other), series.withLocalRelated(sequenceOf(self, other)).moreLikeThis)
+    }
+
     @Test fun mappingIsTypeSpecificAndRejectsAmbiguousTitles() {
         assertEquals("P4947", publicTmdbProperty("movie", "tmdb:603"))
         assertEquals("P4983", publicTmdbProperty("series", "tmdb:1396"))
