@@ -65,7 +65,7 @@ internal fun MetaDetails.withMazeDetails(body: String, expected: String, s: Tmdb
     val show = Json.parseToJsonElement(body) as? JsonObject ?: return this
     val showId = show.number("id") ?: return this
     if (show.obj("externals")?.text("imdb") != expected || !s.enabled) return this
-    val data = show.obj("_embedded") ?: return this
+    val data = show.obj("_embedded") ?: JsonObject(emptyMap())
     val people = if (!s.useCredits) emptyList() else data.rows("cast").take(40).mapNotNull { credit ->
         val person = credit.obj("person") ?: return@mapNotNull null
         MetaPerson(person.text("name") ?: return@mapNotNull null, credit.obj("character")?.text("name"), person.image("medium"))
@@ -79,7 +79,7 @@ internal fun MetaDetails.withMazeDetails(body: String, expected: String, s: Tmdb
         data.uniqueEpisodes()
     val updated = copy(
         description = description ?: if (s.useBasicInfo) show.summary() else null,
-        poster = poster ?: show.image().takeIf { s.useArtwork },
+        poster = if (s.useArtwork && poster.isNullOrBlank()) show.image() ?: poster else poster,
         status = status ?: show.text("status").takeIf { s.useDetails },
         language = language ?: show.text("language").takeIf { s.useDetails },
         runtime = runtime ?: show.number("averageRuntime")?.let { "$it min" }.takeIf { s.useBasicInfo },
