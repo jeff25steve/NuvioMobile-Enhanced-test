@@ -7,14 +7,9 @@ import com.nuvio.app.features.streams.StreamItem
 import com.nuvio.app.features.streams.epochMs
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.CoroutineStart
-import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import nuvio.composeapp.generated.resources.Res
 import nuvio.composeapp.generated.resources.debrid_missing_api_key
 import nuvio.composeapp.generated.resources.debrid_not_cached
@@ -25,9 +20,7 @@ import org.jetbrains.compose.resources.getString
 object DirectDebridPlaybackResolver {
     private val localAddonStreamResolver = LocalDebridAddonStreamResolver()
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val mutex = Mutex()
-    private val resolvedCache = mutableMapOf<String, CachedDirectDebridResolve>()
-    private val inFlightResolves = mutableMapOf<String, Deferred<DirectDebridResolveResult>>()
+    private val resolveCache = DebridResolveFlightCache(scope, ::epochMs)
 
     /** [forceRefresh] drops the in-memory resolved link first, so a new one is requested from the provider. */
     suspend fun resolve(
@@ -43,79 +36,16 @@ object DirectDebridPlaybackResolver {
         if (cacheKey == null) {
             return resolveUncached(stream, season, episode)
         }
-        if (forceRefresh) {
-            mutex.withLock { resolvedCache.remove(cacheKey) }
-        }
-        getCachedResult(cacheKey)?.let {
-            return it
-        }
-
-        var ownsResolve = false
-        val newResolve = scope.async(start = CoroutineStart.LAZY) {
+        return resolveCache.resolve(cacheKey, forceRefresh) {
             resolveUncached(stream, season, episode)
-        }
-        val activeResolve = mutex.withLock {
-            getCachedResultLocked(cacheKey)?.let { cached ->
-                return@withLock null to cached
-            }
-            val existing = inFlightResolves[cacheKey]
-            if (existing != null) {
-                existing to null
-            } else {
-                inFlightResolves[cacheKey] = newResolve
-                ownsResolve = true
-                newResolve to null
-            }
-        }
-        activeResolve.second?.let {
-            newResolve.cancel()
-            return it
-        }
-        val deferred = activeResolve.first ?: return DirectDebridResolveResult.Error
-        if (!ownsResolve) newResolve.cancel()
-        if (ownsResolve) deferred.start()
-
-        return try {
-            val result = deferred.await()
-            if (ownsResolve && result is DirectDebridResolveResult.Success) {
-                mutex.withLock {
-                    resolvedCache[cacheKey] = CachedDirectDebridResolve(
-                        result = result,
-                        cachedAtMs = epochMs(),
-                    )
-                }
-            }
-            result
-        } finally {
-            if (ownsResolve) {
-                mutex.withLock {
-                    if (inFlightResolves[cacheKey] === deferred) {
-                        inFlightResolves.remove(cacheKey)
-                    }
-                }
-            }
         }
     }
 
     suspend fun cachedPlayableStream(stream: StreamItem, season: Int?, episode: Int?): StreamItem? {
         if (!shouldResolveToPlayableStream(stream)) return null
         val cacheKey = stream.debridResolveCacheKey(season, episode) ?: return null
-        return getCachedResult(cacheKey)
+        return resolveCache.cached(cacheKey)
             ?.let { result -> stream.withResolvedDebridUrl(result) }
-    }
-
-    private suspend fun getCachedResult(cacheKey: String): DirectDebridResolveResult.Success? =
-        mutex.withLock { getCachedResultLocked(cacheKey) }
-
-    private fun getCachedResultLocked(cacheKey: String): DirectDebridResolveResult.Success? {
-        val cached = resolvedCache[cacheKey] ?: return null
-        val age = epochMs() - cached.cachedAtMs
-        return if (age in 0..DEBRID_RESOLVE_CACHE_TTL_MS) {
-            cached.result
-        } else {
-            resolvedCache.remove(cacheKey)
-            null
-        }
     }
 
     fun shouldResolveToPlayableStream(stream: StreamItem): Boolean {
@@ -170,13 +100,6 @@ object DirectDebridPlaybackResolver {
         }
     }
 }
-
-private const val DEBRID_RESOLVE_CACHE_TTL_MS = 15L * 60L * 1000L
-
-private data class CachedDirectDebridResolve(
-    val result: DirectDebridResolveResult.Success,
-    val cachedAtMs: Long,
-)
 
 sealed class DirectDebridPlayableResult {
     data class Success(val stream: StreamItem) : DirectDebridPlayableResult()
