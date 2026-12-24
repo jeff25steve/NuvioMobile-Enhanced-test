@@ -35,10 +35,7 @@ object SkipIntroRepository {
             resolveTmdb = { TmdbService.tmdbToImdb(it, "movie") },
             resolveAnime = { source, id -> SimklIdResolver.resolveIds(source, id)?.imdb },
         ) ?: return emptyList()
-        val cacheKey = "movie:$imdbId"
-        cache[cacheKey]?.let { return it }
-        val data = SkipIntroApi.getIntroDbMovieSegments(imdbId) ?: return emptyList()
-        return data.movieSkipIntervals().also { cache[cacheKey] = it }
+        return cache.loadMovieSkipIntervals(imdbId, INTRO_DB_TIMEOUT_MS, SkipIntroApi::getIntroDbMovieSegments)
     }
 
     suspend fun getSkipIntervals(
