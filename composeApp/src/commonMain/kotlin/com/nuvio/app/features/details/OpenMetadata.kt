@@ -110,6 +110,7 @@ internal object OpenMetadata {
 
     suspend fun credits(source: CreditSource, kind: CreditKind): PublicCredits =
         withContext(Dispatchers.Default) {
+            if (source.wikiId == null && source.mazeId == null) return@withContext PublicCredits()
             val settings = TmdbSettingsRepository.snapshot()
             val allowed = when (kind) {
                 CreditKind.COMPANY -> settings.useProductions
@@ -124,11 +125,13 @@ internal object OpenMetadata {
             }
             val data = result ?: PublicCredits()
             val person = source.mazeId
-            if (kind != CreditKind.PERSON || person == null || person <= 0 ||
-                data.titles.any { it.type == "series" }) return@withContext data
-            val shows = maze.fetch("$MazeHost/people/$person/castcredits?embed=show")
-                ?.let { runCatching { mazeCredits(it, person) }.getOrNull() }.orEmpty()
-            data.copy(titles = (data.titles + shows).distinctBy { it.id })
+            val merged = if (kind == CreditKind.PERSON && person != null && person > 0 &&
+                data.titles.none { it.type == "series" }) {
+                val shows = maze.fetch("$MazeHost/people/$person/castcredits?embed=show")
+                    ?.let { runCatching { mazeCredits(it, person) }.getOrNull() }.orEmpty()
+                data.copy(titles = (data.titles + shows).distinctBy { it.id })
+            } else data
+            merged.withCatalog(HomeRepository.uiState.value.sections.asSequence().flatMap { it.items })
         }
 
     // One in-flight request per service. Space starts below TVmaze's 20 calls/10s and

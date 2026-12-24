@@ -499,7 +499,7 @@ private fun entityRailTitle(rail: com.nuvio.app.features.tmdb.TmdbEntityRail, pu
         TmdbEntityMediaType.MOVIE -> stringResource(Res.string.media_movies)
         TmdbEntityMediaType.TV -> stringResource(Res.string.media_series)
     }
-    if (publicCredits) return mediaLabel
+    if (publicCredits && rail.railType == TmdbEntityRailType.RECENT) return mediaLabel
     val railLabel = when (rail.railType) {
         TmdbEntityRailType.POPULAR -> stringResource(Res.string.details_browse_rail_popular)
         TmdbEntityRailType.TOP_RATED -> stringResource(Res.string.details_browse_rail_top_rated)

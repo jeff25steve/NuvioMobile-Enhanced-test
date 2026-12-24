@@ -1,5 +1,6 @@
 package com.nuvio.app.features.details
 
+import com.nuvio.app.core.poster.reapplyCustomPosterUrl
 import com.nuvio.app.features.home.MetaPreview
 import com.nuvio.app.features.tmdb.TmdbEntityBrowseData
 import com.nuvio.app.features.tmdb.TmdbEntityHeader
@@ -27,8 +28,8 @@ data class CreditSource(
 internal fun MetaDetails?.creditSource(wiki: String?, maze: Int?, image: String?, role: String? = null) =
     CreditSource(wiki, maze, image, role, this?.id, this?.type, this?.name, this?.poster)
 
-internal enum class CreditKind(val property: String) {
-    PERSON("P161"), COMPANY("P272"), NETWORK("P449")
+internal enum class CreditKind(val relation: String) {
+    PERSON("(wdt:P161|wdt:P57|wdt:P58)"), COMPANY("wdt:P272"), NETWORK("wdt:P449")
 }
 
 internal data class PublicCredits(
@@ -69,7 +70,7 @@ internal fun creditQuery(id: String, kind: CreditKind, language: String): String
           $facts
           OPTIONAL {
             VALUES (?class ?type) { (wd:Q11424 "movie") (wd:Q5398426 "series") (wd:Q1259759 "series") }
-            ?work wdt:${kind.property} ?subject; wdt:P31 ?class; wdt:P345 ?code.
+            ?work ${kind.relation} ?subject; wdt:P31 ?class; wdt:P345 ?code.
             OPTIONAL { ?work p:P577 ?statement. ?statement a wikibase:BestRank; psv:P577 ?date.
                        ?date wikibase:timeValue ?release; wikibase:timePrecision ?precision. }
           }
@@ -87,11 +88,15 @@ internal fun parseCredits(body: String, id: String): PublicCredits {
     val rows = Json.parseToJsonElement(body).jsonObject["results"]?.jsonObject?.get("bindings")
         ?.jsonArray.orEmpty().filterIsInstance<JsonObject>().filter { it.entity("subject") == id }
     fun unique(key: String) = rows.mapNotNull { it.label(key) }.distinct().singleOrNull()
+    val ambiguous = rows.groupBy { it.entity("work") }.filterValues { records ->
+        records.mapNotNull { it.binding("code") }.distinct().size > 1
+    }.keys
     val titles = rows.groupBy { it.binding("code") }.mapNotNull { (code, group) ->
         if (code == null || !imdb.matches(code)) return@mapNotNull null
         val row = group.first()
-        if (row.entity("work") == null) return@mapNotNull null
-        if (group.any { it.entity("work") != row.entity("work") || it.binding("type") != row.binding("type") }) return@mapNotNull null
+        val work = row.entity("work") ?: return@mapNotNull null
+        if (work in ambiguous) return@mapNotNull null
+        if (group.any { it.entity("work") != work || it.binding("type") != row.binding("type") }) return@mapNotNull null
         val type = row.binding("type")?.takeIf { it == "movie" || it == "series" } ?: return@mapNotNull null
         val name = row.label("workLabel") ?: return@mapNotNull null
         val year = group.mapNotNull { item ->
@@ -114,6 +119,29 @@ internal fun mazeCredits(body: String, id: Int): List<MetaPreview> =
         title(code, "series", show.field("name") ?: return@mapNotNull null, date?.take(4), date)
     }.distinctBy { it.id }
 
+// Only decorate confirmed works. Matching title text alone is never sufficient.
+internal fun PublicCredits.withCatalog(candidates: Sequence<MetaPreview>): PublicCredits {
+    if (titles.isEmpty()) return this
+    val known = titles.associateBy { it.id }
+    val matches = mutableMapOf<String, MetaPreview>()
+    for (item in candidates.take(1500)) {
+        val work = known[item.id] ?: continue
+        if (item.type != work.type) continue
+        val current = matches[item.id] ?: work
+        matches[item.id] = current.copy(
+            poster = item.reapplyCustomPosterUrl("").poster?.takeIf { it.isNotBlank() } ?: current.poster,
+            popularity = current.popularity ?: item.popularity?.takeIf { it.isFinite() && it > 0 },
+            imdbRating = current.imdbRating ?: item.imdbRating?.takeIf {
+                val score = it.toDoubleOrNull()
+                score != null && score > 0 && score <= 10
+            },
+            preferredMetaProviderKey = current.preferredMetaProviderKey ?: item.preferredMetaProviderKey,
+            catalogMetaProviderKey = current.catalogMetaProviderKey ?: item.catalogMetaProviderKey,
+        )
+    }
+    return if (matches.isEmpty()) this else copy(titles = titles.map { matches[it.id] ?: it })
+}
+
 private fun PublicCredits.items(source: CreditSource): List<MetaPreview> {
     if (source.titleId == null || source.titleType == null || source.titleName == null) return titles
     if (titles.any { it.id == source.titleId } || titles.isNotEmpty() && !imdb.matches(source.titleId)) return titles
@@ -127,9 +155,15 @@ internal fun PublicCredits.person(source: CreditSource, name: String): PersonDet
 }
 
 internal fun PublicCredits.company(source: CreditSource, name: String, kind: TmdbEntityKind): TmdbEntityBrowseData {
-    val rails = items(source).groupBy { it.type }.map { (type, works) ->
+    val rails = items(source).groupBy { it.type }.flatMap { (type, works) ->
         val media = if (type == "movie") TmdbEntityMediaType.MOVIE else TmdbEntityMediaType.TV
-        TmdbEntityRail(media, TmdbEntityRailType.RECENT, works.sortedByDescending { it.rawReleaseDate ?: it.releaseInfo })
+        buildList {
+            val popular = works.filter { it.popularity != null }.sortedByDescending { it.popularity }
+            val rated = works.filter { it.imdbRating != null }.sortedByDescending { it.imdbRating?.toDoubleOrNull() }
+            if (popular.size > 1) add(TmdbEntityRail(media, TmdbEntityRailType.POPULAR, popular))
+            if (rated.size > 1) add(TmdbEntityRail(media, TmdbEntityRailType.TOP_RATED, rated))
+            add(TmdbEntityRail(media, TmdbEntityRailType.RECENT, works.sortedByDescending { it.rawReleaseDate ?: it.releaseInfo }))
+        }
     }
     return TmdbEntityBrowseData(TmdbEntityHeader(0, kind, name, source.artwork, place, null, description), rails)
 }

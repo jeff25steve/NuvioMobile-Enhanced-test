@@ -30,6 +30,8 @@ class PublicCreditsTest {
         assertEquals("tt0371746", item.id)
         assertEquals("2008", item.releaseInfo)
         assertNull(item.rawReleaseDate)
+        val conflicting = response(movie, movie.replace("tt0371746", "tt0000001"))
+        assertTrue(parseCredits(conflicting, "Q9").titles.isEmpty())
     }
 
     @Test fun ambiguousMazeCastCannotAttachTheFirstPersonId() {
@@ -37,6 +39,24 @@ class PublicCreditsTest {
         val raw = """{"id":1,"externals":{"imdb":"tt5753856"},"_embedded":{"cast":[
             {"person":{"id":12,"name":"Same Name"}},{"person":{"id":14,"name":"Same Name"}}]}}"""
         assertEquals(show, show.withMazeDetails(raw, show.id, TmdbSettings()))
+    }
+
+    @Test fun rankedRowsRequireExactMediaAndRealScores() {
+        val first = com.nuvio.app.features.home.MetaPreview("tt0371746", "movie", "Iron Man")
+        val second = first.copy(id = "tt0848228", name = "The Avengers")
+        val catalog = sequenceOf(
+            first.copy(type = "series", poster = "wrong", popularity = 99.0),
+            first.copy(poster = "home-only", rawPosterUrl = "right", customPosterOverlayApplied = true, popularity = 2.0, imdbRating = "8.0"),
+            second.copy(popularity = 4.0, imdbRating = "7.9"),
+            second.copy(id = "tt0000001", popularity = 100.0),
+        )
+        val data = PublicCredits(listOf(first, second)).withCatalog(catalog)
+        assertEquals("right", data.titles.first().poster)
+        val rails = data.company(CreditSource(), "Marvel Studios", com.nuvio.app.features.tmdb.TmdbEntityKind.COMPANY).rails
+        assertEquals(listOf("POPULAR", "TOP_RATED", "RECENT"), rails.map { it.railType.name })
+        assertEquals(listOf(second.id, first.id), rails.first().items.map { it.id })
+        assertEquals(listOf(first.id, second.id), rails[1].items.map { it.id })
+        assertEquals(2, rails.last().items.size)
     }
 
     @Test fun navigationSurvivesSerializationAndOfflineFallback() {
