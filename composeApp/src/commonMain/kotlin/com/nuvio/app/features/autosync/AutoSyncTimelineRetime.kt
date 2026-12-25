@@ -406,6 +406,47 @@ internal object AutoSyncTimelineRetimer {
             }
         }
 
+        // The global alignment search has already failed both independent activity gates.
+        // On well-observed, comparable full timelines no later cue grouping can make this
+        // transform acceptable. Incomplete/estimated references and close contenders retain
+        // the existing structural path instead of becoming stronger no-fit evidence.
+        if (delayOnly == null &&
+            referenceEstimatedEndStartsMs.isEmpty() &&
+            candidateActivityScore < ACTIVITY_MIN_SCORE &&
+            candidateActivityMargin < AutoSyncNoFitTracker.NO_FIT_MAX_ACTIVITY_MARGIN &&
+            comparableFullActivity(
+                referenceActivity, targetActivity, candidateScale, candidateInterceptMs,
+            )
+        ) {
+            cancellationCheck?.invoke()
+            reportTimings("activity-rejected")
+            return AutoSyncTimelineRetimeResult(
+                cues = emptyList(),
+                groups = emptyList(),
+                targetCoverage = 0.0,
+                referenceCoverage = 0.0,
+                skippedTargetCues = target.size,
+                skippedReferenceCues = reference.size,
+                longestTargetSkipRun = target.size,
+                averageGroupCost = Double.POSITIVE_INFINITY,
+                oneToOneGroups = 0,
+                oneToTwoGroups = 0,
+                twoToOneGroups = 0,
+                oneToThreeGroups = 0,
+                threeToOneGroups = 0,
+                twoToTwoGroups = 0,
+                confident = false,
+                alignmentSource = "activity-rejected",
+                alignmentScale = candidateScale,
+                alignmentInterceptMs = candidateInterceptMs,
+                activityScore = candidateActivityScore,
+                activityMargin = candidateActivityMargin,
+                rejectReason =
+                    "activityScore=${round3(candidateActivityScore)}<$ACTIVITY_MIN_SCORE," +
+                        "activityMargin=${round3(candidateActivityMargin)}<$ACTIVITY_MIN_MARGIN",
+            )
+        }
+
         val dpMark = if (timingEnabled) TimeSource.Monotonic.markNow() else null
         val result = retimeWithSeed(
             reference = reference,
@@ -488,6 +529,45 @@ internal object AutoSyncTimelineRetimer {
         } else {
             finalized
         }
+    }
+
+    private fun comparableFullActivity(
+        reference: PreparedActivity,
+        target: PreparedActivity,
+        scale: Double,
+        interceptMs: Double,
+    ): Boolean {
+        val smallerCount = min(reference.starts.size, target.starts.size)
+        val largerCount = max(reference.starts.size, target.starts.size)
+        if (smallerCount < MIN_MATCHED_TARGET_CUES * 3 ||
+            smallerCount < largerCount * PARTIAL_TARGET_SPAN_RATIO
+        ) return false
+        // Require independent dialogue evidence in each third. Repeated cues at one boundary
+        // cannot turn a sparse or clustered sample into a full-timeline no-fit observation.
+        fun hasObservedThirds(starts: LongArray): Boolean {
+            val first = starts.first()
+            val span = starts.last() - first
+            if (span <= 0L) return false
+            val counts = IntArray(3)
+            var previous = Long.MIN_VALUE
+            for (start in starts) {
+                if (start == previous) continue
+                previous = start
+                val third = ((start - first) * 3L / (span + 1L)).toInt().coerceIn(0, 2)
+                counts[third]++
+            }
+            return counts.all { it >= MIN_MATCHED_TARGET_CUES }
+        }
+        if (!hasObservedThirds(reference.starts) || !hasObservedThirds(target.starts)) return false
+        // Use the already prepared fine activity extents, not list ordering. The candidate must
+        // cover most of BOTH timelines, not simply locate a short partial subtitle inside a film.
+        val referenceStart = reference.fine.firstActive * ACTIVITY_FINE_BIN_MS.toDouble()
+        val referenceEnd = (reference.fine.lastActive + 1) * ACTIVITY_FINE_BIN_MS.toDouble()
+        val targetStart = target.fine.firstActive * ACTIVITY_FINE_BIN_MS * scale + interceptMs
+        val targetEnd = (target.fine.lastActive + 1) * ACTIVITY_FINE_BIN_MS * scale + interceptMs
+        val overlap = min(referenceEnd, targetEnd) - max(referenceStart, targetStart)
+        return overlap >= (referenceEnd - referenceStart) * PARTIAL_TARGET_SPAN_RATIO &&
+            overlap >= (targetEnd - targetStart) * PARTIAL_TARGET_SPAN_RATIO
     }
 
     private fun buildSparseExactResult(

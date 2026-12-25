@@ -29,7 +29,7 @@ internal class AutoSyncNoFitTracker(
 
         // Rejected pairs this ambiguous have no competing alignment worth refining. A real but
         // weak match (e.g. a margin just under the 0.02 acceptance gate) does not count.
-        private const val NO_FIT_MAX_ACTIVITY_MARGIN = 0.01
+        internal const val NO_FIT_MAX_ACTIVITY_MARGIN = 0.01
 
         fun isNoFit(result: AutoSyncTimelineRetimeResult?): Boolean =
             result == null ||
