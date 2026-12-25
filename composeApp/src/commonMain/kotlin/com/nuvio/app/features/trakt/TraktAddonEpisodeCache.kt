@@ -25,7 +25,7 @@ internal object TraktAddonEpisodeCache {
     private val lock = SynchronizedObject()
     private val episodes = mutableMapOf<String, StoredAddonEpisode>()
     private val loads = mutableMapOf<Int, Deferred<Unit>>()
-    private val pendingSaves = mutableSetOf<Int>()
+    private val pendingSaves = mutableMapOf<Int, Deferred<Unit>>()
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = false; explicitNulls = false }
     private val mutableVersion = MutableStateFlow(0L)
 
@@ -43,20 +43,24 @@ internal object TraktAddonEpisodeCache {
     fun known(contentId: String, season: Int, episode: Int): CachedAddonEpisode? {
         val profileId = activeProfileId()
         loadAsync(profileId)
-        val stored = synchronized(lock) { episodes[key(profileId, contentId, season, episode)] } ?: return null
+        val stored = synchronized(lock) { freshEpisode(key(profileId, contentId, season, episode)) } ?: return null
         return CachedAddonEpisode(stored.entry())
     }
 
     suspend fun resolve(contentId: String, season: Int, episode: Int, title: String? = null): AddonEpisodeResolution {
         val profileId = activeProfileId()
-        loadAsync(profileId).await()
+        val load = loadAsync(profileId)
+        load.await()
         val key = key(profileId, contentId, season, episode)
-        synchronized(lock) { episodes[key] }?.let { return it.resolution() }
+        synchronized(lock) {
+            if (loads[profileId] === load) freshEpisode(key) else null
+        }?.let { return it.resolution() }
         val resolution = resolver(contentId, season, episode, title)
         val mapped = (resolution as? AddonEpisodeResolution.Mapped)?.entry
         if (resolution == AddonEpisodeResolution.Unavailable) return resolution
         synchronized(lock) {
-            if (loads[profileId] == null) return resolution
+            // The profile can be cleared and loaded again while the resolver is suspended.
+            if (loads[profileId] !== load) return resolution
             episodes[key] = StoredAddonEpisode(
                 contentId = contentId.trim(),
                 season = season,
@@ -69,8 +73,16 @@ internal object TraktAddonEpisodeCache {
                 airedAtMs = mapped?.airedAtMs,
             )
         }
-        scheduleSave(profileId)
+        scheduleSave(profileId, load)
         return resolution
+    }
+
+    /** Caller holds [lock]. Apply the same age limit to memory and restored entries. */
+    private fun freshEpisode(key: String): StoredAddonEpisode? {
+        val stored = episodes[key] ?: return null
+        if (stored.resolvedAtMs >= now() - MAX_AGE_MS) return stored
+        episodes.remove(key)
+        return null
     }
 
     fun clear() {
@@ -112,14 +124,20 @@ internal object TraktAddonEpisodeCache {
         return load
     }
 
-    private fun scheduleSave(profileId: Int) {
-        if (!synchronized(lock) { pendingSaves.add(profileId) }) return
+    private fun scheduleSave(profileId: Int, load: Deferred<Unit>) {
+        synchronized(lock) {
+            if (loads[profileId] !== load || pendingSaves[profileId] === load) return
+            pendingSaves[profileId] = load
+        }
         scope.launch {
             delay(saveDelayMs)
             val prefix = "$profileId|"
             val payload = synchronized(lock) {
-                if (!pendingSaves.remove(profileId)) return@launch
+                if (loads[profileId] !== load || pendingSaves[profileId] !== load) return@launch
+                pendingSaves.remove(profileId)
+                val cutoff = now() - MAX_AGE_MS
                 episodes.filterKeys { it.startsWith(prefix) }.values
+                    .filter { it.resolvedAtMs >= cutoff }
                     .sortedByDescending(StoredAddonEpisode::resolvedAtMs)
                     .take(MAX_STORED_EPISODES)
             }
