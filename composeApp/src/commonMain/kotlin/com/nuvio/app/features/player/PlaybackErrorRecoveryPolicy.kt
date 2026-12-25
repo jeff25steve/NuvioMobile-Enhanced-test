@@ -36,7 +36,9 @@ internal fun shouldTryNextSourceAfterPlaybackError(message: String?): Boolean {
 
 /** Do not hide unknown runtime failures by changing playback engines. */
 internal fun shouldFailoverPlaybackEngine(message: String?): Boolean {
-    val code = playbackErrorCode(message) ?: return true
+    // libmpv reports a normalized HTTP failure without a Media3 error-code suffix.
+    // Switching decoders cannot repair an explicitly rejected HTTP request.
+    val code = playbackErrorCode(message) ?: return playbackHttpStatus(message) !in 400..599
     return code.startsWith("ERROR_CODE_DECODER_") ||
         code.startsWith("ERROR_CODE_DECODING_") ||
         code.startsWith("ERROR_CODE_AUDIO_TRACK_") ||
@@ -53,9 +55,14 @@ internal fun shouldDeferSourceFallbackToEngineFailover(
 
 /** Keep valid URLs in the reuse cache when the player itself fails. */
 internal fun shouldRemoveFailedPlaybackSourceFromCache(message: String?): Boolean {
-    val code = playbackErrorCode(message) ?: return true
+    // Treat a reported status identically for Media3 and libmpv. A rate limit
+    // or server failure does not establish that the saved link is stale.
     return when (playbackHttpStatus(message)) {
         401, 403, 404, 410 -> true
-        else -> code == "ERROR_CODE_IO_FILE_NOT_FOUND"
+        in 400..599 -> false
+        else -> {
+            val code = playbackErrorCode(message)
+            code == null || code == "ERROR_CODE_IO_FILE_NOT_FOUND"
+        }
     }
 }
