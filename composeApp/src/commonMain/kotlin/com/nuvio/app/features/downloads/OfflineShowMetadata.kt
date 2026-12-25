@@ -117,16 +117,38 @@ internal class OfflineMetadataStore {
         episode: StoredDownloadedVideoMeta?,
     ) {
         val existing = byShowId[showId] ?: StoredOfflineMeta(showId = showId, title = title.boundedTitle(), type = type)
-        val isNewEpisode = episode != null &&
-            existing.videos.none { it.season == episode.season && it.episode == episode.episode }
+        val videos = if (episode == null) {
+            existing.videos
+        } else {
+            val bounded = episode.copy(
+                title = episode.title.boundedTitle(),
+                overview = episode.overview.boundedDescription(),
+            )
+            val index = existing.videos.indexOfFirst { it.season == episode.season && it.episode == episode.episode }
+            if (index < 0) {
+                existing.videos + bounded
+            } else if (existing.type == type && episode.season != null && episode.episode != null) {
+                // A later stream-screen download can supply details that were missing
+                // when this episode was first saved. Retain the richer stored fields.
+                val previous = existing.videos[index]
+                val updated = previous.copy(
+                    title = previous.title.takeIf { it.isNotBlank() }
+                        ?: bounded.title.takeIf { it.isNotBlank() } ?: previous.title,
+                    thumbnail = previous.thumbnail?.takeIf { it.isNotBlank() }
+                        ?: bounded.thumbnail?.takeIf { it.isNotBlank() } ?: previous.thumbnail,
+                    overview = previous.overview?.takeIf { it.isNotBlank() }
+                        ?: bounded.overview?.takeIf { it.isNotBlank() } ?: previous.overview,
+                )
+                if (updated == previous) existing.videos else existing.videos.toMutableList().apply { this[index] = updated }
+            } else {
+                existing.videos
+            }
+        }
         byShowId[showId] = existing.copy(
             logo = existing.logo ?: logo,
             poster = existing.poster ?: poster,
             background = existing.background ?: background,
-            videos = (if (isNewEpisode) existing.videos + listOfNotNull(episode?.copy(
-                title = episode.title.boundedTitle(),
-                overview = episode.overview.boundedDescription(),
-            )) else existing.videos).take(MAX_STORED_VIDEOS),
+            videos = videos.take(MAX_STORED_VIDEOS),
         )
     }
 }
