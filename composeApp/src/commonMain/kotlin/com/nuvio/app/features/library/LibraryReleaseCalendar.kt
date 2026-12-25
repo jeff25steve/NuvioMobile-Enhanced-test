@@ -704,9 +704,12 @@ internal object LibraryReleaseCalendarCache {
                 )
                 val recovered = retried - result.failedSeriesKeys
                 previousBuild.copy(
-                    events = (previousBuild.events.filterNot { event ->
-                        event.key.startsWith("episode:") && event.item.librarySeriesKey() in recovered
-                    } + result.events).withoutSupersededFallbacks(targetMonthKeys),
+                    events = mergeLibraryCalendarRetryResults(
+                        previousEvents = previousBuild.events,
+                        refreshedEvents = result.events,
+                        recoveredSeriesKeys = recovered,
+                        targetMonthKeys = targetMonthKeys,
+                    ),
                     failedSeriesKeys = result.failedSeriesKeys,
                 )
             } else {
