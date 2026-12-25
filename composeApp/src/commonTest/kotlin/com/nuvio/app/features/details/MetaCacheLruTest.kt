@@ -2,6 +2,8 @@ package com.nuvio.app.features.details
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.assertNull
 
 class MetaCacheLruTest {
@@ -95,5 +97,32 @@ class MetaCacheLruTest {
         cache["b"] = listOf(3)
         assertEquals(listOf(3), cache["b"])
         assertEquals(1, cache.size)
+    }
+
+    @Test
+    fun `background result cannot overwrite fresh metadata after clear`() {
+        val cache = MetaCacheLru<String>(maxEntries = 2)
+        val oldWrite = cache.captureWriter()
+        cache.clear()
+        val newWrite = cache.captureWriter()
+        assertTrue(newWrite("same-title", "new settings"))
+        assertFalse(oldWrite("same-title", "previous settings"))
+        assertEquals("new settings", cache["same-title"])
+        assertFalse(oldWrite("another-title", "stale"))
+        assertNull(cache["another-title"])
+    }
+
+    @Test
+    fun `memory trim prevents queued writes from refilling or evicting active metadata`() {
+        val cache = MetaCacheLru<List<Int>>(maxEntries = 2, maxWeight = 4, weigh = { it.size })
+        cache["active"] = listOf(1, 2)
+        cache["idle"] = listOf(3, 4)
+        val oldWrite = cache.captureWriter()
+        cache.retainOnly("active")
+        assertFalse(oldWrite("idle", listOf(3, 4, 5)))
+        assertEquals(listOf(1, 2), cache["active"])
+        assertNull(cache["idle"])
+        assertTrue(cache.captureWriter()("new-title", listOf(6)))
+        assertEquals(2, cache.size)
     }
 }

@@ -20,6 +20,7 @@ internal class MetaCacheLru<V : Any>(
     private val lock = SynchronizedObject()
     private val entries = LinkedHashMap<String, Entry<V>>()
     private var totalWeight = 0L
+    private var generation = 0L
 
     init {
         require(maxEntries > 0) { "maxEntries must be positive" }
@@ -36,8 +37,15 @@ internal class MetaCacheLru<V : Any>(
     }
 
     operator fun set(key: String, value: V) {
+        put(key, value, expectedGeneration = null)
+    }
+
+    private fun put(key: String, value: V, expectedGeneration: Long?): Boolean {
         val entry = Entry(value, weigh(value).coerceAtLeast(0))
-        synchronized(lock) {
+        return synchronized(lock) {
+            if (expectedGeneration != null && expectedGeneration != generation) {
+                return@synchronized false
+            }
             entries.remove(key)?.let { totalWeight -= it.weight }
             entries[key] = entry
             totalWeight += entry.weight.toLong()
@@ -49,11 +57,19 @@ internal class MetaCacheLru<V : Any>(
                 val eldestKey = entries.keys.firstOrNull() ?: break
                 entries.remove(eldestKey)?.let { totalWeight -= it.weight }
             }
+            true
         }
+    }
+
+    /** Captures the current cache lifetime before a background request suspends. */
+    fun captureWriter(): (String, V) -> Boolean {
+        val expectedGeneration = synchronized(lock) { generation }
+        return { key, value -> put(key, value, expectedGeneration) }
     }
 
     fun clear() {
         synchronized(lock) {
+            generation += 1
             entries.clear()
             totalWeight = 0L
         }
@@ -61,6 +77,7 @@ internal class MetaCacheLru<V : Any>(
 
     fun retainOnly(key: String?) {
         synchronized(lock) {
+            generation += 1
             val kept = key?.let(entries::get)
             entries.clear()
             totalWeight = 0L

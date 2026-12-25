@@ -594,6 +594,9 @@ object MetaDetailsRepository {
         useCache: Boolean = true,
     ): MetaDetails? {
         val requestKey = "$type:$id"
+        // A request started before a settings change or memory trim may still return
+        // to its caller, but must not repopulate the invalidated shared cache.
+        val cacheWrite = if (cacheResult) cachedMetaByRequestKey.captureWriter() else null
         if (useCache) {
             cachedMetaByRequestKey[requestKey]?.let { return it.baseMeta }
         }
@@ -602,12 +605,9 @@ object MetaDetailsRepository {
                 .onFailure { if (it is CancellationException) throw it }
                 .getOrNull()
                 ?.also {
-                    if (cacheResult) {
-                        cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
-                            baseMeta = it,
-                            source = MetaDetailsSource.Server,
-                        )
-                    }
+                    cacheWrite?.invoke(
+                        requestKey, CachedMetaEntry(baseMeta = it, source = MetaDetailsSource.Server),
+                    )
                 }
         }
 
@@ -631,22 +631,20 @@ object MetaDetailsRepository {
             }
         }
         if (resolved != null) {
-            if (cacheResult) {
-                cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
+            cacheWrite?.invoke(
+                requestKey,
+                CachedMetaEntry(
                     baseMeta = resolved.meta,
                     source = MetaDetailsSource.Addon(resolved.manifest.manifest.voiceSearchProviderKey()),
-                )
-            }
+                ),
+            )
             return resolved.meta
         }
 
         return tryFetchTmdbFallbackMeta(type = type, id = id)?.also { result ->
-            if (cacheResult) {
-                cachedMetaByRequestKey[requestKey] = CachedMetaEntry(
-                    baseMeta = result,
-                    source = MetaDetailsSource.Tmdb,
-                )
-            }
+            cacheWrite?.invoke(
+                requestKey, CachedMetaEntry(baseMeta = result, source = MetaDetailsSource.Tmdb),
+            )
         }
     }
 
