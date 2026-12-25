@@ -126,7 +126,7 @@ internal object SmartStreamQuality {
     private val separators = Regex("[._\\-\\[\\]()|/,:]+")
 
     private const val CACHE_LIMIT = 3000
-    private val cache = LinkedHashMap<String, SmartStreamInfo>()
+    private val cache = LinkedHashMap<QualityCacheKey, SmartStreamInfo>()
 
     private val cacheLock = SynchronizedObject()
 
@@ -141,18 +141,26 @@ internal object SmartStreamQuality {
         return info
     }
 
-    private fun cacheKey(stream: StreamItem): String = buildString {
-        append(stream.addonId).append('|')
-        append(stream.url ?: stream.infoHash ?: stream.clientResolve?.infoHash.orEmpty()).append('|')
-        append(stream.fileIdx ?: -1).append('|')
-        append(stream.externalUrl.orEmpty()).append('|')
-        append(stream.name.orEmpty()).append('|')
-        append(stream.title.orEmpty()).append('|')
-        append(stream.description.orEmpty()).append('|')
-        append(stream.debridCacheStatus?.state?.name.orEmpty()).append('|')
-        append(stream.behaviorHints.videoSize ?: -1L)
-        stream.badges.forEach { append('|').append(it.name) }
-    }
+    // Key the classification by everything read by the classifier, not playback identity.
+    // Providers can refine a filename, parsed metadata or source availability for the
+    // same playback link. Structural fields also avoid delimiter collisions.
+    private data class QualityCacheKey(
+        val candidateSources: List<String?>,
+        val badgeNames: List<String>,
+        val parsedLanguages: List<String>,
+        val videoSize: Long?,
+        val cacheState: StreamDebridCacheState?,
+        val fallbackInstant: SmartInstant,
+    )
+
+    private fun cacheKey(stream: StreamItem): QualityCacheKey = QualityCacheKey(
+        candidateSources = StreamBadgeMatcher.candidateSources(stream),
+        badgeNames = stream.badges.map { it.name },
+        parsedLanguages = stream.clientResolve?.stream?.raw?.parsed?.languages.orEmpty().toList(),
+        videoSize = stream.behaviorHints.videoSize,
+        cacheState = stream.debridCacheStatus?.state,
+        fallbackInstant = fallbackInstant(stream),
+    )
 
     fun read(stream: StreamItem): SmartStreamInfo {
         val candidates = StreamBadgeMatcher.badgeMatchCandidates(stream).let { list ->
@@ -255,6 +263,10 @@ internal object SmartStreamQuality {
         }
         if (notInstantMarkers.containsMatchIn(raw)) return SmartInstant.NO
         if (instantMarkers.containsMatchIn(raw)) return SmartInstant.YES
+        return fallbackInstant(stream)
+    }
+
+    private fun fallbackInstant(stream: StreamItem): SmartInstant {
         if (!stream.isTorrentStream && stream.playableDirectUrl != null && !stream.shouldOpenExternally) {
             return SmartInstant.YES
         }
