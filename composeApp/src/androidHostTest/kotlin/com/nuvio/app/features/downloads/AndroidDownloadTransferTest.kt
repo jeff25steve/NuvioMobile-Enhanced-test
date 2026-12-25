@@ -315,6 +315,59 @@ class AndroidDownloadTransferTest {
     }
 
     @Test
+    fun fullReplacementClearsOldBytesBeforePersistingItsValidator(): Unit = runBlocking {
+        for (retryAfterUnsatisfiedRange in listOf(false, true)) {
+            MockWebServer().use { server ->
+                if (retryAfterUnsatisfiedRange) server.enqueue(MockResponse().setResponseCode(416))
+                server.enqueue(MockResponse().setHeader("ETag", "\"version-2\"").setBody("new file"))
+                val partial = File(temporary.newFolder(), "video.mkv.part").apply { writeText("old prefix") }
+                var headerCount = 0
+
+                transferAndroidDownload(
+                    downloadItem(server.url("/video").toString()), FileDownloadSink(partial),
+                    "\"version-1\"",
+                    onHeaders = { total, validator ->
+                        assertEquals(0L, partial.length(), "Old bytes must be durably cleared before metadata changes")
+                        assertEquals("\"version-2\"", validator)
+                        assertEquals(8L, total)
+                        headerCount++
+                    },
+                    onProgress = { _, _ -> },
+                )
+
+                assertEquals(1, headerCount)
+                assertEquals("new file", partial.readText())
+            }
+        }
+    }
+
+    @Test
+    fun fullReplacementDoesNotPublishHeadersWhenClearingPartialFails(): Unit = runBlocking {
+        MockWebServer().use { server ->
+            server.enqueue(MockResponse().setHeader("ETag", "\"version-2\"").setBody("new file"))
+            val partial = File(temporary.newFolder(), "video.mkv.part").apply { writeText("old prefix") }
+            val delegate = FileDownloadSink(partial)
+            val sink = object : DownloadSink by delegate {
+                override fun truncate(length: Long) {
+                    throw IOException("Unable to clear old bytes")
+                }
+            }
+            var headersObserved = false
+
+            assertFailsWith<IOException> {
+                transferAndroidDownload(
+                    downloadItem(server.url("/video").toString()), sink, "\"version-1\"",
+                    onHeaders = { _, _ -> headersObserved = true },
+                    onProgress = { _, _ -> },
+                )
+            }
+
+            assertFalse(headersObserved)
+            assertEquals("old prefix", partial.readText())
+        }
+    }
+
+    @Test
     fun mismatchedRangeDoesNotCorruptThePartialFile(): Unit = runBlocking {
         MockWebServer().use { server ->
             server.enqueue(MockResponse().setResponseCode(206).setHeader("ETag", "\"version-1\"")
