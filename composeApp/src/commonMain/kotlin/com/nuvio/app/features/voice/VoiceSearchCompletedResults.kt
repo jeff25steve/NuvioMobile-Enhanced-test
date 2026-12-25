@@ -2,6 +2,7 @@ package com.nuvio.app.features.voice
 
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -16,6 +17,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 internal suspend fun <T> collectCompletedVoiceSearchResults(
     requests: List<suspend () -> List<T>>,
     timeoutMs: Long,
+    start: CoroutineStart = CoroutineStart.DEFAULT,
     onCandidates: suspend (List<T>) -> Unit,
 ): List<T> {
     val resultLock = SynchronizedObject()
@@ -23,7 +25,8 @@ internal suspend fun <T> collectCompletedVoiceSearchResults(
     withTimeoutOrNull(timeoutMs) {
         coroutineScope {
             requests.mapIndexed { index, request ->
-                async {
+                async(start = start) {
+                    currentCoroutineContext().ensureActive()
                     val result = request()
                     // Record before the potentially suspending Main-dispatcher delivery.
                     synchronized(resultLock) { completed[index] = result }
@@ -36,3 +39,18 @@ internal suspend fun <T> collectCompletedVoiceSearchResults(
     currentCoroutineContext().ensureActive()
     return synchronized(resultLock) { completed.flatten() }
 }
+
+/** The shared semaphore must see both source families before slow add-ons exhaust the deadline. */
+internal suspend fun <T> collectConnectedVoiceSearchSourceFamilies(
+    addonRequests: List<suspend () -> List<T>>,
+    serverRequests: List<suspend () -> List<T>>,
+    timeoutMs: Long,
+    onCandidates: suspend (List<T>) -> Unit,
+): List<T> = collectCompletedVoiceSearchResults(
+    requests = interleaveVoiceSearchAlternatives(listOf(addonRequests, serverRequests)),
+    timeoutMs = timeoutMs,
+    // Start the non-blocking requests in queue order up to their first suspension;
+    // Default-dispatcher scheduling must not undo the fair semaphore admission.
+    start = CoroutineStart.UNDISPATCHED,
+    onCandidates = onCandidates,
+)
