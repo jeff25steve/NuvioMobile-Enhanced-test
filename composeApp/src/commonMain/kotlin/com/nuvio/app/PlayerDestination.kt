@@ -41,8 +41,16 @@ internal fun PlayerDestination(
         Box(modifier = Modifier.fillMaxSize())
         return
     }
-    LaunchedEffect(launch.videoId) {
-        launch.videoId?.let { ResumePromptRepository.markPlayerEntered(it) }
+    LaunchedEffect(route.launchId, launch.videoId) {
+        launch.videoId?.let { videoId ->
+            ResumePromptRepository.markPlayerEntered(
+                videoId = videoId,
+                parentMetaId = launch.parentMetaId,
+                seasonNumber = launch.seasonNumber,
+                episodeNumber = launch.episodeNumber,
+                profileId = launch.profileId,
+            )
+        }
     }
     PlayerScreen(
         profileId = launch.profileId,
