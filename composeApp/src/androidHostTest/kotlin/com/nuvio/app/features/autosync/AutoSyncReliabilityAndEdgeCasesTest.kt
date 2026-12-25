@@ -428,6 +428,30 @@ class AutoSyncReliabilityAndEdgeCasesTest {
     }
 
     @Test
+    fun unrelatedQuietIndexedTimelineRemainsUnmatched() = runBlocking {
+        val reference = realisticMovieCues(110, startMs = 60_000L, stepMinMs = 30_000L, stepSpreadMs = 45_000L, seed = 707)
+        val unrelated = realisticMovieCues(110, startMs = 60_000L, stepMinMs = 30_000L, stepSpreadMs = 45_000L, seed = 909)
+        val mkv = buildMkv(listOf(MkvTrackSpec(3, "S_TEXT/UTF8", "eng", "English", events = reference.map { it.startTimeMs to (it.endTimeMs - it.startTimeMs) })))
+        serveMkvAndSrt(mkv, "/quiet-unrelated.mkv", buildSrt(unrelated), "/unrelated.srt") { mkvUrl, srtUrl ->
+            var referenceReady = false
+            assertNull(AutomaticSubtitleSync.findTimelineRetime(mkvUrl, srtUrl, emptyMap(), preferredLanguage = "en",
+                onReferenceReady = { referenceReady = true }, allowLiveReference = false))
+            assertTrue("The comparable quiet reference must actually be evaluated", referenceReady)
+        }
+    }
+
+    @Test
+    fun quietCommentaryDoesNotBecomeAReferenceEvenWithMatchingTiming() = runBlocking {
+        val quiet = realisticMovieCues(110, startMs = 60_000L, stepMinMs = 30_000L, stepSpreadMs = 45_000L, seed = 707)
+        val mkv = buildMkv(listOf(MkvTrackSpec(3, "S_TEXT/UTF8", "eng", "English Commentary", events = quiet.map { it.startTimeMs to (it.endTimeMs - it.startTimeMs) })))
+        serveMkvAndSrt(mkv, "/quiet-commentary.mkv", buildSrt(shiftCues(quiet, -5_640L)), "/commentary.srt") { mkvUrl, srtUrl ->
+            var outcome: AutoSyncAnalysisOutcome? = null
+            assertNull(AutomaticSubtitleSync.findTimelineRetime(mkvUrl, srtUrl, emptyMap(), preferredLanguage = "en", onAnalysisOutcome = { outcome = it }, allowLiveReference = false))
+            assertEquals(AutoSyncAnalysisOutcome.NO_USABLE_REFERENCE, outcome)
+        }
+    }
+
+    @Test
     fun externalSdhSubtitleLocksAgainstCleanAndSdhReferencesPreservingAllSdhCues() = runBlocking {
         val dialogue = realisticMovieCues(400, startMs = 20_000L, seed = 808)
         val trueShiftMs = 2_875L
