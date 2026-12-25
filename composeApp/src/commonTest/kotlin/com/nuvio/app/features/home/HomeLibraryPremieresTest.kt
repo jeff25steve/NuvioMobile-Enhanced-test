@@ -1,9 +1,10 @@
 package com.nuvio.app.features.home
 
-import com.nuvio.app.features.library.LibraryCalendarDate
 import com.nuvio.app.features.library.LibraryCalendarEvent
 import com.nuvio.app.features.library.LibraryItem
 import com.nuvio.app.features.library.libraryPremiereRetryDelayMs
+import com.nuvio.app.features.library.parseLibraryCalendarDate
+import com.nuvio.app.features.library.sortedLibraryCalendarEvents
 import com.nuvio.app.features.watchprogress.ContinueWatchingItem
 import com.nuvio.app.features.watchprogress.nextUpDismissKey
 import kotlin.test.Test
@@ -64,6 +65,53 @@ class HomeLibraryPremieresTest {
     }
 
     @Test
+    fun `earlier expired premiere cannot hide a valid later release`() {
+        val events = listOf(
+            event("show", "2026-10-01T12:00:00Z", videoId = "old-video"),
+            event("show", "2026-12-11T12:00:00Z", videoId = "current-video"),
+        ).sortedLibraryCalendarEvents()
+
+        val results = libraryPremiereItems(
+            events = events,
+            nowMs = epoch("2026-12-06T12:00:00Z"),
+            dismissedNextUpKeys = emptySet(),
+            showUnairedNextUp = true,
+        )
+
+        assertEquals("current-video", results["show"]?.second?.videoId)
+    }
+
+    @Test
+    fun `unplayable cached row cannot hide a playable premiere`() {
+        val events = listOf(
+            event("show", "2026-12-01T12:00:00Z", videoId = null),
+            event("show", "2026-12-02T12:00:00Z", videoId = "current-video"),
+        ).sortedLibraryCalendarEvents()
+
+        val results = libraryPremiereItems(
+            events = events,
+            nowMs = epoch("2026-12-06T12:00:00Z"),
+            dismissedNextUpKeys = emptySet(),
+            showUnairedNextUp = false,
+        )
+
+        assertEquals("current-video", results["show"]?.second?.videoId)
+    }
+
+    @Test
+    fun `first eligible row still wins and dismissal suppresses every duplicate`() {
+        val events = listOf(
+            event("show", "2026-12-01T12:00:00Z", videoId = "first-video"),
+            event("show", "2026-12-02T12:00:00Z", videoId = "second-video"),
+        ).sortedLibraryCalendarEvents()
+        val now = epoch("2026-12-06T12:00:00Z")
+        val results = libraryPremiereItems(events, now, emptySet(), true)
+
+        assertEquals("first-video", results.getValue("show").second.videoId)
+        assertTrue(libraryPremiereItems(events, now, setOf(nextUpDismissKey("show", 1, 0)), true).isEmpty())
+    }
+
+    @Test
     fun `normal next up items win over a premiere for the same show`() {
         val normal = ContinueWatchingItem(
             parentMetaId = "show",
@@ -118,7 +166,7 @@ class HomeLibraryPremieresTest {
         videoId: String? = "video-$id",
     ) = LibraryCalendarEvent(
         key = "episode:series:$id:$season:$episode:$release",
-        date = LibraryCalendarDate(2026, 12, 6),
+        date = requireNotNull(parseLibraryCalendarDate(release)),
         rawReleaseInfo = release,
         item = LibraryItem(
             id = id,
