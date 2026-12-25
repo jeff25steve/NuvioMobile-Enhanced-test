@@ -1,5 +1,10 @@
 package com.nuvio.app.features.trakt
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.runBlocking
 import kotlin.time.Instant
 import kotlinx.serialization.encodeToString
@@ -137,6 +142,11 @@ internal fun resetTraktSyncRepository(
     authenticated: Boolean = true,
     now: () -> Long = { ms("2026-12-09T10:00:00Z") },
 ): MemoryTraktSyncStore {
+    // Retire all previous fixture work, including any queued refresh or load,
+    // before replacing mutable singleton dependencies. Joining also releases
+    // the refresh gate before the next test can acquire it.
+    runBlocking { TraktSyncRepository.workerScope.coroutineContext[Job]?.cancelAndJoin() }
+    TraktSyncRepository.workerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val store = MemoryTraktSyncStore()
     TraktSyncRepository.storage = store
     TraktSyncRepository.activeProfileId = { store.profile }

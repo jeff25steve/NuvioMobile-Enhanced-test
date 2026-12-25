@@ -37,7 +37,9 @@ internal object TraktSyncRepository : TrackingProfileStore {
         encodeDefaults = false
         explicitNulls = false
     }
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    // Keep asynchronous jobs under one owner so isolated repository fixtures can
+    // retire that owner before substituting storage, clocks or remote services.
+    internal var workerScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val snapshotMutex = Mutex()
     private val refreshGate = TrackingRefreshGate()
     internal var engine = TraktSyncEngine(TraktApiSyncRemote(), TraktPlatformClock::nowEpochMs)
@@ -61,7 +63,7 @@ internal object TraktSyncRepository : TrackingProfileStore {
 
     init {
         TrackingProviderRegistry.registerProfileStore(this)
-        scope.launch {
+        workerScope.launch {
             while (true) {
                 delay(TRAKT_AUTOMATIC_REFRESH_INTERVAL_MS)
                 try {
@@ -81,7 +83,7 @@ internal object TraktSyncRepository : TrackingProfileStore {
             hasLoaded = true
             val generation = profileGeneration
             val profileId = activeProfileId()
-            loadJob = scope.launch { load(profileId, generation) }
+            loadJob = workerScope.launch { load(profileId, generation) }
         }
     }
 
@@ -127,7 +129,7 @@ internal object TraktSyncRepository : TrackingProfileStore {
     }
 
     fun refreshAsync(intent: TrackingRefreshIntent) {
-        scope.launch { refresh(intent) }
+        workerScope.launch { refresh(intent) }
     }
 
     suspend fun refresh(intent: TrackingRefreshIntent) {
